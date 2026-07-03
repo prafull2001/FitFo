@@ -39,6 +39,7 @@ from fastapi import APIRouter, BackgroundTasks, Request
 from app.services import sendblue
 from app.services.coaching_2on1_classify import run_inbound_classification_bg
 from app.services.coaching_2on1_agent import agent_enabled, run_inbound_agent_bg
+from app.services.coaching_2on1_faq import LAUNCH_CALL_SUMMARY, SUPPORT_EMAIL
 from app.services.coaching_2on1_inbound import (
     STATUS_SENT_LINK,
     mark_link_sent_many,
@@ -100,9 +101,10 @@ def _autoreply_text(name: Optional[str], link: str, *, phone: str = "") -> str:
         )
     opener = f"yo {first} its {coach}" if first else f"yo its {coach}"
     return (
-        f"{opener}. here's your link to lock your spot: "
-        f"{link} text FITFO back here anytime — we answer pricing, the app, access codes, "
-        f"the Thursday 8PM EST call, and anything else"
+        f"{opener}. stoked you're in. the call is {LAUNCH_CALL_SUMMARY}. "
+        f"get your access code here: {link} "
+        f"questions about pricing, the app, or the call? text back here anytime. "
+        f"billing or anything bigger: {SUPPORT_EMAIL}"
     )
 
 

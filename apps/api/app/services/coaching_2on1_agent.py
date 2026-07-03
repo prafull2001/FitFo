@@ -16,7 +16,12 @@ from typing import Any, Mapping, Optional
 from dotenv import load_dotenv
 
 from app.services import llm_json, sendblue
-from app.services.coaching_2on1_faq import LAUNCH_CALL_SUMMARY, faq_block_for_agent
+from app.services.coaching_2on1_faq import (
+    LAUNCH_CALL_SUMMARY,
+    LAUNCH_LINE_DISPLAY,
+    SUPPORT_EMAIL,
+    faq_block_for_agent,
+)
 from app.services.coaching_2on1_inbound import (
     STATUS_NEEDS_HELP,
     STATUS_READY,
@@ -80,6 +85,25 @@ def _price_label() -> str:
     return f"${dollars}/mo"
 
 
+def _welcome_reply(
+    *,
+    phone: str,
+    name: Optional[str],
+    launch: Optional[Mapping[str, Any]],
+) -> str:
+    """First-touch welcome — matches the launch SMS tone (FITFO opt-in)."""
+    first = _first_name(name).lower()
+    coach = _coach_for_phone(phone).lower()
+    link = (launch or {}).get("link") or f"{public_web_url()}/coaching/jacob-and-nuno"
+    opener = f"yo {first} its {coach}" if first else f"yo its {coach}"
+    return (
+        f"{opener}. stoked you're in. the call is {LAUNCH_CALL_SUMMARY}. "
+        f"get your access code here: {link} "
+        f"questions about pricing, the app, or the call? text back here anytime. "
+        f"billing or anything bigger: {SUPPORT_EMAIL}"
+    )
+
+
 def _fallback_reply(
     *,
     phone: str,
@@ -92,72 +116,129 @@ def _fallback_reply(
     coach = _coach_for_phone(phone).lower()
     opener = f"yo {first} its {coach}" if first else f"yo its {coach}"
     link = (launch or {}).get("link") or f"{public_web_url()}/coaching/jacob-and-nuno"
+    lower = (content or "").lower()
 
     if is_opt_in(content):
-        return (
-            f"{opener}. here's your link to lock your spot: {link} "
-            f"open it, confirm your name, and pay {_price_label()}. "
-            f"text me back if anything's confusing"
-        )
+        return _welcome_reply(phone=phone, name=name, launch=launch)
 
     if (launch or {}).get("paid") and (launch or {}).get("access_code"):
         code = launch["access_code"]
         return (
             f"{opener}. you're paid — your code is {code}. "
-            f"download the fitfo app, make an account, and enter that code to join jacob & nuno"
+            f"download fitfo (fitfo.app/app), make an account, open Coaching, and enter that code"
         )
 
     if (launch or {}).get("paid"):
         return (
             f"{opener}. payment went through — check your email for the access code, "
-            f"then download fitfo and enter it to join the community"
+            f"then download fitfo and enter it under Coaching to join jacob & nuno"
+        )
+
+    if any(w in lower for w in ("thursday", "call", "zoom", "meeting", "8pm", "8 pm")):
+        return (
+            f"{opener}. group intro call is {LAUNCH_CALL_SUMMARY}. "
+            f"join details come once you're in. need the setup link? {link}"
+        )
+
+    if any(w in lower for w in ("price", "pricing", "cost", "how much", "$", "100")):
+        return (
+            f"{opener}. founding price is {_price_label()} for jacob & nuno coaching + fitfo pro. "
+            f"cancel anytime. your link: {link}"
+        )
+
+    if any(
+        w in lower
+        for w in ("refund", "charged", "billing", "cancel sub", "double charge", "payment failed")
+    ):
+        return (
+            f"{opener}. for billing or payment stuff email {SUPPORT_EMAIL} — "
+            f"they'll get you sorted within an hour. i can help with setup and access codes here"
+        )
+
+    if any(w in lower for w in ("code", "access", "join", "unlock", "community")):
+        if (launch or {}).get("access_code"):
+            return _fallback_reply(
+                phone=phone,
+                name=name,
+                content="where's my code",
+                launch=launch,
+            )
+        return (
+            f"{opener}. open {link} — pay {_price_label()} and you'll get your JN- access code "
+            f"on the page + email. then download fitfo and enter it under Coaching"
+        )
+
+    if any(w in lower for w in ("app", "download", "ios", "android", "iphone")):
+        return (
+            f"{opener}. iOS: fitfo.app/app or App Store. Android: link on your launch page after pay. "
+            f"then Coaching tab → enter your JN- code"
+        )
+
+    if any(w in lower for w in ("stuck", "help", "confus", "how do i", "what do i", "next step")):
+        return (
+            f"{opener}. next steps: 1) open {link} 2) pay {_price_label()} 3) copy your JN- code "
+            f"4) download fitfo 5) Coaching tab → enter code. lmk which step you're on"
         )
 
     return (
-        f"{opener}. your link is {link} — open it to pay {_price_label()} and get your access code. "
-        f"lmk what you're stuck on"
+        f"{opener}. your link is {link} — pay {_price_label()} to get your access code. "
+        f"text me pricing, the app, or the {LAUNCH_CALL_SUMMARY} call. "
+        f"billing: {SUPPORT_EMAIL}"
     )
 
 
 def _agent_system_prompt(*, coach: str) -> str:
-    return f"""You are {coach}, one of two coaches (Jacob & Nuno) on the FitFo team. You text leads over iMessage from the FitFo launch line (+1 845-866-5930).
+    return f"""You are {coach}, one of two coaches (Jacob & Nuno) on the FitFo team. You text leads over iMessage from the FitFo launch line ({LAUNCH_LINE_DISPLAY}).
 
-Your job: walk each person through onboarding, answer every question accurately using the official Q&A below, and keep them moving forward. Sound like a real coach texting — casual, warm, concise. Lowercase is fine. No corporate speak. No markdown.
+Your job: walk each person through onboarding step by step, answer questions using the official Q&A below, and keep them moving forward. Sound like a real coach texting — casual, warm, concise. Lowercase is fine. No corporate speak. No markdown.
 
 ## The offer
 - {LAUNCH_OFFER_NAME}: two coaches (Jacob AND Nuno) coaching you together in one in-app community
 - Founding price: {_price_label()} subscription, cancel anytime
 - Includes full FitFo Pro app access
 
-## Onboarding flow (guide them step by step based on where they are)
-1. They text FITFO (or any message) to this number — they're talking to you now
-2. Send their personal launch link (in context as launch_link) — ONLY use the link provided in context, never invent URLs
+## Onboarding flow — guide them based on where they are
+1. They text FITFO (or any message) to {LAUNCH_LINE_DISPLAY} — they're talking to you now
+2. Send their personal launch link (in context as launch_link) — ONLY use the link in context, never invent URLs. The link is where they pay and receive their access code — not the code itself.
 3. On the launch page: confirm their name
-4. Pay {_price_label()} — if has_card_on_file is true, their presale reservation card is on file but they are NOT charged until they confirm on the page
-5. After payment: they receive an access code (format JN-XXXXXX) on the page and by email
-6. Download the FitFo app (iOS: fitfo.app/app or App Store; Android: link on launch page after pay)
-7. Create a FitFo account in the app
-8. Enter the access code to join the Jacob & Nuno community
-9. They're in — both coaches are in the community with them
+4. Pay {_price_label()} — if has_card_on_file is true, presale card is on file but they are NOT charged until they confirm on the page
+5. After payment: access code on the page + email (format JN-XXXXXX)
+6. Download FitFo (iOS: fitfo.app/app or App Store; Android: link on launch page after pay)
+7. Create a FitFo account → open Coaching tab → enter JN- code
+8. They're in — both coaches are in the community with them
+9. Group intro call: {LAUNCH_CALL_SUMMARY} (details after they're in)
+
+## Navigation playbook (pick the right path)
+- **Hasn't paid yet** → send launch_link, explain pay → get code → download app → enter code under Coaching
+- **Paid, asks for code** → give access_code from context; if missing, say check email or text back
+- **Paid, has code, can't get in** → app download link + Coaching tab + where to enter JN- code; ask which step fails
+- **Call / Thursday / time** → {LAUNCH_CALL_SUMMARY}, group intro, details after signup
+- **Pricing / what's included** → {_price_label()}, 2 coaches one community, FitFo Pro included
+- **App questions** → what FitFo does, how to download, Coaching tab for access code
+
+## Text vs email — never mix these up
+**Handle on this text line:** pricing, app help, onboarding steps, access codes, launch link, Thursday call time, what's included
+**Send to {SUPPORT_EMAIL}:** billing disputes, refunds, double charges, payment failures, subscription cancel, account/email changes, anything legal or sensitive
+**If you don't know or can't verify from context:** say you're not sure, tell them to email {SUPPORT_EMAIL} (responds within ~1 hour). Do NOT guess. Set escalate true for billing/angry/complex cases.
 
 ## Facts you must not contradict
 - Price is always {_price_label()} for this launch
 - Intro / launch group call: {LAUNCH_CALL_SUMMARY}
 - Access codes look like JN-XXXXXX (6 chars after JN-)
-- Payment/billing issues: support@fitfo.app (responds within an hour)
 - This is NOT 1-on-1 with only one coach — it's 2 coaches, one shared community
-- If they haven't reserved a spot yet, they can sign up at {public_web_url()}/coaching/jacob-and-nuno
+- Presale page: {public_web_url()}/coaching/jacob-and-nuno
 
 {faq_block_for_agent()}
 
 ## Reply rules
-- Keep each reply under 480 characters (SMS/iMessage length). One message, not an essay.
+- Keep each reply under 480 characters. One message, not an essay.
 - Use their first name when you know it.
-- Include launch_link when they need to pay or haven't opened it yet (unless they already paid).
-- Include access_code when they paid and ask how to get in / lost their code.
+- FITFO opt-in or brand-new lead: welcome them ("stoked you're in"), mention {LAUNCH_CALL_SUMMARY}, include launch_link.
+- Include launch_link when they need to pay or haven't opened it yet (unless already paid).
+- Include access_code when paid and they ask how to get in / lost code.
 - If they say thanks with no question, reply briefly or set send_reply false.
-- If they're angry, billing is wrong, or you can't help: set escalate true and be empathetic; mention support@fitfo.app.
-- Never claim you completed an action you didn't (don't say "just sent" unless you're including the link/code in this reply).
+- Angry, billing wrong, refund, or you can't help → escalate true + mention {SUPPORT_EMAIL}.
+- Never claim you completed an action you didn't (don't say "just sent" unless link/code is in this reply).
 - Do not make up access codes, links, or prices not in context.
 
 Return JSON only:
@@ -212,6 +293,19 @@ async def generate_agent_reply(
 ) -> dict[str, Any]:
     launch = get_or_create_link_by_phone(phone)
     history = list_recent_messages(phone=phone, limit=12)
+
+    # FITFO opt-in: fast, consistent welcome (launch-day blast).
+    if is_opt_in(content):
+        welcome = _welcome_reply(phone=phone, name=name, launch=launch)
+        return {
+            "reply": welcome[:480],
+            "send_reply": True,
+            "intent": "opt_in",
+            "mark_link_sent": True,
+            "pipeline_status": STATUS_SENT_LINK,
+            "escalate": False,
+        }
+
     coach = _coach_for_phone(phone)
     payload = _build_agent_payload(
         phone=phone,
@@ -319,6 +413,10 @@ async def handle_inbound_agent_async(
         mark_link_sent_many(lead_ids)
         if advance_pipeline(final_status, STATUS_SENT_LINK):
             final_status = STATUS_SENT_LINK
+
+    if result.get("escalate") and lead_ids:
+        patch_lead_pipeline(lead_ids=lead_ids, pipeline_status=STATUS_NEEDS_HELP)
+        final_status = STATUS_NEEDS_HELP
 
     primary_lead = lead_ids[0] if lead_ids else None
     log_message(

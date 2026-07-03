@@ -13,6 +13,19 @@ from app.services.coaching_2on1_agent import (
 
 
 class TestAgentFallback(unittest.TestCase):
+    def test_opt_in_fallback_welcome(self) -> None:
+        reply = _fallback_reply(
+            phone="+15555550100",
+            name="Joe",
+            content="FITFO",
+            launch={"link": "https://fitfo.app/launch?u=TLSlp1DkH7x4ayEo"},
+        )
+        self.assertIn("joe", reply.lower())
+        self.assertIn("stoked you're in", reply.lower())
+        self.assertIn("8PM EST on Thursday", reply)
+        self.assertIn("launch?u=TLSlp1DkH7x4ayEo", reply)
+        self.assertIn("support@fitfo.app", reply)
+
     def test_opt_in_fallback_includes_link(self) -> None:
         reply = _fallback_reply(
             phone="+15555550100",
@@ -22,7 +35,7 @@ class TestAgentFallback(unittest.TestCase):
         )
         self.assertIn("rohan", reply.lower())
         self.assertIn("launch?u=abc123", reply)
-        self.assertIn("$100/mo", reply)
+        self.assertIn("stoked you're in", reply.lower())
 
     def test_paid_fallback_includes_code(self) -> None:
         reply = _fallback_reply(
@@ -36,10 +49,52 @@ class TestAgentFallback(unittest.TestCase):
             },
         )
         self.assertIn("JN-ABC123", reply)
-        self.assertIn("fitfo app", reply.lower())
+        self.assertIn("coaching", reply.lower())
+
+    def test_billing_fallback_routes_to_email(self) -> None:
+        reply = _fallback_reply(
+            phone="+15555550100",
+            name="Joe",
+            content="I was double charged need a refund",
+            launch={"link": "https://fitfo.app/launch?u=abc123"},
+        )
+        self.assertIn("support@fitfo.app", reply)
+
+    def test_call_fallback_mentions_thursday(self) -> None:
+        reply = _fallback_reply(
+            phone="+15555550100",
+            name="Joe",
+            content="when is the call?",
+            launch={"link": "https://fitfo.app/launch?u=abc123"},
+        )
+        self.assertIn("8PM EST on Thursday", reply)
 
 
 class TestGenerateAgentReply(unittest.IsolatedAsyncioTestCase):
+    async def test_fitfo_opt_in_uses_welcome_without_llm(self) -> None:
+        with patch(
+            "app.services.coaching_2on1_agent.llm_json.chat_json",
+            new_callable=AsyncMock,
+        ) as mock_llm:
+            with patch(
+                "app.services.coaching_2on1_agent.get_or_create_link_by_phone",
+                return_value={"link": "https://fitfo.app/launch?u=tok"},
+            ):
+                with patch(
+                    "app.services.coaching_2on1_agent.list_recent_messages",
+                    return_value=[],
+                ):
+                    result = await generate_agent_reply(
+                        phone="+15555550100",
+                        content="FITFO",
+                        name="Joe",
+                        pipeline_status="",
+                    )
+        mock_llm.assert_not_called()
+        self.assertTrue(result["send_reply"])
+        self.assertIn("stoked you're in", result["reply"].lower())
+        self.assertEqual(result["intent"], "opt_in")
+
     async def test_uses_llm_reply_when_available(self) -> None:
         with patch(
             "app.services.coaching_2on1_agent.llm_json.chat_json",
@@ -86,7 +141,7 @@ class TestGenerateAgentReply(unittest.IsolatedAsyncioTestCase):
                 ):
                     result = await generate_agent_reply(
                         phone="+15555550100",
-                        content="FITFO",
+                        content="how does this work?",
                         name="Rohan",
                         pipeline_status="",
                     )
@@ -120,6 +175,8 @@ class TestLaunchFaq(unittest.TestCase):
         prompt = _agent_system_prompt(coach="Jacob")
         self.assertIn("Official Q&A", prompt)
         self.assertIn("8PM EST on Thursday", prompt)
+        self.assertIn("Navigation playbook", prompt)
+        self.assertIn("support@fitfo.app", prompt)
 
 
 if __name__ == "__main__":

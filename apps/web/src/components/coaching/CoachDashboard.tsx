@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -52,6 +53,7 @@ import {
   sendAutoWelcome,
   fetchCurrentCoachLive,
   getCoachToken,
+  syncCoachSessionCookie,
   deleteCoachLiveChat,
   endCoachLive,
   joinCoachLiveAsHost,
@@ -222,36 +224,63 @@ export function CoachDashboard() {
   }, []);
 
   const restoreSession = useCallback(async () => {
-    setAuthPhase("checking");
     setError(null);
-    try {
-      const sessionRes = await fetch("/api/coaching/session", { credentials: "include" });
-      const session = (await sessionRes.json()) as { authenticated?: boolean };
-      const stored = getCoachToken();
-      if (!session.authenticated) {
-        if (stored) {
-          await fetch("/api/coaching/session", {
-            method: "POST",
+    setLoading(true);
+
+    const stored = getCoachToken();
+    if (stored) {
+      setAuthPhase("signed_in");
+      syncCoachSessionCookie(stored);
+    } else {
+      setAuthPhase("checking");
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5_000);
+        let sessionRes: Response;
+        try {
+          sessionRes = await fetch("/api/coaching/session", {
             credentials: "include",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ token: stored }),
+            signal: controller.signal,
           });
-        } else {
+        } finally {
+          clearTimeout(timer);
+        }
+        const session = (await sessionRes.json()) as { authenticated?: boolean };
+        if (!session.authenticated) {
           setAuthPhase("signed_out");
+          setLoading(false);
           return;
         }
+        setAuthPhase("signed_in");
+      } catch {
+        setAuthPhase("signed_out");
+        setLoading(false);
+        return;
       }
+    }
+
+    try {
       await load("initial");
-      setAuthPhase("signed_in");
     } catch (e) {
       if (e instanceof CoachingApiError && e.status === 401) {
+        clearCoachToken();
         setAuthPhase("signed_out");
+        setLoading(false);
         return;
       }
       setError(e instanceof Error ? e.message : "Failed to load dashboard.");
       setAuthPhase(getCoachToken() ? "restore_failed" : "signed_out");
+      setLoading(false);
     }
   }, [load]);
+
+  // Skip the black "Restoring…" screen when we already have a local token.
+  useLayoutEffect(() => {
+    if (getCoachToken()) {
+      setAuthPhase("signed_in");
+      setLoading(true);
+    }
+  }, []);
 
   const loadMoreClients = useCallback(async () => {
     if (loadingMoreClients || !overview?.clients_pagination?.has_more) return;
@@ -412,8 +441,9 @@ export function CoachDashboard() {
   // ── Email + password gate ──────────────────────────────────────────────
   if (authPhase === "checking") {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-bg text-text-muted">
-        <p className="text-sm">Restoring your session…</p>
+      <main className="flex min-h-screen flex-col items-center justify-center gap-3 bg-bg">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-border-soft border-t-primary" />
+        <p className="text-sm text-text-muted">Checking session…</p>
       </main>
     );
   }
@@ -496,7 +526,12 @@ export function CoachDashboard() {
   const navItems: { key: View; label: string; icon: typeof Users; count?: number }[] = [
     { key: "overview", label: "Overview", icon: LayoutDashboard },
     { key: "clients", label: "Clients", icon: Users, count: clientCount },
-    { key: "programs", label: "Programs", icon: Dumbbell },
+    {
+      key: "programs",
+      label: "Programs",
+      icon: Dumbbell,
+      count: stats?.pending_programs ?? 0,
+    },
     { key: "messages", label: "Messages", icon: MessageSquare },
     { key: "calls", label: "Calls", icon: Video },
     { key: "settings", label: "Profile", icon: UserRound },
@@ -745,7 +780,10 @@ export function CoachDashboard() {
                 onBack={() => setSelectedLead(null)}
               />
             ) : loading && !overview ? (
-              <p className="text-text-muted">Loading cohort…</p>
+              <div className="flex flex-col items-center justify-center gap-3 py-24">
+                <div className="h-8 w-8 animate-spin rounded-full border-2 border-border-soft border-t-primary" />
+                <p className="text-sm text-text-muted">Loading your dashboard…</p>
+              </div>
             ) : error ? (
               <p className="text-red-400">{error}</p>
             ) : !overview ? null : view === "overview" ? (

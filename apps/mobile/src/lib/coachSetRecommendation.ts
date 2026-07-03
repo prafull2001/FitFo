@@ -26,6 +26,41 @@ export async function requestCoachSetRecommendation(input: {
     input.workout,
     input.intent,
   );
+
+  const request = buildCoachSetRecommendationRequest(input.intent);
+  const canUseLlm = Boolean(input.accessToken?.trim() && request);
+
+  if (canUseLlm) {
+    const history: ChatTurn[] = input.history.map((message) => ({
+      role: message.role,
+      content: message.content,
+    }));
+
+    try {
+      const result = await sendChatMessage(
+        {
+          message: request.message,
+          history,
+          workout: input.workout,
+          top_k: 8,
+        },
+        input.accessToken,
+      );
+
+      if (result.answer.trim()) {
+        return {
+          role: "assistant",
+          content: replaceEmDashes(result.answer),
+          citations: result.citations.length > 0 ? [...result.citations] : undefined,
+          variant: "set_recommendation",
+          loggedSetLabel: input.loggedSetLabel,
+        };
+      }
+    } catch {
+      // Fall through to deterministic recommendation.
+    }
+  }
+
   if (deterministic) {
     return {
       role: "assistant",
@@ -35,37 +70,7 @@ export async function requestCoachSetRecommendation(input: {
     };
   }
 
-  const request = buildCoachSetRecommendationRequest(input.intent);
-  if (!request) {
-    return null;
-  }
-
-  const history: ChatTurn[] = input.history.map((message) => ({
-    role: message.role,
-    content: message.content,
-  }));
-
-  const result = await sendChatMessage(
-    {
-      message: request.message,
-      history,
-      workout: input.workout,
-      top_k: 8,
-    },
-    input.accessToken,
-  );
-
-  if (!result.answer.trim()) {
-    return null;
-  }
-
-  return {
-    role: "assistant",
-    content: replaceEmDashes(result.answer),
-    citations: result.citations.length > 0 ? [...result.citations] : undefined,
-    variant: "set_recommendation",
-    loggedSetLabel: input.loggedSetLabel,
-  };
+  return null;
 }
 
 export function appendCoachSetRecommendation(

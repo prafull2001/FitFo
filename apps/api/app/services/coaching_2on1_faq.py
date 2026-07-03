@@ -8,6 +8,8 @@ from __future__ import annotations
 from typing import TypedDict
 
 LAUNCH_CALL_SUMMARY = "8PM EST on Thursday"
+SUPPORT_EMAIL = "support@fitfo.app"
+LAUNCH_LINE_DISPLAY = "+1 (845) 866-5930"
 
 
 class FaqItem(TypedDict):
@@ -66,8 +68,52 @@ LAUNCH_FAQ: tuple[FaqItem, ...] = (
         ),
     },
     {
+        "question": "What happens on the Thursday call?",
+        "answer": (
+            f"Group intro call at {LAUNCH_CALL_SUMMARY} — meet Jacob & Nuno, walk through how "
+            "coaching works in the app, and ask questions live. Join details come after you're in."
+        ),
+    },
+    {
+        "question": "What do I do right now / what's my next step?",
+        "answer": (
+            "Open your personal launch link, confirm your name, pay $100/mo, then get your "
+            "access code (JN-XXXXXX). Download FitFo, create an account, enter the code in "
+            "Coaching to join Jacob & Nuno."
+        ),
+    },
+    {
+        "question": "Where do I enter my access code in the app?",
+        "answer": (
+            "Open FitFo → Coaching tab → enter your JN- code when prompted (or tap Join / "
+            "Redeem access code). That unlocks the Jacob & Nuno community."
+        ),
+    },
+    {
+        "question": "The launch link — is that my access code?",
+        "answer": (
+            "The link is where you pay and get your code — not the code itself. After checkout "
+            "you'll see JN-XXXXXX on the page and in your email."
+        ),
+    },
+    {
+        "question": "What should I text this number vs email support?",
+        "answer": (
+            f"Text {LAUNCH_LINE_DISPLAY} (or reply here) for pricing, the app, onboarding, "
+            "access codes, and the Thursday call. Email support@fitfo.app for billing, "
+            "refunds, payment errors, cancellations, or anything account-related."
+        ),
+    },
+    {
         "question": "Billing issue, refund, or something wrong with payment?",
-        "answer": "Email support@fitfo.app — we respond within about an hour.",
+        "answer": f"Email {SUPPORT_EMAIL} — we respond within about an hour. Don't handle refunds over text.",
+    },
+    {
+        "question": "I have a question you can't answer",
+        "answer": (
+            f"Be honest — tell them to email {SUPPORT_EMAIL} for billing/account issues, or "
+            "that you'll get a human to follow up if it's something else."
+        ),
     },
     {
         "question": "Who is this for?",
@@ -104,6 +150,8 @@ def faq_block_for_agent() -> str:
     parts = [
         "## Official Q&A (use these answers — do not contradict or invent)",
         f"Intro call: {LAUNCH_CALL_SUMMARY}.",
+        f"Text this line ({LAUNCH_LINE_DISPLAY}) for: pricing, app help, onboarding, access codes, call time.",
+        f"Email {SUPPORT_EMAIL} for: billing, refunds, payment errors, cancellations, account issues.",
         "",
     ]
     for item in LAUNCH_FAQ:

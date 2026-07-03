@@ -1056,6 +1056,13 @@ def get_cohort_overview(
 
     linked_creator = creator_library_db.resolve_creator_for_coach(coach_full)
 
+    try:
+        from app.services import coaching_plan_delivery
+
+        plan_review_count = len(coaching_plan_delivery.list_plan_reviews(coach["id"]))
+    except Exception:
+        plan_review_count = 0
+
     return {
         "coach": coach_full,
         "creator": creator_profile_enrich.creator_public_shape(linked_creator),
@@ -1081,7 +1088,7 @@ def get_cohort_overview(
             "checked_in_today": checked_in_today_count,
             "unread_messages": unread_messages,
             "leads": {"total": len(leads)},
-            "pending_programs": 0,
+            "pending_programs": plan_review_count,
             "coaching_price_cents": coaching_price_cents,
             "projected_sales_cents": projected_sales_cents,
             **({"launch": launch_stats} if launch_stats else {}),

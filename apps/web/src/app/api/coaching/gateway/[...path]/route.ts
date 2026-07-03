@@ -37,7 +37,21 @@ async function proxy(request: NextRequest, path: string[]): Promise<NextResponse
     init.body = await request.arrayBuffer();
   }
 
-  const upstream = await fetch(target, init);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20_000);
+  let upstream: Response;
+  try {
+    upstream = await fetch(target, { ...init, signal: controller.signal });
+  } catch (err) {
+    clearTimeout(timer);
+    const timedOut = err instanceof DOMException && err.name === "AbortError";
+    return NextResponse.json(
+      { detail: timedOut ? "upstream_timeout" : "upstream_unreachable" },
+      { status: timedOut ? 504 : 502 },
+    );
+  } finally {
+    clearTimeout(timer);
+  }
   const text = await upstream.text();
   const hasBody =
     text.length > 0 && upstream.status !== 204 && upstream.status !== 304;

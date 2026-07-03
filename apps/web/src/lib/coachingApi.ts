@@ -117,13 +117,7 @@ export function clearCoachToken(): void {
 
 async function persistCoachSession(token: string): Promise<void> {
   setCoachToken(token);
-  if (typeof window === "undefined") return;
-  await fetch("/api/coaching/session", {
-    method: "POST",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token }),
-  });
+  syncCoachSessionCookie(token);
 }
 
 export function setCoachPasscode(passcode: string): void {
@@ -149,10 +143,47 @@ type Auth = "public" | "client" | "coach";
 interface RequestOptions extends Omit<RequestInit, "body"> {
   auth?: Auth;
   body?: unknown;
+  /** Override default request timeout (ms). */
+  timeoutMs?: number;
+}
+
+const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new CoachingApiError(
+        408,
+        "Request timed out. The server may be slow — try again in a moment.",
+      );
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Sync httpOnly session cookie without blocking the dashboard shell. */
+export function syncCoachSessionCookie(token: string): void {
+  if (typeof window === "undefined") return;
+  void fetch("/api/coaching/session", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token }),
+  }).catch(() => undefined);
 }
 
 async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
-  const { auth = "public", body, headers, ...rest } = opts;
+  const { auth = "public", body, headers, timeoutMs, ...rest } = opts;
 
   const finalHeaders: Record<string, string> = {
     "Content-Type": "application/json",
@@ -172,12 +203,16 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
     }
   }
 
-  const res = await fetch(coachingRequestUrl(path), {
-    ...rest,
-    credentials: "include",
-    headers: finalHeaders,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  const res = await fetchWithTimeout(
+    coachingRequestUrl(path),
+    {
+      ...rest,
+      credentials: "include",
+      headers: finalHeaders,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    },
+    timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
+  );
 
   if (!res.ok) {
     const text = await res.text().catch(() => "");

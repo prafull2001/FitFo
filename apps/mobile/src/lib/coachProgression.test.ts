@@ -15,6 +15,7 @@ describe("coachProgression", () => {
       targetReps: 5,
       exerciseName: "Barbell Bench Press",
       nextSetNumber: 2,
+      totalSets: 3,
     });
 
     expect(recommendation.weight).toBeGreaterThan(165);
@@ -22,12 +23,13 @@ describe("coachProgression", () => {
     expect(recommendation.reps).not.toBe(10);
   });
 
-  it("repeats 165x5 for a typical second working set", () => {
+  it("repeats early compound sets at 2 RIR when performance is stable", () => {
     const recommendation = recommendNextWorkingSet({
       lastSet: { weight: 165, reps: 5, rir: 2, weightUnit: "lb" },
       targetReps: 5,
       exerciseName: "Barbell Bench Press",
       nextSetNumber: 2,
+      totalSets: 3,
     });
 
     expect(recommendation).toMatchObject({
@@ -35,6 +37,7 @@ describe("coachProgression", () => {
       reps: 5,
       weightUnit: "lb",
     });
+    expect(recommendation.rationale.toLowerCase()).toMatch(/groove|repeat|2 rir/);
   });
 
   it("adds one rep at the same weight when RIR is high and below target", () => {
@@ -43,12 +46,68 @@ describe("coachProgression", () => {
       targetReps: 8,
       exerciseName: "Barbell Bench Press",
       nextSetNumber: 2,
+      totalSets: 3,
     });
 
     expect(recommendation).toMatchObject({
       weight: 165,
       reps: 6,
     });
+  });
+
+  it("trims load on failure when fatigue already showed up", () => {
+    const recommendation = recommendNextWorkingSet({
+      lastSet: { weight: 225, reps: 6, rir: 0, weightUnit: "lb" },
+      previousSet: { weight: 225, reps: 8, rir: 2, weightUnit: "lb" },
+      targetReps: 8,
+      exerciseName: "Barbell Back Squat",
+      nextSetNumber: 3,
+      totalSets: 3,
+    });
+
+    expect(recommendation.weight).toBeLessThan(225);
+    expect(recommendation.reps).toBe(6);
+  });
+
+  it("drops reps on isolation failure instead of always repeating the same rule", () => {
+    const recommendation = recommendNextWorkingSet({
+      lastSet: { weight: 25, reps: 12, rir: 0, weightUnit: "lb" },
+      targetReps: 12,
+      exerciseName: "Hammer Curl",
+      nextSetNumber: 2,
+      totalSets: 3,
+    });
+
+    expect(recommendation.weight).toBe(25);
+    expect(recommendation.reps).toBe(10);
+  });
+
+  it("reacts to rep slip at 2 RIR instead of blindly repeating", () => {
+    const recommendation = recommendNextWorkingSet({
+      lastSet: { weight: 185, reps: 5, rir: 2, weightUnit: "lb" },
+      previousSet: { weight: 185, reps: 7, rir: 2, weightUnit: "lb" },
+      targetReps: 8,
+      exerciseName: "Barbell Bench Press",
+      nextSetNumber: 3,
+      totalSets: 3,
+    });
+
+    expect(recommendation.weight).toBeLessThan(185);
+    expect(recommendation.reps).toBe(5);
+  });
+
+  it("can bump weight on a late set when early sets were easy", () => {
+    const recommendation = recommendNextWorkingSet({
+      lastSet: { weight: 135, reps: 8, rir: 2, weightUnit: "lb" },
+      previousSet: { weight: 135, reps: 8, rir: 4, weightUnit: "lb" },
+      targetReps: 8,
+      exerciseName: "Barbell Bench Press",
+      nextSetNumber: 3,
+      totalSets: 3,
+    });
+
+    expect(recommendation.weight).toBeGreaterThan(135);
+    expect(recommendation.reps).toBe(8);
   });
 
   it("uses smaller jumps for isolation work", () => {

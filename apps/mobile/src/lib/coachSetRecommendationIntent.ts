@@ -97,8 +97,8 @@ function buildRecommendationMessage(intent: CoachSetRecommendationIntent): strin
   }
 
   return (
-    "I just logged a set. Based on my last two completed sets in the session snapshot, " +
-    "what weight and reps should I hit on the very next working set? " +
+    "I just logged a set. Based on my last two completed sets, set number, and RIR trend in " +
+    "the session snapshot, what weight and reps should I hit on the very next working set? " +
     "Give one concrete recommendation. If weight goes up, reps must stay the same or go down, never up."
   );
 }

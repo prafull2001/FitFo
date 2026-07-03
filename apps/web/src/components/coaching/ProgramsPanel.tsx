@@ -758,12 +758,29 @@ function PlanReviewQueue({
   return (
     <section className="space-y-4">
       <div>
-        <h2
-          className="text-[22px] font-semibold tracking-[-0.3px] text-text-primary"
-          style={{ fontFamily: "var(--font-display)" }}
-        >
-          Needs review
-        </h2>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h2
+            className="text-[22px] font-semibold tracking-[-0.3px] text-text-primary"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            Needs review
+          </h2>
+          {!loading ? (
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums ${
+                reviews.length > 0
+                  ? "bg-primary/15 text-primary"
+                  : "bg-surface-muted text-text-muted"
+              }`}
+            >
+              {reviews.length}
+            </span>
+          ) : (
+            <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-semibold text-text-muted">
+              …
+            </span>
+          )}
+        </div>
         <p className="mt-1 text-sm text-text-muted">
           AI-generated plans for your clients. Review and edit each one before sending.
         </p>

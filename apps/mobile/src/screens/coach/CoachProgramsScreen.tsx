@@ -605,7 +605,30 @@ function PlanReviewSection({
   return (
     <View style={styles.sectionBlock}>
       <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Needs review</Text>
+        <View style={styles.sectionTitleRow}>
+          <Text style={styles.sectionTitle}>Needs review</Text>
+          {!loading ? (
+            <View
+              style={[
+                styles.reviewCountBadge,
+                reviews.length > 0 ? styles.reviewCountBadgeActive : null,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.reviewCountText,
+                  reviews.length > 0 ? styles.reviewCountTextActive : null,
+                ]}
+              >
+                {reviews.length}
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.reviewCountBadge}>
+              <Text style={styles.reviewCountText}>…</Text>
+            </View>
+          )}
+        </View>
         <Text style={styles.sectionSub}>
           AI-generated plans for your clients. Review and edit each one before sending.
         </Text>
@@ -1591,6 +1614,27 @@ function createStyles(theme: Theme) {
     startStack: { gap: 28 },
     sectionBlock: { gap: 12 },
     sectionHeader: { gap: 4 },
+    sectionTitleRow: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    reviewCountBadge: {
+      alignItems: "center",
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: 999,
+      justifyContent: "center",
+      minWidth: 28,
+      paddingHorizontal: 10,
+      paddingVertical: 3,
+    },
+    reviewCountBadgeActive: {
+      backgroundColor: `${colors.primary}22`,
+    },
+    reviewCountText: {
+      color: colors.textMuted,
+      fontFamily: F.bold,
+      fontSize: 13,
+    },
+    reviewCountTextActive: {
+      color: colors.primary,
+    },
     libraryBlock: {
       borderTopColor: colors.borderSoft,
       borderTopWidth: StyleSheet.hairlineWidth,

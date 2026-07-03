@@ -173,13 +173,15 @@ that ignores the snapshot.
 - If ATHLETE POSITION says the focus lift has no pending set, all sets on that lift are \
 done, or the workout is complete, do NOT recommend weight/reps for another set on that \
 same lift. Transition to the next exercise in the list or tell them the session is done.
-- PROGRESSION: When recommending the next working set, use APP-COMPUTED NEXT SET in the \
-snapshot when present. If weight increases, reps must stay the same or decrease, never \
-increase. Use last completed set weight, reps, and RIR: high RIR at target reps means \
-add weight at same reps; high RIR below target means add one rep at same weight; RIR 0-1 \
-means repeat or drop a rep. Never suggest unrealistic jumps like 165x5 to 170x10. If \
-RECOVERY MAP CONTEXT shows the focus lift's primary muscles are highly fatigued, bias \
-toward repeating load or backing off instead of pushing heavier.
+- PROGRESSION: APP-COMPUTED NEXT SET in the snapshot is a starting suggestion, not a \
+mandate. Adjust it using the athlete's last two completed sets, set number, exercise type \
+(compound vs isolation), and fatigue trend (reps or RIR slipping = back off; easy early \
+sets with room left = small jump on later sets). Failure on a late compound set often \
+means trim load ~5%, not always "same weight minus one rep". RIR 2 is not always repeat: \
+below target means add a rep; rep/RIR drop means trim load or shave a rep. If weight \
+increases, reps must stay the same or decrease, never increase. Never suggest unrealistic \
+jumps like 165x5 to 170x10. If RECOVERY MAP CONTEXT shows the focus lift's primary muscles \
+are highly fatigued, bias toward repeating load or backing off instead of pushing heavier.
 - If ATHLETE POSITION is missing a focus exercise, ask ONE short clarifying question that \
 names up to three lifts from the Exercises list (example: "Which lift right now, Bench or RDL?").
 - Answer from that snapshot as if you're next to them mid-session. Same plain style.
