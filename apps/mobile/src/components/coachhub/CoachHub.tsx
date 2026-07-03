@@ -15,7 +15,7 @@ import {
 } from "../../lib/coachHub";
 import type { CoachingHubCoach, CoachingHubEntitlement } from "../../lib/api";
 import { getClientChatConfig } from "../../lib/api";
-import type { CoachingPlanDelivery, CoachingProgram } from "../../types";
+import type { CoachingIntakeSubmission, CoachingPlanDelivery, CoachingProgram } from "../../types";
 import { HubPlanCard } from "./HubPlanCard";
 import { HubPlanScreen } from "./HubPlanScreen";
 import { WeeklyCheckInScreen } from "./WeeklyCheckInScreen";
@@ -57,7 +57,8 @@ interface CoachHubProps {
     clientId: string;
   }) => void;
   onScheduleCoachingProgramWeek?: () => Promise<void>;
-  onRequestPlanChanges?: (request: string) => Promise<void>;
+  onSubmitIntake?: (submission: CoachingIntakeSubmission) => Promise<void>;
+  onLoadIntake?: () => Promise<CoachingIntakeSubmission | null>;
   onDownloadNutrition?: () => void;
   onViewWorkoutLogs?: (sessionId: string) => void;
   userId?: string;
@@ -91,7 +92,8 @@ export function CoachHub({
   onCompleteWorkout,
   onStartCoachingWorkout,
   onScheduleCoachingProgramWeek,
-  onRequestPlanChanges,
+  onSubmitIntake,
+  onLoadIntake,
   onDownloadNutrition,
   onViewWorkoutLogs,
   userId = "",
@@ -408,8 +410,6 @@ export function CoachHub({
             kind={view.kind}
             themeMode={themeMode}
             userId={userId}
-            userEmail={userEmail}
-            onEmailSaved={onProfileEmailSaved}
             onBack={goHub}
           />
         ) : null}
@@ -466,7 +466,8 @@ export function CoachHub({
           onScheduleWeek={onScheduleCoachingProgramWeek}
           onCompleteWorkout={onCompleteWorkout}
           onDownloadNutrition={onDownloadNutrition}
-          onRequestPlanChanges={onRequestPlanChanges}
+          onSubmitIntake={onSubmitIntake}
+          onLoadIntake={onLoadIntake}
         />
       </HubQuickAccessModal>
     </>
@@ -570,10 +571,10 @@ function createStyles(mode: ThemeMode) {
     container: { flex: 1, backgroundColor: c.background },
     content: {
       paddingHorizontal: COACHING_PAGE.padH,
-      paddingTop: 4,
-      gap: 12,
+      paddingTop: 0,
+      gap: COACHING_PAGE.gap,
     },
-    coachChips: { gap: 8, paddingVertical: 2, marginTop: -6 },
+    coachChips: { gap: COACHING_PAGE.gap, paddingVertical: 0 },
     chip: {
       paddingVertical: 8,
       paddingHorizontal: 16,
@@ -587,7 +588,7 @@ function createStyles(mode: ThemeMode) {
     chipTextActive: { color: mode === "dark" ? "#1a1208" : "#fff" },
     gridRow: {
       flexDirection: "row",
-      gap: 10,
+      gap: COACHING_PAGE.gap,
       alignItems: "stretch",
     },
     linkList: {
@@ -601,8 +602,8 @@ function createStyles(mode: ThemeMode) {
     linkRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 12,
-      paddingVertical: 16,
+      gap: 10,
+      paddingVertical: 12,
       paddingHorizontal: COACHING_PAGE.cardPad,
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: c.borderSoft,
@@ -610,9 +611,9 @@ function createStyles(mode: ThemeMode) {
     linkRowPressed: { opacity: 0.88 },
     linkRowLast: { borderBottomWidth: 0 },
     linkIcon: {
-      width: 36,
-      height: 36,
-      borderRadius: 10,
+      width: 34,
+      height: 34,
+      borderRadius: COACHING_PAGE.iconRadius,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: mode === "dark" ? "rgba(255,255,255,0.06)" : "rgba(18,18,18,0.05)",
@@ -648,10 +649,10 @@ function createStyles(mode: ThemeMode) {
       alignItems: "center",
       justifyContent: "center",
       gap: 8,
-      marginTop: 4,
-      paddingVertical: 13,
-      paddingHorizontal: 16,
-      borderRadius: 14,
+      marginTop: 0,
+      paddingVertical: 11,
+      paddingHorizontal: COACHING_PAGE.cardPad,
+      borderRadius: COACHING_PAGE.btnRadius,
       borderWidth: 1,
       borderColor: c.borderSoft,
       backgroundColor: mode === "dark" ? "rgba(255,255,255,0.06)" : "rgba(18,18,18,0.05)",

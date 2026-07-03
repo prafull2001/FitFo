@@ -154,6 +154,19 @@ def add_member(
         return None
 
 
+def release_community_members_for_profile(profile_id: str) -> None:
+    """Remove a deleted member from every in-app community."""
+    pid = str(profile_id or "").strip()
+    if not pid:
+        return
+    try:
+        get_coaching_supabase().table("coaching_community_members").update(
+            {"status": "removed"}
+        ).eq("profile_id", pid).execute()
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning("community member release failed profile=%s: %s", pid, exc)
+
+
 def deactivate_coach_member(community_id: str, coach_id: str) -> None:
     """Remove a coach from a shared community (e.g. pending/declined invite)."""
     if not coach_id:

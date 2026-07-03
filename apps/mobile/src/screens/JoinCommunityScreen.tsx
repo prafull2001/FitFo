@@ -5,11 +5,13 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   View,
 } from "react-native";
 import { Text, TextInput } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
   ApiError,
@@ -115,6 +117,7 @@ export function JoinCommunityScreen({
   onSkip,
   themeMode = "dark",
 }: JoinCommunityScreenProps) {
+  const insets = useSafeAreaInsets();
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const [code, setCode] = useState("");
@@ -193,21 +196,35 @@ export function JoinCommunityScreen({
       behavior={Platform.OS === "ios" ? "padding" : undefined}
       style={styles.root}
     >
-      <Pressable
-        accessibilityLabel="Skip joining a community"
-        accessibilityRole="button"
-        disabled={isSubmitting}
-        onPress={onSkip}
-        style={({ pressed }) => [
-          styles.topSkipButton,
-          isSubmitting && styles.topSkipButtonDisabled,
-          pressed && styles.topSkipButtonPressed,
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingTop: Math.max(insets.top, 12) + 8,
+            paddingBottom: Math.max(insets.bottom, 16) + 12,
+          },
         ]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
       >
-        <Text style={styles.topSkipButtonText}>Skip</Text>
-      </Pressable>
+        <View style={styles.topBar}>
+          <View style={styles.topBarSpacer} />
+          <Pressable
+            accessibilityLabel="Skip joining a community"
+            accessibilityRole="button"
+            disabled={isSubmitting}
+            onPress={onSkip}
+            style={({ pressed }) => [
+              styles.topSkipButton,
+              isSubmitting && styles.topSkipButtonDisabled,
+              pressed && styles.topSkipButtonPressed,
+            ]}
+          >
+            <Text style={styles.topSkipButtonText}>Skip</Text>
+          </Pressable>
+        </View>
 
-      <View style={styles.card}>
+        <View style={styles.card}>
         <View style={styles.iconShell}>
           <Ionicons color={theme.colors.primary} name="people" size={28} />
         </View>
@@ -232,7 +249,7 @@ export function JoinCommunityScreen({
                 onChangeText={setEmailDraft}
                 placeholder="you@example.com"
                 placeholderTextColor={theme.colors.textMuted}
-                style={[styles.input, styles.emailInput]}
+                style={styles.input}
                 textContentType="emailAddress"
                 value={emailDraft}
               />
@@ -249,7 +266,7 @@ export function JoinCommunityScreen({
             keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
             onChangeText={(v) => setCode(normalizeCode(v))}
             onSubmitEditing={handleSubmit}
-            placeholder="ACCESS CODE"
+            placeholder="Access code"
             placeholderTextColor={theme.colors.textMuted}
             returnKeyType="done"
             style={styles.input}
@@ -317,10 +334,12 @@ export function JoinCommunityScreen({
           {isSubmitting || savingEmail ? (
             <ActivityIndicator color={theme.colors.surface} size="small" />
           ) : (
-            <>
-              <Text style={styles.primaryButtonText}>Join community</Text>
+            <View style={styles.primaryButtonContent}>
+              <Text numberOfLines={1} style={styles.primaryButtonText}>
+                Join community
+              </Text>
               <Ionicons color={theme.colors.surface} name="arrow-forward" size={18} />
-            </>
+            </View>
           )}
         </Pressable>
 
@@ -328,11 +347,19 @@ export function JoinCommunityScreen({
           accessibilityRole="button"
           disabled={isSubmitting}
           onPress={onSkip}
-          style={({ pressed }) => [styles.secondaryButton, pressed && styles.topSkipButtonPressed]}
+          style={({ pressed }) => [
+            styles.secondaryButton,
+            isSubmitting && styles.secondaryButtonDisabled,
+            pressed && styles.secondaryButtonPressed,
+          ]}
         >
-          <Text style={styles.secondaryButtonText}>I don&apos;t have a code yet</Text>
+          <View style={styles.secondaryButtonContent}>
+            <Ionicons color={theme.colors.textPrimary} name="time-outline" size={18} />
+            <Text style={styles.secondaryButtonText}>I don&apos;t have a code yet</Text>
+          </View>
         </Pressable>
-      </View>
+        </View>
+      </ScrollView>
     </KeyboardAvoidingView>
   );
 }
@@ -341,9 +368,21 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
     root: {
       flex: 1,
-      justifyContent: "center",
       backgroundColor: theme.colors.background,
+    },
+    scrollContent: {
+      flexGrow: 1,
+      justifyContent: "center",
       paddingHorizontal: 24,
+    },
+    topBar: {
+      alignItems: "center",
+      flexDirection: "row",
+      marginBottom: 12,
+      minHeight: 42,
+    },
+    topBarSpacer: {
+      flex: 1,
     },
     topSkipButton: {
       alignItems: "center",
@@ -354,10 +393,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       minHeight: 42,
       justifyContent: "center",
       paddingHorizontal: 18,
-      position: "absolute",
-      right: 24,
-      top: Platform.OS === "ios" ? 58 : 34,
-      zIndex: 2,
     },
     topSkipButtonDisabled: {
       opacity: 0.5,
@@ -372,12 +407,16 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
     },
     card: {
+      alignSelf: "stretch",
       borderRadius: 28,
       backgroundColor: theme.colors.surface,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
+      overflow: "hidden",
       padding: 24,
       gap: 14,
+      maxWidth: "100%",
+      width: "100%",
       ...theme.shadows.card,
     },
     iconShell: {
@@ -390,11 +429,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     title: {
       color: theme.colors.textPrimary,
-      fontSize: 34,
-      lineHeight: 38,
+      fontSize: 30,
+      lineHeight: 34,
       fontFamily: "ClashDisplay-Semibold",
       fontWeight: "800",
-      letterSpacing: -1,
+      letterSpacing: -0.8,
     },
     subtitle: {
       color: theme.colors.textSecondary,
@@ -431,18 +470,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flex: 1,
       minWidth: 0,
       color: theme.colors.textPrimary,
-      fontSize: 22,
-      lineHeight: 26,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: 4,
-      paddingVertical: 12,
-    },
-    emailInput: {
       fontSize: 16,
-      letterSpacing: 0,
+      lineHeight: 22,
       fontFamily: "Satoshi-Medium",
       fontWeight: "600",
+      letterSpacing: 0,
+      paddingVertical: 12,
     },
     previewRow: {
       flexDirection: "row",
@@ -521,13 +554,16 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "600",
     },
     primaryButton: {
+      alignSelf: "stretch",
       minHeight: 54,
       borderRadius: 18,
       backgroundColor: theme.colors.primary,
-      flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
-      gap: 8,
+      maxWidth: "100%",
+      overflow: "hidden",
+      paddingHorizontal: 18,
+      width: "100%",
     },
     primaryButtonDisabled: {
       opacity: 0.45,
@@ -535,21 +571,53 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     primaryButtonPressed: {
       opacity: 0.88,
     },
+    primaryButtonContent: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 8,
+      justifyContent: "center",
+      maxWidth: "100%",
+    },
     primaryButtonText: {
       color: theme.colors.surface,
+      flexShrink: 1,
       fontSize: 16,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
     },
     secondaryButton: {
       alignItems: "center",
+      alignSelf: "stretch",
+      backgroundColor: theme.colors.surfaceMuted,
+      borderColor: theme.colors.border,
+      borderRadius: 18,
+      borderWidth: 1.5,
       justifyContent: "center",
-      minHeight: 44,
+      maxWidth: "100%",
+      minHeight: 52,
+      overflow: "hidden",
+      paddingHorizontal: 18,
+      width: "100%",
+    },
+    secondaryButtonDisabled: {
+      opacity: 0.5,
+    },
+    secondaryButtonPressed: {
+      backgroundColor: theme.colors.surfaceStrong,
+      opacity: 0.92,
+    },
+    secondaryButtonContent: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 8,
+      justifyContent: "center",
+      maxWidth: "100%",
     },
     secondaryButtonText: {
-      color: theme.colors.textSecondary,
-      fontSize: 14,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "600",
+      color: theme.colors.textPrimary,
+      flexShrink: 1,
+      fontSize: 15,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
     },
   });

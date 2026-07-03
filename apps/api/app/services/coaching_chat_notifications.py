@@ -214,12 +214,12 @@ def notify_new_chat_message(
 
 def get_chat_snapshot_for_profile(profile_id: str) -> List[Dict[str, Any]]:
     """Latest message per chat channel for polling clients on mobile."""
-    from app.services import coaching_client_chat, whop_chat
+    from app.services import coaching_chat_store
 
     clients = (
         get_coaching_supabase()
         .table("coaching_clients")
-        .select("id, coach_id, profile_id, name, preferred_name, email, whop_user_id")
+        .select("id, coach_id, profile_id, name, preferred_name, email")
         .eq("profile_id", profile_id)
         .eq("status", "active")
         .execute()
@@ -229,43 +229,38 @@ def get_chat_snapshot_for_profile(profile_id: str) -> List[Dict[str, Any]]:
     snapshots: List[Dict[str, Any]] = []
     for client in clients:
         coach_id = str(client.get("coach_id") or "")
-        if not coach_id:
+        client_id = str(client.get("id") or "")
+        if not coach_id or not client_id:
             continue
         coach_label = _coach_name(coach_id)
-        try:
-            user_id = coaching_client_chat.ensure_client_whop_user(str(client["id"]))
-        except Exception:
-            continue
+        my_author_id = coaching_chat_store.client_author_id(client_id)
 
         for kind in CHAT_KINDS:
             try:
-                room = coaching_client_chat._resolve_room_for_client(
-                    coach_id, str(client["id"]), kind=kind
+                latest = coaching_chat_store.latest_message(
+                    coach_id,
+                    kind,
+                    client_id=client_id if kind == "direct" else None,
                 )
-                channel_id = str(room.get("whop_channel_id") or "")
-                if not channel_id:
+                if not latest:
                     continue
-                messages = whop_chat.list_messages_as_user(
-                    user_id=user_id, channel_id=channel_id, limit=8
-                )
-                if not messages:
-                    continue
-                latest = messages[-1]
-                author = latest.get("user") if isinstance(latest.get("user"), dict) else {}
+                message = coaching_chat_store.to_chat_messages(
+                    [latest], coach_id=coach_id, coach_name=coach_label
+                )[0]
+                author = message.get("user") or {}
                 author_id = str(author.get("id") or "")
-                attachments = latest.get("attachments")
-                has_attachments = isinstance(attachments, list) and len(attachments) > 0
+                has_attachments = bool(message.get("attachments"))
                 snapshots.append(
                     {
                         "coach_id": coach_id,
                         "coach_name": coach_label,
                         "kind": kind,
-                        "message_id": str(latest.get("id") or ""),
-                        "created_at": latest.get("created_at"),
+                        "message_id": str(message.get("id") or ""),
+                        "created_at": message.get("created_at"),
                         "author_id": author_id,
                         "author_name": str(author.get("name") or "Someone"),
-                        "preview": _preview(str(latest.get("content") or ""), has_attachments=has_attachments),
-                        "is_mine": author_id == user_id,
+                        "preview": _preview(str(message.get("content") or ""), has_attachments=has_attachments),
+                        "is_mine": author_id == my_author_id,
                         "room_title": _room_title(kind, coach_label),
                     }
                 )

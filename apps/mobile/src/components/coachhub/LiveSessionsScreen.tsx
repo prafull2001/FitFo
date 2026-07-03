@@ -63,6 +63,7 @@ export function LiveSessionsScreen({
         coachName={coachName}
         themeMode={themeMode}
         onBack={() => setViewerSession(null)}
+        isPublic={Boolean(viewerSession.is_public)}
       />
     );
   }

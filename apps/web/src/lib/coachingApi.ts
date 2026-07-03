@@ -436,29 +436,44 @@ export type TwoOnOnePresaleStats = {
   full: boolean;
 };
 
-/** Live signup count for the 2:1 presale (e.g. 351 / 360). */
+/** Live signup count for the 2:1 presale (e.g. 391 people in). */
 export async function fetch2on1PresaleStats(): Promise<TwoOnOnePresaleStats> {
-  // Browser calls same-origin proxy — avoids cross-origin failures on the presale page.
-  const url =
+  const urls =
     typeof window !== "undefined"
-      ? "/api/coaching/2on1-presale/stats"
-      : `${COACHING_API_BASE}/2on1-presale/stats`;
-  const res = await fetch(url, { cache: "no-store" });
-  if (!res.ok) throw new CoachingApiError(res.status, `HTTP ${res.status}`);
-  return res.json() as Promise<TwoOnOnePresaleStats>;
+      ? ["/api/coaching/2on1-presale/stats", `${COACHING_API_BASE}/2on1-presale/stats`]
+      : [`${COACHING_API_BASE}/2on1-presale/stats`];
+
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) continue;
+      return (await res.json()) as TwoOnOnePresaleStats;
+    } catch {
+      /* try next URL */
+    }
+  }
+  throw new CoachingApiError(502, "stats_failed");
 }
 
 /** Server-side stats for SSR on the 2:1 presale page (returns null on failure). */
 export async function fetch2on1PresaleStatsServer(): Promise<TwoOnOnePresaleStats | null> {
-  try {
-    const res = await fetch(`${COACHING_API_BASE}/2on1-presale/stats`, {
-      next: { revalidate: 15 },
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as TwoOnOnePresaleStats;
-  } catch {
-    return null;
+  const { SITE_URL } = await import("./siteUrls");
+  const origin = SITE_URL.replace(/\/$/, "");
+  const urls = [
+    `${origin}/api/coaching/2on1-presale/stats`,
+    `${COACHING_API_BASE}/2on1-presale/stats`,
+  ];
+
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, { next: { revalidate: 15 } });
+      if (!res.ok) continue;
+      return (await res.json()) as TwoOnOnePresaleStats;
+    } catch {
+      /* try next URL */
+    }
   }
+  return null;
 }
 
 export async function fetchCheckoutStatus(sessionId: string): Promise<{
@@ -1886,11 +1901,11 @@ export function fetchCurrentCoachLive(): Promise<CoachLiveSession | { status: "n
   return request<CoachLiveSession | { status: "none" }>("/live/current", { auth: "coach" });
 }
 
-export function startCoachLive(title?: string): Promise<CoachLiveJoin> {
+export function startCoachLive(title?: string, isPublic = false): Promise<CoachLiveJoin> {
   return request<CoachLiveJoin>("/live/start", {
     auth: "coach",
     method: "POST",
-    body: { title },
+    body: { title, is_public: isPublic },
   });
 }
 

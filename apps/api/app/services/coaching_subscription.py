@@ -181,6 +181,19 @@ def cancel_subscription(
     get_coaching_supabase().table("coaching_entitlements").update(patch).eq(
         "id", ent["id"]
     ).execute()
+    if immediate:
+        try:
+            from app.services import coaching_client
+
+            client_id = ent.get("client_id")
+            if client_id:
+                coaching_client.release_client_roster_slot(str(client_id))
+        except Exception:
+            _LOG.warning(
+                "failed to release roster slot after immediate cancel (entitlement=%s)",
+                ent["id"],
+                exc_info=True,
+            )
     _LOG.info(
         "coaching subscription cancel requested (entitlement=%s, sub=%s, immediate=%s)",
         ent["id"],

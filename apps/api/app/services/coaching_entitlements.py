@@ -94,3 +94,113 @@ def require_entitlement(profile_id: str, coach_id: str) -> Dict[str, Any]:
     if not rows:
         raise PermissionError("no_entitlement")
     return rows[0]
+
+
+def is_community_member_for_coach(profile_id: str, coach_id: str) -> bool:
+    """True when the profile belongs to an active community owned by ``coach_id``."""
+    pid = str(profile_id or "").strip()
+    cid = str(coach_id or "").strip()
+    if not pid or not cid:
+        return False
+    supa = get_coaching_supabase()
+    try:
+        communities = (
+            supa.table("coaching_communities")
+            .select("id")
+            .eq("coach_id", cid)
+            .execute()
+            .data
+            or []
+        )
+        community_ids = [str(row["id"]) for row in communities if row.get("id")]
+        if not community_ids:
+            return False
+        members = (
+            supa.table("coaching_community_members")
+            .select("id")
+            .eq("profile_id", pid)
+            .eq("status", "active")
+            .in_("community_id", community_ids)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        return bool(members)
+    except Exception:
+        return False
+
+
+def community_coach_ids_for_profile(profile_id: str) -> List[str]:
+    """Coach ids for communities this profile actively belongs to."""
+    pid = str(profile_id or "").strip()
+    if not pid:
+        return []
+    supa = get_coaching_supabase()
+    try:
+        members = (
+            supa.table("coaching_community_members")
+            .select("community_id")
+            .eq("profile_id", pid)
+            .eq("status", "active")
+            .execute()
+            .data
+            or []
+        )
+        community_ids = [
+            str(row["community_id"]) for row in members if row.get("community_id")
+        ]
+        if not community_ids:
+            return []
+        communities = (
+            supa.table("coaching_communities")
+            .select("coach_id")
+            .in_("id", community_ids)
+            .execute()
+            .data
+            or []
+        )
+        out: List[str] = []
+        seen: set[str] = set()
+        for row in communities:
+            coach_id = str(row.get("coach_id") or "").strip()
+            if coach_id and coach_id not in seen:
+                seen.add(coach_id)
+                out.append(coach_id)
+        return out
+    except Exception:
+        return []
+
+
+def require_chat_access(profile_id: str, coach_id: str, *, kind: str) -> Dict[str, Any]:
+    """Gate native chat: paid entitlement, or community membership for shared rooms."""
+    normalized = (kind or "general").strip().lower()
+    if normalized == "community":
+        normalized = "general"
+
+    try:
+        ent = require_entitlement(profile_id, coach_id)
+        if not ent.get("client_id"):
+            from app.services.coaching_client import ensure_client_for_coach
+
+            client = ensure_client_for_coach(profile_id, coach_id)
+            if client:
+                ent = {**ent, "client_id": client.get("id")}
+        return ent
+    except PermissionError:
+        if normalized == "direct":
+            raise
+        if not is_community_member_for_coach(profile_id, coach_id):
+            raise PermissionError("no_entitlement") from None
+
+    from app.services.coaching_client import ensure_client_for_coach
+
+    client = ensure_client_for_coach(profile_id, coach_id)
+    if not client:
+        raise PermissionError("not_linked")
+    return {
+        "coach_id": coach_id,
+        "profile_id": profile_id,
+        "client_id": client.get("id"),
+        "access_active": True,
+    }

@@ -8,7 +8,7 @@ import { SITE_URL } from "@/lib/siteUrls";
 const OG_PATH = "/og/coaching-jacob-and-nuno.png";
 const TITLE = "2:1 Coaching with Jacob & Nuno";
 const DESCRIPTION =
-  "Two elite coaches. One mission: you. Custom training, weekly accountability — $100 charged today, then $100/mo.";
+  "Two elite coaches. One mission: you. Custom training, weekly accountability. $100 charged today, then $100/mo.";
 
 export const metadata: Metadata = {
   title: "Coaching with Jacob & Nuno",
@@ -26,7 +26,7 @@ export const metadata: Metadata = {
         url: OG_PATH,
         width: 1200,
         height: 630,
-        alt: "Jacob and Nuno — 2:1 Coaching on FitFo",
+        alt: "Jacob and Nuno, 2:1 Coaching on FitFo",
       },
     ],
   },
@@ -37,6 +37,8 @@ export const metadata: Metadata = {
     images: [OG_PATH],
   },
 };
+
+export const revalidate = 15;
 
 export default async function JacobAndNunoCoachingPage() {
   const stats = await fetch2on1PresaleStatsServer();

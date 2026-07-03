@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -32,7 +33,6 @@ import { CoachingIntakeCard } from "../components/coaching/CoachingIntakeCard";
 import { CoachHub } from "../components/coachhub/CoachHub";
 import { PlanExerciseNotes } from "../components/coachhub/PlanExerciseNotes";
 import { useCoachingHub } from "../hooks/useCoachingHub";
-import { CreatorSpotlightCard } from "./SavedWorkoutsScreen";
 
 interface CoachingScreenProps {
   me: CoachingClientMe | null;
@@ -42,7 +42,6 @@ interface CoachingScreenProps {
   onRefresh: () => void;
   onCompleteWorkout: (args: { week: number; day: number; name: string }) => Promise<void>;
   onSubmitIntake: (submission: CoachingIntakeSubmission) => Promise<void>;
-  onRequestPlanChanges: (request: string) => Promise<void>;
   onViewWorkoutLogs?: (sessionId: string) => void;
   onClaimCode?: (code: string) => Promise<void>;
   onOpenCreatorWorkouts?: () => void;
@@ -60,7 +59,6 @@ export function CoachingScreen({
   onRefresh,
   onCompleteWorkout,
   onSubmitIntake,
-  onRequestPlanChanges,
   onViewWorkoutLogs,
   onClaimCode,
   onOpenCreatorWorkouts,
@@ -79,10 +77,6 @@ export function CoachingScreen({
   const [claimCode, setClaimCode] = useState("");
   const [claimBusy, setClaimBusy] = useState(false);
   const [claimError, setClaimError] = useState<string | null>(null);
-  const [changeFormOpen, setChangeFormOpen] = useState(false);
-  const [changeRequest, setChangeRequest] = useState("");
-  const [changeBusy, setChangeBusy] = useState(false);
-  const [changeError, setChangeError] = useState<string | null>(null);
   const { catalog: coachingCoaches } = useCoachingCoaches();
   const coachName = me?.coach?.brand_name || me?.coach?.name || "Your coach";
   const needsIntakeGate = Boolean(me?.client?.id) && !me?.client?.intake_completed_at;
@@ -129,26 +123,6 @@ export function CoachingScreen({
   const canOpenCoachProfile = Boolean(coachProfile && onOpenCoachProfile);
   const planDelivery = me?.plan_delivery ?? null;
 
-  const submitPlanChange = async () => {
-    const note = changeRequest.trim();
-    if (!note || changeBusy) return;
-    setChangeBusy(true);
-    setChangeError(null);
-    try {
-      await onRequestPlanChanges(note);
-      setChangeRequest("");
-      setChangeFormOpen(false);
-    } catch (requestError) {
-      setChangeError(
-        requestError instanceof Error
-          ? requestError.message
-          : "We couldn't send your change request. Please try again.",
-      );
-    } finally {
-      setChangeBusy(false);
-    }
-  };
-
   const downloadNutritionPlan = async () => {
     const markdown = planDelivery?.nutrition_markdown?.trim();
     if (!markdown) return;
@@ -168,7 +142,8 @@ export function CoachingScreen({
         failOnCancel: false,
       });
     } catch (downloadError) {
-      setChangeError(
+      Alert.alert(
+        "Download failed",
         downloadError instanceof Error
           ? downloadError.message
           : "We couldn't download your nutrition plan. Please try again.",
@@ -226,7 +201,8 @@ export function CoachingScreen({
         planDelivery={planDelivery}
         recentSessions={me?.recent_sessions}
         onCompleteWorkout={onCompleteWorkout}
-        onRequestPlanChanges={onRequestPlanChanges}
+        onSubmitIntake={onSubmitIntake}
+        onLoadIntake={loadSavedIntake}
         onViewWorkoutLogs={onViewWorkoutLogs}
         onRefresh={() => {
           refetchHub();
@@ -256,17 +232,6 @@ export function CoachingScreen({
           <Text style={styles.title}>Coaching</Text>
         </View>
       </View>
-
-      {onOpenCreatorWorkouts ? (
-        <CreatorSpotlightCard
-          accessibilityLabel="Find more coaches"
-          eyebrow="DISCOVER"
-          onPress={onOpenCreatorWorkouts}
-          subtitle="Explore coaches and programs made for you"
-          theme={theme}
-          title="Find more coaches"
-        />
-      ) : null}
 
       {loading && !me ? (
         <View style={styles.center}>
@@ -343,19 +308,16 @@ export function CoachingScreen({
 
           {planDelivery ? (
             <PlanDeliveryCard
+              clientId={me.client?.id}
               coachName={coachName}
-              changeBusy={changeBusy}
-              changeError={changeError}
-              changeFormOpen={changeFormOpen}
-              changeRequest={changeRequest}
-              onChangeRequest={setChangeRequest}
               onDownload={downloadNutritionPlan}
-              onRefresh={onRefresh}
-              onRequestChanges={() => setChangeFormOpen((open) => !open)}
-              onSubmitChange={() => void submitPlanChange()}
+              onLoadIntake={loadSavedIntake}
+              onRefresh={refreshAll}
+              onSubmitIntake={onSubmitIntake}
               plan={planDelivery}
               styles={styles}
               theme={theme}
+              themeMode={themeMode}
             />
           ) : null}
 
@@ -484,33 +446,27 @@ export function CoachingScreen({
 }
 
 function PlanDeliveryCard({
+  clientId,
   coachName,
-  changeBusy,
-  changeError,
-  changeFormOpen,
-  changeRequest,
-  onChangeRequest,
   onDownload,
+  onLoadIntake,
   onRefresh,
-  onRequestChanges,
-  onSubmitChange,
+  onSubmitIntake,
   plan,
   styles,
   theme,
+  themeMode = "dark",
 }: {
+  clientId?: string | null;
   coachName: string;
-  changeBusy: boolean;
-  changeError: string | null;
-  changeFormOpen: boolean;
-  changeRequest: string;
-  onChangeRequest: (value: string) => void;
   onDownload: () => void;
+  onLoadIntake: () => Promise<CoachingIntakeSubmission | null>;
   onRefresh: () => void;
-  onRequestChanges: () => void;
-  onSubmitChange: () => void;
+  onSubmitIntake: (submission: CoachingIntakeSubmission) => Promise<void>;
   plan: CoachingPlanDelivery;
   styles: ReturnType<typeof createStyles>;
   theme: ReturnType<typeof getTheme>;
+  themeMode?: ThemeMode;
 }) {
   const pendingReview = plan.status === "pending_review";
   const waiting = pendingReview || plan.status === "queued" || plan.status === "generating";
@@ -560,10 +516,16 @@ function PlanDeliveryCard({
               Your coach is building your program from your brief. You&apos;ll get a notification when it&apos;s ready.
             </Text>
           )}
-          <Pressable onPress={onRefresh} style={styles.planSecondaryBtn}>
-            <Ionicons color={theme.colors.primary} name="refresh" size={16} />
-            <Text style={styles.planSecondaryBtnText}>Check status</Text>
-          </Pressable>
+          <CoachingIntakeCard
+            clientId={clientId}
+            coachName={coachName}
+            completed
+            onSubmit={onSubmitIntake}
+            onLoadIntake={onLoadIntake}
+            onCompleted={onRefresh}
+            variant="plan-update"
+            themeMode={themeMode}
+          />
         </>
       ) : ready ? (
         <>
@@ -573,7 +535,7 @@ function PlanDeliveryCard({
           {plan.change_pending ? (
             <View style={styles.planPendingNote}>
               <Ionicons color={theme.colors.primary} name="time-outline" size={16} />
-              <Text style={styles.planPendingText}>Update requested</Text>
+              <Text style={styles.planPendingText}>Update in progress</Text>
             </View>
           ) : null}
           {nutrition ? (
@@ -592,41 +554,17 @@ function PlanDeliveryCard({
               <Ionicons color={theme.colors.surface} name="download-outline" size={17} />
               <Text style={styles.planPrimaryBtnText}>Download diet plan</Text>
             </Pressable>
-            <Pressable onPress={onRequestChanges} style={styles.planSecondaryBtn}>
-              <Text style={styles.planSecondaryBtnText}>
-                {changeFormOpen ? "Cancel" : "Request changes"}
-              </Text>
-            </Pressable>
           </View>
-          {changeFormOpen ? (
-            <View style={styles.changeForm}>
-              <Text style={styles.changeLabel}>What would you like changed?</Text>
-              <TextInput
-                multiline
-                onChangeText={onChangeRequest}
-                placeholder="More training days, food preferences, an exercise to avoid…"
-                placeholderTextColor={theme.colors.textMuted}
-                style={styles.changeInput}
-                textAlignVertical="top"
-                value={changeRequest}
-              />
-              {changeError ? <Text style={styles.changeError}>{changeError}</Text> : null}
-              <Pressable
-                disabled={!changeRequest.trim() || changeBusy}
-                onPress={onSubmitChange}
-                style={[
-                  styles.planPrimaryBtn,
-                  !changeRequest.trim() || changeBusy ? styles.planBtnDisabled : null,
-                ]}
-              >
-                {changeBusy ? (
-                  <ActivityIndicator color={theme.colors.surface} size="small" />
-                ) : (
-                  <Text style={styles.planPrimaryBtnText}>Send request</Text>
-                )}
-              </Pressable>
-            </View>
-          ) : null}
+          <CoachingIntakeCard
+            clientId={clientId}
+            coachName={coachName}
+            completed
+            onSubmit={onSubmitIntake}
+            onLoadIntake={onLoadIntake}
+            onCompleted={onRefresh}
+            variant="plan-update"
+            themeMode={themeMode}
+          />
         </>
       ) : (
         <>
@@ -638,7 +576,6 @@ function PlanDeliveryCard({
           </Pressable>
         </>
       )}
-      {!changeFormOpen && changeError ? <Text style={styles.changeError}>{changeError}</Text> : null}
     </View>
   );
 }

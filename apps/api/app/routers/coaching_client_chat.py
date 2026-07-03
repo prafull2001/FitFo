@@ -1,18 +1,19 @@
 """Client-facing chat endpoints (FitFo profile JWT, entitlement-gated).
 
-Members mint a Whop embedded-chat token and open their coach's community room or
-a private direct thread. Whop secret-key calls live in app.services.whop_chat.
+Members read and post their coach's shared rooms (announcements/general/ask)
+and their private direct thread. Messages are stored natively in Supabase
+(``coaching_chat_messages``) — see app.services.coaching_chat_store.
 """
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from app.routers.deps import require_profile_id
-from app.services import coaching_chat_media, coaching_client_chat, coaching_entitlements, whop_chat
+from app.services import coaching_chat_media, coaching_client_chat, coaching_entitlements
 from app.services.coaching_db import SupabaseNotConfiguredError
 
 router = APIRouter(prefix="/coaching/client/chat", tags=["coaching-client-chat"])
@@ -26,34 +27,14 @@ class SendChatMessageRequest(BaseModel):
     content: str = Field(..., min_length=1, max_length=5000)
 
 
-def _require_chat() -> None:
-    if not whop_chat.is_configured():
-        raise HTTPException(status_code=503, detail="chat_unavailable")
-
-
-def _handle_whop_error(exc: Exception) -> HTTPException:
-    if isinstance(exc, whop_chat.WhopPlaceholderNotConfiguredError):
-        return HTTPException(status_code=503, detail="whop_placeholder_not_configured")
-    if isinstance(exc, whop_chat.WhopNotConfiguredError):
-        return HTTPException(status_code=503, detail="chat_unavailable")
-    if isinstance(exc, whop_chat.WhopMissingDmPermissionError):
-        return HTTPException(status_code=409, detail="whop_missing_dm_permission")
-    if isinstance(exc, whop_chat.WhopMissingEmailError):
-        return HTTPException(status_code=409, detail="whop_missing_email")
-    if isinstance(exc, whop_chat.WhopChatError):
-        return HTTPException(status_code=getattr(exc, "status_code", 502), detail=str(exc))
-    return HTTPException(status_code=500, detail=f"chat_error: {exc}")
-
-
 @router.get("/config")
 def chat_config(_profile_id: str = Depends(require_profile_id)) -> Dict[str, Any]:
-    return {"enabled": whop_chat.is_configured()}
+    return {"enabled": True}
 
 
 @router.get("/snapshot")
 def chat_snapshot(profile_id: str = Depends(require_profile_id)) -> Dict[str, Any]:
     """Latest message per chat channel — used for mobile background notifications."""
-    _require_chat()
     try:
         from app.services import coaching_chat_notifications
 
@@ -105,38 +86,33 @@ def set_chat_mute(
         raise HTTPException(status_code=400, detail=f"Could not update chat mute: {exc}") from exc
 
 
-@router.post("/token")
-def chat_token(profile_id: str = Depends(require_profile_id)) -> Dict[str, str]:
-    _require_chat()
-    try:
-        return {"token": coaching_client_chat.mint_client_chat_token(profile_id)}
-    except PermissionError:
-        raise HTTPException(status_code=403, detail="not_linked")
-    except SupabaseNotConfiguredError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except Exception as exc:  # noqa: BLE001 — normalize Whop failures to HTTP
-        raise _handle_whop_error(exc) from exc
-
-
 @router.post("/community/open")
 def open_community(
     body: OpenRoomRequest,
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
-    _require_chat()
     try:
-        ent = coaching_entitlements.require_entitlement(profile_id, body.coach_id)
+        ent = coaching_entitlements.require_chat_access(
+            profile_id, body.coach_id, kind="general"
+        )
         client_id = ent.get("client_id")
+        if not client_id:
+            from app.services.coaching_client import ensure_client_for_coach
+
+            client = ensure_client_for_coach(profile_id, body.coach_id)
+            client_id = (client or {}).get("id")
         if not client_id:
             raise HTTPException(status_code=409, detail="client_not_linked")
         room = coaching_client_chat.get_or_create_community_room(body.coach_id, client_id)
         return {"room_id": room.get("id"), "whop_channel_id": room.get("whop_channel_id")}
-    except PermissionError:
-        raise HTTPException(status_code=403, detail="no_entitlement")
+    except HTTPException:
+        raise
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
-        raise _handle_whop_error(exc) from exc
+        raise HTTPException(status_code=500, detail=f"chat_error: {exc}") from exc
 
 
 @router.post("/direct/open")
@@ -144,7 +120,6 @@ def open_direct(
     body: OpenRoomRequest,
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
-    _require_chat()
     try:
         ent = coaching_entitlements.require_entitlement(profile_id, body.coach_id)
         client_id = ent.get("client_id")
@@ -159,7 +134,7 @@ def open_direct(
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
-        raise _handle_whop_error(exc) from exc
+        raise HTTPException(status_code=500, detail=f"chat_error: {exc}") from exc
 
 
 def _message_payload(message: Dict[str, Any]) -> Dict[str, Any]:
@@ -212,11 +187,10 @@ def list_messages(
     coach_id: str,
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
-    _require_chat()
     if kind not in coaching_client_chat.CLIENT_CHAT_KINDS:
         raise HTTPException(status_code=404, detail="chat_not_found")
     try:
-        coaching_entitlements.require_entitlement(profile_id, coach_id)
+        coaching_entitlements.require_chat_access(profile_id, coach_id, kind=kind)
         result = coaching_client_chat.get_messages_for_client(
             profile_id, coach_id, kind=kind
         )
@@ -229,13 +203,16 @@ def list_messages(
             "messages": [_message_payload(message) for message in result["messages"]],
         }
     except PermissionError as exc:
-        if str(exc) == "announcements_read_only":
+        detail = str(exc)
+        if detail in {"no_entitlement", "not_linked"}:
+            raise HTTPException(status_code=403, detail=detail) from exc
+        if detail == "announcements_read_only":
             raise HTTPException(status_code=403, detail="announcements_read_only") from exc
         raise HTTPException(status_code=403, detail="no_entitlement") from exc
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
-        raise _handle_whop_error(exc) from exc
+        raise HTTPException(status_code=500, detail=f"chat_error: {exc}") from exc
 
 
 @router.post("/{kind}/{coach_id}/messages")
@@ -245,17 +222,18 @@ def send_message(
     body: SendChatMessageRequest,
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
-    _require_chat()
     if kind not in coaching_client_chat.CLIENT_CHAT_KINDS:
         raise HTTPException(status_code=404, detail="chat_not_found")
     try:
-        coaching_entitlements.require_entitlement(profile_id, coach_id)
+        coaching_entitlements.require_chat_access(profile_id, coach_id, kind=kind)
         message = coaching_client_chat.send_message_for_client(
             profile_id, coach_id, kind=kind, content=body.content
         )
         return {"message": _message_payload(message)}
     except PermissionError as exc:
         detail = str(exc)
+        if detail in {"no_entitlement", "not_linked"}:
+            raise HTTPException(status_code=403, detail=detail) from exc
         if detail in {"announcements_read_only", "uploads_not_allowed", "member_muted"}:
             raise HTTPException(status_code=403, detail=detail) from exc
         raise HTTPException(status_code=403, detail="no_entitlement") from exc
@@ -266,7 +244,7 @@ def send_message(
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
-        raise _handle_whop_error(exc) from exc
+        raise HTTPException(status_code=500, detail=f"chat_error: {exc}") from exc
 
 
 @router.post("/{kind}/{coach_id}/messages/media")
@@ -277,11 +255,10 @@ async def send_message_with_media(
     content: str = Form(default=""),
     file: UploadFile = File(...),
 ) -> Dict[str, Any]:
-    _require_chat()
     if kind not in coaching_client_chat.CLIENT_CHAT_KINDS:
         raise HTTPException(status_code=404, detail="chat_not_found")
     try:
-        coaching_entitlements.require_entitlement(profile_id, coach_id)
+        coaching_entitlements.require_chat_access(profile_id, coach_id, kind=kind)
         raw = await file.read()
         media_type, filename, _is_video = coaching_chat_media.validate_chat_media(
             raw,
@@ -300,6 +277,8 @@ async def send_message_with_media(
         return {"message": _message_payload(message)}
     except PermissionError as exc:
         detail = str(exc)
+        if detail in {"no_entitlement", "not_linked"}:
+            raise HTTPException(status_code=403, detail=detail) from exc
         if detail in {"announcements_read_only", "uploads_not_allowed", "member_muted"}:
             raise HTTPException(status_code=403, detail=detail) from exc
         raise HTTPException(status_code=403, detail="no_entitlement") from exc
@@ -310,4 +289,4 @@ async def send_message_with_media(
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
-        raise _handle_whop_error(exc) from exc
+        raise HTTPException(status_code=500, detail=f"chat_error: {exc}") from exc

@@ -10,6 +10,7 @@ from typing import Any, Mapping, Optional, Sequence
 
 from app.data import exercise_catalog as cat
 from app.services import coaching_goal_anchors as ga
+from app.services import coaching_goal_prescriptions as rx
 from app.services import coaching_template_library as lib
 from app.services.client_training_profile import ClientTrainingProfile
 
@@ -212,6 +213,7 @@ def _adapt_exercise(
     goal_ctx: ga.GoalAnchorContext,
     summary: list[str],
     warnings: list[str],
+    prescription: Optional[rx.GoalPrescription] = None,
 ) -> dict:
     chosen_id = ex.exercise_id
     chosen_name = ex.exercise_name
@@ -231,6 +233,7 @@ def _adapt_exercise(
                 pain_flags=profile.pain_flags,
                 experience_level=profile.experience_level,
                 equipment_tokens=equip_tokens,
+                pain_severity=profile.pain_severity,
             )
             if sub is None or sub.id in exclude:
                 sub = _generic_group_sub(ex.substitution_group, exclude)
@@ -251,6 +254,7 @@ def _adapt_exercise(
             anchors=goal_ctx.anchors,
             experience_level=profile.experience_level,
             equipment_tokens=equip_tokens,
+            pain_severity=profile.pain_severity,
         )
         if sub is not None and reason:
             summary.append(reason)
@@ -281,26 +285,74 @@ def _adapt_exercise(
         warnings.append(f"'{chosen_name}' did not resolve to a catalog exercise.")
         chosen_id = None
 
+    # 4) goal prescription — reshape sets/reps/rest for the client's goal.
+    role = rx.classify_slot(entry, ex.slot_index, ex.priority_slot)
+    sets = ex.sets
+    reps = ex.rep_range
+    rest_sec = ex.rest_seconds_max
+    if prescription is not None:
+        slot = rx.slot_rx(prescription, role)
+        if slot.reps:
+            reps = slot.reps
+        if slot.rest:
+            rest_sec = slot.rest[1]
+        if slot.sets_delta:
+            sets = max(1, min(5, sets + slot.sets_delta))
+
     return {
         "name": chosen_name,
         "exercise_id": chosen_id,
-        "sets": ex.sets,
-        "reps": ex.rep_range,
-        "rest_sec": ex.rest_seconds_max,
+        "sets": sets,
+        "reps": reps,
+        "rest_sec": rest_sec,
         "notes": ex.cue,
         "priority_slot": ex.priority_slot,
         "substitution_group": ex.substitution_group,
+        "role": role,
+        "cue": ex.cue,
     }
 
 
-def _bias_weak_points(adapted: list[dict], weak_points: Sequence[str]) -> list[dict]:
+def _bias_weak_points(
+    adapted: list[dict],
+    weak_points: Sequence[str],
+    *,
+    add_volume: bool = True,
+) -> list[dict]:
+    """Move weak-point accessories up AND give them extra volume.
+
+    Reordering alone is not how a coach brings up a lagging body part — the
+    first two matching accessories in a day also get one extra set.
+    """
     if not adapted:
         return adapted
     head, tail = adapted[:1], adapted[1:]  # keep main compound first
     wp = set(weak_points)
     prioritized = [e for e in tail if _matches_weak_point(e, wp)]
     rest = [e for e in tail if not _matches_weak_point(e, wp)]
+    if add_volume:
+        for e in prioritized[:2]:
+            try:
+                e["sets"] = min(4, int(e["sets"]) + 1)
+                e["weak_point_focus"] = True
+            except (TypeError, ValueError):
+                continue
     return head + prioritized + rest
+
+
+def _cap_isolation_slots(adapted: list[dict], cap: int, weak_points: Sequence[str]) -> list[dict]:
+    """Trim isolation slots beyond ``cap`` per day, keeping weak-point work first."""
+    wp = set(weak_points)
+    isolation = [e for e in adapted if e.get("role") == rx.ROLE_ISOLATION]
+    if len(isolation) <= cap:
+        return adapted
+    # Keep isolation that targets a declared weak point, then earliest slots.
+    keep = sorted(
+        isolation,
+        key=lambda e: (not _matches_weak_point(e, wp), isolation.index(e)),
+    )[:cap]
+    keep_ids = {id(e) for e in keep}
+    return [e for e in adapted if e.get("role") != rx.ROLE_ISOLATION or id(e) in keep_ids]
 
 
 def _matches_weak_point(ex: dict, wp: set[str]) -> bool:
@@ -329,10 +381,22 @@ def _default_days(n: int) -> list[int]:
             5: [0, 1, 2, 4, 5], 6: [0, 1, 2, 4, 5, 6]}.get(max(1, min(6, n)), [0, 2, 4])
 
 
+def _recovery_markers(recovery: dict) -> int:
+    """Count independent poor-recovery signals instead of an all-or-nothing flag."""
+    return sum((
+        str(recovery.get("sleep") or "") == "under_5",
+        str(recovery.get("stress") or "") == "high",
+        str(recovery.get("soreness") or "") == "soreness_affects_workouts",
+    ))
+
+
 def _poor_recovery(recovery: dict) -> bool:
-    return (str(recovery.get("sleep") or "") == "under_5"
-            or str(recovery.get("stress") or "") == "high"
-            or str(recovery.get("soreness") or "") == "soreness_affects_workouts")
+    """Volume cut only when recovery is compromised on multiple fronts (or
+    soreness already interferes with training). A single stressor gets a
+    coaching note, not a permanently smaller program."""
+    if str(recovery.get("soreness") or "") == "soreness_affects_workouts":
+        return True
+    return _recovery_markers(recovery) >= 2
 
 
 def _placeholder_week(week: int, total_weeks: int) -> dict:
@@ -344,7 +408,14 @@ def _placeholder_week(week: int, total_weeks: int) -> dict:
     }
 
 
-def _reps_for_week(base_reps: str, week: int, label: str, *, simplify: bool = False) -> str:
+def _reps_for_week(
+    base_reps: str,
+    week: int,
+    label: str,
+    *,
+    simplify: bool = False,
+    progression_mode: str = "reps",
+) -> str:
     """Vary rep prescription by week phase instead of copy-pasting."""
     if simplify or label == "Deload":
         if "-" in base_reps:
@@ -353,6 +424,9 @@ def _reps_for_week(base_reps: str, week: int, label: str, *, simplify: bool = Fa
                 return f"{max(1, int(lo))}-{max(int(lo), int(hi) - 2)}"
             except ValueError:
                 return base_reps
+        return base_reps
+    if progression_mode == "load":
+        # Strength-style blocks hold the rep range; the load moves instead.
         return base_reps
     if label == "Foundation" and week == 1:
         return base_reps
@@ -367,7 +441,12 @@ def _reps_for_week(base_reps: str, week: int, label: str, *, simplify: bool = Fa
     return base_reps
 
 
-def _progression_hint_for_week(week: int, label: str, adjustment_notes: Sequence[str]) -> str:
+def _progression_hint_for_week(
+    week: int,
+    label: str,
+    adjustment_notes: Sequence[str],
+    prescription: Optional[rx.GoalPrescription] = None,
+) -> str:
     if adjustment_notes:
         return adjustment_notes[0]
     if label == "Deload":
@@ -377,6 +456,8 @@ def _progression_hint_for_week(week: int, label: str, adjustment_notes: Sequence
     if label == "Foundation":
         return "Week {0}: dial in form and find working weights; add 2.5–5 lb on upper / 5–10 lb on lower when you hit top reps.".format(week)
     if label == "Build":
+        if prescription is not None and prescription.progression_rule:
+            return prescription.progression_rule
         return "Progressive overload: add the smallest load jump on compound lifts when you hit the top reps with good form."
     if label == "Performance":
         return "Peak week: push compound top sets for rep PRs, then add load next cycle if everything felt clean."
@@ -402,6 +483,7 @@ def generate_week_from_blueprint(
         label = "Recovery"
         intensity_note = "Hold loads, reduce accessories, and prioritize sleep and form."
 
+    prescription = rx.resolve_prescription(profile.goal, profile.secondary_goal)
     workouts: list[dict] = []
     scheduled: list[dict] = []
     notes = list(adjustment_notes or [])
@@ -411,12 +493,19 @@ def generate_week_from_blueprint(
         ex_rows = []
         for j, ex in enumerate(bp["exercises"]):
             sets = ex["sets"]
+            role = str(ex.get("role") or (rx.ROLE_MAIN if j == 0 else rx.ROLE_COMPOUND))
             if label in {"Deload", "Recovery"}:
                 sets = max(2, sets - 1)
-            elif drop_one_accessory and j > 0 and sets > 1:
+            elif drop_one_accessory and j > 0 and sets > 1 and not ex.get("weak_point_focus"):
                 sets = sets - 1
-            reps = _reps_for_week(str(ex["reps"]), week, label, simplify=simplify)
-            is_anchor = j == 0 or ga.is_anchor_pattern(
+            reps = _reps_for_week(
+                str(ex["reps"]), week, label,
+                simplify=simplify,
+                progression_mode=prescription.progression_mode,
+            )
+            # Anchor call-outs belong on the day's main lift only — a leg press
+            # sharing the squat pattern is not "the anchor for your squat goal".
+            is_anchor = role == rx.ROLE_MAIN and ga.is_anchor_pattern(
                 ga.pattern_for_substitution_group(str(ex.get("substitution_group") or "")),
                 goal_ctx.anchors,
             )
@@ -431,11 +520,13 @@ def generate_week_from_blueprint(
                 experience_level=profile.experience_level,
                 injuries_text=goal_ctx.injuries_text,
                 is_anchor_slot=is_anchor,
-                progression_hint=_progression_hint_for_week(week, label, notes) if j == 0 else "",
+                progression_hint=_progression_hint_for_week(week, label, notes, prescription) if j == 0 else "",
+                cue=str(ex.get("cue") or ex.get("notes") or ""),
+                effort_text=rx.effort_text(prescription, role, profile.intensity_comfort),
+                pain_severity=profile.pain_severity,
             )
-            if j > 0 and week > 1:
-                # Accessories: rotate emphasis so weeks are not copy-paste.
-                note = f"{ex.get('notes') or 'Focus on controlled tempo.'} Week {week}: {note[:220]}"
+            if ex.get("weak_point_focus"):
+                note = f"{note} Extra set here on purpose — this is one of your priority areas."
             ex_rows.append({
                 "name": ex["name"],
                 "exercise_id": ex["exercise_id"],
@@ -444,6 +535,7 @@ def generate_week_from_blueprint(
                 "rest_sec": ex["rest_sec"],
                 "notes": note,
                 "substitution_group": ex.get("substitution_group"),
+                "role": role,
             })
         workouts.append({
             "day": di + 1,
@@ -463,7 +555,7 @@ def generate_week_from_blueprint(
             "reps": primary["reps"],
             "duration": template.session_length_minutes,
             "exercises": ex_rows,
-            "note": intensity_note,
+            "note": " ".join(p for p in (intensity_note, prescription.day_note) if p),
         })
 
     week_doc = {
@@ -485,15 +577,25 @@ def build_program_blueprint(
     summary: list[str] = []
     warnings: list[str] = []
     goal_ctx = _goal_context(client_profile, goal_detail=goal_detail)
+    prescription = rx.resolve_prescription(client_profile.goal, client_profile.secondary_goal)
+    if prescription.adaptation_note:
+        summary.append(prescription.adaptation_note)
     cap = 5 if client_profile.session_length == "under_45" else None
+    tight_session = client_profile.session_length == "under_45"
     blueprint_days: list[dict] = []
     for day in template.days:
         adapted = [
-            _adapt_exercise(ex, client_profile, goal_ctx, summary, warnings)
+            _adapt_exercise(ex, client_profile, goal_ctx, summary, warnings, prescription)
             for ex in day.exercises
         ]
+        if prescription.isolation_slot_cap is not None:
+            adapted = _cap_isolation_slots(
+                adapted, prescription.isolation_slot_cap, client_profile.weak_points
+            )
         if client_profile.weak_points:
-            adapted = _bias_weak_points(adapted, client_profile.weak_points)
+            adapted = _bias_weak_points(
+                adapted, client_profile.weak_points, add_volume=not tight_session
+            )
         if cap is not None and len(adapted) > cap:
             adapted = adapted[:cap]
             summary.append(f"Capped {day.day_name} to {cap} exercises for your time budget.")
@@ -520,6 +622,13 @@ def adapt_template_to_client(
     drop_one_accessory = _poor_recovery(client_profile.recovery)
     if drop_one_accessory:
         summary.append("Reduced accessory volume by one set due to limited recovery.")
+    elif _recovery_markers(client_profile.recovery) == 1:
+        summary.append(
+            "One recovery stressor noted — volume kept as written, but weekly "
+            "check-ins will pull it back if fatigue shows up."
+        )
+
+    prescription = rx.resolve_prescription(client_profile.goal, client_profile.secondary_goal)
 
     blueprint_days, goal_ctx, bp_summary, bp_warnings = build_program_blueprint(
         template, client_profile, goal_detail=goal_detail
@@ -586,6 +695,11 @@ def adapt_template_to_client(
                 "planned_weeks": template.length_weeks,
                 "generated_through": generate_through,
                 "goal_anchors": [{"pattern": a.pattern, "label": a.label} for a in goal_ctx.anchors],
+                "goal_prescription": {
+                    "goal": prescription.goal,
+                    "label": prescription.label,
+                    "progression_mode": prescription.progression_mode,
+                },
             },
         },
         warnings=warnings,

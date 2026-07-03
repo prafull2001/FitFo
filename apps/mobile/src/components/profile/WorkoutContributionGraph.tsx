@@ -9,6 +9,8 @@ import { getTheme, type ThemeMode } from "../../theme";
 interface WorkoutContributionGraphProps {
   graph: ContributionGraph;
   themeMode?: ThemeMode;
+  /** Plain layout for tabbed profile views — no outer card chrome. */
+  variant?: "card" | "plain";
 }
 
 const GAP = 3;
@@ -34,6 +36,7 @@ function intensityAlpha(count: number, maxCount: number): number {
 export function WorkoutContributionGraph({
   graph,
   themeMode = "dark",
+  variant = "card",
 }: WorkoutContributionGraphProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -42,12 +45,8 @@ export function WorkoutContributionGraph({
 
   const columns = useMemo(() => graph.weeks, [graph.weeks]);
 
-  return (
-    <ProfileSection
-      subtitle={`${graph.totalDays} active ${graph.totalDays === 1 ? "day" : "days"}`}
-      themeMode={themeMode}
-      title="Activity"
-    >
+  const body = (
+    <>
       <View style={styles.gridRow}>
         <View style={styles.weekdayCol}>
           {WEEKDAY_LABELS.map((label, index) => (
@@ -89,6 +88,20 @@ export function WorkoutContributionGraph({
         <View style={[styles.legendCell, { backgroundColor: theme.colors.primary }]} />
         <Text style={styles.legendText}>More</Text>
       </View>
+    </>
+  );
+
+  if (variant === "plain") {
+    return <View style={styles.plainWrap}>{body}</View>;
+  }
+
+  return (
+    <ProfileSection
+      subtitle={`${graph.totalDays} active ${graph.totalDays === 1 ? "day" : "days"}`}
+      themeMode={themeMode}
+      title="Activity"
+    >
+      {body}
     </ProfileSection>
   );
 }
@@ -104,6 +117,10 @@ function withAlpha(hex: string, alpha: number): string {
 
 const createStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
+    plainWrap: {
+      gap: 10,
+      paddingTop: 4,
+    },
     gridRow: {
       flexDirection: "row",
       alignItems: "stretch",

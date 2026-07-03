@@ -157,7 +157,6 @@ import {
   listWorkoutPosts,
   patchProfile,
   redeemReferralCode,
-  requestCoachingPlanChanges,
   saveInstagramHandle,
   instagramHandleSaveErrorMessage,
   saveOnboarding,
@@ -321,6 +320,14 @@ import { TrialExplainerScreen } from "./src/screens/TrialExplainerScreen";
 import { InstagramHandleScreen } from "./src/screens/InstagramHandleScreen";
 import { JoinCommunityScreen } from "./src/screens/JoinCommunityScreen";
 import {
+  isIntakeReviewCompleted,
+  isOnboardingReviewCompleted,
+  markIntakeReviewCompleted,
+  markOnboardingReviewCompleted,
+} from "./src/lib/onboardingReviewPrompt";
+import { OnboardingReviewScreen } from "./src/screens/OnboardingReviewScreen";
+import { ReviewPromptModal } from "./src/components/ReviewPromptModal";
+import {
   clearCommunityJoinPending,
   isCommunityJoinPending,
   isCommunityJoinSkipped,
@@ -340,6 +347,8 @@ import { ProfileScreen } from "./src/screens/ProfileScreen";
 import { ReferralScreen } from "./src/screens/ReferralScreen";
 import { CoachingScreen } from "./src/screens/CoachingScreen";
 import { CoachingTabScreen } from "./src/screens/CoachingTabScreen";
+import { PublicLiveBanner } from "./src/components/coachhub/PublicLiveBanner";
+import { PublicLivesScreen } from "./src/components/coachhub/PublicLivesScreen";
 import type { CoachingSection } from "./src/components/coaching/CoachingSectionNav";
 import { SettingsScreen } from "./src/screens/SettingsScreen";
 import {
@@ -363,6 +372,8 @@ import {
   parseCoachingChatNotificationData,
   syncCoachingChatNotifications,
 } from "./src/lib/coachingChatNotifications";
+// Push `data.kind` for "a coach is live now" (server: coaching_notifications.notify_live_started).
+const COACHING_LIVE_NOTIFICATION_KIND = "coaching-live";
 import { isCoachingChatMuted, syncCoachingChatMutesFromServer } from "./src/lib/coachingChatMute";
 import {
   PostComposerModal,
@@ -586,7 +597,7 @@ function presentScheduleConflictAlert(
   });
 }
 
-const AUTH_LANDING_AUTH_INDEX = 5;
+const AUTH_LANDING_AUTH_INDEX = 11;
 const ADD_WORKOUT_MODAL_DISMISSAL_BUFFER_MS = 360;
 const POST_SIGNUP_HUB_GUIDANCE_ENABLED = false;
 
@@ -891,6 +902,8 @@ export default function App() {
   // After a new signup finishes onboarding we surface the "Join your community"
   // step, where the user enters the access code their coach DM'd them.
   const [pendingCommunityJoin, setPendingCommunityJoin] = useState(false);
+  const [pendingOnboardingReview, setPendingOnboardingReview] = useState(false);
+  const [intakeReviewPromptVisible, setIntakeReviewPromptVisible] = useState(false);
   const [isClaimingCommunity, setIsClaimingCommunity] = useState(false);
   // After joining a coach's community, confirm the Fitfo Pro grant. Holds the
   // coach name for the confirmation copy; null means the modal is hidden.
@@ -919,6 +932,8 @@ export default function App() {
     coachId: string;
     kind: CoachingChatKind;
   } | null>(null);
+  const [pendingPublicLive, setPendingPublicLive] = useState(false);
+  const [showPublicLives, setShowPublicLives] = useState(false);
   const [isCoachHubVisible, setIsCoachHubVisible] = useState(false);
   const [selectedCreator, setSelectedCreator] = useState<
     CreatorWorkoutCatalog | null
@@ -1380,6 +1395,10 @@ export default function App() {
         return;
       }
       if (!(await isCommunityJoinPending(currentUser.id))) {
+        return;
+      }
+      if (!(await isOnboardingReviewCompleted(currentUser.id))) {
+        setPendingOnboardingReview(true);
         return;
       }
       try {
@@ -2033,6 +2052,27 @@ export default function App() {
     setPendingCoachingChat(parsed);
   }, []);
 
+  const openPublicLives = useCallback(() => {
+    setShowPublicLives(true);
+    setCoachingHubImmersive(true);
+  }, []);
+
+  const closePublicLives = useCallback(() => {
+    setShowPublicLives(false);
+    setCoachingHubImmersive(false);
+  }, []);
+
+  useEffect(() => {
+    if (!pendingPublicLive) return;
+    openPublicLives();
+    setPendingPublicLive(false);
+  }, [openPublicLives, pendingPublicLive]);
+
+  const openLiveFromNotification = useCallback(() => {
+    setActiveTab("saved");
+    setPendingPublicLive(true);
+  }, []);
+
   const handleInboxNotificationAction = useCallback(
     (action: InboxNotificationAction) => {
       setIsNotificationsVisible(false);
@@ -2237,6 +2277,10 @@ export default function App() {
           handleEngagementFromNotification(screen);
           return;
         }
+        if (data?.kind === COACHING_LIVE_NOTIFICATION_KIND) {
+          openLiveFromNotification();
+          return;
+        }
         if (data?.kind === COACHING_CHAT_NOTIFICATION_KIND) {
           openCoachingChatFromNotification(data as Record<string, unknown>);
         }
@@ -2247,6 +2291,7 @@ export default function App() {
     handleReopenImportFromNotification,
     handleEngagementFromNotification,
     openCoachingChatFromNotification,
+    openLiveFromNotification,
     recordInboxFromPush,
     revenueCat,
   ]);
@@ -2502,22 +2547,23 @@ export default function App() {
       if (!accessToken) {
         throw new Error("Please sign in again to send your coaching brief.");
       }
+      await loadCoachingMe(accessToken);
       await submitCoachingIntake(accessToken, submission);
       await loadCoachingMe(accessToken);
+      const profileId = currentUser?.id;
+      if (profileId && !(await isIntakeReviewCompleted(profileId))) {
+        setIntakeReviewPromptVisible(true);
+      }
     },
-    [accessToken, loadCoachingMe],
+    [accessToken, currentUser?.id, loadCoachingMe],
   );
 
-  const handleRequestCoachingPlanChanges = useCallback(
-    async (requestNote: string) => {
-      if (!accessToken) {
-        throw new Error("Please sign in again to request plan changes.");
-      }
-      await requestCoachingPlanChanges(accessToken, requestNote);
-      await loadCoachingMe(accessToken);
-    },
-    [accessToken, loadCoachingMe],
-  );
+  const handleDismissIntakeReview = useCallback(() => {
+    setIntakeReviewPromptVisible(false);
+    if (currentUser?.id) {
+      void markIntakeReviewCompleted(currentUser.id);
+    }
+  }, [currentUser?.id]);
 
   // Joining a coach's community grants Fitfo Pro for the life of the
   // entitlement (server-computed). Refresh the profile so `fitfo_pro_bypass`
@@ -2661,6 +2707,14 @@ export default function App() {
     if (currentUser?.id) {
       void markCommunityJoinSkipped(currentUser.id);
     }
+  }, [currentUser?.id]);
+
+  const handleCompleteOnboardingReview = useCallback(() => {
+    if (currentUser?.id) {
+      void markOnboardingReviewCompleted(currentUser.id);
+    }
+    setPendingOnboardingReview(false);
+    setPendingCommunityJoin(true);
   }, [currentUser?.id]);
 
   const handleOpenComposer = useCallback(
@@ -2833,9 +2887,9 @@ export default function App() {
       }
       setProposedUsername(null);
 
-      // New signups land on the access-code step next (after username if needed).
+      // New signups see the review ask, then the access-code step.
       if (isInitialOnboarding) {
-        setPendingCommunityJoin(true);
+        setPendingOnboardingReview(true);
         void markCommunityJoinPending(finalProfile.id);
       }
 
@@ -5451,7 +5505,7 @@ export default function App() {
     setAuthLandingIndex(AUTH_LANDING_AUTH_INDEX - 1);
   }, []);
 
-  const handleCompleteOnboardingReview = useCallback(() => {
+  const handleCompleteAuthLandingReview = useCallback(() => {
     setAuthError(null);
     setAuthNotice(null);
     setIsOnboardingReviewVisible(false);
@@ -5936,6 +5990,8 @@ export default function App() {
     setIsInstagramSubmitting(false);
     setInstagramError(null);
     setPendingCommunityJoin(false);
+    setPendingOnboardingReview(false);
+    setIntakeReviewPromptVisible(false);
     setCommunityJoinError(null);
     setIsClaimingCommunity(false);
     setFreeAppAccessGranted(false);
@@ -6755,10 +6811,6 @@ export default function App() {
           isScheduleLoading={scheduledWorkoutsLoading}
           onAddWorkout={handleOpenAddWorkout}
           onBuildCustomProgram={handleOpenCustomProgramBuilder}
-          onOpenCoaches={() => {
-            setIsCoachingConnectionVisible(false);
-            setActiveTab("coaching");
-          }}
           onOpenProgress={() => setHubSubpage("progress")}
           onOpenRecovery={() => setHubSubpage("recovery")}
           programHasNotif={!storedCustomProgram}
@@ -6802,6 +6854,8 @@ export default function App() {
                 null
               : null
           }
+          accessToken={accessToken}
+          onOpenPublicLives={openPublicLives}
         />
       );
     }
@@ -6948,7 +7002,6 @@ export default function App() {
             onStartCoachingWorkout={handleStartCoachingWorkout}
             onScheduleCoachingProgramWeek={handleScheduleCoachingProgramWeek}
             onSubmitIntake={handleSubmitCoachingIntake}
-            onRequestPlanChanges={handleRequestCoachingPlanChanges}
             onOpenCoachProfile={(coach) => setSelectedCreator(coach)}
             onCoachingImmersiveChange={setCoachingHubImmersive}
             onOpenWorkout={handleOpenSavedRoutine}
@@ -6963,6 +7016,7 @@ export default function App() {
             onboarding={currentUser.onboarding ?? null}
             pendingCoachingChat={pendingCoachingChat}
             onPendingCoachingChatHandled={() => setPendingCoachingChat(null)}
+            onOpenPublicLives={openPublicLives}
           />
         );
       }
@@ -6973,49 +7027,70 @@ export default function App() {
 
       if (shouldShowCoachingDiscovery) {
         return (
-          <CreatorWorkoutsScreen
-            onBack={
-              isCoachingDiscoveryVisible
-                ? () => setIsCoachingDiscoveryVisible(false)
-                : undefined
-            }
-            onOpenConnection={() => {
-              setIsCoachingDiscoveryVisible(false);
-              setIsCoachingConnectionVisible(true);
-            }}
-            onOpenCreator={setSelectedCreator}
-            onOpenWorkout={handleOpenSavedRoutine}
-            onStartSession={handleStartSessionWithPreview}
-            themeMode={themeMode}
-            userId={currentUser.id}
-            userAvatarUrl={currentUser.avatar_url ?? null}
-            userDisplayName={currentUser.full_name ?? null}
-            availableEquipment={currentUser.onboarding?.available_equipment ?? null}
-            variant="coaching"
-          />
+          <>
+            {accessToken && !coachingHubImmersive ? (
+              <View style={{ paddingHorizontal: 16, marginBottom: 8 }}>
+                <PublicLiveBanner
+                  accessToken={accessToken}
+                  themeMode={themeMode}
+                  onOpen={openPublicLives}
+                />
+              </View>
+            ) : null}
+            <CreatorWorkoutsScreen
+              onBack={
+                isCoachingDiscoveryVisible
+                  ? () => setIsCoachingDiscoveryVisible(false)
+                  : undefined
+              }
+              onOpenConnection={() => {
+                setIsCoachingDiscoveryVisible(false);
+                setIsCoachingConnectionVisible(true);
+              }}
+              onOpenCreator={setSelectedCreator}
+              onOpenWorkout={handleOpenSavedRoutine}
+              onStartSession={handleStartSessionWithPreview}
+              themeMode={themeMode}
+              userId={currentUser.id}
+              userAvatarUrl={currentUser.avatar_url ?? null}
+              userDisplayName={currentUser.full_name ?? null}
+              availableEquipment={currentUser.onboarding?.available_equipment ?? null}
+              variant="coaching"
+            />
+          </>
         );
       }
 
       return (
-        <CoachingScreen
-          me={coachingMe}
-          accessToken={accessToken}
-          loading={coachingLoading}
-          error={coachingError}
-          onRefresh={() => {
-            if (accessToken) void loadCoachingMe(accessToken);
-          }}
-          onCompleteWorkout={handleCompleteCoachingWorkout}
-          onViewWorkoutLogs={setViewingWorkoutLogsSessionId}
-          onSubmitIntake={handleSubmitCoachingIntake}
-          onRequestPlanChanges={handleRequestCoachingPlanChanges}
-          onClaimCode={handleClaimCoachingCode}
-          onOpenCreatorWorkouts={() => setIsCoachingDiscoveryVisible(true)}
-          onOpenCoachProfile={(coach) => setSelectedCreator(coach)}
-          onCoachingImmersiveChange={setCoachingHubImmersive}
-          onboarding={currentUser.onboarding ?? null}
-          themeMode={themeMode}
-        />
+        <>
+          {accessToken && !coachingHubImmersive ? (
+            <View style={{ paddingHorizontal: 16, marginBottom: 8 }}>
+              <PublicLiveBanner
+                accessToken={accessToken}
+                themeMode={themeMode}
+                onOpen={openPublicLives}
+              />
+            </View>
+          ) : null}
+          <CoachingScreen
+            me={coachingMe}
+            accessToken={accessToken}
+            loading={coachingLoading}
+            error={coachingError}
+            onRefresh={() => {
+              if (accessToken) void loadCoachingMe(accessToken);
+            }}
+            onCompleteWorkout={handleCompleteCoachingWorkout}
+            onViewWorkoutLogs={setViewingWorkoutLogsSessionId}
+            onSubmitIntake={handleSubmitCoachingIntake}
+            onClaimCode={handleClaimCoachingCode}
+            onOpenCreatorWorkouts={() => setIsCoachingDiscoveryVisible(true)}
+            onOpenCoachProfile={(coach) => setSelectedCreator(coach)}
+            onCoachingImmersiveChange={setCoachingHubImmersive}
+            onboarding={currentUser.onboarding ?? null}
+            themeMode={themeMode}
+          />
+        </>
       );
     }
 
@@ -7317,6 +7392,7 @@ export default function App() {
     !workoutPreviewRoutine &&
     !workoutCelebration &&
     !coachingHubImmersive &&
+    !showPublicLives &&
     !isCoachHubVisible;
 
   const tabSwipeEnabled =
@@ -7412,7 +7488,7 @@ export default function App() {
               onAppleSignIn={handleAppleSignIn}
               onGoogleSignIn={handleGoogleSignIn}
               onChangeIndex={setAuthLandingIndex}
-              onCompleteReview={handleCompleteOnboardingReview}
+              onCompleteReview={handleCompleteAuthLandingReview}
               onCreateAccount={handleCreateAccount}
               onLogin={handleLogin}
               onOnboardingPayloadChange={setAuthLandingOnboardingPayload}
@@ -7449,6 +7525,11 @@ export default function App() {
               error={usernameError}
               isSubmitting={isUsernameSubmitting}
               onSubmit={handleSaveUsername}
+              themeMode={themeMode}
+            />
+          ) : pendingOnboardingReview ? (
+            <OnboardingReviewScreen
+              onContinue={handleCompleteOnboardingReview}
               themeMode={themeMode}
             />
           ) : pendingCommunityJoin ? (
@@ -7527,6 +7608,15 @@ export default function App() {
               <GestureDetector gesture={tabSwipeGesture}>
               <View style={styles.screenArea}>
                 {renderAuthenticatedScreen()}
+                {showPublicLives && accessToken ? (
+                  <View style={styles.publicLivesOverlay}>
+                    <PublicLivesScreen
+                      accessToken={accessToken}
+                      themeMode={themeMode}
+                      onBack={closePublicLives}
+                    />
+                  </View>
+                ) : null}
                 {workoutCelebration ? (
                   <WorkoutCelebrationScreen
                     durationSec={workoutCelebration.durationSec}
@@ -7753,6 +7843,15 @@ export default function App() {
         onSubmit={handleCancellationFeedbackSubmit}
         themeMode={themeMode}
         visible={isCancellationFeedbackVisible}
+      />
+
+      <ReviewPromptModal
+        analyticsContext="intake"
+        eyebrow="Brief sent to your coach"
+        onDismiss={handleDismissIntakeReview}
+        themeMode={themeMode}
+        title="You're all set. Mind leaving a review?"
+        visible={intakeReviewPromptVisible}
       />
 
       <CancelRetentionModal
@@ -8096,6 +8195,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     screenArea: {
       flex: 1,
+    },
+    publicLivesOverlay: {
+      ...StyleSheet.absoluteFillObject,
+      zIndex: 50,
     },
     loadingScreen: {
       flex: 1,

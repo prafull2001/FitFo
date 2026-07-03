@@ -439,6 +439,18 @@ def start_live_session(
     """
     existing = _get_current_live_across_community(coach_id)
     if existing:
+        if is_public and not bool(existing.get("is_public")):
+            sid = str(existing["id"])
+            res = (
+                get_coaching_supabase()
+                .table("coaching_live_sessions")
+                .update({"is_public": True})
+                .eq("id", sid)
+                .execute()
+            )
+            rows = res.data or []
+            if rows:
+                existing = rows[0]
         _record_attendee(str(existing["id"]), role="host", actor_id=coach_id)
         return _join_payload(existing, role="host", actor_id=coach_id)
 
@@ -465,6 +477,18 @@ def start_live_session(
         raise RuntimeError("Failed to start live session")
     session = rows[0]
     _record_attendee(session_id, role="host", actor_id=coach_id)
+    # Best-effort "we're live" push — must never block the coach going live.
+    try:
+        from app.services import coaching_notifications
+
+        coaching_notifications.notify_live_started(
+            coach_id=coach_id,
+            session_id=session_id,
+            title=payload["title"],
+            is_public=bool(is_public),
+        )
+    except Exception:
+        pass
     return _join_payload(session, role="host", actor_id=coach_id)
 
 
@@ -485,7 +509,8 @@ def join_session_as_member(profile_id: str, session_id: str) -> Dict[str, Any]:
         raise LookupError("session_not_found")
     if derive_status(session) != "live":
         raise ValueError("session_not_live")
-    _require_live_entitlement(profile_id, str(session["coach_id"]))
+    if not bool(session.get("is_public")):
+        _require_live_entitlement(profile_id, str(session["coach_id"]))
     _record_attendee(session_id, role="audience", actor_id=profile_id)
     return _join_payload(session, role="audience", actor_id=profile_id)
 
@@ -534,6 +559,80 @@ def join_public_session(profile_id: str, session_id: str) -> Dict[str, Any]:
         raise ValueError("session_not_live")
     _record_attendee(session_id, role="audience", actor_id=profile_id)
     return _join_payload(session, role="audience", actor_id=profile_id)
+
+
+_LIVE_SLUG_HANDLES: Dict[str, List[str]] = {
+    "jacob": ["jacob", "jacoboestreichercoaching"],
+    "nuno": ["nuno", "nunoliftz"],
+    "jacob-and-nuno": ["jacob", "jacoboestreichercoaching", "nuno", "nunoliftz"],
+}
+
+
+def _coach_row_by_handle(handle: str) -> Optional[Dict[str, Any]]:
+    clean = (handle or "").strip().lower().lstrip("@")
+    if not clean:
+        return None
+    res = (
+        get_coaching_supabase()
+        .table("coaching_coaches")
+        .select("id, name, brand_name, handle, photo_url")
+        .eq("handle", clean)
+        .eq("active", True)
+        .limit(1)
+        .execute()
+    )
+    rows = res.data or []
+    return rows[0] if rows else None
+
+
+def coach_scope_for_live_slug(slug: str) -> List[str]:
+    """Coach ids (including duo/community partners) for a story/live URL slug."""
+    key = (slug or "").strip().lower()
+    handles = _LIVE_SLUG_HANDLES.get(key, [key] if key else [])
+    scope: set[str] = set()
+    for handle in handles:
+        row = _coach_row_by_handle(handle)
+        if row and row.get("id"):
+            for cid in _community_coach_ids(str(row["id"])):
+                scope.add(cid)
+    return list(scope)
+
+
+def get_public_live_for_slug(slug: str) -> Dict[str, Any]:
+    """Current public live for Jacob/Nuno story links — no auth."""
+    scope = set(coach_scope_for_live_slug(slug))
+    if not scope:
+        return {"status": "none", "session": None, "coach_name": None}
+    for session in list_public_live_sessions():
+        if str(session.get("coach_id") or "") in scope:
+            coach_id = str(session.get("coach_id"))
+            return {
+                "status": "live",
+                "session": session,
+                "coach_name": _coach_display_name(coach_id),
+            }
+    return {"status": "none", "session": None, "coach_name": None}
+
+
+def join_public_session_as_guest(session_id: str, guest_id: str) -> Dict[str, Any]:
+    """Browser guest join for free public lives (story links, no FitFo account)."""
+    guest = (guest_id or "").strip()
+    if not _UUID_RE.match(guest):
+        raise ValueError("invalid_guest_id")
+    session = _get_session(session_id)
+    if not session:
+        raise LookupError("session_not_found")
+    _assert_public(session)
+    if derive_status(session) != "live":
+        raise ValueError("session_not_live")
+    actor_id = f"guest:{guest}"
+    try:
+        get_coaching_supabase().table("coaching_live_attendees").insert(
+            {"session_id": session_id, "role": "audience"}
+        ).execute()
+    except Exception:
+        pass
+    return _join_payload(session, role="audience", actor_id=actor_id)
 
 
 def list_public_chat_messages(session_id: str) -> List[Dict[str, Any]]:
@@ -683,15 +782,13 @@ def _looks_like_uuid(value: Optional[str]) -> bool:
 
 def _profile_display_name(profile_id: str) -> Optional[str]:
     try:
+        from app.services.coaching_chat_store import profile_public_display_name
         from app.services.supabase_db import get_profile_by_id
 
         profile = get_profile_by_id(profile_id)
         if not profile:
             return None
-        for key in ("full_name", "username"):
-            value = str(profile.get(key) or "").strip()
-            if value and not _looks_like_uuid(value):
-                return value
+        return profile_public_display_name(profile)
     except Exception:
         pass
     return None

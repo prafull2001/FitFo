@@ -6,7 +6,6 @@ import { Text } from "../components/LocalizedText";
 import { CoachHub } from "../components/coachhub/CoachHub";
 import { HubPlanScreen } from "../components/coachhub/HubPlanScreen";
 import { PublicLiveBanner } from "../components/coachhub/PublicLiveBanner";
-import { PublicLivesScreen } from "../components/coachhub/PublicLivesScreen";
 import {
   CoachingSectionNav,
   type CoachingSection,
@@ -51,7 +50,6 @@ interface CoachingTabScreenProps {
   }) => void;
   onScheduleCoachingProgramWeek?: () => Promise<void>;
   onSubmitIntake: (submission: CoachingIntakeSubmission) => Promise<void>;
-  onRequestPlanChanges: (request: string) => Promise<void>;
   onViewWorkoutLogs?: (sessionId: string) => void;
   onOpenCoachProfile: (coach: CreatorWorkoutCatalog) => void;
   onCoachingImmersiveChange?: (immersive: boolean) => void;
@@ -67,6 +65,8 @@ interface CoachingTabScreenProps {
   onboarding?: UserOnboarding | null;
   pendingCoachingChat?: { coachId: string; kind: CoachingChatKind } | null;
   onPendingCoachingChatHandled?: () => void;
+  /** Opens the app-level public lives viewer (free streams, no entitlement). */
+  onOpenPublicLives?: () => void;
 }
 
 export function CoachingTabScreen({
@@ -80,7 +80,6 @@ export function CoachingTabScreen({
   onStartCoachingWorkout,
   onScheduleCoachingProgramWeek,
   onSubmitIntake,
-  onRequestPlanChanges,
   onViewWorkoutLogs,
   onOpenCoachProfile,
   onCoachingImmersiveChange,
@@ -96,6 +95,7 @@ export function CoachingTabScreen({
   onboarding = null,
   pendingCoachingChat = null,
   onPendingCoachingChatHandled,
+  onOpenPublicLives,
 }: CoachingTabScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -103,17 +103,10 @@ export function CoachingTabScreen({
   const { hub, loading: hubLoading, error: hubError, refetch: refetchHub } = useCoachingHub(accessToken);
   const { catalog: coachingCoaches } = useCoachingCoaches();
   const [hubImmersive, setHubImmersive] = useState(false);
-  const [showPublicLives, setShowPublicLives] = useState(false);
 
   const openPublicLives = useCallback(() => {
-    setShowPublicLives(true);
-    onCoachingImmersiveChange?.(true);
-  }, [onCoachingImmersiveChange]);
-
-  const closePublicLives = useCallback(() => {
-    setShowPublicLives(false);
-    onCoachingImmersiveChange?.(hubImmersive);
-  }, [onCoachingImmersiveChange, hubImmersive]);
+    onOpenPublicLives?.();
+  }, [onOpenPublicLives]);
 
   const hubEntitlements = useMemo(() => resolveHubEntitlements(hub), [hub]);
   const hasHub = hubEntitlements.length > 0;
@@ -203,7 +196,12 @@ export function CoachingTabScreen({
     if (section !== "hub" && section !== "plan") {
       return;
     }
-    const preparing = !me.program && !planDelivery;
+    const preparing =
+      !me.program &&
+      (!planDelivery ||
+        planDelivery.status === "queued" ||
+        planDelivery.status === "generating" ||
+        planDelivery.status === "pending_review");
     const intervalMs =
       section === "plan" && preparing ? 15_000 : section === "hub" && preparing ? 20_000 : 30_000;
     const id = setInterval(() => refreshAllRef.current(), intervalMs);
@@ -261,7 +259,8 @@ export function CoachingTabScreen({
         onViewWorkoutLogs={onViewWorkoutLogs}
         onStartCoachingWorkout={onStartCoachingWorkout}
         onScheduleCoachingProgramWeek={onScheduleCoachingProgramWeek}
-        onRequestPlanChanges={onRequestPlanChanges}
+        onSubmitIntake={onSubmitIntake}
+        onLoadIntake={loadSavedIntake}
         onDownloadNutrition={() => void downloadNutritionPlan()}
         onRefresh={refreshAll}
         onOpenDiscover={() => onSectionChange("discover")}
@@ -276,7 +275,8 @@ export function CoachingTabScreen({
   };
 
   const renderPlan = () => {
-    const needsIntake = !me.program && !planDelivery;
+    const needsIntake =
+      !me.program && !planDelivery && Boolean(me.client?.id);
 
     if (needsIntake) {
       return (
@@ -314,7 +314,8 @@ export function CoachingTabScreen({
         onScheduleWeek={onScheduleCoachingProgramWeek}
         onCompleteWorkout={onCompleteWorkout}
         onViewWorkoutLogs={onViewWorkoutLogs}
-        onRequestPlanChanges={onRequestPlanChanges}
+        onSubmitIntake={onSubmitIntake}
+        onLoadIntake={loadSavedIntake}
         onDownloadNutrition={() => void downloadNutritionPlan()}
       />
     );
@@ -345,18 +346,6 @@ export function CoachingTabScreen({
       />
     );
   };
-
-  if (showPublicLives) {
-    return (
-      <View style={styles.container}>
-        <PublicLivesScreen
-          accessToken={accessToken}
-          themeMode={themeMode}
-          onBack={closePublicLives}
-        />
-      </View>
-    );
-  }
 
   if (waitingForIntakeStatus) {
     return (
@@ -396,11 +385,13 @@ export function CoachingTabScreen({
         />
       ) : null}
       {!hubImmersive ? (
-        <PublicLiveBanner
-          accessToken={accessToken}
-          themeMode={themeMode}
-          onOpen={openPublicLives}
-        />
+        <View style={styles.publicLiveBannerWrap}>
+          <PublicLiveBanner
+            accessToken={accessToken}
+            themeMode={themeMode}
+            onOpen={openPublicLives}
+          />
+        </View>
       ) : null}
       <View style={styles.body}>
         {section === "hub" ? renderHub() : null}
@@ -419,6 +410,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     body: {
       flex: 1,
+    },
+    publicLiveBannerWrap: {
+      paddingHorizontal: 16,
+      marginBottom: 4,
     },
     center: {
       flex: 1,

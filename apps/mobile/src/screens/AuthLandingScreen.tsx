@@ -10,6 +10,8 @@ import {
 } from "react";
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   Image,
   Keyboard,
   KeyboardAvoidingView,
@@ -71,9 +73,9 @@ import {
   type EquipmentToken,
 } from "../lib/equipment";
 
-// Ultra-lean onboarding: WELCOME(0) → IDENTITY(1) → BASELINE(2) → PROTOCOL(3)
-// → HANDLE(4) → AUTH(5). Same data captured; backend payload is unchanged.
-const AUTH_SLIDE_INDEX = 5;
+// WELCOME(0) → SEX(1) → DOB(2) → GOALS(3) → GOAL INSIGHT(4) → WEIGHT(5)
+// → HEIGHT(6) → EXPERIENCE(7) → FREQUENCY(8) → LOCK-IN(9) → HANDLE(10) → AUTH(11).
+const AUTH_SLIDE_INDEX = 11;
 const ONBOARDING_STEP_COUNT = AUTH_SLIDE_INDEX - 1;
 const USERNAME_RE = /^[a-z0-9](?:[a-z0-9_]{1,18}[a-z0-9])$/;
 /** Async availability check is debounced to avoid hammering the API. */
@@ -222,6 +224,66 @@ function daysPerWeekSub(days: number): string {
   return "High frequency, train almost daily.";
 }
 
+const goalHelpCopy: Record<
+  OnboardingGoal,
+  { phrase: string; bullets: string[]; icon: keyof typeof Ionicons.glyphMap }
+> = {
+  get_stronger: {
+    phrase: "building real strength",
+    bullets: [
+      "Progressive overload, programmed for you",
+      "Track every rep, set, and PR",
+      "Volume that scales as you adapt",
+    ],
+    icon: "barbell-outline",
+  },
+  build_muscle: {
+    phrase: "gaining muscle",
+    bullets: [
+      "Hypertrophy-focused training blocks",
+      "Recovery and volume in one place",
+      "Check-ins when your coach needs to adjust",
+    ],
+    icon: "body-outline",
+  },
+  lose_fat: {
+    phrase: "losing body fat",
+    bullets: [
+      "Training that keeps muscle on",
+      "Consistency streaks that stick",
+      "Progress you can actually see",
+    ],
+    icon: "flame-outline",
+  },
+  improve_cardio: {
+    phrase: "improving cardio",
+    bullets: [
+      "Conditioning woven into your split",
+      "Heart-rate friendly progressions",
+      "Hybrid sessions without guesswork",
+    ],
+    icon: "walk-outline",
+  },
+  athletic_performance: {
+    phrase: "hybrid athletic performance",
+    bullets: [
+      "Strength + engine in one program",
+      "Sport-ready weekly structure",
+      "Peaks planned, not guessed",
+    ],
+    icon: "trophy-outline",
+  },
+  stay_active: {
+    phrase: "staying consistent",
+    bullets: [
+      "Simple weekly rhythm you can keep",
+      "Reminders that respect your schedule",
+      "Small wins that compound",
+    ],
+    icon: "checkmark-circle-outline",
+  },
+};
+
 function getBirthDatePartsFromPayload(payload?: SaveOnboardingRequest | null) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(payload?.birth_date ?? "");
   if (!match) {
@@ -291,6 +353,7 @@ export function AuthLandingScreen({
   const authTheme = useMemo(() => createAuthTheme(themeMode), [themeMode]);
   const { colors, styles } = authTheme;
   const scrollRef = useRef<ScrollView>(null);
+  const previousIndexRef = useRef(activeIndex);
   const themePromptCompletedRef = useRef(false);
   const isReviewMode = Boolean(onCompleteReview);
   const initialBirthDateParts = getBirthDatePartsFromPayload(
@@ -392,8 +455,13 @@ export function AuthLandingScreen({
     if (!width) {
       return;
     }
+    const from = previousIndexRef.current;
+    const to = activeIndex;
+    previousIndexRef.current = to;
+    // Welcome → auth (Log in) should land instantly, not scroll through onboarding.
+    const animated = !(from === 0 && to === AUTH_SLIDE_INDEX);
     const id = setTimeout(() => {
-      scrollRef.current?.scrollTo({ x: activeIndex * width, animated: true });
+      scrollRef.current?.scrollTo({ x: to * width, animated });
     }, 0);
     return () => clearTimeout(id);
   }, [activeIndex, width]);
@@ -575,7 +643,7 @@ export function AuthLandingScreen({
       return;
     }
     if (
-      activeIndex === 1 &&
+      activeIndex === 2 &&
       onThemeModeChange &&
       !isReviewMode &&
       !themePromptCompletedRef.current
@@ -586,6 +654,162 @@ export function AuthLandingScreen({
     }
     goTo(activeIndex + 1);
   };
+  const nextRef = useRef(next);
+  nextRef.current = next;
+  const isThemeModalVisibleRef = useRef(isThemeModalVisible);
+  isThemeModalVisibleRef.current = isThemeModalVisible;
+  const onboardingSlideIndexRef = useRef(activeIndex);
+  const onboardingAnswerSnapshotRef = useRef("");
+  const autoAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const getOnboardingSlideSnapshot = (slideIndex: number): string => {
+    switch (slideIndex) {
+      case 1:
+        return sex ?? "";
+      case 2:
+        return birthDateIso ?? "";
+      case 3:
+        return [...selectedGoals].sort().join(",");
+      case 5:
+        return unitSystem === "metric" ? weightKg : weightLbs;
+      case 6:
+        return unitSystem === "metric"
+          ? heightCm
+          : `${heightFeet}-${heightInches}`;
+      case 7:
+        return experienceLevel;
+      case 8:
+        return String(daysPerWeek);
+      case 10:
+        return `${cleanProposedUsername}|${usernameAvailability ?? ""}`;
+      default:
+        return "";
+    }
+  };
+
+  const isOnboardingSlideComplete = (slideIndex: number): boolean => {
+    switch (slideIndex) {
+      case 1:
+        return Boolean(sex);
+      case 2:
+        return hasValidBirthDate;
+      case 3:
+        return selectedGoals.length > 0;
+      case 5:
+        return hasValidWeight;
+      case 6:
+        return hasValidHeight;
+      case 7:
+      case 8:
+        return true;
+      case 10:
+        return canContinueFromUsername;
+      default:
+        return false;
+    }
+  };
+
+  const onboardingAutoAdvanceDelayMs = (slideIndex: number): number => {
+    if (slideIndex === 2 || slideIndex === 5 || slideIndex === 6 || slideIndex === 10) {
+      return 500;
+    }
+    return 350;
+  };
+
+  useEffect(() => {
+    return () => {
+      if (autoAdvanceTimerRef.current) {
+        clearTimeout(autoAdvanceTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (autoAdvanceTimerRef.current) {
+      clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = null;
+    }
+
+    if (activeIndex < 1 || activeIndex >= AUTH_SLIDE_INDEX) {
+      onboardingSlideIndexRef.current = activeIndex;
+      onboardingAnswerSnapshotRef.current = getOnboardingSlideSnapshot(activeIndex);
+      return;
+    }
+
+    if (isThemeModalVisible) {
+      return;
+    }
+
+    const snapshot = getOnboardingSlideSnapshot(activeIndex);
+    const slideChanged = onboardingSlideIndexRef.current !== activeIndex;
+
+    if (slideChanged) {
+      onboardingSlideIndexRef.current = activeIndex;
+      onboardingAnswerSnapshotRef.current = snapshot;
+      return;
+    }
+
+    // Milestones, multi-select, height, frequency, handle — wait for Continue.
+    if (
+      activeIndex === 3 ||
+      activeIndex === 4 ||
+      activeIndex === 6 ||
+      activeIndex === 8 ||
+      activeIndex === 9 ||
+      activeIndex === 10
+    ) {
+      return;
+    }
+
+    if (snapshot === onboardingAnswerSnapshotRef.current) {
+      return;
+    }
+
+    onboardingAnswerSnapshotRef.current = snapshot;
+
+    if (!isOnboardingSlideComplete(activeIndex)) {
+      return;
+    }
+
+    const slideAtSchedule = activeIndex;
+    const delayMs = onboardingAutoAdvanceDelayMs(activeIndex);
+    autoAdvanceTimerRef.current = setTimeout(() => {
+      autoAdvanceTimerRef.current = null;
+      if (
+        onboardingSlideIndexRef.current === slideAtSchedule &&
+        !isThemeModalVisibleRef.current
+      ) {
+        nextRef.current();
+      }
+    }, delayMs);
+
+    return () => {
+      if (autoAdvanceTimerRef.current) {
+        clearTimeout(autoAdvanceTimerRef.current);
+        autoAdvanceTimerRef.current = null;
+      }
+    };
+  }, [
+    activeIndex,
+    birthDateIso,
+    canContinueFromUsername,
+    cleanProposedUsername,
+    daysPerWeek,
+    experienceLevel,
+    hasValidBirthDate,
+    hasValidHeight,
+    hasValidWeight,
+    heightCm,
+    heightFeet,
+    heightInches,
+    isThemeModalVisible,
+    selectedGoals,
+    sex,
+    unitSystem,
+    usernameAvailability,
+    weightKg,
+    weightLbs,
+  ]);
   const back = () => goTo(activeIndex - 1);
 
   const handleGetStarted = () => {
@@ -651,6 +875,14 @@ export function AuthLandingScreen({
       current.includes(goal) ? current.filter((value) => value !== goal) : [...current, goal],
     );
   };
+
+  const primaryGoalValue = selectedGoals[0] ?? "build_muscle";
+  const primaryGoalHelp = goalHelpCopy[primaryGoalValue];
+  const experienceLabel =
+    experienceOptions.find((option) => option.value === experienceLevel)?.label ??
+    "Intermediate";
+  const primaryGoalLabel =
+    goals.find((goal) => goal.value === primaryGoalValue)?.label ?? "your goals";
 
   return (
     <AuthThemeContext.Provider value={authTheme}>
@@ -800,18 +1032,17 @@ export function AuthLandingScreen({
           </LinearGradient>
         </View>
 
-        {/* 01 / IDENTITY — biological sex + date of birth */}
+        {/* 01 / SEX */}
         <StepSlide
           back={back}
-          canContinue={Boolean(sex) && hasValidBirthDate}
-          code="IDENTITY"
+          canContinue={Boolean(sex)}
+          code="SEX"
           index={1}
           next={next}
-          title="Establish identity."
-          subtitle="Calibrates baselines and load. Two inputs."
+          title="What's your biological sex?"
+          subtitle="Calibrates baselines and load recommendations."
           width={width}
         >
-          <Text style={styles.fieldLabel}>Biological sex</Text>
           <View style={styles.optionList}>
             {sexOptions.map((option) => (
               <OptionRow
@@ -823,9 +1054,20 @@ export function AuthLandingScreen({
               />
             ))}
           </View>
+        </StepSlide>
 
+        {/* 02 / DOB */}
+        <StepSlide
+          back={back}
+          canContinue={hasValidBirthDate}
+          code="DOB"
+          index={2}
+          next={next}
+          title="When were you born?"
+          subtitle="We use this to personalize your training."
+          width={width}
+        >
           <View style={styles.birthDateCard}>
-            <Text style={styles.fieldLabel}>Date of birth</Text>
             <View style={styles.birthDateRow}>
               <StatInput
                 containerStyle={styles.birthDateFieldMonth}
@@ -867,18 +1109,17 @@ export function AuthLandingScreen({
           </View>
         </StepSlide>
 
-        {/* 02 / BASELINE — objectives + measurements */}
+        {/* 03 / GOALS */}
         <StepSlide
           back={back}
-          canContinue={selectedGoals.length > 0 && hasValidWeight && hasValidHeight}
-          code="BASELINE"
-          index={2}
+          canContinue={selectedGoals.length > 0}
+          code="GOALS"
+          index={3}
           next={next}
-          title="Define the objective."
-          subtitle="What you're optimizing for, and where you start."
+          title="What are you training for?"
+          subtitle="Pick everything that applies."
           width={width}
         >
-          <Text style={styles.fieldLabel}>Targets</Text>
           <View style={styles.goalGrid}>
             {goals.map((goal) => {
               const active = selectedGoals.includes(goal.value);
@@ -894,7 +1135,53 @@ export function AuthLandingScreen({
               );
             })}
           </View>
+        </StepSlide>
 
+        {/* 04 / GOAL INSIGHT — validation after goals */}
+        <OnboardingMilestoneSlide
+          back={back}
+          code="INSIGHT"
+          index={4}
+          isActive={activeIndex === 4}
+          next={next}
+          subtitle="Based on what you told us."
+          title="You're in the right place."
+          width={width}
+        >
+          <View style={styles.milestoneHero}>
+            <AnimatedMilestoneIcon
+              icon={primaryGoalHelp.icon}
+              isActive={activeIndex === 4}
+            />
+            <Text style={styles.milestoneLead}>
+              FitFo helps with{" "}
+              <Text style={styles.milestoneHighlight}>{primaryGoalHelp.phrase}</Text>
+              <Text style={styles.milestoneAccent}>.</Text>
+            </Text>
+          </View>
+          <View style={styles.milestoneBulletList}>
+            {primaryGoalHelp.bullets.map((bullet, bulletIndex) => (
+              <MilestoneBullet
+                index={bulletIndex}
+                isActive={activeIndex === 4}
+                key={bullet}
+                text={bullet}
+              />
+            ))}
+          </View>
+        </OnboardingMilestoneSlide>
+
+        {/* 05 / WEIGHT */}
+        <StepSlide
+          back={back}
+          canContinue={hasValidWeight}
+          code="WEIGHT"
+          index={5}
+          next={next}
+          title="What's your weight?"
+          subtitle="Your starting point for progress tracking."
+          width={width}
+        >
           <View style={styles.measurementsStack}>
             <MeasurementUnitsToggle
               onChange={handleUnitSystemChange}
@@ -902,41 +1189,60 @@ export function AuthLandingScreen({
             />
             <View style={styles.statsCard}>
               {unitSystem === "metric" ? (
-                <>
-                  <View style={styles.fieldGrid}>
-                    <StatInput decimal label="Weight" onChange={setWeightKg} suffix="kg" value={weightKg} />
-                  </View>
-                  <View style={styles.fieldGrid}>
-                    <StatInput label="Height" onChange={setHeightCm} suffix="cm" value={heightCm} />
-                  </View>
-                </>
+                <View style={styles.fieldGrid}>
+                  <StatInput decimal label="Weight" onChange={setWeightKg} suffix="kg" value={weightKg} />
+                </View>
               ) : (
-                <>
-                  <View style={styles.fieldGrid}>
-                    <StatInput label="Weight" onChange={setWeightLbs} suffix="lb" value={weightLbs} />
-                  </View>
-                  <View style={styles.fieldGrid}>
-                    <StatInput label="Feet" onChange={setHeightFeet} suffix="ft" value={heightFeet} />
-                    <StatInput label="Inches" onChange={setHeightInches} suffix="in" value={heightInches} />
-                  </View>
-                </>
+                <View style={styles.fieldGrid}>
+                  <StatInput label="Weight" onChange={setWeightLbs} suffix="lb" value={weightLbs} />
+                </View>
               )}
             </View>
           </View>
         </StepSlide>
 
-        {/* 03 / PROTOCOL — experience + weekly frequency */}
+        {/* 06 / HEIGHT */}
+        <StepSlide
+          back={back}
+          canContinue={hasValidHeight}
+          code="HEIGHT"
+          index={6}
+          next={next}
+          title="What's your height?"
+          subtitle="Helps calibrate volume and recovery."
+          width={width}
+        >
+          <View style={styles.measurementsStack}>
+            <MeasurementUnitsToggle
+              onChange={handleUnitSystemChange}
+              unitSystem={unitSystem}
+            />
+            <View style={styles.statsCard}>
+              {unitSystem === "metric" ? (
+                <View style={styles.fieldGrid}>
+                  <StatInput label="Height" onChange={setHeightCm} suffix="cm" value={heightCm} />
+                </View>
+              ) : (
+                <View style={styles.fieldGrid}>
+                  <StatInput label="Feet" onChange={setHeightFeet} suffix="ft" value={heightFeet} />
+                  <StatInput label="Inches" onChange={setHeightInches} suffix="in" value={heightInches} />
+                </View>
+              )}
+            </View>
+          </View>
+        </StepSlide>
+
+        {/* 07 / EXPERIENCE */}
         <StepSlide
           back={back}
           canContinue
-          code="PROTOCOL"
-          index={3}
+          code="LEVEL"
+          index={7}
           next={next}
-          title="Configure the protocol."
-          subtitle="Sets starting intensity and weekly structure."
+          title="What's your experience level?"
+          subtitle="Sets starting intensity and progression."
           width={width}
         >
-          <Text style={styles.fieldLabel}>Experience</Text>
           <View style={styles.optionList}>
             {experienceOptions.map((option) => (
               <OptionRow
@@ -949,7 +1255,19 @@ export function AuthLandingScreen({
               />
             ))}
           </View>
-          <Text style={styles.fieldLabel}>Weekly training frequency</Text>
+        </StepSlide>
+
+        {/* 08 / FREQUENCY */}
+        <StepSlide
+          back={back}
+          canContinue
+          code="FREQUENCY"
+          index={8}
+          next={next}
+          title="How often do you train?"
+          subtitle="Weekly sessions you can realistically commit to."
+          width={width}
+        >
           <DayFrequencySelector
             value={daysPerWeek}
             options={dayOptions}
@@ -958,12 +1276,39 @@ export function AuthLandingScreen({
           <Text style={styles.daySelectorSub}>{daysPerWeekSub(daysPerWeek)}</Text>
         </StepSlide>
 
-        {/* 04 / HANDLE — username */}
+        {/* 09 / LOCK-IN — validation before handle */}
+        <OnboardingMilestoneSlide
+          back={back}
+          code="LOCKIN"
+          index={9}
+          isActive={activeIndex === 9}
+          next={next}
+          subtitle="Your training profile is ready."
+          title="We built your starting point."
+          width={width}
+        >
+          <ProfileAssemblyAnimation
+            daysPerWeek={daysPerWeek}
+            experienceLabel={experienceLabel}
+            goalLabel={primaryGoalLabel}
+            isActive={activeIndex === 9}
+          />
+          <Text
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
+            numberOfLines={1}
+            style={styles.milestoneFootnote}
+          >
+            One last step: claim your handle and save your profile.
+          </Text>
+        </OnboardingMilestoneSlide>
+
+        {/* 10 / HANDLE */}
         <StepSlide
           back={back}
           canContinue={canContinueFromUsername}
           code="HANDLE"
-          index={4}
+          index={10}
           next={next}
           title="Claim your handle."
           subtitle="Your identifier on Fitfo. Locked when you sign up."
@@ -1250,6 +1595,378 @@ function ThemePreferenceModal({
         </View>
       </View>
     </Modal>
+  );
+}
+
+function OnboardingMilestoneSlide({
+  back,
+  children,
+  code,
+  index,
+  isActive,
+  next,
+  subtitle,
+  title,
+  width,
+}: {
+  back: () => void;
+  children: ReactNode;
+  code?: string;
+  index: number;
+  isActive: boolean;
+  next: () => void;
+  subtitle: string;
+  title: string;
+  width: number;
+}) {
+  const { colors, styles } = useAuthTheme();
+  const insets = useSafeAreaInsets();
+  const titleOpacity = useRef(new Animated.Value(0)).current;
+  const titleY = useRef(new Animated.Value(18)).current;
+  const subtitleOpacity = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!isActive) {
+      titleOpacity.setValue(0);
+      titleY.setValue(18);
+      subtitleOpacity.setValue(0);
+      return;
+    }
+
+    Animated.stagger(90, [
+      Animated.parallel([
+        Animated.timing(titleOpacity, {
+          toValue: 1,
+          duration: 420,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(titleY, {
+          toValue: 0,
+          duration: 420,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]),
+      Animated.timing(subtitleOpacity, {
+        toValue: 1,
+        duration: 320,
+        easing: Easing.out(Easing.ease),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [isActive, subtitleOpacity, titleOpacity, titleY]);
+
+  const stepCode = String(index).padStart(2, "0");
+
+  return (
+    <View style={[styles.slide, { width }]}>
+      <View
+        style={[
+          styles.stepSlide,
+          Platform.OS === "android" ? { paddingBottom: 16 + insets.bottom } : null,
+        ]}
+      >
+        <View style={styles.progressShell}>
+          <View style={styles.progressEyebrowRow}>
+            <Text translate={false} style={styles.progressText}>
+              {stepCode}{code ? ` // ${code}` : ""}
+            </Text>
+            <Text translate={false} style={styles.progressCount}>
+              {index} / {ONBOARDING_STEP_COUNT}
+            </Text>
+          </View>
+          <View style={styles.progressTrack}>
+            <View
+              style={[
+                styles.progressFill,
+                { width: `${(index / ONBOARDING_STEP_COUNT) * 100}%` },
+              ]}
+            />
+          </View>
+        </View>
+
+        <View style={styles.stepHeader}>
+          <Animated.Text
+            style={[
+              styles.stepTitle,
+              { opacity: titleOpacity, transform: [{ translateY: titleY }] },
+            ]}
+          >
+            {title}
+          </Animated.Text>
+          <Animated.Text style={[styles.bodyText, { opacity: subtitleOpacity }]}>
+            {subtitle}
+          </Animated.Text>
+        </View>
+
+        <ScrollView
+          contentContainerStyle={styles.milestoneBodyScrollContent}
+          showsVerticalScrollIndicator={false}
+          style={styles.stepBodyScroll}
+        >
+          {children}
+        </ScrollView>
+
+        <View style={styles.footer}>
+          <Pressable
+            accessibilityLabel="Go back"
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={back}
+            style={({ pressed }) => [
+              styles.backButton,
+              pressed ? styles.pressed : null,
+            ]}
+          >
+            <Ionicons color={colors.textSecondary} name="chevron-back" size={22} />
+          </Pressable>
+          <PrimaryButton label="Continue" onPress={next} />
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function AnimatedMilestoneIcon({
+  icon,
+  isActive,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  isActive: boolean;
+}) {
+  const { colors, styles } = useAuthTheme();
+  const scale = useRef(new Animated.Value(0.72)).current;
+  const opacity = useRef(new Animated.Value(0)).current;
+  const pulse = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!isActive) {
+      scale.setValue(0.72);
+      opacity.setValue(0);
+      pulse.setValue(0);
+      return;
+    }
+
+    Animated.parallel([
+      Animated.spring(scale, {
+        toValue: 1,
+        friction: 6,
+        tension: 90,
+        useNativeDriver: true,
+      }),
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 280,
+        useNativeDriver: true,
+      }),
+    ]).start();
+
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, {
+          toValue: 1,
+          duration: 1400,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulse, {
+          toValue: 0,
+          duration: 1400,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [isActive, opacity, pulse, scale]);
+
+  const glowScale = pulse.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 1.18],
+  });
+  const glowOpacity = pulse.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.35, 0.75],
+  });
+
+  return (
+    <View style={styles.milestoneIconWrap}>
+      <Animated.View
+        style={[
+          styles.milestoneIconGlow,
+          { opacity: glowOpacity, transform: [{ scale: glowScale }] },
+        ]}
+      />
+      <Animated.View
+        style={[
+          styles.milestoneIconCircle,
+          { opacity, transform: [{ scale }] },
+        ]}
+      >
+        <Ionicons color={colors.accent} name={icon} size={34} />
+      </Animated.View>
+    </View>
+  );
+}
+
+function MilestoneBullet({
+  index,
+  isActive,
+  text,
+}: {
+  index: number;
+  isActive: boolean;
+  text: string;
+}) {
+  const { colors, styles } = useAuthTheme();
+  const opacity = useRef(new Animated.Value(0)).current;
+  const translateX = useRef(new Animated.Value(-16)).current;
+
+  useEffect(() => {
+    if (!isActive) {
+      opacity.setValue(0);
+      translateX.setValue(-16);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      Animated.parallel([
+        Animated.timing(opacity, {
+          toValue: 1,
+          duration: 360,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(translateX, {
+          toValue: 0,
+          duration: 360,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]).start();
+    }, 220 + index * 120);
+
+    return () => clearTimeout(timer);
+  }, [index, isActive, opacity, translateX]);
+
+  return (
+    <Animated.View
+      style={[
+        styles.milestoneBulletRow,
+        { opacity, transform: [{ translateX }] },
+      ]}
+    >
+      <View style={styles.milestoneBulletDot}>
+        <Ionicons color={colors.accent} name="checkmark" size={14} />
+      </View>
+      <Text style={styles.milestoneBulletText}>{text}</Text>
+    </Animated.View>
+  );
+}
+
+function ProfileAssemblyAnimation({
+  daysPerWeek,
+  experienceLabel,
+  goalLabel,
+  isActive,
+}: {
+  daysPerWeek: number;
+  experienceLabel: string;
+  goalLabel: string;
+  isActive: boolean;
+}) {
+  const { colors, styles } = useAuthTheme();
+  const ringProgress = useRef(new Animated.Value(0)).current;
+  const cards = useRef([
+    new Animated.Value(0),
+    new Animated.Value(0),
+    new Animated.Value(0),
+  ]).current;
+
+  useEffect(() => {
+    if (!isActive) {
+      ringProgress.setValue(0);
+      cards.forEach((card) => card.setValue(0));
+      return;
+    }
+
+    Animated.timing(ringProgress, {
+      toValue: 1,
+      duration: 900,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+
+    const cardAnimations = cards.map((card, cardIndex) =>
+      Animated.timing(card, {
+        toValue: 1,
+        duration: 420,
+        delay: 180 + cardIndex * 140,
+        easing: Easing.out(Easing.back(1.2)),
+        useNativeDriver: true,
+      }),
+    );
+    Animated.stagger(80, cardAnimations).start();
+  }, [cards, isActive, ringProgress]);
+
+  const ringWidth = ringProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: ["0%", "100%"],
+  });
+
+  const chips = [
+    { icon: "flag-outline" as const, label: "Focus", value: goalLabel },
+    { icon: "fitness-outline" as const, label: "Level", value: experienceLabel },
+    {
+      icon: "calendar-outline" as const,
+      label: "Schedule",
+      value: `${daysPerWeek} days / week`,
+    },
+  ];
+
+  return (
+    <View style={styles.profileAssembly}>
+      <View style={styles.profileAssemblyRingTrack}>
+        <Animated.View style={[styles.profileAssemblyRingFill, { width: ringWidth }]} />
+      </View>
+      <Text style={styles.profileAssemblyRingLabel}>Profile mapped</Text>
+
+      <View style={styles.profileAssemblyCards}>
+        {chips.map((chip, chipIndex) => {
+          const card = cards[chipIndex];
+          const translateY = card.interpolate({
+            inputRange: [0, 1],
+            outputRange: [28, 0],
+          });
+          const scale = card.interpolate({
+            inputRange: [0, 1],
+            outputRange: [0.92, 1],
+          });
+          return (
+            <Animated.View
+              key={chip.label}
+              style={[
+                styles.profileAssemblyCard,
+                {
+                  opacity: card,
+                  transform: [{ translateY }, { scale }],
+                },
+              ]}
+            >
+              <View style={styles.profileAssemblyCardIcon}>
+                <Ionicons color={colors.accent} name={chip.icon} size={18} />
+              </View>
+              <View style={styles.profileAssemblyCardCopy}>
+                <Text style={styles.profileAssemblyCardEyebrow}>{chip.label}</Text>
+                <Text style={styles.profileAssemblyCardValue}>{chip.value}</Text>
+              </View>
+            </Animated.View>
+          );
+        })}
+      </View>
+    </View>
   );
 }
 
@@ -1553,7 +2270,7 @@ function MeasurementUnitsToggle({
           </View>
           <View style={styles.unitsCopy}>
             <Text style={styles.unitsEyebrow}>Units</Text>
-            <Text style={styles.unitsTitle}>Metric</Text>
+            <Text style={styles.unitsTitle}>{isMetric ? "Metric" : "Imperial"}</Text>
             <Text style={styles.unitsHint}>
               {isMetric
                 ? "Kilograms and meters"
@@ -1561,29 +2278,25 @@ function MeasurementUnitsToggle({
             </Text>
           </View>
         </View>
-        <View style={styles.unitsSwitchWrap}>
-          <Switch
-            accessibilityLabel="Metric units"
-            accessibilityRole="switch"
-            ios_backgroundColor={colors.track}
-            onValueChange={(enabled) => {
-              onChange(enabled ? "metric" : "imperial");
-            }}
-            thumbColor={isMetric ? colors.switchThumb : "#FFFFFF"}
-            trackColor={{
-              false: colors.track,
-              true: colors.accent,
-            }}
-            value={isMetric}
-          />
-        </View>
       </View>
       <View style={styles.unitsPreviewRow}>
-        <UnitPreviewChip active={!isMetric} label="lb" />
-        <UnitPreviewChip active={!isMetric} label="ft · in" />
+        <UnitPreviewChip
+          active={!isMetric}
+          label="lb"
+          onPress={() => onChange("imperial")}
+        />
+        <UnitPreviewChip
+          active={!isMetric}
+          label="ft · in"
+          onPress={() => onChange("imperial")}
+        />
         <View style={styles.unitsPreviewDivider} />
-        <UnitPreviewChip active={isMetric} label="kg" />
-        <UnitPreviewChip active={isMetric} label="m" />
+        <UnitPreviewChip
+          active={isMetric}
+          label="kg"
+          onPress={() => onChange("metric")}
+        />
+        <UnitPreviewChip active={isMetric} label="m" onPress={() => onChange("metric")} />
       </View>
     </View>
   );
@@ -1592,13 +2305,23 @@ function MeasurementUnitsToggle({
 function UnitPreviewChip({
   active,
   label,
+  onPress,
 }: {
   active: boolean;
   label: string;
+  onPress: () => void;
 }) {
   const { colors, styles } = useAuthTheme();
   return (
-    <View style={[styles.unitsPreviewChip, active && styles.unitsPreviewChipActive]}>
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.unitsPreviewChip,
+        active && styles.unitsPreviewChipActive,
+        pressed ? styles.unitsPreviewChipPressed : null,
+      ]}
+    >
       <Text
         style={[
           styles.unitsPreviewChipText,
@@ -1607,7 +2330,7 @@ function UnitPreviewChip({
       >
         {label}
       </Text>
-    </View>
+    </Pressable>
   );
 }
 
@@ -2139,6 +2862,156 @@ function createAuthStyles(colors: AuthColors) {
   stepBodyScrollContentCompact: {
     justifyContent: "flex-start",
   },
+  milestoneBodyScrollContent: {
+    flexGrow: 1,
+    gap: 18,
+    justifyContent: "center",
+    paddingBottom: 8,
+    paddingTop: 4,
+  },
+  milestoneHero: {
+    alignItems: "center",
+    gap: 18,
+  },
+  milestoneIconWrap: {
+    alignItems: "center",
+    height: 112,
+    justifyContent: "center",
+    width: 112,
+  },
+  milestoneIconGlow: {
+    backgroundColor: colors.accentMedium,
+    borderRadius: 999,
+    height: 112,
+    position: "absolute",
+    width: 112,
+  },
+  milestoneIconCircle: {
+    alignItems: "center",
+    backgroundColor: colors.accentSoft,
+    borderColor: colors.accentBorder,
+    borderRadius: 999,
+    borderWidth: 1,
+    height: 88,
+    justifyContent: "center",
+    width: 88,
+  },
+  milestoneLead: {
+    color: colors.text,
+    fontFamily: F.black,
+    fontSize: 24,
+    letterSpacing: -0.6,
+    lineHeight: 32,
+    textAlign: "center",
+  },
+  milestoneHighlight: {
+    color: colors.accent,
+  },
+  milestoneAccent: {
+    color: colors.accent,
+  },
+  milestoneBulletList: {
+    gap: 12,
+    marginTop: 4,
+  },
+  milestoneBulletRow: {
+    alignItems: "center",
+    backgroundColor: colors.surfaceMuted,
+    borderColor: colors.border,
+    borderRadius: 4,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  milestoneBulletDot: {
+    alignItems: "center",
+    backgroundColor: colors.accentSoft,
+    borderRadius: 999,
+    height: 28,
+    justifyContent: "center",
+    width: 28,
+  },
+  milestoneBulletText: {
+    color: colors.textSecondary,
+    flex: 1,
+    fontFamily: F.medium,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  milestoneFootnote: {
+    color: colors.textMuted,
+    fontFamily: F.medium,
+    fontSize: 13,
+    lineHeight: 19,
+    marginTop: 8,
+    textAlign: "center",
+  },
+  profileAssembly: {
+    gap: 16,
+  },
+  profileAssemblyRingTrack: {
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: 999,
+    height: 6,
+    overflow: "hidden",
+    width: "100%",
+  },
+  profileAssemblyRingFill: {
+    backgroundColor: colors.accent,
+    borderRadius: 999,
+    height: 6,
+  },
+  profileAssemblyRingLabel: {
+    color: colors.accent,
+    fontFamily: F.bold,
+    fontSize: 11,
+    letterSpacing: 1.4,
+    textAlign: "center",
+    textTransform: "uppercase",
+  },
+  profileAssemblyCards: {
+    gap: 10,
+    marginTop: 4,
+  },
+  profileAssemblyCard: {
+    alignItems: "center",
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderRadius: 4,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+  },
+  profileAssemblyCardIcon: {
+    alignItems: "center",
+    backgroundColor: colors.accentSoft,
+    borderRadius: 4,
+    height: 40,
+    justifyContent: "center",
+    width: 40,
+  },
+  profileAssemblyCardCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  profileAssemblyCardEyebrow: {
+    color: colors.textMuted,
+    fontFamily: F.bold,
+    fontSize: 10,
+    letterSpacing: 1.2,
+    textTransform: "uppercase",
+  },
+  profileAssemblyCardValue: {
+    color: colors.text,
+    fontFamily: F.black,
+    fontSize: 16,
+    letterSpacing: -0.3,
+    lineHeight: 21,
+  },
   footer: {
     flexDirection: "row",
     gap: 10,
@@ -2583,7 +3456,6 @@ function createAuthStyles(colors: AuthColors) {
   unitsHeader: {
     alignItems: "center",
     flexDirection: "row",
-    justifyContent: "space-between",
   },
   unitsLeading: {
     alignItems: "center",
@@ -2632,10 +3504,6 @@ function createAuthStyles(colors: AuthColors) {
     fontSize: 13,
     lineHeight: 18,
   },
-  unitsSwitchWrap: {
-    flexShrink: 0,
-    justifyContent: "center",
-  },
   unitsPreviewRow: {
     alignItems: "center",
     backgroundColor: colors.surfaceMuted,
@@ -2659,6 +3527,10 @@ function createAuthStyles(colors: AuthColors) {
     borderColor: colors.accentBorder,
     borderWidth: 1,
     opacity: 1,
+  },
+  unitsPreviewChipPressed: {
+    opacity: 0.82,
+    transform: [{ scale: 0.98 }],
   },
   unitsPreviewChipText: {
     color: colors.textMuted,

@@ -214,6 +214,12 @@ function normalizeApiErrorMessage(message: string): string {
   if (message === "redeem_failed" || message === "preview_failed") {
     return "Something went wrong joining your community. Try again or email support@fitfo.app.";
   }
+  if (message === "not_linked") {
+    return "We couldn't connect your coaching account yet. Pull to refresh and try again, or email support@fitfo.app.";
+  }
+  if (message === "email_already_linked") {
+    return "This email is still tied to a previous coaching account. Pull to refresh, or email support@fitfo.app and we can reset it.";
+  }
   return message;
 }
 

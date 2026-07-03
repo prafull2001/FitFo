@@ -539,6 +539,36 @@ def get_lead_by_profile_id(profile_id: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+def _launch_profile_still_claimed(profile_id: str) -> bool:
+    """True when a launch code is still tied to an existing FitFo profile."""
+    pid = str(profile_id or "").strip()
+    if not pid:
+        return False
+    try:
+        from app.services.coaching_client import _profile_exists
+
+        return _profile_exists(pid)
+    except Exception:
+        return False
+
+
+def release_launch_redemption_for_profile(profile_id: str) -> None:
+    """Clear launch-code redemption so a deleted member can redeem again."""
+    pid = (profile_id or "").strip()
+    if not pid:
+        return
+    try:
+        get_coaching_supabase().table(_TABLE).update(
+            {"code_redeemed_at": None, "redeemed_profile_id": None}
+        ).eq("redeemed_profile_id", pid).execute()
+    except Exception:
+        _LOG.warning(
+            "launch: failed to clear redemption for deleted profile=%s",
+            pid,
+            exc_info=True,
+        )
+
+
 def launch_checkout_url_for_profile(profile_id: str) -> Optional[str]:
     """Personal /launch checkout link for a member to start or resume billing."""
     lead = get_lead_by_profile_id(profile_id)
@@ -1127,8 +1157,13 @@ def preview_code(*, code: str, profile_id: str) -> Dict[str, Any]:
     lead = rows[0]
 
     already = lead.get("code_redeemed_at")
-    already_mine = bool(already) and str(lead.get("redeemed_profile_id") or "") == profile_id
-    if already and not already_mine:
+    redeemed_profile_id = str(lead.get("redeemed_profile_id") or "")
+    already_mine = bool(already) and redeemed_profile_id == profile_id
+    if (
+        already
+        and redeemed_profile_id not in ("", profile_id)
+        and _launch_profile_still_claimed(redeemed_profile_id)
+    ):
         raise ValueError("already_redeemed")
 
     return {
@@ -1173,8 +1208,13 @@ def redeem_code(
     lead = rows[0]
 
     already = lead.get("code_redeemed_at")
-    if already and str(lead.get("redeemed_profile_id") or "") not in ("", profile_id):
-        # Code already bound to a different account.
+    redeemed_profile_id = str(lead.get("redeemed_profile_id") or "")
+    if (
+        already
+        and redeemed_profile_id not in ("", profile_id)
+        and _launch_profile_still_claimed(redeemed_profile_id)
+    ):
+        # Code already bound to a different live account.
         raise ValueError("already_redeemed")
 
     community = ensure_launch_community()

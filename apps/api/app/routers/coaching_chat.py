@@ -1,8 +1,8 @@
-"""Coach-authenticated chat endpoints (Whop embedded chat).
+"""Coach-authenticated chat endpoints (native Supabase-backed chat).
 
-Gated by require_coach (X-Coach-Token). The coach dashboard uses these to mint a
-short-lived Whop access token, list their chat rooms, and create new ones. All
-Whop secret-key calls happen server-side in app.services.whop_chat.
+Gated by require_coach (X-Coach-Token). The coach dashboard uses these to list
+rooms, read/send/moderate messages, and manage member mutes. Messages live in
+coaching_chat_messages; only the legacy /token endpoint still touches Whop.
 """
 
 from __future__ import annotations
@@ -40,41 +40,34 @@ class MemberMuteRequest(BaseModel):
     duration: str = Field(default="forever", max_length=16)
 
 
-def _unavailable_if_unconfigured() -> None:
-    if not whop_chat.is_configured():
-        raise HTTPException(status_code=503, detail="chat_unavailable")
-
-
-def _handle_whop_error(exc: Exception) -> "HTTPException":
-    if isinstance(exc, whop_chat.WhopPlaceholderNotConfiguredError):
-        return HTTPException(status_code=503, detail="whop_placeholder_not_configured")
-    if isinstance(exc, whop_chat.WhopNotConfiguredError):
-        return HTTPException(status_code=503, detail="chat_unavailable")
-    if isinstance(exc, whop_chat.WhopChatError):
-        return HTTPException(status_code=getattr(exc, "status_code", 502), detail=str(exc))
+def _handle_chat_error(exc: Exception) -> "HTTPException":
     return HTTPException(status_code=500, detail=f"chat_error: {exc}")
 
 
 @router.get("/config")
 def chat_config(_coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
-    """Whether chat is available, and whether room creation is possible."""
-    return {
-        "enabled": whop_chat.is_configured(),
-        "can_create_rooms": bool(whop_chat.is_configured() and whop_chat.chat_app_id()),
-    }
+    """Native chat is always available once Supabase is configured."""
+    return {"enabled": True, "can_create_rooms": True}
 
 
 @router.post("/token")
 def chat_token(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, str]:
-    """Mint a short-lived Whop embedded-chat token for the signed-in coach."""
-    _unavailable_if_unconfigured()
+    """Legacy: mint a short-lived Whop embedded-chat token (web dashboard)."""
+    if not whop_chat.is_configured():
+        raise HTTPException(status_code=503, detail="chat_unavailable")
     try:
         token = coaching_chat.mint_coach_chat_token(str(coach["id"]))
         return {"token": token}
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except whop_chat.WhopNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail="chat_unavailable") from exc
+    except whop_chat.WhopChatError as exc:
+        raise HTTPException(
+            status_code=getattr(exc, "status_code", 502), detail=str(exc)
+        ) from exc
     except Exception as exc:  # noqa: BLE001 — normalize to HTTP for the client
-        raise _handle_whop_error(exc) from exc
+        raise _handle_chat_error(exc) from exc
 
 
 @router.get("/rooms")
@@ -92,7 +85,6 @@ def create_room(
     body: CreateRoomRequest,
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
-    _unavailable_if_unconfigured()
     room_type = body.room_type if body.room_type in _ROOM_TYPES else "group"
     if room_type == "private" and not body.client_id:
         raise HTTPException(status_code=422, detail="client_required")
@@ -107,7 +99,7 @@ def create_room(
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
-        raise _handle_whop_error(exc) from exc
+        raise _handle_chat_error(exc) from exc
 
 
 @router.get("/rooms/{room_id}/messages")
@@ -116,7 +108,6 @@ def room_messages(
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
     """The coach's native view of a shared room, with moderation metadata."""
-    _unavailable_if_unconfigured()
     try:
         return coaching_chat.get_room_messages_for_coach(str(coach["id"]), room_id)
     except PermissionError as exc:
@@ -124,7 +115,7 @@ def room_messages(
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
-        raise _handle_whop_error(exc) from exc
+        raise _handle_chat_error(exc) from exc
 
 
 @router.post("/rooms/{room_id}/messages", status_code=201)
@@ -133,7 +124,6 @@ def send_room_message(
     body: SendRoomMessageRequest,
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
-    _unavailable_if_unconfigured()
     try:
         message = coaching_chat.send_room_message_for_coach(
             str(coach["id"]), room_id, content=body.content
@@ -146,7 +136,7 @@ def send_room_message(
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
-        raise _handle_whop_error(exc) from exc
+        raise _handle_chat_error(exc) from exc
 
 
 @router.delete("/rooms/{room_id}/messages/{message_id}", status_code=204)
@@ -156,7 +146,6 @@ def delete_room_message(
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> None:
     """Moderation: the coach removes a message from one of their rooms."""
-    _unavailable_if_unconfigured()
     try:
         coaching_chat.delete_room_message_for_coach(
             str(coach["id"]), room_id, message_id
@@ -166,7 +155,7 @@ def delete_room_message(
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
-        raise _handle_whop_error(exc) from exc
+        raise _handle_chat_error(exc) from exc
 
 
 @router.get("/member-mutes")

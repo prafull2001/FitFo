@@ -1,4 +1,3 @@
-import { Fragment } from "react";
 import { StyleSheet, View } from "react-native";
 import { Text } from "../LocalizedText";
 
@@ -13,65 +12,94 @@ export interface ProfileStat {
 interface ProfileStatsRowProps {
   stats: ProfileStat[];
   themeMode?: ThemeMode;
+  /** Sits beside the avatar in the Instagram-style profile header. */
+  variant?: "card" | "inline";
 }
 
 /** Flat stat row — value over label, no tiles or icons. */
-export function ProfileStatsRow({ stats, themeMode = "dark" }: ProfileStatsRowProps) {
+export function ProfileStatsRow({
+  stats,
+  themeMode = "dark",
+  variant = "card",
+}: ProfileStatsRowProps) {
   const theme = getTheme(themeMode);
-  const styles = createStyles(theme);
+  const styles = createStyles(theme, variant);
 
-  return (
+  const content = (
     <View style={styles.row}>
-      {stats.map((stat, index) => (
-        <Fragment key={stat.key}>
-          {index > 0 ? <View style={styles.divider} /> : null}
-          <View style={styles.cell}>
-            <Text style={styles.value} numberOfLines={1}>
-              {stat.value}
-            </Text>
-            <Text style={styles.label} numberOfLines={1}>
-              {stat.label}
-            </Text>
-          </View>
-        </Fragment>
+      {stats.map((stat) => (
+        <View key={stat.key} style={styles.cell}>
+          <Text style={styles.value} numberOfLines={1}>
+            {stat.value}
+          </Text>
+          <Text style={styles.label} numberOfLines={1}>
+            {stat.label}
+          </Text>
+        </View>
       ))}
     </View>
   );
+
+  if (variant === "inline") {
+    return <View style={styles.inlineShell}>{content}</View>;
+  }
+
+  return content;
 }
 
-const createStyles = (theme: ReturnType<typeof getTheme>) =>
+const createStyles = (
+  theme: ReturnType<typeof getTheme>,
+  variant: "card" | "inline",
+) =>
   StyleSheet.create({
+    inlineShell: {
+      alignSelf: "flex-end",
+      borderRadius: 10,
+      paddingHorizontal: 6,
+      paddingVertical: 5,
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.05)" : "rgba(15, 23, 42, 0.04)",
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.08)" : theme.colors.borderSoft,
+    },
     row: {
       flexDirection: "row",
       alignItems: "center",
-      paddingHorizontal: 8,
-      paddingVertical: 16,
+      justifyContent: variant === "inline" ? "flex-end" : "flex-start",
+      gap: variant === "inline" ? 8 : 0,
+      paddingHorizontal: variant === "inline" ? 0 : 8,
+      paddingVertical: variant === "inline" ? 0 : 16,
     },
     cell: {
-      flex: 1,
-      alignItems: "center",
-      gap: 4,
-    },
-    divider: {
-      width: StyleSheet.hairlineWidth,
-      alignSelf: "stretch",
-      marginVertical: 4,
-      backgroundColor: theme.colors.borderSoft,
+      ...(variant === "inline"
+        ? {
+            minWidth: 42,
+            alignItems: "center" as const,
+          }
+        : {
+            flex: 1,
+            alignItems: "center" as const,
+            minWidth: 0,
+          }),
+      gap: variant === "inline" ? 1 : 4,
     },
     value: {
       color: theme.colors.textPrimary,
-      fontSize: 20,
+      fontSize: variant === "inline" ? 15 : 20,
+      lineHeight: variant === "inline" ? 17 : 24,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: -0.5,
+      letterSpacing: variant === "inline" ? -0.55 : -0.5,
     },
     label: {
-      color: theme.colors.textMuted,
-      fontSize: 11,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
-      letterSpacing: 0.2,
+      color: variant === "inline" ? theme.colors.textMuted : theme.colors.textMuted,
+      fontSize: variant === "inline" ? 10 : 11,
+      lineHeight: variant === "inline" ? 12 : 14,
+      fontFamily: variant === "inline" ? "Satoshi-Medium" : "Satoshi-Bold",
+      fontWeight: variant === "inline" ? "500" : "700",
+      letterSpacing: variant === "inline" ? -0.05 : 0.2,
       textAlign: "center",
-      textTransform: "uppercase",
+      textTransform: variant === "inline" ? "none" : "uppercase",
     },
   });

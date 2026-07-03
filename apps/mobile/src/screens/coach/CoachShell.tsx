@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Platform,
   Pressable,
@@ -33,6 +33,23 @@ import { CoachRoomChatScreen } from "./CoachRoomChatScreen";
 
 type CoachTab = "home" | "programs" | "calls" | "inbox" | "profile";
 type ClientTab = "intake" | "about" | "program" | "logs" | "checkins";
+
+function TabPanel({
+  active,
+  children,
+}: {
+  active: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <View
+      style={{ flex: 1, display: active ? "flex" : "none" }}
+      pointerEvents={active ? "auto" : "none"}
+    >
+      {children}
+    </View>
+  );
+}
 
 const TABS: {
   key: CoachTab;
@@ -74,6 +91,13 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
   const activeColor = isDark ? "#FFFFFF" : theme.colors.textPrimary;
 
   const [tab, setTab] = useState<CoachTab>("home");
+  const [mountedTabs, setMountedTabs] = useState<Record<CoachTab, boolean>>({
+    home: true,
+    programs: false,
+    calls: false,
+    inbox: false,
+    profile: false,
+  });
   const [client, setClient] = useState<CohortClient | null>(null);
   const [clientInitialTab, setClientInitialTab] = useState<ClientTab>("intake");
   const [chatClient, setChatClient] = useState<CohortClient | null>(null);
@@ -106,6 +130,10 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
     setPendingReviewClientId(clientId);
     setTab("programs");
   }, []);
+
+  useEffect(() => {
+    setMountedTabs((prev) => (prev[tab] ? prev : { ...prev, [tab]: true }));
+  }, [tab]);
 
   useEffect(() => {
     const openFromPush = (data: Record<string, unknown> | undefined) => {
@@ -152,84 +180,101 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
     onSignOut();
   };
 
-  if (chatRoom) {
-    return (
-      <CoachRoomChatScreen
-        session={session}
-        room={chatRoom}
-        onBack={() => setChatRoom(null)}
-        themeMode={themeMode}
-      />
-    );
-  }
-
-  if (chatClient) {
-    return (
-      <CoachChatScreen
-        session={session}
-        client={chatClient}
-        onBack={() => setChatClient(null)}
-        themeMode={themeMode}
-      />
-    );
-  }
-
-  if (client) {
-    return (
-      <CoachClientScreen
-        session={session}
-        client={client}
-        initialTab={clientInitialTab}
-        onBack={() => {
-          setClient(null);
-          setClientInitialTab("intake");
-        }}
-        themeMode={themeMode}
-      />
-    );
-  }
+  const overlayActive = Boolean(chatRoom || chatClient || client);
+  const showTabBar = !programWizardActive && !overlayActive;
 
   return (
     <View style={styles.root}>
       <View style={styles.body}>
-        {tab === "home" ? (
-          <CoachDashboardScreen
-            session={session}
-            onOpenClient={(row) => {
-              setClientInitialTab("intake");
-              setClient(row);
-            }}
-            onOpenClientById={(clientId, initialTab = "intake") => {
-              void openClientById(clientId, initialTab);
-            }}
-            onOpenPlanReview={openPlanReview}
-            onReengageClient={handleReengageClient}
-            onSignOut={handleSignOut}
-            themeMode={themeMode}
-          />
-        ) : tab === "programs" ? (
-          <CoachProgramsScreen
-            session={session}
-            themeMode={themeMode}
-            initialReviewClientId={pendingReviewClientId}
-            onInitialReviewHandled={() => setPendingReviewClientId(null)}
-            onProgramWizardActiveChange={setProgramWizardActive}
-          />
-        ) : tab === "calls" ? (
-          <CoachCallsScreen session={session} themeMode={themeMode} />
-        ) : tab === "inbox" ? (
-          <CoachInboxScreen
-            session={session}
-            onOpenClient={setChatClient}
-            onOpenRoom={setChatRoom}
-            themeMode={themeMode}
-          />
-        ) : (
-          <CoachProfileScreen session={session} onSignOut={handleSignOut} themeMode={themeMode} />
-        )}
+        {mountedTabs.home ? (
+          <TabPanel active={tab === "home"}>
+            <CoachDashboardScreen
+              session={session}
+              onOpenClient={(row) => {
+                setClientInitialTab("intake");
+                setClient(row);
+              }}
+              onOpenClientById={(clientId, initialTab = "intake") => {
+                void openClientById(clientId, initialTab);
+              }}
+              onOpenPlanReview={openPlanReview}
+              onReengageClient={handleReengageClient}
+              onSignOut={handleSignOut}
+              themeMode={themeMode}
+            />
+          </TabPanel>
+        ) : null}
+        {mountedTabs.programs ? (
+          <TabPanel active={tab === "programs"}>
+            <CoachProgramsScreen
+              session={session}
+              themeMode={themeMode}
+              initialReviewClientId={pendingReviewClientId}
+              onInitialReviewHandled={() => setPendingReviewClientId(null)}
+              onProgramWizardActiveChange={setProgramWizardActive}
+            />
+          </TabPanel>
+        ) : null}
+        {mountedTabs.calls ? (
+          <TabPanel active={tab === "calls"}>
+            <CoachCallsScreen session={session} themeMode={themeMode} />
+          </TabPanel>
+        ) : null}
+        {mountedTabs.inbox ? (
+          <TabPanel active={tab === "inbox"}>
+            <CoachInboxScreen
+              session={session}
+              onOpenClient={setChatClient}
+              onOpenRoom={setChatRoom}
+              themeMode={themeMode}
+            />
+          </TabPanel>
+        ) : null}
+        {mountedTabs.profile ? (
+          <TabPanel active={tab === "profile"}>
+            <CoachProfileScreen session={session} onSignOut={handleSignOut} themeMode={themeMode} />
+          </TabPanel>
+        ) : null}
       </View>
 
-      {programWizardActive ? null : (
+      {chatRoom ? (
+        <View style={styles.overlay}>
+          <CoachRoomChatScreen
+            session={session}
+            room={chatRoom}
+            onBack={() => setChatRoom(null)}
+            themeMode={themeMode}
+          />
+        </View>
+      ) : null}
+
+      {chatClient ? (
+        <View style={styles.overlay}>
+          <CoachChatScreen
+            session={session}
+            client={chatClient}
+            onBack={() => setChatClient(null)}
+            themeMode={themeMode}
+          />
+        </View>
+      ) : null}
+
+      {client ? (
+        <View style={styles.overlay}>
+          <CoachClientScreen
+            session={session}
+            client={client}
+            initialTab={clientInitialTab}
+            onBack={() => {
+              setClient(null);
+              setClientInitialTab("intake");
+            }}
+            themeMode={themeMode}
+          />
+        </View>
+      ) : null}
+
+      {showTabBar ? (
       <View
         style={[styles.shell, { left: sideInset, right: sideInset, bottom: bottomInset }]}
         pointerEvents="box-none"
@@ -267,7 +312,7 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
           </View>
         </BlurView>
       </View>
-      )}
+      ) : null}
     </View>
   );
 }
@@ -277,6 +322,11 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
   return StyleSheet.create({
     root: { backgroundColor: theme.colors.background, flex: 1 },
     body: { flex: 1 },
+    overlay: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: theme.colors.background,
+      zIndex: 30,
+    },
     shell: {
       position: "absolute",
       zIndex: 40,

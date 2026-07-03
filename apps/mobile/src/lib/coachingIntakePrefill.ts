@@ -3,6 +3,7 @@ import type { OnboardingGoal, UserOnboarding } from "../types";
 
 export type IntakeFormPrefill = {
   primaryGoal: string;
+  secondaryGoal: string;
   goalDetail: string;
   goalTimeframe: string;
   programCommitment: string;
@@ -24,6 +25,7 @@ export type IntakeFormPrefill = {
   stress: string;
   soreness: string;
   painFlags: string[];
+  painSeverity: Record<string, string>;
   painNotes: string;
   weakPoints: string[];
   cardioPreference: string;
@@ -41,6 +43,7 @@ export function intakeText(value: string | null | undefined): string {
 
 export const EMPTY_INTAKE_PREFILL: IntakeFormPrefill = {
   primaryGoal: "",
+  secondaryGoal: "",
   goalDetail: "",
   goalTimeframe: "",
   programCommitment: "",
@@ -62,6 +65,7 @@ export const EMPTY_INTAKE_PREFILL: IntakeFormPrefill = {
   stress: "",
   soreness: "",
   painFlags: [],
+  painSeverity: {},
   painNotes: "",
   weakPoints: [],
   cardioPreference: "",
@@ -73,12 +77,14 @@ export const EMPTY_INTAKE_PREFILL: IntakeFormPrefill = {
   extraNotes: "",
 };
 
+// "Limited time" is a schedule constraint, not a goal — session length covers
+// it, so stay_active prefill lands on build_muscle instead.
 const ONBOARDING_GOAL_TO_INTAKE: Record<OnboardingGoal, string> = {
   build_muscle: "build_muscle",
   lose_fat: "lose_fat_keep_muscle",
   get_stronger: "get_stronger",
   improve_cardio: "athletic_performance",
-  stay_active: "limited_time",
+  stay_active: "build_muscle",
   athletic_performance: "athletic_performance",
 };
 
@@ -172,11 +178,17 @@ export function mapOnboardingToIntakePrefill(
     onboarding.goals.length > 0
       ? ONBOARDING_GOAL_TO_INTAKE[onboarding.goals[0]] ?? ""
       : "";
+  const secondaryCandidate =
+    onboarding.goals.length > 1
+      ? ONBOARDING_GOAL_TO_INTAKE[onboarding.goals[1]] ?? ""
+      : "";
+  const secondaryGoal = secondaryCandidate !== primaryGoal ? secondaryCandidate : "";
   const goalDetail = buildGoalDetail(onboarding.goals);
   const equipment = mapOnboardingEquipmentToIntake(onboarding.available_equipment);
 
   return {
     primaryGoal,
+    secondaryGoal,
     goalDetail,
     experienceLevel: EXPERIENCE_TO_INTAKE[onboarding.experience_level] ?? "",
     recentConsistency: mapRecentConsistency(onboarding.days_per_week),
@@ -196,6 +208,7 @@ export function mergeIntakeFormPrefill<T extends IntakeFormPrefill>(
   ...sources: Array<Partial<IntakeFormPrefill> | null | undefined>
 ): T {
   const result = { ...base };
+  const assignable = result as Record<string, unknown>;
   for (const source of sources) {
     if (!source) {
       continue;
@@ -205,12 +218,20 @@ export function mergeIntakeFormPrefill<T extends IntakeFormPrefill>(
       const current = result[key];
       if (Array.isArray(value)) {
         if (value.length > 0 && (!Array.isArray(current) || current.length === 0)) {
-          result[key] = [...value] as T[typeof key];
+          assignable[key] = [...value];
+        }
+        return;
+      }
+      if (value && typeof value === "object") {
+        const currentKeys =
+          current && typeof current === "object" ? Object.keys(current as object) : [];
+        if (Object.keys(value).length > 0 && currentKeys.length === 0) {
+          assignable[key] = { ...(value as Record<string, string>) };
         }
         return;
       }
       if (typeof value === "string" && value.trim() && (!String(current).trim())) {
-        result[key] = value as T[typeof key];
+        assignable[key] = value;
       }
     });
   }

@@ -19,6 +19,13 @@ CLIENT_COLS = (
     "baseline, schedule, intake_completed_at, created_at"
 )
 
+_RELEASED_EMAIL_SUFFIX = "@released.fitfo.local"
+_ACTIVE_ROSTER_STATUSES = frozenset({"waitlist", "active", "paused"})
+
+
+def _released_email(client_id: str) -> str:
+    return f"{client_id}{_RELEASED_EMAIL_SUFFIX}".lower()
+
 
 def get_client_by_profile(
     profile_id: str, *, coach_id: Optional[str] = None
@@ -39,8 +46,112 @@ def get_client_by_profile(
     if coach_id:
         query = query.eq("coach_id", coach_id)
     res = query.limit(1).execute()
+    for row in res.data or []:
+        if row.get("status") in _ACTIVE_ROSTER_STATUSES:
+            return row
+    return None
+
+
+def get_client_by_coach_email(
+    coach_id: str, email: str
+) -> Optional[Dict[str, Any]]:
+    """Look up a roster row by coach + email (any status)."""
+    normalized = str(email or "").strip().lower()
+    if not coach_id or not normalized:
+        return None
+    res = (
+        get_coaching_supabase()
+        .table("coaching_clients")
+        .select(CLIENT_COLS)
+        .eq("coach_id", coach_id)
+        .eq("email", normalized)
+        .limit(1)
+        .execute()
+    )
     rows = res.data or []
     return rows[0] if rows else None
+
+
+def release_client_roster_slot(client_id: str) -> None:
+    """Remove a client from the coach roster and free their email for rejoin."""
+    supa = get_coaching_supabase()
+    res = (
+        supa.table("coaching_clients")
+        .select("id, status, email")
+        .eq("id", client_id)
+        .limit(1)
+        .execute()
+    )
+    rows = res.data or []
+    if not rows:
+        return
+    row = rows[0]
+    if (
+        row.get("status") == "cancelled"
+        and str(row.get("email") or "").endswith(_RELEASED_EMAIL_SUFFIX)
+    ):
+        return
+    supa.table("coaching_clients").update(
+        {
+            "status": "cancelled",
+            "profile_id": None,
+            "linked_at": None,
+            "email": _released_email(str(client_id)),
+        }
+    ).eq("id", client_id).execute()
+
+
+def release_clients_for_profile(profile_id: str, *, email: Optional[str] = None) -> None:
+    """Drop every active roster row tied to a deleted FitFo profile."""
+    supa = get_coaching_supabase()
+    seen: set[str] = set()
+
+    rows = (
+        supa.table("coaching_clients")
+        .select("id, status")
+        .eq("profile_id", profile_id)
+        .execute()
+        .data
+        or []
+    )
+    for row in rows:
+        client_id = str(row["id"])
+        if client_id in seen:
+            continue
+        if row.get("status") in _ACTIVE_ROSTER_STATUSES:
+            seen.add(client_id)
+            release_client_roster_slot(client_id)
+
+    normalized_email = str(email or "").strip().lower()
+    if normalized_email and "@" in normalized_email:
+        email_rows = (
+            supa.table("coaching_clients")
+            .select("id, status")
+            .eq("email", normalized_email)
+            .execute()
+            .data
+            or []
+        )
+        for row in email_rows:
+            client_id = str(row["id"])
+            if client_id in seen:
+                continue
+            if row.get("status") in _ACTIVE_ROSTER_STATUSES:
+                seen.add(client_id)
+                release_client_roster_slot(client_id)
+
+
+def release_entitlements_for_profile(profile_id: str) -> None:
+    """Clear entitlement claims so the same access code can be redeemed again."""
+    get_coaching_supabase().table("coaching_entitlements").update(
+        {
+            "profile_id": None,
+            "client_id": None,
+            "claimed_at": None,
+            "access_active": False,
+            "updated_at": "now()",
+        }
+    ).eq("profile_id", profile_id).execute()
 
 
 def _clients_for_profile(profile_id: str) -> List[Dict[str, Any]]:
@@ -51,7 +162,9 @@ def _clients_for_profile(profile_id: str) -> List[Dict[str, Any]]:
         .eq("profile_id", profile_id)
         .execute()
     )
-    return res.data or []
+    return [
+        row for row in (res.data or []) if row.get("status") in _ACTIVE_ROSTER_STATUSES
+    ]
 
 
 def _profile_intake_completed_at(profile_id: str) -> Optional[str]:
@@ -163,11 +276,21 @@ def _maybe_queue_plan_for_client(
     program = _active_program(client["id"])
     delivery = coaching_plan_delivery.get_plan_delivery(client["id"])
     delivery_status = (delivery or {}).get("status")
-    should_queue = not program and (
-        not is_update
-        or delivery_status in (None, "queued", "generating", "pending_review", "failed")
-    )
-    if should_queue:
+    client_id = str(client["id"])
+
+    if is_update:
+        coaching_plan_delivery.supersede_pending_plan_jobs(client_id)
+        has_live_plan = bool(program) or delivery_status == "ready"
+        coaching_plan_delivery.queue_plan(
+            profile_id=profile_id,
+            client=client,
+            intake=stored_intake,
+            kind="revision" if has_live_plan else "initial",
+            revision_of_job_id=(
+                coaching_plan_delivery.latest_ready_job_id(client_id) if has_live_plan else None
+            ),
+        )
+    elif not program:
         coaching_plan_delivery.queue_plan(
             profile_id=profile_id,
             client=client,
@@ -356,8 +479,140 @@ def _current_week(program: Optional[Dict[str, Any]]) -> Optional[int]:
     return 1
 
 
-def get_me(profile_id: str, *, my_username: Optional[str] = None) -> Dict[str, Any]:
+def _client_visible_program(client_id: str) -> Optional[Dict[str, Any]]:
+    """Program the member may train on. Unapproved drafts stay hidden."""
+    delivery = coaching_plan_delivery.get_plan_delivery(client_id)
+    program = coaching_programs._active_program(client_id)
+    if not program:
+        return None
+    if not delivery:
+        return program
+    status = delivery.get("status")
+    if status == "ready":
+        return program
+    if status in ("queued", "generating", "pending_review"):
+        if delivery.get("change_pending"):
+            return program
+        return None
+    return program
+
+
+def ensure_client_for_profile(profile_id: str) -> Optional[Dict[str, Any]]:
+    """Ensure a roster row exists when the member already has coaching access.
+
+    Paid entitlements can land on a profile before ``coaching_clients.profile_id``
+    is set. Intake and /me flows call this so members are not blocked by a
+    transient ``not_linked`` state.
+    """
     client = get_client_by_profile(profile_id)
+    if client:
+        return client
+
+    from app.services.coaching_entitlements import get_active_entitlements
+
+    for ent in get_active_entitlements(profile_id):
+        coach_id = ent.get("coach_id")
+        try:
+            attach_entitlement_to_profile(ent, profile_id)
+        except PermissionError:
+            continue
+        client = get_client_by_profile(
+            profile_id, coach_id=str(coach_id) if coach_id else None
+        )
+        if client:
+            return client
+
+    from app.services.coaching_entitlements import community_coach_ids_for_profile
+
+    for coach_id in community_coach_ids_for_profile(profile_id):
+        client = ensure_client_for_coach(profile_id, coach_id)
+        if client:
+            return client
+
+    return get_client_by_profile(profile_id)
+
+
+def ensure_client_for_coach(
+    profile_id: str,
+    coach_id: str,
+    *,
+    email: Optional[str] = None,
+    name: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Ensure a roster row exists for a specific coach + profile."""
+    cid = str(coach_id or "").strip()
+    if not cid:
+        return get_client_by_profile(profile_id)
+
+    client = get_client_by_profile(profile_id, coach_id=cid)
+    if client:
+        return client
+
+    prof = None
+    try:
+        from app.services.supabase_db import get_profile_by_id
+
+        prof = get_profile_by_id(profile_id)
+    except Exception:
+        prof = None
+
+    resolved_email = str(email or (prof or {}).get("email") or "").strip().lower()
+    if not resolved_email:
+        resolved_email = f"{profile_id}@app.fitfo"
+    display_name = (
+        str(name or "").strip()
+        or str((prof or {}).get("full_name") or "").strip()
+        or "FitFo member"
+    )
+
+    supa = get_coaching_supabase()
+    ghost = get_client_by_coach_email(cid, resolved_email)
+    if ghost:
+        existing_profile = ghost.get("profile_id")
+        if (
+            existing_profile
+            and str(existing_profile) != str(profile_id)
+            and _profile_exists(str(existing_profile))
+        ):
+            return None
+        patch = {
+            "coach_id": cid,
+            "profile_id": profile_id,
+            "email": resolved_email,
+            "name": display_name,
+            "status": "active",
+            "linked_at": "now()",
+        }
+        supa.table("coaching_clients").update(patch).eq("id", ghost["id"]).execute()
+        return {**ghost, **patch}
+
+    try:
+        created = (
+            supa.table("coaching_clients")
+            .insert(
+                {
+                    "coach_id": cid,
+                    "profile_id": profile_id,
+                    "email": resolved_email,
+                    "name": display_name,
+                    "status": "active",
+                    "linked_at": "now()",
+                }
+            )
+            .execute()
+            .data
+            or []
+        )
+        if created:
+            return created[0]
+    except Exception:
+        pass
+
+    return get_client_by_profile(profile_id, coach_id=cid)
+
+
+def get_me(profile_id: str, *, my_username: Optional[str] = None) -> Dict[str, Any]:
+    client = ensure_client_for_profile(profile_id)
     if not client:
         return {"linked": False, "my_username": my_username}
 
@@ -365,7 +620,7 @@ def get_me(profile_id: str, *, my_username: Optional[str] = None) -> Dict[str, A
     client = get_client_by_profile(profile_id) or client
 
     cid = client["id"]
-    program = _active_program(cid)
+    program = _client_visible_program(cid)
 
     sessions = (
         get_coaching_supabase()
@@ -706,7 +961,7 @@ def _validate_intake_body(body: Dict[str, Any]) -> None:
 
 def get_intake(profile_id: str) -> Optional[Dict[str, Any]]:
     """Return the member's latest intake brief for edit/resume flows."""
-    if not _clients_for_profile(profile_id):
+    if not ensure_client_for_profile(profile_id):
         raise PermissionError("not_linked")
 
     return _latest_intake_for_profile(profile_id)
@@ -714,7 +969,7 @@ def get_intake(profile_id: str) -> Optional[Dict[str, Any]]:
 
 def submit_intake(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
     """Persist a client's training brief and queue their first program when needed."""
-    client = get_client_by_profile(profile_id)
+    client = ensure_client_for_profile(profile_id)
     if not client:
         raise PermissionError("not_linked")
 
@@ -794,25 +1049,13 @@ def submit_intake(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
         is_update=is_update,
     )
 
-    program = _active_program(client["id"])
-    delivery = coaching_plan_delivery.get_plan_delivery(client["id"])
-    delivery_status = (delivery or {}).get("status")
-    should_queue = not program and (
-        not is_update
-        or delivery_status in (None, "queued", "generating", "pending_review", "failed")
-    )
-    if should_queue:
-        coaching_plan_delivery.queue_plan(
-            profile_id=profile_id,
-            client=client,
-            intake=stored_intake,
-        )
+    _maybe_queue_plan_for_client(profile_id, client, stored_intake, is_update=is_update)
 
+    delivery = coaching_plan_delivery.get_plan_delivery(client["id"])
     return {
         "intake_completed": True,
         "updated": is_update,
-        "plan_delivery": coaching_plan_delivery.get_plan_delivery(client["id"])
-        or ({"status": delivery_status} if delivery else None),
+        "plan_delivery": delivery,
     }
 
 
@@ -883,7 +1126,15 @@ def preview_claim_code(profile_id: str, code: str) -> Dict[str, Any]:
     existing_profile = entitlement.get("profile_id")
     already_mine = bool(existing_profile) and existing_profile == profile_id
     if existing_profile and not already_mine:
-        raise PermissionError("code_already_claimed")
+        other = None
+        try:
+            from app.services.supabase_db import get_profile_by_id
+
+            other = get_profile_by_id(str(existing_profile))
+        except Exception:
+            other = None
+        if other:
+            raise PermissionError("code_already_claimed")
 
     return {
         "coach": _coach_public(entitlement.get("coach_id")),
@@ -921,12 +1172,32 @@ def claim_entitlement(profile_id: str, code: str) -> Dict[str, Any]:
     # Already claimed?
     existing_profile = entitlement.get("profile_id")
     if existing_profile and existing_profile != profile_id:
-        raise PermissionError("code_already_claimed")
+        other = None
+        try:
+            from app.services.supabase_db import get_profile_by_id
+
+            other = get_profile_by_id(str(existing_profile))
+        except Exception:
+            other = None
+        if other:
+            raise PermissionError("code_already_claimed")
 
     coach_id = entitlement.get("coach_id")
     attach_entitlement_to_profile(entitlement, profile_id)
     coaching_dev_access.maybe_seed_after_dev_claim(profile_id, code, coach_id)
     return {"claimed": True, "coach": _coach_public(coach_id)}
+
+
+def _profile_exists(profile_id: str) -> bool:
+    pid = str(profile_id or "").strip()
+    if not pid:
+        return False
+    try:
+        from app.services.supabase_db import get_profile_by_id
+
+        return get_profile_by_id(pid) is not None
+    except Exception:
+        return False
 
 
 def attach_entitlement_to_profile(
@@ -962,19 +1233,46 @@ def attach_entitlement_to_profile(
             or entitlement.get("email")
             or f"{profile_id}@app.fitfo"
         )
-        insert = {
-            "coach_id": coach_id,
-            "profile_id": profile_id,
-            "email": str(email).strip().lower(),
-            "name": (prof or {}).get("full_name") or "Fitfo client",
-            "status": "active",
-            "linked_at": now,
-        }
-        created = supa.table("coaching_clients").insert(insert).execute().data
-        client = created[0] if created else None
-        newly_linked = True
-        if client:
-            sync_profile_intake_to_client(profile_id, str(client["id"]))
+        normalized_email = str(email).strip().lower()
+        ghost = (
+            get_client_by_coach_email(str(coach_id), normalized_email)
+            if coach_id
+            else None
+        )
+        if ghost:
+            existing_profile = ghost.get("profile_id")
+            if (
+                existing_profile
+                and str(existing_profile) != str(profile_id)
+                and _profile_exists(str(existing_profile))
+            ):
+                raise PermissionError("email_already_linked")
+            patch = {
+                "coach_id": coach_id,
+                "profile_id": profile_id,
+                "email": normalized_email,
+                "name": (prof or {}).get("full_name") or ghost.get("name") or "Fitfo client",
+                "status": "active",
+                "linked_at": now,
+            }
+            supa.table("coaching_clients").update(patch).eq("id", ghost["id"]).execute()
+            client = {**ghost, **patch}
+            newly_linked = True
+            sync_profile_intake_to_client(profile_id, str(ghost["id"]))
+        else:
+            insert = {
+                "coach_id": coach_id,
+                "profile_id": profile_id,
+                "email": normalized_email,
+                "name": (prof or {}).get("full_name") or "Fitfo client",
+                "status": "active",
+                "linked_at": now,
+            }
+            created = supa.table("coaching_clients").insert(insert).execute().data
+            client = created[0] if created else None
+            newly_linked = True
+            if client:
+                sync_profile_intake_to_client(profile_id, str(client["id"]))
     elif not client.get("coach_id") and coach_id:
         supa.table("coaching_clients").update({"coach_id": coach_id}).eq(
             "id", client["id"]
@@ -1106,9 +1404,8 @@ def link_profile_to_client(
 
 
 def unlink_profile(client_id: str) -> None:
-    get_coaching_supabase().table("coaching_clients").update(
-        {"profile_id": None, "linked_at": None}
-    ).eq("id", client_id).execute()
+    """Remove a client from the coach roster and free their email slot."""
+    release_client_roster_slot(client_id)
 
 
 def create_client_for_coach(

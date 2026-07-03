@@ -140,7 +140,6 @@ async function ensureSessionEmail(
     updateEmail: (email: string | null) => Promise<{ type: string; error?: { message?: string } }>;
   },
   email: string,
-  options?: { presetAtCreation?: boolean },
 ): Promise<string | null> {
   const trimmed = email.trim();
   if (!trimmed) {
@@ -148,15 +147,17 @@ async function ensureSessionEmail(
   }
 
   const existing = session.email?.trim();
-  // Email was set when the session was created (customer_email) or is already
-  // on the session — never call updateEmail again or Stripe returns 500 on confirm.
-  if (options?.presetAtCreation || existing) {
+  // Email is already on the session — never call updateEmail again or Stripe
+  // returns 500 on confirm.
+  if (existing) {
     return null;
   }
 
   const emailUpdate = await session.updateEmail(trimmed);
   if (emailUpdate.type === "error") {
     const msg = emailUpdate.error?.message || "";
+    // customer_email was set server-side but may not appear on session.email
+    // until confirm(); treat as success and pass email to confirm() instead.
     if (isEmailLockedOnSessionError(msg)) {
       return null;
     }
@@ -167,6 +168,7 @@ async function ensureSessionEmail(
 
 type ConfirmArgs = {
   expressCheckoutConfirmEvent?: StripeExpressCheckoutElementConfirmEvent;
+  email?: string;
 };
 
 async function confirmCheckout(
@@ -243,15 +245,13 @@ function PaymentForm({
       setSubmitting(false);
       return;
     }
-    const emailError = await ensureSessionEmail(session, confirmEmail, {
-      presetAtCreation: Boolean(buyerEmail?.trim()),
-    });
+    const emailError = await ensureSessionEmail(session, confirmEmail);
     if (emailError) {
       setError(emailError);
       setSubmitting(false);
       return;
     }
-    const result = await confirmCheckout(session, args);
+    const result = await confirmCheckout(session, { ...args, email: confirmEmail });
     if (result.type === "error") {
       const msg = result.error?.message || "Payment could not be completed.";
       setError(

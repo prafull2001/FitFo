@@ -162,5 +162,87 @@ class QueuePlanDeliveryTests(unittest.TestCase):
             self.assertEqual(row["deliver_at"], now.isoformat())
 
 
+class SupersedePlanJobsTests(unittest.TestCase):
+    def test_request_plan_change_supersedes_pending_review(self):
+        from tests.coaching_fakes import FakeSupabase
+
+        db = FakeSupabase(
+            {
+                "coaching_clients": [
+                    {"id": "client-1", "coach_id": "coach-1", "profile_id": "profile-1"}
+                ],
+                "coaching_intake_responses": [{"id": "intake-1", "client_id": "client-1"}],
+                "coaching_plan_jobs": [
+                    {
+                        "id": "job-old",
+                        "client_id": "client-1",
+                        "coach_id": "coach-1",
+                        "status": "pending_review",
+                        "program_id": "prog-old",
+                    }
+                ],
+                "coaching_programs": [{"id": "prog-old", "status": "draft"}],
+            }
+        )
+        with mock.patch("app.services.coaching_plan_delivery.get_coaching_supabase", return_value=db), mock.patch(
+            "app.services.coaching_plan_delivery.build_context_snapshot",
+            return_value={"intake": {"id": "intake-1"}},
+        ):
+            cpd.request_plan_change("profile-1", request="More leg work")
+
+        old_job = next(row for row in db.tables["coaching_plan_jobs"] if row["id"] == "job-old")
+        self.assertEqual(old_job["status"], "failed")
+        self.assertEqual(old_job["error_message"], "superseded")
+        new_jobs = [row for row in db.tables["coaching_plan_jobs"] if row["id"] != "job-old"]
+        self.assertEqual(len(new_jobs), 1)
+        self.assertEqual(new_jobs[0]["kind"], "revision")
+
+    def test_list_plan_reviews_dedupes_by_client(self):
+        from tests.coaching_fakes import FakeSupabase
+
+        db = FakeSupabase(
+            {
+                "coaching_plan_jobs": [
+                    {
+                        "id": "job-new",
+                        "client_id": "client-1",
+                        "coach_id": "coach-1",
+                        "status": "pending_review",
+                        "program_id": "prog-1",
+                        "created_at": "2026-07-02T00:00:00+00:00",
+                        "input_snapshot": {},
+                    },
+                    {
+                        "id": "job-old",
+                        "client_id": "client-1",
+                        "coach_id": "coach-1",
+                        "status": "pending_review",
+                        "program_id": "prog-2",
+                        "created_at": "2026-07-01T00:00:00+00:00",
+                        "input_snapshot": {},
+                    },
+                ],
+                "coaching_clients": [
+                    {"id": "client-1", "name": "John", "preferred_name": None, "email": "j@x.com"}
+                ],
+            }
+        )
+
+        def get_program(program_id):
+            return {
+                "id": program_id,
+                "name": "Test Program",
+                "weeks": [{"workouts": [{"exercises": [{"name": "Squat"}]}]}],
+            }
+
+        with mock.patch("app.services.coaching_plan_delivery.get_coaching_supabase", return_value=db), mock.patch(
+            "app.services.coaching_programs.get_program", side_effect=get_program
+        ):
+            reviews = cpd.list_plan_reviews("coach-1")
+
+        self.assertEqual(len(reviews), 1)
+        self.assertEqual(reviews[0]["job_id"], "job-new")
+
+
 if __name__ == "__main__":
     unittest.main()

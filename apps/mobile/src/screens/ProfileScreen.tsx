@@ -20,7 +20,6 @@ import { ProfileAvatarCircle } from "../components/ProfileAvatarCircle";
 import { WorkoutContributionGraph } from "../components/profile/WorkoutContributionGraph";
 import { FollowedCoachesSection } from "../components/profile/FollowedCoachesSection";
 import { PostCard } from "../components/profile/PostCard";
-import { ProfileSection } from "../components/profile/ProfileSection";
 import { ProfileStatsRow } from "../components/profile/ProfileStatsRow";
 import {
   buildContributionWeeks,
@@ -44,6 +43,19 @@ const USERNAME_DEBOUNCE_MS = 350;
 const USERNAME_COOLDOWN_DAYS = 7;
 const GENERIC_NAME_PATTERNS = ["fitfo user", "apple user", "icloud user"];
 const CONTRIBUTION_WEEKS = 16;
+
+type ProfileViewTab = "activity" | "community" | "posts";
+
+const PROFILE_VIEW_TABS: {
+  activeIcon: keyof typeof Ionicons.glyphMap;
+  icon: keyof typeof Ionicons.glyphMap;
+  key: ProfileViewTab;
+  label: string;
+}[] = [
+  { key: "activity", icon: "barbell-outline", activeIcon: "barbell", label: "Activity" },
+  { key: "community", icon: "people-outline", activeIcon: "people", label: "Community" },
+  { key: "posts", icon: "grid-outline", activeIcon: "grid", label: "Posts" },
+];
 
 function isGenericAppleName(name: string): boolean {
   const lower = name.trim().toLowerCase();
@@ -93,6 +105,7 @@ export function ProfileScreen({
   onOpenCoaching,
 }: ProfileScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
+  const [activeViewTab, setActiveViewTab] = useState<ProfileViewTab>("activity");
 
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -200,7 +213,7 @@ export function ProfileScreen({
 
     return [
       { key: "streak", label: "Streak", value: String(streak) },
-      { key: "week", label: "This week", value: String(thisWeek.count) },
+      { key: "week", label: "Week", value: String(thisWeek.count) },
       { key: "total", label: "Workouts", value: String(total) },
       { key: "best", label: "Best", value: String(best) },
     ];
@@ -230,6 +243,10 @@ export function ProfileScreen({
   const postsSubtitle =
     posts.length > 0 ? `${posts.length} post${posts.length === 1 ? "" : "s"}` : null;
 
+  const headerUsername = profile.username
+    ? `@${profile.username}`
+    : displayName;
+
   const hasProfilePhoto = Boolean(profile.avatar_url?.trim());
   const showAvatarEditHint =
     !hasProfilePhoto && Boolean(onManageProfilePhoto) && !isProfilePhotoBusy;
@@ -242,10 +259,9 @@ export function ProfileScreen({
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.header}>
-          <View style={styles.titleBlock}>
-            <Text style={styles.eyebrow}>YOUR PROFILE</Text>
-            <Text style={styles.title}>Profile</Text>
-          </View>
+          <Text numberOfLines={1} style={styles.headerUsername}>
+            {headerUsername}
+          </Text>
           <Pressable
             accessibilityLabel="Settings"
             accessibilityRole="button"
@@ -257,7 +273,7 @@ export function ProfileScreen({
           </Pressable>
         </View>
 
-        <View style={styles.profileHero}>
+        <View style={styles.identityRow}>
           <View style={styles.avatarShell}>
             <Pressable
               accessibilityHint={
@@ -279,7 +295,7 @@ export function ProfileScreen({
               ]}
             >
               <ProfileAvatarCircle
-                diameter={88}
+                diameter={76}
                 fallbackInitials={initials || "F"}
                 initialsBackgroundColor={theme.colors.surfaceMuted}
                 initialsColor={theme.colors.textPrimary}
@@ -294,148 +310,184 @@ export function ProfileScreen({
             </Pressable>
             {showAvatarEditHint ? (
               <View pointerEvents="none" style={styles.avatarEditBadge}>
-                <Ionicons color={theme.colors.surface} name="pencil" size={13} />
+                <Ionicons color={theme.colors.surface} name="pencil" size={12} />
               </View>
             ) : null}
           </View>
 
-          <View style={styles.profileCopy}>
-            <Text numberOfLines={2} style={styles.profileName}>
-              {displayName}
-            </Text>
-            {onUpdateUsername ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setIsUsernameModalOpen(true)}
-                style={styles.usernameRow}
-              >
-                <Text
-                  style={[
-                    styles.usernameHandle,
-                    !profile.username && styles.usernameHandlePlaceholder,
-                  ]}
-                >
-                  {profile.username ? `@${profile.username}` : "Set username"}
-                </Text>
-                <Ionicons
-                  color={isUsernameCooledDown ? theme.colors.textMuted : theme.colors.primary}
-                  name={isUsernameCooledDown ? "lock-closed-outline" : "pencil"}
-                  size={13}
-                />
-              </Pressable>
-            ) : profile.username ? (
-              <Text style={styles.usernameHandle}>@{profile.username}</Text>
-            ) : null}
-            {isUsernameCooledDown ? (
-              <Text style={styles.usernameCooldownInline}>
-                Change in {usernameCooldownLabel}
-              </Text>
-            ) : null}
-
-            {onOpenCreator && onBrowseCreators ? (
-              <View style={styles.followingStrip}>
-                <FollowedCoachesSection
-                  compact
-                  onBrowseCreators={onBrowseCreators}
-                  onOpenCreator={onOpenCreator}
-                  themeMode={themeMode}
-                  userId={userId}
-                />
-              </View>
-            ) : null}
+          <View style={styles.statsWrap}>
+            <ProfileStatsRow stats={profileStats} themeMode={themeMode} variant="inline" />
           </View>
         </View>
 
-        <View style={styles.metricsCard}>
-          <ProfileStatsRow stats={profileStats} themeMode={themeMode} />
+        <View style={styles.profileCopy}>
+          <Text numberOfLines={2} style={styles.profileName}>
+            {displayName}
+          </Text>
+          {onUpdateUsername ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setIsUsernameModalOpen(true)}
+              style={styles.usernameRow}
+            >
+              <Text
+                style={[
+                  styles.usernameHandle,
+                  !profile.username && styles.usernameHandlePlaceholder,
+                ]}
+              >
+                {profile.username ? `@${profile.username}` : "Set username"}
+              </Text>
+              <Ionicons
+                color={isUsernameCooledDown ? theme.colors.textMuted : theme.colors.primary}
+                name={isUsernameCooledDown ? "lock-closed-outline" : "pencil"}
+                size={13}
+              />
+            </Pressable>
+          ) : profile.username ? (
+            <Text style={styles.usernameHandle}>@{profile.username}</Text>
+          ) : null}
+          {isUsernameCooledDown ? (
+            <Text style={styles.usernameCooldownInline}>
+              Change in {usernameCooldownLabel}
+            </Text>
+          ) : null}
+        </View>
 
-          {coachingCommunity ? (
-            <>
-              <View style={styles.metricsDivider} />
-              <View style={styles.coachingCommunityBlock}>
+        <View style={styles.viewTabBar}>
+          {PROFILE_VIEW_TABS.map((tab) => {
+            const active = activeViewTab === tab.key;
+            return (
+              <Pressable
+                key={tab.key}
+                accessibilityLabel={tab.label}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                onPress={() => setActiveViewTab(tab.key)}
+                style={styles.viewTabItem}
+              >
+                <Ionicons
+                  color={active ? theme.colors.textPrimary : theme.colors.textMuted}
+                  name={active ? tab.activeIcon : tab.icon}
+                  size={22}
+                />
+                {active ? (
+                  <View style={[styles.viewTabIndicator, { backgroundColor: theme.colors.textPrimary }]} />
+                ) : null}
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {activeViewTab === "activity" ? (
+          <View style={styles.tabPanel}>
+            <Text style={styles.tabMeta}>
+              {contributionGraph.totalDays} active{" "}
+              {contributionGraph.totalDays === 1 ? "day" : "days"}
+            </Text>
+            <WorkoutContributionGraph
+              graph={contributionGraph}
+              themeMode={themeMode}
+              variant="plain"
+            />
+          </View>
+        ) : null}
+
+        {activeViewTab === "community" ? (
+          <View style={styles.tabPanel}>
+            {coachingCommunity ? (
+              <View style={[styles.communityCard, styles.coachingCommunityBlock]}>
                 <Text style={styles.coachingCommunityLabel}>Community</Text>
                 <Text style={styles.coachingCommunityName}>{coachingCommunity.communityName}</Text>
                 {coachingCommunity.programLine ? (
                   <Text style={styles.coachingProgramLine}>{coachingCommunity.programLine}</Text>
                 ) : null}
               </View>
-            </>
-          ) : onOpenCoaching && coachingMe && !coachingMe.linked ? (
-            <>
-              <View style={styles.metricsDivider} />
+            ) : onOpenCoaching && coachingMe && !coachingMe.linked ? (
               <Pressable
                 accessibilityRole="button"
                 onPress={onOpenCoaching}
                 style={({ pressed }) => [
                   styles.coachingCta,
+                  styles.communityCard,
                   pressed ? styles.coachingCtaPressed : null,
                 ]}
               >
-                <Ionicons color={theme.colors.primary} name="people-outline" size={16} />
+                <Ionicons color={theme.colors.primary} name="people-outline" size={18} />
                 <Text style={styles.coachingCtaText}>Find a coach</Text>
                 <Ionicons color={theme.colors.primary} name="chevron-forward" size={14} />
               </Pressable>
-            </>
-          ) : null}
-        </View>
+            ) : null}
 
-        <WorkoutContributionGraph graph={contributionGraph} themeMode={themeMode} />
+            {onOpenCreator && onBrowseCreators ? (
+              <FollowedCoachesSection
+                onBrowseCreators={onBrowseCreators}
+                onOpenCreator={onOpenCreator}
+                themeMode={themeMode}
+                userId={userId}
+              />
+            ) : null}
 
-        <ProfileSection subtitle={postsSubtitle} themeMode={themeMode} title="Posts">
-          {postsLoading && posts.length === 0 ? (
-            <View style={styles.feedLoading}>
-              <ActivityIndicator color={theme.colors.primary} />
-            </View>
-          ) : posts.length === 0 ? (
-            <View style={styles.postsEmptyState}>
-              <Text style={styles.emptyBody}>
-                Log a workout to post your first update.
-              </Text>
-            </View>
-          ) : (
-            <View style={styles.feed}>
-              {posts.map((post, index) => (
-                <PostCard
-                  key={post.id}
-                  embedded
-                  embeddedFirst={index === 0}
-                  onDelete={onDeletePost}
-                  post={post}
-                  themeMode={themeMode}
-                />
-              ))}
-            </View>
-          )}
-        </ProfileSection>
+            {onOpenReferrals ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={onOpenReferrals}
+                style={({ pressed }) => [pressed ? styles.inviteCardPressed : null]}
+              >
+                <LinearGradient
+                  colors={
+                    theme.mode === "dark"
+                      ? ["#FF853D", "#FF6F22", "#E05612"]
+                      : ["#6B76F6", "#4758F0", "#3A48D6"]
+                  }
+                  end={{ x: 1, y: 1 }}
+                  start={{ x: 0, y: 0 }}
+                  style={styles.inviteCard}
+                >
+                  <View style={styles.inviteIconWrap}>
+                    <Ionicons color="#FFFFFF" name="gift" size={20} />
+                  </View>
+                  <View style={styles.inviteTextWrap}>
+                    <Text style={styles.inviteTitle}>Invite friends</Text>
+                    <Text style={styles.inviteBody} numberOfLines={2}>
+                      Give a month, get a month of Fitfo Pro.
+                    </Text>
+                  </View>
+                  <Ionicons color="rgba(255,255,255,0.82)" name="chevron-forward" size={20} />
+                </LinearGradient>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
 
-        {onOpenReferrals ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={onOpenReferrals}
-            style={({ pressed }) => [pressed ? styles.inviteCardPressed : null]}
-          >
-            <LinearGradient
-              colors={
-                theme.mode === "dark"
-                  ? ["#FF853D", "#FF6F22", "#E05612"]
-                  : ["#6B76F6", "#4758F0", "#3A48D6"]
-              }
-              end={{ x: 1, y: 1 }}
-              start={{ x: 0, y: 0 }}
-              style={styles.inviteCard}
-            >
-              <View style={styles.inviteIconWrap}>
-                <Ionicons color="#FFFFFF" name="gift" size={20} />
+        {activeViewTab === "posts" ? (
+          <View style={styles.tabPanel}>
+            {postsSubtitle ? <Text style={styles.tabMeta}>{postsSubtitle}</Text> : null}
+            {postsLoading && posts.length === 0 ? (
+              <View style={styles.feedLoading}>
+                <ActivityIndicator color={theme.colors.primary} />
               </View>
-              <View style={styles.inviteTextWrap}>
-                <Text style={styles.inviteTitle}>Invite friends</Text>
-                <Text style={styles.inviteBody} numberOfLines={2}>
-                  Give a month, get a month of Fitfo Pro.
+            ) : posts.length === 0 ? (
+              <View style={styles.postsEmptyState}>
+                <Text style={styles.emptyBody}>
+                  Log a workout to post your first update.
                 </Text>
               </View>
-              <Ionicons color="rgba(255,255,255,0.82)" name="chevron-forward" size={20} />
-            </LinearGradient>
-          </Pressable>
+            ) : (
+              <View style={styles.feed}>
+                {posts.map((post, index) => (
+                  <PostCard
+                    key={post.id}
+                    embedded
+                    embeddedFirst={index === 0}
+                    onDelete={onDeletePost}
+                    post={post}
+                    themeMode={themeMode}
+                  />
+                ))}
+              </View>
+            )}
+          </View>
         ) : null}
       </ScrollView>
 
@@ -556,60 +608,54 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: theme.colors.background,
     },
     content: {
-      paddingHorizontal: 20,
-      paddingTop: 20,
-      gap: 14,
+      paddingHorizontal: 16,
+      paddingTop: 8,
+      gap: 10,
     },
     header: {
       flexDirection: "row",
-      alignItems: "flex-start",
+      alignItems: "center",
       justifyContent: "space-between",
       gap: 12,
-      paddingHorizontal: 2,
-      marginTop: 4,
-      marginBottom: 4,
+      marginBottom: 2,
     },
-    titleBlock: {
-      gap: 2,
+    headerUsername: {
       flex: 1,
-    },
-    eyebrow: {
-      color: theme.colors.primary,
-      fontSize: 11,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: 1.4,
-      textTransform: "uppercase",
-    },
-    title: {
       color: theme.colors.textPrimary,
-      fontSize: 34,
-      lineHeight: 38,
+      fontSize: 20,
+      lineHeight: 24,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: -1.4,
+      letterSpacing: -0.4,
     },
     settingsButton: {
-      width: 44,
-      height: 44,
+      width: 40,
+      height: 40,
       alignItems: "center",
       justifyContent: "center",
     },
-    profileHero: {
+    identityRow: {
+      flexDirection: "row",
       alignItems: "center",
-      paddingTop: 0,
-      paddingBottom: 2,
-      gap: 8,
+      gap: 12,
+      paddingTop: 4,
+    },
+    statsWrap: {
+      flex: 1,
+      minWidth: 0,
+      alignItems: "flex-end",
+      justifyContent: "center",
     },
     avatarShell: {
-      width: 88,
-      height: 88,
+      width: 76,
+      height: 76,
       position: "relative",
+      flexShrink: 0,
     },
     avatar: {
-      width: 88,
-      height: 88,
-      borderRadius: 44,
+      width: 76,
+      height: 76,
+      borderRadius: 38,
       alignItems: "center",
       justifyContent: "center",
       overflow: "hidden",
@@ -634,9 +680,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       position: "absolute",
       right: 0,
       bottom: 0,
-      width: 28,
-      height: 28,
-      borderRadius: 14,
+      width: 24,
+      height: 24,
+      borderRadius: 12,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: theme.colors.primary,
@@ -644,41 +690,63 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderColor: theme.colors.background,
     },
     profileCopy: {
-      alignItems: "center",
-      gap: 3,
-      paddingHorizontal: 12,
+      alignItems: "flex-start",
+      gap: 2,
+      paddingHorizontal: 2,
     },
-    metricsCard: {
-      marginTop: 6,
-      borderRadius: 20,
+    viewTabBar: {
+      flexDirection: "row",
+      alignItems: "stretch",
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.colors.borderSoft,
+      marginTop: 4,
+    },
+    viewTabItem: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: 12,
+      position: "relative",
+    },
+    viewTabIndicator: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      bottom: 0,
+      height: 1,
+    },
+    tabPanel: {
+      gap: 10,
+      paddingTop: 2,
+    },
+    tabMeta: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+    },
+    communityCard: {
+      borderRadius: 14,
       backgroundColor: theme.colors.surface,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
       overflow: "hidden",
       ...theme.shadows.softCard,
     },
-    metricsDivider: {
-      height: StyleSheet.hairlineWidth,
-      backgroundColor: theme.colors.borderSoft,
-      marginHorizontal: 16,
-    },
-    followingStrip: {
-      marginTop: 10,
-      alignItems: "center",
-    },
     profileName: {
       color: theme.colors.textPrimary,
-      fontSize: 16,
-      lineHeight: 20,
+      fontSize: 15,
+      lineHeight: 19,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
       letterSpacing: -0.3,
-      textAlign: "center",
+      textAlign: "left",
     },
     usernameRow: {
       flexDirection: "row",
       alignItems: "center",
-      justifyContent: "center",
+      justifyContent: "flex-start",
       gap: 5,
     },
     usernameHandle: {
@@ -687,7 +755,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 18,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
-      textAlign: "center",
+      textAlign: "left",
     },
     usernameHandlePlaceholder: {
       color: theme.colors.primary,
@@ -699,13 +767,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 12,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
-      textAlign: "center",
+      textAlign: "left",
     },
     coachingCommunityBlock: {
-      alignItems: "center",
+      alignItems: "flex-start",
       gap: 4,
-      paddingHorizontal: 16,
-      paddingVertical: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
     },
     coachingCommunityLabel: {
       color: theme.colors.textMuted,
@@ -714,15 +782,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "700",
       letterSpacing: 0.4,
       textTransform: "uppercase",
-      textAlign: "center",
+      textAlign: "left",
     },
     coachingCommunityName: {
-      color: theme.colors.primary,
+      color: theme.mode === "dark" ? "#FFFFFF" : theme.colors.textPrimary,
       fontSize: 17,
       lineHeight: 22,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
-      textAlign: "center",
+      textAlign: "left",
     },
     coachingProgramLine: {
       color: theme.colors.textSecondary,
@@ -730,15 +798,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 18,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
-      textAlign: "center",
+      textAlign: "left",
     },
     coachingCta: {
       flexDirection: "row",
       alignItems: "center",
-      justifyContent: "center",
+      justifyContent: "flex-start",
       gap: 6,
-      paddingHorizontal: 16,
-      paddingVertical: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
       backgroundColor:
         theme.mode === "dark" ? "rgba(255, 111, 34, 0.08)" : "rgba(71, 88, 240, 0.06)",
     },
@@ -762,8 +830,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       alignItems: "center",
       gap: 14,
-      borderRadius: 22,
-      padding: 16,
+      borderRadius: 14,
+      padding: 14,
       ...theme.shadows.card,
     },
     inviteCardPressed: {

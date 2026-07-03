@@ -31,6 +31,7 @@ class _Query:
         self._on_conflict: Optional[str] = None
         self._filters: List[tuple] = []
         self._limit: Optional[int] = None
+        self._order: Optional[tuple] = None
 
     # builders -------------------------------------------------------------
     def select(self, *_a, **_k) -> "_Query":
@@ -70,7 +71,9 @@ class _Query:
         self._filters.append(("__in__", col, list(vals)))
         return self
 
-    def order(self, *_a, **_k) -> "_Query":
+    def order(self, col: str = "", *, desc: bool = False, **_k) -> "_Query":
+        if col:
+            self._order = (col, bool(desc))
         return self
 
     def limit(self, n: int) -> "_Query":
@@ -96,6 +99,17 @@ class _Query:
     def execute(self) -> _Result:
         if self._op == "select":
             rows = [r for r in self._rows() if self._matches(r)]
+            if self._order is not None:
+                col, desc = self._order
+                try:
+                    # None-safe: rows without the column keep insertion order.
+                    rows = sorted(
+                        rows,
+                        key=lambda r: (r.get(col) is not None, r.get(col)),
+                        reverse=desc,
+                    )
+                except TypeError:
+                    pass  # unsortable mixed types — keep insertion order
             if self._limit is not None:
                 rows = rows[: self._limit]
             return _Result([dict(r) for r in rows])

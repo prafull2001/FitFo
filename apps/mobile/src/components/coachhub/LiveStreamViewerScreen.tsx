@@ -48,6 +48,8 @@ export function LiveStreamViewerScreen({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const usePublicEndpoints = isPublic || Boolean(session.is_public);
+
   useEffect(() => {
     let cancelled = false;
 
@@ -71,7 +73,7 @@ export function LiveStreamViewerScreen({
       setLoading(true);
       setError(null);
       try {
-        const payload = isPublic
+        const payload = usePublicEndpoints
           ? await joinPublicLiveSession(accessToken, session.id)
           : await joinCoachLiveSession(accessToken, session.id);
         if (cancelled) return;
@@ -96,14 +98,28 @@ export function LiveStreamViewerScreen({
             // Quality hint should not block playback.
           }
         };
+        const addRemoteUid = (uid: number) => {
+          if (cancelled) return;
+          setRemoteUids((current) => (current.includes(uid) ? current : [...current, uid]));
+        };
         const handler: IRtcEngineEventHandler = {
           onJoinChannelSuccess: () => {
             if (!cancelled) setJoined(true);
           },
           onUserJoined: (_connection, uid) => {
             requestHighStream(uid);
-            if (!cancelled) {
-              setRemoteUids((current) => (current.includes(uid) ? current : [...current, uid]));
+            addRemoteUid(uid);
+          },
+          // Safety net for co-host lives: if a host's join event was missed
+          // (e.g. they were already broadcasting before we joined), their video
+          // starting to decode still gets them a tile in the split view.
+          onRemoteVideoStateChanged: (_connection, uid, state) => {
+            if (
+              state === agoraModule.RemoteVideoState.RemoteVideoStateStarting ||
+              state === agoraModule.RemoteVideoState.RemoteVideoStateDecoding
+            ) {
+              requestHighStream(uid);
+              addRemoteUid(uid);
             }
           },
           onUserOffline: (_connection, uid) => {
@@ -153,7 +169,7 @@ export function LiveStreamViewerScreen({
       cancelled = true;
       cleanup();
     };
-  }, [accessToken, session.id, isPublic]);
+  }, [accessToken, session.id, usePublicEndpoints]);
 
   return (
     <View style={s.container}>
@@ -162,15 +178,22 @@ export function LiveStreamViewerScreen({
         <View style={s.videoShell}>
           {remoteUids.length > 0 && RtcSurfaceView && agora ? (
             <View style={[s.videoGrid, remoteUids.length > 1 ? s.videoGridDuo : null]}>
-              {remoteUids.map((uid) => (
-                <RtcSurfaceView
+              {remoteUids.map((uid, index) => (
+                <View
                   key={uid}
-                  style={[s.video, remoteUids.length > 1 ? s.videoDuo : null]}
-                  canvas={{
-                    uid,
-                    renderMode: agora.RenderModeType.RenderModeHidden,
-                  }}
-                />
+                  style={remoteUids.length > 1 ? s.videoTileDuo : s.videoTile}
+                >
+                  <RtcSurfaceView
+                    style={s.video}
+                    // Android renders sibling video surfaces into one z-plane;
+                    // overlay every tile after the first so both stay visible.
+                    zOrderMediaOverlay={index > 0}
+                    canvas={{
+                      uid,
+                      renderMode: agora.RenderModeType.RenderModeHidden,
+                    }}
+                  />
+                </View>
               ))}
             </View>
           ) : (
@@ -215,7 +238,7 @@ export function LiveStreamViewerScreen({
           sessionId={session.id}
           themeMode={themeMode}
           compact
-          isPublic={isPublic}
+          isPublic={usePublicEndpoints}
         />
       </ScrollView>
     </View>
@@ -239,8 +262,9 @@ function createStyles(mode: ThemeMode) {
     },
     video: { width: "100%", height: "100%" },
     videoGrid: { flex: 1, width: "100%", height: "100%" },
-    videoGridDuo: { flexDirection: "row" },
-    videoDuo: { flex: 1, width: "50%", height: "100%" },
+    videoGridDuo: { flexDirection: "column", gap: 2 },
+    videoTile: { flex: 1 },
+    videoTileDuo: { flex: 1, overflow: "hidden" },
     videoWaiting: {
       flex: 1,
       alignItems: "center",

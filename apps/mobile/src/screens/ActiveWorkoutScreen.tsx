@@ -370,6 +370,25 @@ export function ActiveWorkoutScreen({
   // ── Pause toggle ───────────────────────────────────────────────────────────
   // Capturing pausedAtWallMs lets us add the pause duration to
   // pausedAccumulatorMs on resume so the elapsed clock looks continuous.
+  const handleRestDone = useCallback(() => {
+    setRestState(null);
+  }, []);
+
+  const resumeWorkoutClock = useCallback(() => {
+    setIsPaused(false);
+    setPausedAtWallMs((wallMs) => {
+      if (wallMs != null) {
+        const delta = Math.max(0, Date.now() - wallMs);
+        setPausedAccumulatorMs((accum) => accum + delta);
+        setRestState((current) =>
+          current
+            ? { ...current, startedAt: current.startedAt + delta }
+            : current,
+        );
+      }
+      return null;
+    });
+  }, []);
   const togglePause = useCallback(() => {
     setIsPaused((prev) => {
       const next = !prev;
@@ -572,6 +591,9 @@ export function ActiveWorkoutScreen({
     const exerciseRestSeconds =
       nextExercises[cursor.exerciseIndex]?.restSeconds ?? globalRestSeconds;
     if (exerciseRestSeconds > 0) {
+      if (pausedAtWallMs != null) {
+        resumeWorkoutClock();
+      }
       setRestState({ targetSeconds: exerciseRestSeconds, startedAt: Date.now() });
     }
 
@@ -615,7 +637,9 @@ export function ActiveWorkoutScreen({
     globalRestSeconds,
     isPaused,
     onSetLogged,
+    pausedAtWallMs,
     preferredWeightUnit,
+    resumeWorkoutClock,
     session,
     setCoachMessages,
   ]);
@@ -923,12 +947,13 @@ export function ActiveWorkoutScreen({
       {/* Rest overlay */}
       {restState ? (
         <WorkoutRestOverlay
+          key={restState.startedAt}
+          startedAtMs={restState.startedAt}
           targetSeconds={restState.targetSeconds}
           exerciseName={restExerciseName}
           nextSetLabel={restNextSetLabel}
-          paused={isPaused}
-          onDone={() => setRestState(null)}
-          onSkip={() => setRestState(null)}
+          onDone={handleRestDone}
+          onSkip={handleRestDone}
           onCoach={() => setCoachOpen(true)}
           onSwitchExercise={
             restNextExerciseId

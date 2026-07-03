@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import {
+  AppState,
   View,
   Platform,
   Pressable,
@@ -28,9 +29,12 @@ const RING = 110;
 const STROKE = 8;
 const R = RING - STROKE;
 const CIRCUMFERENCE = 2 * Math.PI * R;
+const TICK_MS = 250;
 
 interface WorkoutRestOverlayProps {
   targetSeconds: number;
+  /** Wall-clock ms when this rest period started (from the session). */
+  startedAtMs: number;
   exerciseName: string;
   nextSetLabel: string;
   onDone: () => void;
@@ -38,69 +42,75 @@ interface WorkoutRestOverlayProps {
   onCoach?: () => void;
   /** Opens swap/substitute flow for the upcoming exercise. */
   onSwitchExercise?: () => void;
-  paused?: boolean;
 }
 
 export default function WorkoutRestOverlay({
   targetSeconds,
+  startedAtMs,
   exerciseName,
   nextSetLabel,
   onDone,
   onSkip,
   onCoach,
   onSwitchExercise,
-  paused = false,
 }: WorkoutRestOverlayProps) {
   const insets = useSafeAreaInsets();
   const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
-  const startedAtRef = useRef(Date.now());
-  const pauseStartedAtRef = useRef<number | null>(null);
+  const startedAtRef = useRef(startedAtMs);
+  const onDoneRef = useRef(onDone);
   const [elapsed, setElapsed] = useState(0);
+
+  onDoneRef.current = onDone;
 
   const remainingSecondsNow = useCallback(
     () =>
       Math.max(
         0,
-        targetSeconds - Math.floor((Date.now() - startedAtRef.current) / 1000),
+        targetSeconds -
+          Math.floor((Date.now() - startedAtRef.current) / 1000),
       ),
     [targetSeconds],
   );
 
-  useEffect(() => {
-    if (paused) {
-      if (pauseStartedAtRef.current == null) {
-        pauseStartedAtRef.current = Date.now();
-      }
-      void cancelRestCompleteCue();
-      return;
-    }
+  const syncElapsed = useCallback(() => {
+    setElapsed(
+      Math.max(0, Math.floor((Date.now() - startedAtRef.current) / 1000)),
+    );
+  }, []);
 
-    if (pauseStartedAtRef.current != null) {
-      const delta = Math.max(0, Date.now() - pauseStartedAtRef.current);
-      startedAtRef.current += delta;
-      pauseStartedAtRef.current = null;
-      void scheduleRestCompleteCue({
-        secondsRemaining: remainingSecondsNow(),
-        nextExerciseName: exerciseName,
-        nextSetLabel,
-      });
-    }
+  useEffect(() => {
+    startedAtRef.current = startedAtMs;
+    syncElapsed();
+  }, [startedAtMs, syncElapsed]);
+
+  useEffect(() => {
+    syncElapsed();
 
     const interval = setInterval(() => {
-      const e = Math.floor((Date.now() - startedAtRef.current) / 1000);
-      setElapsed(e);
-      if (e >= targetSeconds) {
+      const nextElapsed = Math.max(
+        0,
+        Math.floor((Date.now() - startedAtRef.current) / 1000),
+      );
+      setElapsed(nextElapsed);
+      if (nextElapsed >= targetSeconds) {
         clearInterval(interval);
-        // Foreground cue. The matching local notification is suppressed while
-        // the app is active, so cancel it to avoid a late banner if the user
-        // backgrounds the app right as rest ends.
         Vibration.vibrate(REST_DONE_VIBRATION_PATTERN);
         void cancelRestCompleteCue();
-        onDone();
+        onDoneRef.current();
       }
-    }, 250);
-    return () => clearInterval(interval);
-  }, [exerciseName, nextSetLabel, onDone, paused, remainingSecondsNow, targetSeconds]);
+    }, TICK_MS);
+
+    const appStateSub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        syncElapsed();
+      }
+    });
+
+    return () => {
+      clearInterval(interval);
+      appStateSub.remove();
+    };
+  }, [startedAtMs, syncElapsed, targetSeconds]);
 
   // Schedule a local notification for when rest ends so a backgrounded / locked
   // phone still gets pinged. Cancel on unmount (skip, continue, swap, finish).
@@ -124,6 +134,7 @@ export default function WorkoutRestOverlay({
 
   const adjustTimer = (deltaSeconds: number) => {
     startedAtRef.current += deltaSeconds * 1000;
+    syncElapsed();
     void scheduleRestCompleteCue({
       secondsRemaining: remainingSecondsNow(),
       nextExerciseName: exerciseName,

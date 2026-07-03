@@ -70,8 +70,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       marginHorizontal: COACHING_PAGE.padH,
       marginTop: COACHING_PAGE.padTop,
       marginBottom: COACHING_PAGE.navBottom,
-      padding: 3,
-      borderRadius: 14,
+      padding: 2,
+      borderRadius: COACHING_PAGE.navRadius,
       backgroundColor: isDark ? "rgba(255,255,255,0.05)" : "rgba(15,23,42,0.05)",
     },
     item: {
@@ -80,8 +80,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       alignItems: "center",
       justifyContent: "center",
       gap: 5,
-      paddingVertical: 9,
-      borderRadius: 11,
+      paddingVertical: 8,
+      borderRadius: COACHING_PAGE.navItemRadius,
     },
     itemActive: {
       backgroundColor: isDark ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.10)",

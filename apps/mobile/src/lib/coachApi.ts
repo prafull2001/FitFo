@@ -91,11 +91,19 @@ export interface CohortClient {
 
 export interface CohortStats {
   active_clients: number;
+  at_risk?: number;
   hit_yesterday: number;
   checked_in_today?: number;
   unread_messages: number;
   leads?: { total: number };
   launch?: LaunchOverviewStats;
+}
+
+export interface CohortClientsPagination {
+  total: number;
+  limit: number;
+  offset: number;
+  has_more: boolean;
 }
 
 export interface LaunchOverviewStats {
@@ -132,6 +140,8 @@ export interface CohortLead {
 export interface CohortOverview {
   coach: CoachProfile & Record<string, unknown>;
   clients: CohortClient[];
+  inactive_clients?: CohortClient[];
+  clients_pagination?: CohortClientsPagination;
   leads?: CohortLead[];
   community_channels?: CommunityChannel[];
   stats: CohortStats;
@@ -262,8 +272,16 @@ export async function coachLogin(email: string, password: string): Promise<Coach
 }
 
 /** The coach dashboard hydrator — coach + enriched client roster + stats. */
-export function getCohort(token: string): Promise<CohortOverview> {
-  return coachRequest<CohortOverview>("/me-cohort", { token });
+export function getCohort(
+  token: string,
+  opts?: { limit?: number; offset?: number; q?: string },
+): Promise<CohortOverview> {
+  const params = new URLSearchParams();
+  if (opts?.q?.trim()) params.set("q", opts.q.trim());
+  if (opts?.limit != null && opts.limit > 0) params.set("limit", String(opts.limit));
+  if (opts?.offset != null && opts.offset > 0) params.set("offset", String(opts.offset));
+  const suffix = params.toString() ? `?${params.toString()}` : "";
+  return coachRequest<CohortOverview>(`/me-cohort${suffix}`, { token });
 }
 
 /** Catch up auto-welcome DMs for recent clients still missing one. */
