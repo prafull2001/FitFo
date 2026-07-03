@@ -17,14 +17,116 @@ from app.services.coaching_db import get_coaching_supabase
 
 _LOG = logging.getLogger(__name__)
 
+# FitFo brand tokens — dark theme (matches fitfo.app + mobile app).
+_BRAND_BG = "#0a0a0a"
+_BRAND_CARD = "#151517"
+_BRAND_CARD_BORDER = "#2d2824"
+_BRAND_ORANGE = "#ff5a14"
+_BRAND_ORANGE_BRIGHT = "#ff6a2c"
+_BRAND_TEXT = "#fff8f5"
+_BRAND_TEXT_SECONDARY = "#c4b8b2"
+_BRAND_TEXT_MUTED = "#8a8078"
+_BRAND_CTA_TEXT = "#1a0a02"
+_BRAND_SITE = "https://www.fitfo.app"
+_BRAND_APP_URL = "https://www.fitfo.app/app"
+
 # FitFo wordmark (navy + orange icon) — same asset as apps/mobile/assets/Fitfo-VectorTrace-1024.png,
 # served from the marketing site. Canonical www URL so email clients don't follow redirects.
 _LOGO_URL = "https://www.fitfo.app/assets/Fitfo-VectorTrace-1024.png"
 _LOGO_IMG = (
-    f'<img src="{_LOGO_URL}" width="96" alt=" FitFo"'
+    f'<img src="{_LOGO_URL}" width="88" alt="FitFo"'
     ' style="display:block;margin:0 auto;border:0;outline:none;text-decoration:none;'
-    'height:auto;width:96px;" />'
+    'height:auto;width:88px;" />'
 )
+
+
+def _fitfo_cta(href: str, label: str) -> str:
+    url = _html.escape(href, quote=True)
+    text = _html.escape(label)
+    return f"""
+        <tr><td style="padding:24px 32px 0 32px;">
+          <a href="{url}" style="display:inline-block;background:{_BRAND_ORANGE};color:{_BRAND_CTA_TEXT};
+             text-decoration:none;font-weight:800;font-size:15px;padding:14px 28px;
+             border-radius:999px;letter-spacing:-0.2px;">{text}</a>
+        </td></tr>"""
+
+
+def _fitfo_body_paragraph(text: str) -> str:
+    return (
+        f'<p style="margin:14px 0 0 0;font-size:15px;line-height:1.65;color:{_BRAND_TEXT_SECONDARY};">'
+        f"{text}</p>"
+    )
+
+
+def _fitfo_body_html(html_fragment: str) -> str:
+    return (
+        f'<div style="margin:14px 0 0 0;font-size:15px;line-height:1.65;color:{_BRAND_TEXT_SECONDARY};">'
+        f"{html_fragment}</div>"
+    )
+
+
+def _fitfo_footer(footer_text: str) -> str:
+    safe = _html.escape(footer_text)
+    return f"""
+        <tr><td style="padding:28px 32px 28px 32px;border-top:1px solid {_BRAND_CARD_BORDER};">
+          <p style="margin:0 0 6px 0;font-size:12px;font-weight:800;letter-spacing:0.2em;color:{_BRAND_ORANGE_BRIGHT};">
+            FITFO
+          </p>
+          <p style="margin:0;font-size:12px;line-height:1.6;color:{_BRAND_TEXT_MUTED};">{safe}</p>
+        </td></tr>"""
+
+
+def _fitfo_email_shell(
+    *,
+    eyebrow: str,
+    title: str,
+    body_html: str = "",
+    cta_href: Optional[str] = None,
+    cta_label: Optional[str] = None,
+    footer: str = "Train smarter. Built for athletes.",
+) -> str:
+    eyebrow_esc = _html.escape(eyebrow)
+    title_esc = _html.escape(title)
+    cta_block = _fitfo_cta(cta_href, cta_label) if cta_href and cta_label else ""
+
+    return f"""<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <meta name="color-scheme" content="dark"/>
+  <meta name="supported-color-schemes" content="dark"/>
+</head>
+<body style="margin:0;padding:0;background:{_BRAND_BG};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:{_BRAND_BG};padding:40px 16px;">
+    <tr><td align="center">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+             style="max-width:520px;background:{_BRAND_CARD};border-radius:20px;overflow:hidden;border:1px solid {_BRAND_CARD_BORDER};">
+        <tr><td style="height:4px;background:linear-gradient(90deg,{_BRAND_ORANGE},{_BRAND_ORANGE_BRIGHT});font-size:0;line-height:0;">&nbsp;</td></tr>
+        <tr><td align="center" style="padding:32px 32px 0 32px;">
+          {_LOGO_IMG}
+        </td></tr>
+        <tr><td style="padding:20px 32px 0 32px;">
+          <p style="margin:0;font-size:11px;font-weight:700;letter-spacing:0.18em;
+                    text-transform:uppercase;color:{_BRAND_ORANGE_BRIGHT};">{eyebrow_esc}</p>
+          <h1 style="margin:10px 0 0 0;font-size:26px;line-height:1.2;font-weight:800;letter-spacing:-0.03em;color:{_BRAND_TEXT};">
+            {title_esc}
+          </h1>
+          {body_html}
+        </td></tr>
+        {cta_block}
+        {_fitfo_footer(footer)}
+      </table>
+    </td></tr>
+  </table>
+</body></html>"""
+
+
+def _extract_first_url(text: str) -> Optional[str]:
+    import re
+
+    match = re.search(r"https?://[^\s<]+", text or "")
+    return match.group(0).rstrip(".,)") if match else None
 
 
 def _money(cents: int, currency: str) -> str:
@@ -85,77 +187,50 @@ def _build_html(
     if claim_code:
         code = _html.escape(claim_code)
         code_block = f"""
-        <tr><td style="padding:24px 32px 0 32px;">
-          <p style="margin:0 0 8px 0;font-size:13px;color:#6b7280;">Your access code</p>
+        <div style="margin-top:20px;">
+          <p style="margin:0 0 8px 0;font-size:13px;color:{_BRAND_TEXT_MUTED};">Your access code</p>
           <div style="font-family:'SF Mono',Menlo,Consolas,monospace;font-size:28px;
-                      font-weight:700;letter-spacing:4px;color:#111827;background:#f3f4f6;
-                      border-radius:12px;padding:16px;text-align:center;">{code}</div>
-          <p style="margin:10px 0 0 0;font-size:13px;color:#6b7280;">
+                      font-weight:700;letter-spacing:4px;color:{_BRAND_TEXT};background:{_BRAND_BG};
+                      border:1px solid {_BRAND_CARD_BORDER};border-radius:12px;padding:16px;text-align:center;">{code}</div>
+          <p style="margin:10px 0 0 0;font-size:13px;color:{_BRAND_TEXT_MUTED};">
             Enter this code in the FitFo app to unlock your coaching.
           </p>
-        </td></tr>"""
+        </div>"""
 
-    cta_block = ""
-    if claim_url:
-        url = _html.escape(claim_url, quote=True)
-        cta_block = f"""
-        <tr><td style="padding:24px 32px 0 32px;">
-          <a href="{url}" style="display:inline-block;background:#ff5a14;color:#000;
-             text-decoration:none;font-weight:700;font-size:14px;padding:13px 22px;
-             border-radius:999px;">Open my coaching</a>
-        </td></tr>"""
+    receipt_block = f"""
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+               style="margin-top:20px;border:1px solid {_BRAND_CARD_BORDER};border-radius:12px;overflow:hidden;">
+          <tr><td style="padding:14px 16px;font-size:14px;color:{_BRAND_TEXT_MUTED};">Coach</td>
+              <td style="padding:14px 16px;font-size:14px;color:{_BRAND_TEXT};text-align:right;font-weight:600;">{coach}</td></tr>
+          <tr><td style="padding:14px 16px;font-size:14px;color:{_BRAND_TEXT_MUTED};border-top:1px solid {_BRAND_CARD_BORDER};">Plan</td>
+              <td style="padding:14px 16px;font-size:14px;color:{_BRAND_TEXT};text-align:right;font-weight:600;border-top:1px solid {_BRAND_CARD_BORDER};">{offer}</td></tr>
+          <tr><td style="padding:14px 16px;font-size:14px;color:{_BRAND_TEXT_MUTED};border-top:1px solid {_BRAND_CARD_BORDER};">Amount</td>
+              <td style="padding:14px 16px;font-size:14px;color:{_BRAND_TEXT};text-align:right;font-weight:600;border-top:1px solid {_BRAND_CARD_BORDER};">{amount} <span style="color:{_BRAND_TEXT_MUTED};font-weight:400;">({cadence})</span></td></tr>
+        </table>"""
 
-    return f"""<!doctype html>
-<html><body style="margin:0;background:#f3f4f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6;padding:32px 0;">
-    <tr><td align="center">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
-             style="max-width:520px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e5e7eb;">
-        <tr><td align="center" style="padding:28px 32px 0 32px;">
-          {_LOGO_IMG}
-        </td></tr>
-        <tr><td style="padding:14px 32px 0 32px;">
-          <p style="margin:0;font-size:12px;font-weight:700;letter-spacing:1.5px;
-                    text-transform:uppercase;color:#ff5a14;">Payment confirmed</p>
-          <h1 style="margin:8px 0 0 0;font-size:22px;line-height:1.3;color:#111827;">
-            You're in with {coach}
-          </h1>
-          <p style="margin:12px 0 0 0;font-size:15px;line-height:1.6;color:#4b5563;">
-            Your payment went through. Here's your receipt and how to get started.
-          </p>
-        </td></tr>
+    body_html = (
+        _fitfo_body_paragraph("Your payment went through. Here's your receipt and how to get started.")
+        + receipt_block
+        + code_block
+        + _fitfo_body_html(
+            f'<strong style="color:{_BRAND_TEXT};">Need to cancel?</strong> Email '
+            f'<a href="mailto:support@fitfo.app" style="color:{_BRAND_ORANGE_BRIGHT};text-decoration:none;font-weight:600;">support@fitfo.app</a> '
+            "and we'll take care of it for you."
+        )
+        + _fitfo_body_paragraph(
+            f"Questions about your coaching? Just reply to this email and it'll reach {coach}. "
+            "This receipt was sent by FitFo on behalf of your coach."
+        )
+    )
 
-        <tr><td style="padding:24px 32px 0 32px;">
-          <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
-                 style="border:1px solid #e5e7eb;border-radius:12px;">
-            <tr><td style="padding:14px 16px;font-size:14px;color:#6b7280;">Coach</td>
-                <td style="padding:14px 16px;font-size:14px;color:#111827;text-align:right;font-weight:600;">{coach}</td></tr>
-            <tr><td style="padding:14px 16px;font-size:14px;color:#6b7280;border-top:1px solid #f3f4f6;">Plan</td>
-                <td style="padding:14px 16px;font-size:14px;color:#111827;text-align:right;font-weight:600;border-top:1px solid #f3f4f6;">{offer}</td></tr>
-            <tr><td style="padding:14px 16px;font-size:14px;color:#6b7280;border-top:1px solid #f3f4f6;">Amount</td>
-                <td style="padding:14px 16px;font-size:14px;color:#111827;text-align:right;font-weight:600;border-top:1px solid #f3f4f6;">{amount} <span style="color:#9ca3af;font-weight:400;">({cadence})</span></td></tr>
-          </table>
-        </td></tr>
-        {code_block}
-        {cta_block}
-
-        <tr><td style="padding:28px 32px 12px 32px;">
-          <p style="margin:0;font-size:12px;line-height:1.6;color:#6b7280;">
-            <strong style="color:#374151;">Need to cancel?</strong> Email
-            <a href="mailto:support@fitfo.app" style="color:#ff5a14;text-decoration:none;font-weight:600;">support@fitfo.app</a>
-            and we'll take care of it for you.
-          </p>
-        </td></tr>
-        <tr><td style="padding:0 32px 32px 32px;">
-          <p style="margin:0;font-size:12px;line-height:1.6;color:#9ca3af;">
-            Questions about your coaching? Just reply to this email and it'll reach {coach}.
-            This receipt was sent by FitFo on behalf of your coach.
-          </p>
-        </td></tr>
-      </table>
-    </td></tr>
-  </table>
-</body></html>"""
+    return _fitfo_email_shell(
+        eyebrow="Payment confirmed",
+        title=f"You're in with {coach_label}",
+        body_html=body_html,
+        cta_href=claim_url,
+        cta_label="Open my coaching" if claim_url else None,
+        footer=f"FitFo · Coaching with {coach_label}",
+    )
 
 
 def send_payment_confirmation(
@@ -259,53 +334,25 @@ def send_reservation_confirmation(
         f"on <strong>{_html.escape(when)}</strong>" if when else "when coaching opens"
     )
 
-    html = f"""<!doctype html>
-<html><body style="margin:0;background:#f3f4f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6;padding:32px 0;">
-    <tr><td align="center">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
-             style="max-width:520px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e5e7eb;">
-        <tr><td align="center" style="padding:28px 32px 0 32px;">
-          {_LOGO_IMG}
-        </td></tr>
-        <tr><td style="padding:14px 32px 0 32px;">
-          <p style="margin:0;font-size:12px;font-weight:700;letter-spacing:1.5px;
-                    text-transform:uppercase;color:#ff5a14;">Spot reserved</p>
-          <h1 style="margin:8px 0 0 0;font-size:22px;line-height:1.3;color:#111827;">
-            You're on the list.
-          </h1>
-          <p style="margin:12px 0 0 0;font-size:15px;line-height:1.6;color:#4b5563;">
-            Your spot in {coach_esc}'s coaching group is reserved. Next steps coming
-            soon — your FitFo account and onboarding instructions will be sent before
-            launch.
-          </p>
-          <p style="margin:12px 0 0 0;font-size:15px;line-height:1.6;color:#4b5563;">
-            You won't be charged today. We'll bill <strong>{amount}</strong>
-            {charge_line}, and your coaching unlocks the moment that payment goes
-            through. No action needed.
-          </p>
-          <p style="margin:12px 0 0 0;font-size:14px;line-height:1.6;color:#6b7280;">
-            Need to cancel? You can cancel anytime before launch by emailing
-            <a href="mailto:support@fitfo.app" style="color:#ff5a14;text-decoration:none;">support@fitfo.app</a>.
-          </p>
-        </td></tr>
-        <tr><td style="padding:28px 32px 12px 32px;">
-          <p style="margin:0;font-size:12px;line-height:1.6;color:#6b7280;">
-            <strong style="color:#374151;">Need to cancel before launch?</strong> Email
-            <a href="mailto:support@fitfo.app" style="color:#ff5a14;text-decoration:none;font-weight:600;">support@fitfo.app</a>
-            and we'll cancel your reservation — no charge.
-          </p>
-        </td></tr>
-        <tr><td style="padding:0 32px 32px 32px;">
-          <p style="margin:0;font-size:12px;line-height:1.6;color:#9ca3af;">
-            Questions? Just reply to this email and it'll reach {coach_esc}.
-            Sent by FitFo on behalf of your coach.
-          </p>
-        </td></tr>
-      </table>
-    </td></tr>
-  </table>
-</body></html>"""
+    html = _fitfo_email_shell(
+        eyebrow="Spot reserved",
+        title="You're on the list.",
+        body_html=(
+            _fitfo_body_paragraph(
+                f"Your spot in {coach_esc}'s coaching group is reserved. Next steps coming "
+                "soon — your FitFo account and onboarding instructions will be sent before launch."
+            )
+            + _fitfo_body_html(
+                f"You won't be charged today. We'll bill <strong style=\"color:{_BRAND_TEXT};\">{amount}</strong> "
+                f"{charge_line}, and your coaching unlocks the moment that payment goes through. No action needed."
+            )
+            + _fitfo_body_html(
+                "Need to cancel? You can cancel anytime before launch by emailing "
+                f'<a href="mailto:support@fitfo.app" style="color:{_BRAND_ORANGE_BRIGHT};text-decoration:none;">support@fitfo.app</a>.'
+            )
+        ),
+        footer=f"FitFo · Coaching with {coach_label}",
+    )
 
     try:
         email_send.send_email(
@@ -344,66 +391,44 @@ def send_2on1_launch_welcome(
     code_block = ""
     if code:
         code_block = f"""
-        <tr><td style="padding:24px 32px 0 32px;">
-          <p style="margin:0 0 8px 0;font-size:13px;color:#6b7280;">Your access code</p>
+        <div style="margin-top:20px;">
+          <p style="margin:0 0 8px 0;font-size:13px;color:{_BRAND_TEXT_MUTED};">Your access code</p>
           <div style="font-family:'SF Mono',Menlo,Consolas,monospace;font-size:28px;
-                      font-weight:700;letter-spacing:4px;color:#111827;background:#f3f4f6;
-                      border-radius:12px;padding:16px;text-align:center;">{code}</div>
-        </td></tr>"""
+                      font-weight:700;letter-spacing:4px;color:{_BRAND_TEXT};background:{_BRAND_BG};
+                      border:1px solid {_BRAND_CARD_BORDER};border-radius:12px;padding:16px;text-align:center;">{code}</div>
+        </div>"""
 
-    html = f"""<!doctype html>
-<html><body style="margin:0;background:#f3f4f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6;padding:32px 0;">
-    <tr><td align="center">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
-             style="max-width:520px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e5e7eb;">
-        <tr><td align="center" style="padding:28px 32px 0 32px;">
-          {_LOGO_IMG}
-        </td></tr>
-        <tr><td style="padding:14px 32px 0 32px;">
-          <p style="margin:0;font-size:12px;font-weight:700;letter-spacing:1.5px;
-                    text-transform:uppercase;color:#ff5a14;">Payment confirmed</p>
-          <h1 style="margin:8px 0 0 0;font-size:22px;line-height:1.3;color:#111827;">
-            You're in with Jacob &amp; Nuno
-          </h1>
-          <p style="margin:12px 0 0 0;font-size:15px;line-height:1.6;color:#4b5563;">
-            {greeting} your spot is locked in. Here's your access code and how to
-            get started.
-          </p>
-        </td></tr>
-        {code_block}
-        <tr><td style="padding:24px 32px 0 32px;">
-          <p style="margin:0 0 10px 0;font-size:13px;font-weight:700;letter-spacing:0.5px;
-                    text-transform:uppercase;color:#6b7280;">Next steps</p>
-          <ol style="margin:0;padding-left:20px;font-size:15px;line-height:1.7;color:#374151;">
-            <li>Download the <strong>FitFo</strong> app from the App Store.</li>
+    steps_block = f"""
+        <div style="margin-top:20px;">
+          <p style="margin:0 0 10px 0;font-size:12px;font-weight:700;letter-spacing:0.12em;
+                    text-transform:uppercase;color:{_BRAND_ORANGE_BRIGHT};">Next steps</p>
+          <ol style="margin:0;padding-left:20px;font-size:15px;line-height:1.7;color:{_BRAND_TEXT_SECONDARY};">
+            <li>Download the <strong style="color:{_BRAND_TEXT};">FitFo</strong> app from the App Store.</li>
             <li>Make an account.</li>
             <li>Enter your access code to join the Jacob &amp; Nuno community.</li>
           </ol>
-        </td></tr>
-        <tr><td style="padding:24px 32px 0 32px;">
-          <a href="https://www.fitfo.app/app" style="display:inline-block;background:#ff5a14;color:#000;
-             text-decoration:none;font-weight:700;font-size:14px;padding:13px 22px;
-             border-radius:999px;">Get the FitFo app</a>
-        </td></tr>
-        <tr><td style="padding:28px 32px 12px 32px;">
-          <p style="margin:0;font-size:12px;line-height:1.6;color:#6b7280;">
-            <strong style="color:#374151;">Something off with your payment?</strong>
-            If we made a mistake — like you put a card down and got charged by
-            error — email
-            <a href="mailto:support@fitfo.app" style="color:#ff5a14;text-decoration:none;font-weight:600;">support@fitfo.app</a>
-            and we'll fix it. We respond within the hour.
-          </p>
-        </td></tr>
-        <tr><td style="padding:0 32px 32px 32px;">
-          <p style="margin:0;font-size:12px;line-height:1.6;color:#9ca3af;">
-            Sent by FitFo · 2:1 Coaching with Jacob &amp; Nuno
-          </p>
-        </td></tr>
-      </table>
-    </td></tr>
-  </table>
-</body></html>"""
+        </div>"""
+
+    html = _fitfo_email_shell(
+        eyebrow="Payment confirmed",
+        title="You're in with Jacob & Nuno",
+        body_html=(
+            _fitfo_body_paragraph(
+                f"{greeting} your spot is locked in. Here's your access code and how to get started."
+            )
+            + code_block
+            + steps_block
+            + _fitfo_body_html(
+                f'<strong style="color:{_BRAND_TEXT};">Something off with your payment?</strong> '
+                "If we made a mistake — like you put a card down and got charged by error — email "
+                f'<a href="mailto:support@fitfo.app" style="color:{_BRAND_ORANGE_BRIGHT};text-decoration:none;font-weight:600;">support@fitfo.app</a> '
+                "and we'll fix it. We respond within the hour."
+            )
+        ),
+        cta_href=_BRAND_APP_URL,
+        cta_label="Get the FitFo app",
+        footer="FitFo · 2:1 Coaching with Jacob & Nuno",
+    )
 
     try:
         email_send.send_email(
@@ -436,44 +461,27 @@ def send_2on1_presale_confirmation(
     first = (name or "").strip().split(" ")[0] if name else ""
     greeting = f"Hey {_html.escape(first)}," if first else "Hey,"
 
-    html = f"""<!doctype html>
-<html><body style="margin:0;background:#f3f4f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6;padding:32px 0;">
-    <tr><td align="center">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
-             style="max-width:520px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e5e7eb;">
-        <tr><td align="center" style="padding:28px 32px 0 32px;">
-          {_LOGO_IMG}
-        </td></tr>
-        <tr><td style="padding:14px 32px 0 32px;">
-          <p style="margin:0;font-size:12px;font-weight:700;letter-spacing:1.5px;
-                    text-transform:uppercase;color:#ff5a14;">Application received</p>
-          <h1 style="margin:8px 0 0 0;font-size:22px;line-height:1.3;color:#111827;">
-            You're on the list.
-          </h1>
-          <p style="margin:12px 0 0 0;font-size:15px;line-height:1.6;color:#4b5563;">
-            {greeting} your application for 2:1 Coaching with Jacob &amp; Nuno is in.
-            We saved your card on file — <strong>you won't be charged today</strong>.
-          </p>
-          <p style="margin:12px 0 0 0;font-size:15px;line-height:1.6;color:#4b5563;">
-            We'll email you when a spot opens. If you're approved,
-            your card will be charged <strong>$100/mo starting July 1</strong> —
-            nothing is charged before then.
-          </p>
-          <p style="margin:12px 0 0 0;font-size:14px;line-height:1.6;color:#6b7280;">
-            Questions or need to cancel? Email
-            <a href="mailto:support@fitfo.app" style="color:#ff5a14;text-decoration:none;">support@fitfo.app</a>.
-          </p>
-        </td></tr>
-        <tr><td style="padding:28px 32px 32px 32px;">
-          <p style="margin:0;font-size:12px;line-height:1.6;color:#9ca3af;">
-            Sent by FitFo · 2:1 Coaching with Jacob &amp; Nuno
-          </p>
-        </td></tr>
-      </table>
-    </td></tr>
-  </table>
-</body></html>"""
+    html = _fitfo_email_shell(
+        eyebrow="Application received",
+        title="You're on the list.",
+        body_html=(
+            _fitfo_body_paragraph(
+                f"{greeting} your application for 2:1 Coaching with Jacob &amp; Nuno is in. "
+                "We saved your card on file — "
+                f'<strong style="color:{_BRAND_TEXT};">you won\'t be charged today</strong>.'
+            )
+            + _fitfo_body_paragraph(
+                "We'll email you when a spot opens. If you're approved, "
+                f'your card will be charged <strong style="color:{_BRAND_TEXT};">$100/mo starting July 1</strong> — '
+                "nothing is charged before then."
+            )
+            + _fitfo_body_html(
+                "Questions or need to cancel? Email "
+                f'<a href="mailto:support@fitfo.app" style="color:{_BRAND_ORANGE_BRIGHT};text-decoration:none;">support@fitfo.app</a>.'
+            )
+        ),
+        footer="FitFo · 2:1 Coaching with Jacob & Nuno",
+    )
 
     try:
         email_send.send_email(
@@ -504,38 +512,19 @@ def send_2on1_presale_launch_blast(
     first = (name or "").strip().split(" ")[0] if name else ""
     greeting = f"Hey {_html.escape(first)}," if first else "Hey,"
     safe_body = _html.escape(body_text.strip()).replace("\n", "<br/>")
+    cta_url = _extract_first_url(body_text) or _BRAND_APP_URL
 
-    html = f"""<!doctype html>
-<html><body style="margin:0;background:#f3f4f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6;padding:32px 0;">
-    <tr><td align="center">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
-             style="max-width:520px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e5e7eb;">
-        <tr><td align="center" style="padding:28px 32px 0 32px;">
-          {_LOGO_IMG}
-        </td></tr>
-        <tr><td style="padding:14px 32px 0 32px;">
-          <p style="margin:0;font-size:12px;font-weight:700;letter-spacing:1.5px;
-                    text-transform:uppercase;color:#ff5a14;">2:1 Coaching</p>
-          <h1 style="margin:8px 0 0 0;font-size:22px;line-height:1.3;color:#111827;">
-            It&apos;s started — join now
-          </h1>
-          <p style="margin:12px 0 0 0;font-size:15px;line-height:1.6;color:#4b5563;">
-            {greeting}
-          </p>
-          <p style="margin:12px 0 0 0;font-size:15px;line-height:1.6;color:#4b5563;">
-            {safe_body}
-          </p>
-        </td></tr>
-        <tr><td style="padding:28px 32px 32px 32px;">
-          <p style="margin:0;font-size:12px;line-height:1.6;color:#9ca3af;">
-            Sent by FitFo · 2:1 Coaching with Jacob &amp; Nuno
-          </p>
-        </td></tr>
-      </table>
-    </td></tr>
-  </table>
-</body></html>"""
+    html = _fitfo_email_shell(
+        eyebrow="2:1 Coaching",
+        title="It's started — join now",
+        body_html=(
+            _fitfo_body_paragraph(greeting)
+            + _fitfo_body_html(safe_body)
+        ),
+        cta_href=cta_url,
+        cta_label="Join now",
+        footer="FitFo · 2:1 Coaching with Jacob & Nuno",
+    )
 
     try:
         email_send.send_email(
@@ -569,38 +558,19 @@ def send_coach_presale_launch_blast(
     first = (name or "").strip().split(" ")[0] if name else ""
     greeting = f"Hey {_html.escape(first)}," if first else "Hey,"
     safe_body = _html.escape(body_text.strip()).replace("\n", "<br/>")
+    cta_url = _extract_first_url(body_text) or _BRAND_SITE
 
-    html = f"""<!doctype html>
-<html><body style="margin:0;background:#f3f4f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6;padding:32px 0;">
-    <tr><td align="center">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
-             style="max-width:520px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e5e7eb;">
-        <tr><td align="center" style="padding:28px 32px 0 32px;">
-          {_LOGO_IMG}
-        </td></tr>
-        <tr><td style="padding:14px 32px 0 32px;">
-          <p style="margin:0;font-size:12px;font-weight:700;letter-spacing:1.5px;
-                    text-transform:uppercase;color:#ff5a14;">FitFo Coaching</p>
-          <h1 style="margin:8px 0 0 0;font-size:22px;line-height:1.3;color:#111827;">
-            It&apos;s started — join now
-          </h1>
-          <p style="margin:12px 0 0 0;font-size:15px;line-height:1.6;color:#4b5563;">
-            {greeting}
-          </p>
-          <p style="margin:12px 0 0 0;font-size:15px;line-height:1.6;color:#4b5563;">
-            {safe_body}
-          </p>
-        </td></tr>
-        <tr><td style="padding:28px 32px 32px 32px;">
-          <p style="margin:0;font-size:12px;line-height:1.6;color:#9ca3af;">
-            Sent by FitFo · {coach}
-          </p>
-        </td></tr>
-      </table>
-    </td></tr>
-  </table>
-</body></html>"""
+    html = _fitfo_email_shell(
+        eyebrow="FitFo Coaching",
+        title="It's started — join now",
+        body_html=(
+            _fitfo_body_paragraph(greeting)
+            + _fitfo_body_html(safe_body)
+        ),
+        cta_href=cta_url,
+        cta_label="Join now",
+        footer=f"FitFo · Coaching with {coach}",
+    )
 
     try:
         email_send.send_email(
