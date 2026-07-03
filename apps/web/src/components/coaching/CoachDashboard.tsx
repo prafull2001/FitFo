@@ -215,9 +215,33 @@ export function CoachDashboard() {
     }
     setError(null);
     try {
-      const data = await fetchCohort({ limit: CLIENTS_PAGE_SIZE, offset: 0 });
+      const fastLoad = mode === "initial";
+      const data = await fetchCohort({
+        limit: CLIENTS_PAGE_SIZE,
+        offset: 0,
+        ...(fastLoad ? { with_leads: false } : {}),
+      });
       setOverview(data);
       setFullRosterClients(null);
+      if (fastLoad) {
+        void fetchCohort({ limit: CLIENTS_PAGE_SIZE, offset: 0, with_leads: true })
+          .then((withLeads) => {
+            setOverview((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    leads: withLeads.leads,
+                    stats: {
+                      ...prev.stats,
+                      leads: withLeads.stats.leads,
+                      ...(withLeads.stats.launch ? { launch: withLeads.stats.launch } : {}),
+                    },
+                  }
+                : withLeads,
+            );
+          })
+          .catch(() => undefined);
+      }
       void sendAutoWelcome()
         .then((welcomeResult) => {
           if (welcomeResult.sent <= 0) return;

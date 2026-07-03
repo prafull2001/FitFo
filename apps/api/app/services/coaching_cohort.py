@@ -287,50 +287,104 @@ def _checkin_stats_for_clients(
     *,
     yesterday: str,
     today: str,
-) -> tuple[Dict[str, bool], Dict[str, bool], Dict[str, str]]:
-    """Lightweight hit-yesterday / checked-in-today stats without a 60-day scan."""
+) -> tuple[Dict[str, bool], Dict[str, bool]]:
+    """Lightweight hit-yesterday / checked-in-today stats (yesterday + today only)."""
     hit_yesterday_by: Dict[str, bool] = {}
     checked_in_today_by: Dict[str, bool] = {}
-    last_activity_by: Dict[str, str] = {}
     if not client_ids:
-        return hit_yesterday_by, checked_in_today_by, last_activity_by
+        return hit_yesterday_by, checked_in_today_by
     for row in _safe_rows(
         lambda: supa.table("coaching_daily_checkins")
-        .select("client_id, date, submitted_at")
+        .select("client_id, date")
         .in_("client_id", client_ids)
-        .gte("date", _days_ago(14))
+        .gte("date", yesterday)
         .execute()
     ):
         cid = row.get("client_id")
         if not cid:
             continue
-        ts = row.get("submitted_at") or row.get("date")
-        if ts and (cid not in last_activity_by or ts > last_activity_by[cid]):
-            last_activity_by[cid] = ts
         if row.get("date") == yesterday:
             hit_yesterday_by[cid] = True
         if row.get("date") == today:
             checked_in_today_by[cid] = True
-    return hit_yesterday_by, checked_in_today_by, last_activity_by
+    return hit_yesterday_by, checked_in_today_by
+
+
+def _build_jacob_nuno_canonical_maps(
+    supa: Any,
+    all_clients: List[Dict[str, Any]],
+    coach_full: Dict[str, Any],
+    jn_coach_ids: frozenset,
+) -> tuple[Dict[str, str], Dict[str, set[str]]]:
+    """One roster query maps sibling client rows onto the visible dashboard id."""
+    canonical_by_alias: Dict[str, str] = {}
+    siblings_by_canonical: Dict[str, set[str]] = {}
+    if not jn_coach_ids:
+        return canonical_by_alias, siblings_by_canonical
+
+    prefer_coach_id = str(coach_full.get("id") or "")
+    roster_by_key: Dict[str, str] = {}
+    for client in all_clients:
+        key = _client_roster_dedupe_key(client)
+        cid = str(client["id"])
+        prev = roster_by_key.get(key)
+        if prev is None or str(client.get("coach_id") or "") == prefer_coach_id:
+            roster_by_key[key] = cid
+
+    for row in _safe_rows(
+        lambda: supa.table("coaching_clients")
+        .select("id, profile_id, email, phone, name, preferred_name, coach_id")
+        .in_("coach_id", list(jn_coach_ids))
+        .limit(500)
+        .execute()
+    ):
+        key = _client_roster_dedupe_key(row)
+        canonical = roster_by_key.get(key)
+        if not canonical:
+            continue
+        rid = str(row.get("id") or "").strip()
+        if rid:
+            canonical_by_alias[rid] = canonical
+            siblings_by_canonical.setdefault(canonical, set()).add(rid)
+
+    for client in all_clients:
+        cid = str(client["id"])
+        canonical_by_alias.setdefault(cid, cid)
+        siblings_by_canonical.setdefault(cid, set()).add(cid)
+
+    return canonical_by_alias, siblings_by_canonical
 
 
 def _expanded_rollup_client_ids(
-    supa: Any,
-    client_rows: List[Dict[str, Any]],
-    coach_full: Dict[str, Any],
-    *,
-    jn_coach: bool,
+    rollup_rows: List[Dict[str, Any]],
+    siblings_by_canonical: Dict[str, set[str]],
 ) -> List[str]:
-    """Include sibling roster rows so Jacob & Nuno shared members roll up correctly."""
     ids: set[str] = set()
-    for client in client_rows:
-        primary = str(client.get("id") or "").strip()
-        if not primary:
+    for client in rollup_rows:
+        cid = str(client.get("id") or "").strip()
+        if not cid:
             continue
-        ids.add(primary)
-        if jn_coach:
-            ids.update(_related_client_ids(supa, client, coach_full))
+        ids.update(siblings_by_canonical.get(cid, {cid}))
     return sorted(ids)
+
+
+def _presale_leads_count(coach_id: str) -> int:
+    try:
+        from app.services.coaching_public import community_member_coach_ids
+
+        ids = community_member_coach_ids(coach_id)
+        if not ids:
+            return 0
+        result = (
+            get_coaching_supabase()
+            .table("coaching_presale_leads")
+            .select("id", count="exact")
+            .in_("coach_id", ids)
+            .execute()
+        )
+        return int(result.count or 0)
+    except Exception:
+        return 0
 
 
 def _activity_ts_at_or_after(ts_raw: Any, cutoff: datetime) -> bool:
@@ -427,6 +481,19 @@ def _canonicalize_client_activity_maps(
         count = workouts_by.pop(raw_id, 0) or 0
         if count:
             workouts_by[canonical] = workouts_by.get(canonical, 0) + count
+
+
+def _count_jacob_nuno_2on1_leads() -> int:
+    try:
+        result = (
+            get_coaching_supabase()
+            .table("coaching_2on1_presale_leads")
+            .select("id", count="exact")
+            .execute()
+        )
+        return int(result.count or 0)
+    except Exception:
+        return 0
 
 
 def _merge_jacob_nuno_2on1_leads(
@@ -761,6 +828,7 @@ def get_cohort_overview(
     q: Optional[str] = None,
     limit: int = 0,
     offset: int = 0,
+    with_leads: bool = True,
 ) -> Dict[str, Any]:
     supa = get_coaching_supabase()
     coach_full = _full_coach(coach["id"], coach)
@@ -769,9 +837,6 @@ def get_cohort_overview(
     yesterday = _days_ago(1)
     jn_coach = _is_jacob_nuno_coach(coach_full)
     jn_coach_ids = _jacob_nuno_coach_ids() if jn_coach else frozenset()
-
-    if jn_coach:
-        _maybe_backfill_shared_launch_clients()
 
     # ── Roster ────────────────────────────────────────────────────────────
     # Jacob & Nuno share one launch community — both coaches see the same
@@ -800,6 +865,8 @@ def get_cohort_overview(
 
     total_clients = len(all_clients)
     paginated = bool(limit and limit > 0)
+    if jn_coach and not paginated:
+        _maybe_backfill_shared_launch_clients()
     page_offset = max(0, offset) if paginated else 0
     page_size = limit if paginated else total_clients
     clients = (
@@ -811,11 +878,11 @@ def get_cohort_overview(
     all_ids = [c["id"] for c in all_clients]
 
     canonical_by_alias: Dict[str, str] = {}
+    siblings_by_canonical: Dict[str, set[str]] = {}
     if jn_coach:
-        for c in all_clients:
-            canonical = str(c["id"])
-            for rid in _related_client_ids(supa, c, coach_full):
-                canonical_by_alias[rid] = canonical
+        canonical_by_alias, siblings_by_canonical = _build_jacob_nuno_canonical_maps(
+            supa, all_clients, coach_full, jn_coach_ids
+        )
 
     # ── Per-client rollups (skip when roster empty) ───────────────────────
     adherence_by: Dict[str, Any] = {}
@@ -837,18 +904,17 @@ def get_cohort_overview(
     rollup_ids = detail_ids if paginated else (all_ids or ids)
 
     if paginated and all_ids:
-        page_hit, page_today, page_activity = _checkin_stats_for_clients(
+        page_hit, page_today = _checkin_stats_for_clients(
             supa, all_ids, yesterday=yesterday, today=today
         )
         hit_yesterday_by.update(page_hit)
         checked_in_today_by.update(page_today)
-        last_activity_by.update(page_activity)
 
     if rollup_ids:
         rollup_id_set = {str(cid) for cid in rollup_ids}
         rollup_rows = [c for c in all_clients if str(c.get("id") or "") in rollup_id_set]
         expanded_rollup_ids = _expanded_rollup_client_ids(
-            supa, rollup_rows, coach_full, jn_coach=jn_coach
+            rollup_rows, siblings_by_canonical
         )
         week_start = datetime.combine(
             date.fromisoformat(week_ago), datetime.min.time(), tzinfo=timezone.utc
@@ -923,25 +989,26 @@ def get_cohort_overview(
         ):
             weight_by.setdefault(w["client_id"], w)
 
-        for cid, rows in _weekly_check_ins_by_client(
-            supa, detail_ids, canonical_by_alias=canonical_by_alias or None
-        ).items():
-            weekly_by[cid] = rows
+        if not paginated:
+            for cid, rows in _weekly_check_ins_by_client(
+                supa, detail_ids, canonical_by_alias=canonical_by_alias or None
+            ).items():
+                weekly_by[cid] = rows
 
-        for cid, checkins in weekly_by.items():
-            if cid in weight_by or not checkins:
-                continue
-            latest = checkins[0]
-            weight_val = latest.get("weight_lbs")
-            if weight_val is None and latest.get("weight") is not None:
-                weight_val = latest.get("weight")
-            if weight_val is None:
-                continue
-            weight_by[cid] = {
-                "client_id": cid,
-                "weight_lbs": weight_val,
-                "date": latest.get("week_start_date") or latest.get("week_start"),
-            }
+            for cid, checkins in weekly_by.items():
+                if cid in weight_by or not checkins:
+                    continue
+                latest = checkins[0]
+                weight_val = latest.get("weight_lbs")
+                if weight_val is None and latest.get("weight") is not None:
+                    weight_val = latest.get("weight")
+                if weight_val is None:
+                    continue
+                weight_by[cid] = {
+                    "client_id": cid,
+                    "weight_lbs": weight_val,
+                    "date": latest.get("week_start_date") or latest.get("week_start"),
+                }
 
         for f in _safe_rows(
             lambda: supa.table("coaching_weekly_review_flags")
@@ -965,7 +1032,7 @@ def get_cohort_overview(
             if cid and cid not in private_room_by:
                 private_room_by[cid] = room["id"]
 
-    native_unread_scope = (all_ids if paginated else rollup_ids) or []
+    native_unread_scope = rollup_ids if paginated else (all_ids or rollup_ids)
     if native_unread_scope:
         _apply_native_direct_unread(coach["id"], native_unread_scope, unread_message_by)
 
@@ -1003,7 +1070,7 @@ def get_cohort_overview(
     )
     inactive_preview = inactive_all[:8]
 
-    if jn_coach:
+    if jn_coach and not paginated:
         billing_by_profile = _launch_billing_by_profiles(
             [str(c.get("profile_id") or "") for c in clients]
         )
@@ -1029,15 +1096,21 @@ def get_cohort_overview(
     )
     # Presale waitlist signups (fitfo.app/<handle> phone capture) — pooled across
     # the coach's community page when applicable.
-    presale_rows = coaching_public.fetch_community_presale_leads(coach["id"])
-    leads = [
-        {
-            **row,
-            "kind": "presale",
-            "status": "presale",
-        }
-        for row in presale_rows
-    ]
+    presale_lead_count = 0
+    if with_leads or not paginated:
+        presale_rows = coaching_public.fetch_community_presale_leads(coach["id"])
+        presale_lead_count = len(presale_rows)
+        leads = [
+            {
+                **row,
+                "kind": "presale",
+                "status": "presale",
+            }
+            for row in presale_rows
+        ]
+    else:
+        presale_lead_count = _presale_leads_count(coach["id"])
+        leads = []
     # Legacy pipeline leads assigned to this coach (if any).
     for row in _safe_rows(
         lambda: supa.table("coaching_leads")
@@ -1049,7 +1122,10 @@ def get_cohort_overview(
     ):
         if row.get("id") not in {l.get("id") for l in leads}:
             leads.append({**row, "kind": "pipeline"})
-    leads = _merge_jacob_nuno_2on1_leads(coach_full, leads)
+    if with_leads or not paginated:
+        leads = _merge_jacob_nuno_2on1_leads(coach_full, leads)
+    elif jn_coach:
+        presale_lead_count += _count_jacob_nuno_2on1_leads()
     now_iso = datetime.now(timezone.utc).isoformat()
     upcoming_sessions = _safe_rows(
         lambda: supa.table("coaching_sessions")
@@ -1127,7 +1203,11 @@ def get_cohort_overview(
             1 for b in billing_rows if b.get("status") == "lapsed"
         )
 
-    client_count = total_clients + len(leads)
+    if with_leads or not paginated:
+        lead_total = len(leads)
+    else:
+        lead_total = presale_lead_count + len(leads)
+    client_count = total_clients + lead_total
     projected_sales_cents = coaching_price_cents * client_count
 
     try:
@@ -1170,7 +1250,7 @@ def get_cohort_overview(
             "hit_yesterday": hit_yesterday_count,
             "checked_in_today": checked_in_today_count,
             "unread_messages": unread_messages,
-            "leads": {"total": len(leads)},
+            "leads": {"total": lead_total},
             "pending_programs": plan_review_count,
             "coaching_price_cents": coaching_price_cents,
             "projected_sales_cents": projected_sales_cents,

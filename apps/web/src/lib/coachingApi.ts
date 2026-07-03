@@ -1936,11 +1936,13 @@ export function fetchCohort(params?: {
   q?: string;
   limit?: number;
   offset?: number;
+  with_leads?: boolean;
 }): Promise<CohortOverview> {
   const qs = new URLSearchParams();
   if (params?.q) qs.set("q", params.q);
   if (params?.limit != null && params.limit > 0) qs.set("limit", String(params.limit));
   if (params?.offset != null && params.offset > 0) qs.set("offset", String(params.offset));
+  if (params?.with_leads === false) qs.set("with_leads", "false");
   const suffix = qs.toString() ? `?${qs}` : "";
   return request<CohortOverview>(`/me-cohort${suffix}`, { auth: "coach" });
 }
