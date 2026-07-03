@@ -776,3 +776,609 @@ async def generate_program(
         recommended_split=split_choice.split,
         split_reason=split_choice.reason,
     )
+
+
+# ── AI edit layer (natural-language program edits) ──────────────────────────────
+#
+# A shared layer that takes an EXISTING program (the ``weeks`` jsonb the editor
+# already renders) plus a coach's plain-English instruction and returns a
+# *proposed* new ``weeks`` payload, a structural diff, and safety warnings. It is
+# preview-only: nothing is persisted here — the router hands the proposal back to
+# the editor, and the coach applies it through the existing PATCH / approve /
+# publish paths. This mirrors ``generate_program``: the model only proposes, and
+# deterministic Python re-resolves every exercise and re-checks client
+# constraints so the safety rules never depend on the LLM.
+
+EDIT_SYSTEM_PROMPT = (
+    "You are an elite strength & conditioning coach editing an EXISTING training "
+    "program on behalf of the coach who owns it. You will be given the current "
+    "program as JSON (weeks → workouts → exercises) and a natural-language "
+    "instruction from the coach. Interpret the instruction as concrete "
+    "programming constraints (movement-pattern frequency per week, rep ranges, "
+    "intensity like heavy/low-rep vs light/high-rep recovery work, exercise "
+    "substitutions) and apply ONLY those changes. Preserve everything the coach "
+    "did not ask to change: keep the same number of weeks, the same number of "
+    "training days per week, the split, the program name, and any exercises and "
+    "set/rep schemes unrelated to the request. Honor the client's injuries, "
+    "avoided exercises, available equipment, available days, and experience "
+    "level. You may ONLY use exercises from the EXERCISE LIBRARY provided, "
+    "referencing them by their id. Never invent exercises or ids. Return only "
+    "valid JSON matching the schema. Do not include markdown."
+)
+
+_EDIT_SCHEMA_BLOCK = """\
+Return ONLY a JSON object with this exact shape (no markdown, no prose):
+{
+  "summary": string,            // 1-3 sentences describing the changes you made
+  "warnings": [string],         // coaching cautions (injuries, load, equipment). May be empty.
+  "weeks": [                    // the FULL program after edits — every week, in order
+    {
+      "week": number,           // 1-based week number (keep the original numbering)
+      "label": string,          // keep the original label unless the edit changes the week's theme
+      "workouts": [
+        {
+          "day": number,        // 1-based day number within the week
+          "name": string,       // day name (e.g. "Lower A"); keep unless the edit changes focus
+          "exercises": [
+            {
+              "exerciseId": string,   // MUST be an id from the EXERCISE LIBRARY
+              "name": string,         // the library exercise name
+              "sets": number,         // 1-6
+              "reps": string,         // e.g. "3-5", "12-15", "AMRAP"
+              "notes": string | null  // tempo / RPE / cue / intent for this lift
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+
+Rules:
+- Return the ENTIRE program (all weeks and all days), not just the changed parts.
+- Change ONLY what the instruction requires. Copy every unchanged exercise,
+  set/rep scheme, day name, and week label through verbatim.
+- Preserve week count and the number of training days in every week unless the
+  instruction explicitly asks to add/remove weeks or days.
+- "exerciseId" MUST be an id from the EXERCISE LIBRARY below. If nothing fits,
+  pick the closest available library exercise rather than inventing one.
+- Keep sets between 1 and 6. Interpret "heavy / low reps" as ~3-6 reps and
+  "light / high rep recovery" as ~12-15 reps unless the coach gives numbers.
+- Respect the client's injuries, avoided exercises, and available equipment when
+  choosing substitutions."""
+
+
+@dataclass
+class ProgramEditResult:
+    proposed_weeks: list[dict]
+    summary: str
+    diff: list[dict] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    model: Optional[str] = None
+
+
+# Keywords used for deterministic, LLM-independent safety warnings.
+_KNEE_PAIN_RE = re.compile(r"\b(knee|patella|acl|mcl|meniscus)\b", re.IGNORECASE)
+_BACK_PAIN_RE = re.compile(r"\b(low[\s-]?back|lower[\s-]?back|lumbar|herniat|disc|sciatic)\b", re.IGNORECASE)
+_SHOULDER_PAIN_RE = re.compile(r"\b(shoulder|rotator cuff|labrum|ac joint)\b", re.IGNORECASE)
+
+_HEAVY_SQUAT_RE = re.compile(r"\b(back squat|barbell squat|front squat)\b", re.IGNORECASE)
+_HEAVY_HINGE_RE = re.compile(r"\b(deadlift|romanian deadlift|rdl|good morning)\b", re.IGNORECASE)
+_OVERHEAD_RE = re.compile(r"\b(overhead press|military press|push press|snatch|jerk)\b", re.IGNORECASE)
+
+
+def _reps_low_end(reps: Any) -> Optional[int]:
+    """Smallest number in a rep string (e.g. '3-5' → 3, '5' → 5). None if unparseable."""
+    nums = re.findall(r"\d+", str(reps or ""))
+    return min(int(n) for n in nums) if nums else None
+
+
+def extract_client_constraints(deep: Optional[Mapping[str, Any]]) -> dict[str, Any]:
+    """Pull the guardrails an edit must respect out of a coach deep-dive payload.
+
+    Returns a plain dict (JSON-safe) so it can be echoed into the LLM prompt and
+    fed to the deterministic ``constraint_warnings`` check.
+    """
+    if not isinstance(deep, Mapping):
+        return {}
+    client = deep.get("client") if isinstance(deep.get("client"), dict) else {}
+    intake = deep.get("intake") if isinstance(deep.get("intake"), dict) else {}
+    extra = intake.get("extra") if isinstance(intake.get("extra"), dict) else {}
+    mobile = deep.get("mobile") if isinstance(deep.get("mobile"), dict) else {}
+    onboarding = mobile.get("onboarding") if isinstance(mobile.get("onboarding"), dict) else {}
+
+    injuries_parts = [
+        intake.get("injuries"),
+        extra.get("pain_notes"),
+        ", ".join(_as_list(extra.get("pain_flags"))) or None,
+    ]
+    injuries = "; ".join(p for p in (str(x).strip() for x in injuries_parts if x) if p)
+
+    equipment = _as_list(intake.get("equipment")) or _as_list(onboarding.get("available_equipment"))
+    days = intake.get("sessions_per_week") or onboarding.get("days_per_week")
+    experience = intake.get("experience_level") or onboarding.get("experience_level")
+
+    name = (
+        client.get("preferred_name")
+        or client.get("name")
+        or (mobile.get("profile") or {}).get("full_name")
+        or "Client"
+    )
+
+    return {
+        "name": name,
+        "injuries": injuries or None,
+        "avoid_exercises": _as_list(extra.get("avoid_exercises")),
+        "equipment": equipment,
+        "days_per_week": int(days) if isinstance(days, (int, float)) and not isinstance(days, bool) else None,
+        "experience_level": experience or None,
+        "goal": intake.get("primary_goal") or client.get("goal_statement") or None,
+    }
+
+
+def _constraints_prompt_block(constraints: Mapping[str, Any]) -> str:
+    lines: list[str] = []
+    if constraints.get("goal"):
+        lines.append(f"Goal: {constraints['goal']}")
+    if constraints.get("experience_level"):
+        lines.append(f"Experience level: {constraints['experience_level']}")
+    if constraints.get("days_per_week"):
+        lines.append(f"Available training days per week: {constraints['days_per_week']}")
+    if constraints.get("equipment"):
+        lines.append(f"Available equipment: {', '.join(constraints['equipment'])}")
+    if constraints.get("injuries"):
+        lines.append(f"Injuries / limitations: {constraints['injuries']}")
+    if constraints.get("avoid_exercises"):
+        lines.append(f"Exercises to avoid: {', '.join(constraints['avoid_exercises'])}")
+    return "\n".join(lines)
+
+
+def _normalize_input_weeks(weeks: Any) -> list[dict]:
+    """Coerce whatever the editor sends into the canonical week/day/exercise shape."""
+    out: list[dict] = []
+    if not isinstance(weeks, list):
+        return out
+    for wi, raw_week in enumerate(weeks):
+        if not isinstance(raw_week, Mapping):
+            continue
+        workouts: list[dict] = []
+        for di, raw_day in enumerate(raw_week.get("workouts") or []):
+            if not isinstance(raw_day, Mapping):
+                continue
+            exercises: list[dict] = []
+            for raw_ex in raw_day.get("exercises") or []:
+                if not isinstance(raw_ex, Mapping):
+                    continue
+                name = _clean_str(raw_ex.get("name"), limit=120)
+                if not name:
+                    continue
+                ex: dict[str, Any] = {
+                    "name": name,
+                    "sets": str(raw_ex.get("sets") or "").strip() or "3",
+                    "reps": str(raw_ex.get("reps") or "").strip() or "10",
+                    "notes": _clean_str(raw_ex.get("notes"), limit=400),
+                }
+                ex_id = raw_ex.get("exercise_id") or raw_ex.get("exerciseId")
+                if isinstance(ex_id, str) and ex_id.strip():
+                    ex["exercise_id"] = ex_id.strip()
+                if raw_ex.get("poster_url"):
+                    ex["poster_url"] = raw_ex.get("poster_url")
+                exercises.append(ex)
+            workouts.append(
+                {
+                    "day": raw_day.get("day") if isinstance(raw_day.get("day"), int) else di + 1,
+                    "name": _clean_str(raw_day.get("name"), limit=120) or f"Day {di + 1}",
+                    "exercises": exercises,
+                }
+            )
+        out.append(
+            {
+                "week": raw_week.get("week") if isinstance(raw_week.get("week"), int) else wi + 1,
+                "label": _clean_str(raw_week.get("label"), limit=120) or f"Week {wi + 1}",
+                "workouts": workouts,
+            }
+        )
+    return out
+
+
+def _weeks_for_prompt(weeks: Sequence[Mapping[str, Any]]) -> str:
+    """Compact JSON of the current program to hand the edit model."""
+    slim = [
+        {
+            "week": w.get("week"),
+            "label": w.get("label"),
+            "workouts": [
+                {
+                    "name": d.get("name"),
+                    "exercises": [
+                        {
+                            "exerciseId": e.get("exercise_id"),
+                            "name": e.get("name"),
+                            "sets": e.get("sets"),
+                            "reps": e.get("reps"),
+                            "notes": e.get("notes") or None,
+                        }
+                        for e in (d.get("exercises") or [])
+                    ],
+                }
+                for d in (w.get("workouts") or [])
+            ],
+        }
+        for w in weeks
+    ]
+    return json.dumps(slim, ensure_ascii=False)
+
+
+def build_edit_prompt(
+    *,
+    weeks: Sequence[Mapping[str, Any]],
+    instruction: str,
+    client_context: Optional[str],
+    coach_context: Optional[str],
+    constraints: Optional[Mapping[str, Any]],
+    apply_scope: str,
+    candidates: Sequence[cat.ExerciseEntry],
+) -> str:
+    scope_line = (
+        "Apply the change to EVERY week of the program."
+        if apply_scope == "all_weeks"
+        else f"Apply scope: {apply_scope}."
+    )
+    sections = [
+        f"COACH INSTRUCTION:\n{instruction.strip()}",
+        f"SCOPE:\n{scope_line}",
+        "CURRENT PROGRAM (JSON — edit this in place):\n" + _weeks_for_prompt(weeks),
+    ]
+    if constraints:
+        block = _constraints_prompt_block(constraints)
+        if block:
+            sections.append("CLIENT CONSTRAINTS (must honor):\n" + block)
+    if client_context:
+        sections.append("CLIENT PROFILE:\n" + client_context)
+    if coach_context:
+        sections.append("COACH STYLE / VOICE (keep notes in this voice):\n" + coach_context)
+    sections.append(
+        "EXERCISE LIBRARY (only use ids from this list):\n"
+        + cat.candidate_prompt_lines(candidates)
+    )
+    sections.append(_EDIT_SCHEMA_BLOCK)
+    return "\n\n".join(sections)
+
+
+async def request_llm_edit(user_prompt: str) -> dict:
+    """Call the chat model for a program edit and return the parsed JSON object."""
+    key = _openai_api_key()
+    model = _resolve_model()
+    headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+    payload = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": EDIT_SYSTEM_PROMPT},
+            {"role": "user", "content": user_prompt},
+        ],
+        "temperature": 0.2,
+        "max_tokens": 4000,
+        "response_format": {"type": "json_object"},
+    }
+    timeout = httpx.Timeout(120.0, connect=15.0)
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        _LOG.info("ai_provider=OpenAI task=coaching_program_edit model=%s", model)
+
+        async def _do_post() -> httpx.Response:
+            return await client.post(OPENAI_CHAT_URL, headers=headers, json=payload)
+
+        try:
+            resp = await openai_retry.post_with_retries(
+                _do_post, log_label=f"task=coaching_program_edit model={model}"
+            )
+        except httpx.RequestError as exc:
+            raise ProgramGenerationError(f"OpenAI chat network error: {exc}") from exc
+
+    if resp.status_code != 200:
+        body = resp.text[:300] if resp.text else "(empty)"
+        raise ProgramGenerationError(f"OpenAI chat HTTP {resp.status_code}: {body}")
+
+    choices = resp.json().get("choices") or []
+    if not choices:
+        raise ProgramGenerationError("OpenAI returned no choices")
+    raw = ((choices[0].get("message") or {}).get("content") or "").strip()
+    if raw.startswith("```"):
+        raw = "\n".join(l for l in raw.splitlines() if not l.strip().startswith("```")).strip()
+    try:
+        obj = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ProgramGenerationError(f"LLM returned invalid JSON: {exc}") from exc
+    if not isinstance(obj, dict):
+        raise ProgramGenerationError(f"Expected JSON object, got {type(obj).__name__}")
+    obj.setdefault("_model", model)
+    return obj
+
+
+def assemble_edited_weeks(raw_weeks: Any) -> tuple[list[dict], int]:
+    """Validate an edited weeks payload into the safe canonical shape. Pure.
+
+    Unlike ``assemble_program`` this does NOT enforce a target week/day count —
+    edits should preserve whatever structure the coach + model produced. Returns
+    ``(weeks, dropped)`` where ``dropped`` counts off-catalog exercises kept as
+    plain text.
+    """
+    if not isinstance(raw_weeks, list) or not raw_weeks:
+        raise ProgramGenerationError("Edit returned no weeks")
+    out_weeks: list[dict] = []
+    dropped = 0
+    for wi, raw_week in enumerate(raw_weeks[:MAX_WEEKS]):
+        if not isinstance(raw_week, Mapping):
+            continue
+        label = _clean_str(raw_week.get("label"), limit=120) or f"Week {wi + 1}"
+        week_no = raw_week.get("week") if isinstance(raw_week.get("week"), int) else wi + 1
+        workouts: list[dict] = []
+        for di, raw_day in enumerate((raw_week.get("workouts") or [])[:MAX_DAYS]):
+            if not isinstance(raw_day, Mapping):
+                continue
+            day_name = _clean_str(raw_day.get("name"), limit=120) or f"Day {di + 1}"
+            exercises: list[dict] = []
+            seen: set[str] = set()
+            for raw_ex in (raw_day.get("exercises") or [])[:MAX_EXERCISES_PER_DAY]:
+                if not isinstance(raw_ex, Mapping):
+                    continue
+                entry = _resolve_exercise(raw_ex)
+                if entry is not None:
+                    ex_name = entry.name
+                    default_sets = entry.default_sets
+                    default_reps = entry.default_reps
+                else:
+                    ex_name = _clean_str(raw_ex.get("name"), limit=120)
+                    if not ex_name:
+                        continue
+                    dropped += 1
+                    default_sets, default_reps = 3, 10
+                key = cat.normalize_name(ex_name)
+                if key in seen:
+                    continue
+                seen.add(key)
+                exercises.append(
+                    {
+                        "name": ex_name,
+                        "sets": str(_clamp_int(raw_ex.get("sets"), MIN_SETS, MAX_SETS, default_sets)),
+                        "reps": _clean_reps(raw_ex.get("reps") if raw_ex.get("reps") is not None else default_reps),
+                        "notes": _clean_str(raw_ex.get("notes"), limit=400),
+                        **({"exercise_id": entry.id} if entry is not None else {}),
+                    }
+                )
+            workouts.append({"day": di + 1, "name": day_name, "exercises": exercises})
+        out_weeks.append({"week": week_no, "label": label, "workouts": workouts})
+    if not out_weeks:
+        raise ProgramGenerationError("No valid weeks could be assembled from the edit")
+    return out_weeks, dropped
+
+
+def _fmt_ex(ex: Mapping[str, Any]) -> str:
+    sets = str(ex.get("sets") or "").strip()
+    reps = str(ex.get("reps") or "").strip()
+    scheme = f" {sets}x{reps}" if (sets or reps) else ""
+    return f"{ex.get('name')}{scheme}".strip()
+
+
+def compute_weeks_diff(
+    before: Sequence[Mapping[str, Any]], after: Sequence[Mapping[str, Any]]
+) -> list[dict]:
+    """Deterministic structural diff between two weeks payloads.
+
+    Compared position-by-position (week index, then day index) so it reflects the
+    editor layout the coach sees. Exercises are matched by normalized name within
+    a day. Returns ``[{week, workout, change}]`` entries.
+    """
+    diff: list[dict] = []
+    for wi in range(max(len(before), len(after))):
+        bw = before[wi] if wi < len(before) else None
+        aw = after[wi] if wi < len(after) else None
+        week_no = ((aw or bw or {}) or {}).get("week") or wi + 1
+        if bw is None and aw is not None:
+            diff.append({"week": week_no, "workout": "—", "change": f"Added week '{aw.get('label') or f'Week {week_no}'}'"})
+            continue
+        if aw is None and bw is not None:
+            diff.append({"week": week_no, "workout": "—", "change": f"Removed week '{bw.get('label') or f'Week {week_no}'}'"})
+            continue
+        if bw is None or aw is None:
+            continue
+        b_workouts = bw.get("workouts") or []
+        a_workouts = aw.get("workouts") or []
+        for di in range(max(len(b_workouts), len(a_workouts))):
+            bd = b_workouts[di] if di < len(b_workouts) else None
+            ad = a_workouts[di] if di < len(a_workouts) else None
+            wname = ((ad or bd or {}) or {}).get("name") or f"Day {di + 1}"
+            if bd is None and ad is not None:
+                diff.append({"week": week_no, "workout": wname, "change": f"Added day '{wname}'"})
+                continue
+            if ad is None and bd is not None:
+                diff.append({"week": week_no, "workout": bd.get("name") or wname, "change": f"Removed day '{bd.get('name') or wname}'"})
+                continue
+            if bd is None or ad is None:
+                continue
+            b_ex = {cat.normalize_name(e.get("name")): e for e in (bd.get("exercises") or []) if isinstance(e, Mapping) and e.get("name")}
+            a_ex = {cat.normalize_name(e.get("name")): e for e in (ad.get("exercises") or []) if isinstance(e, Mapping) and e.get("name")}
+            for k, e in a_ex.items():
+                if k not in b_ex:
+                    diff.append({"week": week_no, "workout": ad.get("name") or wname, "change": f"Added {_fmt_ex(e)}"})
+                    continue
+                be = b_ex[k]
+                if (
+                    str(be.get("sets")) != str(e.get("sets"))
+                    or str(be.get("reps")) != str(e.get("reps"))
+                    or (be.get("notes") or "") != (e.get("notes") or "")
+                ):
+                    diff.append(
+                        {
+                            "week": week_no,
+                            "workout": ad.get("name") or wname,
+                            "change": f"Changed {e.get('name')}: {_fmt_ex(be)} → {_fmt_ex(e)}",
+                        }
+                    )
+            for k, e in b_ex.items():
+                if k not in a_ex:
+                    diff.append({"week": week_no, "workout": bd.get("name") or wname, "change": f"Removed {_fmt_ex(e)}"})
+            if (bd.get("name") or "") != (ad.get("name") or ""):
+                diff.append(
+                    {
+                        "week": week_no,
+                        "workout": ad.get("name") or wname,
+                        "change": f"Renamed day '{bd.get('name')}' → '{ad.get('name')}'",
+                    }
+                )
+    return diff
+
+
+def constraint_warnings(
+    weeks: Sequence[Mapping[str, Any]], constraints: Optional[Mapping[str, Any]]
+) -> list[str]:
+    """Deterministic safety warnings, independent of the LLM's own warnings."""
+    if not constraints:
+        constraints = {}
+    warnings: list[str] = []
+    injuries = str(constraints.get("injuries") or "")
+    knee = bool(_KNEE_PAIN_RE.search(injuries))
+    low_back = bool(_BACK_PAIN_RE.search(injuries))
+    shoulder = bool(_SHOULDER_PAIN_RE.search(injuries))
+    avoid = {cat.normalize_name(a) for a in (constraints.get("avoid_exercises") or []) if a}
+    allowed_equipment = set(cat.normalize_equipment_list(constraints.get("equipment") or []))
+    days = constraints.get("days_per_week")
+    experience = cat.normalize_name(constraints.get("experience_level") or "")
+    is_beginner = experience in {cat.normalize_name(x) for x in _BEGINNER_LEVELS} or "beginner" in experience
+
+    flagged: set[str] = set()
+
+    def once(msg: str) -> None:
+        if msg not in flagged:
+            flagged.add(msg)
+            warnings.append(msg)
+
+    for w in weeks:
+        heavy_squat_day = 0
+        heavy_hinge_day = 0
+        for d in (w.get("workouts") or []):
+            names_today: list[str] = []
+            heavy_squat_here = False
+            heavy_hinge_here = False
+            for e in (d.get("exercises") or []):
+                if not isinstance(e, Mapping):
+                    continue
+                name = str(e.get("name") or "")
+                norm = cat.normalize_name(name)
+                low_reps = (_reps_low_end(e.get("reps")) or 99) <= 6
+
+                if norm in avoid:
+                    once(f"“{name}” is on {constraints.get('name', 'the client')}'s avoid list.")
+                if norm in names_today:
+                    once(f"“{name}” appears twice on the same day ({d.get('name')}). Remove the duplicate unless intentional.")
+                names_today.append(norm)
+
+                if knee and _HEAVY_SQUAT_RE.search(name) and low_reps:
+                    once(f"Client has knee pain — consider hack squat or leg press instead of heavy {name}.")
+                if low_back and _HEAVY_HINGE_RE.search(name) and low_reps:
+                    once(f"Client has low-back pain — go easy on heavy {name}; consider hip thrust or back extension.")
+                if shoulder and _OVERHEAD_RE.search(name) and low_reps:
+                    once(f"Client has shoulder issues — consider landmine or neutral-grip pressing instead of heavy {name}.")
+
+                if _HEAVY_SQUAT_RE.search(name) and low_reps:
+                    heavy_squat_here = True
+                if _HEAVY_HINGE_RE.search(name) and low_reps:
+                    heavy_hinge_here = True
+
+                entry = _resolve_exercise(e)
+                if entry is not None and allowed_equipment and entry.equipment:
+                    if not any(eq in allowed_equipment for eq in entry.equipment):
+                        once(
+                            f"“{entry.name}” needs {', '.join(entry.equipment)}, "
+                            "which isn't in the client's available equipment."
+                        )
+            if heavy_squat_here:
+                heavy_squat_day += 1
+            if heavy_hinge_here:
+                heavy_hinge_day += 1
+            if is_beginner and heavy_squat_here and heavy_hinge_here:
+                once(
+                    f"Beginner client with heavy squat and heavy hinge on the same day ({d.get('name')}) "
+                    "— consider splitting them across days."
+                )
+
+        if isinstance(days, int) and days and len(w.get("workouts") or []) > days:
+            once(
+                f"{w.get('label') or 'A week'} has {len(w.get('workouts') or [])} training days "
+                f"but the client is available {days} days/week."
+            )
+
+    return warnings
+
+
+async def edit_program_with_instruction(
+    *,
+    weeks: Any,
+    instruction: str,
+    client_context: Optional[str] = None,
+    coach_context: Optional[str] = None,
+    equipment: Optional[str] = None,
+    constraints: Optional[Mapping[str, Any]] = None,
+    apply_scope: str = "all_weeks",
+) -> ProgramEditResult:
+    """Full pipeline: current weeks + instruction → proposed weeks + diff + warnings.
+
+    Preview-only — never persists. Deterministic Python re-resolves every
+    exercise (against the catalog) and re-checks client constraints so the safety
+    layer does not depend on the model.
+    """
+    instruction = (instruction or "").strip()
+    if not instruction:
+        raise ProgramGenerationError("An instruction is required to edit the program")
+
+    current = _normalize_input_weeks(weeks)
+    if not current:
+        raise ProgramGenerationError("The program has no weeks to edit")
+
+    # Prefer the client's own equipment for candidate filtering; fall back to the
+    # coarse equipment string the caller passed.
+    equip_tokens: Optional[list[str]] = None
+    if constraints and constraints.get("equipment"):
+        equip_tokens = cat.normalize_equipment_list(constraints["equipment"]) or None
+    if equip_tokens is None:
+        equip_tokens = _equipment_tokens(equipment)
+
+    candidates = cat.filter_candidates(equipment=equip_tokens, limit=_CANDIDATE_LIMIT)
+    user_prompt = build_edit_prompt(
+        weeks=current,
+        instruction=instruction,
+        client_context=client_context,
+        coach_context=coach_context,
+        constraints=constraints,
+        apply_scope=apply_scope or "all_weeks",
+        candidates=candidates,
+    )
+    llm_obj = await request_llm_edit(user_prompt)
+
+    proposed, dropped = assemble_edited_weeks(llm_obj.get("weeks"))
+    summary = _clean_str(llm_obj.get("summary"), limit=1000) or "Applied the requested changes."
+
+    warnings: list[str] = []
+    raw_warnings = llm_obj.get("warnings")
+    if isinstance(raw_warnings, list):
+        warnings.extend(_clean_str(w, limit=400) for w in raw_warnings if _clean_str(w, limit=400))
+    if dropped:
+        warnings.append(
+            f"{dropped} exercise{'s' if dropped != 1 else ''} weren't in the library "
+            "and were kept as plain text — double-check them."
+        )
+    # Deterministic checks take priority and are de-duped against model warnings.
+    for w in constraint_warnings(proposed, constraints):
+        if w not in warnings:
+            warnings.append(w)
+
+    diff = compute_weeks_diff(current, proposed)
+    if not diff:
+        warnings.append("No structural changes were detected — the instruction may not have applied.")
+
+    return ProgramEditResult(
+        proposed_weeks=proposed,
+        summary=summary,
+        diff=diff,
+        warnings=warnings,
+        model=str(llm_obj.get("_model")) if llm_obj.get("_model") else None,
+    )

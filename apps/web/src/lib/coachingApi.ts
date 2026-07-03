@@ -2219,6 +2219,54 @@ export function generateProgram(input: ProgramGenerateInput): Promise<GeneratedP
   });
 }
 
+// ─── AI program editing (natural-language edits to an existing program) ────────
+
+/** One structural change the AI edit proposes, keyed to a week + workout. */
+export interface ProgramDiffEntry {
+  week: number;
+  workout: string;
+  change: string;
+}
+
+/** Coach's plain-English edit against a program's `weeks`. */
+export interface ProgramAiEditInput {
+  /** Edit a saved program by id. */
+  program_id?: string;
+  /** Edit the draft behind a plan-review job (Needs Review queue). */
+  plan_review_job_id?: string;
+  /** Client the program targets (loads intake context + constraints). */
+  client_id?: string;
+  /** Inline weeks from the editor (used when no program/job id is set). */
+  weeks?: ProgramWeek[];
+  instruction: string;
+  /** Which weeks to apply to. Defaults to "all_weeks". */
+  apply_scope?: string;
+  equipment?: string;
+}
+
+/**
+ * Preview-only result: the proposed program, a diff, and safety warnings. The
+ * program is NOT saved — apply `proposed_weeks` into the editor and save through
+ * the normal PATCH / approve / publish paths.
+ */
+export interface ProgramAiEditPreview {
+  edit_id?: string;
+  summary: string;
+  proposed_weeks: ProgramWeek[];
+  diff: ProgramDiffEntry[];
+  warnings: string[];
+  model?: string | null;
+}
+
+/** Ask FitFo to edit an existing program from a natural-language instruction. */
+export function previewProgramAiEdit(input: ProgramAiEditInput): Promise<ProgramAiEditPreview> {
+  return request<ProgramAiEditPreview>(`/programs/ai-edit/preview`, {
+    auth: "coach",
+    method: "POST",
+    body: input,
+  });
+}
+
 export interface PlanReviewCard {
   job_id: string;
   client_id: string;

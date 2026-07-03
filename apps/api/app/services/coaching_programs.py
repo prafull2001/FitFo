@@ -400,6 +400,60 @@ def list_coach_program_library(coach_id: str) -> Dict[str, Any]:
     }
 
 
+def record_program_version(
+    program_id: str,
+    *,
+    weeks: List[Dict[str, Any]],
+    source: str = "coach_manual_edit",
+    instruction: Optional[str] = None,
+    diff: Optional[List[Dict[str, Any]]] = None,
+    warnings: Optional[List[str]] = None,
+    created_by: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Append a snapshot of ``weeks`` to coaching_program_versions.
+
+    Best-effort and never raises into the caller — version history must not block
+    a save. ``source`` is one of ai_generated | coach_ai_edit | coach_manual_edit
+    | system_generated.
+
+    TODO: wire this into the apply paths so each save is recorded:
+      - coaching_coach.edit_plan_review / update_program (PATCH) → coach_ai_edit
+        or coach_manual_edit (thread the AI edit_id/instruction/diff through the
+        PATCH request so we can attribute AI edits precisely)
+      - coaching_plan_delivery.generate_plan_draft → system_generated
+      - create_program (AI wizard publish) → ai_generated
+    """
+    try:
+        supa = get_coaching_supabase()
+        existing = (
+            supa.table("coaching_program_versions")
+            .select("version_number")
+            .eq("program_id", program_id)
+            .order("version_number", desc=True)
+            .limit(1)
+            .execute()
+        )
+        last = (existing.data or [{}])[0].get("version_number") or 0
+        payload: Dict[str, Any] = {
+            "program_id": program_id,
+            "version_number": int(last) + 1,
+            "weeks": weeks,
+            "source": source,
+        }
+        if instruction is not None:
+            payload["instruction"] = instruction
+        if diff is not None:
+            payload["diff"] = diff
+        if warnings is not None:
+            payload["warnings"] = warnings
+        if created_by is not None:
+            payload["created_by"] = created_by
+        res = supa.table("coaching_program_versions").insert(payload).execute()
+        return res.data[0] if res.data else None
+    except Exception:  # noqa: BLE001 — version history is best-effort
+        return None
+
+
 def update_program(program_id: str, patch: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Patch an existing program. If activating it, archive the client's other actives."""
     if patch.get("status") == "active":

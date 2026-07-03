@@ -573,6 +573,88 @@ export function generateProgram(token: string, input: ProgramGenerateInput): Pro
   });
 }
 
+// ─── AI program editing (natural-language edits to an existing program) ────────
+
+export interface ProgramDiffEntry {
+  week: number;
+  workout: string;
+  change: string;
+}
+
+export interface ProgramAiEditInput {
+  program_id?: string;
+  plan_review_job_id?: string;
+  client_id?: string;
+  weeks?: ProgramWeek[];
+  instruction: string;
+  apply_scope?: string;
+  equipment?: string;
+}
+
+export interface ProgramAiEditPreview {
+  edit_id?: string;
+  summary: string;
+  proposed_weeks: ProgramWeek[];
+  diff: ProgramDiffEntry[];
+  warnings: string[];
+  model?: string | null;
+}
+
+/** Preview a natural-language edit to a program's weeks (nothing is saved). */
+export function previewProgramAiEdit(
+  token: string,
+  input: ProgramAiEditInput,
+): Promise<ProgramAiEditPreview> {
+  return coachRequest<ProgramAiEditPreview>("/programs/ai-edit/preview", {
+    method: "POST",
+    token,
+    body: input,
+  });
+}
+
+/** Transcribe a short audio clip to text for the AI edit box (mic dictation). */
+export async function transcribeCoachAudio(
+  token: string,
+  asset: { uri: string; mimeType?: string | null },
+): Promise<string> {
+  const mime = asset.mimeType?.trim() || "audio/m4a";
+  const form = new FormData();
+  form.append(
+    "audio",
+    {
+      uri: asset.uri,
+      name: "dictation.m4a",
+      type: mime,
+    } as unknown as Blob,
+  );
+
+  let res: Response;
+  try {
+    res = await fetch(`${COACHING_API_BASE}/transcribe`, {
+      method: "POST",
+      headers: { "X-Coach-Token": token },
+      body: form,
+    });
+  } catch {
+    throw new CoachApiError(0, "Network connection lost. Check your connection and try again.");
+  }
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let detail = `HTTP ${res.status}`;
+    try {
+      const parsed = JSON.parse(text) as { detail?: unknown };
+      if (typeof parsed.detail === "string" && parsed.detail.trim()) detail = parsed.detail;
+    } catch {
+      if (text) detail = text;
+    }
+    throw new CoachApiError(res.status, detail);
+  }
+
+  const data = (await res.json()) as { text?: string };
+  return (data.text || "").trim();
+}
+
 /** Persist a program (assign to a client or save as a template). */
 export function createProgram(
   token: string,

@@ -54,13 +54,16 @@ import {
   listPlanReviews,
   regeneratePlanReview,
   savePlanReview,
-  type BulkAssignResult,
-  type CoachProgram,
-  type CoachProgramLibrary,
-  type CoachSession,
-  type CohortClient,
-  type PlanReviewCard,
+    type BulkAssignResult,
+    type ClientDeepDive,
+    type CoachProgram,
+    type CoachProgramLibrary,
+    type CoachSession,
+    type CohortClient,
+    type PlanReviewCard,
+    type ProgramWeek,
 } from "../../lib/coachApi";
+import { ClientContextPanel, ProgramAiEditBox } from "../../components/coaching/ProgramAiEditBox";
 
 type Theme = ReturnType<typeof getTheme>;
 
@@ -109,6 +112,8 @@ export function CoachProgramsScreen({
   const [reviews, setReviews] = useState<PlanReviewCard[]>([]);
   const [reviewsLoading, setReviewsLoading] = useState(false);
   const [reviewingJobId, setReviewingJobId] = useState<string | null>(null);
+  const [clientDeep, setClientDeep] = useState<ClientDeepDive | null>(null);
+  const [clientDeepLoading, setClientDeepLoading] = useState(false);
 
   const communitySize = clients.length;
   const selectedClient = useMemo(
@@ -171,6 +176,7 @@ export function CoachProgramsScreen({
     setError(null);
     try {
       const deep = await getClientDeepDive(session.token, client.id);
+      setClientDeep(deep);
       setBrief((b) =>
         prefillBriefFromIntake({ ...b, audience: buildAudienceFromDeepDive(deep, client) }, deep),
       );
@@ -185,7 +191,17 @@ export function CoachProgramsScreen({
     lastLoadedClientRef.current = null;
     setProgramTarget("community");
     setSelectedClientId(null);
+    setClientDeep(null);
     setError(null);
+  };
+
+  // Apply an AI-proposed program into the editor's local state (nothing saved
+  // until the coach approves/publishes through the existing paths).
+  const applyAiWeeks = (weeks: ProgramWeek[]) => {
+    mutateDraft((d) => {
+      d.weeks = programToDraftWeeks(weeks);
+    });
+    setActiveWeek(0);
   };
 
   const mutateDraft = (fn: (d: ProgramDraft) => void) => {
@@ -255,6 +271,14 @@ export function CoachProgramsScreen({
       setGenWarnings([]);
       setActiveWeek(0);
       setStep("build");
+      setClientDeep(null);
+      if (detail.client_id) {
+        setClientDeepLoading(true);
+        getClientDeepDive(session.token, detail.client_id)
+          .then((deep) => setClientDeep(deep))
+          .catch(() => setClientDeep(null))
+          .finally(() => setClientDeepLoading(false));
+      }
     } catch (err) {
       setError(err instanceof CoachApiError ? err.message : "Couldn't open the plan.");
     }
@@ -472,6 +496,13 @@ export function CoachProgramsScreen({
             activeWeek={activeWeek}
             draft={draft}
             mutate={mutateDraft}
+            token={session.token}
+            clientDeep={clientDeep}
+            clientDeepLoading={clientDeepLoading}
+            reviewingJobId={reviewingJobId}
+            selectedClientId={selectedClientId}
+            onApplyAiWeeks={applyAiWeeks}
+            themeMode={themeMode}
             onBack={() => {
               if (reviewingJobId) {
                 setReviewingJobId(null);
@@ -1058,6 +1089,13 @@ function BuildStep({
   setActiveWeek,
   mutate,
   warnings,
+  token,
+  clientDeep,
+  clientDeepLoading,
+  reviewingJobId,
+  selectedClientId,
+  onApplyAiWeeks,
+  themeMode,
   onBack,
   onReview,
   theme,
@@ -1067,6 +1105,13 @@ function BuildStep({
   setActiveWeek: (n: number) => void;
   mutate: (fn: (d: ProgramDraft) => void) => void;
   warnings: string[];
+  token: string;
+  clientDeep: ClientDeepDive | null;
+  clientDeepLoading: boolean;
+  reviewingJobId: string | null;
+  selectedClientId: string | null;
+  onApplyAiWeeks: (weeks: ProgramWeek[]) => void;
+  themeMode: ThemeMode;
   onBack: () => void;
   onReview: () => void;
   theme: Theme;
@@ -1083,6 +1128,22 @@ function BuildStep({
           FitFo drafted this from your brief. Review and edit anything, then approve it.
         </Text>
       </View>
+
+      <ProgramAiEditBox
+        token={token}
+        themeMode={themeMode}
+        source={{
+          programId: reviewingJobId ? undefined : draft.id ?? undefined,
+          planReviewJobId: reviewingJobId ?? undefined,
+          clientId: selectedClientId,
+          weeks: draftToWeeks(draft),
+        }}
+        onApply={onApplyAiWeeks}
+      />
+      {clientDeepLoading || clientDeep ? (
+        <ClientContextPanel deep={clientDeep} loading={clientDeepLoading} themeMode={themeMode} />
+      ) : null}
+
       {warnings.length ? (
         <View style={styles.warnBanner}>
           {warnings.map((w, i) => (

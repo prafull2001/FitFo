@@ -35,6 +35,7 @@ import {
   type ProgramWeek,
 } from "@/lib/coachingApi";
 import { ExerciseCombobox } from "./ExerciseCombobox";
+import { AiProgramEditBox, ClientContextPanel } from "./ProgramEditor";
 
 // ── Draft model ─────────────────────────────────────────────────────────
 interface DraftExercise {
@@ -333,6 +334,8 @@ export function ProgramsPanel({
   const [reviewsLoading, setReviewsLoading] = useState(false);
   const [reviewingJobId, setReviewingJobId] = useState<string | null>(null);
   const [showScratch, setShowScratch] = useState(false);
+  const [clientDeep, setClientDeep] = useState<ClientDeepDive | null>(null);
+  const [clientDeepLoading, setClientDeepLoading] = useState(false);
 
   const loadLibrary = async () => {
     setLibraryLoading(true);
@@ -392,6 +395,7 @@ export function ProgramsPanel({
     setError(null);
     try {
       const deep = await fetchClientDeepDive(client.id);
+      setClientDeep(deep);
       setBrief((b) => prefillBriefFromIntake({ ...b, audience: buildAudienceFromDeepDive(deep, client) }, deep));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't load client profile.");
@@ -404,6 +408,7 @@ export function ProgramsPanel({
     lastLoadedClientRef.current = null;
     setProgramTarget("community");
     setSelectedClientId(null);
+    setClientDeep(null);
     setError(null);
   };
 
@@ -421,6 +426,15 @@ export function ProgramsPanel({
       fn(next);
       return next;
     });
+  };
+
+  // Apply an AI-proposed program into the editor's local state. Nothing is saved
+  // until the coach approves/publishes through the existing paths.
+  const applyAiWeeks = (weeks: ProgramWeek[]) => {
+    mutate((d) => {
+      d.weeks = programToWeeks({ weeks });
+    });
+    setActiveWeek(0);
   };
 
   // Heart of the launch flow: turn the coach's brief into a structured program.
@@ -483,6 +497,15 @@ export function ProgramsPanel({
       setGenWarnings([]);
       setActiveWeek(0);
       setStep("build");
+      // Load the client's intake/onboarding context for the editor side panel.
+      setClientDeep(null);
+      if (detail.client_id) {
+        setClientDeepLoading(true);
+        fetchClientDeepDive(detail.client_id)
+          .then((deep) => setClientDeep(deep))
+          .catch(() => setClientDeep(null))
+          .finally(() => setClientDeepLoading(false));
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't open the plan.");
     }
@@ -583,6 +606,7 @@ export function ProgramsPanel({
     setBulkResult(null);
     setStep("start");
     setError(null);
+    setClientDeep(null);
     lastLoadedClientRef.current = null;
     if (initialClientId) {
       setProgramTarget("client");
@@ -664,6 +688,11 @@ export function ProgramsPanel({
           setActiveWeek={setActiveWeek}
           mutate={mutate}
           warnings={genWarnings}
+          clientDeep={clientDeep}
+          clientDeepLoading={clientDeepLoading}
+          reviewingJobId={reviewingJobId}
+          selectedClientId={selectedClientId}
+          onApplyAiWeeks={applyAiWeeks}
           onBack={() => {
             if (reviewingJobId) {
               setReviewingJobId(null);
@@ -1608,17 +1637,51 @@ function BuildStep(props: {
   setActiveWeek: (n: number) => void;
   mutate: (fn: (d: Draft) => void) => void;
   warnings: string[];
+  clientDeep: ClientDeepDive | null;
+  clientDeepLoading: boolean;
+  reviewingJobId: string | null;
+  selectedClientId: string | null;
+  onApplyAiWeeks: (weeks: ProgramWeek[]) => void;
   onBack: () => void;
   onReview: () => void;
 }) {
-  const { draft, activeWeek, setActiveWeek, mutate, warnings, onBack, onReview } = props;
+  const {
+    draft,
+    activeWeek,
+    setActiveWeek,
+    mutate,
+    warnings,
+    clientDeep,
+    clientDeepLoading,
+    reviewingJobId,
+    selectedClientId,
+    onApplyAiWeeks,
+    onBack,
+    onReview,
+  } = props;
   const wi = Math.min(activeWeek, Math.max(0, draft.weeks.length - 1));
   const week = draft.weeks[wi];
+  const hasClientContext = clientDeepLoading || Boolean(clientDeep);
 
   return (
     <div className="space-y-3">
       <div className="rounded-[14px] border border-primary/25 bg-primary/10 px-4 py-2.5 text-[13.5px] text-text-secondary">
         FitFo drafted this from your brief. Review and edit anything, then approve it.
+      </div>
+
+      <div className={`grid gap-4 ${hasClientContext ? "lg:grid-cols-[1fr_340px]" : ""}`}>
+        <AiProgramEditBox
+          source={{
+            programId: reviewingJobId ? undefined : draft.id ?? undefined,
+            planReviewJobId: reviewingJobId ?? undefined,
+            clientId: selectedClientId,
+            weeks: draftToWeeks(draft),
+          }}
+          onApply={onApplyAiWeeks}
+        />
+        {hasClientContext ? (
+          <ClientContextPanel deep={clientDeep} loading={clientDeepLoading} />
+        ) : null}
       </div>
 
       {warnings.length ? (

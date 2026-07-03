@@ -77,6 +77,25 @@ class ProgramGenerateRequest(BaseModel):
     client_id: Optional[str] = Field(default=None, min_length=1, max_length=64)
 
 
+class ProgramAiEditRequest(BaseModel):
+    """A coach's natural-language edit against an existing program's ``weeks``.
+
+    Exactly one source of truth for the current weeks is used, in priority order:
+    ``plan_review_job_id`` (draft awaiting review) → ``program_id`` (a saved
+    program) → the inline ``weeks`` from the editor. Preview only — nothing is
+    persisted; the coach applies the returned ``proposed_weeks`` through the
+    existing PATCH / approve / publish paths.
+    """
+
+    program_id: Optional[str] = Field(default=None, max_length=64)
+    plan_review_job_id: Optional[str] = Field(default=None, max_length=64)
+    client_id: Optional[str] = Field(default=None, max_length=64)
+    weeks: Optional[List[Dict[str, Any]]] = None
+    instruction: str = Field(..., min_length=1, max_length=4000)
+    apply_scope: str = Field(default="all_weeks", max_length=40)
+    equipment: Optional[str] = Field(default=None, max_length=120)
+
+
 class ProgramAssignRequest(BaseModel):
     """Assign an existing template to a client — the clone happens server-side."""
 
@@ -1424,6 +1443,154 @@ async def generate_program(
         "recommended_split": result.recommended_split,
         "split_reason": result.split_reason,
     }
+
+
+def _coach_style_context(coach_id: str) -> Optional[str]:
+    """Best-effort coaching voice/style from onboarding, to keep edits on-brand."""
+    try:
+        res = (
+            get_coaching_supabase()
+            .table("coaching_coach_onboarding")
+            .select("coaching_style, one_line_promise, program_description")
+            .eq("coach_id", coach_id)
+            .limit(1)
+            .execute()
+        )
+        row = (res.data or [None])[0]
+    except Exception:  # noqa: BLE001 — style context is optional
+        return None
+    if not row:
+        return None
+    parts = [row.get("coaching_style"), row.get("one_line_promise"), row.get("program_description")]
+    text = " ".join(str(p).strip() for p in parts if p)
+    return text or None
+
+
+@router.post("/programs/ai-edit/preview")
+async def preview_program_ai_edit(
+    body: ProgramAiEditRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Preview a natural-language edit to a program's ``weeks`` (no writes).
+
+    Resolves the current weeks + client context, asks the AI edit layer to apply
+    only the requested change, then re-validates exercises and re-checks client
+    constraints in Python. Returns ``proposed_weeks``, a structural ``diff``, and
+    ``warnings``. The coach applies the result through the normal save paths.
+    """
+    import uuid
+
+    # The editor's live weeks are the source of truth (so unsaved local edits are
+    # preserved). A plan-review job or program id resolves the client for context
+    # and provides a fallback when the caller didn't pass inline weeks.
+    weeks: Optional[List[Dict[str, Any]]] = body.weeks or None
+    client_id: Optional[str] = body.client_id
+
+    if body.plan_review_job_id:
+        try:
+            review = coaching_plan_delivery.get_plan_review(coach["id"], body.plan_review_job_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        client_id = client_id or review.get("client_id")
+        if not weeks:
+            weeks = (review.get("program") or {}).get("weeks") or []
+    elif body.program_id:
+        program = coaching_programs.get_program(body.program_id)
+        if not program:
+            raise HTTPException(status_code=404, detail="program_not_found")
+        if program.get("coach_id") and str(program["coach_id"]) != str(coach["id"]):
+            raise HTTPException(status_code=403, detail="not_your_program")
+        client_id = client_id or program.get("client_id")
+        if not weeks:
+            weeks = program.get("weeks") or []
+
+    if not weeks:
+        raise HTTPException(status_code=400, detail="No program weeks to edit.")
+
+    # 2. Load client context + constraints when the program targets a client.
+    client_context: Optional[str] = None
+    constraints: Optional[Dict[str, Any]] = None
+    if client_id:
+        deep = coaching_cohort.get_client_deep_dive(coach, client_id)
+        if deep is not None:
+            client_context = coaching_program_ai.format_client_context(deep)
+            constraints = coaching_program_ai.extract_client_constraints(deep)
+
+    coach_context = _coach_style_context(coach["id"])
+
+    try:
+        result = await coaching_program_ai.edit_program_with_instruction(
+            weeks=weeks,
+            instruction=body.instruction,
+            client_context=client_context,
+            coach_context=coach_context,
+            equipment=body.equipment,
+            constraints=constraints,
+            apply_scope=body.apply_scope or "all_weeks",
+        )
+    except coaching_program_ai.ProgramGenerationError as exc:
+        _LOG.warning("coaching program ai-edit failed: %s", exc)
+        raise HTTPException(status_code=502, detail=f"Could not edit program: {exc}") from exc
+    except Exception as exc:  # noqa: BLE001 — surface a clean message to the UI
+        _LOG.exception("coaching program ai-edit crashed")
+        raise HTTPException(status_code=500, detail=f"Could not edit program: {exc}") from exc
+
+    return {
+        "edit_id": str(uuid.uuid4()),
+        "summary": result.summary,
+        "proposed_weeks": result.proposed_weeks,
+        "diff": result.diff,
+        "warnings": result.warnings,
+        "model": result.model,
+    }
+
+
+@router.post("/transcribe")
+async def transcribe_audio(
+    audio: UploadFile = File(...),
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, str]:
+    """Transcribe a short audio clip to text (dictation for the AI edit box).
+
+    Mobile clients that lack an in-OS speech-to-text API record a clip and post
+    it here; the coach types/edits the result before previewing. Web uses the
+    browser SpeechRecognition API directly and doesn't hit this.
+    """
+    import tempfile
+    from pathlib import Path as _Path
+
+    from app.services.whisper import WhisperError, transcribe_file
+
+    raw = await audio.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="The recording was empty.")
+    if len(raw) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="That recording is too long.")
+
+    suffix = ".m4a"
+    name = (audio.filename or "").lower()
+    for ext in (".m4a", ".mp4", ".mp3", ".wav", ".webm", ".ogg", ".aac"):
+        if name.endswith(ext):
+            suffix = ext
+            break
+
+    tmp_path: Optional[Any] = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+            tmp.write(raw)
+            tmp_path = _Path(tmp.name)
+        result = await transcribe_file(tmp_path, language="en")
+    except WhisperError as exc:
+        _LOG.warning("coaching transcribe failed for coach=%s", coach.get("id"))
+        _LOG.debug("coaching transcribe error: %s", exc)
+        raise HTTPException(status_code=502, detail="Couldn't transcribe that audio.") from exc
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+
+    return {"text": str(result.get("text") or "").strip()}
 
 
 @router.post("/programs", status_code=201)
