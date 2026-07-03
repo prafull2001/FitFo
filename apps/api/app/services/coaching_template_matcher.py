@@ -70,21 +70,27 @@ _GOAL_COMPAT: dict[str, dict[str, int]] = {
 
 
 def _days_fit_score(client_days: int, template: lib.Template) -> tuple[int, list[str], list[str]]:
-    """Structural fit: exact native days, adaptable range, or penalty."""
+    """Structural fit: exact native days first; adaptation scored by distance.
+
+    An exact native match must comfortably beat any adaptable match, and a
+    1-day adaptation must beat a 3-day stretch — a 3-day blueprint inflated to
+    6 days is a worse plan than a native 6-day blueprint.
+    """
     native = template.days_per_week
     lo, hi = split.effective_adaptable_range(template)
-    reasons: list[str] = []
     adaptations: list[str] = []
     if client_days == native:
         return 40, [f"{native} days/week matches this blueprint's native split."], adaptations
+    distance = abs(client_days - native)
     if lo <= client_days <= hi:
+        pts = max(8, 26 - 8 * (distance - 1))
         adaptations.append(
             f"Blueprint adapts from {native} to {client_days} days/week for your schedule."
         )
-        return 28, [f"Blueprint can adapt from {native} to {client_days} days/week."], adaptations
-    if abs(client_days - native) == 1:
-        return 10, [], adaptations
-    return -15, [], [f"Day count mismatch: blueprint {native}, you want {client_days}."]
+        return pts, [f"Blueprint can adapt from {native} to {client_days} days/week."], adaptations
+    if distance == 1:
+        return 8, [], adaptations
+    return -15 * (distance - 1), [], [f"Day count mismatch: blueprint {native}, you want {client_days}."]
 
 
 def _goal_points(goal: str, goal_tags: tuple[str, ...]) -> int:
@@ -157,6 +163,9 @@ def match_template(
     poor_recovery = _poor_recovery(client_profile.recovery)
     poor_consistency = client_profile.recent_consistency in _POOR_CONSISTENCY
     preferred_splits, split_source = _preferred_template_splits(client_profile)
+    # Score against the frequency the client can actually train, not just the
+    # stated number (they can disagree when available days are fewer).
+    target_days, _ = split.effective_target_days(client_profile)
     wants_loaded_compounds = eq_class == "full_gym" or bool(
         {str(x).lower() for x in client_profile.equipment}
         & {"barbell", "dumbbells", "dumbbell", "machines", "machine", "cables", "cable", "full_commercial_gym"}
@@ -182,7 +191,7 @@ def match_template(
                 reasons.append("Structure fits your goal; reps/cardio/nutrition are tuned via overlay.")
 
         # Days/week — structural fit is primary (goal does not pick the split)
-        day_pts, day_reasons, day_adapt = _days_fit_score(client_profile.days_per_week, t)
+        day_pts, day_reasons, day_adapt = _days_fit_score(target_days, t)
         score += day_pts
         reasons.extend(day_reasons)
         adaptations.extend(day_adapt)

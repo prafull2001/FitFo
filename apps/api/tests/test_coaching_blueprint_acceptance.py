@@ -40,6 +40,68 @@ class SameGoalDifferentDaysTests(unittest.TestCase):
                 self.assertEqual(d.sessions_per_week, days)
 
 
+class DayCountReconciliationTests(unittest.TestCase):
+    """A client must never get more workouts than days they can train."""
+
+    def test_stated_days_capped_by_available_days(self):
+        # Says 6 days/week but only lists 5 available training days -> 5 workouts.
+        p = _p(days_per_week=6, available_days=(0, 1, 2, 4, 5))
+        d = _draft(p)
+        self.assertEqual(d.sessions_per_week, 5)
+        self.assertEqual(len(d.weeks[0]["workouts"]), 5)
+
+    def test_requested_days_never_exceeded(self):
+        for days in (3, 4, 5, 6):
+            with self.subTest(days=days):
+                avail = tuple(range(days))
+                d = _draft(_p(days_per_week=days, available_days=avail))
+                self.assertEqual(len(d.weeks[0]["workouts"]), days)
+
+    def test_no_two_workouts_share_a_weekday(self):
+        p = _p(days_per_week=6, available_days=(0, 1, 2, 4, 5))
+        d = _draft(p)
+        weekdays = [wo["weekday"] for wo in d.weeks[0]["workouts"]]
+        self.assertEqual(len(weekdays), len(set(weekdays)))
+
+
+class ExpansionVarietyTests(unittest.TestCase):
+    """Expanding a split must not stack identical accessory days."""
+
+    def test_expanded_week_has_unique_day_names(self):
+        # Force a 3-day blueprint to expand to 6 days.
+        template = lib.get_template("ppl_3_day") or lib.get_template("foundation_hypertrophy")
+        p = _p(days_per_week=6, available_days=(0, 1, 2, 3, 4, 5), weak_points=("back",))
+        d = adapter.adapt_template_to_client(template, p, rolling=False, through_week=1)
+        names = [wo["name"].strip().lower() for wo in d.weeks[0]["workouts"]]
+        self.assertEqual(len(names), len(set(names)), f"duplicate day names: {names}")
+
+    def test_expansion_beyond_one_day_repeats_the_cycle(self):
+        # 3-day PPL to 5 days should include second exposures of the template's
+        # own days, not multiple copies of one specialization day.
+        template = lib.get_template("ppl_3_day")
+        if template is None:
+            self.skipTest("ppl_3_day not in library")
+        p = _p(days_per_week=5, available_days=(0, 1, 2, 3, 4))
+        d = adapter.adapt_template_to_client(template, p, rolling=False, through_week=1)
+        names = [wo["name"].lower() for wo in d.weeks[0]["workouts"]]
+        self.assertEqual(len(names), 5)
+        self.assertTrue(
+            any("exposure" in n for n in names),
+            f"expected second-exposure days when stretching by 2, got: {names}",
+        )
+
+    def test_matcher_prefers_native_day_count_over_big_stretch(self):
+        # A 5-day client should get a blueprint within 1 day of native, never a
+        # 3-day plan inflated by 2+.
+        m = matcher.match_template(_p(days_per_week=5, available_days=(0, 1, 2, 4, 5)))
+        chosen = lib.get_template(m.template_id)
+        self.assertIsNotNone(chosen)
+        self.assertLessEqual(
+            abs(chosen.days_per_week - 5), 1,
+            f"matcher chose {m.template_id} (native {chosen.days_per_week}) for a 5-day client",
+        )
+
+
 class GoalOverlayTests(unittest.TestCase):
     def test_recomp_includes_cardio_and_overlay_metadata(self):
         d = _draft(_p(goal="recomp"))
