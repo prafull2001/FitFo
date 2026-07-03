@@ -331,6 +331,7 @@ export function CoachPresalePanel({
           </div>
 
           {data.leads.length > 0 ? (
+            <>
             <div className="mt-6 rounded-xl border border-border-soft bg-surface-muted/40 p-4 sm:p-5">
               <p className="text-xs font-semibold uppercase tracking-[0.22em] text-primary">
                 Twilio SMS
@@ -538,6 +539,7 @@ export function CoachPresalePanel({
                 </div>
               ) : null}
             </div>
+            </>
           ) : null}
 
           {data.leads.length === 0 ? (

@@ -78,6 +78,36 @@ def _email_img(
     return img
 
 
+def _email_cover_card(
+    src: str,
+    *,
+    alt: str,
+    width: int,
+    height: int,
+    object_position: str = "center center",
+    radius: int = 18,
+) -> str:
+    """Fixed-size cover image card (equal dimensions for side-by-side coach photos)."""
+    safe_src = _html.escape(src, quote=True)
+    safe_alt = _html.escape(alt)
+    safe_pos = _html.escape(object_position)
+    return f"""
+      <table role="presentation" width="{width}" cellpadding="0" cellspacing="0"
+             style="width:{width}px;max-width:100%;border-collapse:collapse;">
+        <tr>
+          <td width="{width}" height="{height}"
+              style="width:{width}px;height:{height}px;max-width:100%;
+                     border-radius:{radius}px;overflow:hidden;padding:0;
+                     line-height:0;font-size:0;background:{_BRAND_CARD_BORDER};">
+            <img src="{safe_src}" width="{width}" height="{height}" alt="{safe_alt}"
+                 style="display:block;width:{width}px;height:{height}px;min-width:{width}px;
+                        min-height:{height}px;border:0;outline:none;text-decoration:none;
+                        object-fit:cover;object-position:{safe_pos};" />
+          </td>
+        </tr>
+      </table>"""
+
+
 def _email_avatar(
     src: str,
     *,
@@ -269,16 +299,22 @@ def _build_jacob_nuno_launch_blast_html(name: Optional[str] = None) -> str:
     greeting = f"Hey {first}," if first else "Hey,"
     checkout = _html.escape(_JACOB_NUNO_LAUNCH_URL, quote=True)
     pad = _EMAIL_PAD_X
-    jacob_card = _email_img(
+    coach_card_w = 240
+    coach_card_h = 300  # 4:5, matches landing page coach cards
+    jacob_card = _email_cover_card(
         _JACOB_PHOTO_URL,
         alt="Jacob, competitive physique coach",
-        width=248,
+        width=coach_card_w,
+        height=coach_card_h,
+        object_position="center 12%",
         radius=18,
     )
-    nuno_card = _email_img(
+    nuno_card = _email_cover_card(
         _NUNO_PHOTO_URL,
         alt="Nuno, hypertrophy and physique coach",
-        width=248,
+        width=coach_card_w,
+        height=coach_card_h,
+        object_position="center 20%",
         radius=18,
     )
     signature_avatars = _email_avatar_group(
@@ -315,24 +351,19 @@ def _build_jacob_nuno_launch_blast_html(name: Optional[str] = None) -> str:
           <h1 style="margin:14px 0 0 0;font-size:32px;line-height:1.1;font-weight:800;letter-spacing:-0.04em;color:{_BRAND_TEXT};">
             It's officially live.
           </h1>
-          <table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:{_EMAIL_BLOCK}px;">
-            <tr><td style="border-radius:999px;background:rgba(255,90,20,0.14);border:1px solid rgba(255,106,44,0.35);
-                           padding:9px 16px;font-size:12px;font-weight:700;letter-spacing:0.04em;color:{_BRAND_ORANGE_BRIGHT};">
-              100+ athletes already onboarded
-            </td></tr>
-          </table>
         </td></tr>
         {_email_spacer(_EMAIL_SECTION)}
         <tr><td style="padding:0 {pad - 8}px;">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
             <tr>
               <td width="50%" align="center" valign="top" style="padding:0 8px;">
-                <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
-                       style="border-radius:18px;overflow:hidden;border:1px solid rgba(255,255,255,0.12);
+                <table role="presentation" width="{coach_card_w}" cellpadding="0" cellspacing="0"
+                       style="width:{coach_card_w}px;max-width:100%;border-radius:18px;overflow:hidden;
+                              border:1px solid rgba(255,255,255,0.12);
                               box-shadow:0 18px 40px -24px rgba(0,0,0,0.85);">
-                  <tr><td style="line-height:0;font-size:0;">{jacob_card}</td></tr>
+                  <tr><td style="line-height:0;font-size:0;padding:0;">{jacob_card}</td></tr>
                 </table>
-                <p style="margin:10px 0 0 0;font-size:14px;font-weight:800;letter-spacing:-0.02em;color:{_BRAND_TEXT};">
+                <p style="margin:12px 0 0 0;font-size:14px;font-weight:800;letter-spacing:-0.02em;color:{_BRAND_TEXT};">
                   Jacob
                 </p>
                 <p style="margin:4px 0 0 0;font-size:11px;font-weight:600;color:{_BRAND_ORANGE_BRIGHT};">
@@ -340,12 +371,13 @@ def _build_jacob_nuno_launch_blast_html(name: Optional[str] = None) -> str:
                 </p>
               </td>
               <td width="50%" align="center" valign="top" style="padding:0 8px;">
-                <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
-                       style="border-radius:18px;overflow:hidden;border:1px solid rgba(255,255,255,0.12);
+                <table role="presentation" width="{coach_card_w}" cellpadding="0" cellspacing="0"
+                       style="width:{coach_card_w}px;max-width:100%;border-radius:18px;overflow:hidden;
+                              border:1px solid rgba(255,255,255,0.12);
                               box-shadow:0 18px 40px -24px rgba(0,0,0,0.85);">
-                  <tr><td style="line-height:0;font-size:0;">{nuno_card}</td></tr>
+                  <tr><td style="line-height:0;font-size:0;padding:0;">{nuno_card}</td></tr>
                 </table>
-                <p style="margin:10px 0 0 0;font-size:14px;font-weight:800;letter-spacing:-0.02em;color:{_BRAND_TEXT};">
+                <p style="margin:12px 0 0 0;font-size:14px;font-weight:800;letter-spacing:-0.02em;color:{_BRAND_TEXT};">
                   Nuno
                 </p>
                 <p style="margin:4px 0 0 0;font-size:11px;font-weight:600;color:{_BRAND_ORANGE_BRIGHT};">
