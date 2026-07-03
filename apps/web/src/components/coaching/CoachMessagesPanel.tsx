@@ -94,11 +94,29 @@ function clientDisplayName(client: CohortClient): string {
   return client.preferred_name || client.name || "Client";
 }
 
-function sortDirectClients(clients: CohortClient[]): CohortClient[] {
+function directMessageRecency(
+  client: CohortClient,
+  roomUpdatedAtByClientId?: ReadonlyMap<string, string>,
+): number {
+  const raw =
+    roomUpdatedAtByClientId?.get(client.id) ||
+    client.last_direct_message_at ||
+    client.pending_message_at ||
+    null;
+  if (!raw) return 0;
+  const t = new Date(raw).getTime();
+  return Number.isFinite(t) ? t : 0;
+}
+
+function sortDirectClients(
+  clients: CohortClient[],
+  roomUpdatedAtByClientId?: ReadonlyMap<string, string>,
+): CohortClient[] {
   const seen = new Set<string>();
   const unique = clients.filter((client) => {
-    if (seen.has(client.id)) return false;
-    seen.add(client.id);
+    const key = client.profile_id?.trim() || client.id;
+    if (seen.has(key)) return false;
+    seen.add(key);
     return true;
   });
   return [...unique].sort((a, b) => {
@@ -106,9 +124,11 @@ function sortDirectClients(clients: CohortClient[]): CohortClient[] {
       ((b.unread_message_count ?? 0) > 0 ? 1 : 0) -
       ((a.unread_message_count ?? 0) > 0 ? 1 : 0);
     if (unreadDiff !== 0) return unreadDiff;
-    const ta = new Date(a.last_activity_at || 0).getTime();
-    const tb = new Date(b.last_activity_at || 0).getTime();
-    return tb - ta;
+    const tb = directMessageRecency(b, roomUpdatedAtByClientId);
+    const ta = directMessageRecency(a, roomUpdatedAtByClientId);
+    if (tb !== ta) return tb - ta;
+    if (tb > 0) return 0;
+    return clientDisplayName(a).localeCompare(clientDisplayName(b));
   });
 }
 
@@ -142,6 +162,7 @@ export function CoachMessagesPanel({
   const [showCreate, setShowCreate] = useState(false);
   const [showEmptyOverlay, setShowEmptyOverlay] = useState(true);
   const [openingDirectClientId, setOpeningDirectClientId] = useState<string | null>(null);
+  const [localDmActivity, setLocalDmActivity] = useState<Map<string, string>>(() => new Map());
   const initialized = useRef(false);
   const openingClientRef = useRef<string | null>(null);
   const chatHostRef = useRef<HTMLDivElement | null>(null);
@@ -225,7 +246,40 @@ export function CoachMessagesPanel({
     () => rooms.filter((room) => room.room_type !== "private"),
     [rooms],
   );
-  const directClients = useMemo(() => sortDirectClients(clients), [clients]);
+  const bumpDirectMessageActivity = useCallback((clientId: string) => {
+    const now = new Date().toISOString();
+    setLocalDmActivity((prev) => {
+      const next = new Map(prev);
+      next.set(clientId, now);
+      return next;
+    });
+    setRooms((prev) =>
+      prev.map((room) =>
+        room.room_type === "private" && room.client_id === clientId
+          ? { ...room, updated_at: now }
+          : room,
+      ),
+    );
+  }, []);
+
+  const roomUpdatedAtByClientId = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const room of rooms) {
+      if (room.room_type !== "private" || !room.client_id) continue;
+      const prev = map.get(room.client_id);
+      const ts = room.updated_at || room.created_at;
+      if (!prev || ts > prev) map.set(room.client_id, ts);
+    }
+    for (const [clientId, ts] of localDmActivity) {
+      const prev = map.get(clientId);
+      if (!prev || ts > prev) map.set(clientId, ts);
+    }
+    return map;
+  }, [localDmActivity, rooms]);
+  const directClients = useMemo(
+    () => sortDirectClients(clients, roomUpdatedAtByClientId),
+    [clients, roomUpdatedAtByClientId],
+  );
 
   const clearClientUnread = useCallback(
     (clientId: string) => {
@@ -478,6 +532,7 @@ export function CoachMessagesPanel({
             clientId={activeDirectClientId}
             clientName={activeDirectClientName}
             onThreadOpened={clearClientUnread}
+            onMessageActivity={bumpDirectMessageActivity}
           />
         ) : activeRoom && activeRoomIsSharedNative ? (
           <NativeRoomChat key={activeRoom.id} room={activeRoom} />
@@ -561,10 +616,12 @@ function DirectClientChat({
   clientId,
   clientName,
   onThreadOpened,
+  onMessageActivity,
 }: {
   clientId: string;
   clientName: string;
   onThreadOpened?: (clientId: string) => void;
+  onMessageActivity?: (clientId: string) => void;
 }) {
   const [messages, setMessages] = useState<CoachRoomChatMessage[]>([]);
   const [meId, setMeId] = useState("");
@@ -614,13 +671,14 @@ function DirectClientChat({
       const message = await sendClientDirectMessage(clientId, text);
       setMessages((prev) => [...prev, message]);
       setError(null);
+      onMessageActivity?.(clientId);
     } catch (e) {
       setDraft(text);
       setError(e instanceof CoachingApiError ? e.message : "Couldn't send. Try again.");
     } finally {
       setSending(false);
     }
-  }, [clientId, draft, sending]);
+  }, [clientId, draft, onMessageActivity, sending]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">

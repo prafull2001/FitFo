@@ -725,6 +725,7 @@ def _merge_client_enrichment(
     flags_by: Dict[str, List[Dict[str, Any]]],
     unread_message_by: Dict[str, Dict[str, Any]],
     private_room_by: Dict[str, str],
+    last_dm_by: Dict[str, str],
 ) -> Dict[str, Any]:
     cid = str(client["id"])
     return {
@@ -743,6 +744,7 @@ def _merge_client_enrichment(
         "unread_message_count": unread_message_by.get(cid, {}).get("count", 0),
         "pending_message_preview": unread_message_by.get(cid, {}).get("preview"),
         "pending_message_at": unread_message_by.get(cid, {}).get("created_at"),
+        "last_direct_message_at": last_dm_by.get(cid),
         "private_chat_room_id": private_room_by.get(cid),
     }
 
@@ -1044,6 +1046,16 @@ def get_cohort_overview(
         workouts_by,
     )
 
+    last_dm_by = _last_direct_message_at_by_coach(str(coach["id"]))
+    if canonical_by_alias:
+        canonical_last_dm: Dict[str, str] = {}
+        for raw_id, ts in last_dm_by.items():
+            cid = canonical_by_alias.get(raw_id, raw_id)
+            prev = canonical_last_dm.get(cid)
+            if not prev or ts > prev:
+                canonical_last_dm[cid] = ts
+        last_dm_by = canonical_last_dm
+
     enriched = [
         _merge_client_enrichment(
             c,
@@ -1056,6 +1068,7 @@ def get_cohort_overview(
             flags_by=flags_by,
             unread_message_by=unread_message_by,
             private_room_by=private_room_by,
+            last_dm_by=last_dm_by,
         )
         for c in clients
     ]
@@ -1436,6 +1449,27 @@ def _current_program(
         if row.get("status") == "draft":
             return row
     return None
+
+
+def _last_direct_message_at_by_coach(coach_id: str, *, limit: int = 500) -> Dict[str, str]:
+    """Latest native DM timestamp per client (one query, ordered by recency)."""
+    last_at: Dict[str, str] = {}
+    for row in _safe_rows(
+        lambda: get_coaching_supabase()
+        .table("coaching_chat_messages")
+        .select("client_id, created_at")
+        .eq("coach_id", coach_id)
+        .eq("chat_kind", "direct")
+        .not_.is_("client_id", "null")
+        .order("created_at", desc=True)
+        .limit(limit)
+        .execute()
+    ):
+        cid = str(row.get("client_id") or "")
+        ts = row.get("created_at")
+        if cid and ts and cid not in last_at:
+            last_at[cid] = str(ts)
+    return last_at
 
 
 def _pending_direct_messages(

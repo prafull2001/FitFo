@@ -1584,6 +1584,7 @@ export interface CohortClient {
   unread_message_count?: number;
   pending_message_preview?: string | null;
   pending_message_at?: string | null;
+  last_direct_message_at?: string | null;
   private_chat_room_id?: string | null;
   launch_billing?: {
     status: string;
