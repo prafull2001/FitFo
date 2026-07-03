@@ -1665,10 +1665,7 @@ function BuildStep(props: {
 
   return (
     <div className="space-y-3">
-      <div className="rounded-[14px] border border-primary/25 bg-primary/10 px-4 py-2.5 text-[13.5px] text-text-secondary">
-        FitFo drafted this from your brief. Review and edit anything, then approve it.
-      </div>
-
+      {/* AI agent + client context sit at the very top of the editor. */}
       <div className={`grid gap-4 ${hasClientContext ? "lg:grid-cols-[1fr_340px]" : ""}`}>
         <AiProgramEditBox
           source={{
@@ -1682,6 +1679,10 @@ function BuildStep(props: {
         {hasClientContext ? (
           <ClientContextPanel deep={clientDeep} loading={clientDeepLoading} />
         ) : null}
+      </div>
+
+      <div className="rounded-[14px] border border-primary/25 bg-primary/10 px-4 py-2.5 text-[13.5px] text-text-secondary">
+        FitFo drafted this from your brief. Review and edit anything, then approve it.
       </div>
 
       {warnings.length ? (
