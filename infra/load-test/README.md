@@ -24,6 +24,34 @@ open http://localhost:8089
 
 Set **Host** in the Locust UI to `http://haproxy:80` (default when running in Docker).
 
+## 5,000 concurrent users
+
+```bash
+chmod +x scripts/run-load-test.sh scripts/run-5k-test.sh
+
+# Local HAProxy stack (4 API replicas)
+./scripts/run-5k-test.sh
+
+# Web UI — set users/spawn rate in http://localhost:8089
+./scripts/run-5k-test.sh --ui
+
+# Production (off-peak only — real traffic)
+LOAD_TEST_HOST=https://api.fitfo.app \
+LOAD_TEST_TOKEN="your-backend-jwt" \
+  ./scripts/run-5k-test.sh
+```
+
+Without Docker (Locust only, e.g. against production):
+
+```bash
+pip install -r locust/requirements.txt
+locust -f locust/locustfile.py -H https://api.fitfo.app
+# or headless:
+locust -f locust/locustfile.py --headless --users 5000 --spawn-rate 100 --run-time 5m -H https://api.fitfo.app
+```
+
+For 5k+ users from one machine, watch CPU on the Locust runner. If spawn stalls, use [distributed mode](https://docs.locust.io/en/stable/running-distributed.html) or lower `--spawn-rate`.
+
 ## 14k concurrent user test
 
 This reproduces the burst you saw in production:
@@ -46,9 +74,31 @@ Optional env vars:
 |----------|---------|---------|
 | `LOAD_TEST_HOST` | `http://localhost:8080` | Target URL (HAProxy frontend) |
 | `LOAD_TEST_TOKEN` | — | Backend JWT for authenticated endpoints |
+| `LOAD_TEST_REVIEWER_PHONE` | — | Must match API `REVIEWER_PHONE` for full OTP flow |
+| `LOAD_TEST_REVIEWER_CODE` | — | Must match API `REVIEWER_OTP_CODE` |
+| `LOAD_TEST_ENABLE_SEND_OTP` | `0` | Set `1` to hit `/auth/send-otp` (uses Twilio — avoid on prod unless intentional) |
 | `LOAD_TEST_USERS` | `1000` | Concurrent users |
 | `LOAD_TEST_SPAWN_RATE` | `100` | Users spawned per second |
 | `LOAD_TEST_DURATION` | `3m` | Test duration |
+
+## Scenarios in locustfile.py
+
+| User class | What it simulates |
+|------------|-------------------|
+| `FitFoStartupAuthUser` | App open → `/app/version` → `/auth/account-status` → optional OTP |
+| `FitFoReturningUser` | Version gate + `/auth/me` + saved/completed/scheduled workouts |
+| `FitFoHealthProbeUser` | `/health` and `/health/ready` |
+
+The 8% failures you saw were from invalid `+1555000xxxx` phones on `/auth/account-status`. The locustfile now uses valid US 555-01xx test numbers.
+
+To test **full login OTP** (send + verify without Twilio SMS), set reviewer creds on the API **and** in Locust:
+
+```bash
+LOAD_TEST_ENABLE_SEND_OTP=1 \
+LOAD_TEST_REVIEWER_PHONE="+15555551234" \
+LOAD_TEST_REVIEWER_CODE="424242" \
+  python3 -m locust -f locust/locustfile.py -H https://api.fitfo.app
+```
 
 ## What to watch
 
