@@ -959,9 +959,25 @@ function ProgramLibrarySection({
   onDeleteProgram: (programId: string, programName: string) => void;
   onRemoveClient: (clientId: string, clientName: string) => void;
 }) {
-  const community = library?.community ?? [];
-  const clients = library?.clients ?? [];
-  const hasPrograms = community.length > 0 || clients.length > 0;
+  const [scope, setScope] = useState<"all" | "community" | "client">("all");
+  const [query, setQuery] = useState("");
+
+  const rows = useMemo(() => buildProgramLibraryRows(library), [library]);
+  const communityCount = rows.filter((row) => row.scope === "community").length;
+  const clientCount = rows.filter((row) => row.scope === "client").length;
+
+  const filteredRows = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return rows.filter((row) => {
+      if (scope === "community" && row.scope !== "community") return false;
+      if (scope === "client" && row.scope !== "client") return false;
+      if (!needle) return true;
+      return (
+        row.programName.toLowerCase().includes(needle) ||
+        row.assigneeLabel.toLowerCase().includes(needle)
+      );
+    });
+  }, [query, rows, scope]);
 
   return (
     <section className="border-t border-border-soft pt-8">
@@ -973,7 +989,7 @@ function ProgramLibrarySection({
           Your programs
         </h2>
         <p className="mt-1 text-sm text-text-muted">
-          Programs you have created for your community and individual clients.
+          All saved programs in one place. Filter by audience or search by name.
         </p>
       </div>
 
@@ -989,186 +1005,202 @@ function ProgramLibrarySection({
             Try again
           </button>
         </div>
-      ) : !hasPrograms ? (
+      ) : rows.length === 0 ? (
         <div className={`${panelCard} text-sm text-text-muted`}>
           No programs yet. Build your first one above and it will show up here.
         </div>
       ) : (
-        <div className="grid gap-5 lg:grid-cols-2">
-          <ProgramLibraryColumn
-            emptyLabel="No community programs yet."
-            programs={community}
-            title="By community"
-            variant="community"
-            onDeleteProgram={onDeleteProgram}
-          />
-          <ProgramLibraryClientsColumn
-            clients={clients}
-            onDeleteProgram={onDeleteProgram}
-            onRemoveClient={onRemoveClient}
-          />
-        </div>
+        <section className="overflow-hidden rounded-xl border border-border-soft bg-surface">
+          <div className="flex border-b border-border-soft">
+            {(
+              [
+                ["all", "All", rows.length],
+                ["community", "Community", communityCount],
+                ["client", "Clients", clientCount],
+              ] as const
+            ).map(([key, label, count]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setScope(key)}
+                className={`flex flex-1 items-center justify-center gap-2 px-4 py-3.5 text-sm font-semibold transition ${
+                  scope === key
+                    ? "border-b-2 border-primary text-text-primary"
+                    : "text-text-muted hover:text-text-secondary"
+                }`}
+              >
+                {label}
+                <span
+                  className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${
+                    scope === key
+                      ? "bg-primary/15 text-primary"
+                      : "bg-surface-muted text-text-muted"
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          <div className="border-b border-border-soft px-4 py-3 sm:px-5">
+            <div className="relative max-w-md">
+              <Search
+                size={16}
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-muted"
+              />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search programs or clients"
+                className="w-full rounded-xl border border-border-soft bg-bg py-2.5 pl-9 pr-3 text-sm text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary/40"
+              />
+            </div>
+          </div>
+
+          <div className="max-h-[28rem] overflow-auto">
+            {filteredRows.length === 0 ? (
+              <p className="px-5 py-10 text-center text-sm text-text-muted">
+                No programs match this filter.
+              </p>
+            ) : (
+              <table className="w-full text-left text-sm">
+                <thead className="sticky top-0 z-10 bg-surface text-text-muted">
+                  <tr className="border-b border-border-soft">
+                    <th className="bg-surface px-5 py-3.5 font-medium">Program</th>
+                    <th className="bg-surface px-5 py-3.5 font-medium">Assigned to</th>
+                    <th className="hidden bg-surface px-5 py-3.5 font-medium sm:table-cell">
+                      Weeks
+                    </th>
+                    <th className="hidden bg-surface px-5 py-3.5 font-medium md:table-cell">
+                      Created
+                    </th>
+                    <th className="bg-surface px-5 py-3.5 font-medium">Status</th>
+                    <th className="bg-surface px-5 py-3.5 text-right font-medium">
+                      <span className="sr-only">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredRows.map((row) => (
+                    <tr
+                      key={row.programId}
+                      className="border-b border-border-soft/60 last:border-0 hover:bg-surface-muted/40"
+                    >
+                      <td className="px-5 py-3.5">
+                        <p className="font-semibold text-text-primary">{row.programName}</p>
+                        <p className="mt-0.5 text-xs text-text-muted sm:hidden">
+                          {row.weeks} week{row.weeks === 1 ? "" : "s"}
+                          {row.createdLabel ? ` · ${row.createdLabel}` : ""}
+                        </p>
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <div className="flex flex-col gap-1">
+                          <span className="text-text-secondary">{row.assigneeLabel}</span>
+                          {row.clientId && row.clientName ? (
+                            <button
+                              type="button"
+                              onClick={() => onRemoveClient(row.clientId!, row.clientName!)}
+                              className="w-fit text-left text-xs font-medium text-text-muted transition hover:text-red-300"
+                            >
+                              Remove client
+                            </button>
+                          ) : null}
+                        </div>
+                      </td>
+                      <td className="hidden px-5 py-3.5 text-text-secondary sm:table-cell">
+                        {row.weeks}
+                      </td>
+                      <td className="hidden px-5 py-3.5 text-text-secondary md:table-cell">
+                        {row.createdLabel ?? "—"}
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <ProgramStatusBadge status={row.status} />
+                      </td>
+                      <td className="px-5 py-3.5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => onDeleteProgram(row.programId, row.programName)}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border-soft text-text-muted transition hover:border-red-500/40 hover:text-red-300"
+                          aria-label={`Delete ${row.programName}`}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </section>
       )}
     </section>
   );
 }
 
-function ProgramLibraryColumn({
-  title,
-  programs,
-  emptyLabel,
-  variant,
-  onDeleteProgram,
-}: {
-  title: string;
-  programs: CoachProgram[];
-  emptyLabel: string;
-  variant: "community" | "client";
-  onDeleteProgram: (programId: string, programName: string) => void;
-}) {
-  return (
-    <div className={panelCard}>
-      <div className="mb-4 flex items-center gap-2.5">
-        <span
-          className={`flex h-9 w-9 items-center justify-center rounded-full ${
-            variant === "community"
-              ? "bg-primary/15 text-primary-bright"
-              : "bg-surface-muted text-text-secondary"
-          }`}
-        >
-          {variant === "community" ? <Users size={17} /> : <User size={17} />}
-        </span>
-        <div>
-          <h3 className="text-[15px] font-semibold text-text-primary">{title}</h3>
-          <p className="text-[12.5px] text-text-muted">
-            {programs.length} program{programs.length === 1 ? "" : "s"}
-          </p>
-        </div>
-      </div>
+type ProgramLibraryTableRow = {
+  programId: string;
+  programName: string;
+  weeks: number;
+  createdAt: string | null;
+  createdLabel: string | null;
+  status: string;
+  scope: "community" | "client";
+  assigneeLabel: string;
+  clientId?: string;
+  clientName?: string;
+};
 
-      {programs.length === 0 ? (
-        <p className="text-sm text-text-muted">{emptyLabel}</p>
-      ) : (
-        <ul className="space-y-2">
-          {programs.map((program) => (
-            <ProgramLibraryRow
-              key={program.id}
-              program={program}
-              variant={variant}
-              onDelete={() => onDeleteProgram(program.id, program.name)}
-            />
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
+function buildProgramLibraryRows(
+  library: CoachProgramLibrary | null,
+): ProgramLibraryTableRow[] {
+  if (!library) return [];
 
-function ProgramLibraryClientsColumn({
-  clients,
-  onDeleteProgram,
-  onRemoveClient,
-}: {
-  clients: CoachProgramLibrary["clients"];
-  onDeleteProgram: (programId: string, programName: string) => void;
-  onRemoveClient: (clientId: string, clientName: string) => void;
-}) {
-  const programCount = clients.reduce((sum, section) => sum + section.programs.length, 0);
+  const rows: ProgramLibraryTableRow[] = [];
 
-  return (
-    <div className={panelCard}>
-      <div className="mb-4 flex items-center gap-2.5">
-        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-surface-muted text-text-secondary">
-          <User size={17} />
-        </span>
-        <div>
-          <h3 className="text-[15px] font-semibold text-text-primary">By client</h3>
-          <p className="text-[12.5px] text-text-muted">
-            {programCount} program{programCount === 1 ? "" : "s"} across {clients.length} client
-            {clients.length === 1 ? "" : "s"}
-          </p>
-        </div>
-      </div>
+  for (const program of library.community) {
+    const broadcastCount = program.client_count;
+    const isBroadcast = Boolean(program.is_broadcast);
+    rows.push({
+      programId: program.id,
+      programName: program.name,
+      weeks: program.weeks?.length ?? 0,
+      createdAt: program.created_at ?? null,
+      createdLabel: formatProgramCreatedAt(program.created_at),
+      status: program.status || "draft",
+      scope: "community",
+      assigneeLabel:
+        isBroadcast && broadcastCount
+          ? `Community · ${broadcastCount} member${broadcastCount === 1 ? "" : "s"}`
+          : "Community template",
+    });
+  }
 
-      {clients.length === 0 ? (
-        <p className="text-sm text-text-muted">No client-specific programs yet.</p>
-      ) : (
-        <div className="space-y-4">
-          {clients.map((section) => (
-            <div key={section.client_id}>
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <p className="text-[12px] font-semibold uppercase tracking-wide text-text-muted">
-                  {section.client_name}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => onRemoveClient(section.client_id, section.client_name)}
-                  className="inline-flex items-center gap-1 rounded-full border border-border-soft px-2 py-0.5 text-[11px] font-medium text-text-muted transition hover:border-red-500/40 hover:text-red-300"
-                >
-                  <Trash2 size={12} />
-                  Remove client
-                </button>
-              </div>
-              <ul className="space-y-2">
-                {section.programs.map((program) => (
-                  <ProgramLibraryRow
-                    key={program.id}
-                    program={program}
-                    variant="client"
-                    onDelete={() => onDeleteProgram(program.id, program.name)}
-                  />
-                ))}
-              </ul>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
+  for (const section of library.clients) {
+    for (const program of section.programs) {
+      rows.push({
+        programId: program.id,
+        programName: program.name,
+        weeks: program.weeks?.length ?? 0,
+        createdAt: program.created_at ?? null,
+        createdLabel: formatProgramCreatedAt(program.created_at),
+        status: program.status || "draft",
+        scope: "client",
+        assigneeLabel: section.client_name,
+        clientId: section.client_id,
+        clientName: section.client_name,
+      });
+    }
+  }
 
-function ProgramLibraryRow({
-  program,
-  variant,
-  onDelete,
-}: {
-  program: CoachProgram & { client_count?: number; is_broadcast?: boolean };
-  variant: "community" | "client";
-  onDelete: () => void;
-}) {
-  const weekCount = program.weeks?.length ?? 0;
-  const createdLabel = formatProgramCreatedAt(program.created_at);
-  const status = program.status || "draft";
-  const isBroadcast = Boolean(program.is_broadcast);
-  const broadcastCount = program.client_count;
-
-  return (
-    <li className="rounded-[12px] border border-border-soft bg-bg px-3.5 py-3">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[14px] font-semibold text-text-primary">{program.name}</p>
-          <p className="mt-0.5 text-[12.5px] text-text-muted">
-            {weekCount} week{weekCount === 1 ? "" : "s"}
-            {createdLabel ? ` · ${createdLabel}` : ""}
-            {variant === "community" && isBroadcast && broadcastCount
-              ? ` · Sent to ${broadcastCount} member${broadcastCount === 1 ? "" : "s"}`
-              : ""}
-          </p>
-        </div>
-        <div className="flex shrink-0 items-start gap-2">
-          <ProgramStatusBadge status={status} />
-          <button
-            type="button"
-            onClick={onDelete}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border-soft text-text-muted transition hover:border-red-500/40 hover:text-red-300"
-            aria-label={`Delete ${program.name}`}
-          >
-            <Trash2 size={14} />
-          </button>
-        </div>
-      </div>
-    </li>
-  );
+  return rows.sort((a, b) => {
+    const aTime = Date.parse(a.createdAt ?? "") || 0;
+    const bTime = Date.parse(b.createdAt ?? "") || 0;
+    if (aTime !== bTime) return bTime - aTime;
+    return a.programName.localeCompare(b.programName);
+  });
 }
 
 function ProgramStatusBadge({ status }: { status: string }) {
