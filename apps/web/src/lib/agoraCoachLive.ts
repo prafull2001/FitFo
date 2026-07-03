@@ -1,6 +1,10 @@
 import posthog from "posthog-js";
 
-import { webLiveEncoderConfig, type LiveVideoQuality } from "@/lib/agoraLiveVideo";
+import {
+  webLiveCameraConstraints,
+  webLiveEncoderConfig,
+  type LiveVideoQuality,
+} from "@/lib/agoraLiveVideo";
 
 type AgoraLocalTrack = import("agora-rtc-sdk-ng").ILocalTrack;
 type AgoraCameraTrack = import("agora-rtc-sdk-ng").ICameraVideoTrack;
@@ -106,8 +110,7 @@ function classifyMediaFailure(
       summary: "We couldn't find a camera or microphone on this device.",
       debugCode: "camera_device_not_found",
       steps: [
-        "Plug in a webcam or use a laptop/phone with a built-in camera.",
-        "Make sure no external monitor is set as the only \"camera\" in system settings.",
+        "Plug in a webcam or use a laptop with a built-in camera.",
         "Refresh the page and tap Open Studio again.",
       ],
     };
@@ -118,13 +121,14 @@ function classifyMediaFailure(
       ...base,
       kind: "device_in_use",
       title: "Camera is busy",
-      summary: "Another app is using your camera, so FitFo can't open it.",
+      summary: "Your webcam couldn't open — usually another app has it, or the browser lost access.",
       debugCode: "camera_device_in_use",
       steps: [
         "Quit Zoom, FaceTime, Teams, OBS, or any app that might use the camera.",
         "Close other Chrome tabs on fitfo.app that might be on the Calls page.",
         "Tap End without opening to reset the live room.",
-        "Wait 5 seconds, then tap Open Studio again and allow camera access.",
+        "Fully quit Chrome (not just the tab), reopen fitfo.app/coaching/dashboard, and tap Open Studio.",
+        "On Windows: Settings → Privacy → Camera → make sure Chrome is allowed.",
       ],
     };
   }
@@ -201,11 +205,6 @@ export function toCoachLiveSetupError(
   return new CoachLiveSetupError(classifyMediaFailure(raw, stage));
 }
 
-/** @deprecated use toCoachLiveSetupError — kept for callers expecting Error.message only */
-export function formatCoachLiveMediaError(err: unknown): Error {
-  return toCoachLiveSetupError(err);
-}
-
 export function logCoachLiveSetup(
   level: "info" | "warn" | "error",
   event: string,
@@ -235,21 +234,54 @@ export function logCoachLiveSetup(
   }
 }
 
-function stopStream(stream: MediaStream | null): void {
-  if (!stream) return;
-  for (const track of stream.getTracks()) {
-    try {
-      track.stop();
-    } catch {
-      /* ignore */
-    }
+async function openTracksWithAgora(
+  AgoraRTC: AgoraRtc,
+  quality: LiveVideoQuality,
+): Promise<CoachLiveLocalTracks> {
+  const encoderConfig = webLiveEncoderConfig(quality);
+  const [audioTrack, videoTrack] = await AgoraRTC.createMicrophoneAndCameraTracks(
+    {},
+    { encoderConfig },
+  );
+  return {
+    audioTrack,
+    videoTrack: videoTrack as AgoraCameraTrack,
+    quality,
+  };
+}
+
+async function openTracksWithGetUserMedia(
+  AgoraRTC: AgoraRtc,
+  quality: LiveVideoQuality,
+): Promise<CoachLiveLocalTracks> {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true },
+    video: webLiveCameraConstraints(quality),
+  });
+
+  const audioMediaTrack = stream.getAudioTracks()[0];
+  const videoMediaTrack = stream.getVideoTracks()[0];
+  if (!audioMediaTrack || !videoMediaTrack) {
+    for (const track of stream.getTracks()) track.stop();
+    throw new Error("Could not access camera or microphone.");
   }
+
+  const audioTrack = AgoraRTC.createCustomAudioTrack({ mediaStreamTrack: audioMediaTrack });
+  const videoTrack = AgoraRTC.createCustomVideoTrack({
+    mediaStreamTrack: videoMediaTrack,
+  }) as AgoraCameraTrack;
+  try {
+    await videoTrack.setEncoderConfiguration(webLiveEncoderConfig(quality));
+  } catch {
+    /* custom track may already match capture size — publishing still works */
+  }
+
+  return { audioTrack, videoTrack, quality };
 }
 
 /**
- * Request camera + mic on the user's click.
- * Uses native getUserMedia first (reliable browser permission prompt), then
- * wraps tracks for Agora — avoids opening the camera twice on Windows.
+ * Open camera + mic on the user's click using landscape-friendly presets.
+ * Tries Agora capture first, then native getUserMedia fallback (minimal constraints).
  */
 export async function acquireCoachLiveTracks(
   quality: LiveVideoQuality,
@@ -263,84 +295,52 @@ export async function acquireCoachLiveTracks(
 
   logCoachLiveSetup("info", "camera_request_started", { quality });
 
-  let stream: MediaStream | null = null;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-      },
-      video: {
-        facingMode: "user",
-      },
-    });
-  } catch (err) {
-    logCoachLiveSetup("error", "camera_request_failed", {
-      quality,
-      error: err instanceof Error ? err.message : String(err),
-      errorName: err instanceof DOMException ? err.name : undefined,
-    });
-    throw toCoachLiveSetupError(err, "camera");
-  }
-
-  const audioMediaTrack = stream.getAudioTracks()[0];
-  const videoMediaTrack = stream.getVideoTracks()[0];
-  if (!audioMediaTrack || !videoMediaTrack) {
-    stopStream(stream);
-    throw toCoachLiveSetupError(new Error("Could not access camera or microphone."), "camera");
-  }
-
-  logCoachLiveSetup("info", "camera_request_granted", {
-    quality,
-    videoLabel: videoMediaTrack.label || undefined,
-    audioLabel: audioMediaTrack.label || undefined,
-  });
-
   const AgoraRTC = await loadAgoraRtc();
   if (!AgoraRTC.checkSystemRequirements()) {
-    stopStream(stream);
     throw toCoachLiveSetupError(
       new Error("This browser does not support Agora livestreaming."),
-      "preview",
+      "camera",
     );
   }
 
-  const buildTracks = async (q: LiveVideoQuality) => {
-    const audioTrack = AgoraRTC.createCustomAudioTrack({
-      mediaStreamTrack: audioMediaTrack,
-    });
-    const videoTrack = AgoraRTC.createCustomVideoTrack({
-      mediaStreamTrack: videoMediaTrack,
-    }) as AgoraCameraTrack;
-    await videoTrack.setEncoderConfiguration(webLiveEncoderConfig(q));
-    return { audioTrack, videoTrack, quality: q };
+  const attempt = async (q: LiveVideoQuality, mode: "agora" | "native") => {
+    if (mode === "agora") {
+      return openTracksWithAgora(AgoraRTC, q);
+    }
+    return openTracksWithGetUserMedia(AgoraRTC, q);
   };
 
-  try {
-    const built = await buildTracks(quality);
-    logCoachLiveSetup("info", "agora_tracks_ready", { quality: built.quality });
-    return built;
-  } catch (err) {
-    if (quality === "hd") {
-      logCoachLiveSetup("warn", "hd_fallback_to_standard", {
-        error: err instanceof Error ? err.message : String(err),
-      });
+  const qualities: LiveVideoQuality[] =
+    quality === "hd" ? ["hd", "standard"] : ["standard"];
+
+  let lastErr: unknown = null;
+  for (const q of qualities) {
+    for (const mode of ["agora", "native"] as const) {
       try {
-        return await buildTracks("standard");
-      } catch (fallbackErr) {
-        stopStream(stream);
-        logCoachLiveSetup("error", "agora_tracks_failed", {
-          error: fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr),
+        const built = await attempt(q, mode);
+        logCoachLiveSetup("info", "camera_request_granted", {
+          quality: built.quality,
+          mode,
+          encoder: webLiveEncoderConfig(built.quality),
         });
-        throw toCoachLiveSetupError(fallbackErr, "preview");
+        return built;
+      } catch (err) {
+        lastErr = err;
+        logCoachLiveSetup("warn", "camera_attempt_failed", {
+          quality: q,
+          mode,
+          error: err instanceof Error ? err.message : String(err),
+          errorName: err instanceof DOMException ? err.name : undefined,
+        });
       }
     }
-    stopStream(stream);
-    logCoachLiveSetup("error", "agora_tracks_failed", {
-      error: err instanceof Error ? err.message : String(err),
-    });
-    throw toCoachLiveSetupError(err, "preview");
   }
+
+  logCoachLiveSetup("error", "camera_request_failed", {
+    quality,
+    error: lastErr instanceof Error ? lastErr.message : String(lastErr),
+  });
+  throw toCoachLiveSetupError(lastErr, "camera");
 }
 
 export function playCoachLivePreview(
