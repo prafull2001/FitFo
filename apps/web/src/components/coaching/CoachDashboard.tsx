@@ -166,7 +166,7 @@ export function CoachDashboard() {
               preferred_name: snapshot.preferred_name ?? null,
               name: snapshot.name ?? null,
             }) ??
-            (snapshot as CohortClient);
+            (snapshot as unknown as CohortClient);
         } catch {
           return false;
         }
