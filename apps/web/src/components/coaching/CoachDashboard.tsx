@@ -113,6 +113,15 @@ function clientLabel(c: { preferred_name?: string | null; name?: string | null }
   return c.preferred_name || c.name || "Unnamed";
 }
 
+function sortClientsByLastActivity(clients: CohortClient[]): CohortClient[] {
+  return [...clients].sort((a, b) => {
+    const left = a.last_activity_at ?? "";
+    const right = b.last_activity_at ?? "";
+    if (left !== right) return right.localeCompare(left);
+    return clientLabel(a).localeCompare(clientLabel(b));
+  });
+}
+
 function clearClientMessageUnread<T extends CohortClient>(client: T): T {
   return {
     ...client,
@@ -474,11 +483,12 @@ export function CoachDashboard() {
 
   const filteredClients = useMemo(() => {
     const list = overview?.clients ?? [];
-    if (!search.trim()) return list;
-    const q = search.trim().toLowerCase();
-    return list.filter((c) =>
-      `${clientLabel(c)} ${c.email ?? ""}`.toLowerCase().includes(q),
-    );
+    const filtered = !search.trim()
+      ? list
+      : list.filter((c) =>
+          `${clientLabel(c)} ${c.email ?? ""}`.toLowerCase().includes(search.trim().toLowerCase()),
+        );
+    return sortClientsByLastActivity(filtered);
   }, [overview?.clients, search]);
 
   const filteredLeads = useMemo(() => {

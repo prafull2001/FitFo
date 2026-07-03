@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 from app.services.coaching_cohort import (
     _activity_ts_at_or_after,
     _merge_mobile_app_activity,
+    _sort_clients_by_last_activity,
 )
 
 
@@ -90,6 +91,19 @@ class CoachingCohortActivityTests(unittest.TestCase):
         self.assertEqual(
             last_activity_by["client-1"], "2026-07-01T08:00:00+00:00"
         )
+
+    def test_sort_clients_by_last_activity_puts_most_recent_first(self):
+        clients = [
+            {"id": "quiet", "name": "Quiet"},
+            {"id": "recent", "name": "Recent"},
+            {"id": "older", "name": "Older"},
+        ]
+        last_activity_by = {
+            "recent": "2026-07-03T12:00:00+00:00",
+            "older": "2026-07-01T08:00:00+00:00",
+        }
+        _sort_clients_by_last_activity(clients, last_activity_by)
+        self.assertEqual([c["id"] for c in clients], ["recent", "older", "quiet"])
 
 
 if __name__ == "__main__":

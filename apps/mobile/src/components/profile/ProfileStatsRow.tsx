@@ -54,9 +54,9 @@ const createStyles = (
   StyleSheet.create({
     inlineShell: {
       alignSelf: "flex-end",
-      borderRadius: 10,
-      paddingHorizontal: 6,
-      paddingVertical: 5,
+      borderRadius: 11,
+      paddingHorizontal: 7,
+      paddingVertical: 6,
       backgroundColor:
         theme.mode === "dark" ? "rgba(255, 255, 255, 0.05)" : "rgba(15, 23, 42, 0.04)",
       borderWidth: StyleSheet.hairlineWidth,
@@ -67,14 +67,14 @@ const createStyles = (
       flexDirection: "row",
       alignItems: "center",
       justifyContent: variant === "inline" ? "flex-end" : "flex-start",
-      gap: variant === "inline" ? 8 : 0,
+      gap: variant === "inline" ? 9 : 0,
       paddingHorizontal: variant === "inline" ? 0 : 8,
       paddingVertical: variant === "inline" ? 0 : 16,
     },
     cell: {
       ...(variant === "inline"
         ? {
-            minWidth: 42,
+            minWidth: 46,
             alignItems: "center" as const,
           }
         : {
@@ -82,12 +82,12 @@ const createStyles = (
             alignItems: "center" as const,
             minWidth: 0,
           }),
-      gap: variant === "inline" ? 1 : 4,
+      gap: variant === "inline" ? 2 : 4,
     },
     value: {
       color: theme.colors.textPrimary,
-      fontSize: variant === "inline" ? 15 : 20,
-      lineHeight: variant === "inline" ? 17 : 24,
+      fontSize: variant === "inline" ? 17 : 20,
+      lineHeight: variant === "inline" ? 19 : 24,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       letterSpacing: variant === "inline" ? -0.55 : -0.5,

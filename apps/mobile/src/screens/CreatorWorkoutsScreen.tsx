@@ -10,7 +10,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  useWindowDimensions,
   View,
 } from "react-native";
 import { Text } from "../components/LocalizedText";
@@ -37,7 +36,6 @@ import {
 } from "../lib/equipment";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { SavedRoutinePreview } from "../types";
 import { sortDiscoverCoaches } from "../lib/coachDiscoverUtils";
 import { CoachDiscoverCard, CoachDiscoverCards } from "../components/coaching/CoachDiscoverCard";
@@ -377,8 +375,6 @@ export function CreatorWorkoutsScreen({
   const theme = getTheme(themeMode);
   const accent = getBrandAccent(theme);
   const tabBarScrollPad = useTabBarScrollPadding();
-  const { height: screenHeight } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
   const styles = createStyles(theme, accent);
   const isCoachingTab = variant === "coaching";
   const [activeFilter, setActiveFilter] = useState<DiscoverFilter>(
@@ -458,15 +454,6 @@ export function CreatorWorkoutsScreen({
     : activeFilter === "coaches"
       ? "plain"
       : "card";
-
-  const coachingFooterSpacer = useMemo(() => {
-    if (!isCoachingTab) return 0;
-    const headerApprox = 330;
-    const rowApprox = 96;
-    const rowCount = Math.max(sortedDiscoverCreators.length, 1);
-    const contentApprox = headerApprox + rowCount * rowApprox;
-    return Math.max(0, screenHeight - insets.top - contentApprox);
-  }, [insets.top, isCoachingTab, screenHeight, sortedDiscoverCreators.length]);
 
   const browseContent = (
     <>
@@ -548,163 +535,152 @@ export function CreatorWorkoutsScreen({
     </>
   );
 
-  const coachingListHeader = (
-    <>
-      <View style={styles.coachingListHeaderPad}>
-        <CoachingPageHeader
-          eyebrow="Your community"
-          style={styles.coachingPageHeader}
-          title="Coaches"
-          themeMode={themeMode}
-        />
+  const coachingTopHeader = (
+    <View style={styles.coachingListHeaderPad}>
+      <CoachingPageHeader
+        eyebrow="Your community"
+        style={styles.coachingPageHeader}
+        title="Coaches"
+        themeMode={themeMode}
+      />
 
-        {isCommunityMember && onOpenCommunity ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Open your coaching community"
-            onPress={onOpenCommunity}
-            style={({ pressed }) => [pressed ? styles.pressed : null]}
+      {isCommunityMember && onOpenCommunity ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open your coaching community"
+          onPress={onOpenCommunity}
+          style={({ pressed }) => [pressed ? styles.pressed : null]}
+        >
+          <LinearGradient
+            colors={
+              theme.mode === "dark"
+                ? ["#FF853D", "#FF6F22", "#E05612"]
+                : ["#6B76F6", "#4758F0", "#3A48D6"]
+            }
+            end={{ x: 1, y: 1 }}
+            start={{ x: 0, y: 0 }}
+            style={styles.connectionCard}
           >
-            <LinearGradient
-              colors={
-                theme.mode === "dark"
-                  ? ["#FF853D", "#FF6F22", "#E05612"]
-                  : ["#6B76F6", "#4758F0", "#3A48D6"]
-              }
-              end={{ x: 1, y: 1 }}
-              start={{ x: 0, y: 0 }}
-              style={styles.connectionCard}
-            >
-              <View style={styles.connectionIcon}>
-                <Ionicons color="#FFFFFF" name="people" size={20} />
-              </View>
-              <View style={styles.connectionCopy}>
-                <Text style={styles.connectionTitle}>
-                  {memberCommunityName?.trim() || "Your community"}
-                </Text>
-                <Text style={styles.connectionBody}>Open your community hub</Text>
-              </View>
-              <Ionicons color="rgba(255,255,255,0.82)" name="chevron-forward" size={18} />
-            </LinearGradient>
-          </Pressable>
-        ) : onOpenConnection ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Enter a coaching access code"
-            onPress={onOpenConnection}
-            style={({ pressed }) => [pressed ? styles.pressed : null]}
+            <View style={styles.connectionIcon}>
+              <Ionicons color="#FFFFFF" name="people" size={20} />
+            </View>
+            <View style={styles.connectionCopy}>
+              <Text style={styles.connectionTitle}>
+                {memberCommunityName?.trim() || "Your community"}
+              </Text>
+              <Text style={styles.connectionBody}>Open your community hub</Text>
+            </View>
+            <Ionicons color="rgba(255,255,255,0.82)" name="chevron-forward" size={18} />
+          </LinearGradient>
+        </Pressable>
+      ) : onOpenConnection ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Enter a coaching access code"
+          onPress={onOpenConnection}
+          style={({ pressed }) => [pressed ? styles.pressed : null]}
+        >
+          <LinearGradient
+            colors={
+              theme.mode === "dark"
+                ? ["#FF853D", "#FF6F22", "#E05612"]
+                : ["#6B76F6", "#4758F0", "#3A48D6"]
+            }
+            end={{ x: 1, y: 1 }}
+            start={{ x: 0, y: 0 }}
+            style={styles.connectionCard}
           >
-            <LinearGradient
-              colors={
-                theme.mode === "dark"
-                  ? ["#FF853D", "#FF6F22", "#E05612"]
-                  : ["#6B76F6", "#4758F0", "#3A48D6"]
-              }
-              end={{ x: 1, y: 1 }}
-              start={{ x: 0, y: 0 }}
-              style={styles.connectionCard}
-            >
-              <View style={styles.connectionIcon}>
-                <Ionicons color="#FFFFFF" name="key-outline" size={20} />
-              </View>
-              <View style={styles.connectionCopy}>
-                <Text style={styles.connectionTitle}>Join a Coaching Community</Text>
-                <Text style={styles.connectionBody}>Enter your access code to get linked.</Text>
-              </View>
-              <Ionicons color="rgba(255,255,255,0.82)" name="chevron-forward" size={18} />
-            </LinearGradient>
-          </Pressable>
-        ) : null}
-      </View>
+            <View style={styles.connectionIcon}>
+              <Ionicons color="#FFFFFF" name="key-outline" size={20} />
+            </View>
+            <View style={styles.connectionCopy}>
+              <Text style={styles.connectionTitle}>Join a Coaching Community</Text>
+              <Text style={styles.connectionBody}>Enter your access code to get linked.</Text>
+            </View>
+            <Ionicons color="rgba(255,255,255,0.82)" name="chevron-forward" size={18} />
+          </LinearGradient>
+        </Pressable>
+      ) : null}
+    </View>
+  );
 
-      <View style={styles.coachingBrowseShell}>
-        <View style={styles.coachingBrowseLowerPad}>
-          <View style={styles.coachingDiscoverHeaderRow}>
-            <Text style={styles.coachingDiscoverTitle}>Discover coaches</Text>
-            {discoverCountLabel ? (
-              <Text style={styles.coachingDiscoverCount}>{discoverCountLabel}</Text>
-            ) : null}
-          </View>
-        </View>
+  const coachingDiscoverEmpty = loading && !discoverError ? (
+    <View style={styles.coachingBrowseEmpty}>
+      <FitfoLoadingAnimation
+        caption="Loading Coaches"
+        label="Loading coaches"
+        showBackground={false}
+        size={112}
+        themeMode={themeMode}
+      />
+    </View>
+  ) : discoverError && sortedDiscoverCreators.length === 0 ? (
+    <View style={styles.coachingBrowseEmpty}>
+      <View style={styles.emptyDiscoverIcon}>
+        <Ionicons color={accent} name="cloud-offline-outline" size={22} />
       </View>
-    </>
+      <Text style={styles.emptyDiscoverTitle}>Couldn&apos;t load coaches</Text>
+      <Text style={styles.emptyDiscoverBody}>{discoverError}</Text>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => void refetchDiscover()}
+        style={({ pressed }) => [
+          styles.discoverRetryButton,
+          pressed ? styles.pressedCard : null,
+        ]}
+      >
+        <Text style={styles.discoverRetryButtonText}>Try again</Text>
+      </Pressable>
+    </View>
+  ) : (
+    <View style={styles.coachingBrowseEmpty}>
+      <View style={styles.emptyDiscoverIcon}>
+        <Ionicons color={accent} name="people-outline" size={22} />
+      </View>
+      <Text style={styles.emptyDiscoverTitle}>Nothing here yet</Text>
+      <Text style={styles.emptyDiscoverBody}>New coaches are on the way.</Text>
+    </View>
   );
 
   if (isCoachingTab) {
     return (
-      <FlatList
-        style={styles.container}
-        data={sortedDiscoverCreators}
-        keyExtractor={(item) => item.id}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={[
-          styles.coachingFlatListContent,
-          { minHeight: screenHeight - insets.top },
-        ]}
-        ListHeaderComponent={coachingListHeader}
-        ListEmptyComponent={
-          loading && !discoverError ? (
-            <View style={styles.coachingBrowseEmpty}>
-              <FitfoLoadingAnimation
-                caption="Loading Coaches"
-                label="Loading coaches"
-                showBackground={false}
-                size={112}
-                themeMode={themeMode}
-              />
+      <View style={styles.coachingTabRoot}>
+        {coachingTopHeader}
+        <View style={styles.coachingBrowseShell}>
+          <View style={styles.coachingBrowseLowerPad}>
+            <View style={styles.coachingDiscoverHeaderRow}>
+              <Text style={styles.coachingDiscoverTitle}>Discover coaches</Text>
+              {discoverCountLabel ? (
+                <Text style={styles.coachingDiscoverCount}>{discoverCountLabel}</Text>
+              ) : null}
             </View>
-          ) : discoverError && sortedDiscoverCreators.length === 0 ? (
-            <View style={styles.coachingBrowseEmpty}>
-              <View style={styles.emptyDiscoverIcon}>
-                <Ionicons color={accent} name="cloud-offline-outline" size={22} />
-              </View>
-              <Text style={styles.emptyDiscoverTitle}>Couldn&apos;t load coaches</Text>
-              <Text style={styles.emptyDiscoverBody}>{discoverError}</Text>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => void refetchDiscover()}
-                style={({ pressed }) => [
-                  styles.discoverRetryButton,
-                  pressed ? styles.pressedCard : null,
-                ]}
-              >
-                <Text style={styles.discoverRetryButtonText}>Try again</Text>
-              </Pressable>
-            </View>
-          ) : (
-            <View style={styles.coachingBrowseEmpty}>
-              <View style={styles.emptyDiscoverIcon}>
-                <Ionicons color={accent} name="people-outline" size={22} />
-              </View>
-              <Text style={styles.emptyDiscoverTitle}>Nothing here yet</Text>
-              <Text style={styles.emptyDiscoverBody}>New coaches are on the way.</Text>
-            </View>
-          )
-        }
-        ListFooterComponent={
-          <View
-            style={[
-              styles.coachingBrowseFooter,
-              {
-                minHeight: coachingFooterSpacer + 20,
-                paddingBottom: tabBarScrollPad,
-              },
-            ]}
-          />
-        }
-        ItemSeparatorComponent={() => <View style={styles.coachingBrowseSeparator} />}
-        renderItem={({ item }) => (
-          <View style={styles.coachingBrowseRow}>
-            <CoachDiscoverCard
-              creator={item}
-              fullBleed
-              onPress={() => onOpenCreator(item)}
-              themeMode={themeMode}
-            />
           </View>
-        )}
-      />
+          <FlatList
+            style={styles.coachingBrowseList}
+            data={sortedDiscoverCreators}
+            keyExtractor={(item) => item.id}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={[
+              styles.coachingBrowseListContent,
+              { paddingBottom: tabBarScrollPad },
+            ]}
+            ListEmptyComponent={coachingDiscoverEmpty}
+            ListFooterComponent={<View style={styles.coachingBrowseFooterFill} />}
+            ItemSeparatorComponent={() => <View style={styles.coachingBrowseSeparator} />}
+            renderItem={({ item }) => (
+              <View style={styles.coachingBrowseRow}>
+                <CoachDiscoverCard
+                  creator={item}
+                  fullBleed
+                  onPress={() => onOpenCreator(item)}
+                  themeMode={themeMode}
+                />
+              </View>
+            )}
+          />
+        </View>
+      </View>
     );
   }
 
@@ -760,6 +736,16 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       flexGrow: 1,
       paddingTop: 24,
     },
+    coachingTabRoot: {
+      flex: 1,
+      paddingTop: 24,
+    },
+    coachingBrowseList: {
+      flex: 1,
+    },
+    coachingBrowseListContent: {
+      flexGrow: 1,
+    },
     coachingListHeaderPad: {
       gap: 18,
       paddingHorizontal: COACHING_PAGE.padH,
@@ -784,19 +770,18 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       borderColor: theme.colors.borderSoft,
       borderLeftWidth: 1,
       borderRightWidth: 1,
+      flexGrow: 1,
       gap: 8,
       paddingHorizontal: COACHING_PAGE.padH,
       paddingVertical: 28,
     },
-    coachingBrowseFooter: {
+    coachingBrowseFooterFill: {
       flexGrow: 1,
+      minHeight: 1,
       backgroundColor: browseBg,
-      borderBottomLeftRadius: 28,
-      borderBottomRightRadius: 28,
       borderColor: theme.colors.borderSoft,
       borderLeftWidth: 1,
       borderRightWidth: 1,
-      borderBottomWidth: 1,
     },
     emptyDiscoverIcon: {
       width: 48,
@@ -845,6 +830,7 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       flexGrow: 1,
     },
     coachingBrowseShell: {
+      flex: 1,
       marginTop: 14,
       alignSelf: "stretch",
       borderTopLeftRadius: 28,
