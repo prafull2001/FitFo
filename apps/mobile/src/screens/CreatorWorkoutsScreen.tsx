@@ -397,12 +397,8 @@ export function CreatorWorkoutsScreen({
     [availableEquipment],
   );
 
-  const { catalog, loading, refetch } = useCoachingCoaches();
+  const { catalog, loading, error: discoverError, refetch: refetchDiscover } = useCoachingCoaches();
   const { followedRefs } = useFollowedCreators(userId);
-
-  useEffect(() => {
-    void refetch();
-  }, [refetch]);
 
   const followedCreators = useMemo(
     () => catalog.filter((creator) => creatorMatchesFollow(creator, followedRefs)),
@@ -541,8 +537,10 @@ export function CreatorWorkoutsScreen({
             creators={sortedDiscoverCreators}
             emptyBody="New coaches are on the way."
             emptyTitle="Nothing here yet"
+            error={discoverError}
             loading={loading}
             onOpenCreator={onOpenCreator}
+            onRetry={() => void refetchDiscover()}
             themeMode={themeMode}
           />
         </ProfileSection>
@@ -646,7 +644,7 @@ export function CreatorWorkoutsScreen({
         ]}
         ListHeaderComponent={coachingListHeader}
         ListEmptyComponent={
-          loading ? (
+          loading && !discoverError ? (
             <View style={styles.coachingBrowseEmpty}>
               <FitfoLoadingAnimation
                 caption="Loading Coaches"
@@ -655,6 +653,24 @@ export function CreatorWorkoutsScreen({
                 size={112}
                 themeMode={themeMode}
               />
+            </View>
+          ) : discoverError && sortedDiscoverCreators.length === 0 ? (
+            <View style={styles.coachingBrowseEmpty}>
+              <View style={styles.emptyDiscoverIcon}>
+                <Ionicons color={accent} name="cloud-offline-outline" size={22} />
+              </View>
+              <Text style={styles.emptyDiscoverTitle}>Couldn&apos;t load coaches</Text>
+              <Text style={styles.emptyDiscoverBody}>{discoverError}</Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void refetchDiscover()}
+                style={({ pressed }) => [
+                  styles.discoverRetryButton,
+                  pressed ? styles.pressedCard : null,
+                ]}
+              >
+                <Text style={styles.discoverRetryButtonText}>Try again</Text>
+              </Pressable>
             </View>
           ) : (
             <View style={styles.coachingBrowseEmpty}>
@@ -807,6 +823,19 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
       textAlign: "center",
+    },
+    discoverRetryButton: {
+      marginTop: 12,
+      paddingHorizontal: 18,
+      paddingVertical: 10,
+      borderRadius: 999,
+      backgroundColor: accent,
+    },
+    discoverRetryButtonText: {
+      color: theme.mode === "dark" ? "#1A0A02" : "#FFFFFF",
+      fontSize: 14,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
     },
     coachingPageHeader: {
       marginTop: 4,

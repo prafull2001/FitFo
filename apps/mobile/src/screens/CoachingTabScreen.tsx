@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
 
 import { Text } from "../components/LocalizedText";
@@ -228,6 +228,13 @@ export function CoachingTabScreen({
         >
           <Text style={styles.emptyTitle}>Couldn&apos;t load hub</Text>
           <Text style={styles.emptyBody}>{hubError}</Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={refreshAll}
+            style={({ pressed }) => [styles.retryButton, pressed ? styles.retryButtonPressed : null]}
+          >
+            <Text style={styles.retryButtonText}>Try again</Text>
+          </Pressable>
         </ScrollView>
       );
     }
@@ -394,9 +401,15 @@ export function CoachingTabScreen({
         </View>
       ) : null}
       <View style={styles.body}>
-        {section === "hub" ? renderHub() : null}
-        {section === "plan" ? renderPlan() : null}
-        {section === "discover" ? renderDiscover() : null}
+        <View style={section === "hub" ? styles.sectionPane : styles.sectionHidden}>
+          {renderHub()}
+        </View>
+        <View style={section === "plan" ? styles.sectionPane : styles.sectionHidden}>
+          {renderPlan()}
+        </View>
+        <View style={section === "discover" ? styles.sectionPane : styles.sectionHidden}>
+          {renderDiscover()}
+        </View>
       </View>
     </View>
   );
@@ -410,6 +423,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     body: {
       flex: 1,
+    },
+    sectionPane: {
+      flex: 1,
+    },
+    sectionHidden: {
+      display: "none",
     },
     publicLiveBannerWrap: {
       paddingHorizontal: 16,
@@ -448,6 +467,21 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 18,
       color: theme.colors.textMuted,
       textAlign: "center",
+    },
+    retryButton: {
+      marginTop: 8,
+      paddingHorizontal: 20,
+      paddingVertical: 12,
+      borderRadius: 999,
+      backgroundColor: theme.colors.primary,
+    },
+    retryButtonPressed: {
+      opacity: 0.9,
+    },
+    retryButtonText: {
+      fontFamily: F.bold,
+      fontSize: 15,
+      color: theme.mode === "dark" ? "#1A0A02" : "#FFFFFF",
     },
     planContent: {
       paddingHorizontal: COACHING_PAGE.padH,

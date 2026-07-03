@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, View, Image, type ImageSourcePropType } from "react-native";
+import { Pressable, StyleSheet, View, type ImageSourcePropType } from "react-native";
+import { Image } from "expo-image";
 import { Text } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -34,13 +35,21 @@ function DuoCoachAvatars({
   }
   return (
     <View style={styles.duoAvatarWrap}>
-      {shown.map((url, index) => (
-        <Image
-          key={`${url}-${index}`}
-          source={duoAvatarSource(url)}
-          style={[styles.duoAvatar, index > 0 ? styles.duoAvatarOverlap : null]}
-        />
-      ))}
+      {shown.map((url, index) => {
+        const source = duoAvatarSource(url);
+        const uri = typeof source === "object" && source && "uri" in source ? source.uri : null;
+        return (
+          <Image
+            key={url}
+            source={source}
+            style={[styles.duoAvatar, index > 0 ? styles.duoAvatarOverlap : null]}
+            contentFit="cover"
+            cachePolicy={uri ? "memory-disk" : undefined}
+            recyclingKey={uri ? `duo:${url}` : undefined}
+            transition={0}
+          />
+        );
+      })}
     </View>
   );
 }
@@ -110,24 +119,28 @@ export function CoachDiscoverCards({
   creators,
   emptyBody,
   emptyTitle,
+  error = null,
   fullBleed = false,
   loading,
   onOpenCreator,
+  onRetry,
   themeMode = "dark",
 }: {
   creators: CreatorWorkoutCatalog[];
   emptyBody: string;
   emptyTitle: string;
+  error?: string | null;
   fullBleed?: boolean;
   loading: boolean;
   onOpenCreator: (creator: CreatorWorkoutCatalog) => void;
+  onRetry?: () => void;
   themeMode?: ThemeMode;
 }) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const accent = theme.colors.primary;
 
-  if (loading && creators.length === 0) {
+  if (loading && creators.length === 0 && !error) {
     return (
       <View style={[styles.loading, fullBleed ? styles.stateFullBleed : null]}>
         <FitfoLoadingAnimation
@@ -137,6 +150,27 @@ export function CoachDiscoverCards({
           size={112}
           themeMode={themeMode}
         />
+      </View>
+    );
+  }
+
+  if (error && creators.length === 0) {
+    return (
+      <View style={[styles.empty, fullBleed ? styles.stateFullBleed : null]}>
+        <View style={styles.emptyIcon}>
+          <Ionicons color={accent} name="cloud-offline-outline" size={22} />
+        </View>
+        <Text style={styles.emptyTitle}>Couldn&apos;t load coaches</Text>
+        <Text style={styles.emptyBody}>{error}</Text>
+        {onRetry ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={onRetry}
+            style={({ pressed }) => [styles.retryButton, pressed ? styles.pressed : null]}
+          >
+            <Text style={styles.retryButtonText}>Try again</Text>
+          </Pressable>
+        ) : null}
       </View>
     );
   }
@@ -307,6 +341,19 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
       textAlign: "center",
+    },
+    retryButton: {
+      marginTop: 8,
+      paddingHorizontal: 18,
+      paddingVertical: 10,
+      borderRadius: 999,
+      backgroundColor: theme.colors.primary,
+    },
+    retryButtonText: {
+      color: theme.mode === "dark" ? "#1A0A02" : "#FFFFFF",
+      fontSize: 14,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
     },
   });
 }

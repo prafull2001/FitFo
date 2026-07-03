@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
-  Image,
+  Image as RNImage,
   StyleSheet,
   Text,
   View,
@@ -8,6 +8,7 @@ import {
   type ImageStyle,
   type StyleProp,
 } from "react-native";
+import { Image } from "expo-image";
 
 import {
   resolveCreatorAvatarOrNull,
@@ -32,13 +33,25 @@ function initialsFor(creator: CreatorAvatarProps["creator"]): string {
   return source.slice(0, 2).toUpperCase();
 }
 
+function uriFromSource(source: ImageSourcePropType): string | null {
+  if (typeof source === "object" && source && "uri" in source) {
+    const uri = source.uri;
+    return typeof uri === "string" && uri.trim() ? uri.trim() : null;
+  }
+  return null;
+}
+
+function isBundledSource(source: ImageSourcePropType): source is number {
+  return typeof source === "number";
+}
+
 export function CreatorAvatar({
   creator,
   style,
   resizeMode = "cover",
   allowBundledFallback = true,
 }: CreatorAvatarProps) {
-  const primary = useMemo<ImageSourcePropType | null>(
+  const source = useMemo<ImageSourcePropType | null>(
     () =>
       resolveCreatorAvatarOrNull({
         handle: creator.handle,
@@ -49,13 +62,12 @@ export function CreatorAvatar({
       }),
     [allowBundledFallback, creator.avatarUrl, creator.handle, creator.id],
   );
-  const [source, setSource] = useState<ImageSourcePropType | null>(primary);
+  const [failed, setFailed] = useState(false);
+  const resolved = failed ? null : source;
+  const remoteUri = resolved ? uriFromSource(resolved) : null;
+  const recyclingKey = remoteUri ? `${creator.id}:${remoteUri}` : creator.id;
 
-  useEffect(() => {
-    setSource(primary);
-  }, [primary]);
-
-  if (!source) {
+  if (!resolved) {
     const flat = (StyleSheet.flatten(style) || {}) as ImageStyle;
     const dimension =
       typeof flat.width === "number"
@@ -77,12 +89,19 @@ export function CreatorAvatar({
     );
   }
 
+  if (isBundledSource(resolved)) {
+    return <RNImage source={resolved} style={style} resizeMode={resizeMode} />;
+  }
+
   return (
     <Image
-      source={source}
+      source={resolved}
       style={style}
-      resizeMode={resizeMode}
-      onError={() => setSource(null)}
+      contentFit={resizeMode === "contain" ? "contain" : "cover"}
+      cachePolicy="memory-disk"
+      recyclingKey={recyclingKey}
+      transition={0}
+      onError={() => setFailed(true)}
     />
   );
 }

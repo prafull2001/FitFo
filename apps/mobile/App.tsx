@@ -3097,6 +3097,48 @@ export default function App() {
     loadScheduledWorkouts,
   ]);
 
+  const hasHubLoadError = Boolean(
+    completedWorkoutsError ||
+      savedWorkoutsError ||
+      scheduledWorkoutsError ||
+      coachingError,
+  );
+
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (next) => {
+      if (next !== "active" || !isAuthReady || !accessToken?.trim() || !currentUser?.id) {
+        return;
+      }
+      void refreshHubWorkoutData();
+      void loadCoachingMe(accessToken);
+    });
+    return () => sub.remove();
+  }, [
+    accessToken,
+    currentUser?.id,
+    isAuthReady,
+    loadCoachingMe,
+    refreshHubWorkoutData,
+  ]);
+
+  useEffect(() => {
+    if (!accessToken?.trim() || !currentUser?.id || !hasHubLoadError) {
+      return;
+    }
+    const retry = () => {
+      void refreshHubWorkoutData();
+      void loadCoachingMe(accessToken);
+    };
+    const id = setInterval(retry, 30_000);
+    return () => clearInterval(id);
+  }, [
+    accessToken,
+    currentUser?.id,
+    hasHubLoadError,
+    loadCoachingMe,
+    refreshHubWorkoutData,
+  ]);
+
   const latestLiftSnapshotLookup = useMemo(() => {
     const outer = new Map<string, Map<number, LiftLatestSetSnapshot>>();
     for (const row of latestLiftSnapshots) {
@@ -7142,6 +7184,12 @@ export default function App() {
             usernameChangedAt={usernameChangedAt}
             onDeletePost={handleDeletePost}
             completedWorkouts={completedWorkouts}
+            completedWorkoutsError={completedWorkoutsError}
+            onRetryWorkoutHistory={() => {
+              if (accessToken) {
+                void loadCompletedWorkouts(accessToken);
+              }
+            }}
             posts={workoutPosts}
             postsLoading={workoutPostsLoading}
             profile={currentUser}

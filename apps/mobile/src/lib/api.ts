@@ -164,6 +164,10 @@ export const AUTH_SERVER_UNAVAILABLE_TITLE = "Servers might be down";
 export const AUTH_SERVER_UNAVAILABLE_MESSAGE =
   "We're having trouble reaching FitFo right now. Please try again in a few minutes.";
 
+/** Shown when a request fails due to timeout or unreachable servers (not the user's Wi‑Fi). */
+export const FITFO_UNAVAILABLE_MESSAGE =
+  "FitFo is having trouble right now. Please try again in a moment.";
+
 const AUTH_INFRASTRUCTURE_STATUSES = new Set([0, 408, 425, 429, 500, 502, 503, 504]);
 
 /** Network, timeout, or upstream failures — not wrong OTP / validation. */
@@ -418,10 +422,9 @@ async function request<T>(path: string, init?: RequestOptions): Promise<T> {
       if (externallyAborted) {
         throw error;
       }
-      const message =
-        isAbortError(error)
-          ? "The request timed out. Please try again."
-          : "Network connection lost. Check your connection and try again.";
+      const message = isAbortError(error)
+        ? "The request timed out. Please try again."
+        : FITFO_UNAVAILABLE_MESSAGE;
       throw new ApiError(0, message);
     }
 

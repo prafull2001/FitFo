@@ -21,6 +21,7 @@ import { WorkoutContributionGraph } from "../components/profile/WorkoutContribut
 import { FollowedCoachesSection } from "../components/profile/FollowedCoachesSection";
 import { PostCard } from "../components/profile/PostCard";
 import { ProfileStatsRow } from "../components/profile/ProfileStatsRow";
+import { FeedbackCard } from "../components/WorkoutCard";
 import {
   buildContributionWeeks,
   getLongestStreakDays,
@@ -72,6 +73,8 @@ interface ProfileScreenProps {
   isProfilePhotoBusy?: boolean;
   onDeletePost: (post: WorkoutPost) => void;
   completedWorkouts: CompletedWorkoutRecord[];
+  completedWorkoutsError?: string | null;
+  onRetryWorkoutHistory?: () => void;
   posts: WorkoutPost[];
   postsLoading?: boolean;
   profile: UserProfile;
@@ -93,6 +96,8 @@ export function ProfileScreen({
   isProfilePhotoBusy = false,
   onDeletePost,
   completedWorkouts,
+  completedWorkoutsError = null,
+  onRetryWorkoutHistory,
   posts,
   postsLoading = false,
   profile,
@@ -206,6 +211,15 @@ export function ProfileScreen({
   );
 
   const profileStats = useMemo(() => {
+    if (completedWorkoutsError) {
+      return [
+        { key: "streak", label: "Streak", value: "-" },
+        { key: "week", label: "Week", value: "-" },
+        { key: "total", label: "Workouts", value: "-" },
+        { key: "best", label: "Best", value: "-" },
+      ];
+    }
+
     const streak = getStreakDays(completedWorkouts);
     const thisWeek = getThisWeekStats(completedWorkouts);
     const total = getTotalWorkouts(completedWorkouts);
@@ -217,7 +231,7 @@ export function ProfileScreen({
       { key: "total", label: "Workouts", value: String(total) },
       { key: "best", label: "Best", value: String(best) },
     ];
-  }, [completedWorkouts]);
+  }, [completedWorkouts, completedWorkoutsError]);
 
   const coachingCommunity = useMemo(() => {
     if (!coachingMe?.linked) {
@@ -354,6 +368,17 @@ export function ProfileScreen({
           ) : null}
         </View>
 
+        {completedWorkoutsError ? (
+          <FeedbackCard
+            actionLabel="Try again"
+            body={completedWorkoutsError}
+            icon="alert-circle-outline"
+            onAction={onRetryWorkoutHistory}
+            theme={theme}
+            title="Couldn't load workout history"
+          />
+        ) : null}
+
         <View style={styles.viewTabBar}>
           {PROFILE_VIEW_TABS.map((tab) => {
             const active = activeViewTab === tab.key;
@@ -381,15 +406,21 @@ export function ProfileScreen({
 
         {activeViewTab === "activity" ? (
           <View style={styles.tabPanel}>
-            <Text style={styles.tabMeta}>
-              {contributionGraph.totalDays} active{" "}
-              {contributionGraph.totalDays === 1 ? "day" : "days"}
-            </Text>
-            <WorkoutContributionGraph
-              graph={contributionGraph}
-              themeMode={themeMode}
-              variant="plain"
-            />
+            {completedWorkoutsError ? (
+              <Text style={styles.tabMeta}>Workout history unavailable right now.</Text>
+            ) : (
+              <Text style={styles.tabMeta}>
+                {contributionGraph.totalDays} active{" "}
+                {contributionGraph.totalDays === 1 ? "day" : "days"}
+              </Text>
+            )}
+            {!completedWorkoutsError ? (
+              <WorkoutContributionGraph
+                graph={contributionGraph}
+                themeMode={themeMode}
+                variant="plain"
+              />
+            ) : null}
           </View>
         ) : null}
 
