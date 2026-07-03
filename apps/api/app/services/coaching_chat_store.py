@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 import os
 import uuid
+from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional
 
 from app.services.coaching_db import get_coaching_supabase
@@ -357,6 +358,57 @@ def to_chat_messages(
                 "user": user,
             }
         )
+    return out
+
+
+# ── direct-thread read state (coach unread badges) ───────────────────────────
+
+
+def mark_coach_direct_thread_read(coach_id: str, client_id: str) -> None:
+    """Persist that the coach opened this client's direct thread."""
+    now = datetime.now(timezone.utc).isoformat()
+    try:
+        get_coaching_supabase().table("coaching_chat_thread_reads").upsert(
+            {
+                "coach_id": coach_id,
+                "client_id": client_id,
+                "read_at": now,
+            },
+            on_conflict="coach_id,client_id",
+        ).execute()
+    except Exception as exc:  # noqa: BLE001
+        _LOG.debug(
+            "direct thread mark read failed (%s %s): %s", coach_id, client_id, exc
+        )
+
+
+def coach_direct_thread_read_at_map(
+    coach_id: str, client_ids: Iterable[str]
+) -> Dict[str, str]:
+    """Latest read_at per client for this coach's direct threads."""
+    ids = sorted({str(cid) for cid in client_ids if cid})
+    if not ids:
+        return {}
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_chat_thread_reads")
+            .select("client_id, read_at")
+            .eq("coach_id", coach_id)
+            .in_("client_id", ids)
+            .execute()
+            .data
+            or []
+        )
+    except Exception as exc:  # noqa: BLE001
+        _LOG.debug("direct thread read map failed (%s): %s", coach_id, exc)
+        return {}
+    out: Dict[str, str] = {}
+    for row in rows:
+        cid = str(row.get("client_id") or "")
+        ts = row.get("read_at")
+        if cid and ts:
+            out[cid] = str(ts)
     return out
 
 

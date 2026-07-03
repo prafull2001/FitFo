@@ -173,6 +173,7 @@ def get_direct_thread_for_coach(coach_id: str, client_id: str) -> Dict[str, Any]
     if not _coach_owns_client(coach_id, client_id):
         raise PermissionError("client_not_found")
     _mark_legacy_direct_messages_read(coach_id, client_id)
+    coaching_chat_store.mark_coach_direct_thread_read(coach_id, client_id)
     rows = coaching_chat_store.list_messages(coach_id, "direct", client_id=client_id)
     messages = coaching_chat_store.to_chat_messages(rows, coach_id=coach_id)
     return {

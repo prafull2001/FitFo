@@ -17,7 +17,7 @@ import logging
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from app.services import coaching_public, supabase_db
+from app.services import coaching_chat_store, coaching_public, supabase_db
 from app.services.coaching_analytics import build_coach_analytics
 from app.services.coaching_db import get_coaching_supabase
 
@@ -1472,13 +1472,37 @@ def _last_direct_message_at_by_coach(coach_id: str, *, limit: int = 500) -> Dict
     return last_at
 
 
+def _direct_message_is_unread(
+    message_created_at: Any, read_at: Optional[str]
+) -> bool:
+    """True when the latest client message is newer than the coach's last view."""
+    msg_at = str(message_created_at or "").strip()
+    if not msg_at:
+        return True
+    if not read_at:
+        return True
+    try:
+        msg_ts = datetime.fromisoformat(msg_at.replace("Z", "+00:00"))
+        read_ts = datetime.fromisoformat(str(read_at).replace("Z", "+00:00"))
+    except ValueError:
+        return msg_at > str(read_at)
+    if msg_ts.tzinfo is None:
+        msg_ts = msg_ts.replace(tzinfo=timezone.utc)
+    if read_ts.tzinfo is None:
+        read_ts = read_ts.replace(tzinfo=timezone.utc)
+    return msg_ts > read_ts
+
+
 def _pending_direct_messages(
     coach_id: str, client_ids: List[str]
 ) -> Dict[str, Dict[str, Any]]:
-    """Clients whose latest native direct message is from the member, not the coach."""
+    """Clients whose latest native direct message is unread by the coach."""
     client_ids = sorted({str(cid) for cid in client_ids if cid})
     if not client_ids:
         return {}
+    read_at_by_client = coaching_chat_store.coach_direct_thread_read_at_map(
+        coach_id, client_ids
+    )
     try:
         rows = (
             get_coaching_supabase()
@@ -1506,6 +1530,10 @@ def _pending_direct_messages(
             continue
         seen.add(client_id)
         if row.get("sender_is_coach"):
+            continue
+        if not _direct_message_is_unread(
+            row.get("created_at"), read_at_by_client.get(client_id)
+        ):
             continue
         body = str(row.get("content") or "").strip()
         if not body and row.get("media_url"):
