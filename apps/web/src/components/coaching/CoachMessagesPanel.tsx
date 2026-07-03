@@ -124,11 +124,13 @@ export function CoachMessagesPanel({
   onAddClient,
   initialClientId,
   onInitialClientHandled,
+  onClientUnreadCleared,
 }: {
   clients: CohortClient[];
   onAddClient?: () => void;
   initialClientId?: string | null;
   onInitialClientHandled?: () => void;
+  onClientUnreadCleared?: (clientId: string) => void;
 }) {
   const [elements, setElements] = useState<WhopElementsHandle | null>(null);
   const [config, setConfig] = useState<CoachChatConfig | null>(null);
@@ -185,12 +187,14 @@ export function CoachMessagesPanel({
       (room) => room.room_type === "private" && room.client_id === initialClientId,
     );
     if (existing) {
+      onClientUnreadCleared?.(initialClientId);
       setActiveRoomId(existing.id);
       onInitialClientHandled?.();
       return;
     }
 
     openingClientRef.current = initialClientId;
+    onClientUnreadCleared?.(initialClientId);
     const client = clients.find((item) => item.id === initialClientId);
     const clientName = client?.preferred_name || client?.name || "Client";
     void createChatRoom({
@@ -213,6 +217,7 @@ export function CoachMessagesPanel({
     initialClientId,
     loading,
     onInitialClientHandled,
+    onClientUnreadCleared,
     rooms,
   ]);
 
@@ -222,8 +227,16 @@ export function CoachMessagesPanel({
   );
   const directClients = useMemo(() => sortDirectClients(clients), [clients]);
 
+  const clearClientUnread = useCallback(
+    (clientId: string) => {
+      onClientUnreadCleared?.(clientId);
+    },
+    [onClientUnreadCleared],
+  );
+
   const openDirectClient = useCallback(
     async (clientId: string) => {
+      clearClientUnread(clientId);
       const existing = rooms.find(
         (room) => room.room_type === "private" && room.client_id === clientId,
       );
@@ -249,7 +262,7 @@ export function CoachMessagesPanel({
         setOpeningDirectClientId(null);
       }
     },
-    [clients, openingDirectClientId, rooms],
+    [clearClientUnread, clients, openingDirectClientId, rooms],
   );
 
   const activeRoom = rooms.find((r) => r.id === activeRoomId) ?? null;
@@ -464,6 +477,7 @@ export function CoachMessagesPanel({
             key={activeDirectClientId}
             clientId={activeDirectClientId}
             clientName={activeDirectClientName}
+            onThreadOpened={clearClientUnread}
           />
         ) : activeRoom && activeRoomIsSharedNative ? (
           <NativeRoomChat key={activeRoom.id} room={activeRoom} />
@@ -546,9 +560,11 @@ function formatMessageTime(value: string | null): string {
 function DirectClientChat({
   clientId,
   clientName,
+  onThreadOpened,
 }: {
   clientId: string;
   clientName: string;
+  onThreadOpened?: (clientId: string) => void;
 }) {
   const [messages, setMessages] = useState<CoachRoomChatMessage[]>([]);
   const [meId, setMeId] = useState("");
@@ -566,6 +582,7 @@ function DirectClientChat({
         setMeId(thread.current_user_id);
         setMessages(thread.messages);
         setError(null);
+        onThreadOpened?.(clientId);
       } catch (e) {
         if (initial) {
           setError(e instanceof CoachingApiError ? e.message : "Couldn't load this chat.");
@@ -574,7 +591,7 @@ function DirectClientChat({
         if (initial) setLoading(false);
       }
     },
-    [clientId],
+    [clientId, onThreadOpened],
   );
 
   useEffect(() => {

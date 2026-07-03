@@ -156,10 +156,23 @@ def _coach_row(coach_id: str) -> Dict[str, Any]:
     )[0]
 
 
+def _mark_legacy_direct_messages_read(coach_id: str, client_id: str) -> None:
+    """Clear stale unread counts from the legacy coaching_messages table."""
+    try:
+        get_coaching_supabase().table("coaching_messages").update({"read_at": _now()}).eq(
+            "to_coach_id", coach_id
+        ).eq("from_client_id", client_id).is_("read_at", "null").execute()
+    except Exception as exc:  # noqa: BLE001
+        _LOG.debug(
+            "legacy message mark read failed (%s %s): %s", coach_id, client_id, exc
+        )
+
+
 def get_direct_thread_for_coach(coach_id: str, client_id: str) -> Dict[str, Any]:
     """The coach's view of their 1:1 thread with a client."""
     if not _coach_owns_client(coach_id, client_id):
         raise PermissionError("client_not_found")
+    _mark_legacy_direct_messages_read(coach_id, client_id)
     rows = coaching_chat_store.list_messages(coach_id, "direct", client_id=client_id)
     messages = coaching_chat_store.to_chat_messages(rows, coach_id=coach_id)
     return {

@@ -112,6 +112,24 @@ function clientLabel(c: { preferred_name?: string | null; name?: string | null }
   return c.preferred_name || c.name || "Unnamed";
 }
 
+function clearClientMessageUnread<T extends CohortClient>(client: T): T {
+  return {
+    ...client,
+    unread_message_count: 0,
+    pending_message_preview: null,
+    pending_message_at: null,
+  };
+}
+
+function mapClientMessageUnreadCleared<T extends CohortClient>(
+  clients: T[],
+  clientId: string,
+): T[] {
+  return clients.map((client) =>
+    client.id === clientId ? clearClientMessageUnread(client) : client,
+  );
+}
+
 function leadLabel(l: CohortLead): string {
   return l.name?.trim() || l.phone?.trim() || "Unknown";
 }
@@ -395,6 +413,31 @@ export function CoachDashboard() {
     setSelectedLead(lead);
   }, []);
 
+  const markClientMessageRead = useCallback((clientId: string) => {
+    setOverview((prev) =>
+      prev
+        ? {
+            ...prev,
+            clients: mapClientMessageUnreadCleared(prev.clients, clientId),
+          }
+        : prev,
+    );
+    setFullRosterClients((prev) =>
+      prev ? mapClientMessageUnreadCleared(prev, clientId) : prev,
+    );
+  }, []);
+
+  const openClientMessage = useCallback(
+    (clientId: string) => {
+      markClientMessageRead(clientId);
+      setMessageClientId(clientId);
+      setSelected(null);
+      setSelectedLead(null);
+      setView("messages");
+    },
+    [markClientMessageRead],
+  );
+
   useEffect(() => {
     if (!profileMenuOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -669,12 +712,7 @@ export function CoachDashboard() {
                 setSelectedLead(null);
                 setView("clients");
               }}
-              onOpenMessage={(clientId) => {
-                setMessageClientId(clientId);
-                setSelected(null);
-                setSelectedLead(null);
-                setView("messages");
-              }}
+              onOpenMessage={openClientMessage}
               onOpenClient={(clientId, tab = "checkins") => {
                 void openClientProfile(clientId, tab);
               }}
@@ -817,12 +855,7 @@ export function CoachDashboard() {
                   totalLeads={leadCount}
                   onPick={openClient}
                   onPickLead={openLead}
-                  onOpenMessage={(clientId) => {
-                    setMessageClientId(clientId);
-                    setSelected(null);
-                    setSelectedLead(null);
-                    setView("messages");
-                  }}
+                  onOpenMessage={openClientMessage}
                   hasMoreClients={overview.clients_pagination?.has_more ?? false}
                   loadingMoreClients={loadingMoreClients}
                   onLoadMoreClients={() => void loadMoreClients()}
@@ -836,6 +869,7 @@ export function CoachDashboard() {
                 onAddClient={() => setShowAddClient(true)}
                 initialClientId={messageClientId}
                 onInitialClientHandled={() => setMessageClientId(null)}
+                onClientUnreadCleared={markClientMessageRead}
               />
             ) : view === "calls" ? (
               <CoachCallsPanel coachId={overview.coach.id} />

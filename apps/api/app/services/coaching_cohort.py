@@ -298,7 +298,7 @@ def _checkin_stats_for_clients(
         lambda: supa.table("coaching_daily_checkins")
         .select("client_id, date, submitted_at")
         .in_("client_id", client_ids)
-        .gte("date", yesterday)
+        .gte("date", _days_ago(14))
         .execute()
     ):
         cid = row.get("client_id")
@@ -314,35 +314,119 @@ def _checkin_stats_for_clients(
     return hit_yesterday_by, checked_in_today_by, last_activity_by
 
 
-def _unread_messages_for_clients(
+def _expanded_rollup_client_ids(
     supa: Any,
-    coach_id: str,
-    client_ids: List[str],
-) -> Dict[str, Dict[str, Any]]:
-    unread_message_by: Dict[str, Dict[str, Any]] = {}
-    if not client_ids:
-        return unread_message_by
-    for msg in _safe_rows(
-        lambda: supa.table("coaching_messages")
-        .select("from_client_id, body, created_at")
-        .eq("to_coach_id", coach_id)
-        .in_("from_client_id", client_ids)
-        .is_("read_at", "null")
-        .order("created_at", desc=True)
+    client_rows: List[Dict[str, Any]],
+    coach_full: Dict[str, Any],
+    *,
+    jn_coach: bool,
+) -> List[str]:
+    """Include sibling roster rows so Jacob & Nuno shared members roll up correctly."""
+    ids: set[str] = set()
+    for client in client_rows:
+        primary = str(client.get("id") or "").strip()
+        if not primary:
+            continue
+        ids.add(primary)
+        if jn_coach:
+            ids.update(_related_client_ids(supa, client, coach_full))
+    return sorted(ids)
+
+
+def _activity_ts_at_or_after(ts_raw: Any, cutoff: datetime) -> bool:
+    ts = str(ts_raw or "").strip()
+    if not ts:
+        return False
+    try:
+        parsed = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed >= cutoff
+
+
+def _merge_mobile_app_activity(
+    clients: List[Dict[str, Any]],
+    *,
+    workouts_by: Dict[str, int],
+    last_activity_by: Dict[str, str],
+    week_ago: str,
+) -> None:
+    """Fold linked FitFo app workouts into roster last-active + weekly counts."""
+    profile_to_client: Dict[str, str] = {}
+    for client in clients:
+        pid = str(client.get("profile_id") or "").strip()
+        cid = str(client.get("id") or "").strip()
+        if pid and cid:
+            profile_to_client[pid] = cid
+    profile_ids = sorted(profile_to_client.keys())
+    if not profile_ids:
+        return
+
+    week_start = datetime.combine(
+        date.fromisoformat(week_ago), datetime.min.time(), tzinfo=timezone.utc
+    )
+
+    def _touch(user_id: Any, ts_raw: Any, *, count_workout: bool) -> None:
+        cid = profile_to_client.get(str(user_id or "").strip())
+        if not cid:
+            return
+        ts = str(ts_raw or "").strip()
+        if not ts:
+            return
+        if cid not in last_activity_by or ts > last_activity_by[cid]:
+            last_activity_by[cid] = ts
+        if count_workout and _activity_ts_at_or_after(ts, week_start):
+            workouts_by[cid] = workouts_by.get(cid, 0) + 1
+
+    for row in _safe_rows(
+        lambda: get_coaching_supabase()
+        .table("completed_workouts")
+        .select("user_id, completed_at, created_at")
+        .in_("user_id", profile_ids)
+        .order("completed_at", desc=True)
+        .limit(1000)
         .execute()
     ):
-        cid = msg.get("from_client_id")
-        if not cid:
+        ts = row.get("completed_at") or row.get("created_at")
+        _touch(row.get("user_id"), ts, count_workout=True)
+
+    for row in _safe_rows(
+        lambda: get_coaching_supabase()
+        .table("saved_workouts")
+        .select("user_id, created_at")
+        .in_("user_id", profile_ids)
+        .order("created_at", desc=True)
+        .limit(500)
+        .execute()
+    ):
+        _touch(row.get("user_id"), row.get("created_at"), count_workout=False)
+
+
+def _canonicalize_client_activity_maps(
+    canonical_by_alias: Dict[str, str],
+    hit_yesterday_by: Dict[str, bool],
+    checked_in_today_by: Dict[str, bool],
+    last_activity_by: Dict[str, str],
+    workouts_by: Dict[str, int],
+) -> None:
+    """Merge sibling roster rows onto the canonical client shown in the dashboard."""
+    if not canonical_by_alias:
+        return
+    for raw_id, canonical in canonical_by_alias.items():
+        if raw_id == canonical:
             continue
-        bucket = unread_message_by.setdefault(
-            cid,
-            {"count": 0, "preview": None, "created_at": None},
-        )
-        bucket["count"] += 1
-        if bucket["preview"] is None:
-            bucket["preview"] = str(msg.get("body") or "")[:140] or None
-            bucket["created_at"] = msg.get("created_at")
-    return unread_message_by
+        if hit_yesterday_by.pop(raw_id, False):
+            hit_yesterday_by[canonical] = True
+        if checked_in_today_by.pop(raw_id, False):
+            checked_in_today_by[canonical] = True
+        ts = last_activity_by.pop(raw_id, None)
+        if ts and (canonical not in last_activity_by or ts > last_activity_by[canonical]):
+            last_activity_by[canonical] = ts
+        count = workouts_by.pop(raw_id, 0) or 0
+        if count:
+            workouts_by[canonical] = workouts_by.get(canonical, 0) + count
 
 
 def _merge_jacob_nuno_2on1_leads(
@@ -759,32 +843,48 @@ def get_cohort_overview(
         hit_yesterday_by.update(page_hit)
         checked_in_today_by.update(page_today)
         last_activity_by.update(page_activity)
-        unread_message_by.update(_unread_messages_for_clients(supa, coach["id"], all_ids))
 
     if rollup_ids:
+        rollup_id_set = {str(cid) for cid in rollup_ids}
+        rollup_rows = [c for c in all_clients if str(c.get("id") or "") in rollup_id_set]
+        expanded_rollup_ids = _expanded_rollup_client_ids(
+            supa, rollup_rows, coach_full, jn_coach=jn_coach
+        )
+        week_start = datetime.combine(
+            date.fromisoformat(week_ago), datetime.min.time(), tzinfo=timezone.utc
+        )
+
         for s in _safe_rows(
             lambda: supa.table("coaching_workout_sessions")
             .select("client_id, completed_at")
-            .in_("client_id", rollup_ids)
+            .in_("client_id", expanded_rollup_ids)
             .not_.is_("completed_at", "null")
-            .gte("completed_at", week_ago)
+            .gte("completed_at", _days_ago(60))
             .execute()
         ):
-            cid = canonical_by_alias.get(s["client_id"], s["client_id"])
-            workouts_by[cid] = workouts_by.get(cid, 0) + 1
+            raw_cid = s.get("client_id")
+            if not raw_cid:
+                continue
+            cid = canonical_by_alias.get(raw_cid, raw_cid)
             ts = s.get("completed_at")
             if ts and (cid not in last_activity_by or ts > last_activity_by[cid]):
                 last_activity_by[cid] = ts
+            if ts and _activity_ts_at_or_after(ts, week_start):
+                workouts_by[cid] = workouts_by.get(cid, 0) + 1
 
         for c in _safe_rows(
             lambda: supa.table("coaching_daily_checkins")
             .select("client_id, date, submitted_at")
-            .in_("client_id", rollup_ids)
+            .in_("client_id", expanded_rollup_ids)
             .gte("date", _days_ago(60 if not paginated else 14))
             .order("submitted_at", desc=True)
             .execute()
         ):
-            cid, ts = c["client_id"], c.get("submitted_at") or c.get("date")
+            raw_cid = c.get("client_id")
+            if not raw_cid:
+                continue
+            cid = canonical_by_alias.get(raw_cid, raw_cid)
+            ts = c.get("submitted_at") or c.get("date")
             if ts and (cid not in last_activity_by or ts > last_activity_by[cid]):
                 last_activity_by[cid] = ts
             if not paginated:
@@ -793,31 +893,12 @@ def get_cohort_overview(
                 if c.get("date") == today:
                     checked_in_today_by[cid] = True
 
-        if not paginated:
-            for msg in _safe_rows(
-                lambda: supa.table("coaching_messages")
-                .select("from_client_id, body, created_at")
-                .eq("to_coach_id", coach["id"])
-                .in_("from_client_id", rollup_ids)
-                .is_("read_at", "null")
-                .order("created_at", desc=True)
-                .execute()
-            ):
-                cid = msg.get("from_client_id")
-                if not cid:
-                    continue
-                bucket = unread_message_by.setdefault(
-                    cid,
-                    {"count": 0, "preview": None, "created_at": None},
-                )
-                bucket["count"] += 1
-                if bucket["preview"] is None:
-                    bucket["preview"] = str(msg.get("body") or "")[:140] or None
-                    bucket["created_at"] = msg.get("created_at")
-        elif detail_ids:
-            page_unread = _unread_messages_for_clients(supa, coach["id"], detail_ids)
-            for cid, info in page_unread.items():
-                unread_message_by[cid] = info
+        _merge_mobile_app_activity(
+            rollup_rows,
+            workouts_by=workouts_by,
+            last_activity_by=last_activity_by,
+            week_ago=week_ago,
+        )
 
     if detail_ids:
         for a in _safe_rows(
@@ -884,15 +965,17 @@ def get_cohort_overview(
             if cid and cid not in private_room_by:
                 private_room_by[cid] = room["id"]
 
-        for cid, info in _pending_direct_messages(coach["id"], private_rooms).items():
-            existing = unread_message_by.get(cid)
-            if not existing:
-                unread_message_by[cid] = info
-                continue
-            existing["count"] = max(existing.get("count") or 0, info.get("count") or 0)
-            if not existing.get("preview"):
-                existing["preview"] = info.get("preview")
-                existing["created_at"] = info.get("created_at")
+    native_unread_scope = (all_ids if paginated else rollup_ids) or []
+    if native_unread_scope:
+        _apply_native_direct_unread(coach["id"], native_unread_scope, unread_message_by)
+
+    _canonicalize_client_activity_maps(
+        canonical_by_alias,
+        hit_yesterday_by,
+        checked_in_today_by,
+        last_activity_by,
+        workouts_by,
+    )
 
     enriched = [
         _merge_client_enrichment(
@@ -1276,12 +1359,10 @@ def _current_program(
 
 
 def _pending_direct_messages(
-    coach_id: str, rooms: List[Dict[str, Any]]
+    coach_id: str, client_ids: List[str]
 ) -> Dict[str, Dict[str, Any]]:
-    """Clients whose latest direct message is from the member, not the coach."""
-    client_ids = sorted(
-        {str(room.get("client_id")) for room in rooms if room.get("client_id")}
-    )
+    """Clients whose latest native direct message is from the member, not the coach."""
+    client_ids = sorted({str(cid) for cid in client_ids if cid})
     if not client_ids:
         return {}
     try:
@@ -1321,6 +1402,20 @@ def _pending_direct_messages(
             "created_at": row.get("created_at"),
         }
     return pending
+
+
+def _apply_native_direct_unread(
+    coach_id: str,
+    client_ids: List[str],
+    unread_message_by: Dict[str, Dict[str, Any]],
+) -> None:
+    """Native direct chat is the source of truth for DM unread badges."""
+    pending = _pending_direct_messages(coach_id, client_ids)
+    for cid in client_ids:
+        if cid in pending:
+            unread_message_by[cid] = pending[cid]
+        else:
+            unread_message_by.pop(cid, None)
 
 
 def _linked_mobile_profile(profile_id: Optional[str]) -> Optional[Dict[str, Any]]:
