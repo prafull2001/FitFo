@@ -143,43 +143,70 @@ export function ProgramLogicPanel({
   };
   const str = (key: string) => {
     const v = logic[key];
-    return v == null ? null : String(v);
+    return v == null || v === "" ? null : String(v);
   };
+  const pretty = (v: string | null) => (v ? v.replace(/_/g, " ") : null);
+
+  const substitutions = (Array.isArray(logic.substitutions) ? logic.substitutions : [])
+    .filter((s): s is Record<string, unknown> => typeof s === "object" && s != null)
+    .map((s) => {
+      const bits = [`${String(s.replaced ?? "?")} → ${String(s.with ?? "?")}`];
+      if (s.day) bits.push(`(${String(s.day)})`);
+      if (s.reason) bits.push(`— ${String(s.reason)}`);
+      return bits.join(" ");
+    });
+
+  const rows: { label: string; value: string }[] = [];
+  const push = (label: string, value: string | null) => {
+    if (value) rows.push({ label, value });
+  };
+  push("Base template", str("base_template_name"));
+  push("Selected split", str("selected_split_label") || pretty(str("selected_split")));
+  push("Goal overlay", str("goal_overlay_label") || str("goal_overlay"));
+  push("Why this split", str("why_this_split") || str("match_reason"));
+  push("Progression", pretty(str("progression_model")));
+  push("Cardio plan", str("cardio_guidance_summary"));
+  push("Nutrition pairing", str("nutrition_pairing_summary"));
+  push("Deload", pretty(str("deload_strategy")));
+
+  const bullets = [
+    ...summary("injury_modifications"),
+    ...substitutions,
+    ...summary("adaptation_summary"),
+    ...summary("personalization_summary"),
+  ].slice(0, 8);
+  const warnings = summary("warnings");
 
   return (
     <View style={[styles.card, { marginBottom: 12 }]}>
       <Text style={styles.headerTitle} translate={false}>
         Program logic
       </Text>
-      {str("base_template_name") ? (
-        <View style={styles.ctxRow}>
+      {rows.map((r) => (
+        <View key={r.label} style={styles.ctxRow}>
           <Text style={styles.ctxLabel} translate={false}>
-            BASE TEMPLATE
+            {r.label.toUpperCase()}
           </Text>
-          <Text style={styles.ctxValue}>{str("base_template_name")}</Text>
+          <Text style={styles.ctxValue}>{r.value}</Text>
         </View>
-      ) : null}
-      {str("goal_overlay_label") || str("goal_overlay") ? (
-        <View style={styles.ctxRow}>
-          <Text style={styles.ctxLabel} translate={false}>
-            GOAL OVERLAY
-          </Text>
-          <Text style={styles.ctxValue}>{str("goal_overlay_label") || str("goal_overlay")}</Text>
-        </View>
-      ) : null}
-      {str("match_reason") ? (
-        <View style={styles.ctxRow}>
-          <Text style={styles.ctxLabel} translate={false}>
-            WHY
-          </Text>
-          <Text style={styles.ctxValue}>{str("match_reason")}</Text>
-        </View>
-      ) : null}
-      {summary("adaptation_summary").slice(0, 4).map((line, i) => (
+      ))}
+      {bullets.map((line, i) => (
         <Text key={`a-${i}`} style={styles.noteText}>
           • {line}
         </Text>
       ))}
+      {warnings.length ? (
+        <View style={styles.warnBox}>
+          <Text style={styles.warnLabel} translate={false}>
+            WARNINGS
+          </Text>
+          {warnings.slice(0, 5).map((w, i) => (
+            <Text key={`w-${i}`} style={styles.warnBody}>
+              {w}
+            </Text>
+          ))}
+        </View>
+      ) : null}
     </View>
   );
 }

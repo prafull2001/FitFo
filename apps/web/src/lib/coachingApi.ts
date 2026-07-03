@@ -2399,20 +2399,55 @@ export interface PlanReviewDetail {
   };
   nutrition_markdown: string | null;
   match_info: Record<string, unknown>;
-  client_context?: Record<string, unknown>;
+  client_context?: PlanReviewClientContext;
   program_logic?: {
+    generation_mode?: string;
     base_template_id?: string;
     base_template_name?: string;
     selected_split?: string;
+    selected_split_label?: string;
     goal_overlay?: string;
     goal_overlay_label?: string;
+    why_this_split?: string;
     match_reason?: string;
+    progression_model?: string;
+    cardio_guidance_summary?: string;
+    nutrition_pairing_summary?: string;
+    deload_strategy?: string;
+    injury_modifications?: string[];
+    substitutions?: Array<{ slot?: string; day?: string; replaced?: string; with?: string; reason?: string }>;
     native_template_days?: number;
     adapted_days?: number;
     adaptation_summary?: string[];
     personalization_summary?: string[];
     warnings?: string[];
   };
+}
+
+export interface PlanReviewClientContext {
+  goal?: string;
+  secondary_goal?: string;
+  experience_level?: string;
+  days_per_week?: number;
+  available_training_days?: number[];
+  training_day_names?: string[];
+  session_length?: string;
+  session_length_minutes?: number;
+  equipment?: string[];
+  injuries?: { pain_flags?: string[]; pain_notes?: string; pain_severity?: Record<string, string> };
+  avoid_exercises?: string[];
+  weak_points?: string[];
+  preferred_exercises?: string[];
+  disliked_exercises?: string[];
+  body_focus_areas?: string[];
+  motivation?: string;
+  coach_notes?: string[];
+  goal_detail?: string;
+  cardio_preference?: string;
+  nutrition_phase?: string;
+  schedule_constraints?: Record<string, unknown>;
+  intake_answers?: Record<string, unknown>;
+  onboarding_answers?: Record<string, unknown>;
 }
 
 export function listPlanReviews(): Promise<{ reviews: PlanReviewCard[] }> {

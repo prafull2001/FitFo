@@ -340,6 +340,7 @@ export function ProgramsPanel({
   const [clientDeep, setClientDeep] = useState<ClientDeepDive | null>(null);
   const [clientDeepLoading, setClientDeepLoading] = useState(false);
   const [reviewProgramLogic, setReviewProgramLogic] = useState<PlanReviewDetail["program_logic"] | null>(null);
+  const [reviewClientContext, setReviewClientContext] = useState<PlanReviewDetail["client_context"] | null>(null);
 
   const loadLibrary = async () => {
     setLibraryLoading(true);
@@ -490,6 +491,7 @@ export function ProgramsPanel({
       const detail = await fetchPlanReview(jobId);
       setReviewingJobId(jobId);
       setReviewProgramLogic(detail.program_logic ?? null);
+      setReviewClientContext(detail.client_context ?? null);
       setShowScratch(false);
       setProgramTarget("client");
       setSelectedClientId(detail.client_id);
@@ -697,6 +699,7 @@ export function ProgramsPanel({
           clientDeepLoading={clientDeepLoading}
           reviewingJobId={reviewingJobId}
           reviewProgramLogic={reviewProgramLogic}
+          reviewClientContext={reviewClientContext}
           selectedClientId={selectedClientId}
           onApplyAiWeeks={applyAiWeeks}
           onBack={() => {
@@ -1654,20 +1657,30 @@ function Chips(props: {
   );
 }
 
+const prettify = (value: string) => value.replace(/_/g, " ");
+
 function ProgramLogicPanel({ logic }: { logic: NonNullable<PlanReviewDetail["program_logic"]> }) {
   const rows = [
     logic.base_template_name ? { label: "Base template", value: logic.base_template_name } : null,
-    logic.selected_split ? { label: "Split", value: logic.selected_split.replace(/_/g, " ") } : null,
+    logic.selected_split_label || logic.selected_split
+      ? { label: "Selected split", value: logic.selected_split_label || prettify(logic.selected_split || "") }
+      : null,
     logic.goal_overlay_label || logic.goal_overlay
       ? { label: "Goal overlay", value: logic.goal_overlay_label || logic.goal_overlay || "" }
       : null,
+    logic.why_this_split || logic.match_reason
+      ? { label: "Why this split", value: logic.why_this_split || logic.match_reason || "" }
+      : null,
+    logic.progression_model ? { label: "Progression model", value: prettify(logic.progression_model) } : null,
+    logic.cardio_guidance_summary ? { label: "Cardio plan", value: logic.cardio_guidance_summary } : null,
+    logic.nutrition_pairing_summary ? { label: "Nutrition pairing", value: logic.nutrition_pairing_summary } : null,
+    logic.deload_strategy ? { label: "Deload strategy", value: prettify(logic.deload_strategy) } : null,
     logic.native_template_days != null && logic.adapted_days != null
       ? {
           label: "Days / week",
           value: `${logic.adapted_days} (native ${logic.native_template_days})`,
         }
       : null,
-    logic.match_reason ? { label: "Why this structure", value: logic.match_reason } : null,
   ].filter(Boolean) as { label: string; value: string }[];
 
   return (
@@ -1679,6 +1692,30 @@ function ProgramLogicPanel({ logic }: { logic: NonNullable<PlanReviewDetail["pro
           <p className="text-[13.5px] text-text-secondary">{r.value}</p>
         </div>
       ))}
+      {logic.injury_modifications?.length ? (
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">Injury modifications</p>
+          <ul className="mt-1 list-disc space-y-1 pl-4 text-[13px] text-text-secondary">
+            {logic.injury_modifications.map((item, i) => (
+              <li key={`im-${i}`}>{item}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {logic.substitutions?.length ? (
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">Substitutions</p>
+          <ul className="mt-1 list-disc space-y-1 pl-4 text-[13px] text-text-secondary">
+            {logic.substitutions.map((s, i) => (
+              <li key={`s-${i}`}>
+                {s.replaced} → {s.with}
+                {s.day ? ` (${s.day})` : ""}
+                {s.reason ? ` — ${s.reason}` : ""}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {logic.adaptation_summary?.length ? (
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">Adaptations</p>
@@ -1710,6 +1747,55 @@ function ProgramLogicPanel({ logic }: { logic: NonNullable<PlanReviewDetail["pro
   );
 }
 
+function ReviewClientContextPanel({ ctx }: { ctx: NonNullable<PlanReviewDetail["client_context"]> }) {
+  const list = (items?: string[]) =>
+    items && items.length ? items.map(prettify).join(", ") : null;
+  const rows = [
+    ctx.goal ? { label: "Goal", value: prettify(ctx.goal) } : null,
+    ctx.goal_detail ? { label: "Goal detail", value: ctx.goal_detail } : null,
+    ctx.experience_level ? { label: "Experience", value: prettify(ctx.experience_level) } : null,
+    ctx.days_per_week != null ? { label: "Days / week", value: String(ctx.days_per_week) } : null,
+    ctx.training_day_names?.length
+      ? { label: "Training days", value: ctx.training_day_names.join(", ") }
+      : null,
+    ctx.session_length_minutes != null
+      ? { label: "Session length", value: `${ctx.session_length_minutes} min` }
+      : null,
+    list(ctx.equipment) ? { label: "Equipment", value: list(ctx.equipment)! } : null,
+    ctx.injuries?.pain_flags?.length
+      ? {
+          label: "Injuries / pain",
+          value:
+            ctx.injuries.pain_flags.map(prettify).join(", ") +
+            (ctx.injuries.pain_notes ? ` — ${ctx.injuries.pain_notes}` : ""),
+        }
+      : null,
+    list(ctx.avoid_exercises) ? { label: "Avoid exercises", value: list(ctx.avoid_exercises)! } : null,
+    list(ctx.weak_points) ? { label: "Weak points", value: list(ctx.weak_points)! } : null,
+    list(ctx.preferred_exercises) ? { label: "Prefers", value: list(ctx.preferred_exercises)! } : null,
+    list(ctx.disliked_exercises) ? { label: "Dislikes", value: list(ctx.disliked_exercises)! } : null,
+    ctx.motivation ? { label: "Motivation", value: ctx.motivation } : null,
+    ctx.cardio_preference ? { label: "Cardio preference", value: prettify(ctx.cardio_preference) } : null,
+    ctx.nutrition_phase ? { label: "Nutrition phase", value: prettify(ctx.nutrition_phase) } : null,
+    ctx.coach_notes?.length ? { label: "Notes", value: ctx.coach_notes.join(" · ") } : null,
+  ].filter(Boolean) as { label: string; value: string }[];
+
+  if (!rows.length) return null;
+  return (
+    <section className={`${panelCard} space-y-3`}>
+      <h3 className="text-[15px] font-semibold text-text-primary">Client context</h3>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {rows.map((r) => (
+          <div key={r.label}>
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">{r.label}</p>
+            <p className="text-[13.5px] text-text-secondary">{r.value}</p>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function BuildStep(props: {
   draft: Draft;
   activeWeek: number;
@@ -1720,6 +1806,7 @@ function BuildStep(props: {
   clientDeepLoading: boolean;
   reviewingJobId: string | null;
   reviewProgramLogic: PlanReviewDetail["program_logic"] | null;
+  reviewClientContext: PlanReviewDetail["client_context"] | null;
   selectedClientId: string | null;
   onApplyAiWeeks: (weeks: ProgramWeek[]) => void;
   onBack: () => void;
@@ -1735,6 +1822,7 @@ function BuildStep(props: {
     clientDeepLoading,
     reviewingJobId,
     reviewProgramLogic,
+    reviewClientContext,
     selectedClientId,
     onApplyAiWeeks,
     onBack,
@@ -1746,7 +1834,12 @@ function BuildStep(props: {
 
   return (
     <div className="space-y-3">
-      {reviewingJobId && reviewProgramLogic ? <ProgramLogicPanel logic={reviewProgramLogic} /> : null}
+      {reviewingJobId && (reviewClientContext || reviewProgramLogic) ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          {reviewClientContext ? <ReviewClientContextPanel ctx={reviewClientContext} /> : null}
+          {reviewProgramLogic ? <ProgramLogicPanel logic={reviewProgramLogic} /> : null}
+        </div>
+      ) : null}
       {/* AI agent + client context sit at the very top of the editor. */}
       <div className={`grid gap-4 ${hasClientContext ? "lg:grid-cols-[1fr_340px]" : ""}`}>
         <AiProgramEditBox

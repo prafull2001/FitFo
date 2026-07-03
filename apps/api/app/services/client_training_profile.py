@@ -45,6 +45,9 @@ PROFILE_EXTRA_KEYS: tuple[str, ...] = (
     "recent_consistency", "days_per_week", "session_length", "current_lifts", "body_data",
     "current_split", "keep_current_split", "custom_split_notes",
     "secondary_goal", "pain_severity",
+    # Preference fields the dynamic program builder reads.
+    "preferred_exercises", "disliked_exercises", "body_focus_areas",
+    "motivation", "goal_detail",
 )
 
 _CONSISTENCY_VALUES = {
@@ -304,6 +307,14 @@ def validate_client_training_profile(p: ClientTrainingProfile) -> list[str]:
     return issues
 
 
+_DAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+_SESSION_MINUTES_BY_BUCKET = {
+    "under_45": 40, "fortyfive_to_60": 50, "sixty_to_75": 65,
+    "seventyfive_to_90": 80, "no_preference": 60,
+}
+
+
 @dataclass
 class ClientProgramContext:
     """Normalized client context for matching, adaptation, validation, and coach UI."""
@@ -315,8 +326,24 @@ class ClientProgramContext:
     preferred_exercises: tuple[str, ...] = ()
     disliked_exercises: tuple[str, ...] = ()
     body_focus_areas: tuple[str, ...] = ()
+    schedule_constraints: dict = field(default_factory=dict)
     intake_answers: dict = field(default_factory=dict)
     onboarding_answers: dict = field(default_factory=dict)
+
+    @property
+    def session_length_minutes(self) -> int:
+        intake = self.snapshot.get("intake") if isinstance(self.snapshot.get("intake"), dict) else {}
+        try:
+            minutes = int(intake.get("time_per_session"))
+            if 20 <= minutes <= 150:
+                return minutes
+        except (TypeError, ValueError):
+            pass
+        return _SESSION_MINUTES_BY_BUCKET.get(self.profile.session_length, 60)
+
+    @property
+    def training_day_names(self) -> list[str]:
+        return [_DAY_NAMES[d] for d in self.profile.available_days if 0 <= d <= 6]
 
     def to_review_dict(self) -> dict:
         p = self.profile
@@ -326,7 +353,9 @@ class ClientProgramContext:
             "experience_level": p.experience_level,
             "days_per_week": p.days_per_week,
             "available_training_days": list(p.available_days),
+            "training_day_names": self.training_day_names,
             "session_length": p.session_length,
+            "session_length_minutes": self.session_length_minutes,
             "equipment": list(p.equipment),
             "injuries": {"pain_flags": list(p.pain_flags), "pain_notes": p.pain_notes,
                          "pain_severity": dict(p.pain_severity)},
@@ -340,6 +369,7 @@ class ClientProgramContext:
             "goal_detail": self.goal_detail,
             "cardio_preference": p.cardio_preference,
             "nutrition_phase": p.nutrition_phase,
+            "schedule_constraints": dict(self.schedule_constraints),
             "intake_answers": self.intake_answers,
             "onboarding_answers": self.onboarding_answers,
         }
@@ -352,6 +382,15 @@ def build_client_program_context(snapshot: Mapping[str, Any]) -> ClientProgramCo
     extra = intake.get("extra") if isinstance(intake.get("extra"), dict) else {}
     mobile = snapshot.get("mobile") if isinstance(snapshot.get("mobile"), dict) else {}
     onboarding = mobile.get("onboarding") if isinstance(mobile.get("onboarding"), dict) else {}
+    if not onboarding:
+        # build_context_snapshot flattens mobile onboarding into snapshot["profile"].
+        prof = snapshot.get("profile") if isinstance(snapshot.get("profile"), dict) else {}
+        onboarding = {
+            k: prof.get(k) for k in (
+                "goals", "experience_level", "training_split", "custom_split_notes",
+                "days_per_week", "available_equipment",
+            ) if prof.get(k) not in (None, "", [], {})
+        }
     constraints = snapshot.get("client_constraints") if isinstance(snapshot.get("client_constraints"), dict) else {}
 
     goal_detail = str(
@@ -378,6 +417,8 @@ def build_client_program_context(snapshot: Mapping[str, Any]) -> ClientProgramCo
     }
     intake_answers["extra"] = {k: extra.get(k) for k in PROFILE_EXTRA_KEYS if extra.get(k) is not None}
 
+    schedule = constraints.get("schedule") if isinstance(constraints.get("schedule"), dict) else {}
+
     return ClientProgramContext(
         profile=profile,
         snapshot=dict(snapshot),
@@ -387,6 +428,7 @@ def build_client_program_context(snapshot: Mapping[str, Any]) -> ClientProgramCo
         preferred_exercises=_list("preferred_exercises"),
         disliked_exercises=_list("disliked_exercises"),
         body_focus_areas=_list("body_focus_areas") or profile.weak_points,
+        schedule_constraints=dict(schedule),
         intake_answers=intake_answers,
         onboarding_answers={k: onboarding.get(k) for k in onboarding if onboarding.get(k) is not None},
     )
