@@ -1,0 +1,14 @@
+[Unit]
+Description=HAProxy load balancer for FitFo API
+After=network.target fitfo-api@8001.service fitfo-api@8002.service fitfo-api@8003.service fitfo-api@8004.service
+Wants=fitfo-api@8001.service fitfo-api@8002.service fitfo-api@8003.service fitfo-api@8004.service
+
+[Service]
+Type=notify
+ExecStart=/usr/sbin/haproxy -Ws -f /etc/haproxy/haproxy.cfg
+ExecReload=/usr/sbin/haproxy -Ws -f /etc/haproxy/haproxy.cfg -sf $MAINPID
+Restart=always
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

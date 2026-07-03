@@ -1,0 +1,29 @@
+# FitFo API — systemd template for multi-instance deployment behind HAProxy
+#
+# Install:
+#   sudo cp fitfo-api@.service /etc/systemd/system/
+#   sudo cp -r fitfo-api@8001.service.d /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now fitfo-api@{8001,8002,8003,8004}
+#
+# Only instance 8001 runs the notification scheduler (see drop-in override).
+
+[Unit]
+Description=FitFo API (port %i)
+After=network.target
+
+[Service]
+Type=simple
+User=fitfo
+Group=fitfo
+WorkingDirectory=/opt/FitFo/apps/api
+EnvironmentFile=/opt/FitFo/apps/api/.env
+Environment=INSTANCE_ID=api-%i
+Environment=DISABLE_NOTIFICATION_SCHEDULER=1
+ExecStart=/opt/FitFo/apps/api/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port %i --workers 2
+Restart=always
+RestartSec=3
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

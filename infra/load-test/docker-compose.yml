@@ -1,0 +1,99 @@
+# Local HAProxy + multi-replica API stack for load testing.
+#
+# Usage:
+#   cp ../../apps/api/.env.example ../../apps/api/.env   # fill in secrets
+#   docker compose up --build -d
+#   open http://localhost:8404/stats   # HAProxy dashboard
+#   open http://localhost:8089         # Locust UI
+#
+# Run a 14k-user test (headless):
+#   docker compose run --rm locust \
+#     -f /mnt/locust/locustfile.py \
+#     --headless -u 14000 -r 500 -t 5m \
+#     --host http://haproxy:80
+
+name: fitfo-load-test
+
+x-api-common: &api-common
+  build:
+    context: ../../apps/api
+    dockerfile: Dockerfile
+  env_file:
+    - path: ../../apps/api/.env
+      required: false
+  environment:
+    CELERY_BROKER_URL: redis://redis:6379/0
+    DISABLE_NOTIFICATION_SCHEDULER: "1"
+  depends_on:
+    redis:
+      condition: service_healthy
+  restart: unless-stopped
+
+services:
+  redis:
+    image: redis:7-alpine
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  api-1:
+    <<: *api-common
+    environment:
+      CELERY_BROKER_URL: redis://redis:6379/0
+      DISABLE_NOTIFICATION_SCHEDULER: "1"
+      INSTANCE_ID: api-1
+
+  api-2:
+    <<: *api-common
+    environment:
+      CELERY_BROKER_URL: redis://redis:6379/0
+      DISABLE_NOTIFICATION_SCHEDULER: "1"
+      INSTANCE_ID: api-2
+
+  api-3:
+    <<: *api-common
+    environment:
+      CELERY_BROKER_URL: redis://redis:6379/0
+      DISABLE_NOTIFICATION_SCHEDULER: "1"
+      INSTANCE_ID: api-3
+
+  api-4:
+    <<: *api-common
+    environment:
+      CELERY_BROKER_URL: redis://redis:6379/0
+      # Only one replica runs the notification scheduler
+      DISABLE_NOTIFICATION_SCHEDULER: "0"
+      INSTANCE_ID: api-4
+
+  haproxy:
+    image: haproxy:3.0-alpine
+    ports:
+      - "8080:80"
+      - "8404:8404"
+    volumes:
+      - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    depends_on:
+      - api-1
+      - api-2
+      - api-3
+      - api-4
+    restart: unless-stopped
+
+  locust:
+    build:
+      context: ./locust
+    ports:
+      - "8089:8089"
+    volumes:
+      - ./locust:/mnt/locust:ro
+    environment:
+      LOCUST_HOST: http://haproxy:80
+      # Optional: bearer token for authenticated endpoints
+      LOAD_TEST_TOKEN: ${LOAD_TEST_TOKEN:-}
+    depends_on:
+      - haproxy
+    profiles:
+      - locust

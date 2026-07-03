@@ -36,6 +36,7 @@ from app.routers import (
     csv_imports,
     exercises,
     feedback,
+    health,
     ingest,
     instagram,
     jobs,
@@ -79,16 +80,23 @@ def _web_allowed_origins() -> list[str]:
     return list(dict.fromkeys([*_DEFAULT_WEB_ALLOWED_ORIGINS, *env_origins]))
 
 
+def _scheduler_enabled() -> bool:
+    raw = (os.environ.get("DISABLE_NOTIFICATION_SCHEDULER") or "").strip().lower()
+    return raw not in ("1", "true", "yes")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Trial / conversion push notifications run in-process via APScheduler.
-    # Single API instance today; if you scale to >1 worker, add a DB-backed
-    # advisory lock around fire_* or move to Celery beat — schema unchanged.
-    notification_scheduler.start_scheduler()
+    # Only one replica should run the scheduler — set DISABLE_NOTIFICATION_SCHEDULER=1
+    # on all other instances behind HAProxy.
+    if _scheduler_enabled():
+        notification_scheduler.start_scheduler()
     try:
         yield
     finally:
-        notification_scheduler.shutdown_scheduler()
+        if _scheduler_enabled():
+            notification_scheduler.shutdown_scheduler()
 
 
 app = FastAPI(title="LiftSync API", version="0.1.0", lifespan=lifespan)
@@ -101,6 +109,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(health.router)
 app.include_router(app_config.router)
 app.include_router(auth.router)
 app.include_router(billing.router)
@@ -142,7 +151,3 @@ app.include_router(revenuecat.router)
 app.include_router(whop_webhooks.router)
 app.include_router(whop_webhooks.router, prefix="/api/v1")
 
-
-@app.get("/health")
-def health():
-    return {"status": "ok"}
