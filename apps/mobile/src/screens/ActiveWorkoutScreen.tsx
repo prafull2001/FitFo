@@ -111,8 +111,6 @@ interface ActiveWorkoutScreenProps {
   onRenameWorkout?: (title: string) => void;
   coachMessages: CoachChatMessage[];
   setCoachMessages: Dispatch<SetStateAction<CoachChatMessage[]>>;
-  onCoachButtonMeasured?: (rect: { x: number; y: number; width: number; height: number } | null) => void;
-  coachOpenRequestId?: number;
   hubTourStep?: "active_scroll" | "finish_workout" | null;
   onHubTourFinishButtonMeasured?: (rect: { x: number; y: number; width: number; height: number } | null) => void;
   onHubTourListViewportMeasured?: (rect: { x: number; y: number; width: number; height: number } | null) => void;
@@ -204,8 +202,6 @@ export function ActiveWorkoutScreen({
   onRenameWorkout,
   coachMessages,
   setCoachMessages,
-  onCoachButtonMeasured,
-  coachOpenRequestId = 0,
   themeMode,
   unitSystem = "imperial",
   onUnitSystemChange,
@@ -299,8 +295,6 @@ export function ActiveWorkoutScreen({
   const progress = useMemo(() => countProgress(exercises), [exercises]);
 
   // ── Refs ────────────────────────────────────────────────────────────────────
-  const coachButtonRef = useRef<View | null>(null);
-  const lastCoachOpenRequestIdRef = useRef(coachOpenRequestId);
   const coachRecRequestIdRef = useRef(0);
   const liveActivityLastPayloadRef = useRef<string | null>(null);
 
@@ -438,13 +432,6 @@ export function ActiveWorkoutScreen({
     }
   }, [cursor, progress.done, progress.total]);
 
-  // ── Coach sheet: open programmatically ─────────────────────────────────────
-  useEffect(() => {
-    if (coachOpenRequestId === lastCoachOpenRequestIdRef.current) return;
-    lastCoachOpenRequestIdRef.current = coachOpenRequestId;
-    if (coachOpenRequestId > 0) setCoachOpen(true);
-  }, [coachOpenRequestId]);
-
   // ── Live Activity ───────────────────────────────────────────────────────────
   const liveActivityProgress = useMemo(
     () =>
@@ -480,23 +467,6 @@ export function ActiveWorkoutScreen({
     liveActivityLastPayloadRef.current = key;
     void LiveWorkoutActivity.start(payload);
   }, [liveActivityProgress, session.title]);
-
-  // ── Coach button measurement ────────────────────────────────────────────────
-  const measureCoachButton = useCallback(() => {
-    if (!onCoachButtonMeasured) return;
-    coachButtonRef.current?.measureInWindow?.((x, y, width, height) => {
-      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(width) || !Number.isFinite(height)) {
-        onCoachButtonMeasured(null);
-        return;
-      }
-      onCoachButtonMeasured({ x, y, width, height });
-    });
-  }, [onCoachButtonMeasured]);
-
-  useEffect(() => {
-    const id = requestAnimationFrame(measureCoachButton);
-    return () => cancelAnimationFrame(id);
-  }, [measureCoachButton]);
 
   // ── Coach workout context ───────────────────────────────────────────────────
   const coachWorkoutContext = useMemo<ChatWorkoutContext>(
@@ -824,7 +794,6 @@ export function ActiveWorkoutScreen({
         onCoach={() => setCoachOpen(true)}
         onOverview={() => setShowOverview(true)}
         onFinish={() => setShowFinish(true)}
-        coachButtonRef={coachButtonRef}
         onUnitSystemChange={onUnitSystemChange ? handleWeightUnitSystemChange : undefined}
         unitSystem={onUnitSystemChange ? unitSystem : undefined}
       />

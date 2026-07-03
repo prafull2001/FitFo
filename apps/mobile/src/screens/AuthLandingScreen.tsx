@@ -73,10 +73,13 @@ import {
   type EquipmentToken,
 } from "../lib/equipment";
 
-// WELCOME(0) → SEX(1) → DOB(2) → GOALS(3) → GOAL INSIGHT(4) → WEIGHT(5)
-// → HEIGHT(6) → EXPERIENCE(7) → FREQUENCY(8) → LOCK-IN(9) → HANDLE(10) → AUTH(11).
-const AUTH_SLIDE_INDEX = 11;
-const ONBOARDING_STEP_COUNT = AUTH_SLIDE_INDEX - 1;
+// WELCOME(0) → SIGNUP INTRO(1, login-without-account) → SEX(2) → DOB(3) → GOALS(4)
+// → GOAL INSIGHT(5) → WEIGHT(6) → HEIGHT(7) → EXPERIENCE(8) → FREQUENCY(9)
+// → LOCK-IN(10) → HANDLE(11) → AUTH(12).
+const SIGNUP_INTRO_SLIDE_INDEX = 1;
+const FIRST_ONBOARDING_SLIDE_INDEX = 2;
+const AUTH_SLIDE_INDEX = 12;
+const ONBOARDING_STEP_COUNT = 10;
 const USERNAME_RE = /^[a-z0-9](?:[a-z0-9_]{1,18}[a-z0-9])$/;
 /** Async availability check is debounced to avoid hammering the API. */
 const USERNAME_AVAILABILITY_DEBOUNCE_MS = 350;
@@ -176,7 +179,9 @@ interface AuthLandingScreenProps {
   /** Coaches sign in through their own flow, separate from athlete onboarding. */
   onSelectCoach?: () => void;
   onSelectMode: (mode: Exclude<AuthMode, "otp">) => void;
+  onSignupOnboardingFromLoginChange?: (active: boolean) => void;
   onThemeModeChange?: (mode: ThemeMode) => void;
+  signupOnboardingFromLogin?: boolean;
   /**
    * Notifies the app shell when the athlete toggles between metric/imperial
    * during onboarding so workout-flow components stay in sync without waiting
@@ -343,8 +348,10 @@ export function AuthLandingScreen({
   onProposedUsernameChange,
   onSelectCoach,
   onSelectMode,
+  onSignupOnboardingFromLoginChange,
   onThemeModeChange,
   onUnitSystemChange,
+  signupOnboardingFromLogin = false,
   themeMode = "dark",
 }: AuthLandingScreenProps) {
   const { width, height } = useWindowDimensions();
@@ -353,7 +360,9 @@ export function AuthLandingScreen({
   const authTheme = useMemo(() => createAuthTheme(themeMode), [themeMode]);
   const { colors, styles } = authTheme;
   const scrollRef = useRef<ScrollView>(null);
+  const authScrollRef = useRef<ScrollView>(null);
   const previousIndexRef = useRef(activeIndex);
+  const [authKeyboardHeight, setAuthKeyboardHeight] = useState(0);
   const themePromptCompletedRef = useRef(false);
   const isReviewMode = Boolean(onCompleteReview);
   const initialBirthDateParts = getBirthDatePartsFromPayload(
@@ -465,6 +474,38 @@ export function AuthLandingScreen({
     }, 0);
     return () => clearTimeout(id);
   }, [activeIndex, width]);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+
+    const showSub = Keyboard.addListener(showEvent, (event) => {
+      setAuthKeyboardHeight(event.endCoordinates.height);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setAuthKeyboardHeight(0);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  const scrollAuthFormIntoView = useCallback(() => {
+    if (activeIndex !== AUTH_SLIDE_INDEX) {
+      return;
+    }
+    requestAnimationFrame(() => {
+      authScrollRef.current?.scrollToEnd({ animated: true });
+    });
+  }, [activeIndex]);
+
+  useEffect(() => {
+    if (authKeyboardHeight > 0 && activeIndex === AUTH_SLIDE_INDEX) {
+      scrollAuthFormIntoView();
+    }
+  }, [activeIndex, authKeyboardHeight, scrollAuthFormIntoView]);
 
   const parsedBirthMonth = Number.parseInt(birthMonth, 10);
   const parsedBirthDay = Number.parseInt(birthDay, 10);
@@ -643,7 +684,7 @@ export function AuthLandingScreen({
       return;
     }
     if (
-      activeIndex === 2 &&
+      activeIndex === 3 &&
       onThemeModeChange &&
       !isReviewMode &&
       !themePromptCompletedRef.current
@@ -664,23 +705,23 @@ export function AuthLandingScreen({
 
   const getOnboardingSlideSnapshot = (slideIndex: number): string => {
     switch (slideIndex) {
-      case 1:
-        return sex ?? "";
       case 2:
-        return birthDateIso ?? "";
+        return sex ?? "";
       case 3:
+        return birthDateIso ?? "";
+      case 4:
         return [...selectedGoals].sort().join(",");
-      case 5:
-        return unitSystem === "metric" ? weightKg : weightLbs;
       case 6:
+        return unitSystem === "metric" ? weightKg : weightLbs;
+      case 7:
         return unitSystem === "metric"
           ? heightCm
           : `${heightFeet}-${heightInches}`;
-      case 7:
-        return experienceLevel;
       case 8:
+        return experienceLevel;
+      case 9:
         return String(daysPerWeek);
-      case 10:
+      case 11:
         return `${cleanProposedUsername}|${usernameAvailability ?? ""}`;
       default:
         return "";
@@ -689,20 +730,20 @@ export function AuthLandingScreen({
 
   const isOnboardingSlideComplete = (slideIndex: number): boolean => {
     switch (slideIndex) {
-      case 1:
-        return Boolean(sex);
       case 2:
-        return hasValidBirthDate;
+        return Boolean(sex);
       case 3:
+        return hasValidBirthDate;
+      case 4:
         return selectedGoals.length > 0;
-      case 5:
-        return hasValidWeight;
       case 6:
-        return hasValidHeight;
+        return hasValidWeight;
       case 7:
+        return hasValidHeight;
       case 8:
+      case 9:
         return true;
-      case 10:
+      case 11:
         return canContinueFromUsername;
       default:
         return false;
@@ -710,7 +751,7 @@ export function AuthLandingScreen({
   };
 
   const onboardingAutoAdvanceDelayMs = (slideIndex: number): number => {
-    if (slideIndex === 2 || slideIndex === 5 || slideIndex === 6 || slideIndex === 10) {
+    if (slideIndex === 3 || slideIndex === 6 || slideIndex === 7 || slideIndex === 11) {
       return 500;
     }
     return 350;
@@ -730,7 +771,7 @@ export function AuthLandingScreen({
       autoAdvanceTimerRef.current = null;
     }
 
-    if (activeIndex < 1 || activeIndex >= AUTH_SLIDE_INDEX) {
+    if (activeIndex < FIRST_ONBOARDING_SLIDE_INDEX || activeIndex >= AUTH_SLIDE_INDEX) {
       onboardingSlideIndexRef.current = activeIndex;
       onboardingAnswerSnapshotRef.current = getOnboardingSlideSnapshot(activeIndex);
       return;
@@ -751,12 +792,12 @@ export function AuthLandingScreen({
 
     // Milestones, multi-select, height, frequency, handle — wait for Continue.
     if (
-      activeIndex === 3 ||
       activeIndex === 4 ||
-      activeIndex === 6 ||
-      activeIndex === 8 ||
+      activeIndex === 5 ||
+      activeIndex === 7 ||
       activeIndex === 9 ||
-      activeIndex === 10
+      activeIndex === 10 ||
+      activeIndex === 11
     ) {
       return;
     }
@@ -810,10 +851,27 @@ export function AuthLandingScreen({
     weightKg,
     weightLbs,
   ]);
-  const back = () => goTo(activeIndex - 1);
+  const back = () => {
+    if (activeIndex === SIGNUP_INTRO_SLIDE_INDEX && signupOnboardingFromLogin) {
+      onSignupOnboardingFromLoginChange?.(false);
+      goTo(AUTH_SLIDE_INDEX);
+      onSelectMode("login");
+      return;
+    }
+    if (activeIndex === FIRST_ONBOARDING_SLIDE_INDEX) {
+      goTo(signupOnboardingFromLogin ? SIGNUP_INTRO_SLIDE_INDEX : 0);
+      return;
+    }
+    goTo(activeIndex - 1);
+  };
 
   const handleGetStarted = () => {
-    goTo(1);
+    onSignupOnboardingFromLoginChange?.(false);
+    goTo(FIRST_ONBOARDING_SLIDE_INDEX);
+  };
+
+  const handleSignupIntroContinue = () => {
+    goTo(FIRST_ONBOARDING_SLIDE_INDEX);
   };
 
   const handleThemeModalContinue = () => {
@@ -883,11 +941,19 @@ export function AuthLandingScreen({
     "Intermediate";
   const primaryGoalLabel =
     goals.find((goal) => goal.value === primaryGoalValue)?.label ?? "your goals";
+  const isAuthSlideActive = activeIndex === AUTH_SLIDE_INDEX;
+  const isAuthKeyboardVisible = isAuthSlideActive && authKeyboardHeight > 0;
 
   return (
     <AuthThemeContext.Provider value={authTheme}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior={
+          isAuthSlideActive
+            ? undefined
+            : Platform.OS === "ios"
+              ? "padding"
+              : undefined
+        }
         style={styles.root}
       >
       <ScrollView
@@ -1032,6 +1098,14 @@ export function AuthLandingScreen({
           </LinearGradient>
         </View>
 
+        {/* Login redirect — no account yet */}
+        <SignupOnboardingIntroSlide
+          back={back}
+          next={handleSignupIntroContinue}
+          phone={phoneNumber.trim() || initialPhoneNumber?.trim() || undefined}
+          width={width}
+        />
+
         {/* 01 / SEX */}
         <StepSlide
           back={back}
@@ -1142,7 +1216,7 @@ export function AuthLandingScreen({
           back={back}
           code="INSIGHT"
           index={4}
-          isActive={activeIndex === 4}
+          isActive={activeIndex === 5}
           next={next}
           subtitle="Based on what you told us."
           title="You're in the right place."
@@ -1151,7 +1225,7 @@ export function AuthLandingScreen({
           <View style={styles.milestoneHero}>
             <AnimatedMilestoneIcon
               icon={primaryGoalHelp.icon}
-              isActive={activeIndex === 4}
+              isActive={activeIndex === 5}
             />
             <Text style={styles.milestoneLead}>
               FitFo helps with{" "}
@@ -1163,7 +1237,7 @@ export function AuthLandingScreen({
             {primaryGoalHelp.bullets.map((bullet, bulletIndex) => (
               <MilestoneBullet
                 index={bulletIndex}
-                isActive={activeIndex === 4}
+                isActive={activeIndex === 5}
                 key={bullet}
                 text={bullet}
               />
@@ -1281,7 +1355,7 @@ export function AuthLandingScreen({
           back={back}
           code="LOCKIN"
           index={9}
-          isActive={activeIndex === 9}
+          isActive={activeIndex === 10}
           next={next}
           subtitle="Your training profile is ready."
           title="We built your starting point."
@@ -1291,7 +1365,7 @@ export function AuthLandingScreen({
             daysPerWeek={daysPerWeek}
             experienceLabel={experienceLabel}
             goalLabel={primaryGoalLabel}
-            isActive={activeIndex === 9}
+            isActive={activeIndex === 10}
           />
           <Text
             adjustsFontSizeToFit
@@ -1358,36 +1432,56 @@ export function AuthLandingScreen({
         </StepSlide>
 
         <View style={[styles.slide, { width }]}>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+            style={styles.authSlideKeyboardRoot}
+          >
           <ScrollView
+            ref={authScrollRef}
+            automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             style={styles.authSlideScroll}
             contentContainerStyle={[
               styles.authSlideScrollContent,
-              Platform.OS === "android" || insets.bottom > 0
-                ? { paddingBottom: 36 + insets.bottom + 10 }
-                : null,
+              isAuthKeyboardVisible ? styles.authSlideScrollContentKeyboard : null,
+              {
+                paddingBottom:
+                  Math.max(insets.bottom, 16) +
+                  (isAuthKeyboardVisible ? authKeyboardHeight * 0.15 + 24 : 36),
+              },
             ]}
           >
             <View style={styles.authSlideMain}>
-              <Text style={styles.authTitle}>
+              <Text
+                style={[
+                  styles.authTitle,
+                  isAuthKeyboardVisible ? styles.authTitleKeyboard : null,
+                ]}
+              >
                 {isReviewMode && !isReviewAuthSlide
                   ? "Review\nYour Setup"
                   : authMode === "login"
-                    ? "Welcome\nBack"
-                    : "Save\nYour Setup"}
+                    ? isAuthKeyboardVisible
+                      ? "Welcome Back"
+                      : "Welcome\nBack"
+                    : isAuthKeyboardVisible
+                      ? "Save Your Setup"
+                      : "Save\nYour Setup"}
                 <Text style={styles.authDot}>.</Text>
               </Text>
-              <Text style={styles.authSub}>
-                {isReviewMode && !isReviewAuthSlide
-                  ? "Make any changes you want, then continue to Instagram."
-                  : authMode === "login"
-                  ? "Log in to pick up where you left off."
-                  : "Create an account so your progress syncs."}
-              </Text>
+              {isAuthKeyboardVisible ? null : (
+                <Text style={styles.authSub}>
+                  {isReviewMode && !isReviewAuthSlide
+                    ? "Make any changes you want, then continue to Instagram."
+                    : authMode === "login"
+                    ? "Log in to pick up where you left off."
+                    : "Create an account so your progress syncs."}
+                </Text>
+              )}
 
               {isReviewMode && !isReviewAuthSlide ? null : (
-                <View style={styles.tabs}>
+                <View style={[styles.tabs, isAuthKeyboardVisible ? styles.tabsKeyboard : null]}>
                   <Pressable onPress={() => onSelectMode("signup")} style={[styles.tab, authMode === "signup" && styles.tabActive]}>
                     <Text style={[styles.tabText, authMode === "signup" && styles.tabTextActive]}>Sign Up</Text>
                   </Pressable>
@@ -1431,6 +1525,7 @@ export function AuthLandingScreen({
                     icon="person-outline"
                     label="Full Name"
                     onChangeText={setFullName}
+                    onFocus={scrollAuthFormIntoView}
                     placeholder="Alex Rivera"
                     value={fullName}
                   />
@@ -1441,6 +1536,7 @@ export function AuthLandingScreen({
                   keyboardType="phone-pad"
                   label="Phone Number"
                   onChangeText={setPhoneNumber}
+                  onFocus={scrollAuthFormIntoView}
                   placeholder="+1 (555) 000-0000"
                   value={phoneNumber}
                 />
@@ -1505,6 +1601,7 @@ export function AuthLandingScreen({
               </Text>
             </Text>
           </ScrollView>
+          </KeyboardAvoidingView>
         </View>
       </ScrollView>
       </KeyboardAvoidingView>
@@ -1965,6 +2062,61 @@ function ProfileAssemblyAnimation({
             </Animated.View>
           );
         })}
+      </View>
+    </View>
+  );
+}
+
+function SignupOnboardingIntroSlide({
+  back,
+  next,
+  phone,
+  width,
+}: {
+  back: () => void;
+  next: () => void;
+  phone?: string;
+  width: number;
+}) {
+  const { colors, styles } = useAuthTheme();
+  const insets = useSafeAreaInsets();
+
+  return (
+    <View style={[styles.slide, { width }]}>
+      <View
+        style={[
+          styles.signupIntroSlide,
+          { paddingBottom: Math.max(insets.bottom, 16) + 20 },
+        ]}
+      >
+        <View style={styles.signupIntroBody}>
+          <Text style={styles.signupIntroTitle}>
+            No account
+            {"\n"}
+            found
+            <Text style={styles.signupIntroDot}>.</Text>
+          </Text>
+          <Text style={styles.signupIntroCopy}>
+            {phone
+              ? `Nothing linked to ${phone}. Complete onboarding to create your profile.`
+              : "Nothing linked to that number. Complete onboarding to create your profile."}
+          </Text>
+        </View>
+        <View style={styles.signupIntroFooter}>
+          <Pressable
+            accessibilityLabel="Go back"
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={back}
+            style={({ pressed }) => [
+              styles.backButton,
+              pressed ? styles.pressed : null,
+            ]}
+          >
+            <Ionicons color={colors.textSecondary} name="chevron-back" size={22} />
+          </Pressable>
+          <PrimaryButton label="Continue" onPress={next} />
+        </View>
       </View>
     </View>
   );
@@ -2506,6 +2658,7 @@ function Field({
   keyboardType,
   label,
   onChangeText,
+  onFocus,
   placeholder,
   value,
 }: {
@@ -2513,6 +2666,7 @@ function Field({
   keyboardType?: "phone-pad";
   label: string;
   onChangeText: (value: string) => void;
+  onFocus?: () => void;
   placeholder: string;
   value: string;
 }) {
@@ -2526,6 +2680,7 @@ function Field({
           autoCapitalize={label === "Full Name" ? "words" : "none"}
           keyboardType={keyboardType}
           onChangeText={onChangeText}
+          onFocus={onFocus}
           placeholder={placeholder}
           placeholderTextColor={colors.inputPlaceholder}
           style={styles.fieldInput}
@@ -4759,16 +4914,57 @@ function createAuthStyles(colors: AuthColors) {
   chartBarHot: {
     backgroundColor: colors.accent,
   },
+  authSlideKeyboardRoot: {
+    flex: 1,
+  },
+  signupIntroSlide: {
+    backgroundColor: colors.stepBackground,
+    flex: 1,
+    justifyContent: "space-between",
+    paddingHorizontal: 28,
+    paddingTop: Platform.OS === "ios" ? 56 : 36,
+  },
+  signupIntroBody: {
+    flex: 1,
+    gap: 14,
+    justifyContent: "center",
+  },
+  signupIntroTitle: {
+    color: colors.text,
+    fontFamily: F.display,
+    fontSize: 44,
+    letterSpacing: -1.2,
+    lineHeight: 46,
+  },
+  signupIntroDot: {
+    color: colors.accent,
+    fontFamily: F.display,
+  },
+  signupIntroCopy: {
+    color: colors.textSecondary,
+    fontFamily: F.medium,
+    fontSize: 15,
+    lineHeight: 22,
+    maxWidth: 320,
+  },
+  signupIntroFooter: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 12,
+    paddingTop: 20,
+  },
   authSlideScroll: {
     backgroundColor: colors.authBackground,
     flex: 1,
   },
   authSlideScrollContent: {
     flexGrow: 1,
-    justifyContent: "space-between",
     paddingBottom: 36,
     paddingHorizontal: 28,
     paddingTop: Platform.OS === "ios" ? 56 : 36,
+  },
+  authSlideScrollContentKeyboard: {
+    justifyContent: "flex-start",
   },
   authSlideMain: {
     flexShrink: 0,
@@ -4779,6 +4975,11 @@ function createAuthStyles(colors: AuthColors) {
     fontSize: 52,
     letterSpacing: -1.6,
     lineHeight: 52,
+  },
+  authTitleKeyboard: {
+    fontSize: 36,
+    letterSpacing: -1.1,
+    lineHeight: 40,
   },
   authDot: {
     color: colors.accent,
@@ -4797,6 +4998,9 @@ function createAuthStyles(colors: AuthColors) {
     flexDirection: "row",
     marginTop: 24,
     padding: 4,
+  },
+  tabsKeyboard: {
+    marginTop: 16,
   },
   tab: {
     alignItems: "center",

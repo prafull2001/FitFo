@@ -63,6 +63,14 @@ export function OtpVerificationScreen({
   }, [phone, intent]);
 
   useEffect(() => {
+    const timer = setTimeout(() => {
+      inputRef.current?.focus();
+    }, Platform.OS === "ios" ? 400 : 150);
+
+    return () => clearTimeout(timer);
+  }, [phone, intent, sentAt]);
+
+  useEffect(() => {
     const updateSecondsRemaining = () => {
       const secondsLeft = Math.max(
         0,
@@ -149,10 +157,14 @@ export function OtpVerificationScreen({
 
           <TextInput
             ref={inputRef}
+            autoComplete={Platform.OS === "android" ? "sms-otp" : "one-time-code"}
+            autoFocus
             keyboardType="number-pad"
             maxLength={6}
             onChangeText={(value) => setCode(value.replace(/\D/g, "").slice(0, 6))}
+            showSoftInputOnFocus
             style={styles.hiddenInput}
+            textContentType="oneTimeCode"
             value={trimmedCode}
           />
 
@@ -353,9 +365,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       letterSpacing: -1,
     },
     hiddenInput: {
-      position: "absolute",
+      height: 1,
+      left: 0,
       opacity: 0,
-      pointerEvents: "none",
+      position: "absolute",
+      top: 0,
+      width: 1,
     },
     resendRow: {
       flexDirection: "row",

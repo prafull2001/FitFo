@@ -598,7 +598,8 @@ function presentScheduleConflictAlert(
   });
 }
 
-const AUTH_LANDING_AUTH_INDEX = 11;
+const AUTH_LANDING_AUTH_INDEX = 12;
+const SIGNUP_INTRO_SLIDE_INDEX = 1;
 const ADD_WORKOUT_MODAL_DISMISSAL_BUFFER_MS = 360;
 const POST_SIGNUP_HUB_GUIDANCE_ENABLED = false;
 
@@ -661,10 +662,6 @@ function isRejectedAuthSessionError(error: unknown): boolean {
       error.message,
     )
   );
-}
-
-function getCoachCoachmarkStorageKey(userId: string) {
-  return `@fitfo:coach-coachmark-shown:${userId}`;
 }
 
 function trainingSplitForCustomProgram(
@@ -756,6 +753,8 @@ export default function App() {
   const [coachAuthVisible, setCoachAuthVisible] = useState(false);
   const [coachSession, setCoachSession] = useState<CoachSession | null>(null);
   const [authLandingIndex, setAuthLandingIndex] = useState(0);
+  const [signupOnboardingFromLogin, setSignupOnboardingFromLogin] =
+    useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [authSubmittingMode, setAuthSubmittingMode] =
@@ -1134,11 +1133,6 @@ export default function App() {
   const hubTourStepRef = useRef<HubTourStep | null>(null);
 
   // One-time overlay teaching users where the Coach entry point lives.
-  const [coachCoachmarkVisible, setCoachCoachmarkVisible] = useState(false);
-  const [coachCoachmarkRect, setCoachCoachmarkRect] =
-    useState<CoachmarkRect | null>(null);
-  const [coachOpenRequestId, setCoachOpenRequestId] = useState(0);
-  const coachCoachmarkHydratedRef = useRef(false);
 
   /** Calendar + upcoming only show rows still waiting to be trained. */
   const upcomingScheduledRows = useMemo(
@@ -3199,33 +3193,6 @@ export default function App() {
   useEffect(() => {
     hubTourStepRef.current = hubTourStep;
   }, [hubTourStep]);
-
-  useEffect(() => {
-    if (!currentUser?.id || !activeSession || !isActiveWorkoutVisible) {
-      coachCoachmarkHydratedRef.current = false;
-      setCoachCoachmarkVisible(false);
-      setCoachCoachmarkRect(null);
-      return;
-    }
-    if (coachCoachmarkHydratedRef.current) {
-      return;
-    }
-    coachCoachmarkHydratedRef.current = true;
-    void (async () => {
-      try {
-        const done = await AsyncStorage.getItem(
-          getCoachCoachmarkStorageKey(currentUser.id),
-        );
-        if (done === "1") {
-          setCoachCoachmarkVisible(false);
-          return;
-        }
-        setCoachCoachmarkVisible(true);
-      } catch {
-        setCoachCoachmarkVisible(true);
-      }
-    })();
-  }, [activeSession, currentUser?.id, isActiveWorkoutVisible]);
 
   useEffect(() => {
     if (!currentUser?.id || !hubTourStep) {
@@ -5541,6 +5508,7 @@ export default function App() {
       if (mode === "login") {
         setAuthLandingOnboardingPayload(null);
         setProposedUsername(null);
+        setSignupOnboardingFromLogin(false);
       }
     },
     [],
@@ -5662,15 +5630,23 @@ export default function App() {
     };
   }, [applyAuthenticatedSession]);
 
-  const handleShowSignUp = useCallback((notice?: string) => {
-    setAuthLandingIndex(AUTH_LANDING_AUTH_INDEX);
+  const handleStartSignupOnboarding = useCallback((phone?: string) => {
+    setSignupOnboardingFromLogin(true);
+    setAuthLandingIndex(SIGNUP_INTRO_SLIDE_INDEX);
     setAuthMode("signup");
     setPendingOtpChallenge(null);
     setAuthError(null);
-    setAuthNotice(notice || null);
+    setAuthNotice(null);
+    setAuthLandingOnboardingPayload(null);
+    setAuthPrefillFullName("");
+    setProposedUsername(null);
+    if (phone) {
+      setAuthPrefillPhone(phone);
+    }
   }, []);
 
   const handleShowLogin = useCallback((notice?: string, phone?: string) => {
+    setSignupOnboardingFromLogin(false);
     setAuthLandingIndex(AUTH_LANDING_AUTH_INDEX);
     setAuthMode("login");
     setPendingOtpChallenge(null);
@@ -5804,9 +5780,8 @@ export default function App() {
         setAuthPrefillPhone(response.normalized_phone);
 
         if (!response.exists) {
-          setAuthError(
-            response.message || "No account found. Please sign up first.",
-          );
+          handleStartSignupOnboarding(response.normalized_phone);
+          posthog.capture("signup_onboarding_started_from_login");
           return;
         }
 
@@ -5824,7 +5799,7 @@ export default function App() {
         setAuthSubmittingMode(null);
       }
     },
-    [beginOtpChallenge],
+    [beginOtpChallenge, handleStartSignupOnboarding, posthog],
   );
 
   const handleCreateAccount = useCallback(
@@ -5993,6 +5968,7 @@ export default function App() {
     setIsBodyWeightSubmitting(false);
     setPendingOtpChallenge(null);
     setAuthLandingIndex(0);
+    setSignupOnboardingFromLogin(false);
     setAuthMode("login");
     setAuthNotice(null);
     setAuthPrefillPhone("");
@@ -6524,10 +6500,6 @@ export default function App() {
               return { ...prev, [activeCoachKey]: next };
             })
           }
-          coachOpenRequestId={coachOpenRequestId}
-          onCoachButtonMeasured={(rect) => {
-            setCoachCoachmarkRect(rect);
-          }}
           hubTourStep={
             POST_SIGNUP_HUB_GUIDANCE_ENABLED &&
             (hubTourStep === "active_scroll" || hubTourStep === "finish_workout")
@@ -7512,7 +7484,9 @@ export default function App() {
               onOnboardingPayloadChange={setAuthLandingOnboardingPayload}
               onProposedUsernameChange={setProposedUsername}
               onSelectMode={handleSelectModeFromOnboardingReview}
+              onSignupOnboardingFromLoginChange={setSignupOnboardingFromLogin}
               onUnitSystemChange={handleUnitSystemChange}
+              signupOnboardingFromLogin={signupOnboardingFromLogin}
               themeMode={themeMode}
             />
           ) : needsV2Migration ? (
@@ -7673,34 +7647,6 @@ export default function App() {
                   />
                 ) : null}
                 <SavedWorkoutsCoachmark
-                  blockOutside={false}
-                  body="Tap here for cues, weight guidance, and substitutions during your workout."
-                  onTargetPress={() => {
-                    if (!currentUser?.id) {
-                      setCoachCoachmarkVisible(false);
-                      return;
-                    }
-                    setCoachCoachmarkVisible(false);
-                    void AsyncStorage.setItem(
-                      getCoachCoachmarkStorageKey(currentUser.id),
-                      "1",
-                    ).catch(() => undefined);
-                    setCoachOpenRequestId((value) => value + 1);
-                  }}
-                  rect={coachCoachmarkRect}
-                  themeMode={themeMode}
-                  title="Coach"
-                  visible={
-                    Boolean(
-                      currentUser?.id &&
-                        activeSession &&
-                        isActiveWorkoutVisible &&
-                        coachCoachmarkVisible &&
-                        coachCoachmarkRect,
-                    )
-                  }
-                />
-                <SavedWorkoutsCoachmark
                   body={hubTourCoachmarkCopy.body}
                   onTargetPress={hubTourCoachmarkTargetPress}
                   placement={hubTourCoachmarkPlacement}
@@ -7814,9 +7760,12 @@ export default function App() {
               setAuthNotice(null);
               if (mode === "login") {
                 setAuthLandingOnboardingPayload(null);
+                setSignupOnboardingFromLogin(false);
               }
               setAuthMode(mode);
             }}
+            onSignupOnboardingFromLoginChange={setSignupOnboardingFromLogin}
+            signupOnboardingFromLogin={signupOnboardingFromLogin}
             authMode={authMode === "signup" ? "signup" : "login"}
             themeMode={themeMode}
           />
