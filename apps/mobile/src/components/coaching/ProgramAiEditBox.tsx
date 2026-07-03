@@ -39,6 +39,51 @@ function str(value: unknown): string | null {
   return text || null;
 }
 
+function num(value: unknown): number | null {
+  if (value == null || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function formatHeightInches(inches: number | null | undefined): string | null {
+  if (inches == null || !Number.isFinite(inches) || inches <= 0) return null;
+  return `${Math.floor(inches / 12)}' ${Math.round(inches % 12)}"`;
+}
+
+function bodyMetricsFromDeep(deep: ClientDeepDive): {
+  age: string | null;
+  height: string | null;
+  weight: string | null;
+} {
+  const intake = (deep.intake ?? {}) as Row;
+  const extra = (intake.extra ?? {}) as Row;
+  const bodyData =
+    extra.body_data && typeof extra.body_data === "object"
+      ? (extra.body_data as Row)
+      : {};
+  const mobile = (deep.mobile ?? {}) as Row;
+  const onboarding = (mobile.onboarding ?? {}) as Row;
+  const weightLogs = Array.isArray(deep.weight) && deep.weight.length
+    ? deep.weight
+    : Array.isArray(mobile.body_weight)
+      ? mobile.body_weight
+      : [];
+
+  const age = num(bodyData.age) ?? num(onboarding.age);
+  const height = num(bodyData.height_inches) ?? num(onboarding.height_inches);
+  let weight = num(bodyData.weight_lbs) ?? num(onboarding.weight_lbs);
+  const latest = weightLogs[0] as Row | undefined;
+  if (latest?.weight_lbs != null) {
+    weight = num(latest.weight_lbs) ?? weight;
+  }
+
+  return {
+    age: age ? `${Math.round(age)} years` : null,
+    height: formatHeightInches(height),
+    weight: weight ? `${Math.round(weight)} lb` : null,
+  };
+}
+
 interface ContextFields {
   name: string;
   rows: { label: string; value: string }[];
@@ -65,6 +110,10 @@ function deriveContext(deep: ClientDeepDive | null): ContextFields | null {
   push("Goal", str(intake.primary_goal) || str(client.goal_statement));
   push("Experience", str(intake.experience_level) || str(onboarding.experience_level));
   push("Days / week", str(intake.sessions_per_week) || str(onboarding.days_per_week));
+  const body = bodyMetricsFromDeep(deep);
+  push("Age", body.age);
+  push("Height", body.height);
+  push("Weight", body.weight);
   const equipment = toList(intake.equipment).length
     ? toList(intake.equipment)
     : toList(onboarding.available_equipment);
@@ -77,6 +126,62 @@ function deriveContext(deep: ClientDeepDive | null): ContextFields | null {
   const notes = [str(extra.extra_notes), str(onboarding.custom_split_notes)].filter(Boolean) as string[];
 
   return { name, rows, injuries: injuries || null, notes };
+}
+
+export function ProgramLogicPanel({
+  logic,
+  themeMode = "dark",
+}: {
+  logic: Record<string, unknown>;
+  themeMode?: ThemeMode;
+}) {
+  const theme = getTheme(themeMode);
+  const styles = makeStyles(theme);
+  const summary = (key: string) => {
+    const v = logic[key];
+    return Array.isArray(v) ? v.map(String) : [];
+  };
+  const str = (key: string) => {
+    const v = logic[key];
+    return v == null ? null : String(v);
+  };
+
+  return (
+    <View style={[styles.card, { marginBottom: 12 }]}>
+      <Text style={styles.headerTitle} translate={false}>
+        Program logic
+      </Text>
+      {str("base_template_name") ? (
+        <View style={styles.ctxRow}>
+          <Text style={styles.ctxLabel} translate={false}>
+            BASE TEMPLATE
+          </Text>
+          <Text style={styles.ctxValue}>{str("base_template_name")}</Text>
+        </View>
+      ) : null}
+      {str("goal_overlay_label") || str("goal_overlay") ? (
+        <View style={styles.ctxRow}>
+          <Text style={styles.ctxLabel} translate={false}>
+            GOAL OVERLAY
+          </Text>
+          <Text style={styles.ctxValue}>{str("goal_overlay_label") || str("goal_overlay")}</Text>
+        </View>
+      ) : null}
+      {str("match_reason") ? (
+        <View style={styles.ctxRow}>
+          <Text style={styles.ctxLabel} translate={false}>
+            WHY
+          </Text>
+          <Text style={styles.ctxValue}>{str("match_reason")}</Text>
+        </View>
+      ) : null}
+      {summary("adaptation_summary").slice(0, 4).map((line, i) => (
+        <Text key={`a-${i}`} style={styles.noteText}>
+          • {line}
+        </Text>
+      ))}
+    </View>
+  );
 }
 
 export function ClientContextPanel({

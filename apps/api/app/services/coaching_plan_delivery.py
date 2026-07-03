@@ -748,10 +748,9 @@ def _require_review() -> bool:
 
 
 def build_template_first_program(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], Dict[str, Any]]:
-    """Match a Jacob template, adapt it, and return (program_payload, match_info).
+    """Match a Jacob template, adapt it, and return (program_payload, match_info)."""
+    from app.services import coaching_program_validator as validator
 
-    program_payload mirrors build_ten_week_program's keys so _apply_job is unchanged.
-    """
     profile = ctp.build_client_training_profile(snapshot)
     intake = snapshot.get("intake") if isinstance(snapshot.get("intake"), dict) else {}
     constraints = snapshot.get("client_constraints") if isinstance(snapshot.get("client_constraints"), dict) else {}
@@ -760,10 +759,9 @@ def build_template_first_program(snapshot: Mapping[str, Any]) -> tuple[Dict[str,
         or constraints.get("goal_statement")
         or ""
     )
-    templates = tpl_lib.get_templates()
-    match = tpl_matcher.match_template(profile, templates)
-    template = tpl_lib.get_template(match.template_id) or templates[0]
-    draft = tpl_adapter.adapt_template_to_client(template, profile, goal_detail=goal_detail)
+    draft, match, val_warnings = validator.build_with_validation(
+        profile, goal_detail=goal_detail, top_n=3,
+    )
     payload = tpl_adapter.to_program_payload(draft)
     info = {
         "selected_template_id": match.template_id,
@@ -771,10 +769,13 @@ def build_template_first_program(snapshot: Mapping[str, Any]) -> tuple[Dict[str,
         "match_score": match.score,
         "match_reasons": match.reasons,
         "adaptation_summary": draft.adaptation_summary,
-        "warnings": list(match.warnings) + list(draft.warnings),
+        "personalization_summary": (draft.metadata.get("program_metadata") or {}).get(
+            "personalization_summary", []
+        ),
+        "program_metadata": draft.metadata.get("program_metadata") or {},
+        "warnings": list(dict.fromkeys(match.warnings + list(draft.warnings) + val_warnings)),
         "needs_human_review": profile.needs_human_review,
     }
-    # Surface match metadata inside the program metadata for debugging/UX.
     payload.setdefault("metadata", {})
     payload["metadata"]["match_info"] = info
     return payload, info
@@ -1002,13 +1003,48 @@ def _client_name_for(client_id: str) -> str:
 
 
 def _program_counts(program: Mapping[str, Any]) -> tuple[int, int, int]:
-    weeks = program.get("weeks") or []
+    weeks = _weeks_for_coach_review(program.get("weeks") or [])
     workouts = exercises = 0
     for w in weeks:
         for d in (w.get("workouts") or []):
             workouts += 1
             exercises += len([e for e in (d.get("exercises") or []) if isinstance(e, dict) and e.get("name")])
-    return len(weeks), workouts, exercises
+    meta = program.get("metadata") if isinstance(program.get("metadata"), dict) else {}
+    gen = meta.get("generation") if isinstance(meta.get("generation"), dict) else {}
+    planned = int(gen.get("planned_weeks") or 0)
+    week_count = planned or len(weeks)
+    return week_count, workouts, exercises
+
+
+def _weeks_for_coach_review(weeks: list) -> list:
+    """Coach review UI only needs generated weeks — hide locked placeholders."""
+    out: list = []
+    for w in weeks or []:
+        if not isinstance(w, dict):
+            continue
+        if str(w.get("status") or "") == "locked":
+            continue
+        if not w.get("workouts"):
+            continue
+        out.append(w)
+    return out
+
+
+def merge_review_week_edits(original: list, edited: list) -> list:
+    """Apply coach edits to the first generated week(s) without dropping locked future weeks."""
+    if not original:
+        return edited
+    base = list(original)
+    for i, ew in enumerate(edited or []):
+        if not isinstance(ew, dict):
+            continue
+        if i < len(base):
+            merged = {**base[i], **ew}
+            merged["week"] = base[i].get("week") or ew.get("week") or i + 1
+            base[i] = merged
+        else:
+            base.append(ew)
+    return base
 
 
 def list_plan_reviews(coach_id: str) -> List[Dict[str, Any]]:
@@ -1065,6 +1101,12 @@ def get_plan_review(coach_id: str, job_id: str) -> Dict[str, Any]:
     program = coaching_programs.get_program(str(job["program_id"])) if job.get("program_id") else None
     if not program:
         raise LookupError("draft_program_not_found")
+    from app.services.client_training_profile import build_client_program_context
+
+    snapshot = job.get("input_snapshot") if isinstance(job.get("input_snapshot"), dict) else {}
+    ctx = build_client_program_context(snapshot)
+    match = snapshot.get("template_match") or {}
+    program_meta = (program.get("metadata") or {}).get("program_metadata") or match.get("program_metadata") or {}
     return {
         "job_id": str(job["id"]),
         "client_id": str(job["client_id"]),
@@ -1074,10 +1116,25 @@ def get_plan_review(coach_id: str, job_id: str) -> Dict[str, Any]:
             "id": str(program["id"]),
             "name": program.get("name"),
             "description": program.get("description"),
-            "weeks": program.get("weeks") or [],
+            "weeks": _weeks_for_coach_review(program.get("weeks") or []),
+            "metadata": program.get("metadata") or {},
         },
         "nutrition_markdown": job.get("nutrition_markdown"),
-        "match_info": (job.get("input_snapshot") or {}).get("template_match") or {},
+        "match_info": match,
+        "client_context": ctx.to_review_dict(),
+        "program_logic": {
+            "base_template_id": program_meta.get("base_template_id") or match.get("selected_template_id"),
+            "base_template_name": program_meta.get("base_template_name") or match.get("selected_template_name"),
+            "selected_split": program_meta.get("selected_split"),
+            "goal_overlay": program_meta.get("goal_overlay"),
+            "goal_overlay_label": program_meta.get("goal_overlay_label"),
+            "match_reason": program_meta.get("match_reason"),
+            "native_template_days": program_meta.get("native_template_days"),
+            "adapted_days": program_meta.get("adapted_days"),
+            "adaptation_summary": program_meta.get("adaptation_summary") or match.get("adaptation_summary") or [],
+            "personalization_summary": program_meta.get("personalization_summary") or match.get("personalization_summary") or [],
+            "warnings": program_meta.get("warnings") or match.get("warnings") or [],
+        },
     }
 
 

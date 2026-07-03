@@ -545,9 +545,17 @@ export interface PlanReviewDetail {
   client_id: string;
   client_name: string;
   status: string;
-  program: { id: string; name: string; description: string | null; weeks: ProgramWeek[] };
+  program: {
+    id: string;
+    name: string;
+    description: string | null;
+    weeks: ProgramWeek[];
+    metadata?: Record<string, unknown>;
+  };
   nutrition_markdown: string | null;
   match_info: Record<string, unknown>;
+  client_context?: Record<string, unknown>;
+  program_logic?: Record<string, unknown>;
 }
 
 /** Community + per-client program library (matches web dashboard). */

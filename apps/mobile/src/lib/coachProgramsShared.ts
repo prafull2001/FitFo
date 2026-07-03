@@ -207,7 +207,9 @@ export function stripEmDash(text: string): string {
 }
 
 export function programToDraftWeeks(weeks: ProgramWeek[] | undefined | null): DraftWeek[] {
-  return (weeks ?? []).map((w, wi) => ({
+  return (weeks ?? [])
+    .filter((w) => (w.workouts ?? []).length > 0)
+    .map((w, wi) => ({
     label: stripEmDash(w.label || `Week ${w.week ?? wi + 1}`),
     workouts: (w.workouts ?? []).map((d, di) => ({
       name: d.name || `Day ${d.day ?? di + 1}`,

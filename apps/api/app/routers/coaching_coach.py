@@ -1752,6 +1752,15 @@ def edit_plan_review(
             patch["name"] = str(patch["name"]).strip()
         if not patch:
             raise HTTPException(status_code=400, detail="No fields to update.")
+        if "weeks" in patch and isinstance(patch["weeks"], list):
+            full_weeks = review["program"].get("weeks") or []
+            if isinstance(full_weeks, list) and full_weeks:
+                from app.services.coaching_programs import get_program
+                stored = get_program(review["program"]["id"])
+                stored_weeks = (stored or {}).get("weeks") or full_weeks
+                patch["weeks"] = coaching_plan_delivery.merge_review_week_edits(
+                    stored_weeks, patch["weeks"]
+                )
         updated = coaching_programs.update_program(review["program"]["id"], patch)
         if updated is None:
             raise HTTPException(status_code=404, detail="Draft program not found.")
