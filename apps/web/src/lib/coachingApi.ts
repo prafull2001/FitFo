@@ -2387,9 +2387,29 @@ export interface PlanReviewDetail {
   client_id: string;
   client_name: string;
   status: string;
-  program: { id: string; name: string; description: string | null; weeks: ProgramWeek[] };
+  program: {
+    id: string;
+    name: string;
+    description: string | null;
+    weeks: ProgramWeek[];
+    metadata?: Record<string, unknown>;
+  };
   nutrition_markdown: string | null;
   match_info: Record<string, unknown>;
+  client_context?: Record<string, unknown>;
+  program_logic?: {
+    base_template_id?: string;
+    base_template_name?: string;
+    selected_split?: string;
+    goal_overlay?: string;
+    goal_overlay_label?: string;
+    match_reason?: string;
+    native_template_days?: number;
+    adapted_days?: number;
+    adaptation_summary?: string[];
+    personalization_summary?: string[];
+    warnings?: string[];
+  };
 }
 
 export function listPlanReviews(): Promise<{ reviews: PlanReviewCard[] }> {

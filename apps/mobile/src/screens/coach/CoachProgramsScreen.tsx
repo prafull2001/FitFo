@@ -63,7 +63,7 @@ import {
     type PlanReviewCard,
     type ProgramWeek,
 } from "../../lib/coachApi";
-import { ClientContextPanel, ProgramAiEditBox } from "../../components/coaching/ProgramAiEditBox";
+import { ClientContextPanel, ProgramAiEditBox, ProgramLogicPanel } from "../../components/coaching/ProgramAiEditBox";
 
 type Theme = ReturnType<typeof getTheme>;
 
@@ -114,6 +114,7 @@ export function CoachProgramsScreen({
   const [reviewingJobId, setReviewingJobId] = useState<string | null>(null);
   const [clientDeep, setClientDeep] = useState<ClientDeepDive | null>(null);
   const [clientDeepLoading, setClientDeepLoading] = useState(false);
+  const [reviewProgramLogic, setReviewProgramLogic] = useState<Record<string, unknown> | null>(null);
 
   const communitySize = clients.length;
   const selectedClient = useMemo(
@@ -259,6 +260,7 @@ export function CoachProgramsScreen({
     try {
       const detail = await fetchPlanReview(session.token, jobId);
       setReviewingJobId(jobId);
+      setReviewProgramLogic((detail.program_logic as Record<string, unknown>) ?? null);
       setShowScratch(false);
       setProgramTarget("client");
       setSelectedClientId(detail.client_id);
@@ -500,6 +502,7 @@ export function CoachProgramsScreen({
             clientDeep={clientDeep}
             clientDeepLoading={clientDeepLoading}
             reviewingJobId={reviewingJobId}
+            reviewProgramLogic={reviewProgramLogic}
             selectedClientId={selectedClientId}
             onApplyAiWeeks={applyAiWeeks}
             themeMode={themeMode}
@@ -1116,6 +1119,7 @@ function BuildStep({
   clientDeep,
   clientDeepLoading,
   reviewingJobId,
+  reviewProgramLogic,
   selectedClientId,
   onApplyAiWeeks,
   themeMode,
@@ -1132,6 +1136,7 @@ function BuildStep({
   clientDeep: ClientDeepDive | null;
   clientDeepLoading: boolean;
   reviewingJobId: string | null;
+  reviewProgramLogic: Record<string, unknown> | null;
   selectedClientId: string | null;
   onApplyAiWeeks: (weeks: ProgramWeek[]) => void;
   themeMode: ThemeMode;
@@ -1151,6 +1156,10 @@ function BuildStep({
           FitFo drafted this from your brief. Review and edit anything, then approve it.
         </Text>
       </View>
+
+      {reviewingJobId && reviewProgramLogic ? (
+        <ProgramLogicPanel logic={reviewProgramLogic} themeMode={themeMode} />
+      ) : null}
 
       <ProgramAiEditBox
         token={token}
@@ -1193,6 +1202,7 @@ function BuildStep({
         style={[styles.input, styles.inputMultiline]}
         value={draft.description}
       />
+      {!(reviewingJobId && draft.weeks.length <= 1) ? (
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.weekTabs}>
         {draft.weeks.map((w, i) => {
           const locked = /unlock/i.test(w.label);
@@ -1220,6 +1230,7 @@ function BuildStep({
           );
         })}
       </ScrollView>
+      ) : null}
       {week ? (
         week.workouts.map((day, di) => (
           <View key={di} style={styles.card}>

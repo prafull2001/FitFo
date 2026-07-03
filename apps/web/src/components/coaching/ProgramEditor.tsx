@@ -44,6 +44,9 @@ export interface ClientContextFields {
   goal?: string | null;
   experience?: string | null;
   daysPerWeek?: string | null;
+  age?: string | null;
+  height?: string | null;
+  weight?: string | null;
   injuries?: string | null;
   avoidExercises: string[];
   equipment: string[];
@@ -62,6 +65,46 @@ function str(value: unknown): string | null {
   if (value == null) return null;
   const text = String(value).trim();
   return text || null;
+}
+
+function num(value: unknown): number | null {
+  if (value == null || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function formatHeightInches(inches: number | null | undefined): string | null {
+  if (inches == null || !Number.isFinite(inches) || inches <= 0) return null;
+  return `${Math.floor(inches / 12)}′ ${Math.round(inches % 12)}″`;
+}
+
+function deriveBodyMetrics(deep: ClientDeepDive): {
+  age: string | null;
+  height: string | null;
+  weight: string | null;
+} {
+  const intake = deep.intake;
+  const extra = (intake?.extra ?? {}) as Record<string, unknown>;
+  const bodyData =
+    extra.body_data && typeof extra.body_data === "object"
+      ? (extra.body_data as Record<string, unknown>)
+      : {};
+  const onboarding = (deep.mobile?.onboarding ?? {}) as Record<string, unknown>;
+  const weightLogs = deep.weight?.length ? deep.weight : deep.mobile?.body_weight ?? [];
+
+  const age = num(bodyData.age) ?? num(onboarding.age);
+  const height = num(bodyData.height_inches) ?? num(onboarding.height_inches);
+  let weight = num(bodyData.weight_lbs) ?? num(onboarding.weight_lbs);
+  const latestLog = weightLogs[0] as { weight_lbs?: number | null } | undefined;
+  if (latestLog?.weight_lbs != null) {
+    weight = num(latestLog.weight_lbs) ?? weight;
+  }
+
+  return {
+    age: age ? `${Math.round(age)} years` : null,
+    height: formatHeightInches(height),
+    weight: weight ? `${Math.round(weight)} lb` : null,
+  };
 }
 
 /** Flatten a coach deep-dive payload into the fields the context panel shows. */
@@ -99,11 +142,16 @@ export function deriveClientContext(deep: ClientDeepDive | null | undefined): Cl
 
   const notes = [str(extra.extra_notes), str(onboarding.custom_split_notes)].filter(Boolean) as string[];
 
+  const body = deriveBodyMetrics(deep);
+
   return {
     name,
     goal: str(intake?.primary_goal) || str(client.goal_statement),
     experience: str(intake?.experience_level) || str(onboarding.experience_level),
     daysPerWeek: str(intake?.sessions_per_week) || str(onboarding.days_per_week),
+    age: body.age,
+    height: body.height,
+    weight: body.weight,
     injuries: injuries || null,
     avoidExercises: toList(extra.avoid_exercises),
     equipment: toList(intake?.equipment).length ? toList(intake?.equipment) : toList(onboarding.available_equipment),
@@ -158,6 +206,9 @@ export function ClientContextPanel({
         {ctx.goal ? <ContextRow label="Goal" value={ctx.goal} /> : null}
         {ctx.experience ? <ContextRow label="Experience" value={ctx.experience} /> : null}
         {ctx.daysPerWeek ? <ContextRow label="Days / week" value={ctx.daysPerWeek} /> : null}
+        {ctx.age ? <ContextRow label="Age" value={ctx.age} /> : null}
+        {ctx.height ? <ContextRow label="Height" value={ctx.height} /> : null}
+        {ctx.weight ? <ContextRow label="Weight" value={ctx.weight} /> : null}
         {ctx.equipment.length ? <ContextRow label="Equipment" value={ctx.equipment.join(", ")} /> : null}
       </div>
 

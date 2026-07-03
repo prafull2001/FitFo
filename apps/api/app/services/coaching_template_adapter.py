@@ -10,7 +10,9 @@ from typing import Any, Mapping, Optional, Sequence
 
 from app.data import exercise_catalog as cat
 from app.services import coaching_goal_anchors as ga
+from app.services import coaching_goal_overlay as overlay
 from app.services import coaching_goal_prescriptions as rx
+from app.services import coaching_split_adapter as split
 from app.services import coaching_template_library as lib
 from app.services.client_training_profile import ClientTrainingProfile
 
@@ -572,6 +574,7 @@ def build_program_blueprint(
     client_profile: ClientTrainingProfile,
     *,
     goal_detail: str = "",
+    program_days: Optional[Sequence[lib.TemplateDay]] = None,
 ) -> tuple[list[dict], ga.GoalAnchorContext, list[str], list[str]]:
     """Adapt template days once; reused for rolling week generation."""
     summary: list[str] = []
@@ -583,7 +586,8 @@ def build_program_blueprint(
     cap = 5 if client_profile.session_length == "under_45" else None
     tight_session = client_profile.session_length == "under_45"
     blueprint_days: list[dict] = []
-    for day in template.days:
+    days_source = program_days if program_days is not None else template.days
+    for day in days_source:
         adapted = [
             _adapt_exercise(ex, client_profile, goal_ctx, summary, warnings, prescription)
             for ex in day.exercises
@@ -615,9 +619,11 @@ def adapt_template_to_client(
     goal_detail: str = "",
     simplify_next: bool = False,
     adjustment_notes: Optional[Sequence[str]] = None,
+    match: Optional[Any] = None,
 ) -> AdaptedProgramDraft:
     summary: list[str] = []
     warnings: list[str] = []
+    personalization: list[str] = []
 
     drop_one_accessory = _poor_recovery(client_profile.recovery)
     if drop_one_accessory:
@@ -628,15 +634,27 @@ def adapt_template_to_client(
             "check-ins will pull it back if fatigue shows up."
         )
 
-    prescription = rx.resolve_prescription(client_profile.goal, client_profile.secondary_goal)
+    goal_overlay = overlay.apply_goal_overlay(template, client_profile)
+    prescription = goal_overlay.prescription
+    personalization.extend(goal_overlay.overlay_notes)
+
+    adapted_days, day_summary, day_warnings = split.adapt_days_to_client(template, client_profile)
+    summary.extend(day_summary)
+    warnings.extend(day_warnings)
 
     blueprint_days, goal_ctx, bp_summary, bp_warnings = build_program_blueprint(
-        template, client_profile, goal_detail=goal_detail
+        template, client_profile, goal_detail=goal_detail, program_days=adapted_days,
     )
     summary.extend(bp_summary)
     warnings.extend(bp_warnings)
+    if bp_summary or bp_warnings:
+        personalization.append("Personalized exercise selection for equipment, injuries, and avoid list.")
 
-    days_idx = list(client_profile.available_days) or _default_days(template.days_per_week)
+    sessions = len(adapted_days)
+    days_idx = split.map_training_days(sessions, client_profile.available_days)
+    if client_profile.available_days:
+        summary.append("Mapped workouts to the client's available training days.")
+
     deload_week: Optional[int] = None
     if isinstance(template.deload_rules, dict):
         val = template.deload_rules.get("week")
@@ -670,13 +688,25 @@ def adapt_template_to_client(
     if client_profile.needs_human_review:
         warnings.append("Profile flagged for human review (pain + multiple restrictions + low intensity comfort).")
 
+    match_reasons = list(getattr(match, "reasons", []) or [])
+    program_metadata = overlay.build_program_metadata(
+        template=template,
+        profile=client_profile,
+        overlay=goal_overlay,
+        match_reasons=match_reasons,
+        adaptation_summary=summary,
+        personalization_summary=personalization,
+        warnings=warnings,
+        adapted_days=sessions,
+    )
+
     equip_str = ", ".join(client_profile.equipment) if client_profile.equipment else None
     return AdaptedProgramDraft(
         name=template.name,
         description=template.program_summary,
         weeks=weeks,
         scheduled_workouts=scheduled,
-        sessions_per_week=template.days_per_week,
+        sessions_per_week=sessions,
         time_per_session=template.session_length_minutes,
         equipment=equip_str,
         metadata={
@@ -685,11 +715,12 @@ def adapt_template_to_client(
             "template_name": template.name,
             "split_type": template.split_type,
             "progression_rules": template.progression_rules,
-            "cardio_rules": _cardio_for(client_profile, template),
-            "nutrition_pairing": template.nutrition_pairing,
+            "cardio_rules": goal_overlay.cardio_rules,
+            "nutrition_pairing": goal_overlay.nutrition_pairing,
             "deload_rules": template.deload_rules,
             "coach_notes": list(template.coach_notes),
             "training_days": days_idx,
+            "program_metadata": program_metadata,
             "generation": {
                 "mode": "rolling" if rolling else "full",
                 "planned_weeks": template.length_weeks,

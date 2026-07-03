@@ -302,3 +302,91 @@ def validate_client_training_profile(p: ClientTrainingProfile) -> list[str]:
     if not 1 <= p.days_per_week <= 6:
         issues.append(f"days_per_week out of range: {p.days_per_week}")
     return issues
+
+
+@dataclass
+class ClientProgramContext:
+    """Normalized client context for matching, adaptation, validation, and coach UI."""
+    profile: ClientTrainingProfile
+    snapshot: dict
+    goal_detail: str = ""
+    motivation: str = ""
+    coach_notes: tuple[str, ...] = ()
+    preferred_exercises: tuple[str, ...] = ()
+    disliked_exercises: tuple[str, ...] = ()
+    body_focus_areas: tuple[str, ...] = ()
+    intake_answers: dict = field(default_factory=dict)
+    onboarding_answers: dict = field(default_factory=dict)
+
+    def to_review_dict(self) -> dict:
+        p = self.profile
+        return {
+            "goal": p.goal,
+            "secondary_goal": p.secondary_goal,
+            "experience_level": p.experience_level,
+            "days_per_week": p.days_per_week,
+            "available_training_days": list(p.available_days),
+            "session_length": p.session_length,
+            "equipment": list(p.equipment),
+            "injuries": {"pain_flags": list(p.pain_flags), "pain_notes": p.pain_notes,
+                         "pain_severity": dict(p.pain_severity)},
+            "avoid_exercises": list(p.exercises_to_avoid),
+            "weak_points": list(p.weak_points),
+            "preferred_exercises": list(self.preferred_exercises),
+            "disliked_exercises": list(self.disliked_exercises),
+            "body_focus_areas": list(self.body_focus_areas),
+            "motivation": self.motivation,
+            "coach_notes": list(self.coach_notes),
+            "goal_detail": self.goal_detail,
+            "cardio_preference": p.cardio_preference,
+            "nutrition_phase": p.nutrition_phase,
+            "intake_answers": self.intake_answers,
+            "onboarding_answers": self.onboarding_answers,
+        }
+
+
+def build_client_program_context(snapshot: Mapping[str, Any]) -> ClientProgramContext:
+    """Combine intake, onboarding, and profile into one normalized context object."""
+    profile = build_client_training_profile(snapshot)
+    intake = snapshot.get("intake") if isinstance(snapshot.get("intake"), dict) else {}
+    extra = intake.get("extra") if isinstance(intake.get("extra"), dict) else {}
+    mobile = snapshot.get("mobile") if isinstance(snapshot.get("mobile"), dict) else {}
+    onboarding = mobile.get("onboarding") if isinstance(mobile.get("onboarding"), dict) else {}
+    constraints = snapshot.get("client_constraints") if isinstance(snapshot.get("client_constraints"), dict) else {}
+
+    goal_detail = str(
+        intake.get("goal_detail") or constraints.get("goal_statement") or extra.get("goal_detail") or ""
+    )
+    motivation = str(extra.get("motivation") or intake.get("motivation") or constraints.get("motivation") or "")
+
+    def _list(key: str) -> tuple[str, ...]:
+        raw = extra.get(key) or onboarding.get(key) or ()
+        if isinstance(raw, (list, tuple)):
+            return tuple(str(x).strip() for x in raw if str(x).strip())
+        return (str(raw).strip(),) if str(raw).strip() else ()
+
+    coach_notes: list[str] = []
+    for src in (extra.get("coach_notes"), extra.get("extra_notes"), constraints.get("notes")):
+        if src:
+            coach_notes.append(str(src).strip())
+
+    intake_answers = {
+        k: intake.get(k) for k in (
+            "primary_goal", "experience_level", "equipment", "training_days",
+            "time_per_session", "injuries", "sessions_per_week",
+        ) if intake.get(k) is not None
+    }
+    intake_answers["extra"] = {k: extra.get(k) for k in PROFILE_EXTRA_KEYS if extra.get(k) is not None}
+
+    return ClientProgramContext(
+        profile=profile,
+        snapshot=dict(snapshot),
+        goal_detail=goal_detail,
+        motivation=motivation,
+        coach_notes=tuple(coach_notes),
+        preferred_exercises=_list("preferred_exercises"),
+        disliked_exercises=_list("disliked_exercises"),
+        body_focus_areas=_list("body_focus_areas") or profile.weak_points,
+        intake_answers=intake_answers,
+        onboarding_answers={k: onboarding.get(k) for k in onboarding if onboarding.get(k) is not None},
+    )

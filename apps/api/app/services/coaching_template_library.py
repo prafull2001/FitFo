@@ -36,6 +36,8 @@ class TemplateExercise:
     substitution_group: str
     is_required: bool = True
     priority_slot: bool = False
+    slot_id: str = ""
+    priority: int = 0  # 1=main, 2=secondary, 3=accessory; 0=auto from slot_index
 
 
 @dataclass(frozen=True)
@@ -69,6 +71,14 @@ class Template:
     deload_rules: dict
     coach_notes: tuple[str, ...]
     days: tuple[TemplateDay, ...]
+    source: str = "all_workout_programs_29_library"
+    adaptable_days_min: int = 0
+    adaptable_days_max: int = 0
+    experience_min: str = ""
+    experience_max: str = ""
+    equipment_flexible: tuple[str, ...] = ()
+    best_for: tuple[str, ...] = ()
+    avoid_if: tuple[str, ...] = ()
 
 
 # ── Shared rule blocks (Jacob's system) ───────────────────────────────────────
@@ -102,8 +112,16 @@ _NUTRITION_RECOMP = {"phase": "maintenance_to_small_deficit", "deficit_cal": "0-
 _NUTRITION_STRENGTH = _NUTRITION_BUILD
 
 
-def _ex(slot, name, eid, pattern, muscles, sets, reps, intensity, rmin, rmax, cue, subgroup, required=True, priority=False) -> TemplateExercise:
-    return TemplateExercise(slot, name, eid, pattern, tuple(muscles), sets, reps, intensity, rmin, rmax, cue, subgroup, required, priority)
+def _ex(
+    slot, name, eid, pattern, muscles, sets, reps, intensity, rmin, rmax, cue, subgroup,
+    required=True, priority=False, *, slot_id: str = "", priority_level: int = 0,
+) -> TemplateExercise:
+    pri = priority_level or (1 if (priority or slot == 0) else (3 if not required else 2))
+    sid = slot_id or f"{subgroup}_{slot}"
+    return TemplateExercise(
+        slot, name, eid, pattern, tuple(muscles), sets, reps, intensity, rmin, rmax, cue, subgroup,
+        required, priority, sid, pri,
+    )
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -715,7 +733,7 @@ _BODYWEIGHT = Template(
 )
 
 
-_SEED: tuple[Template, ...] = (
+_SEED_CORE: tuple[Template, ...] = (
     _FOUNDATION,
     _UPPER_LOWER,
     _PPL,
@@ -726,6 +744,14 @@ _SEED: tuple[Template, ...] = (
     _POWERBUILDING,
     _BODYWEIGHT,
 )
+
+
+def _build_seed() -> tuple[Template, ...]:
+    from app.services.coaching_blueprint_expansion import build_expanded_library
+    return build_expanded_library(_SEED_CORE)
+
+
+_SEED: tuple[Template, ...] = _build_seed()
 
 
 # ── Public API ────────────────────────────────────────────────────────────────
@@ -794,6 +820,14 @@ def normalize_template(raw: Mapping[str, Any]) -> Template:
         deload_rules=dict(raw.get("deload_rules", {})),
         coach_notes=tuple(raw.get("coach_notes", ())),
         days=_days(raw.get("days")),
+        source=str(raw.get("source", "all_workout_programs_29_library")),
+        adaptable_days_min=int(raw.get("adaptable_days_min") or raw.get("days_per_week", 3)),
+        adaptable_days_max=int(raw.get("adaptable_days_max") or raw.get("days_per_week", 3)),
+        experience_min=str(raw.get("experience_min", "")),
+        experience_max=str(raw.get("experience_max", "")),
+        equipment_flexible=tuple(raw.get("equipment_flexible", ())),
+        best_for=tuple(raw.get("best_for", ())),
+        avoid_if=tuple(raw.get("avoid_if", ())),
     )
 
 

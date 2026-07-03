@@ -19,6 +19,9 @@ REQUIRED_IDS = {
 
 
 class TemplateLibraryTests(unittest.TestCase):
+    def test_seed_contains_29_blueprints(self):
+        self.assertEqual(len(lib.get_templates()), 29)
+
     def test_seed_contains_required_templates(self):
         ids = {t.template_id for t in lib.get_templates()}
         self.assertTrue(REQUIRED_IDS.issubset(ids), f"missing: {REQUIRED_IDS - ids}")
@@ -36,7 +39,7 @@ class TemplateLibraryTests(unittest.TestCase):
 
     def test_list_for_creator_filters(self):
         self.assertEqual(lib.list_templates_for_creator("nobody"), tuple())
-        self.assertTrue(len(lib.list_templates_for_creator("jacob")) >= 9)
+        self.assertTrue(len(lib.list_templates_for_creator("jacob")) >= 29)
 
     def test_core_exercises_resolve_to_catalog(self):
         total_warnings: list[str] = []

@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Optional, Sequence
 
 from app.services import coaching_program_ai as prog_ai
+from app.services import coaching_split_adapter as split
 from app.services import coaching_template_library as lib
 from app.services.client_training_profile import ClientTrainingProfile
 
@@ -56,16 +57,34 @@ _TEMPLATE_SPLIT_COMPAT: dict[str, frozenset[str]] = {
 # (The prescription layer then re-tunes reps/rest for the goal on whatever
 # structure wins.)
 _GOAL_COMPAT: dict[str, dict[str, int]] = {
-    "build_muscle": {"build_muscle": 40, "strength_and_size": 25, "recomp": 15},
-    "get_stronger": {"get_stronger": 40, "strength_and_size": 35, "build_muscle": 22},
-    "strength_and_size": {"strength_and_size": 40, "get_stronger": 30, "build_muscle": 25},
-    "athletic_performance": {"athletic_performance": 40, "strength_and_size": 24, "build_muscle": 22},
-    "lose_fat_keep_muscle": {"lose_fat_keep_muscle": 40, "recomp": 32, "build_muscle": 15},
-    "recomp": {"recomp": 40, "lose_fat_keep_muscle": 32, "build_muscle": 18},
-    "weak_point": {"weak_point": 40, "build_muscle": 25},
-    "limited_time": {"limited_time": 40, "build_muscle": 15},
-    "home_training": {"home_training": 40, "build_muscle": 20},
+    "build_muscle": {"build_muscle": 20, "strength_and_size": 14, "recomp": 10},
+    "get_stronger": {"get_stronger": 20, "strength_and_size": 18, "build_muscle": 12},
+    "strength_and_size": {"strength_and_size": 20, "get_stronger": 16, "build_muscle": 12},
+    "athletic_performance": {"athletic_performance": 20, "strength_and_size": 12, "build_muscle": 10},
+    "lose_fat_keep_muscle": {"lose_fat_keep_muscle": 18, "recomp": 14, "build_muscle": 10},
+    "recomp": {"recomp": 18, "lose_fat_keep_muscle": 14, "build_muscle": 10},
+    "weak_point": {"weak_point": 20, "build_muscle": 12},
+    "limited_time": {"limited_time": 20, "build_muscle": 10},
+    "home_training": {"home_training": 20, "build_muscle": 10},
 }
+
+
+def _days_fit_score(client_days: int, template: lib.Template) -> tuple[int, list[str], list[str]]:
+    """Structural fit: exact native days, adaptable range, or penalty."""
+    native = template.days_per_week
+    lo, hi = split.effective_adaptable_range(template)
+    reasons: list[str] = []
+    adaptations: list[str] = []
+    if client_days == native:
+        return 40, [f"{native} days/week matches this blueprint's native split."], adaptations
+    if lo <= client_days <= hi:
+        adaptations.append(
+            f"Blueprint adapts from {native} to {client_days} days/week for your schedule."
+        )
+        return 28, [f"Blueprint can adapt from {native} to {client_days} days/week."], adaptations
+    if abs(client_days - native) == 1:
+        return 10, [], adaptations
+    return -15, [], [f"Day count mismatch: blueprint {native}, you want {client_days}."]
 
 
 def _goal_points(goal: str, goal_tags: tuple[str, ...]) -> int:
@@ -158,16 +177,15 @@ def match_template(
         if goal_pts:
             score += goal_pts
             if client_profile.goal in t.goal_tags:
-                reasons.append(f"Goal '{client_profile.goal}' matches this program.")
-            elif goal_pts >= 20:
-                reasons.append("Program structure works for your goal; reps and rest are tuned to it.")
+                reasons.append(f"Goal overlay compatible with '{client_profile.goal}'.")
+            elif goal_pts >= 12:
+                reasons.append("Structure fits your goal; reps/cardio/nutrition are tuned via overlay.")
 
-        # Days/week (+30 exact, +12 within one)
-        if t.days_per_week == client_profile.days_per_week:
-            score += 30
-            reasons.append(f"{t.days_per_week} days/week matches your schedule.")
-        elif abs(t.days_per_week - client_profile.days_per_week) == 1:
-            score += 12
+        # Days/week — structural fit is primary (goal does not pick the split)
+        day_pts, day_reasons, day_adapt = _days_fit_score(client_profile.days_per_week, t)
+        score += day_pts
+        reasons.extend(day_reasons)
+        adaptations.extend(day_adapt)
 
         # Equipment is a hard constraint, not just a preference (spec §5 rules
         # 1-2): an under-equipped client must not be routed to a template that
@@ -220,31 +238,27 @@ def match_template(
         # bodyweight) still decide their plan.
         under_45 = client_profile.session_length == "under_45"
         if under_45 and t.template_id == "minimalist_hypertrophy":
-            score += 45 if eq_class == "full_gym" else 30
+            score += 55 if eq_class == "full_gym" else 35
             reasons.append("Under-45-minute sessions route to the minimalist plan.")
-        elif under_45 and eq_class == "full_gym" and (
-            t.session_length_minutes > 45 or t.template_id == "bodyweight_anywhere"
-        ):
-            score -= 30
-            warnings.append("Deprioritized for your short, full-gym sessions; the minimalist plan fits better.")
+        elif under_45 and eq_class == "full_gym" and t.session_length_minutes > 45:
+            score -= 45
+            warnings.append("Deprioritized for short sessions; the minimalist plan fits better.")
         elif under_45 and t.session_length_minutes > 45:
             score -= 25
             warnings.append("This template's sessions run longer than your time budget.")
         elif t.session_length_minutes <= 60 and client_profile.session_length in {"under_45", "fortyfive_to_60"}:
             score += 10
 
-        # Weak point (+15)
+        # Weak point (+12)
         if client_profile.goal == "weak_point" and "weak_point" in t.goal_tags:
-            score += 15
-            reasons.append("Specialization program fills your weak-point priority slots.")
+            score += 12
+            reasons.append("Specialization blueprint supports weak-point priority slots.")
 
-        # Goal-specific routing so 4-day plans are not always upper/lower.
-        # (Goals arrive normalized: fat-loss aliases become lose_fat_keep_muscle.)
-        if client_profile.goal in {"lose_fat_keep_muscle", "recomp"} and t.template_id == "body_recomposition":
-            score += 25
-            reasons.append("Body recomposition template fits a fat-loss goal.")
-        elif client_profile.goal == "lose_fat_keep_muscle" and t.template_id == "upper_lower_hypertrophy":
-            score -= 8
+        # Prefer templates whose best_for matches weak points
+        if client_profile.weak_points and t.best_for:
+            if set(client_profile.weak_points) & set(t.best_for):
+                score += 8
+                reasons.append("Blueprint targets one of your stated weak points.")
 
         # Beginner guardrail (-35)
         if client_profile.experience_level in _BEGINNER and t.template_id in _ADVANCED_ONLY:

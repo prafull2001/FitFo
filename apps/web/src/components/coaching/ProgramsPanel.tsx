@@ -32,6 +32,7 @@ import {
   type CohortClient,
   type GeneratedProgram,
   type PlanReviewCard,
+  type PlanReviewDetail,
   type ProgramWeek,
 } from "@/lib/coachingApi";
 import { ExerciseCombobox } from "./ExerciseCombobox";
@@ -81,7 +82,9 @@ function stripEmDash(text: string): string {
 }
 
 function programToWeeks(p: CoachProgram | { weeks: ProgramWeek[] }): DraftWeek[] {
-  return (p.weeks ?? []).map((w, wi) => ({
+  return (p.weeks ?? [])
+    .filter((w) => (w.workouts ?? []).length > 0)
+    .map((w, wi) => ({
     label: stripEmDash(w.label || `Week ${w.week ?? wi + 1}`),
     workouts: (w.workouts ?? []).map((d, di) => ({
       name: d.name || `Day ${d.day ?? di + 1}`,
@@ -336,6 +339,7 @@ export function ProgramsPanel({
   const [showScratch, setShowScratch] = useState(false);
   const [clientDeep, setClientDeep] = useState<ClientDeepDive | null>(null);
   const [clientDeepLoading, setClientDeepLoading] = useState(false);
+  const [reviewProgramLogic, setReviewProgramLogic] = useState<PlanReviewDetail["program_logic"] | null>(null);
 
   const loadLibrary = async () => {
     setLibraryLoading(true);
@@ -485,6 +489,7 @@ export function ProgramsPanel({
     try {
       const detail = await fetchPlanReview(jobId);
       setReviewingJobId(jobId);
+      setReviewProgramLogic(detail.program_logic ?? null);
       setShowScratch(false);
       setProgramTarget("client");
       setSelectedClientId(detail.client_id);
@@ -691,6 +696,7 @@ export function ProgramsPanel({
           clientDeep={clientDeep}
           clientDeepLoading={clientDeepLoading}
           reviewingJobId={reviewingJobId}
+          reviewProgramLogic={reviewProgramLogic}
           selectedClientId={selectedClientId}
           onApplyAiWeeks={applyAiWeeks}
           onBack={() => {
@@ -1648,6 +1654,62 @@ function Chips(props: {
   );
 }
 
+function ProgramLogicPanel({ logic }: { logic: NonNullable<PlanReviewDetail["program_logic"]> }) {
+  const rows = [
+    logic.base_template_name ? { label: "Base template", value: logic.base_template_name } : null,
+    logic.selected_split ? { label: "Split", value: logic.selected_split.replace(/_/g, " ") } : null,
+    logic.goal_overlay_label || logic.goal_overlay
+      ? { label: "Goal overlay", value: logic.goal_overlay_label || logic.goal_overlay || "" }
+      : null,
+    logic.native_template_days != null && logic.adapted_days != null
+      ? {
+          label: "Days / week",
+          value: `${logic.adapted_days} (native ${logic.native_template_days})`,
+        }
+      : null,
+    logic.match_reason ? { label: "Why this structure", value: logic.match_reason } : null,
+  ].filter(Boolean) as { label: string; value: string }[];
+
+  return (
+    <section className={`${panelCard} space-y-3`}>
+      <h3 className="text-[15px] font-semibold text-text-primary">Program logic</h3>
+      {rows.map((r) => (
+        <div key={r.label}>
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">{r.label}</p>
+          <p className="text-[13.5px] text-text-secondary">{r.value}</p>
+        </div>
+      ))}
+      {logic.adaptation_summary?.length ? (
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">Adaptations</p>
+          <ul className="mt-1 list-disc space-y-1 pl-4 text-[13px] text-text-secondary">
+            {logic.adaptation_summary.map((item, i) => (
+              <li key={`a-${i}`}>{item}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {logic.personalization_summary?.length ? (
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">Personalization</p>
+          <ul className="mt-1 list-disc space-y-1 pl-4 text-[13px] text-text-secondary">
+            {logic.personalization_summary.map((item, i) => (
+              <li key={`p-${i}`}>{item}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {logic.warnings?.length ? (
+        <div className="rounded-[10px] border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-200/90">
+          {logic.warnings.map((w, i) => (
+            <p key={`w-${i}`}>{w}</p>
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 function BuildStep(props: {
   draft: Draft;
   activeWeek: number;
@@ -1657,6 +1719,7 @@ function BuildStep(props: {
   clientDeep: ClientDeepDive | null;
   clientDeepLoading: boolean;
   reviewingJobId: string | null;
+  reviewProgramLogic: PlanReviewDetail["program_logic"] | null;
   selectedClientId: string | null;
   onApplyAiWeeks: (weeks: ProgramWeek[]) => void;
   onBack: () => void;
@@ -1671,6 +1734,7 @@ function BuildStep(props: {
     clientDeep,
     clientDeepLoading,
     reviewingJobId,
+    reviewProgramLogic,
     selectedClientId,
     onApplyAiWeeks,
     onBack,
@@ -1682,6 +1746,7 @@ function BuildStep(props: {
 
   return (
     <div className="space-y-3">
+      {reviewingJobId && reviewProgramLogic ? <ProgramLogicPanel logic={reviewProgramLogic} /> : null}
       {/* AI agent + client context sit at the very top of the editor. */}
       <div className={`grid gap-4 ${hasClientContext ? "lg:grid-cols-[1fr_340px]" : ""}`}>
         <AiProgramEditBox
@@ -1730,6 +1795,7 @@ function BuildStep(props: {
       </div>
 
       <div className="space-y-2">
+        {!(reviewingJobId && draft.weeks.length <= 1) ? (
         <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
           {draft.weeks.map((w, i) => (
             <button
@@ -1745,6 +1811,7 @@ function BuildStep(props: {
               {stripEmDash(w.label) || `Week ${i + 1}`}
             </button>
           ))}
+          {!reviewingJobId ? (
           <button
             type="button"
             onClick={() =>
@@ -1759,7 +1826,9 @@ function BuildStep(props: {
           >
             <Plus size={14} /> Add week
           </button>
+          ) : null}
         </div>
+        ) : null}
 
         {week ? (
           <>
