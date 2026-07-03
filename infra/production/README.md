@@ -63,6 +63,39 @@ curl https://api.fitfo.app/health/ready     # end-to-end
 
 HAProxy stats: `http://<droplet-ip>:8404/stats` (restrict to your IP in production).
 
+## Step 5 — Nginx edge caching (recommended)
+
+Keeps `/health`, `/app/version`, and `/exercises` from saturating Python workers under burst load.
+
+```bash
+sudo mkdir -p /var/cache/nginx/fitfo
+
+# Add cache zone inside http { } in /etc/nginx/nginx.conf:
+#   include /opt/FitFo/infra/production/nginx/fitfo-cache.conf;
+
+sudo cp infra/production/nginx/fitfo-api.conf /etc/nginx/sites-available/fitfo
+sudo ln -sf /etc/nginx/sites-available/fitfo /etc/nginx/sites-enabled/fitfo
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+What this does:
+
+| Path | Behavior |
+|------|----------|
+| `/health` | Static JSON from nginx — never hits Python |
+| `/app/version` | Cached 60s at nginx |
+| `/exercises` | Cached 5m at nginx (temporary — slim search payload server-side later) |
+| everything else | Proxied to HAProxy → api@8001..8004 |
+
+Verify caching:
+
+```bash
+curl -sI https://api.fitfo.app/app/version | grep -i x-cache
+curl -sI "https://api.fitfo.app/exercises?q=bench" | grep -i x-cache
+```
+
+**Note:** HAProxy still health-checks backends via `/health/ready` on localhost — that is separate from the public `/health` liveness endpoint.
+
 ## Environment variables (per replica)
 
 | Variable | Value | Notes |
@@ -82,11 +115,13 @@ HAProxy stats: `http://<droplet-ip>:8404/stats` (restrict to your IP in producti
 | Supabase | Connection pooling via Supavisor (check pool size) |
 | Valkey | Already shared — handles rate limits + Celery |
 
-After deploy, run the Locust test against production off-peak:
+After deploy, run load tests against the **local HAProxy stack** (`infra/load-test/`). Production smoke tests only — max 50 users:
 
 ```bash
-LOAD_TEST_HOST=https://api.fitfo.app ./infra/load-test/scripts/run-load-test.sh -u 14000 -r 500 -t 5m
+LOAD_TEST_HOST=https://api.fitfo.app ./infra/load-test/scripts/run-load-test.sh -u 50 -r 10 -t 2m
 ```
+
+Do **not** run 2k+ user tests against production. Use `./scripts/run-5k-test.sh` locally instead.
 
 ## Rollback
 

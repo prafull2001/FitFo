@@ -4,7 +4,8 @@ Environment:
   LOAD_TEST_TOKEN          Backend JWT for returning-user sessions (/auth/me, workouts)
   LOAD_TEST_REVIEWER_PHONE Must match API REVIEWER_PHONE for full OTP login/signup
   LOAD_TEST_REVIEWER_CODE  Must match API REVIEWER_OTP_CODE
-  LOAD_TEST_ENABLE_SEND_OTP 1 to hit /auth/send-otp (Twilio — off by default on prod)
+  LOAD_TEST_ENABLE_SEND_OTP      1 to hit /auth/send-otp (Twilio — off by default on prod)
+  LOAD_TEST_ENABLE_HEALTH_PROBES 1 to simulate LB/monitoring /health traffic (off by default)
 
 Usage:
   cd infra/load-test
@@ -158,6 +159,8 @@ class FitFoReturningUser(HttpUser):
 
     def on_start(self) -> None:
         self.token = (os.environ.get("LOAD_TEST_TOKEN") or "").strip() or None
+        # Version gate runs once per cold start — not on every authenticated read.
+        self.client.get(_startup_version_path(), name="/app/version [startup]")
 
     @property
     def auth_headers(self) -> dict[str, str]:
@@ -166,8 +169,7 @@ class FitFoReturningUser(HttpUser):
         return {"Authorization": f"Bearer {self.token}"}
 
     @task(15)
-    def startup_and_restore_session(self) -> None:
-        self.client.get(_startup_version_path(), name="/app/version [startup]")
+    def restore_session(self) -> None:
         if not self.token:
             return
         with self.client.get(
@@ -218,10 +220,10 @@ class FitFoReturningUser(HttpUser):
 
 
 class FitFoHealthProbeUser(HttpUser):
-    """Synthetic health checks (LB / monitoring)."""
+    """Synthetic health checks (LB / monitoring). Disabled unless LOAD_TEST_ENABLE_HEALTH_PROBES=1."""
 
     wait_time = between(0.2, 1.0)
-    weight = 1
+    weight = 1 if _env_flag("LOAD_TEST_ENABLE_HEALTH_PROBES") else 0
 
     @task(10)
     def health_liveness(self) -> None:
