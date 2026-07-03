@@ -1,0 +1,86 @@
+"""Cache-Control headers and in-process TTL for public read endpoints."""
+
+from __future__ import annotations
+
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.services.http_cache import (
+    CACHE_COACHES,
+    CACHE_CREATOR_WORKOUTS,
+    CACHE_PUBLIC_LIVE,
+    CACHE_VERSION,
+    TtlCache,
+)
+
+
+class TtlCacheTests(unittest.TestCase):
+    def test_get_or_load_reuses_value_within_ttl(self) -> None:
+        cache: TtlCache[int] = TtlCache(60.0)
+        calls = {"count": 0}
+
+        def loader() -> int:
+            calls["count"] += 1
+            return 42
+
+        self.assertEqual(cache.get_or_load(loader), 42)
+        self.assertEqual(cache.get_or_load(loader), 42)
+        self.assertEqual(calls["count"], 1)
+
+    def test_clear_forces_reload(self) -> None:
+        cache: TtlCache[int] = TtlCache(60.0)
+        calls = {"count": 0}
+
+        def loader() -> int:
+            calls["count"] += 1
+            return calls["count"]
+
+        self.assertEqual(cache.get_or_load(loader), 1)
+        cache.clear()
+        self.assertEqual(cache.get_or_load(loader), 2)
+
+
+class PublicCacheHeaderTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.client = TestClient(app)
+
+    def test_app_version_sets_cache_control(self) -> None:
+        resp = self.client.get("/app/version")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers.get("cache-control"), CACHE_VERSION)
+
+    @patch(
+        "app.services.coaching_public.list_public_coaches",
+        return_value=[{"id": "c1", "handle": "coach"}],
+    )
+    def test_coaching_coaches_sets_cache_control(self, _coaches) -> None:
+        resp = self.client.get("/coaching/coaches")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers.get("cache-control"), CACHE_COACHES)
+        self.assertEqual(resp.json()["coaches"][0]["handle"], "coach")
+
+    @patch(
+        "app.services.creator_library_db.list_approved_grouped_by_creator",
+        return_value=[{"id": "cr1", "handle": "creator"}],
+    )
+    def test_creator_workouts_sets_cache_control(self, _creators) -> None:
+        resp = self.client.get("/creator-workouts")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers.get("cache-control"), CACHE_CREATOR_WORKOUTS)
+        self.assertEqual(resp.json()["creators"][0]["handle"], "creator")
+
+    @patch(
+        "app.services.coaching_live.get_public_live_for_slug",
+        return_value={"status": "none", "session": None, "coach_name": None},
+    )
+    def test_public_live_sets_cache_control(self, _live) -> None:
+        resp = self.client.get("/coaching/public/live/jacob")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers.get("cache-control"), CACHE_PUBLIC_LIVE)
+
+
+if __name__ == "__main__":
+    unittest.main()
