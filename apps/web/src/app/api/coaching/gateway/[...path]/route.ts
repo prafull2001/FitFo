@@ -1,0 +1,79 @@
+import { cookies } from "next/headers";
+import { NextRequest, NextResponse } from "next/server";
+
+import {
+  COACH_SESSION_COOKIE,
+  coachingApiBaseUrl,
+  readCoachSessionToken,
+} from "@/lib/coachSession";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+async function proxy(request: NextRequest, path: string[]): Promise<NextResponse> {
+  const pathname = path.map((segment) => encodeURIComponent(segment)).join("/");
+  const target = `${coachingApiBaseUrl()}/coaching/${pathname}${request.nextUrl.search}`;
+
+  const store = await cookies();
+  const cookieToken = readCoachSessionToken(store.get(COACH_SESSION_COOKIE)?.value);
+  const headerToken = request.headers.get("X-Coach-Token")?.trim() || "";
+  const passcode = request.headers.get("X-Coach-Passcode")?.trim() || "";
+
+  const headers = new Headers();
+  const contentType = request.headers.get("content-type");
+  if (contentType) headers.set("Content-Type", contentType);
+
+  const token = cookieToken || headerToken;
+  if (token) headers.set("X-Coach-Token", token);
+  if (passcode) headers.set("X-Coach-Passcode", passcode);
+
+  const init: RequestInit = {
+    method: request.method,
+    headers,
+    cache: "no-store",
+  };
+
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    init.body = await request.arrayBuffer();
+  }
+
+  const upstream = await fetch(target, init);
+  const text = await upstream.text();
+  const hasBody =
+    text.length > 0 && upstream.status !== 204 && upstream.status !== 304;
+
+  return new NextResponse(hasBody ? text : null, {
+    status: upstream.status,
+    headers: {
+      "Cache-Control": "no-store",
+      "Content-Type": upstream.headers.get("content-type") || "application/json",
+    },
+  });
+}
+
+type RouteContext = { params: Promise<{ path: string[] }> };
+
+export async function GET(request: NextRequest, context: RouteContext) {
+  const { path } = await context.params;
+  return proxy(request, path);
+}
+
+export async function POST(request: NextRequest, context: RouteContext) {
+  const { path } = await context.params;
+  return proxy(request, path);
+}
+
+export async function PATCH(request: NextRequest, context: RouteContext) {
+  const { path } = await context.params;
+  return proxy(request, path);
+}
+
+export async function PUT(request: NextRequest, context: RouteContext) {
+  const { path } = await context.params;
+  return proxy(request, path);
+}
+
+export async function DELETE(request: NextRequest, context: RouteContext) {
+  const { path } = await context.params;
+  return proxy(request, path);
+}

@@ -10,8 +10,17 @@
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
-/** Base for the migrated coaching endpoints (FastAPI). */
-export const COACHING_API_BASE = `${API_BASE}/coaching`;
+/** Base for migrated coaching endpoints. Browser calls same-origin gateway (cookie session). */
+export const COACHING_API_BASE =
+  typeof window !== "undefined" ? "/api/coaching/gateway" : `${API_BASE}/coaching`;
+
+function coachingRequestUrl(path: string): string {
+  const normalized = path.startsWith("/") ? path : `/${path}`;
+  if (typeof window !== "undefined") {
+    return `${COACHING_API_BASE}${normalized}`;
+  }
+  return `${API_BASE}/coaching${normalized}`;
+}
 
 // Auth storage keys carried over from the standalone SPA so a logged-in client
 // session keeps working across the migration.
@@ -101,6 +110,20 @@ export function clearCoachToken(): void {
   } catch {
     /* ignore */
   }
+  void fetch("/api/coaching/session", { method: "DELETE", credentials: "include" }).catch(
+    () => undefined,
+  );
+}
+
+async function persistCoachSession(token: string): Promise<void> {
+  setCoachToken(token);
+  if (typeof window === "undefined") return;
+  await fetch("/api/coaching/session", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token }),
+  });
 }
 
 export function setCoachPasscode(passcode: string): void {
@@ -149,8 +172,9 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
     }
   }
 
-  const res = await fetch(`${COACHING_API_BASE}${path}`, {
+  const res = await fetch(coachingRequestUrl(path), {
     ...rest,
+    credentials: "include",
     headers: finalHeaders,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -548,6 +572,7 @@ export async function startLaunchCheckout(
 /** Server-side fetch for the public sales page. Returns null on 404. */
 export async function fetchStorefront(handle: string): Promise<CoachStorefront | null> {
   const res = await fetch(`${COACHING_API_BASE}/storefront/${encodeURIComponent(handle)}`, {
+    credentials: "include",
     // Community invites/accepts should reflect quickly on the public page.
     cache: "no-store",
   });
@@ -1424,7 +1449,7 @@ export async function coachLogin(
     method: "POST",
     body: { email, password },
   });
-  setCoachToken(res.token);
+  await persistCoachSession(res.token);
   return res.coach;
 }
 
@@ -1466,7 +1491,7 @@ export async function coachSignup(
   if (!res.ok || !json.token || !json.coach) {
     throw new CoachingApiError(res.status, json.detail || "signup_failed");
   }
-  setCoachToken(json.token);
+  await persistCoachSession(json.token);
   return { coach: json.coach, handle: json.coach.handle ?? handle };
 }
 
@@ -1819,8 +1844,9 @@ export async function uploadCoachAvatar(file: File): Promise<CoachProfile> {
   const token = getCoachToken();
   const form = new FormData();
   form.append("file", file);
-  const res = await fetch(`${COACHING_API_BASE}/me/avatar`, {
+  const res = await fetch(coachingRequestUrl("/me/avatar"), {
     method: "POST",
+    credentials: "include",
     headers: token ? { "X-Coach-Token": token } : {},
     body: form,
   });
@@ -2010,6 +2036,7 @@ export async function unlinkClientProfile(clientId: string): Promise<void> {
   const token = getCoachToken();
   const res = await fetch(`${COACHING_API_BASE}/clients/${encodeURIComponent(clientId)}/link`, {
     method: "DELETE",
+    credentials: "include",
     headers: token ? { "X-Coach-Token": token } : {},
   });
   if (!res.ok) throw new CoachingApiError(res.status, "Failed to unlink");

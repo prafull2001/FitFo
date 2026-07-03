@@ -131,8 +131,10 @@ function coachField(v: unknown): string {
   return s === "—" ? "" : s;
 }
 
+type AuthPhase = "checking" | "signed_in" | "signed_out" | "restore_failed";
+
 export function CoachDashboard() {
-  const [authed, setAuthed] = useState(false);
+  const [authPhase, setAuthPhase] = useState<AuthPhase>("checking");
   const [overview, setOverview] = useState<CohortOverview | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadingMoreClients, setLoadingMoreClients] = useState(false);
@@ -195,7 +197,6 @@ export function CoachDashboard() {
       const data = await fetchCohort({ limit: CLIENTS_PAGE_SIZE, offset: 0 });
       setOverview(data);
       setFullRosterClients(null);
-      setAuthed(true);
       void sendAutoWelcome()
         .then((welcomeResult) => {
           if (welcomeResult.sent <= 0) return;
@@ -212,14 +213,44 @@ export function CoachDashboard() {
     } catch (e) {
       if (e instanceof CoachingApiError && e.status === 401) {
         clearCoachToken();
-        setAuthed(false);
-      } else {
-        setError(e instanceof Error ? e.message : "Failed to load dashboard.");
       }
+      throw e;
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const restoreSession = useCallback(async () => {
+    setAuthPhase("checking");
+    setError(null);
+    try {
+      const sessionRes = await fetch("/api/coaching/session", { credentials: "include" });
+      const session = (await sessionRes.json()) as { authenticated?: boolean };
+      const stored = getCoachToken();
+      if (!session.authenticated) {
+        if (stored) {
+          await fetch("/api/coaching/session", {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ token: stored }),
+          });
+        } else {
+          setAuthPhase("signed_out");
+          return;
+        }
+      }
+      await load("initial");
+      setAuthPhase("signed_in");
+    } catch (e) {
+      if (e instanceof CoachingApiError && e.status === 401) {
+        setAuthPhase("signed_out");
+        return;
+      }
+      setError(e instanceof Error ? e.message : "Failed to load dashboard.");
+      setAuthPhase(getCoachToken() ? "restore_failed" : "signed_out");
+    }
+  }, [load]);
 
   const loadMoreClients = useCallback(async () => {
     if (loadingMoreClients || !overview?.clients_pagination?.has_more) return;
@@ -265,8 +296,8 @@ export function CoachDashboard() {
   }, [fullRosterClients, overview?.clients, overview?.clients_pagination?.has_more, search]);
 
   useEffect(() => {
-    if (getCoachToken()) void load("initial");
-  }, [load]);
+    void restoreSession();
+  }, [restoreSession]);
 
   useEffect(() => {
     if (view !== "programs" && view !== "messages") return;
@@ -297,6 +328,7 @@ export function CoachDashboard() {
       await coachLogin(email.trim(), password);
       setPassword("");
       await load();
+      setAuthPhase("signed_in");
     } catch (err) {
       setError(
         err instanceof CoachingApiError && err.status === 401
@@ -313,7 +345,7 @@ export function CoachDashboard() {
   const signOut = () => {
     setProfileMenuOpen(false);
     clearCoachToken();
-    setAuthed(false);
+    setAuthPhase("signed_out");
     setOverview(null);
     setFullRosterClients(null);
     setSelected(null);
@@ -380,7 +412,42 @@ export function CoachDashboard() {
   }, [overview?.clients]);
 
   // ── Email + password gate ──────────────────────────────────────────────
-  if (!authed) {
+  if (authPhase === "checking") {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-bg text-text-muted">
+        <p className="text-sm">Restoring your session…</p>
+      </main>
+    );
+  }
+
+  if (authPhase === "restore_failed") {
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-bg px-6 text-center">
+        <p className="text-lg font-semibold text-text-primary">Couldn&apos;t restore your session</p>
+        <p className="max-w-md text-sm text-text-secondary">
+          {error || "The dashboard couldn't reconnect. Your login may still be saved — try again."}
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => void restoreSession()}
+            className="rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-black"
+          >
+            Try again
+          </button>
+          <button
+            type="button"
+            onClick={signOut}
+            className="rounded-xl border border-border-soft px-5 py-2.5 text-sm font-semibold text-text-secondary"
+          >
+            Sign in again
+          </button>
+        </div>
+      </main>
+    );
+  }
+
+  if (authPhase === "signed_out") {
     return (
       <CoachLoginScreen
         email={email}
