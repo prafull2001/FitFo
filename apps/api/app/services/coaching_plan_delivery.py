@@ -511,26 +511,26 @@ def build_ten_week_program(snapshot: Mapping[str, Any]) -> Dict[str, Any]:
 
 
 def _nutrition_fallback(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], str]:
+    from app.services import coaching_nutrition as nutrition
+
     profile = snapshot.get("profile") if isinstance(snapshot.get("profile"), dict) else {}
     intake = snapshot.get("intake") if isinstance(snapshot.get("intake"), dict) else {}
-    weight_lbs = profile.get("current_weight_lbs") or profile.get("onboarding_weight_lbs") or 170
-    height_inches = profile.get("height_inches") or 68
-    age = profile.get("age") or 30
+
+    # Calories + protein come from the shared nutrition math (Mifflin-St Jeor BMR
+    # × training-frequency multiplier, shifted by goal; protein at 0.9 g/lb).
+    ctp_profile = ctp.build_client_training_profile(snapshot)
+    est = nutrition.estimate_targets_for_profile(ctp_profile)
+
     try:
-        weight_kg = float(weight_lbs) / 2.20462
-        height_cm = float(height_inches) * 2.54
-        age_number = int(age)
+        weight_lbs = float((ctp_profile.body_data or {}).get("weight_lbs"))
+        if weight_lbs <= 0:
+            weight_lbs = 170.0
     except (TypeError, ValueError):
-        weight_kg, height_cm, age_number = 77.0, 173.0, 30
-    sex = str(profile.get("sex") or "").lower()
-    bmr = 10 * weight_kg + 6.25 * height_cm - 5 * age_number + (5 if sex == "male" else -161 if sex == "female" else -78)
-    activity = snapshot.get("activity") if isinstance(snapshot.get("activity"), dict) else {}
-    multiplier = 1.3 if int(activity.get("completed_workouts_last_28_days") or 0) < 8 else 1.5
-    calories = round(bmr * multiplier / 25) * 25
-    goal = str(intake.get("primary_goal") or "").lower()
-    if goal in {"fat_loss", "lose_fat", "fat"}:
-        calories -= 300
-    protein = round(max(110, weight_kg * 1.8))
+        weight_lbs = 170.0
+    weight_kg = weight_lbs / nutrition.LB_PER_KG
+    calories = est.target_calories
+    protein = est.protein_g
+    # Fat/carbs round out the macros around the calorie + protein targets.
     fat = round(max(45, weight_kg * 0.7))
     carbs = round(max(80, (calories - protein * 4 - fat * 9) / 4))
     restrictions = ", ".join(_as_list(intake.get("food_restrictions"))) or "none noted"
@@ -539,15 +539,18 @@ def _nutrition_fallback(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], st
         "protein_g": protein,
         "carbs_g": carbs,
         "fat_g": fat,
-        "water_oz": round(max(70, float(weight_lbs) * 0.5)),
+        "water_oz": round(max(70, weight_lbs * 0.5)),
+        "bmr": est.bmr,
+        "maintenance_calories": est.maintenance_calories,
+        "activity_multiplier": est.activity_multiplier,
         "source": "fitfo_safe_fallback",
     }
     markdown = f"""# Your FitFo Nutrition Plan
 
 ## Daily starting targets
 
-- **Calories:** about {calories} kcal
-- **Protein:** {protein} g
+- **Calories:** about {calories} kcal ({est.calorie_delta:+d} kcal vs an estimated {est.maintenance_calories} kcal maintenance)
+- **Protein:** {protein} g (about {nutrition.PROTEIN_G_PER_LB:g} g per lb of bodyweight)
 - **Carbohydrates:** {carbs} g
 - **Fat:** {fat} g
 - **Water:** {targets['water_oz']} oz
