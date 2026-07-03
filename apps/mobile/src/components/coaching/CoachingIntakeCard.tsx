@@ -263,6 +263,20 @@ type IntakeForm = IntakeFormPrefill;
 
 const EMPTY_FORM: IntakeForm = EMPTY_INTAKE_PREFILL;
 
+// Section list for the edit hub — one entry per wizard step, in step order.
+const SECTION_HUB: {
+  label: string;
+  sub: string;
+  icon: keyof typeof Ionicons.glyphMap;
+}[] = [
+  { label: "Goals", sub: "Main goal, success, timeframe", icon: "flag-outline" },
+  { label: "Training background", sub: "Experience and consistency", icon: "barbell-outline" },
+  { label: "Schedule & split", sub: "Days, session length, split", icon: "calendar-outline" },
+  { label: "Equipment & exercises", sub: "What you can use and avoid", icon: "construct-outline" },
+  { label: "Body & recovery", sub: "Pain areas, sleep, stress", icon: "pulse-outline" },
+  { label: "Personal details", sub: "Cardio, steps, final notes", icon: "sparkles-outline" },
+];
+
 const STEP_COPY: { title: string; subtitle: string }[] = [
   {
     title: "Start with the destination.",
@@ -532,6 +546,11 @@ export function CoachingIntakeCard({
   const sheetHeight = Math.round(windowHeight * 0.92);
   const [isOpen, setIsOpen] = useState(false);
   const [step, setStep] = useState(0);
+  // Section hub: shown when editing an already-submitted questionnaire so the
+  // client can jump straight to any of the 6 sections instead of re-walking
+  // the whole wizard.
+  const [showHub, setShowHub] = useState(false);
+  const [fromHub, setFromHub] = useState(false);
   const [form, setForm] = useState<IntakeForm>(EMPTY_FORM);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -573,8 +592,25 @@ export function CoachingIntakeCard({
 
   const openIntake = async (prefill = false) => {
     setError(null);
+    const editingCompleted = prefill && completed;
+    setShowHub(editingCompleted);
+    setFromHub(false);
     await hydrateForm({ fromOnboarding: true, loadSaved: prefill });
     setIsOpen(true);
+  };
+
+  const openSection = (index: number) => {
+    setStep(index);
+    setFromHub(true);
+    setShowHub(false);
+    setError(null);
+  };
+
+  const backToHub = () => {
+    Keyboard.dismiss();
+    setShowHub(true);
+    setFromHub(false);
+    setError(null);
   };
 
   const close = () => {
@@ -588,18 +624,18 @@ export function CoachingIntakeCard({
     setError(null);
   };
 
-  const validateStep = (): string | null => {
-    if (step === 0) {
+  const validateStepIndex = (index: number): string | null => {
+    if (index === 0) {
       if (!form.primaryGoal || !intakeText(form.goalDetail) || !form.goalTimeframe) {
         return "Tell us your goal, what success looks like, and your timeframe.";
       }
     }
-    if (step === 1) {
+    if (index === 1) {
       if (!form.experienceLevel) {
         return "Choose your training experience level.";
       }
     }
-    if (step === 2) {
+    if (index === 2) {
       if (form.trainingDays.length === 0 || !form.sessionLength) {
         return "Choose your available days and session length.";
       }
@@ -613,12 +649,12 @@ export function CoachingIntakeCard({
         return "Let us know if you want to keep your current split.";
       }
     }
-    if (step === 3) {
+    if (index === 3) {
       if (form.equipment.length === 0) {
         return "Choose the equipment you can reliably use.";
       }
     }
-    if (step === 4) {
+    if (index === 4) {
       const missingSeverity = form.painFlags.filter(
         (flag) => flag !== "none" && !form.painSeverity[flag],
       );
@@ -629,22 +665,9 @@ export function CoachingIntakeCard({
     return null;
   };
 
-  const continueFlow = async () => {
-    const validationError = validateStep();
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
-    if (step < 5) {
-      Keyboard.dismiss();
-      let next = step + 1;
-      while (next < 5 && getFirstIncompleteIntakeStep(form) > next) {
-        next += 1;
-      }
-      setStep(next);
-      setError(null);
-      return;
-    }
+  const validateStep = (): string | null => validateStepIndex(step);
+
+  const submitForm = async () => {
     if (isSubmitting) {
       return;
     }
@@ -706,6 +729,8 @@ export function CoachingIntakeCard({
         },
       });
       setIsOpen(false);
+      setShowHub(false);
+      setFromHub(false);
       onCompleted?.();
     } catch (submissionError) {
       setError(
@@ -716,6 +741,44 @@ export function CoachingIntakeCard({
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const continueFlow = async () => {
+    const validationError = validateStep();
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+    // Editing a single section from the hub: save the answer in place and
+    // return to the section list instead of walking the rest of the wizard.
+    if (fromHub) {
+      backToHub();
+      return;
+    }
+    if (step < 5) {
+      Keyboard.dismiss();
+      let next = step + 1;
+      while (next < 5 && getFirstIncompleteIntakeStep(form) > next) {
+        next += 1;
+      }
+      setStep(next);
+      setError(null);
+      return;
+    }
+    await submitForm();
+  };
+
+  const submitFromHub = async () => {
+    // Validate every section; jump to the first incomplete one if needed.
+    for (let index = 0; index <= 5; index += 1) {
+      const validationError = validateStepIndex(index);
+      if (validationError) {
+        openSection(index);
+        setError(validationError);
+        return;
+      }
+    }
+    await submitForm();
   };
 
   const hasPainSelection = form.painFlags.some((f) => f !== "none");
@@ -1125,7 +1188,18 @@ export function CoachingIntakeCard({
         { paddingBottom: Math.max(14, insets.bottom + (Platform.OS === "ios" ? 8 : 0)) },
       ]}
     >
-      {step > 0 ? (
+      {fromHub ? (
+        <Pressable
+          accessibilityLabel="Back to all sections"
+          accessibilityRole="button"
+          disabled={isSubmitting}
+          onPress={backToHub}
+          style={styles.backButton}
+        >
+          <Ionicons color={theme.colors.textPrimary} name="arrow-back" size={18} />
+          <Text style={styles.backButtonText}>Sections</Text>
+        </Pressable>
+      ) : step > 0 ? (
         <Pressable
           accessibilityLabel="Previous intake step"
           accessibilityRole="button"
@@ -1143,7 +1217,9 @@ export function CoachingIntakeCard({
         <View />
       )}
       <Pressable
-        accessibilityLabel={step === 5 ? "Send coaching brief" : "Continue intake"}
+        accessibilityLabel={
+          fromHub ? "Save section" : step === 5 ? "Send coaching brief" : "Continue intake"
+        }
         accessibilityRole="button"
         disabled={isSubmitting}
         onPress={() => void continueFlow()}
@@ -1153,11 +1229,75 @@ export function CoachingIntakeCard({
         <Text style={styles.continueButtonText}>
           {isSubmitting
             ? "Sending..."
-            : step === 5
-              ? isPlanUpdate
-                ? "Submit updates"
-                : "Send to coach"
-              : "Continue"}
+            : fromHub
+              ? "Save section"
+              : step === 5
+                ? isPlanUpdate
+                  ? "Submit updates"
+                  : "Send to coach"
+                : "Continue"}
+        </Text>
+        {!isSubmitting ? (
+          <Ionicons
+            color={theme.colors.surface}
+            name={fromHub ? "checkmark" : "arrow-forward"}
+            size={17}
+          />
+        ) : null}
+      </Pressable>
+    </View>
+  );
+
+  const renderHub = () => (
+    <>
+      <Text style={styles.modalTitle}>Edit your questionnaire</Text>
+      <Text style={styles.modalSubtitle}>
+        Jump to any section, update your answers, then submit so your coach can rebuild your
+        program.
+      </Text>
+      <View style={styles.hubList}>
+        {SECTION_HUB.map((section, index) => (
+          <Pressable
+            key={section.label}
+            accessibilityLabel={`Edit ${section.label}`}
+            accessibilityRole="button"
+            disabled={isSubmitting}
+            onPress={() => openSection(index)}
+            style={({ pressed }) => [styles.hubItem, pressed ? styles.hubItemPressed : null]}
+          >
+            <View style={styles.hubIcon}>
+              <Ionicons color={theme.colors.primary} name={section.icon} size={19} />
+            </View>
+            <View style={styles.hubItemCopy}>
+              <Text style={styles.hubItemTitle}>{section.label}</Text>
+              <Text style={styles.hubItemSub}>{section.sub}</Text>
+            </View>
+            <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
+          </Pressable>
+        ))}
+      </View>
+      {error ? <Text style={styles.errorText}>{error}</Text> : null}
+    </>
+  );
+
+  const renderHubFooter = () => (
+    <View
+      style={[
+        styles.actions,
+        { paddingBottom: Math.max(14, insets.bottom + (Platform.OS === "ios" ? 8 : 0)) },
+      ]}
+    >
+      <View />
+      <Pressable
+        accessibilityLabel="Submit questionnaire updates"
+        accessibilityRole="button"
+        disabled={isSubmitting}
+        onPress={() => void submitFromHub()}
+        style={[styles.continueButton, isSubmitting ? styles.continueButtonDisabled : null]}
+      >
+        {isSubmitting ? <ActivityIndicator color={theme.colors.surface} size="small" /> : null}
+        <Text style={styles.continueButtonText}>
+          {isSubmitting ? "Sending..." : "Submit updates"}
         </Text>
         {!isSubmitting ? (
           <Ionicons color={theme.colors.surface} name="arrow-forward" size={17} />
@@ -1304,7 +1444,9 @@ export function CoachingIntakeCard({
             <View style={styles.modalHeader}>
               <View style={styles.modalHeaderCopy}>
                 <Text style={styles.modalEyebrow}>COACHING BRIEF</Text>
-                <Text style={styles.modalProgress}>Step {step + 1} of 6</Text>
+                <Text style={styles.modalProgress}>
+                  {showHub ? "6 sections" : `Step ${step + 1} of 6`}
+                </Text>
               </View>
               <Pressable
                 accessibilityLabel="Close coaching intake"
@@ -1317,7 +1459,7 @@ export function CoachingIntakeCard({
                 <Ionicons color={theme.colors.textMuted} name="close" size={21} />
               </Pressable>
             </View>
-            {renderProgressRow()}
+            {showHub ? null : renderProgressRow()}
             <ScrollView
               style={styles.modalScroll}
               contentContainerStyle={styles.modalBody}
@@ -1325,9 +1467,9 @@ export function CoachingIntakeCard({
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
             >
-              {renderStepContent()}
+              {showHub ? renderHub() : renderStepContent()}
             </ScrollView>
-            {renderFooter()}
+            {showHub ? renderHubFooter() : renderFooter()}
           </View>
         </KeyboardAvoidingView>
       </Modal>
@@ -1604,6 +1746,41 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       marginTop: 8,
     },
     questions: { gap: 12, marginTop: 14 },
+    hubList: { gap: 10, marginTop: 16, marginBottom: 12 },
+    hubItem: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      borderRadius: 18,
+      padding: 14,
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "rgba(18, 18, 18, 0.06)",
+    },
+    hubItemPressed: { opacity: 0.85, transform: [{ scale: 0.992 }] },
+    hubIcon: {
+      width: 38,
+      height: 38,
+      borderRadius: 12,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 111, 34, 0.14)" : "rgba(71, 88, 240, 0.10)",
+    },
+    hubItemCopy: { flex: 1, gap: 2 },
+    hubItemTitle: {
+      color: theme.colors.textPrimary,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      fontSize: 15.5,
+      letterSpacing: -0.2,
+    },
+    hubItemSub: {
+      color: theme.colors.textSecondary,
+      fontFamily: F.regular,
+      fontSize: 12.5,
+      lineHeight: 17,
+    },
     questionSection: {
       borderRadius: 18,
       padding: 14,

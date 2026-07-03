@@ -736,10 +736,16 @@ def _scheduled_items_from_weeks(weeks: list) -> List[Dict[str, Any]]:
     return items
 
 
-# Template-first is the primary path; the legacy frequency-template builder is
-# opt-in via USE_TEMPLATE_FIRST_PROGRAMS=0 only as an emergency fallback.
+# The dynamic program builder is the primary path (no rigid template matching).
+# Template-first and the legacy frequency-template builder remain as fallbacks
+# so generation never blocks delivery.
+_DYNAMIC_BUILDER_DEFAULT = "1"
 _TEMPLATE_FIRST_DEFAULT = "1"
 _TRUTHY = {"1", "true", "yes", "on"}
+
+
+def _use_dynamic_builder() -> bool:
+    return os.environ.get("USE_DYNAMIC_PROGRAM_BUILDER", _DYNAMIC_BUILDER_DEFAULT).strip().lower() in _TRUTHY
 
 
 def _use_template_first() -> bool:
@@ -748,6 +754,48 @@ def _use_template_first() -> bool:
 
 def _require_review() -> bool:
     return os.environ.get("REQUIRE_COACH_PLAN_REVIEW", _REVIEW_FLAG_DEFAULT).strip().lower() in _TRUTHY
+
+
+def build_dynamic_program(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], Dict[str, Any]]:
+    """Build a program dynamically from the client context (primary path).
+
+    Split comes from days/week, the goal applies an overlay, injuries drive
+    substitutions and corrective work, and double progression drives week-to-
+    week improvement. Returns (program_payload, info) in the exact shape the
+    review queue and calendar materialization already consume.
+    """
+    from app.services import coaching_dynamic_program as dyn
+
+    return dyn.build_dynamic_program(snapshot)
+
+
+def build_client_program_context_for_client(client_id: str):
+    """Task 1 entry point: normalized program context straight from a client id.
+
+    Loads the client row + latest intake, rebuilds the context snapshot, and
+    returns the ClientProgramContext that powers all programming decisions.
+    """
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_clients")
+        .select("*")
+        .eq("id", client_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not rows:
+        raise LookupError("client_not_found")
+    client = rows[0]
+    profile_id = client.get("profile_id")
+    if not profile_id:
+        raise LookupError("client_not_linked")
+    intake = _latest_intake(client_id) or {}
+    snapshot = build_context_snapshot(
+        profile_id=str(profile_id), client=client, intake=intake
+    )
+    return ctp.build_client_program_context(snapshot)
 
 
 def build_template_first_program(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], Dict[str, Any]]:
@@ -784,18 +832,40 @@ def build_template_first_program(snapshot: Mapping[str, Any]) -> tuple[Dict[str,
     return payload, info
 
 
-def _apply_job(job: Mapping[str, Any], *, now: datetime) -> Dict[str, Any]:
-    snapshot = job.get("input_snapshot") if isinstance(job.get("input_snapshot"), dict) else {}
-    match_info: Dict[str, Any] = {}
+def _build_program_payload(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], Dict[str, Any]]:
+    """Generation chain: dynamic builder → template-first → legacy template.
+
+    Every fallback is logged and surfaced as a warning so the coach review UI
+    can see when a program was not produced by the primary path.
+    """
+    if _use_dynamic_builder():
+        try:
+            return build_dynamic_program(snapshot)
+        except Exception as exc:  # noqa: BLE001 - never block delivery
+            _LOG.exception("dynamic program build failed; falling back")
+            fallback_warning = f"dynamic builder failed: {exc}"
+    else:
+        fallback_warning = "dynamic builder disabled"
     if _use_template_first():
         try:
-            program_payload, match_info = build_template_first_program(snapshot)
-        except Exception as exc:  # noqa: BLE001 - never block delivery; fall back to legacy
+            payload, info = build_template_first_program(snapshot)
+            info.setdefault("warnings", []).append(fallback_warning)
+            return payload, info
+        except Exception as exc:  # noqa: BLE001
             _LOG.exception("template-first program build failed; using legacy template")
-            program_payload = build_ten_week_program(snapshot)
-            match_info = {"warnings": [f"template-first failed: {exc}"], "fallback": "legacy_template"}
-    else:
-        program_payload = build_ten_week_program(snapshot)
+            return build_ten_week_program(snapshot), {
+                "warnings": [fallback_warning, f"template-first failed: {exc}"],
+                "fallback": "legacy_template",
+            }
+    return build_ten_week_program(snapshot), {
+        "warnings": [fallback_warning],
+        "fallback": "legacy_template",
+    }
+
+
+def _apply_job(job: Mapping[str, Any], *, now: datetime) -> Dict[str, Any]:
+    snapshot = job.get("input_snapshot") if isinstance(job.get("input_snapshot"), dict) else {}
+    program_payload, match_info = _build_program_payload(snapshot)
     start = _next_scheduled_dates(now.date(), _training_days(snapshot, program_payload["sessions_per_week"]), 1)[0]
     program = coaching_programs.create_program(
         str(job["coach_id"]),
@@ -867,16 +937,7 @@ def generate_plan_draft(job: Mapping[str, Any], *, now: datetime) -> Dict[str, A
     """Generate the program + nutrition as a DRAFT awaiting coach review.
     Does NOT write the client calendar and does NOT push the client."""
     snapshot = job.get("input_snapshot") if isinstance(job.get("input_snapshot"), dict) else {}
-    match_info: Dict[str, Any] = {}
-    if _use_template_first():
-        try:
-            program_payload, match_info = build_template_first_program(snapshot)
-        except Exception as exc:  # noqa: BLE001
-            _LOG.exception("template-first build failed in draft; using legacy")
-            program_payload = build_ten_week_program(snapshot)
-            match_info = {"warnings": [f"template-first failed: {exc}"], "fallback": "legacy_template"}
-    else:
-        program_payload = build_ten_week_program(snapshot)
+    program_payload, match_info = _build_program_payload(snapshot)
 
     draft = _insert_draft_program(job, program_payload)
 
@@ -1109,7 +1170,8 @@ def get_plan_review(coach_id: str, job_id: str) -> Dict[str, Any]:
     snapshot = job.get("input_snapshot") if isinstance(job.get("input_snapshot"), dict) else {}
     ctx = build_client_program_context(snapshot)
     match = snapshot.get("template_match") or {}
-    program_meta = (program.get("metadata") or {}).get("program_metadata") or match.get("program_metadata") or {}
+    metadata = program.get("metadata") if isinstance(program.get("metadata"), dict) else {}
+    program_meta = metadata.get("program_metadata") or match.get("program_metadata") or {}
     return {
         "job_id": str(job["id"]),
         "client_id": str(job["client_id"]),
@@ -1120,18 +1182,29 @@ def get_plan_review(coach_id: str, job_id: str) -> Dict[str, Any]:
             "name": program.get("name"),
             "description": program.get("description"),
             "weeks": _weeks_for_coach_review(program.get("weeks") or []),
-            "metadata": program.get("metadata") or {},
+            "metadata": metadata,
         },
         "nutrition_markdown": job.get("nutrition_markdown"),
         "match_info": match,
         "client_context": ctx.to_review_dict(),
         "program_logic": {
+            "generation_mode": program_meta.get("generation_mode") or match.get("generation_mode"),
             "base_template_id": program_meta.get("base_template_id") or match.get("selected_template_id"),
             "base_template_name": program_meta.get("base_template_name") or match.get("selected_template_name"),
             "selected_split": program_meta.get("selected_split"),
+            "selected_split_label": program_meta.get("selected_split_label"),
             "goal_overlay": program_meta.get("goal_overlay"),
             "goal_overlay_label": program_meta.get("goal_overlay_label"),
+            "why_this_split": program_meta.get("why_this_split"),
             "match_reason": program_meta.get("match_reason"),
+            "progression_model": program_meta.get("progression_model")
+            or (metadata.get("progression_rules") or {}).get("method"),
+            "cardio_guidance_summary": program_meta.get("cardio_guidance_summary"),
+            "nutrition_pairing_summary": program_meta.get("nutrition_pairing_summary"),
+            "deload_strategy": program_meta.get("deload_strategy")
+            or (metadata.get("deload_rules") or {}).get("note"),
+            "injury_modifications": program_meta.get("injury_modifications") or [],
+            "substitutions": program_meta.get("substitutions") or [],
             "native_template_days": program_meta.get("native_template_days"),
             "adapted_days": program_meta.get("adapted_days"),
             "adaptation_summary": program_meta.get("adaptation_summary") or match.get("adaptation_summary") or [],

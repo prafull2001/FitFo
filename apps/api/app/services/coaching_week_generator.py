@@ -141,24 +141,43 @@ def generate_next_week(
     intake = snapshot.get("intake") if isinstance(snapshot.get("intake"), dict) else {}
     goal_detail = str(intake.get("goal_detail") or snapshot.get("client_constraints", {}).get("goal_statement") or "")
 
-    template_id = str(gen.get("template_id") or meta.get("template_id") or "foundation_hypertrophy")
-    template = tpl_lib.get_template(template_id) or tpl_lib.get_templates()[0]
-
     questionnaire = _questionnaire_from_checkin(checkin or {})
     workout_logs = _workout_logs_for_week(profile_id, str(program["id"]), generated)
     adjustment = wa.build_weekly_adjustment(profile, program, workout_logs, questionnaire)
 
-    draft = tpl_adapter.adapt_template_to_client(
-        template,
-        profile,
-        rolling=True,
-        through_week=next_week,
-        goal_detail=goal_detail,
-        simplify_next=adjustment.simplify,
-        adjustment_notes=adjustment.notes + adjustment.flags,
-    )
+    if str(meta.get("source") or "") == "dynamic_program_builder":
+        # Dynamically generated programs regenerate weeks through the dynamic
+        # builder so progression phases and constraints stay consistent.
+        from app.services import coaching_dynamic_program as dyn
 
-    new_week = next((w for w in draft.weeks if int(w.get("week") or 0) == next_week), None)
+        payload, _info = dyn.build_dynamic_program(
+            snapshot,
+            rolling=True,
+            through_week=next_week,
+            simplify_next=adjustment.simplify,
+            adjustment_notes=adjustment.notes + adjustment.flags,
+        )
+        draft_weeks = payload["weeks"]
+        draft_scheduled = payload["scheduled_workouts"]
+        draft_metadata = payload["metadata"]
+    else:
+        template_id = str(gen.get("template_id") or meta.get("template_id") or "foundation_hypertrophy")
+        template = tpl_lib.get_template(template_id) or tpl_lib.get_templates()[0]
+
+        draft = tpl_adapter.adapt_template_to_client(
+            template,
+            profile,
+            rolling=True,
+            through_week=next_week,
+            goal_detail=goal_detail,
+            simplify_next=adjustment.simplify,
+            adjustment_notes=adjustment.notes + adjustment.flags,
+        )
+        draft_weeks = draft.weeks
+        draft_scheduled = draft.scheduled_workouts
+        draft_metadata = draft.metadata
+
+    new_week = next((w for w in draft_weeks if int(w.get("week") or 0) == next_week), None)
     if not new_week:
         return None
 
@@ -180,9 +199,9 @@ def generate_next_week(
             next_week,
         )
 
-    week_sched = [s for s in draft.scheduled_workouts if int(s.get("week") or 0) == next_week]
+    week_sched = [s for s in draft_scheduled if int(s.get("week") or 0) == next_week]
     merged_weeks, _ = _merge_week_into_program(program, new_week, week_sched)
-    merged_meta = {**meta, **draft.metadata}
+    merged_meta = {**meta, **draft_metadata}
 
     updated = coaching_programs.update_program(
         str(program["id"]),
