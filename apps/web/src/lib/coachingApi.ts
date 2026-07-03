@@ -742,6 +742,30 @@ export function getRoomMessages(roomId: string): Promise<CoachRoomThread> {
   );
 }
 
+export interface CoachDirectThread {
+  current_user_id: string;
+  messages: CoachRoomChatMessage[];
+}
+
+/** Load the coach's 1:1 native thread with a client. */
+export function getClientDirectMessages(clientId: string): Promise<CoachDirectThread> {
+  return request<CoachDirectThread>(`/clients/${encodeURIComponent(clientId)}/messages`, {
+    auth: "coach",
+  });
+}
+
+/** Post to a client's direct thread as the coach. */
+export async function sendClientDirectMessage(
+  clientId: string,
+  content: string,
+): Promise<CoachRoomChatMessage> {
+  const res = await request<{ message: CoachRoomChatMessage }>(
+    `/clients/${encodeURIComponent(clientId)}/messages`,
+    { method: "POST", auth: "coach", body: { content } },
+  );
+  return res.message;
+}
+
 /** Post to a shared room as the coach. */
 export async function sendRoomMessage(
   roomId: string,

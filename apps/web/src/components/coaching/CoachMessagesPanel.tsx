@@ -27,8 +27,10 @@ import {
   deleteRoomMessage,
   fetchChatConfig,
   fetchChatToken,
+  getClientDirectMessages,
   getRoomMessages,
   listChatRooms,
+  sendClientDirectMessage,
   sendRoomMessage,
   setMemberMute,
   type CoachChatConfig,
@@ -241,8 +243,8 @@ export function CoachMessagesPanel({
         });
         setRooms((prev) => dedupePrivateRooms([room, ...prev]));
         setActiveRoomId(room.id);
-      } catch {
-        /* non-fatal */
+      } catch (e) {
+        setError(e instanceof CoachingApiError ? e.message : "Could not open this chat.");
       } finally {
         setOpeningDirectClientId(null);
       }
@@ -251,7 +253,16 @@ export function CoachMessagesPanel({
   );
 
   const activeRoom = rooms.find((r) => r.id === activeRoomId) ?? null;
-  const activeRoomIsNative = Boolean(activeRoom && activeRoom.room_type !== "private");
+  const activeDirectClientId =
+    activeRoom?.room_type === "private" ? activeRoom.client_id : null;
+  const activeDirectClientName = useMemo(() => {
+    if (!activeDirectClientId) return null;
+    const client = clients.find((item) => item.id === activeDirectClientId);
+    return client ? clientDisplayName(client) : activeRoom?.name ?? "Client";
+  }, [activeDirectClientId, activeRoom?.name, clients]);
+  const activeRoomIsSharedNative = Boolean(
+    activeRoom && activeRoom.room_type !== "private",
+  );
 
   // Whop ships its own empty-state typography; hide it so our Satoshi overlay shows.
   useEffect(() => {
@@ -406,7 +417,9 @@ export function CoachMessagesPanel({
                     const room = rooms.find(
                       (item) => item.room_type === "private" && item.client_id === client.id,
                     );
-                    const active = Boolean(room && room.id === activeRoomId);
+                    const active =
+                      activeDirectClientId === client.id ||
+                      Boolean(room && room.id === activeRoomId);
                     const opening = openingDirectClientId === client.id;
                     const name = clientDisplayName(client);
                     return (
@@ -446,7 +459,13 @@ export function CoachMessagesPanel({
           </div>
         ) : null}
 
-        {activeRoom && activeRoomIsNative ? (
+        {activeRoom?.room_type === "private" && activeDirectClientId && activeDirectClientName ? (
+          <DirectClientChat
+            key={activeDirectClientId}
+            clientId={activeDirectClientId}
+            clientName={activeDirectClientName}
+          />
+        ) : activeRoom && activeRoomIsSharedNative ? (
           <NativeRoomChat key={activeRoom.id} room={activeRoom} />
         ) : activeRoom?.whop_channel_id && elements ? (
           <div className="relative min-h-0 flex-1">
@@ -522,6 +541,167 @@ function formatMessageTime(value: string | null): string {
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return "";
   return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+function DirectClientChat({
+  clientId,
+  clientName,
+}: {
+  clientId: string;
+  clientName: string;
+}) {
+  const [messages, setMessages] = useState<CoachRoomChatMessage[]>([]);
+  const [meId, setMeId] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const load = useCallback(
+    async (initial: boolean) => {
+      if (initial) setLoading(true);
+      try {
+        const thread = await getClientDirectMessages(clientId);
+        setMeId(thread.current_user_id);
+        setMessages(thread.messages);
+        setError(null);
+      } catch (e) {
+        if (initial) {
+          setError(e instanceof CoachingApiError ? e.message : "Couldn't load this chat.");
+        }
+      } finally {
+        if (initial) setLoading(false);
+      }
+    },
+    [clientId],
+  );
+
+  useEffect(() => {
+    void load(true);
+    const timer = window.setInterval(() => void load(false), POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [load]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages.length, loading]);
+
+  const send = useCallback(async () => {
+    const text = draft.trim();
+    if (!text || sending) return;
+    setSending(true);
+    setDraft("");
+    try {
+      const message = await sendClientDirectMessage(clientId, text);
+      setMessages((prev) => [...prev, message]);
+      setError(null);
+    } catch (e) {
+      setDraft(text);
+      setError(e instanceof CoachingApiError ? e.message : "Couldn't send. Try again.");
+    } finally {
+      setSending(false);
+    }
+  }, [clientId, draft, sending]);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="border-b border-border-soft px-4 py-2.5">
+        <p className="text-[14px] font-semibold text-text-primary">{clientName}</p>
+        <p className="text-[12px] text-text-muted">Private direct thread</p>
+      </div>
+
+      {loading ? (
+        <div className="flex flex-1 items-center justify-center text-text-muted">
+          <Loader2 className="mr-2 animate-spin" size={16} /> Loading messages…
+        </div>
+      ) : error && messages.length === 0 ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+          <p className="text-[14px] text-text-secondary">{error}</p>
+          <button
+            type="button"
+            onClick={() => void load(true)}
+            className="rounded-full border border-border-soft px-4 py-2 text-[13px] font-medium text-text-primary transition hover:bg-surface-muted"
+          >
+            Try again
+          </button>
+        </div>
+      ) : (
+        <div ref={scrollRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
+          {messages.length === 0 ? (
+            <p className="pt-16 text-center text-[13px] text-text-muted">
+              Send a private message — training updates, questions, and check-ins live here.
+            </p>
+          ) : (
+            messages.map((m) => {
+              const mine = m.author.id === meId;
+              const isCoach = Boolean(m.author.is_coach) || mine;
+              return (
+                <div key={m.id} className="flex items-start gap-2.5">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-muted text-[12px] font-bold text-text-secondary">
+                    {(m.author.name || "?").slice(0, 1).toUpperCase()}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`text-[13px] font-semibold ${
+                          isCoach ? "text-orange-400" : "text-text-primary"
+                        }`}
+                      >
+                        {mine ? "You" : m.author.name}
+                      </span>
+                      {isCoach ? (
+                        <span className="rounded bg-orange-400/15 px-1.5 py-px text-[9px] font-bold tracking-wider text-orange-400">
+                          COACH
+                        </span>
+                      ) : null}
+                      <span className="text-[11px] text-text-muted">
+                        {formatMessageTime(m.created_at)}
+                      </span>
+                    </div>
+                    {m.content ? (
+                      <p className="whitespace-pre-wrap text-[14px] leading-relaxed text-text-secondary">
+                        {m.content}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {error && messages.length > 0 ? (
+        <p className="px-4 py-1.5 text-center text-[12px] text-red-400">{error}</p>
+      ) : null}
+
+      <div className="flex items-end gap-2 border-t border-border-soft px-4 py-3">
+        <textarea
+          rows={1}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              void send();
+            }
+          }}
+          placeholder={`Message ${clientName}…`}
+          className="max-h-32 min-h-[42px] flex-1 resize-none rounded-xl border border-border-soft bg-surface-muted px-3.5 py-2.5 text-[14px] text-text-primary outline-none focus:border-primary"
+        />
+        <button
+          type="button"
+          disabled={!draft.trim() || sending}
+          onClick={() => void send()}
+          className="inline-flex h-[42px] w-[42px] items-center justify-center rounded-xl bg-primary text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {sending ? <Loader2 className="animate-spin" size={16} /> : <SendHorizontal size={16} />}
+        </button>
+      </div>
+    </div>
+  );
 }
 
 /**
