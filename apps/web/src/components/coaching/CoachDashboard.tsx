@@ -81,6 +81,11 @@ import {
   type ProgramWeek,
 } from "@/lib/coachingApi";
 import { webLiveEncoderConfig, type LiveVideoQuality } from "@/lib/agoraLiveVideo";
+import {
+  acquireCoachLiveTracks,
+  formatCoachLiveMediaError,
+  playCoachLivePreview,
+} from "@/lib/agoraCoachLive";
 import { CoachMessagesPanel } from "./CoachMessagesPanel";
 import { CoachOnboarding } from "./CoachOnboarding";
 import { CoachOverviewPanel } from "./CoachOverviewPanel";
@@ -2087,11 +2092,13 @@ function CoachLiveControl() {
     if (videoRef.current) videoRef.current.innerHTML = "";
   };
 
-  const connectAgora = async (payload: CoachLiveJoin, quality: LiveVideoQuality) => {
+  const connectAgora = async (
+    payload: CoachLiveJoin,
+    tracks: AgoraLocalTrack[],
+  ) => {
     if (payload.provider !== "agora") {
       throw new Error("This live provider is not supported in the dashboard yet.");
     }
-    await cleanupAgora();
     const AgoraRTC = (await import("agora-rtc-sdk-ng")).default;
     if (!AgoraRTC.checkSystemRequirements()) {
       throw new Error("This browser does not support Agora livestreaming.");
@@ -2099,15 +2106,49 @@ function CoachLiveControl() {
     const client = AgoraRTC.createClient({ mode: "live", codec: "h264", role: "host" });
     clientRef.current = client;
     await client.setClientRole("host");
-    const [audioTrack, videoTrack] = await AgoraRTC.createMicrophoneAndCameraTracks(
-      {},
-      { encoderConfig: webLiveEncoderConfig(quality) },
-    );
-    tracksRef.current = [audioTrack, videoTrack];
     await client.join(payload.app_id, payload.channel, payload.token, payload.uid);
-    await client.publish(tracksRef.current);
+    await client.publish(tracks);
     if (videoRef.current) {
-      (videoTrack as AgoraCameraTrack).play(videoRef.current);
+      playCoachLivePreview(tracks[1] as AgoraCameraTrack, videoRef.current);
+    }
+  };
+
+  const openStudio = async (
+    createSession: () => Promise<CoachLiveJoin>,
+    { rollbackSessionOnFailure = false }: { rollbackSessionOnFailure?: boolean } = {},
+  ) => {
+    if (phase === "starting" || phase === "ending") return;
+    setPhase("starting");
+    setError(null);
+    let createdSessionId: string | null = null;
+    try {
+      const local = await acquireCoachLiveTracks(hdMode ? "hd" : "standard");
+      if (local.quality !== (hdMode ? "hd" : "standard")) {
+        setHdMode(false);
+      }
+      const tracks = [local.audioTrack, local.videoTrack];
+      tracksRef.current = tracks;
+      playCoachLivePreview(local.videoTrack, videoRef.current);
+
+      const payload = await createSession();
+      createdSessionId = payload.session_id;
+      setJoin(payload);
+      await connectAgora(payload, tracks);
+      setPhase("live");
+      void loadLiveState();
+    } catch (err) {
+      await cleanupAgora();
+      if (rollbackSessionOnFailure && createdSessionId) {
+        try {
+          await endCoachLive(createdSessionId);
+        } catch {
+          /* ignore rollback failure */
+        }
+        setJoin(null);
+        setCurrent(null);
+      }
+      setError(formatCoachLiveMediaError(err).message);
+      setPhase("idle");
     }
   };
 
@@ -2124,45 +2165,30 @@ function CoachLiveControl() {
   };
 
   const start = async () => {
-    if (phase === "starting" || phase === "ending") return;
-    setPhase("starting");
-    setError(null);
-    try {
-      const payload = await startCoachLive(title.trim() || undefined, isPublicLive);
-      setJoin(payload);
-      setCurrent({
-        id: payload.session_id,
-        coach_id: "",
-        title: payload.title ?? title.trim() ?? "Live coaching",
-        status: "live",
-        provider: payload.provider,
-        provider_channel_id: payload.channel,
-        started_at: new Date().toISOString(),
-      });
-      await connectAgora(payload, hdMode ? "hd" : "standard");
-      setPhase("live");
-      void loadLiveState();
-    } catch (err) {
-      await cleanupAgora();
-      setError(err instanceof Error ? err.message : "Could not start live.");
-      setPhase("idle");
-    }
+    await openStudio(
+      async () => {
+        const payload = await startCoachLive(title.trim() || undefined, isPublicLive);
+        setCurrent({
+          id: payload.session_id,
+          coach_id: "",
+          title: payload.title ?? title.trim() ?? "Live coaching",
+          status: "live",
+          provider: payload.provider,
+          provider_channel_id: payload.channel,
+          started_at: new Date().toISOString(),
+        });
+        return payload;
+      },
+      { rollbackSessionOnFailure: true },
+    );
   };
 
   const reconnect = async () => {
-    if (!activeSessionId || phase === "starting") return;
-    setPhase("starting");
-    setError(null);
-    try {
+    if (!activeSessionId) return;
+    await openStudio(async () => {
       const payload = await joinCoachLiveAsHost(activeSessionId);
-      setJoin(payload);
-      await connectAgora(payload, hdMode ? "hd" : "standard");
-      setPhase("live");
-    } catch (err) {
-      await cleanupAgora();
-      setError(err instanceof Error ? err.message : "Could not reconnect to live.");
-      setPhase("idle");
-    }
+      return payload;
+    });
   };
 
   const end = async () => {
