@@ -85,6 +85,7 @@ import {
   acquireCoachLiveTracks,
   formatCoachLiveMediaError,
   playCoachLivePreview,
+  preloadAgoraRtc,
 } from "@/lib/agoraCoachLive";
 import { CoachMessagesPanel } from "./CoachMessagesPanel";
 import { CoachOnboarding } from "./CoachOnboarding";
@@ -630,7 +631,7 @@ export function CoachDashboard() {
                 onInitialClientHandled={() => setMessageClientId(null)}
               />
             ) : view === "calls" ? (
-              <CoachCallsPanel />
+              <CoachCallsPanel coachId={overview.coach.id} />
             ) : (
               <CoachSettingsPanel
                 coach={overview.coach}
@@ -2018,7 +2019,7 @@ type AgoraClient = import("agora-rtc-sdk-ng").IAgoraRTCClient;
 type AgoraLocalTrack = import("agora-rtc-sdk-ng").ILocalTrack;
 type AgoraCameraTrack = import("agora-rtc-sdk-ng").ICameraVideoTrack;
 
-function CoachLiveControl() {
+function CoachLiveControl({ coachId }: { coachId: string }) {
   const [current, setCurrent] = useState<CoachLiveSession | null>(null);
   const [recent, setRecent] = useState<CoachLiveSession[]>([]);
   const [join, setJoin] = useState<CoachLiveJoin | null>(null);
@@ -2058,11 +2059,27 @@ function CoachLiveControl() {
   }, []);
 
   useEffect(() => {
+    preloadAgoraRtc();
     void loadLiveState();
     return () => {
       void cleanupAgora();
     };
   }, [loadLiveState]);
+
+  useEffect(() => {
+    if (phase !== "starting") return;
+    const timeoutId = window.setTimeout(() => {
+      setPhase((prev) => {
+        if (prev !== "starting") return prev;
+        void cleanupAgora();
+        setError(
+          "Camera setup timed out. Allow camera access when prompted, or tap End without opening to reset the live room.",
+        );
+        return "idle";
+      });
+    }, 45_000);
+    return () => window.clearTimeout(timeoutId);
+  }, [phase]);
 
   const cleanupAgora = async () => {
     const tracks = tracksRef.current;
@@ -2208,6 +2225,9 @@ function CoachLiveControl() {
     }
   };
 
+  const sharedCommunityLive =
+    hasServerLive && Boolean(current?.coach_id) && current.coach_id !== coachId;
+
   return (
     <section className="rounded-xl border border-border-soft bg-surface p-5">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
@@ -2227,6 +2247,20 @@ function CoachLiveControl() {
             Broadcast to paid coaching subscribers, or go public for free story links at{" "}
             <span className="font-medium text-text-secondary">fitfo.app/live/jacob-and-nuno</span>.
           </p>
+          {sharedCommunityLive ? (
+            <p className="mt-2 rounded-xl border border-primary/25 bg-primary/10 px-3 py-2 text-xs leading-relaxed text-text-secondary">
+              Your co-host already opened the Jacob &amp; Nuno live room. Tap{" "}
+              <span className="font-semibold text-text-primary">Open Studio</span> to join as
+              co-host — each coach uses their own camera.
+            </p>
+          ) : null}
+          {hasServerLive && !isLive && error ? (
+            <p className="mt-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-100/90">
+              The live room is open but your camera did not connect. Tap{" "}
+              <span className="font-semibold">End without opening</span> to reset, allow camera
+              access when prompted, then try Open Studio again.
+            </p>
+          ) : null}
 
           <label className="mt-4 block text-xs font-medium text-text-secondary">
             Stream title
@@ -2501,7 +2535,7 @@ function CoachLiveChatPanel({
   );
 }
 
-function CoachCallsPanel() {
+function CoachCallsPanel({ coachId }: { coachId: string }) {
   return (
     <div className="mx-auto max-w-6xl">
       <div className="mb-6">
@@ -2516,7 +2550,7 @@ function CoachCallsPanel() {
         </p>
       </div>
 
-      <CoachLiveControl />
+      <CoachLiveControl coachId={coachId} />
     </div>
   );
 }
