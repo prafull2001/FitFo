@@ -9,13 +9,14 @@ import {
   ScrollView,
   StyleSheet,
   View,
+  type TextStyle,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../components/LocalizedText";
 import { useBottomSheetDrag } from "../components/HubQuickAccessModal";
 import { getBrandAccent } from "../components/WorkoutCard";
-import { useLeaderboard } from "../hooks/useLeaderboard";
+import { useLeaderboard, refreshStreakLeaderboard } from "../hooks/useLeaderboard";
 import { formatElapsedDuration } from "../lib/activeWorkoutPresence";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
@@ -38,16 +39,155 @@ const FLAME_COLOR = "#FF6F22";
 const LIVE_COLOR = "#22C55E";
 const LEADERBOARD_TOP_TIER_SIZE = 1_000;
 const LEADERBOARD_COMMUNITY_SIZE = 20_000;
+const TOTAL_USERS_POLL_MS = 15_000;
 
-function formatDownloadCountLabel(total: number): string {
-  if (total >= 1_000_000) {
-    return `${Math.floor(total / 1_000_000)}m+`;
-  }
-  if (total >= 1_000) {
-    return `${Math.floor(total / 1_000)}k+`;
-  }
-  return `${total.toLocaleString()}+`;
+function LiveUserCountBadge({
+  accessibilityLabel,
+  baseBackgroundColor,
+  baseBorderColor,
+  chipStyle,
+  liveColor,
+  textLiveStyle,
+  textStyle,
+  value,
+}: {
+  accessibilityLabel: string;
+  baseBackgroundColor: string;
+  baseBorderColor: string;
+  chipStyle: object;
+  liveColor: string;
+  textLiveStyle: TextStyle;
+  textStyle: TextStyle;
+  value: number;
+}) {
+  const [displayValue, setDisplayValue] = useState(0);
+  const [isTicking, setIsTicking] = useState(false);
+  const frameRef = useRef<number | null>(null);
+  const displayedRef = useRef(0);
+  const pulse = useRef(new Animated.Value(0.4)).current;
+  const flash = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, {
+          toValue: 1,
+          duration: 900,
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulse, {
+          toValue: 0.35,
+          duration: 900,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
+
+  useEffect(() => {
+    const target = Math.max(0, Math.round(value));
+    const from = displayedRef.current;
+    if (from === target) {
+      return;
+    }
+
+    if (target > from) {
+      setIsTicking(true);
+      flash.setValue(0);
+      Animated.sequence([
+        Animated.timing(flash, {
+          toValue: 1,
+          duration: 160,
+          useNativeDriver: false,
+        }),
+        Animated.timing(flash, {
+          toValue: 0,
+          duration: 640,
+          useNativeDriver: false,
+        }),
+      ]).start();
+    }
+
+    const durationMs = Math.min(1400, Math.max(500, Math.abs(target - from) * 16));
+    const startedAt = Date.now();
+
+    const tick = () => {
+      const progress = Math.min((Date.now() - startedAt) / durationMs, 1);
+      const eased = 1 - (1 - progress) ** 3;
+      const next = Math.round(from + (target - from) * eased);
+      displayedRef.current = next;
+      setDisplayValue(next);
+      if (progress < 1) {
+        frameRef.current = requestAnimationFrame(tick);
+      } else {
+        displayedRef.current = target;
+        setDisplayValue(target);
+        setIsTicking(false);
+      }
+    };
+
+    frameRef.current = requestAnimationFrame(tick);
+    return () => {
+      if (frameRef.current != null) {
+        cancelAnimationFrame(frameRef.current);
+      }
+    };
+  }, [flash, value]);
+
+  const dotScale = pulse.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.82, 1.18],
+  });
+  const chipBorderColor = flash.interpolate({
+    inputRange: [0, 1],
+    outputRange: [baseBorderColor, liveColor],
+  });
+  const chipBackgroundColor = flash.interpolate({
+    inputRange: [0, 1],
+    outputRange: [baseBackgroundColor, "rgba(34, 197, 94, 0.12)"],
+  });
+
+  return (
+    <Animated.View
+      style={[
+        chipStyle,
+        {
+          borderColor: chipBorderColor,
+          backgroundColor: chipBackgroundColor,
+        },
+      ]}
+    >
+      <Animated.View
+        style={[
+          stylesInline.liveDot,
+          {
+            backgroundColor: liveColor,
+            opacity: pulse,
+            transform: [{ scale: dotScale }],
+          },
+        ]}
+      />
+      <Text
+        accessibilityLabel={accessibilityLabel}
+        numberOfLines={1}
+        style={[textStyle, isTicking ? textLiveStyle : null]}
+        translate={false}
+      >
+        {displayValue.toLocaleString()}
+      </Text>
+    </Animated.View>
+  );
 }
+
+const stylesInline = StyleSheet.create({
+  liveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 999,
+  },
+});
 
 type ProfileEntry = {
   user_id: string;
@@ -916,6 +1056,7 @@ export function LeaderboardScreen({
   const [mode, setMode] = useState<LeaderboardMode>("streak");
 
   const { data, isLoading, error, refresh } = useLeaderboard(accessToken, mode);
+  const { data: streakMeta } = useLeaderboard(accessToken, "streak");
   const [selectedEntry, setSelectedEntry] = useState<LeaderboardEntry | null>(null);
   const [selectedLiveEntry, setSelectedLiveEntry] =
     useState<LiveWorkoutLeaderboardEntry | null>(null);
@@ -946,11 +1087,10 @@ export function LeaderboardScreen({
   const headline = currentUser
     ? competitiveHeadline(currentUser, allRanked)
     : null;
-  const totalUsers =
-    streakData?.total_users && streakData.total_users > 0
-      ? streakData.total_users
-      : LEADERBOARD_COMMUNITY_SIZE;
-  const totalUsersLabel = formatDownloadCountLabel(totalUsers);
+  const totalUsers = Math.max(
+    0,
+    (streakMeta as LeaderboardResponse | null)?.total_users ?? 0,
+  );
 
   const podiumOrder = useMemo(
     () => (showPodium ? [podium[1], podium[0], podium[2]] : []),
@@ -958,12 +1098,19 @@ export function LeaderboardScreen({
   );
 
   useEffect(() => {
+    const intervalId = setInterval(() => {
+      refreshStreakLeaderboard(accessToken);
+    }, TOTAL_USERS_POLL_MS);
+    return () => clearInterval(intervalId);
+  }, [accessToken]);
+
+  useEffect(() => {
     if (mode !== "live") {
       return;
     }
     const intervalId = setInterval(() => {
       refresh();
-    }, 30_000);
+    }, TOTAL_USERS_POLL_MS);
     return () => clearInterval(intervalId);
   }, [mode, refresh]);
 
@@ -992,16 +1139,24 @@ export function LeaderboardScreen({
             <Text style={styles.title}>Leaderboard</Text>
           </View>
           <View style={styles.headerStatSlot}>
-            <View style={styles.headerStatChip}>
-              <Text
-                accessibilityLabel={`${totalUsers.toLocaleString()} total users`}
-                numberOfLines={1}
-                style={styles.headerStatText}
-                translate={false}
-              >
-                {totalUsersLabel}
-              </Text>
-            </View>
+            <LiveUserCountBadge
+              accessibilityLabel={`${totalUsers.toLocaleString()} total users`}
+              baseBackgroundColor={
+                theme.mode === "dark"
+                  ? "rgba(255, 255, 255, 0.06)"
+                  : "rgba(20, 32, 85, 0.06)"
+              }
+              baseBorderColor={
+                theme.mode === "dark"
+                  ? "rgba(255, 255, 255, 0.12)"
+                  : "rgba(20, 32, 85, 0.12)"
+              }
+              chipStyle={styles.headerStatChip}
+              liveColor={LIVE_COLOR}
+              textLiveStyle={styles.headerStatTextLive}
+              textStyle={styles.headerStatText}
+              value={totalUsers}
+            />
           </View>
         </View>
       </View>
@@ -1224,8 +1379,11 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     headerStatChip: {
       borderRadius: 8,
       paddingHorizontal: 7,
-      paddingVertical: 3,
+      paddingVertical: 4,
       alignSelf: "flex-end",
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 5,
       flexShrink: 0,
       backgroundColor:
         theme.mode === "dark"
@@ -1240,8 +1398,12 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     headerStatText: {
       color: theme.colors.textMuted,
       fontFamily: F.bold,
-      fontSize: 12,
+      fontSize: 11,
       letterSpacing: -0.1,
+      fontVariant: ["tabular-nums"],
+    },
+    headerStatTextLive: {
+      color: theme.mode === "dark" ? "#F4F4F5" : theme.colors.textPrimary,
     },
     headerCloseButton: {
       alignItems: "center",
