@@ -47,6 +47,7 @@ from app.routers import (
     saved_workouts,
     scheduled_workouts,
     sendblue_webhooks,
+    user_custom_exercises,
     voice_workouts,
     webhooks,
     whop_webhooks,
@@ -137,6 +138,7 @@ app.include_router(lift_history.router)
 app.include_router(leaderboard.router)
 app.include_router(referrals.router)
 app.include_router(body_weight.router)
+app.include_router(user_custom_exercises.router)
 app.include_router(scheduled_workouts.router)
 app.include_router(admin_corpus.router)
 app.include_router(admin_pipeline.router)

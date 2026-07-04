@@ -440,6 +440,20 @@ export interface BodyWeightEntryCreateRequest {
   weight_lbs: number;
 }
 
+export interface UserCustomExerciseRecord {
+  id: string;
+  user_id: string;
+  name: string;
+  muscle_group: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface UserCustomExerciseCreateRequest {
+  name: string;
+  muscle_group?: string | null;
+}
+
 export interface PendingOtpChallenge {
   intent: OtpIntent;
   phone: string;

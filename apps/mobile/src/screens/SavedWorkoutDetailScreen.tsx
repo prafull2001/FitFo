@@ -1144,6 +1144,7 @@ export function SavedWorkoutDetailScreen({
         onSelect={handleExercisePicked}
         excludeNames={existingExerciseNames}
         themeMode={themeMode}
+        accessToken={accessToken}
       />
     </>
   );

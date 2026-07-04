@@ -292,6 +292,9 @@ PROFILE_ONBOARDING_SELECT_FIELDS = (
 BODY_WEIGHT_ENTRY_SELECT_FIELDS = (
     "id, user_id, weight_lbs, source, recorded_at, created_at, updated_at"
 )
+USER_CUSTOM_EXERCISE_SELECT_FIELDS = (
+    "id, user_id, name, muscle_group, created_at, updated_at"
+)
 
 
 def create_ingestion_job(
@@ -1913,6 +1916,7 @@ def update_profile_instagram_handle(
 _USER_SCOPED_TABLES: Tuple[str, ...] = (
     "user_push_tokens",
     "body_weight_entries",
+    "user_custom_exercises",
     "lift_set_logs",
     "workout_posts",
     "completed_workouts",
@@ -2231,6 +2235,67 @@ def ensure_initial_body_weight_entry(
         source="onboarding",
         recorded_at=recorded_at,
     )
+
+
+def list_user_custom_exercises(user_id: str) -> List[Dict[str, Any]]:
+    supa = get_supabase()
+    result = (
+        supa.table("user_custom_exercises")
+        .select(USER_CUSTOM_EXERCISE_SELECT_FIELDS)
+        .eq("user_id", user_id)
+        .order("name", desc=False)
+        .execute()
+    )
+    return list(result.data or [])
+
+
+def create_user_custom_exercise(
+    user_id: str,
+    *,
+    name: str,
+    muscle_group: Optional[str] = None,
+) -> Dict[str, Any]:
+    supa = get_supabase()
+    cleaned_name = " ".join(name.strip().split())
+    if not cleaned_name:
+        raise ValueError("Exercise name is required.")
+
+    existing = (
+        supa.table("user_custom_exercises")
+        .select(USER_CUSTOM_EXERCISE_SELECT_FIELDS)
+        .eq("user_id", user_id)
+        .ilike("name", cleaned_name)
+        .limit(1)
+        .execute()
+    )
+    if existing.data:
+        return existing.data[0]
+
+    payload: Dict[str, Any] = {
+        "user_id": user_id,
+        "name": cleaned_name,
+    }
+    if muscle_group:
+        payload["muscle_group"] = muscle_group
+
+    result = supa.table("user_custom_exercises").insert(payload).execute()
+    if not result.data:
+        raise RuntimeError("Supabase insert (user_custom_exercises) returned no data")
+    return result.data[0]
+
+
+def delete_user_custom_exercise(user_id: str, exercise_id: str) -> Dict[str, Any]:
+    supa = get_supabase()
+    result = (
+        supa.table("user_custom_exercises")
+        .delete()
+        .eq("user_id", user_id)
+        .eq("id", exercise_id)
+        .execute()
+    )
+    if not result.data:
+        raise ProfileNotFoundError("Custom exercise not found.")
+    return result.data[0]
 
 
 def upload_bytes_to_storage(

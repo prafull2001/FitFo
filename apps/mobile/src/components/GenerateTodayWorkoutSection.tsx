@@ -258,12 +258,12 @@ const createStyles = (
 
   return StyleSheet.create({
     sectionCard: {
-      gap: isHero ? 14 : isCompact ? 10 : 16,
+      gap: isHero ? 20 : isCompact ? 10 : 16,
     },
     focusStrip: {
-      gap: isCompact ? 6 : 8,
+      gap: isHero ? 10 : isCompact ? 6 : 8,
       paddingRight: 8,
-      paddingVertical: isHero ? 2 : isCompact ? 0 : 2,
+      paddingVertical: isHero ? 6 : isCompact ? 0 : 2,
     },
     focusPill: {
       borderRadius: isCompact ? 10 : 999,
@@ -276,8 +276,8 @@ const createStyles = (
         : theme.mode === "dark"
           ? "rgba(255, 255, 255, 0.04)"
           : theme.colors.surfaceMuted,
-      paddingHorizontal: isCompact ? 14 : 16,
-      paddingVertical: isCompact ? 8 : 10,
+      paddingHorizontal: isHero ? 16 : isCompact ? 14 : 16,
+      paddingVertical: isHero ? 10 : isCompact ? 8 : 10,
     },
     focusPillActive: {
       backgroundColor: theme.colors.primary,
@@ -306,18 +306,18 @@ const createStyles = (
       borderTopRightRadius: isHero ? 0 : isCompact ? 10 : 20,
       borderWidth: isHero ? 0 : 1,
       borderColor: theme.colors.borderSoft,
-      gap: isHero ? 12 : isCompact ? 10 : 12,
+      gap: isHero ? 18 : isCompact ? 10 : 12,
       padding: isHero ? 0 : isCompact ? 12 : 14,
     },
     previewHeader: {
       flexDirection: "row",
       alignItems: "flex-start",
       justifyContent: "space-between",
-      gap: 12,
+      gap: 14,
     },
     previewHeaderCopy: {
       flex: 1,
-      gap: 4,
+      gap: 6,
     },
     previewTitle: {
       color: theme.colors.textPrimary,
@@ -352,12 +352,12 @@ const createStyles = (
       opacity: 0.85,
     },
     exerciseList: {
-      gap: 8,
+      gap: isHero ? 12 : 8,
     },
     exerciseRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 10,
+      gap: isHero ? 12 : 10,
     },
     exerciseIndex: {
       width: 28,
@@ -390,7 +390,8 @@ const createStyles = (
       fontWeight: "600",
     },
     startButton: {
-      minHeight: 48,
+      marginTop: isHero ? 4 : 0,
+      minHeight: isHero ? 52 : 48,
       borderRadius: 14,
       alignItems: "center",
       justifyContent: "center",

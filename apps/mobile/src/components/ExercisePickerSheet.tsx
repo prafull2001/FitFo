@@ -26,9 +26,10 @@ import {
   type CatalogExercise,
   type PickerMuscleFilter,
 } from "../lib/exerciseSubstitutions";
+import { createUserCustomExercise, listUserCustomExercises } from "../lib/api";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
-import type { WorkoutExercise } from "../types";
+import type { UserCustomExerciseRecord, WorkoutExercise } from "../types";
 
 interface ExercisePickerSheetProps {
   visible: boolean;
@@ -36,6 +37,7 @@ interface ExercisePickerSheetProps {
   onSelect: (exercise: WorkoutExercise) => void;
   excludeNames?: string[];
   themeMode?: ThemeMode;
+  accessToken?: string | null;
 }
 
 function formatTargetSummary(
@@ -57,6 +59,7 @@ export function ExercisePickerSheet({
   onSelect,
   excludeNames = [],
   themeMode = "dark",
+  accessToken = null,
 }: ExercisePickerSheetProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -68,6 +71,8 @@ export function ExercisePickerSheet({
   const [selectedEntry, setSelectedEntry] = useState<CatalogExercise | null>(null);
   const [workingSets, setWorkingSets] = useState(3);
   const [targetReps, setTargetReps] = useState(10);
+  const [customExercises, setCustomExercises] = useState<UserCustomExerciseRecord[]>([]);
+  const [isSavingCustom, setIsSavingCustom] = useState(false);
 
   const selectedDefaults = useMemo(
     () => (selectedEntry ? getCatalogExerciseDefaults(selectedEntry) : null),
@@ -93,14 +98,44 @@ export function ExercisePickerSheet({
     }
   }, [visible, slideAnim]);
 
+  useEffect(() => {
+    if (!visible || !accessToken?.trim()) {
+      setCustomExercises([]);
+      return;
+    }
+
+    let cancelled = false;
+    void listUserCustomExercises(accessToken)
+      .then((rows) => {
+        if (!cancelled) {
+          setCustomExercises(rows);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCustomExercises([]);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken, visible]);
+
   const results = useMemo(
     () =>
       browseCatalogExercises({
         muscleGroup: muscleFilter,
         query,
         excludeNames,
+        customExercises,
       }),
-    [excludeNames, muscleFilter, query],
+    [customExercises, excludeNames, muscleFilter, query],
+  );
+
+  const customOnlyResults = useMemo(
+    () => results.filter((entry) => entry.isCustom),
+    [results],
   );
 
   const handleSelectEntry = (entry: CatalogExercise) => {
@@ -125,18 +160,35 @@ export function ExercisePickerSheet({
 
   const handleAddCustom = () => {
     const trimmed = query.trim();
-    if (!trimmed) {
+    if (!trimmed || isSavingCustom) {
       return;
     }
-    onSelect({
-      name: trimmed,
-      sets: 3,
-      reps: 10,
-      duration_sec: null,
-      rest_sec: 120,
-      notes: null,
-    });
-    onClose();
+
+    void (async () => {
+      setIsSavingCustom(true);
+      try {
+        if (accessToken?.trim()) {
+          const saved = await createUserCustomExercise(accessToken, { name: trimmed });
+          setCustomExercises((current) => {
+            const next = current.filter(
+              (entry) => entry.id !== saved.id && entry.name.toLowerCase() !== saved.name.toLowerCase(),
+            );
+            return [...next, saved].sort((left, right) => left.name.localeCompare(right.name));
+          });
+        }
+        onSelect({
+          name: trimmed,
+          sets: 3,
+          reps: 10,
+          duration_sec: null,
+          rest_sec: 120,
+          notes: null,
+        });
+        onClose();
+      } finally {
+        setIsSavingCustom(false);
+      }
+    })();
   };
 
   const handleBackToList = () => {
@@ -262,7 +314,7 @@ export function ExercisePickerSheet({
                     <Text style={styles.sheetEyebrow}>EXERCISE LIBRARY</Text>
                     <Text style={styles.sheetTitle}>Browse by muscle group</Text>
                     <Text style={styles.sheetHint}>
-                      Pick from our list or search to add your own.
+                      Pick from our list, your saved exercises, or add your own.
                     </Text>
                   </View>
                   <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={8}>
@@ -302,8 +354,15 @@ export function ExercisePickerSheet({
                     returnKeyType="search"
                   />
                   {query.trim() ? (
-                    <Pressable onPress={handleAddCustom} style={styles.useCustomBtn} hitSlop={6}>
-                      <Text style={styles.useCustomBtnText}>Use</Text>
+                    <Pressable
+                      onPress={handleAddCustom}
+                      disabled={isSavingCustom}
+                      style={styles.useCustomBtn}
+                      hitSlop={6}
+                    >
+                      <Text style={styles.useCustomBtnText}>
+                        {isSavingCustom ? "Saving…" : "Save"}
+                      </Text>
                     </Pressable>
                   ) : null}
                 </View>
@@ -318,11 +377,15 @@ export function ExercisePickerSheet({
                     <View style={styles.emptyState}>
                       <Text style={styles.emptyTitle}>No matches</Text>
                       <Text style={styles.emptyBody}>
-                        Try another muscle group or type a custom name and tap Use.
+                        Try another muscle group or type a custom name and tap Save.
                       </Text>
                     </View>
                   ) : (
-                    results.map((entry) => {
+                    <>
+                      {!query.trim() && customOnlyResults.length > 0 ? (
+                        <Text style={styles.sectionLabel}>Your exercises</Text>
+                      ) : null}
+                      {results.map((entry) => {
                       const defaults = getCatalogExerciseDefaults(entry);
                       return (
                         <Pressable
@@ -339,6 +402,7 @@ export function ExercisePickerSheet({
                           <View style={styles.optionCopy}>
                             <Text style={styles.optionName}>{entry.name}</Text>
                             <Text style={styles.optionReason} numberOfLines={1}>
+                              {entry.isCustom ? "Saved to your account · " : ""}
                               {PICKER_MUSCLE_LABELS[entry.pickerGroup]} ·{" "}
                               {defaults.sets} sets · {entry.movement}
                             </Text>
@@ -346,7 +410,8 @@ export function ExercisePickerSheet({
                           <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
                         </Pressable>
                       );
-                    })
+                    })}
+                    </>
                   )}
                 </ScrollView>
               </>
@@ -497,6 +562,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     list: {
       gap: 8,
       paddingBottom: 8,
+    },
+    sectionLabel: {
+      fontFamily: F.bold,
+      fontSize: 11,
+      letterSpacing: 1.2,
+      textTransform: "uppercase",
+      color: theme.colors.primary,
+      paddingHorizontal: 4,
+      paddingBottom: 2,
     },
     optionRow: {
       flexDirection: "row",

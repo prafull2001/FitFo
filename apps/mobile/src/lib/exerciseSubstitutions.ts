@@ -1,6 +1,6 @@
 import { normalizeExerciseForAnalytics } from "./strengthAnalytics";
 import { GENERATED_EXERCISE_CATALOG } from "./exerciseCatalog.generated";
-import type { MuscleGroup, WorkoutExercise } from "../types";
+import type { MuscleGroup, UserCustomExerciseRecord, WorkoutExercise } from "../types";
 
 export type CoarseMuscleGroup =
   | "chest"
@@ -18,10 +18,13 @@ export type PickerMuscleGroup =
   | "biceps"
   | "shoulders"
   | "core"
+  | "lower_back"
   | "quads"
   | "hamstrings"
   | "calves"
-  | "glutes";
+  | "glutes"
+  | "adductors"
+  | "abductors";
 
 export interface CatalogExercise {
   id: string;
@@ -37,6 +40,7 @@ export interface CatalogExercise {
   defaultReps?: number;
   defaultRestSec?: number;
   defaultDurationSec?: number;
+  isCustom?: boolean;
 }
 
 export interface SwapRecommendation {
@@ -380,9 +384,12 @@ export const PICKER_MUSCLE_FILTERS: readonly PickerMuscleFilter[] = [
   "biceps",
   "triceps",
   "core",
+  "lower_back",
   "quads",
   "hamstrings",
   "glutes",
+  "adductors",
+  "abductors",
   "calves",
 ] as const;
 
@@ -394,12 +401,69 @@ export const PICKER_MUSCLE_LABELS: Record<PickerMuscleFilter | "cardio", string>
   biceps: "Biceps",
   triceps: "Triceps",
   core: "Core",
+  lower_back: "Lower Back",
   quads: "Quads",
   hamstrings: "Hamstrings",
   glutes: "Glutes",
+  adductors: "Adductors",
+  abductors: "Abductors",
   calves: "Calves",
   cardio: "Cardio",
 };
+
+const VALID_PICKER_GROUPS = new Set<PickerMuscleGroup>(
+  PICKER_MUSCLE_FILTERS.filter(
+    (group): group is PickerMuscleGroup => group !== "all",
+  ),
+);
+
+function coarseGroupForPicker(
+  pickerGroup: PickerMuscleGroup | "cardio",
+): CoarseMuscleGroup {
+  if (pickerGroup === "biceps" || pickerGroup === "triceps") {
+    return "arms";
+  }
+  if (pickerGroup === "lower_back") {
+    return "back";
+  }
+  if (
+    pickerGroup === "quads" ||
+    pickerGroup === "hamstrings" ||
+    pickerGroup === "calves" ||
+    pickerGroup === "glutes" ||
+    pickerGroup === "adductors" ||
+    pickerGroup === "abductors"
+  ) {
+    return "legs";
+  }
+  if (pickerGroup === "cardio") {
+    return "cardio";
+  }
+  return pickerGroup;
+}
+
+export function customExerciseToCatalogEntry(
+  record: Pick<UserCustomExerciseRecord, "id" | "name" | "muscle_group">,
+): CatalogExercise {
+  const pickerGroup =
+    record.muscle_group &&
+    VALID_PICKER_GROUPS.has(record.muscle_group as PickerMuscleGroup)
+      ? (record.muscle_group as PickerMuscleGroup)
+      : "core";
+
+  return {
+    id: `custom:${record.id}`,
+    name: record.name,
+    pickerGroup,
+    coarseGroup: coarseGroupForPicker(pickerGroup),
+    equipment: [],
+    movement: "isolation",
+    movementPattern: null,
+    primaryMuscleGroup: null,
+    aliases: [],
+    isCustom: true,
+  };
+}
 
 export function getCatalogExerciseDefaults(entry: CatalogExercise): {
   sets: number;
@@ -450,12 +514,14 @@ export function browseCatalogExercises(options: {
   query?: string;
   excludeNames?: string[];
   limit?: number;
+  customExercises?: Pick<UserCustomExerciseRecord, "id" | "name" | "muscle_group">[];
 }): CatalogExercise[] {
-  const limit = options.limit ?? CATALOG.length;
+  const limit = options.limit ?? CATALOG.length + (options.customExercises?.length ?? 0);
   const norm = normalizeName(options.query ?? "");
   const muscleGroup = options.muscleGroup ?? "all";
+  const customEntries = (options.customExercises ?? []).map(customExerciseToCatalogEntry);
 
-  let results = CATALOG.filter(
+  let results = [...customEntries, ...CATALOG].filter(
     (entry) => !isExcluded(entry.name, options.excludeNames),
   );
 
@@ -482,9 +548,12 @@ export function browseCatalogExercises(options: {
       )
       .map((item) => item.entry);
   } else {
-    results = [...results].sort((left, right) =>
-      left.name.localeCompare(right.name),
-    );
+    results = [...results].sort((left, right) => {
+      if (left.isCustom !== right.isCustom) {
+        return left.isCustom ? -1 : 1;
+      }
+      return left.name.localeCompare(right.name);
+    });
   }
 
   return results.slice(0, limit);

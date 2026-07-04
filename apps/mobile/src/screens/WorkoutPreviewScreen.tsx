@@ -58,6 +58,7 @@ interface WorkoutPreviewScreenProps {
   /** When set, coach-assigned workouts show attribution instead of program name. */
   coachName?: string | null;
   themeMode?: ThemeMode;
+  accessToken?: string | null;
 }
 
 function createDefaultWorkoutPlan(title: string): WorkoutPlan {
@@ -151,6 +152,7 @@ export function WorkoutPreviewScreen({
   routine: initialRoutine,
   coachName = null,
   themeMode = "light",
+  accessToken = null,
 }: WorkoutPreviewScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -414,6 +416,7 @@ export function WorkoutPreviewScreen({
         onSelect={handleExercisePicked}
         themeMode={themeMode}
         visible={isExercisePickerVisible}
+        accessToken={accessToken}
       />
 
       {/* exerciseId omitted: workout exercise ids are local keys, not DB catalog ids; name-resolve is correct */}

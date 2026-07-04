@@ -7,6 +7,8 @@ import type {
   GoogleSignInResponse,
   BodyWeightEntryCreateRequest,
   BodyWeightEntryRecord,
+  UserCustomExerciseCreateRequest,
+  UserCustomExerciseRecord,
   CompletedWorkoutCreateRequest,
   CompletedWorkoutRecord,
   CreatorCodeRedeemRequest,
@@ -1570,6 +1572,36 @@ export async function createBodyWeightEntry(
     method: "POST",
     accessToken,
     body: JSON.stringify(body),
+  });
+}
+
+export async function listUserCustomExercises(
+  accessToken: string,
+): Promise<UserCustomExerciseRecord[]> {
+  return request<UserCustomExerciseRecord[]>("/user-custom-exercises", {
+    method: "GET",
+    accessToken,
+  });
+}
+
+export async function createUserCustomExercise(
+  accessToken: string,
+  body: UserCustomExerciseCreateRequest,
+): Promise<UserCustomExerciseRecord> {
+  return request<UserCustomExerciseRecord>("/user-custom-exercises", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify(body),
+  });
+}
+
+export async function deleteUserCustomExercise(
+  accessToken: string,
+  exerciseId: string,
+): Promise<UserCustomExerciseRecord> {
+  return request<UserCustomExerciseRecord>(`/user-custom-exercises/${exerciseId}`, {
+    method: "DELETE",
+    accessToken,
   });
 }
 

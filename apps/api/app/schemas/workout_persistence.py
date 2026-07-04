@@ -122,3 +122,17 @@ class BodyWeightEntryResponse(BaseModel):
     recorded_at: str
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
+
+
+class UserCustomExerciseCreateRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    muscle_group: Optional[str] = Field(default=None, max_length=40)
+
+
+class UserCustomExerciseResponse(BaseModel):
+    id: str
+    user_id: str
+    name: str
+    muscle_group: Optional[str] = None
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None

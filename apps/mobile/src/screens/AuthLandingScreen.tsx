@@ -483,21 +483,6 @@ export function AuthLandingScreen({
     };
   }, []);
 
-  const scrollAuthFormIntoView = useCallback(() => {
-    if (activeIndex !== AUTH_SLIDE_INDEX) {
-      return;
-    }
-    requestAnimationFrame(() => {
-      authScrollRef.current?.scrollToEnd({ animated: true });
-    });
-  }, [activeIndex]);
-
-  useEffect(() => {
-    if (authKeyboardHeight > 0 && activeIndex === AUTH_SLIDE_INDEX) {
-      scrollAuthFormIntoView();
-    }
-  }, [activeIndex, authKeyboardHeight, scrollAuthFormIntoView]);
-
   const parsedBirthMonth = Number.parseInt(birthMonth, 10);
   const parsedBirthDay = Number.parseInt(birthDay, 10);
   const parsedBirthYear = Number.parseInt(birthYear, 10);
@@ -1413,10 +1398,7 @@ export function AuthLandingScreen({
         </StepSlide>
 
         <View style={[styles.slide, { width }]}>
-          <KeyboardAvoidingView
-            behavior={Platform.OS === "ios" ? "padding" : "height"}
-            style={styles.authSlideKeyboardRoot}
-          >
+          <View style={styles.authSlideKeyboardRoot}>
           <ScrollView
             ref={authScrollRef}
             automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
@@ -1427,9 +1409,7 @@ export function AuthLandingScreen({
               styles.authSlideScrollContent,
               isAuthKeyboardVisible ? styles.authSlideScrollContentKeyboard : null,
               {
-                paddingBottom:
-                  Math.max(insets.bottom, 16) +
-                  (isAuthKeyboardVisible ? authKeyboardHeight * 0.15 + 24 : 36),
+                paddingBottom: Math.max(insets.bottom, 16) + 16,
               },
             ]}
           >
@@ -1506,7 +1486,6 @@ export function AuthLandingScreen({
                     icon="person-outline"
                     label="Full Name"
                     onChangeText={setFullName}
-                    onFocus={scrollAuthFormIntoView}
                     placeholder="Alex Rivera"
                     value={fullName}
                   />
@@ -1517,7 +1496,6 @@ export function AuthLandingScreen({
                   keyboardType="phone-pad"
                   label="Phone Number"
                   onChangeText={setPhoneNumber}
-                  onFocus={scrollAuthFormIntoView}
                   placeholder="+1 (555) 000-0000"
                   value={phoneNumber}
                 />
@@ -1582,7 +1560,7 @@ export function AuthLandingScreen({
               </Text>
             </Text>
           </ScrollView>
-          </KeyboardAvoidingView>
+          </View>
         </View>
       </ScrollView>
       </KeyboardAvoidingView>
@@ -4848,7 +4826,8 @@ function createAuthStyles(colors: AuthColors) {
     paddingTop: Platform.OS === "ios" ? 56 : 36,
   },
   authSlideScrollContentKeyboard: {
-    justifyContent: "flex-start",
+    justifyContent: "flex-end",
+    paddingTop: 20,
   },
   authSlideMain: {
     flexShrink: 0,

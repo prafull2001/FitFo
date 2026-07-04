@@ -22,10 +22,13 @@ const PICKER_GROUPS = [
   "biceps",
   "shoulders",
   "core",
+  "lower_back",
   "quads",
   "hamstrings",
-  "calves",
   "glutes",
+  "adductors",
+  "abductors",
+  "calves",
 ];
 
 const PMG_TO_PICKER = {
@@ -33,6 +36,7 @@ const PMG_TO_PICKER = {
   mid_back: "back",
   lats: "back",
   traps: "back",
+  lower_back: "lower_back",
   shoulders: "shoulders",
   biceps: "biceps",
   triceps: "triceps",
@@ -41,6 +45,8 @@ const PMG_TO_PICKER = {
   hamstrings: "hamstrings",
   calves: "calves",
   glutes: "glutes",
+  adductors: "adductors",
+  abductors: "abductors",
   core: "core",
 };
 
@@ -65,9 +71,9 @@ function mapPickerGroup(exercise) {
   if (category === "legs") {
     if (mp === "knee_flexion" || mp === "hinge") return "hamstrings";
     if (mp === "calf_raise") return "calves";
-    if (mp === "hip_extension" || mp === "hip_abduction" || mp === "hip_adduction") {
-      return "glutes";
-    }
+    if (mp === "hip_adduction") return "adductors";
+    if (mp === "hip_abduction") return "abductors";
+    if (mp === "hip_extension") return "glutes";
     return "quads";
   }
 
@@ -76,11 +82,14 @@ function mapPickerGroup(exercise) {
 
 function mapCoarseGroup(pickerGroup) {
   if (pickerGroup === "biceps" || pickerGroup === "triceps") return "arms";
+  if (pickerGroup === "lower_back") return "back";
   if (
     pickerGroup === "quads" ||
     pickerGroup === "hamstrings" ||
     pickerGroup === "calves" ||
-    pickerGroup === "glutes"
+    pickerGroup === "glutes" ||
+    pickerGroup === "adductors" ||
+    pickerGroup === "abductors"
   ) {
     return "legs";
   }

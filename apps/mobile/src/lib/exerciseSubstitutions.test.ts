@@ -78,9 +78,12 @@ describe("browseCatalogExercises", () => {
       "biceps",
       "triceps",
       "core",
+      "lower_back",
       "quads",
       "hamstrings",
       "glutes",
+      "adductors",
+      "abductors",
       "calves",
     ]);
   });
@@ -89,6 +92,21 @@ describe("browseCatalogExercises", () => {
     const biceps = browseCatalogExercises({ muscleGroup: "biceps" });
     expect(biceps.length).toBeGreaterThan(10);
     expect(biceps.every((entry) => entry.pickerGroup === "biceps")).toBe(true);
+  });
+
+  it("includes saved custom exercises in browse results", () => {
+    const results = browseCatalogExercises({
+      customExercises: [
+        {
+          id: "abc-123",
+          name: "My Cable Thing",
+          muscle_group: "back",
+        },
+      ],
+    });
+
+    expect(results.some((entry) => entry.name === "My Cable Thing")).toBe(true);
+    expect(results.find((entry) => entry.name === "My Cable Thing")?.isCustom).toBe(true);
   });
 });
 

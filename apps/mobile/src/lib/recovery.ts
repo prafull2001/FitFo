@@ -322,6 +322,10 @@ const EXERCISE_MUSCLE_MAPPINGS: Array<{
     patterns: [/\badduction\b/, /\badductor(?:s)?\b/],
   },
   {
+    weights: { glutes: 0.85 },
+    patterns: [/\babduction\b/, /\babductor(?:s)?\b/],
+  },
+  {
     weights: { hamstrings: 1 },
     patterns: [/\bleg\s*curl(?:s)?\b/, /\bham(?:string)?\s*curl(?:s)?\b/, /\bnordic\s*curl(?:s)?\b/, /\bhamstring(?:s)?\b/],
   },
@@ -356,7 +360,7 @@ const COARSE_TO_RECOVERY: Record<MuscleGroup, RecoveryMuscle[]> = {
   back: ["back"],
   shoulders: ["shoulders"],
   arms: ["biceps", "triceps", "forearms"],
-  legs: ["quads", "adductors", "hamstrings", "glutes", "calves"],
+  legs: ["quads", "adductors", "abductors", "hamstrings", "glutes", "calves"],
 };
 
 function parsePositiveNumber(value: unknown): number | null {

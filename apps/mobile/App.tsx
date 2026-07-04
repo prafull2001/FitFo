@@ -6769,6 +6769,7 @@ export default function App() {
             }
           }}
           themeMode={themeMode}
+          accessToken={accessToken}
         />
       );
     }

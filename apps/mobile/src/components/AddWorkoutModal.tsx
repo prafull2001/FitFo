@@ -458,6 +458,8 @@ export function AddWorkoutModal({
     )}`;
   }, [activeSelectedDate, scheduledTimeMinutes]);
 
+  const useCreateWorkoutSheet = Boolean(onStartGeneratedToday);
+
   return (
     <Modal
       animationType="slide"
@@ -465,8 +467,24 @@ export function AddWorkoutModal({
       transparent
       onRequestClose={onClose}
     >
-      <View style={[styles.pageRoot, { paddingTop: insets.top }]}>
-        <View style={styles.pageSafeArea}>
+      <View style={useCreateWorkoutSheet ? styles.sheetOverlay : styles.pageRootFlex}>
+        {useCreateWorkoutSheet ? (
+          <Pressable
+            accessibilityLabel="Close"
+            accessibilityRole="button"
+            onPress={onClose}
+            style={styles.sheetBackdrop}
+          />
+        ) : null}
+        <View
+          style={[
+            useCreateWorkoutSheet ? styles.createSheetRoot : styles.pageRoot,
+            useCreateWorkoutSheet
+              ? { paddingBottom: insets.bottom }
+              : { paddingTop: insets.top },
+          ]}
+        >
+          {useCreateWorkoutSheet ? <View style={styles.sheetHandle} /> : null}
           <View style={styles.pageHeader}>
             <Pressable
               accessibilityLabel="Close"
@@ -484,21 +502,23 @@ export function AddWorkoutModal({
             <View style={styles.headerSpacer} />
           </View>
 
+          <View style={styles.pageSafeArea}>
           <ScrollView
             bounces={false}
             contentContainerStyle={[
-              styles.cardContent,
-              isCompactPhone ? styles.cardContentCompact : null,
+              useCreateWorkoutSheet ? styles.createSheetContent : styles.cardContent,
+              !useCreateWorkoutSheet && isCompactPhone ? styles.cardContentCompact : null,
               isCompiling ? styles.cardContentCompiling : null,
-              onStartGeneratedToday && !hasImportedWorkout && !isCompiling
+              useCreateWorkoutSheet && !hasImportedWorkout && !isCompiling
                 ? styles.cardContentHero
                 : null,
               // Android-only: lift all interactive content above the system
               // navigation bar; the added space below is dead scroll area with
               // nothing to tap. (iOS layout unchanged.)
-              Platform.OS === "android"
+              !useCreateWorkoutSheet && Platform.OS === "android"
                 ? { paddingBottom: (isCompactPhone ? 40 : 48) + insets.bottom }
                 : null,
+              useCreateWorkoutSheet ? { paddingBottom: 36 } : null,
             ]}
             keyboardShouldPersistTaps="handled"
             nestedScrollEnabled
@@ -608,160 +628,154 @@ export function AddWorkoutModal({
               <>
                 {onStartGeneratedToday ? (
                   <>
-                    <View style={styles.importMinimal}>
-                      <View style={styles.importMainGlassShell}>
-                          <View style={styles.importMainGlassContent}>
-                            <GenerateTodayWorkoutSection
-                              completedWorkouts={completedWorkouts}
-                              layout="hero"
-                              onStartWorkout={onStartGeneratedToday}
-                              resetKey={visible}
-                              themeMode={themeMode}
-                              userId={userId}
-                            />
+                    <GenerateTodayWorkoutSection
+                      completedWorkouts={completedWorkouts}
+                      layout="hero"
+                      onStartWorkout={onStartGeneratedToday}
+                      resetKey={visible}
+                      themeMode={themeMode}
+                      userId={userId}
+                    />
 
-                            <View style={styles.importCompactFooter}>
-                              <View style={styles.importCompactHeader}>
-                                <Text
-                                  adjustsFontSizeToFit
-                                  minimumFontScale={0.85}
-                                  numberOfLines={1}
-                                  style={styles.importCompactTitle}
-                                >
-                                  Import from your favorite creator
-                                </Text>
-                                <Text style={styles.importCompactSubtitle}>
-                                  Paste a TikTok or Instagram link
-                                </Text>
-                              </View>
-
-                              {showClipboardCard ? (
-                                <View style={styles.importMinimalClipboard}>
-                                  <Text style={styles.importMinimalClipboardLabel}>
-                                    Link on your clipboard
-                                  </Text>
-                                  <Text
-                                    ellipsizeMode="middle"
-                                    numberOfLines={1}
-                                    style={styles.importMinimalClipboardUrl}
-                                  >
-                                    {clipboardUrlDisplay}
-                                  </Text>
-                                  <Pressable
-                                    onPress={handleImportClipboardUrl}
-                                    style={({ pressed }) => [
-                                      styles.importMinimalPrimary,
-                                      styles.importCompactPrimary,
-                                      pressed ? styles.importMinimalPrimaryPressed : null,
-                                    ]}
-                                  >
-                                    <Text style={styles.importMinimalPrimaryText}>
-                                      Import workout
-                                    </Text>
-                                  </Pressable>
-                                  <Pressable
-                                    accessibilityRole="button"
-                                    onPress={handlePasteDifferentLink}
-                                    style={({ pressed }) => [
-                                      styles.importMinimalTextAction,
-                                      pressed ? styles.importMinimalTextActionPressed : null,
-                                    ]}
-                                  >
-                                    <Text style={styles.importMinimalTextActionLabel}>
-                                      Paste a different link
-                                    </Text>
-                                  </Pressable>
-                                </View>
-                              ) : (
-                                <>
-                                  <View style={styles.importMinimalInput}>
-                                    <TextInput
-                                      autoCapitalize="none"
-                                      autoCorrect={false}
-                                      editable
-                                      keyboardType="url"
-                                      onChangeText={setUrl}
-                                      placeholder="Paste link"
-                                      placeholderTextColor={theme.colors.textMuted}
-                                      style={styles.importMinimalInputField}
-                                      textAlignVertical="center"
-                                      value={url}
-                                    />
-                                    <Pressable
-                                      accessibilityRole="button"
-                                      onPress={handlePasteFromClipboard}
-                                      style={({ pressed }) => [
-                                        styles.importMinimalPasteButton,
-                                        pressed ? styles.importMinimalPasteButtonPressed : null,
-                                      ]}
-                                    >
-                                      <Text style={styles.importMinimalPasteLabel}>Paste</Text>
-                                    </Pressable>
-                                  </View>
-
-                                  <Pressable
-                                    disabled={!trimmedUrl}
-                                    onPress={() => onSubmit(trimmedUrl)}
-                                    style={({ pressed }) => [
-                                      styles.importMinimalPrimary,
-                                      styles.importCompactPrimary,
-                                      !trimmedUrl && styles.importMinimalPrimaryDisabled,
-                                      pressed ? styles.importMinimalPrimaryPressed : null,
-                                    ]}
-                                  >
-                                    <Text style={styles.importMinimalPrimaryText}>
-                                      Import workout
-                                    </Text>
-                                  </Pressable>
-
-                                  <View style={styles.importBentoRow}>
-                                    {showVoiceOption && onVoiceWorkoutDraft ? (
-                                      <Pressable
-                                        accessibilityLabel="Voice workout"
-                                        accessibilityRole="button"
-                                        onPress={() => setVoiceSheetOpen(true)}
-                                        style={({ pressed }) => [
-                                          styles.importBentoCell,
-                                          styles.importCompactBentoCell,
-                                          pressed ? styles.importBentoPressed : null,
-                                        ]}
-                                      >
-                                        <View style={styles.importBentoIconWrap}>
-                                          <Ionicons color={accent} name="mic" size={16} />
-                                        </View>
-                                        <Text style={styles.importBentoTitle}>Voice</Text>
-                                        <Text style={styles.importBentoSub}>Just say it</Text>
-                                      </Pressable>
-                                    ) : null}
-                                    <Pressable
-                                      accessibilityLabel="Log manually"
-                                      accessibilityRole="button"
-                                      onPress={onCreateManual}
-                                      style={({ pressed }) => [
-                                        styles.importBentoCell,
-                                        styles.importCompactBentoCell,
-                                        !(showVoiceOption && onVoiceWorkoutDraft)
-                                          ? styles.importBentoCellFull
-                                          : null,
-                                        pressed ? styles.importBentoPressed : null,
-                                      ]}
-                                    >
-                                      <View style={styles.importBentoIconWrap}>
-                                        <Ionicons
-                                          color={accent}
-                                          name="create-outline"
-                                          size={16}
-                                        />
-                                      </View>
-                                      <Text style={styles.importBentoTitle}>Manual</Text>
-                                      <Text style={styles.importBentoSub}>Log live</Text>
-                                    </Pressable>
-                                  </View>
-                                </>
-                              )}
-                            </View>
-                          </View>
+                    <View style={styles.importCompactFooter}>
+                      <View style={styles.importCompactHeader}>
+                        <Text
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.85}
+                          numberOfLines={1}
+                          style={styles.importCompactTitle}
+                        >
+                          Import from your favorite creator
+                        </Text>
+                        <Text style={styles.importCompactSubtitle}>
+                          Paste a TikTok or Instagram link
+                        </Text>
                       </View>
+
+                      {showClipboardCard ? (
+                        <View style={styles.importMinimalClipboard}>
+                          <Text style={styles.importMinimalClipboardLabel}>
+                            Link on your clipboard
+                          </Text>
+                          <Text
+                            ellipsizeMode="middle"
+                            numberOfLines={1}
+                            style={styles.importMinimalClipboardUrl}
+                          >
+                            {clipboardUrlDisplay}
+                          </Text>
+                          <Pressable
+                            onPress={handleImportClipboardUrl}
+                            style={({ pressed }) => [
+                              styles.importMinimalPrimary,
+                              styles.importCompactPrimary,
+                              pressed ? styles.importMinimalPrimaryPressed : null,
+                            ]}
+                          >
+                            <Text style={styles.importMinimalPrimaryText}>
+                              Import workout
+                            </Text>
+                          </Pressable>
+                          <Pressable
+                            accessibilityRole="button"
+                            onPress={handlePasteDifferentLink}
+                            style={({ pressed }) => [
+                              styles.importMinimalTextAction,
+                              pressed ? styles.importMinimalTextActionPressed : null,
+                            ]}
+                          >
+                            <Text style={styles.importMinimalTextActionLabel}>
+                              Paste a different link
+                            </Text>
+                          </Pressable>
+                        </View>
+                      ) : (
+                        <>
+                          <View style={styles.importMinimalInput}>
+                            <TextInput
+                              autoCapitalize="none"
+                              autoCorrect={false}
+                              editable
+                              keyboardType="url"
+                              onChangeText={setUrl}
+                              placeholder="Paste link"
+                              placeholderTextColor={theme.colors.textMuted}
+                              style={styles.importMinimalInputField}
+                              textAlignVertical="center"
+                              value={url}
+                            />
+                            <Pressable
+                              accessibilityRole="button"
+                              onPress={handlePasteFromClipboard}
+                              style={({ pressed }) => [
+                                styles.importMinimalPasteButton,
+                                pressed ? styles.importMinimalPasteButtonPressed : null,
+                              ]}
+                            >
+                              <Text style={styles.importMinimalPasteLabel}>Paste</Text>
+                            </Pressable>
+                          </View>
+
+                          <Pressable
+                            disabled={!trimmedUrl}
+                            onPress={() => onSubmit(trimmedUrl)}
+                            style={({ pressed }) => [
+                              styles.importMinimalPrimary,
+                              styles.importCompactPrimary,
+                              !trimmedUrl && styles.importMinimalPrimaryDisabled,
+                              pressed ? styles.importMinimalPrimaryPressed : null,
+                            ]}
+                          >
+                            <Text style={styles.importMinimalPrimaryText}>
+                              Import workout
+                            </Text>
+                          </Pressable>
+
+                          <View style={styles.importBentoRow}>
+                            {showVoiceOption && onVoiceWorkoutDraft ? (
+                              <Pressable
+                                accessibilityLabel="Voice workout"
+                                accessibilityRole="button"
+                                onPress={() => setVoiceSheetOpen(true)}
+                                style={({ pressed }) => [
+                                  styles.importBentoCell,
+                                  styles.importCompactBentoCell,
+                                  pressed ? styles.importBentoPressed : null,
+                                ]}
+                              >
+                                <View style={styles.importBentoIconWrap}>
+                                  <Ionicons color={accent} name="mic" size={16} />
+                                </View>
+                                <Text style={styles.importBentoTitle}>Voice</Text>
+                                <Text style={styles.importBentoSub}>Just say it</Text>
+                              </Pressable>
+                            ) : null}
+                            <Pressable
+                              accessibilityLabel="Log manually"
+                              accessibilityRole="button"
+                              onPress={onCreateManual}
+                              style={({ pressed }) => [
+                                styles.importBentoCell,
+                                styles.importCompactBentoCell,
+                                !(showVoiceOption && onVoiceWorkoutDraft)
+                                  ? styles.importBentoCellFull
+                                  : null,
+                                pressed ? styles.importBentoPressed : null,
+                              ]}
+                            >
+                              <View style={styles.importBentoIconWrap}>
+                                <Ionicons
+                                  color={accent}
+                                  name="create-outline"
+                                  size={16}
+                                />
+                              </View>
+                              <Text style={styles.importBentoTitle}>Manual</Text>
+                              <Text style={styles.importBentoSub}>Log live</Text>
+                            </Pressable>
+                          </View>
+                        </>
+                      )}
                     </View>
                   </>
                 ) : (
@@ -1159,6 +1173,7 @@ export function AddWorkoutModal({
             ) : null}
 
           </ScrollView>
+          </View>
         </View>
       </View>
       {showVoiceOption && onVoiceWorkoutDraft && onStartGeneratedToday ? (
@@ -1194,6 +1209,46 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       flex: 1,
       backgroundColor: theme.mode === "dark" ? "#000000" : theme.colors.background,
     },
+    pageRootFlex: {
+      flex: 1,
+    },
+    sheetOverlay: {
+      flex: 1,
+      justifyContent: "flex-end",
+    },
+    sheetBackdrop: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: "rgba(0, 0, 0, 0.52)",
+    },
+    createSheetRoot: {
+      backgroundColor: theme.mode === "dark" ? "#1A1A1A" : theme.colors.surface,
+      borderBottomWidth: 0,
+      borderColor: coachingCardBorder(theme),
+      borderTopLeftRadius: 32,
+      borderTopRightRadius: 32,
+      borderWidth: 2,
+      height: "92%",
+      overflow: "hidden",
+    },
+    sheetHandle: {
+      alignSelf: "center",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.18)"
+          : theme.colors.borderSoft,
+      borderRadius: 999,
+      height: 5,
+      marginBottom: 10,
+      marginTop: 12,
+      width: 44,
+    },
+    createSheetContent: {
+      flexGrow: 1,
+      gap: 4,
+      paddingBottom: 40,
+      paddingHorizontal: 20,
+      paddingTop: 8,
+    },
     pageSafeArea: {
       flex: 1,
     },
@@ -1201,9 +1256,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
-      paddingHorizontal: 16,
-      paddingTop: 6,
-      paddingBottom: 6,
+      paddingHorizontal: 20,
+      paddingTop: 4,
+      paddingBottom: 14,
     },
     headerCloseButton: {
       height: 38,
@@ -1293,39 +1348,18 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       paddingVertical: 18,
       ...theme.shadows.softCard,
     },
-    importMinimal: {
-      flex: 1,
-      paddingTop: 4,
-    },
-    importMainGlassShell: {
-      backgroundColor: theme.mode === "dark" ? "#1A1A1A" : theme.colors.surface,
-      borderColor: coachingCardBorder(theme),
-      borderRadius: 22,
-      borderWidth: 2,
-      flex: 1,
-      minHeight: 420,
-      overflow: "hidden",
-      ...theme.shadows.softCard,
-    },
-    importMainGlassContent: {
-      flex: 1,
-      gap: 0,
-      paddingBottom: 14,
-      paddingHorizontal: 14,
-      paddingTop: 14,
-    },
     importCompactFooter: {
       borderTopColor:
         theme.mode === "dark"
           ? "rgba(255, 255, 255, 0.08)"
           : theme.colors.borderSoft,
       borderTopWidth: 1,
-      gap: 10,
-      marginTop: 14,
-      paddingTop: 12,
+      gap: 14,
+      marginTop: 28,
+      paddingTop: 22,
     },
     importCompactHeader: {
-      gap: 3,
+      gap: 6,
     },
     importCompactTitle: {
       color: theme.colors.textPrimary,
@@ -1342,14 +1376,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       lineHeight: 16,
     },
     importCompactPrimary: {
-      minHeight: 40,
+      minHeight: 48,
     },
     importCompactBentoCell: {
       backgroundColor:
         theme.mode === "dark"
           ? "rgba(255, 255, 255, 0.05)"
           : "rgba(255, 255, 255, 0.45)",
-      minHeight: 72,
+      minHeight: 88,
     },
     importMinimalInput: {
       alignItems: "center",
@@ -1360,8 +1394,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       borderWidth: 1,
       flexDirection: "row",
       gap: 10,
-      minHeight: 46,
-      paddingHorizontal: 12,
+      minHeight: 50,
+      paddingHorizontal: 14,
     },
     importMinimalInputField: {
       color: theme.colors.textPrimary,
@@ -1408,7 +1442,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     importBentoRow: {
       alignItems: "stretch",
       flexDirection: "row",
-      gap: 8,
+      gap: 12,
+      marginTop: 2,
     },
     importBentoCell: {
       backgroundColor:
@@ -1417,11 +1452,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       borderRadius: 14,
       borderWidth: 1,
       flex: 1,
-      gap: 6,
-      minHeight: 84,
+      gap: 8,
+      minHeight: 88,
       minWidth: 0,
-      paddingHorizontal: 12,
-      paddingVertical: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 14,
     },
     importBentoCellFull: {
       flex: 1,
