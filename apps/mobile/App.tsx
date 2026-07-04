@@ -8158,6 +8158,7 @@ export default function App() {
       >
         <LeaderboardScreen
           accessToken={accessToken}
+          onClose={() => setHubSubpage(null)}
           themeMode={themeMode}
         />
       </HubQuickAccessModal>
