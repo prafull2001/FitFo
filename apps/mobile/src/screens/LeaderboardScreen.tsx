@@ -29,6 +29,7 @@ import type {
 
 interface LeaderboardScreenProps {
   accessToken: string | null;
+  onClose?: () => void;
   themeMode?: ThemeMode;
 }
 
@@ -868,6 +869,7 @@ function LiveUserSheet({
 
 export function LeaderboardScreen({
   accessToken,
+  onClose,
   themeMode = "dark",
 }: LeaderboardScreenProps) {
   const theme = getTheme(themeMode);
@@ -926,7 +928,23 @@ export function LeaderboardScreen({
     <View style={styles.container}>
       <View {...(sheetDrag?.panHandlers ?? {})} style={styles.sheetDragZone}>
         <View style={styles.headerRow}>
-          <View style={styles.headerSideSpacer} />
+          {onClose ? (
+            <Pressable
+              accessibilityLabel="Close"
+              accessibilityRole="button"
+              hitSlop={10}
+              onPress={onClose}
+              style={({ pressed }) => [
+                styles.headerSideSpacer,
+                styles.headerCloseButton,
+                pressed ? styles.pressed : null,
+              ]}
+            >
+              <Ionicons color={theme.colors.textPrimary} name="close" size={22} />
+            </Pressable>
+          ) : (
+            <View style={styles.headerSideSpacer} />
+          )}
           <View style={styles.titleBlock}>
             <Text style={styles.title}>Leaderboard</Text>
           </View>
@@ -1142,7 +1160,12 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       paddingBottom: 12,
     },
     headerSideSpacer: {
-      width: 32,
+      width: 40,
+    },
+    headerCloseButton: {
+      alignItems: "center",
+      height: 40,
+      justifyContent: "center",
     },
     titleBlock: {
       flex: 1,
