@@ -14,7 +14,6 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../components/LocalizedText";
 import { useBottomSheetDrag } from "../components/HubQuickAccessModal";
-import { LeaderboardAdminModal } from "../components/LeaderboardAdminModal";
 import { getBrandAccent } from "../components/WorkoutCard";
 import { useLeaderboard } from "../hooks/useLeaderboard";
 import { formatElapsedDuration } from "../lib/activeWorkoutPresence";
@@ -842,7 +841,6 @@ export function LeaderboardScreen({
   const [selectedEntry, setSelectedEntry] = useState<LeaderboardEntry | null>(null);
   const [selectedLiveEntry, setSelectedLiveEntry] =
     useState<LiveWorkoutLeaderboardEntry | null>(null);
-  const [adminModalOpen, setAdminModalOpen] = useState(false);
   const sheetDrag = useBottomSheetDrag();
 
   const streakData =
@@ -894,32 +892,8 @@ export function LeaderboardScreen({
           <View style={styles.titleBlock}>
             <Text style={styles.title}>Leaderboard</Text>
           </View>
-          <View style={styles.headerSpacer}>
-            <Pressable
-              accessibilityLabel="Open admin roster"
-              accessibilityRole="button"
-              hitSlop={8}
-              onPress={() => setAdminModalOpen(true)}
-              style={({ pressed }) => [
-                styles.adminButton,
-                pressed ? styles.pressed : null,
-              ]}
-            >
-              <Ionicons color={accent} name="shield-outline" size={14} />
-            </Pressable>
-          </View>
+          <View style={styles.headerSideSpacer} />
         </View>
-
-        <LeaderboardFilterTabs
-          accent={accent}
-          mode={mode}
-          onChange={(nextMode) => {
-            setMode(nextMode);
-            setSelectedEntry(null);
-            setSelectedLiveEntry(null);
-          }}
-          theme={theme}
-        />
       </View>
 
       <ScrollView
@@ -1110,11 +1084,6 @@ export function LeaderboardScreen({
         onClose={() => setSelectedLiveEntry(null)}
         theme={theme}
       />
-      <LeaderboardAdminModal
-        onClose={() => setAdminModalOpen(false)}
-        themeMode={themeMode}
-        visible={adminModalOpen}
-      />
     </View>
   );
 }
@@ -1141,20 +1110,6 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     titleBlock: {
       flex: 1,
       alignItems: "center",
-    },
-    headerSpacer: {
-      width: 32,
-      alignItems: "flex-end",
-    },
-    adminButton: {
-      alignItems: "center",
-      backgroundColor: theme.colors.surfaceMuted,
-      borderColor: `${getBrandAccent(theme)}33`,
-      borderRadius: 16,
-      borderWidth: 1,
-      height: 32,
-      justifyContent: "center",
-      width: 32,
     },
     title: {
       color: theme.colors.textPrimary,

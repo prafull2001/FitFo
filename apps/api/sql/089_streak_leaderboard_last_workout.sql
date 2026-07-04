@@ -1,5 +1,7 @@
 -- Extend streak leaderboard rows with each user's most recent completed workout.
 
+drop function if exists public.streak_leaderboard(uuid, integer);
+
 create or replace function public.streak_leaderboard(
   p_user_id uuid,
   p_limit integer default 50

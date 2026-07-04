@@ -25,6 +25,8 @@ execute function public.set_workout_records_updated_at();
 alter table public.active_workout_sessions enable row level security;
 
 -- Extend streak leaderboard with live-workout indicator.
+drop function if exists public.streak_leaderboard(uuid, integer);
+
 create or replace function public.streak_leaderboard(
   p_user_id uuid,
   p_limit integer default 50
