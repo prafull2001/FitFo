@@ -230,6 +230,22 @@ function competitiveHeadline(
   };
 }
 
+function resolveLeaderboardAvatarUrl(url: string | null | undefined): string {
+  const trimmed = (url ?? "").trim();
+  if (!trimmed) {
+    return "";
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  const base = (process.env.EXPO_PUBLIC_WEB_URL || "https://fitfo.app").replace(
+    /\/+$/,
+    "",
+  );
+  const path = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  return `${base}${path}`;
+}
+
 function Avatar({
   entry,
   size,
@@ -242,12 +258,11 @@ function Avatar({
   ringColor?: string;
 }) {
   const radius = size / 2;
-  const image = entry.avatar_url ? (
-    <Image
-      source={{ uri: entry.avatar_url }}
-      style={{ width: size, height: size, borderRadius: radius }}
-    />
-  ) : (
+  const [imageFailed, setImageFailed] = useState(false);
+  const resolvedUrl = resolveLeaderboardAvatarUrl(entry.avatar_url);
+  const showImage = Boolean(resolvedUrl) && !imageFailed;
+
+  const placeholder = (
     <View
       style={{
         width: size,
@@ -269,6 +284,16 @@ function Avatar({
         {initialsFor(entry)}
       </Text>
     </View>
+  );
+
+  const image = showImage ? (
+    <Image
+      onError={() => setImageFailed(true)}
+      source={{ uri: resolvedUrl }}
+      style={{ width: size, height: size, borderRadius: radius }}
+    />
+  ) : (
+    placeholder
   );
 
   if (!ringColor) {

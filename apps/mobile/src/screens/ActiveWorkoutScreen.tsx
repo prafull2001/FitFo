@@ -8,6 +8,7 @@ import {
   type SetStateAction,
   } from "react";
 import { Keyboard,
+  AppState,
   Linking,
   Platform,
   View,
@@ -72,6 +73,11 @@ import WorkoutExerciseStrip from "../components/workout/WorkoutExerciseStrip";
 import WorkoutSetCard from "../components/workout/WorkoutSetCard";
 import { ExerciseFormGuide } from "../components/workout/ExerciseFormGuide";
 import WorkoutRestOverlay from "../components/workout/WorkoutRestOverlay";
+import {
+  computeRestElapsedSeconds,
+  computeRestEndAtMs,
+  resolveRestTimerNowMs,
+} from "../components/workout/workoutRestTimer";
 import WorkoutEditSheet from "../components/workout/WorkoutEditSheet";
 import WorkoutOverviewSheet from "../components/workout/WorkoutOverviewSheet";
 import WorkoutSwapSheet from "../components/workout/WorkoutSwapSheet";
@@ -360,18 +366,33 @@ export function ActiveWorkoutScreen({
       setRestElapsed(0);
       return;
     }
-    if (pausedAtWallMs != null) {
-      const { startedAt } = restState;
+    const endAtMs = computeRestEndAtMs(
+      restState.startedAt,
+      restState.targetSeconds,
+    );
+    const update = () => {
+      const nowMs = resolveRestTimerNowMs(Date.now(), {
+        isPaused: pausedAtWallMs != null,
+        pausedAtWallMs,
+      });
       setRestElapsed(
-        Math.floor((pausedAtWallMs - startedAt) / 1000),
+        computeRestElapsedSeconds(restState.targetSeconds, endAtMs, nowMs),
       );
+    };
+    update();
+    if (pausedAtWallMs != null) {
       return;
     }
-    const { startedAt } = restState;
-    const update = () => setRestElapsed(Math.floor((Date.now() - startedAt) / 1000));
-    update();
-    const id = setInterval(update, 1000);
-    return () => clearInterval(id);
+    const id = setInterval(update, 250);
+    const appStateSub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        update();
+      }
+    });
+    return () => {
+      clearInterval(id);
+      appStateSub.remove();
+    };
   }, [restState, pausedAtWallMs]);
 
   // ── Pause toggle ───────────────────────────────────────────────────────────
@@ -929,11 +950,12 @@ export function ActiveWorkoutScreen({
       {/* Rest overlay */}
       {restState ? (
         <WorkoutRestOverlay
-          key={restState.startedAt}
           startedAtMs={restState.startedAt}
           targetSeconds={restState.targetSeconds}
           exerciseName={restExerciseName}
           nextSetLabel={restNextSetLabel}
+          isWorkoutPaused={isPaused}
+          pausedAtWallMs={pausedAtWallMs}
           onDone={handleRestDone}
           onSkip={handleRestDone}
           onCoach={() => setCoachOpen(true)}

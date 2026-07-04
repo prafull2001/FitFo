@@ -1639,7 +1639,9 @@ export interface CreatorWorkoutsResponse {
 
 /** Public endpoint — approved creator workouts grouped by creator. No auth. */
 export async function getCreatorWorkouts(): Promise<CreatorWorkoutsResponse> {
-  return request<CreatorWorkoutsResponse>("/creator-workouts");
+  return request<CreatorWorkoutsResponse>("/creator-workouts", {
+    timeoutMs: 30_000,
+  });
 }
 
 // ─── coaching coaches (public, from the Coaching admin) ─────────────────────
@@ -1671,7 +1673,9 @@ export interface CoachingCoachesResponse {
 
 /** Public endpoint — every active coach from the Coaching admin. No auth. */
 export async function getCoachingCoaches(): Promise<CoachingCoachesResponse> {
-  return request<CoachingCoachesResponse>("/coaching/coaches");
+  return request<CoachingCoachesResponse>("/coaching/coaches", {
+    timeoutMs: 20_000,
+  });
 }
 
 export interface CoachClaimPreview {
