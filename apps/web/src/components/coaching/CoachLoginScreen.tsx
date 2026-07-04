@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { Loader2 } from "lucide-react";
+import { Dumbbell, Loader2 } from "lucide-react";
 import type { FormEvent } from "react";
 
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
@@ -46,9 +46,9 @@ export function CoachLoginScreen({
           0% { transform: translateY(0); }
           100% { transform: translateY(48px); }
         }
-        @keyframes coach-ring-spin {
-          from { transform: translate(-50%, -50%) rotate(0deg); }
-          to { transform: translate(-50%, -50%) rotate(360deg); }
+        @keyframes coach-dumbbell-float {
+          0%, 100% { transform: translateY(0) rotate(-10deg); }
+          50% { transform: translateY(-16px) rotate(10deg); }
         }
         @keyframes coach-fade-up {
           from { opacity: 0; transform: translateY(12px); }
@@ -58,11 +58,11 @@ export function CoachLoginScreen({
         .coach-orb-b { animation: coach-orb-b 18s ease-in-out infinite; }
         .coach-orb-c { animation: coach-orb-c 10s ease-in-out infinite; }
         .coach-grid-drift { animation: coach-grid-drift 24s linear infinite; }
-        .coach-ring-spin { animation: coach-ring-spin 28s linear infinite; }
+        .coach-dumbbell-float { animation: coach-dumbbell-float 6s ease-in-out infinite; }
         .coach-fade-up { animation: coach-fade-up 0.7s ease-out both; }
         @media (prefers-reduced-motion: reduce) {
           .coach-orb-a, .coach-orb-b, .coach-orb-c,
-          .coach-grid-drift, .coach-ring-spin, .coach-fade-up {
+          .coach-grid-drift, .coach-dumbbell-float, .coach-fade-up {
             animation: none !important;
           }
         }
@@ -113,15 +113,16 @@ export function CoachLoginScreen({
         />
 
         <div className="relative z-10 flex flex-1 flex-col justify-center py-10 lg:py-16">
-          <div className="relative mx-auto w-full max-w-md">
+          <div className="relative mx-auto flex aspect-square w-full max-w-[340px] items-center justify-center">
             <div
               aria-hidden
-              className="coach-ring-spin pointer-events-none absolute left-1/2 top-1/2 h-[min(420px,70vw)] w-[min(420px,70vw)] rounded-full border border-[#ff6a2c]/20"
-              style={{ boxShadow: "inset 0 0 80px rgba(255,90,20,.08)" }}
+              className="pointer-events-none absolute inset-[12%] rounded-full blur-[56px]"
+              style={{ background: "rgba(255,90,20,.28)" }}
             />
-            <div
+            <Dumbbell
               aria-hidden
-              className="pointer-events-none absolute left-1/2 top-1/2 h-[min(300px,52vw)] w-[min(300px,52vw)] -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/[0.06]"
+              className="coach-dumbbell-float relative z-10 h-[min(176px,40vw)] w-[min(176px,40vw)] text-[#ff6a2c]"
+              strokeWidth={1.15}
             />
           </div>
         </div>

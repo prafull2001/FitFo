@@ -1,14 +1,8 @@
 import Image from "next/image";
 import Link from "next/link";
-import { Hanken_Grotesk } from "next/font/google";
 
+import { Reveal } from "@/components/site/Reveal";
 import { APP_STORE_URL } from "@/lib/siteUrls";
-
-const hanken = Hanken_Grotesk({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
-  display: "swap",
-});
 
 const CREATORS = [
   {
@@ -33,6 +27,8 @@ const CREATORS = [
 
 const SHELL = "mx-auto w-full max-w-[1180px] px-8";
 
+const INSTAGRAM_URL = "https://www.instagram.com/fitfo.app/";
+
 function FitFoLogo({ size = 30 }: { size?: number }) {
   const height = Math.round(size * 0.8);
   return (
@@ -52,6 +48,14 @@ function AppleLogo({ className }: { className?: string }) {
   return (
     <svg aria-hidden viewBox="0 0 15 18" className={className} fill="currentColor">
       <path d="M12.5 9.5c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.9C2.6 4 1 5 .2 6.5c-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.7 2.5 3 2.4 1.2 0 1.7-.8 3.2-.8s1.9.8 3.2.8c1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8-.1 0-2.5-1-2.6-4zM10.1 2.3c.7-.8 1.1-1.9 1-3-1 0-2.1.6-2.8 1.5-.6.7-1.2 1.9-1 2.9 1.1.1 2.1-.6 2.8-1.4z" />
+    </svg>
+  );
+}
+
+function InstagramLogo({ className }: { className?: string }) {
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" className={className} fill="currentColor">
+      <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zM12 0C8.741 0 8.333.014 7.053.072 2.695.272.273 2.69.073 7.052.014 8.333 0 8.741 0 12c0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98C8.333 23.986 8.741 24 12 24c3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98C15.668.014 15.259 0 12 0zm0 5.838a6.162 6.162 0 100 12.324 6.162 6.162 0 000-12.324zM12 16a4 4 0 110-8 4 4 0 010 8zm6.406-11.845a1.44 1.44 0 100 2.881 1.44 1.44 0 000-2.881z" />
     </svg>
   );
 }
@@ -146,19 +150,11 @@ function LandingNav() {
       </nav>
       <div className="ml-auto flex items-center gap-3">
         <Link
-          href="/app"
-          className="px-3.5 py-2.5 text-sm font-semibold text-[#f5f2ef] no-underline transition hover:text-white"
+          href="/coaching/dashboard"
+          className="rounded-full border border-white/15 bg-white/5 px-4 py-2 text-sm font-medium text-[#f5f2ef] no-underline transition hover:border-white/30 hover:bg-white/8"
         >
           Sign in
         </Link>
-        <a
-          href={APP_STORE_URL}
-          target="_blank"
-          rel="noreferrer"
-          className="rounded-full bg-[#ff5a1f] px-[22px] py-[11px] text-sm font-bold text-[#0b0a09] no-underline transition hover:bg-[#ff7a45]"
-        >
-          Get started
-        </a>
       </div>
     </header>
   );
@@ -301,26 +297,6 @@ function LandingForCreators() {
           </div>
         ))}
       </div>
-      <div className="mx-auto max-w-[580px] text-center">
-        <p className="text-pretty mb-7 text-[14.5px] leading-[1.7] text-[#a39b94]">
-          Most creators already have people asking for their workouts. Start with one program, one
-          audience, and one simple offer.
-        </p>
-        <div className="flex flex-col items-center justify-center gap-4 sm:flex-row">
-          <Link
-            href="/coaching"
-            className="rounded-full bg-[#ff5a1f] px-[30px] py-[15px] text-[15px] font-bold text-[#0b0a09] no-underline transition hover:bg-[#ff7a45]"
-          >
-            Claim your username
-          </Link>
-          <Link
-            href="/coaching"
-            className="px-[18px] py-3.5 text-[15px] font-semibold text-[#f5f2ef] no-underline transition hover:text-[#ff5a1f]"
-          >
-            See how creators use FitFo →
-          </Link>
-        </div>
-      </div>
     </section>
   );
 }
@@ -329,15 +305,39 @@ function LandingTagline() {
   return (
     <section className="border-t border-white/8 px-8 py-20 text-center sm:py-[100px]">
       <h2 className="text-balance text-[clamp(1.75rem,3.5vw,2.375rem)] font-bold tracking-[-0.02em]">
-        Creator-led training, <span className="text-[#ff5a1f]">personalized by FitFo.</span>
+        <Reveal as="span" className="inline-block" variant="scale">
+          Creator-led training,
+        </Reveal>{" "}
+        <Reveal as="span" className="landing-tagline-accent inline-block" delay={140} variant="scale">
+          personalized by FitFo.
+        </Reveal>
       </h2>
+      <Reveal delay={280} className="mt-6">
+        <p className="text-pretty mx-auto max-w-[440px] text-base leading-[1.65] text-[#a39b94]">
+          Help us build out the community.
+        </p>
+      </Reveal>
+      <Reveal delay={380} className="mt-7">
+        <a
+          href={INSTAGRAM_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center justify-center gap-2.5 rounded-full border border-white/22 bg-white/4 px-7 py-3.5 text-[15px] font-semibold text-[#f5f2ef] no-underline transition hover:border-white/50"
+        >
+          <InstagramLogo className="h-[18px] w-[18px]" />
+          Follow @fitfo.app on Instagram
+        </a>
+      </Reveal>
     </section>
   );
 }
 
 function LandingFooter() {
   return (
-    <footer id="help" className="border-t border-white/8 bg-white/2">
+    <footer
+      id="help"
+      className="mt-6 w-full overflow-hidden rounded-t-[32px] border-t border-white/10 bg-white/3"
+    >
       <div className={`${SHELL} grid gap-8 py-[60px] md:grid-cols-[1.4fr_1fr_1fr_1fr]`}>
         <div>
           <div className="mb-3.5 flex items-center gap-2">
@@ -378,7 +378,7 @@ function LandingFooter() {
         />
       </div>
       <div
-        className={`${SHELL} flex flex-wrap justify-between gap-3 pb-9 text-[12.5px] text-[#8d857e]`}
+        className={`${SHELL} flex flex-wrap justify-between gap-3 border-t border-white/8 pb-9 pt-6 text-[12.5px] text-[#8d857e]`}
       >
         <span>© 2026 Vaayu Athletics LLC. All rights reserved.</span>
         <span>
@@ -432,7 +432,7 @@ function FooterCol({
 export function LandingPageContent() {
   return (
     <div
-      className={`${hanken.className} landing-v2 relative min-h-full overflow-hidden bg-[#0b0a09] text-[#f5f2ef] antialiased`}
+      className="landing-v2 relative min-h-full overflow-hidden bg-[#0b0a09] font-sans text-[#f5f2ef] antialiased"
     >
       <div
         aria-hidden

@@ -108,6 +108,42 @@ body {
   animation: ffPulse 2.2s ease-in-out infinite;
 }
 
+@keyframes landingTaglineShimmer {
+  0%,
+  100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+.landing-v2 .landing-tagline-accent {
+  background: linear-gradient(
+    90deg,
+    #ff5a1f 0%,
+    #ff8a3d 35%,
+    #ffc4a0 50%,
+    #ff8a3d 65%,
+    #ff5a1f 100%
+  );
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: landingTaglineShimmer 5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-v2 .landing-tagline-accent {
+    animation: none;
+    background: none;
+    -webkit-background-clip: unset;
+    background-clip: unset;
+    color: #ff5a1f;
+  }
+}
+
 .bg-orange-glow {
   background: radial-gradient(
     60% 60% at 50% 40%,
