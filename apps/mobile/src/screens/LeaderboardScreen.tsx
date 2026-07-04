@@ -36,6 +36,20 @@ interface LeaderboardScreenProps {
 const MEDAL_COLORS = ["#E8B923", "#B8BFC8", "#C4884A"] as const;
 const FLAME_COLOR = "#FF6F22";
 const LIVE_COLOR = "#22C55E";
+const LEADERBOARD_TOP_TIER_SIZE = 1_000;
+const LEADERBOARD_COMMUNITY_SIZE = 20_000;
+
+function formatDownloadCountLabel(total: number): string {
+  if (total >= 1_000_000) {
+    return `${Math.floor(total / 1_000_000)}m+`;
+  }
+  if (total >= 1_000) {
+    return `${Math.floor(total / 1_000)}k+`;
+  }
+  return `${total.toLocaleString()}+`;
+}
+
+const LEADERBOARD_DOWNLOAD_LABEL = formatDownloadCountLabel(LEADERBOARD_COMMUNITY_SIZE);
 
 type ProfileEntry = {
   user_id: string;
@@ -156,17 +170,25 @@ function buildAllRanked(
   return merged.sort((a, b) => a.rank - b.rank);
 }
 
-function formatRankLabel(rank: number, totalParticipants?: number | null): string {
-  if (totalParticipants != null && totalParticipants > 0) {
-    return `Rank #${rank} of ${totalParticipants.toLocaleString()}`;
+function isTopTierRank(rank: number): boolean {
+  return rank > 0 && rank <= LEADERBOARD_TOP_TIER_SIZE;
+}
+
+function formatRankLabel(rank: number): string {
+  if (isTopTierRank(rank)) {
+    return `Rank #${rank.toLocaleString()} in top ${LEADERBOARD_TOP_TIER_SIZE.toLocaleString()}`;
   }
-  return `Rank #${rank}`;
+  return `Part of ${LEADERBOARD_COMMUNITY_SIZE.toLocaleString()}`;
+}
+
+function rankScopeFootnote(workoutCount: number): string {
+  const workouts = `${workoutCount} total workout${workoutCount === 1 ? "" : "s"}`;
+  return `We only rank the top ${LEADERBOARD_TOP_TIER_SIZE.toLocaleString()} streaks · ${workouts}`;
 }
 
 function competitiveHeadline(
   user: LeaderboardEntry,
   allRanked: LeaderboardEntry[],
-  totalParticipants?: number | null,
 ): { title: string; detail: string } {
   if (user.current_streak_days <= 0) {
     return {
@@ -207,35 +229,45 @@ function competitiveHeadline(
 
   if (gapToAbove === 0 && above) {
     return {
-      title: `${formatRankLabel(user.rank, totalParticipants)} — tied with ${displayName(above)}`,
-      detail: "Keep your streak alive to break the tie.",
+      title: `${formatRankLabel(user.rank)} — tied with ${displayName(above)}`,
+      detail: isTopTierRank(user.rank)
+        ? "Keep your streak alive to break the tie."
+        : `We only rank the top ${LEADERBOARD_TOP_TIER_SIZE.toLocaleString()} streaks. Climb in to get a rank.`,
     };
   }
 
   if (gapToAbove === 1 && above) {
     return {
-      title: formatRankLabel(user.rank, totalParticipants),
-      detail: `One more day catches ${displayName(above)}.`,
+      title: formatRankLabel(user.rank),
+      detail: isTopTierRank(user.rank)
+        ? `One more day catches ${displayName(above)}.`
+        : `We only rank the top ${LEADERBOARD_TOP_TIER_SIZE.toLocaleString()} streaks. Build yours to break in.`,
     };
   }
 
   if (above && gapToAbove > 0) {
     return {
-      title: formatRankLabel(user.rank, totalParticipants),
-      detail: `${gapToAbove} days behind ${displayName(above)}.`,
+      title: formatRankLabel(user.rank),
+      detail: isTopTierRank(user.rank)
+        ? `${gapToAbove} days behind ${displayName(above)}.`
+        : `${gapToLeader} days behind the leader. Only the top ${LEADERBOARD_TOP_TIER_SIZE.toLocaleString()} streaks are ranked.`,
     };
   }
 
   if (leader && gapToLeader > 0) {
     return {
-      title: formatRankLabel(user.rank, totalParticipants),
-      detail: `${gapToLeader} days behind the leader.`,
+      title: formatRankLabel(user.rank),
+      detail: isTopTierRank(user.rank)
+        ? `${gapToLeader} days behind the leader.`
+        : `${gapToLeader} days behind the leader. Only the top ${LEADERBOARD_TOP_TIER_SIZE.toLocaleString()} streaks are ranked.`,
     };
   }
 
   return {
-    title: formatRankLabel(user.rank, totalParticipants),
-    detail: "Don't miss today — streaks reset after a rest day.",
+    title: formatRankLabel(user.rank),
+    detail: isTopTierRank(user.rank)
+      ? "Don't miss today — streaks reset after a rest day."
+      : `We only rank the top ${LEADERBOARD_TOP_TIER_SIZE.toLocaleString()} streaks. Keep training to break in.`,
   };
 }
 
@@ -665,13 +697,11 @@ function LeaderboardUserSheet({
   onClose,
   theme,
   accent,
-  totalParticipants,
 }: {
   entry: LeaderboardEntry | null;
   onClose: () => void;
   theme: ReturnType<typeof getTheme>;
   accent: string;
-  totalParticipants?: number | null;
 }) {
   const styles = createStyles(theme);
   const visible = entry != null;
@@ -702,7 +732,7 @@ function LeaderboardUserSheet({
                   {entry.is_current_user ? " · You" : ""}
                 </Text>
                 <Text style={styles.sheetRank} translate={false}>
-                  {formatRankLabel(entry.rank, totalParticipants)}
+                  {formatRankLabel(entry.rank)}
                 </Text>
               </View>
               <Pressable
@@ -900,7 +930,6 @@ export function LeaderboardScreen({
 
   const entries = streakData?.entries ?? [];
   const pinnedUser = streakData?.current_user_entry ?? null;
-  const totalParticipants = streakData?.total_participants ?? null;
   const liveEntries = liveData?.entries ?? [];
   const pinnedLiveUser = liveData?.current_user_entry ?? null;
   const allRanked = useMemo(
@@ -917,7 +946,7 @@ export function LeaderboardScreen({
   const showPinnedUser =
     pinnedUser && !entries.some((entry) => entry.user_id === pinnedUser.user_id);
   const headline = currentUser
-    ? competitiveHeadline(currentUser, allRanked, totalParticipants)
+    ? competitiveHeadline(currentUser, allRanked)
     : null;
 
   const podiumOrder = useMemo(
@@ -959,7 +988,17 @@ export function LeaderboardScreen({
           <View style={styles.titleBlock}>
             <Text style={styles.title}>Leaderboard</Text>
           </View>
-          <View style={styles.headerSideSpacer} />
+          <View style={[styles.headerSideSpacer, styles.headerStatSlot]}>
+            <View style={styles.headerStatChip}>
+              <Text
+                accessibilityLabel={`${LEADERBOARD_COMMUNITY_SIZE.toLocaleString()} downloads`}
+                style={styles.headerStatText}
+                translate={false}
+              >
+                {LEADERBOARD_DOWNLOAD_LABEL}
+              </Text>
+            </View>
+          </View>
         </View>
       </View>
 
@@ -1078,7 +1117,7 @@ export function LeaderboardScreen({
                   />
                 </View>
                 <Text style={styles.heroFoot} translate={false}>
-                  {currentUser.total_workouts} total workouts
+                  {rankScopeFootnote(currentUser.total_workouts)}
                 </Text>
               </Pressable>
             ) : null}
@@ -1131,7 +1170,7 @@ export function LeaderboardScreen({
             ) : null}
 
             <Text style={styles.footNote}>
-              Miss a day and your streak resets.
+              We only rank the top 1,000 streaks. Miss a day and your streak resets.
             </Text>
           </>
         )}
@@ -1142,7 +1181,6 @@ export function LeaderboardScreen({
         entry={selectedEntry}
         onClose={() => setSelectedEntry(null)}
         theme={theme}
-        totalParticipants={totalParticipants}
       />
       <LiveUserSheet
         accent={accent}
@@ -1172,6 +1210,30 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     headerSideSpacer: {
       width: 40,
+    },
+    headerStatSlot: {
+      alignItems: "flex-end",
+      justifyContent: "center",
+    },
+    headerStatChip: {
+      borderRadius: 8,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.06)"
+          : "rgba(20, 32, 85, 0.06)",
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.12)"
+          : "rgba(20, 32, 85, 0.12)",
+    },
+    headerStatText: {
+      color: theme.colors.textMuted,
+      fontFamily: F.bold,
+      fontSize: 13,
+      letterSpacing: -0.2,
     },
     headerCloseButton: {
       alignItems: "center",

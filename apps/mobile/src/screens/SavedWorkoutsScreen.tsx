@@ -21,6 +21,7 @@ import {
 import { Text } from "../components/LocalizedText";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { getWorkoutImage } from "../lib/workoutImages";
 
 import {
@@ -68,7 +69,6 @@ interface SavedWorkoutsScreenProps {
   onOpenRecovery?: () => void;
   /** Show a notification bubble on the matching hub quick-action icon. */
   savedHasNotif?: boolean;
-  programHasNotif?: boolean;
   progressHasNotif?: boolean;
   recoveryHasNotif?: boolean;
   onOpenNotifications?: () => void;
@@ -782,7 +782,6 @@ function HubQuickLinksList({
 
   return (
     <View style={styles.hubLinksList}>
-      <Text style={styles.hubBottomSectionLabel}>Your hub</Text>
       {links.map((link, index) => (
         <View key={link.label}>
           {index > 0 ? <View style={styles.listRowDivider} /> : null}
@@ -900,7 +899,6 @@ export function SavedWorkoutsScreen({
   onOpenProgress,
   onOpenRecovery,
   savedHasNotif = false,
-  programHasNotif = false,
   progressHasNotif = false,
   recoveryHasNotif = false,
   onOpenNotifications,
@@ -926,6 +924,7 @@ export function SavedWorkoutsScreen({
   onOpenPublicLives,
 }: SavedWorkoutsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
+  const insets = useSafeAreaInsets();
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
@@ -1179,7 +1178,6 @@ export function SavedWorkoutsScreen({
         subtitle: "Browse, import, and manage routines",
       },
       {
-        hasNotif: programHasNotif,
         iconName: "albums-outline",
         label: "Custom program",
         onPress: onBuildCustomProgram,
@@ -1210,7 +1208,6 @@ export function SavedWorkoutsScreen({
     onOpenProgress,
     onOpenRecovery,
     onOpenSavedList,
-    programHasNotif,
     progressHasNotif,
     recoveryHasNotif,
     savedHasNotif,
@@ -1247,10 +1244,15 @@ export function SavedWorkoutsScreen({
       ]}
       showsVerticalScrollIndicator={false}
     >
-      <View style={styles.hubTopShell}>
+      <View
+        style={[
+          styles.hubTopShell,
+          { marginTop: -insets.top, paddingTop: insets.top },
+        ]}
+      >
         <View style={styles.headerRow}>
           <View style={styles.titleBlock}>
-            <Text style={styles.eyebrow}>YOUR HUB</Text>
+            <Text style={[styles.eyebrow, { color: accent }]}>YOUR HUB</Text>
             <Text style={styles.title}>Workouts</Text>
           </View>
           <View style={styles.headerActions}>
@@ -1263,18 +1265,6 @@ export function SavedWorkoutsScreen({
             ) : null}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Schedule workout"
-              hitSlop={10}
-              onPress={() => onOpenScheduleWorkout(selectedDate)}
-              style={({ pressed }) => [
-                styles.headerScheduleButton,
-                pressed ? styles.bentoPressed : null,
-              ]}
-            >
-              <Ionicons color={accent} name="calendar-outline" size={20} />
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
               accessibilityLabel="Add workout"
               hitSlop={10}
               onPress={onAddWorkout}
@@ -1283,7 +1273,7 @@ export function SavedWorkoutsScreen({
                 pressed ? styles.bentoPressed : null,
               ]}
             >
-              <Ionicons color={accent} name="add" size={24} />
+              <Ionicons color={theme.colors.primaryBright} name="add" size={24} />
             </Pressable>
           </View>
         </View>
@@ -1317,23 +1307,41 @@ export function SavedWorkoutsScreen({
                 {selectedDayStatusLabel}
               </Text>
             </View>
-            {!isViewingToday ? (
+            <View style={styles.dateHeaderActions}>
+              {!isViewingToday ? (
+                <Pressable
+                  accessibilityLabel="Go to today"
+                  accessibilityRole="button"
+                  hitSlop={6}
+                  onPress={handleGoToToday}
+                  style={({ pressed }) => [
+                    styles.todayButton,
+                    { borderColor: accent },
+                    pressed && styles.bentoPressed,
+                  ]}
+                >
+                  <Text style={[styles.todayButtonText, { color: accent }]}>
+                    Today
+                  </Text>
+                </Pressable>
+              ) : null}
               <Pressable
-                accessibilityLabel="Go to today"
                 accessibilityRole="button"
-                hitSlop={6}
-                onPress={handleGoToToday}
+                accessibilityLabel="Schedule workout"
+                hitSlop={10}
+                onPress={() => onOpenScheduleWorkout(selectedDate)}
                 style={({ pressed }) => [
-                  styles.todayButton,
-                  { borderColor: accent },
-                  pressed && styles.bentoPressed,
+                  styles.dateHeaderIconButton,
+                  pressed ? styles.bentoPressed : null,
                 ]}
               >
-                <Text style={[styles.todayButtonText, { color: accent }]}>
-                  Today
-                </Text>
+                <Ionicons
+                  color={theme.colors.textPrimary}
+                  name="calendar-outline"
+                  size={22}
+                />
               </Pressable>
-            ) : null}
+            </View>
           </View>
 
           <View style={styles.calendarCluster}>
@@ -1531,15 +1539,23 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     hubScrollContent: {
       flexGrow: 1,
       gap: 0,
+      paddingTop: 0,
     },
     content: {
       paddingHorizontal: 20,
-      paddingTop: 24,
+      paddingTop: 0,
       gap: 10,
     },
     hubTopShell: {
       gap: 0,
-      paddingBottom: 4,
+      marginHorizontal: -20,
+      paddingHorizontal: 20,
+      paddingTop: 0,
+      paddingBottom: 14,
+      borderBottomLeftRadius: 32,
+      borderBottomRightRadius: 32,
+      backgroundColor: theme.colors.surface,
+      overflow: "hidden",
     },
     hubPublicLiveBanner: {
       marginTop: 10,
@@ -1551,17 +1567,19 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       justifyContent: "space-between",
       gap: 12,
       paddingHorizontal: 2,
-      marginTop: 4,
-      marginBottom: 4,
+      marginTop: 38,
+      marginBottom: 30,
     },
     titleBlock: {
       gap: 2,
       flex: 1,
+      
     },
     headerActions: {
       flexDirection: "row",
       alignItems: "center",
       gap: 8,
+      paddingTop: 14,
     },
     headerScheduleButton: {
       width: 40,
@@ -1571,7 +1589,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       justifyContent: "center",
       backgroundColor:
         theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.14)"
+          ? "rgba(255, 130, 56, 0.26)"
           : "rgba(71, 88, 240, 0.10)",
     },
     eyebrow: {
@@ -1590,7 +1608,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
       letterSpacing: -1.4,
     },
-
     workoutThumb: {
       width: 52,
       height: 52,
@@ -2183,7 +2200,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     dateHeaderNumber: {
       fontSize: 80,
       lineHeight: 80,
-      fontFamily: "Satoshi-Black",
+      fontFamily: "Satoshi-Bold",
       fontWeight: "900",
       letterSpacing: -3,
     },
@@ -2196,7 +2213,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textPrimary,
       fontSize: 26,
       lineHeight: 30,
-      fontFamily: "Satoshi-Bold",
+      fontFamily: "Satoshi-Medium",
       fontWeight: "800",
       letterSpacing: -0.6,
     },
@@ -2206,9 +2223,20 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
     },
-    todayButton: {
+    dateHeaderActions: {
+      alignItems: "flex-end",
       alignSelf: "flex-start",
-      marginTop: 8,
+      flexDirection: "row",
+      gap: 8,
+      paddingTop: 8,
+    },
+    dateHeaderIconButton: {
+      width: 40,
+      height: 40,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    todayButton: {
       borderRadius: 999,
       paddingHorizontal: 10,
       paddingVertical: 6,
@@ -2225,7 +2253,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
 
     calendarCluster: {
-      marginTop: 2,
+      marginTop: -10,
     },
     calendarStrip: {
       marginHorizontal: -2,
@@ -2463,8 +2491,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
 
     calendarSection: {
-      gap: 4,
-      marginTop: 8,
+      gap: 0,
+      marginTop: 4,
       paddingHorizontal: 2,
       paddingBottom: 2,
     },

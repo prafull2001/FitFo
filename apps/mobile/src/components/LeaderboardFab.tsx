@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { StyleSheet, useWindowDimensions } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
@@ -16,6 +16,7 @@ import { getTheme, type ThemeMode } from "../theme";
 interface LeaderboardFabProps {
   onPress: () => void;
   onDragRefresh: () => void;
+  showBadge?: boolean;
   themeMode?: ThemeMode;
 }
 
@@ -28,6 +29,7 @@ const SNAP_SPRING = { damping: 18, stiffness: 260 };
 export function LeaderboardFab({
   onPress,
   onDragRefresh,
+  showBadge = false,
   themeMode = "dark",
 }: LeaderboardFabProps) {
   const theme = getTheme(themeMode);
@@ -132,6 +134,17 @@ export function LeaderboardFab({
         ]}
       >
         <Ionicons color={accent} name="flame-outline" size={21} />
+        {showBadge ? (
+          <View
+            style={[
+              styles.badge,
+              {
+                backgroundColor: accent,
+                borderColor: theme.colors.surface,
+              },
+            ]}
+          />
+        ) : null}
       </Animated.View>
     </GestureDetector>
   );
@@ -149,5 +162,14 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     alignItems: "center",
     justifyContent: "center",
+  },
+  badge: {
+    position: "absolute",
+    top: 2,
+    right: 2,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    borderWidth: 2,
   },
 });

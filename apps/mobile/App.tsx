@@ -6975,7 +6975,6 @@ export default function App() {
           onBuildCustomProgram={handleOpenCustomProgramBuilder}
           onOpenProgress={() => setHubSubpage("progress")}
           onOpenRecovery={() => setHubSubpage("recovery")}
-          programHasNotif={!storedCustomProgram}
           onOpenNotifications={handleOpenNotifications}
           notificationUnreadCount={inboxUnreadCount}
           onOpenSavedList={() => setIsSavedLibraryVisible(true)}
@@ -7023,6 +7022,7 @@ export default function App() {
         <LeaderboardFab
           onDragRefresh={() => refreshLeaderboardCaches(accessToken)}
           onPress={() => setHubSubpage("leaderboard")}
+          showBadge={!storedCustomProgram}
           themeMode={themeMode}
         />
         </View>

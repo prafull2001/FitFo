@@ -53,15 +53,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     button: {
       width: 40,
       height: 40,
-      borderRadius: 999,
+      borderRadius: 12,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: theme.colors.surface,
-      borderWidth: StyleSheet.hairlineWidth,
+      borderWidth: 1.5,
       borderColor:
         theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.1)"
-          : "rgba(20, 32, 85, 0.1)",
+          ? "rgba(255, 255, 255, 0.18)"
+          : "rgba(20, 32, 85, 0.16)",
       ...theme.shadows.softCard,
     },
     pressed: {
