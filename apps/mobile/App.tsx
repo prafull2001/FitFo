@@ -6198,9 +6198,16 @@ export default function App() {
   // App Store Guideline 5.1.1(v): users must be able to delete their account
   // from inside the app. Calls the backend cascade-delete, clears local
   // session storage, and drops the UI back to the auth landing.
-  const handleDeleteAccount = useCallback(async () => {
-    if (!accessToken || isDeletingAccount) {
-      return;
+  const handleDeleteAccount = useCallback(async (): Promise<boolean> => {
+    if (isDeletingAccount) {
+      return false;
+    }
+    if (!accessToken) {
+      Alert.alert(
+        "Couldn't delete your account",
+        "Your session expired. Log out, sign back in, and try again.",
+      );
+      return false;
     }
     setIsDeletingAccount(true);
     try {
@@ -6218,6 +6225,7 @@ export default function App() {
       }
       posthog.capture("account_deleted");
       setIsProfileVisible(false);
+      setIsSettingsVisible(false);
       resetAuthenticatedState();
       handleCloseAddWorkout();
       resetPostLoginState();
@@ -6225,6 +6233,7 @@ export default function App() {
         "Account deleted",
         "Your account and all associated data have been permanently removed.",
       );
+      return true;
     } catch (error) {
       Alert.alert(
         "Couldn't delete your account",
@@ -6232,11 +6241,13 @@ export default function App() {
           ? error.message
           : "Something went wrong. Please try again or contact support.",
       );
+      return false;
     } finally {
       setIsDeletingAccount(false);
     }
   }, [
     accessToken,
+    currentUser?.id,
     handleCloseAddWorkout,
     isDeletingAccount,
     revenueCat,

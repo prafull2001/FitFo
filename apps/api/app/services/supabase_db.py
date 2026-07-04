@@ -1909,15 +1909,28 @@ def update_profile_instagram_handle(
     return _attach_profile_onboarding(result.data[0])
 
 
-# Tables that own per-user rows and must be purged when a profile is deleted.
-# Order is child-first so foreign keys don't block the cascade even if
-# individual FK constraints aren't `on delete cascade` in the DB.
+# Tables keyed by user_id — delete child-first where FKs may not cascade on older DBs.
 _USER_SCOPED_TABLES: Tuple[str, ...] = (
     "user_push_tokens",
     "body_weight_entries",
+    "lift_set_logs",
+    "workout_posts",
     "completed_workouts",
     "scheduled_workouts",
     "saved_workouts",
+    "active_workout_sessions",
+    "ai_coach_usage",
+    "subscription_state",
+    "notification_log",
+    "revenuecat_users",
+)
+
+# Tables keyed by profile_id (same id as profiles.id / JWT sub).
+_PROFILE_SCOPED_TABLES: Tuple[str, ...] = (
+    "coaching_plan_jobs",
+    "coaching_chat_message_likes",
+    "coaching_chat_mutes",
+    "coaching_client_testimonials",
 )
 
 
@@ -1932,6 +1945,38 @@ def _delete_user_rows(table: str, user_id: str) -> None:
         pass
 
 
+def _delete_profile_id_rows(table: str, profile_id: str) -> None:
+    """Best-effort delete of rows keyed by profile_id."""
+    try:
+        supa = get_supabase()
+        supa.table(table).delete().eq("profile_id", profile_id).execute()
+    except Exception:
+        pass
+
+
+def _delete_referrals_for_profile(profile_id: str) -> None:
+    try:
+        supa = get_supabase()
+        supa.table("referrals").delete().eq("referrer_id", profile_id).execute()
+        supa.table("referrals").delete().eq("referred_id", profile_id).execute()
+    except Exception:
+        pass
+
+
+def _unlink_coaching_profile_references(profile_id: str) -> None:
+    """Clear profile links on coaching rows that don't FK to profiles."""
+    try:
+        supa = get_supabase()
+        supa.table("coaching_clients").update({"profile_id": None}).eq(
+            "profile_id", profile_id
+        ).execute()
+        supa.table("coaching_coaches").update({"profile_id": None}).eq(
+            "profile_id", profile_id
+        ).execute()
+    except Exception:
+        pass
+
+
 def delete_profile(profile_id: str) -> Dict[str, Any]:
     """
     Hard-delete a user account and every row it owns.
@@ -1941,15 +1986,11 @@ def delete_profile(profile_id: str) -> Dict[str, Any]:
     without another round-trip to the DB.
 
     Deletion order:
-      1. body_weight_entries, completed_workouts, scheduled_workouts,
-         saved_workouts (leaf tables keyed by user_id)
-      2. transcripts (via the user's ingestion_jobs — transcripts don't have
-         user_id but they cascade when the parent job goes)
-      3. workouts (keyed by user_id)
-      4. ingestion_jobs (keyed by user_id; deleting here releases any
-         remaining transcripts via `on delete cascade` if set, otherwise the
-         transcripts pass above has already cleared them)
-      5. profile_onboarding (keyed by user_id)
+      1. Coaching roster / entitlement / community cleanup (best-effort)
+      2. user-scoped leaf tables (workouts, logs, billing, push tokens, …)
+      3. profile_id-scoped rows (chat likes/mutes, plan jobs, testimonials)
+      4. transcripts (via ingestion_jobs)
+      5. workouts, ingestion_jobs, profile_onboarding
       6. profiles (the account row itself)
 
     App Store Guideline 5.1.1(v): we run this on explicit user request from
@@ -1984,8 +2025,15 @@ def delete_profile(profile_id: str) -> Dict[str, Any]:
     except Exception:
         pass
 
+    _unlink_coaching_profile_references(profile_id)
+
     for table in _USER_SCOPED_TABLES:
         _delete_user_rows(table, profile_id)
+
+    for table in _PROFILE_SCOPED_TABLES:
+        _delete_profile_id_rows(table, profile_id)
+
+    _delete_referrals_for_profile(profile_id)
 
     # Transcripts are keyed by job_id, not user_id. Pull the user's jobs and
     # clear their transcripts before deleting the jobs themselves.
@@ -2009,7 +2057,12 @@ def delete_profile(profile_id: str) -> Dict[str, Any]:
     _delete_user_rows("ingestion_jobs", profile_id)
     _delete_user_rows("profile_onboarding", profile_id)
 
-    supa.table("profiles").delete().eq("id", profile_id).execute()
+    try:
+        supa.table("profiles").delete().eq("id", profile_id).execute()
+    except Exception as exc:
+        raise RuntimeError(
+            f"Could not remove profile {profile_id} after clearing user data: {exc}"
+        ) from exc
     return snapshot
 
 

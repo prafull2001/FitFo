@@ -25,7 +25,7 @@ import { SUPPORTED_LANGUAGES, useLocalization } from "../lib/localization";
 interface SettingsScreenProps {
   onClose: () => void;
   onLogout: () => void;
-  onDeleteAccount: () => Promise<void>;
+  onDeleteAccount: () => Promise<boolean>;
   onManageSubscription?: () => Promise<boolean>;
   onThemeModeChange?: (mode: ThemeMode) => void;
   onEditOnboarding?: () => void;
@@ -387,7 +387,11 @@ export function SettingsScreen({
         themeMode={themeMode}
         onCancel={() => setIsDeleteModalOpen(false)}
         onConfirm={() => {
-          void onDeleteAccount();
+          void onDeleteAccount().then((deleted) => {
+            if (!deleted) {
+              setIsDeleteModalOpen(false);
+            }
+          });
         }}
       />
 

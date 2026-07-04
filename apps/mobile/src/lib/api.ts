@@ -1083,6 +1083,8 @@ export async function deleteAccount(
   return request<DeleteAccountResponse>("/auth/me", {
     method: "DELETE",
     accessToken,
+    retries: 1,
+    timeoutMs: 45_000,
   });
 }
 

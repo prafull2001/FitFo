@@ -78,6 +78,36 @@ body {
   color: #fff;
 }
 
+/* ─── Marketing landing v2 (Hanken / FitFo Landing.html) ─────────────────── */
+
+@keyframes ffFloat {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}
+
+@keyframes ffPulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+.landing-v2 .landing-phone-float {
+  animation: ffFloat 7s ease-in-out infinite;
+}
+
+.landing-v2 .landing-live-dot {
+  animation: ffPulse 2.2s ease-in-out infinite;
+}
+
 .bg-orange-glow {
   background: radial-gradient(
     60% 60% at 50% 40%,
