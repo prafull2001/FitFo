@@ -93,6 +93,8 @@ describe("Quick Start workout generator", () => {
       "turkish_getup",
       "barbell_complex",
       "worlds_greatest_stretch",
+      "handstand_push_up",
+      "pike_push_up",
     ]);
     for (const focus of QUICK_START_WORKOUT_FOCUSES) {
       const workout = generateQuickStartWorkout({

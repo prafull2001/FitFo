@@ -88,20 +88,72 @@ function trimTrailingSlash(url: string): string {
   return url.replace(/\/$/, "");
 }
 
+function normalizeApiBaseCandidate(url: string): string {
+  return trimTrailingSlash(url.trim());
+}
+
+/** LAN / localhost bases must never ship in TestFlight or App Store builds. */
+export function isDevOnlyApiBase(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      host === "0.0.0.0" ||
+      host.endsWith(".local")
+    ) {
+      return true;
+    }
+    if (
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+    ) {
+      return true;
+    }
+    if (parsed.protocol === "http:") {
+      return true;
+    }
+  } catch {
+    return true;
+  }
+  return false;
+}
+
 /** Resolve API host — env at build time, app.config extra, then safe release default. */
 export function getApiBaseUrl(): string {
-  const fromEnv = (process.env.EXPO_PUBLIC_API_URL ?? "").trim();
+  const candidates: string[] = [];
+  const fromEnv = normalizeApiBaseCandidate(process.env.EXPO_PUBLIC_API_URL ?? "");
   if (fromEnv) {
-    return trimTrailingSlash(fromEnv);
+    candidates.push(fromEnv);
   }
+
   const extra = Constants.expoConfig?.extra as Record<string, unknown> | undefined;
-  const fromExtra = typeof extra?.apiUrl === "string" ? extra.apiUrl.trim() : "";
-  if (fromExtra) {
-    return trimTrailingSlash(fromExtra);
+  const fromExtra = normalizeApiBaseCandidate(
+    typeof extra?.apiUrl === "string" ? extra.apiUrl : "",
+  );
+  if (fromExtra && !candidates.includes(fromExtra)) {
+    candidates.push(fromExtra);
   }
+
   if (__DEV__) {
-    return LOCAL_DEV_API_BASE;
+    return candidates[0] ?? LOCAL_DEV_API_BASE;
   }
+
+  for (const candidate of candidates) {
+    if (!isDevOnlyApiBase(candidate)) {
+      return candidate;
+    }
+  }
+
+  if (candidates.length > 0) {
+    console.warn(
+      "[Fitfo API] Release build had dev-only API URL; using production:",
+      candidates[0],
+    );
+  }
+
   return PRODUCTION_API_BASE;
 }
 
