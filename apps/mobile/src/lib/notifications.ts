@@ -712,8 +712,13 @@ export async function syncGymScheduleNudgeIfNeeded(
 // notification reminding them to log today's workout / check-in for their
 // coach. Keeps the coach's accountability loop running without any server
 // cron. Cancelled automatically when the client isn't linked to a coach.
+//
+// Uses a stable identifier so concurrent syncs replace rather than stack.
+// Older builds stored a random id in AsyncStorage and raced when
+// loadCoachingMe fired more than once — cancel still sweeps those orphans.
 
 const COACHING_LOG_REMINDER_ID_KEY = "@fitfo:coaching-log-reminder-notification-id";
+const COACHING_LOG_REMINDER_IDENTIFIER = "fitfo-coaching-log-reminder";
 const COACHING_LOG_REMINDER_HOUR_24H = 18;
 
 export const COACHING_LOG_REMINDER_NOTIFICATION_KIND = "coaching-log-reminder";
@@ -737,20 +742,41 @@ function buildCoachingLogReminderCopy(coachName: string | null): {
   return { title, body };
 }
 
-async function readCoachingLogReminderId(): Promise<string | null> {
-  try {
-    const raw = await AsyncStorage.getItem(COACHING_LOG_REMINDER_ID_KEY);
-    return raw && raw.trim().length > 0 ? raw.trim() : null;
-  } catch {
-    return null;
+function isCoachingLogReminderNotification(
+  notification: Notifications.NotificationRequest,
+): boolean {
+  if (notification.identifier === COACHING_LOG_REMINDER_IDENTIFIER) {
+    return true;
   }
+  return notification.content.data?.kind === COACHING_LOG_REMINDER_NOTIFICATION_KIND;
 }
 
-async function writeCoachingLogReminderId(id: string | null): Promise<void> {
+/** Drops every pending coaching log reminder, including orphans from older builds. */
+export async function cancelCoachingLogReminder(): Promise<void> {
   try {
-    if (id) {
-      await AsyncStorage.setItem(COACHING_LOG_REMINDER_ID_KEY, id);
-    } else {
+    const pending = await Notifications.getAllScheduledNotificationsAsync();
+    await Promise.all(
+      pending
+        .filter(isCoachingLogReminderNotification)
+        .map((n) =>
+          Notifications.cancelScheduledNotificationAsync(n.identifier).catch(
+            () => undefined,
+          ),
+        ),
+    );
+  } catch {
+    // already fired or cancelled
+  }
+
+  // Legacy: older builds only tracked one random id in storage.
+  try {
+    const legacyId = await AsyncStorage.getItem(COACHING_LOG_REMINDER_ID_KEY);
+    if (legacyId && legacyId.trim().length > 0) {
+      try {
+        await Notifications.cancelScheduledNotificationAsync(legacyId.trim());
+      } catch {
+        // already fired or cancelled
+      }
       await AsyncStorage.removeItem(COACHING_LOG_REMINDER_ID_KEY);
     }
   } catch {
@@ -758,18 +784,9 @@ async function writeCoachingLogReminderId(id: string | null): Promise<void> {
   }
 }
 
-/** Drops the daily coaching log reminder (e.g. on logout or when unlinked). */
-export async function cancelCoachingLogReminder(): Promise<void> {
-  const id = await readCoachingLogReminderId();
-  if (id) {
-    try {
-      await Notifications.cancelScheduledNotificationAsync(id);
-    } catch {
-      // already fired or cancelled
-    }
-  }
-  await writeCoachingLogReminderId(null);
-}
+// loadCoachingMe is fired from many App.tsx sites; serialize so two syncs
+// can't both pass the "nothing pending" check and schedule duplicates.
+let coachingLogReminderSyncChain: Promise<void> = Promise.resolve();
 
 /**
  * Keeps one repeating daily reminder scheduled for linked coaching clients.
@@ -780,49 +797,58 @@ export async function syncCoachingLogReminder(args: {
   linked: boolean;
   coachName?: string | null;
 }): Promise<void> {
-  try {
-    if (!args.linked) {
-      await cancelCoachingLogReminder();
-      return;
-    }
-
-    const granted = (await Notifications.getPermissionsAsync()).granted;
-    if (!granted) {
-      await cancelCoachingLogReminder();
-      return;
-    }
-
-    await ensureReminderNotificationChannel();
-
-    // Already scheduled and still pending → leave it; daily triggers repeat.
-    const existingId = await readCoachingLogReminderId();
-    if (existingId) {
-      const pending = await Notifications.getAllScheduledNotificationsAsync();
-      if (pending.some((n) => n.identifier === existingId)) {
+  const run = async () => {
+    try {
+      if (!args.linked) {
+        await cancelCoachingLogReminder();
         return;
       }
+
+      const granted = (await Notifications.getPermissionsAsync()).granted;
+      if (!granted) {
+        await cancelCoachingLogReminder();
+        return;
+      }
+
+      await ensureReminderNotificationChannel();
+
+      const pending = await Notifications.getAllScheduledNotificationsAsync();
+      const existing = pending.filter(isCoachingLogReminderNotification);
+
+      // Exactly one reminder already pending → leave it; daily triggers repeat.
+      // More than one means an older race left orphans — fall through and reset.
+      if (existing.length === 1) {
+        return;
+      }
+
+      await cancelCoachingLogReminder();
+
+      const copy = buildCoachingLogReminderCopy(args.coachName ?? null);
+      await Notifications.scheduleNotificationAsync({
+        identifier: COACHING_LOG_REMINDER_IDENTIFIER,
+        content: {
+          title: copy.title,
+          body: copy.body,
+          sound: "default",
+          data: { kind: COACHING_LOG_REMINDER_NOTIFICATION_KIND },
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DAILY,
+          hour: COACHING_LOG_REMINDER_HOUR_24H,
+          minute: 0,
+        },
+      });
+    } catch {
+      // Non-fatal: scheduling APIs can fail on simulators / permission edge cases.
     }
+  };
 
-    await cancelCoachingLogReminder();
-
-    const copy = buildCoachingLogReminderCopy(args.coachName ?? null);
-    const newId = await Notifications.scheduleNotificationAsync({
-      content: {
-        title: copy.title,
-        body: copy.body,
-        sound: "default",
-        data: { kind: COACHING_LOG_REMINDER_NOTIFICATION_KIND },
-      },
-      trigger: {
-        type: Notifications.SchedulableTriggerInputTypes.DAILY,
-        hour: COACHING_LOG_REMINDER_HOUR_24H,
-        minute: 0,
-      },
-    });
-    await writeCoachingLogReminderId(newId);
-  } catch {
-    // Non-fatal: scheduling APIs can fail on simulators / permission edge cases.
-  }
+  const next = coachingLogReminderSyncChain.then(run, run);
+  coachingLogReminderSyncChain = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  await next;
 }
 
 /**
