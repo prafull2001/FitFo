@@ -25,6 +25,8 @@ interface ScheduleTimePickerProps {
   hideHeader?: boolean;
   /** Wheel columns or +/- stepper with quick presets. */
   variant?: "wheel" | "stepper";
+  /** Flatten inner card styling when nested inside a parent shell. */
+  embedded?: boolean;
   /** @deprecated Presets removed — wheel picker is always shown. */
   defaultToCustom?: boolean;
 }
@@ -324,6 +326,7 @@ export function ScheduleTimePicker({
   themeMode = "light",
   hideHeader = false,
   variant = "wheel",
+  embedded = false,
 }: ScheduleTimePickerProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -366,10 +369,12 @@ export function ScheduleTimePicker({
 
   return (
     <View style={styles.block}>
-      <View style={styles.header}>
-        <Text style={styles.eyebrow}>Time</Text>
-        <Text style={styles.selected}>{formatScheduleTimeMinutes(value)}</Text>
-      </View>
+      {!hideHeader ? (
+        <View style={styles.header}>
+          <Text style={styles.eyebrow}>Time</Text>
+          <Text style={styles.selected}>{formatScheduleTimeMinutes(value)}</Text>
+        </View>
+      ) : null}
 
       <View style={styles.presetRow}>
         {QUICK_TIME_PRESETS.map((preset) => {
@@ -403,7 +408,7 @@ export function ScheduleTimePicker({
           Math.abs(gestureState.dy) > Math.abs(gestureState.dx)
         }
         onStartShouldSetResponder={() => true}
-        style={styles.wheelCard}
+        style={[styles.wheelCard, embedded ? styles.wheelCardEmbedded : null]}
       >
         <View style={styles.wheelRow}>
           <WheelColumn
@@ -481,6 +486,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       borderColor: theme.colors.borderSoft,
       paddingVertical: 8,
       paddingHorizontal: 12,
+    },
+    wheelCardEmbedded: {
+      backgroundColor: "transparent",
+      borderWidth: 0,
+      borderRadius: 0,
+      paddingHorizontal: 0,
+      paddingVertical: 0,
     },
     wheelRow: {
       flexDirection: "row",

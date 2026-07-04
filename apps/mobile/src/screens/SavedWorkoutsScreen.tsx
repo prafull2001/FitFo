@@ -41,6 +41,7 @@ import { PublicLiveBanner } from "../components/coachhub/PublicLiveBanner";
 import { DEFAULT_SCHEDULE_TIME_MINUTES, formatScheduleTimeMinutes } from "../lib/scheduleTime";
 import { scheduledWorkoutToTimestamp } from "../lib/stats";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
+import { MONTH_LABELS_LONG } from "../lib/workoutCalendarDates";
 import { coachingCardBorder } from "../components/coaching/coachingTabStyles";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
@@ -74,6 +75,8 @@ interface SavedWorkoutsScreenProps {
   notificationUnreadCount?: number;
   onOpenCompletedSession: (workout: CompletedWorkoutRecord) => void;
   onOpenSavedList: () => void;
+  /** Opens the schedule workout modal (optionally pre-filled for a calendar day). */
+  onOpenScheduleWorkout: (scheduledFor?: string) => void;
   onOpenWorkout: (routine: SavedRoutinePreview) => void;
   onPullToRefresh?: () => void | Promise<void>;
   onRemoveWorkout: (savedWorkoutId: string) => void;
@@ -779,7 +782,7 @@ function HubQuickLinksList({
 
   return (
     <View style={styles.hubLinksList}>
-      <Text style={styles.hubBottomSectionLabel}>Explore your hub</Text>
+      <Text style={styles.hubBottomSectionLabel}>Your hub</Text>
       {links.map((link, index) => (
         <View key={link.label}>
           {index > 0 ? <View style={styles.listRowDivider} /> : null}
@@ -818,7 +821,6 @@ function HubQuickLinksList({
 function HubPrimaryActions({
   assignedByCoachName,
   onPressPrimary,
-  onSchedule,
   primaryAccessibilityLabel,
   primaryEyebrow,
   primaryIcon,
@@ -829,7 +831,6 @@ function HubPrimaryActions({
 }: {
   assignedByCoachName?: string | null;
   onPressPrimary: () => void;
-  onSchedule: () => void;
   primaryAccessibilityLabel: string;
   primaryEyebrow: string;
   primaryIcon: keyof typeof Ionicons.glyphMap;
@@ -873,35 +874,6 @@ function HubPrimaryActions({
         </LinearGradient>
       </Pressable>
 
-      <Pressable
-        accessibilityLabel="Schedule workout"
-        accessibilityRole="button"
-        onPress={onSchedule}
-        style={({ pressed }) => [
-          styles.hubScheduleUnderPrimary,
-          pressed ? styles.bentoPressed : null,
-        ]}
-      >
-        <View
-          style={[
-            styles.hubScheduleIcon,
-            {
-              backgroundColor:
-                theme.mode === "dark"
-                  ? "rgba(255, 111, 34, 0.14)"
-                  : "rgba(71, 88, 240, 0.10)",
-            },
-          ]}
-        >
-          <Ionicons color={accent} name="calendar-outline" size={20} />
-        </View>
-        <View style={styles.hubScheduleCopy}>
-          <Text style={styles.hubScheduleTitle}>Schedule workout</Text>
-          <Text style={styles.hubScheduleSub}>Pick from saved library</Text>
-        </View>
-        <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
-      </Pressable>
-
       {showAssignedByCoach && assignedByCoachName ? (
         <Text numberOfLines={1} style={styles.hubAssignedByInline} translate={false}>
           Assigned by{" "}
@@ -935,6 +907,7 @@ export function SavedWorkoutsScreen({
   notificationUnreadCount = 0,
   onOpenCompletedSession,
   onOpenSavedList,
+  onOpenScheduleWorkout,
   onOpenWorkout,
   onPullToRefresh,
   onRemoveWorkout,
@@ -1290,15 +1263,15 @@ export function SavedWorkoutsScreen({
             ) : null}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Add workout"
+              accessibilityLabel="Schedule workout"
               hitSlop={10}
-              onPress={onAddWorkout}
+              onPress={() => onOpenScheduleWorkout(selectedDate)}
               style={({ pressed }) => [
-                styles.headerAddButton,
+                styles.headerScheduleButton,
                 pressed ? styles.bentoPressed : null,
               ]}
             >
-              <Ionicons color="#FFFFFF" name="add" size={24} />
+              <Ionicons color={accent} name="calendar-outline" size={20} />
             </Pressable>
           </View>
         </View>
@@ -1321,13 +1294,13 @@ export function SavedWorkoutsScreen({
             </View>
             <View style={styles.dateHeaderInfo}>
               <Text style={styles.dateHeaderWeekday}>
-                {WEEKDAY_LABELS_LONG[selectedDateObject.getDay()]}
+                {MONTH_LABELS_LONG[selectedDateObject.getMonth()]}
               </Text>
               <Text
                 style={styles.dateHeaderStatus}
                 translate={false}
               >
-                {MONTH_LABELS[selectedDateObject.getMonth()]}
+                {WEEKDAY_LABELS_LONG[selectedDateObject.getDay()]}
                 {" · "}
                 {selectedDayStatusLabel}
               </Text>
@@ -1440,7 +1413,6 @@ export function SavedWorkoutsScreen({
           <HubPrimaryActions
             assignedByCoachName={assignedByCoachName}
             onPressPrimary={todayPrimaryAction.onPress}
-            onSchedule={onOpenSavedList}
             primaryAccessibilityLabel={todayPrimaryAction.accessibilityLabel}
             primaryEyebrow={todayPrimaryAction.eyebrow}
             primaryIcon={todayPrimaryAction.icon}
@@ -1579,19 +1551,16 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       gap: 8,
     },
-    headerAddButton: {
+    headerScheduleButton: {
       width: 40,
       height: 40,
-      borderRadius: 999,
+      borderRadius: 12,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: theme.colors.primary,
-      borderWidth: 1,
-      borderColor:
+      backgroundColor:
         theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.12)"
-          : "rgba(255, 255, 255, 0.35)",
-      ...theme.shadows.primary,
+          ? "rgba(255, 111, 34, 0.14)"
+          : "rgba(71, 88, 240, 0.10)",
     },
     eyebrow: {
       color: theme.colors.primary,
@@ -2170,14 +2139,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     listRowTitle: {
       color: theme.colors.textPrimary,
-      fontSize: 17,
+      fontSize: 15,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       letterSpacing: -0.3,
     },
     listRowSub: {
       color: theme.colors.textMuted,
-      fontSize: 13,
+      fontSize: 12,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
     },

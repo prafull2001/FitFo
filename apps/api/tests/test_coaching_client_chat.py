@@ -30,6 +30,7 @@ def _db(clients=None, rooms=None, messages=None):
             ],
             "coaching_chat_rooms": rooms or [],
             "coaching_chat_messages": messages or [],
+            "coaching_chat_message_likes": [],
             "coaching_entitlements": [
                 {
                     "id": "ent-1",
@@ -188,6 +189,35 @@ class ClientChatServiceTests(unittest.TestCase):
         self.assertEqual(len(theirs["messages"]), 0)
         rows = db.tables["coaching_chat_messages"]
         self.assertEqual(rows[0]["client_id"], "client-1")
+
+    def test_toggle_message_like_for_client(self):
+        from app.services import coaching_client_chat as svc
+
+        db = _db(
+            messages=[
+                {
+                    "id": "msg-1",
+                    "coach_id": "coach-1",
+                    "chat_kind": "general",
+                    "client_id": None,
+                    "sender_is_coach": True,
+                    "sender_client_id": None,
+                    "content": "Welcome",
+                    "created_at": "2026-07-02T19:00:00Z",
+                }
+            ]
+        )
+        with _wired(db), patch(
+            "app.services.coaching_entitlements.require_chat_access",
+            return_value={"client_id": "client-1"},
+        ):
+            liked = svc.toggle_message_like_for_client("prof-1", "msg-1")
+            thread = svc.get_messages_for_client("prof-1", "coach-1", kind="general")
+
+        self.assertTrue(liked["liked"])
+        self.assertEqual(liked["like_count"], 1)
+        self.assertEqual(thread["messages"][0]["like_count"], 1)
+        self.assertTrue(thread["messages"][0]["liked_by_me"])
 
     def test_ask_allows_media_and_general_does_not(self):
         from app.services import coaching_client_chat as svc

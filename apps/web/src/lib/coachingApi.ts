@@ -749,6 +749,8 @@ export interface CoachRoomChatMessage {
   message_type: string;
   attachments: CoachRoomChatAttachment[];
   author: { id: string; name: string; is_coach?: boolean; client_id?: string };
+  like_count?: number;
+  liked_by_me?: boolean;
 }
 
 export interface CoachMemberMute {
@@ -818,6 +820,17 @@ export function deleteRoomMessage(roomId: string, messageId: string): Promise<vo
   return request<void>(
     `/me/chat/rooms/${encodeURIComponent(roomId)}/messages/${encodeURIComponent(messageId)}`,
     { method: "DELETE", auth: "coach" },
+  );
+}
+
+export function toggleCoachChatMessageLike(messageId: string): Promise<{
+  message_id: string;
+  liked: boolean;
+  like_count: number;
+}> {
+  return request<{ message_id: string; liked: boolean; like_count: number }>(
+    `/me/chat/messages/${encodeURIComponent(messageId)}/like`,
+    { method: "POST", auth: "coach" },
   );
 }
 
@@ -2154,6 +2167,9 @@ export interface CoachProgram {
   start_date?: string | null;
   created_at?: string | null;
   metadata?: Record<string, unknown> | null;
+  /** Community broadcast rows from /programs/library include member count. */
+  client_count?: number;
+  is_broadcast?: boolean;
 }
 
 export interface ProgramCreate {
@@ -2479,5 +2495,26 @@ export function regeneratePlanReview(
 ): Promise<PlanReviewDetail> {
   return request<PlanReviewDetail>(`/me/plan-reviews/${encodeURIComponent(jobId)}/regenerate`, {
     auth: "coach", method: "POST", body: { overrides },
+  });
+}
+
+export function dismissPlanReview(jobId: string): Promise<void> {
+  return request<void>(`/me/plan-reviews/${encodeURIComponent(jobId)}`, {
+    auth: "coach",
+    method: "DELETE",
+  });
+}
+
+export function deleteCoachProgram(programId: string): Promise<void> {
+  return request<void>(`/programs/${encodeURIComponent(programId)}`, {
+    auth: "coach",
+    method: "DELETE",
+  });
+}
+
+export function removeCoachClient(clientId: string): Promise<void> {
+  return request<void>(`/clients/${encodeURIComponent(clientId)}`, {
+    auth: "coach",
+    method: "DELETE",
   });
 }

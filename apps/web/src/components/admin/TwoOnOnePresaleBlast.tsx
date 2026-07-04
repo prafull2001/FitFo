@@ -12,6 +12,7 @@ const ADMIN_API = "/api/admin/notifications/2on1-presale";
 const BILLING_API = "/api/admin/notifications/2on1-presale/backfill-billing";
 const CHARGE_API = "/api/admin/notifications/2on1-presale/charge-launch";
 const EMAIL_BLAST_API = "/api/admin/notifications/2on1-presale/email-blast";
+const TEST_EMAIL_API = "/api/admin/notifications/test-email";
 const CONFIRMATION_EMAIL_API =
   "/api/admin/notifications/2on1-presale/resend-confirmation-emails";
 
@@ -341,6 +342,7 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
   const [message, setMessage] = useState(DEFAULT_MESSAGE);
   const [onlyPending, setOnlyPending] = useState(true);
   const [emailOnlyPending, setEmailOnlyPending] = useState(true);
+  const [emailOnlyNoCard, setEmailOnlyNoCard] = useState(true);
   const [sourceFilter, setSourceFilter] = useState("all");
 
   const [busy, setBusy] = useState(false);
@@ -350,6 +352,10 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
   const [emailBusy, setEmailBusy] = useState(false);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [emailResult, setEmailResult] = useState<BlastResult | null>(null);
+  const [testEmailTo, setTestEmailTo] = useState("arjunpkulkarni@gmail.com");
+  const [testEmailBusy, setTestEmailBusy] = useState(false);
+  const [testEmailError, setTestEmailError] = useState<string | null>(null);
+  const [testEmailOk, setTestEmailOk] = useState<string | null>(null);
   const [confirmationResult, setConfirmationResult] = useState<{
     candidates: number;
     queued?: boolean;
@@ -430,9 +436,16 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
 
   const emailScoped = useMemo(() => {
     const withEmail = filteredLeads.filter((l) => (l.email || "").includes("@"));
-    const notified = withEmail.filter((l) => l.email_notified_at).length;
-    return { total: withEmail.length, pending: withEmail.length - notified };
-  }, [filteredLeads]);
+    const noCard = withEmail.filter((l) => !leadHasCardOnFile(l));
+    const pool = emailOnlyNoCard ? noCard : withEmail;
+    const notified = pool.filter((l) => l.email_notified_at).length;
+    return {
+      total: withEmail.length,
+      noCard: noCard.length,
+      pool: pool.length,
+      pending: pool.length - notified,
+    };
+  }, [filteredLeads, emailOnlyNoCard]);
 
   const confirmationPending = useMemo(
     () =>
@@ -513,8 +526,9 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            message: message.trim(),
+            message: "",
             only_pending: emailOnlyPending,
+            only_no_card: emailOnlyNoCard,
             dry_run: dryRun,
             source: sendSource,
           }),
@@ -531,7 +545,7 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
         setEmailBusy(false);
       }
     },
-    [message, emailOnlyPending, sendSource, loadAudience],
+    [emailOnlyPending, emailOnlyNoCard, sendSource, loadAudience],
   );
 
   const submitEmail = useCallback(
@@ -540,17 +554,48 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
         void executeEmailSubmit(true);
         return;
       }
-      const target = emailOnlyPending ? emailScoped.pending : emailScoped.total;
+      const target = emailOnlyPending ? emailScoped.pending : emailScoped.pool;
+      const segment = emailOnlyNoCard ? "no card down" : "with email";
       setConfirm({
         title: "Send emails",
-        body: `Email ${target} lead${target === 1 ? "" : "s"} with an address for ${offerLabel}? Sends in the background.`,
+        body: `Email ${target} ${segment} lead${target === 1 ? "" : "s"} for ${offerLabel}? Sends in the background.`,
         confirmLabel: "Send",
         variant: "danger",
         action: () => executeEmailSubmit(false),
       });
     },
-    [executeEmailSubmit, emailOnlyPending, emailScoped, offerLabel],
+    [executeEmailSubmit, emailOnlyPending, emailOnlyNoCard, emailScoped, offerLabel],
   );
+
+  const sendTestEmail = useCallback(async () => {
+    const to = testEmailTo.trim();
+    if (!to.includes("@")) {
+      setTestEmailError("Enter a valid email address.");
+      return;
+    }
+    setTestEmailBusy(true);
+    setTestEmailError(null);
+    setTestEmailOk(null);
+    try {
+      const res = await fetch(TEST_EMAIL_API, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          to,
+          name: "Arjun",
+        }),
+      });
+      const json = await parseApiResponse<{ ok?: boolean; to?: string; detail?: string }>(res);
+      if (!res.ok) {
+        throw new Error(json.detail || `Request failed (${res.status}).`);
+      }
+      setTestEmailOk(`Sent test email to ${json.to || to}`);
+    } catch (err) {
+      setTestEmailError(err instanceof Error ? err.message : "Test email failed.");
+    } finally {
+      setTestEmailBusy(false);
+    }
+  }, [testEmailTo]);
 
   const runConfirmationEmails = useCallback(async (dryRun: boolean) => {
     setEmailBusy(true);
@@ -782,8 +827,8 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
             <span className="text-sm font-medium text-text-secondary">Email</span>
             {!loadingAudience ? (
               <span className="text-xs text-text-muted">
-                {emailScoped.total} with email · {emailScoped.pending} unsent ·{" "}
-                {confirmationPending} need confirmation
+                {emailScoped.total} with email · {emailScoped.noCard} no card ·{" "}
+                {emailScoped.pending} unsent target · {confirmationPending} need confirmation
               </span>
             ) : null}
           </div>
@@ -792,15 +837,22 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
               Resend not configured on API — set RESEND_API_KEY.
             </p>
           ) : null}
-          <textarea
-            value={message}
-            maxLength={MESSAGE_MAX}
-            onChange={(e) => setMessage(e.target.value)}
-            rows={3}
-            placeholder="Launch email body…"
-            className="mt-3 w-full resize-none rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
-          />
+          <p className="mt-3 rounded-xl border border-border-soft bg-surface/60 px-3 py-3 text-xs leading-relaxed text-text-secondary">
+            <span className="font-semibold text-text-primary">Jacob &amp; Nuno launch template.</span>{" "}
+            Branded email with founding-spots copy and a Get started button to{" "}
+            <span className="text-text-primary">fitfo.app/coaching/jacob-and-nuno</span>.
+            No custom body needed.
+          </p>
           <div className="mt-3 flex flex-wrap items-center gap-3">
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-text-secondary">
+              <input
+                type="checkbox"
+                checked={emailOnlyNoCard}
+                onChange={(e) => setEmailOnlyNoCard(e.target.checked)}
+                className="h-3.5 w-3.5 accent-primary"
+              />
+              No card down only
+            </label>
             <label className="flex cursor-pointer items-center gap-2 text-xs text-text-secondary">
               <input
                 type="checkbox"
@@ -810,12 +862,9 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
               />
               Unsent only
             </label>
-            <span className="text-xs text-text-muted">
-              {message.length}/{MESSAGE_MAX}
-            </span>
             <button
               type="button"
-              disabled={emailBusy || !message.trim()}
+              disabled={emailBusy}
               onClick={() => submitEmail(true)}
               className="rounded-lg border border-border-soft px-3 py-1.5 text-xs font-medium text-text-secondary disabled:opacity-40"
             >
@@ -825,9 +874,9 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
               type="button"
               disabled={
                 emailBusy ||
-                !message.trim() ||
                 (audience ? !audience.email_configured : false) ||
-                emailScoped.total === 0
+                emailScoped.pool === 0 ||
+                (emailOnlyPending && emailScoped.pending === 0)
               }
               onClick={() => submitEmail(false)}
               className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
@@ -874,6 +923,30 @@ export function TwoOnOnePresaleBlast({ mode = "admin" }: { mode?: "admin" | "coa
                 : `Preview: ${confirmationResult.candidates} card confirmations to send`}
             </p>
           ) : null}
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border-soft pt-4">
+            <input
+              type="email"
+              value={testEmailTo}
+              onChange={(e) => setTestEmailTo(e.target.value)}
+              placeholder="you@example.com"
+              className="min-w-[220px] flex-1 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text-primary outline-none focus:border-primary/50"
+            />
+            <button
+              type="button"
+              disabled={
+                testEmailBusy ||
+                emailBusy ||
+                (audience ? !audience.email_configured : false) ||
+                !testEmailTo.trim()
+              }
+              onClick={() => void sendTestEmail()}
+              className="rounded-lg border border-indigo-500/40 px-3 py-2 text-xs font-semibold text-indigo-200 disabled:opacity-40"
+            >
+              {testEmailBusy ? "…" : "Send test"}
+            </button>
+          </div>
+          {testEmailError ? <p className="mt-2 text-sm text-red-400">{testEmailError}</p> : null}
+          {testEmailOk ? <p className="mt-2 text-sm text-emerald-300">{testEmailOk}</p> : null}
         </div>
       ) : null}
 

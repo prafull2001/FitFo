@@ -70,3 +70,6 @@ class TtlCacheMap(Generic[T]):
 
     def clear(self) -> None:
         self._entries.clear()
+
+    def invalidate(self, key: str) -> None:
+        self._entries.pop(key, None)

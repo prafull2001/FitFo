@@ -407,6 +407,12 @@ def launch_redeem(
         result = launch.redeem_code(code=body.code, profile_id=profile_id)
     except ValueError as exc:
         code = str(exc)
+        if code == "payment_required":
+            checkout_url = launch.launch_checkout_url_for_code(body.code)
+            return JSONResponse(
+                {"error": code, "checkout_url": checkout_url},
+                status_code=402,
+            )
         status = 409 if code == "already_redeemed" else 400
         return JSONResponse({"error": code}, status_code=status)
     except SupabaseNotConfiguredError as exc:

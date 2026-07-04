@@ -4,7 +4,6 @@ import { Text } from "./LocalizedText";
 
 import { ScheduleTimePicker } from "./ScheduleTimePicker";
 import {
-  formatScheduleDateAndTime,
   formatScheduleDateLabel,
 } from "../lib/scheduleTime";
 import { getTheme, type ThemeMode } from "../theme";
@@ -104,6 +103,12 @@ export interface WorkoutSchedulePickerProps {
   scheduledTimeMinutes: number;
   onDateChange: (scheduledFor: string) => void;
   onTimeChange: (scheduledTimeMinutes: number) => void;
+  /** Which sections to render — use split steps in ScheduleWorkoutModal. */
+  mode?: "date" | "time" | "both";
+  /** Hide inner section labels when the parent shows its own hero. */
+  hideSectionLabels?: boolean;
+  /** Circle chips with white-on-orange selection for the schedule date step. */
+  selectedDayVariant?: "pill" | "circle";
   /** When rescheduling, show the workout's existing slot for context. */
   currentScheduledFor?: string | null;
   currentScheduledTimeMinutes?: number | null;
@@ -115,6 +120,9 @@ export function WorkoutSchedulePicker({
   scheduledTimeMinutes,
   onDateChange,
   onTimeChange,
+  mode = "both",
+  hideSectionLabels = false,
+  selectedDayVariant = "pill",
   currentScheduledFor = null,
   currentScheduledTimeMinutes = null,
   themeMode = "light",
@@ -125,119 +133,96 @@ export function WorkoutSchedulePicker({
     () => buildDateOptions(selectedDate),
     [selectedDate],
   );
-
-  const selectedSummary = useMemo(() => {
-    if (!selectedDate) {
-      return "Choose a day and time";
-    }
-    return formatScheduleDateAndTime(selectedDate, scheduledTimeMinutes);
-  }, [selectedDate, scheduledTimeMinutes]);
-
-  const currentSummary = useMemo(() => {
-    if (!currentScheduledFor?.trim()) {
-      return null;
-    }
-    const timeMinutes =
-      typeof currentScheduledTimeMinutes === "number" &&
-      currentScheduledTimeMinutes >= 0 &&
-      currentScheduledTimeMinutes <= 1439
-        ? currentScheduledTimeMinutes
-        : scheduledTimeMinutes;
-    return formatScheduleDateAndTime(currentScheduledFor, timeMinutes);
-  }, [
-    currentScheduledFor,
-    currentScheduledTimeMinutes,
-    scheduledTimeMinutes,
-  ]);
-
-  const hasSelectionChanged = useMemo(() => {
-    if (!currentScheduledFor?.trim() || !selectedDate) {
-      return Boolean(selectedDate);
-    }
-    const persistedTime =
-      typeof currentScheduledTimeMinutes === "number" &&
-      currentScheduledTimeMinutes >= 0 &&
-      currentScheduledTimeMinutes <= 1439
-        ? currentScheduledTimeMinutes
-        : scheduledTimeMinutes;
-    return (
-      selectedDate !== currentScheduledFor.trim() ||
-      scheduledTimeMinutes !== persistedTime
-    );
-  }, [
-    currentScheduledFor,
-    currentScheduledTimeMinutes,
-    scheduledTimeMinutes,
-    selectedDate,
-  ]);
+  const showDate = mode === "date" || mode === "both";
+  const showTime = mode === "time" || mode === "both";
+  const useCircleDays = selectedDayVariant === "circle";
 
   return (
-    <View style={styles.container}>
-      <View style={styles.summaryCard}>
-        <Text style={styles.summaryLabel}>
-          {hasSelectionChanged && currentSummary ? "New time" : "Scheduled for"}
-        </Text>
-        <Text style={styles.summaryValue}>{selectedSummary}</Text>
-        {currentSummary && hasSelectionChanged ? (
-          <Text style={styles.currentValue}>Was {currentSummary}</Text>
-        ) : null}
-      </View>
+    <View style={styles.shell}>
+      {showDate ? (
+        <View style={styles.daySection}>
+          {hideSectionLabels ? null : <Text style={styles.sectionLabel}>Day</Text>}
+          <ScrollView
+            horizontal
+            nestedScrollEnabled
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.dayStripContent}
+          >
+            {upcomingDates.map((date) => {
+              const iso = toIsoDate(date);
+              const isSelected = selectedDate === iso;
+              const readable = formatReadableDate(date);
+              return (
+              <Pressable
+                key={iso}
+                onPress={() => onDateChange(iso)}
+                style={[
+                  styles.dayPill,
+                  useCircleDays ? styles.dayPillCircle : null,
+                  isSelected
+                    ? useCircleDays
+                      ? styles.dayPillCircleSelected
+                      : styles.dayPillSelected
+                    : null,
+                ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${readable}, ${formatScheduleDateLabel(iso)}`}
+                  accessibilityState={{ selected: isSelected }}
+                >
+                <Text
+                  style={[
+                    styles.dayPillLabel,
+                    isSelected
+                      ? useCircleDays
+                        ? styles.dayPillLabelCircleSelected
+                        : styles.dayPillLabelSelected
+                      : null,
+                  ]}
+                >
+                  {DAY_LABELS[date.getDay()].toUpperCase()}
+                </Text>
+                <Text
+                  style={[
+                    styles.dayPillNumber,
+                    isSelected
+                      ? useCircleDays
+                        ? styles.dayPillNumberCircleSelected
+                        : styles.dayPillNumberSelected
+                      : null,
+                  ]}
+                >
+                  {date.getDate()}
+                </Text>
+                <Text
+                  style={[
+                    styles.dayPillMonth,
+                    isSelected
+                      ? useCircleDays
+                        ? styles.dayPillMonthCircleSelected
+                        : styles.dayPillMonthSelected
+                      : null,
+                  ]}
+                >
+                  {MONTH_LABELS[date.getMonth()]}
+                </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+      ) : null}
 
-      <Text style={styles.sectionLabel}>Day</Text>
-      <ScrollView
-        horizontal
-        nestedScrollEnabled
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.dayStripContent}
-      >
-        {upcomingDates.map((date) => {
-          const iso = toIsoDate(date);
-          const isSelected = selectedDate === iso;
-          const readable = formatReadableDate(date);
-          return (
-            <Pressable
-              key={iso}
-              onPress={() => onDateChange(iso)}
-              style={[styles.dayPill, isSelected ? styles.dayPillSelected : null]}
-              accessibilityRole="button"
-              accessibilityLabel={`${readable}, ${formatScheduleDateLabel(iso)}`}
-              accessibilityState={{ selected: isSelected }}
-            >
-              <Text
-                style={[
-                  styles.dayPillLabel,
-                  isSelected ? styles.dayPillLabelSelected : null,
-                ]}
-              >
-                {DAY_LABELS[date.getDay()].toUpperCase()}
-              </Text>
-              <Text
-                style={[
-                  styles.dayPillNumber,
-                  isSelected ? styles.dayPillNumberSelected : null,
-                ]}
-              >
-                {date.getDate()}
-              </Text>
-              <Text
-                style={[
-                  styles.dayPillMonth,
-                  isSelected ? styles.dayPillMonthSelected : null,
-                ]}
-              >
-                {MONTH_LABELS[date.getMonth()]}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+      {showDate && showTime ? <View style={styles.sectionDivider} /> : null}
 
-      <ScheduleTimePicker
-        onChange={onTimeChange}
-        themeMode={themeMode}
-        value={scheduledTimeMinutes}
-        variant="wheel"
-      />
+      {showTime ? (
+        <ScheduleTimePicker
+          embedded
+          onChange={onTimeChange}
+          themeMode={themeMode}
+          value={scheduledTimeMinutes}
+          variant="wheel"
+        />
+      ) : null}
     </View>
   );
 }
@@ -246,40 +231,17 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
   const onPrimaryText =
     theme.mode === "dark" ? "#0A0A0A" : theme.colors.surface;
   return StyleSheet.create({
-    container: {
+    shell: {
+      borderRadius: 18,
+      backgroundColor:
+        theme.mode === "dark" ? "#1A1A1A" : theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      padding: 12,
       gap: 12,
     },
-    summaryCard: {
-      borderRadius: 16,
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.08)"
-          : theme.colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: theme.colors.primary,
-      padding: 14,
-      gap: 4,
-    },
-    summaryLabel: {
-      color: theme.colors.primary,
-      fontSize: 10,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      letterSpacing: 1.4,
-      textTransform: "uppercase",
-    },
-    summaryValue: {
-      color: theme.colors.textPrimary,
-      fontSize: 18,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.35,
-    },
-    currentValue: {
-      color: theme.colors.textMuted,
-      fontSize: 13,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "600",
+    daySection: {
+      gap: 10,
     },
     sectionLabel: {
       color: theme.colors.textMuted,
@@ -288,6 +250,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       fontWeight: "900",
       letterSpacing: 1.2,
       textTransform: "uppercase",
+    },
+    sectionDivider: {
+      backgroundColor: theme.colors.borderSoft,
+      height: StyleSheet.hairlineWidth,
     },
     dayStripContent: {
       gap: 8,
@@ -300,13 +266,29 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       paddingVertical: 8,
       paddingHorizontal: 8,
       alignItems: "center",
-      backgroundColor: theme.colors.surfaceMuted,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.04)"
+          : theme.colors.surfaceMuted,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
     },
     dayPillSelected: {
       backgroundColor: theme.colors.primary,
       borderColor: theme.colors.primary,
+    },
+    dayPillCircle: {
+      height: 58,
+      minWidth: 58,
+      width: 58,
+      borderRadius: 29,
+      paddingHorizontal: 0,
+      paddingVertical: 6,
+    },
+    dayPillCircleSelected: {
+      backgroundColor: theme.colors.primary,
+      borderColor: theme.colors.primary,
+      ...theme.shadows.primary,
     },
     dayPillLabel: {
       color: theme.colors.textMuted,
@@ -318,6 +300,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     dayPillLabelSelected: {
       color: onPrimaryText,
     },
+    dayPillLabelCircleSelected: {
+      color: "#FFFFFF",
+      opacity: 0.92,
+    },
     dayPillNumber: {
       marginTop: 2,
       color: theme.colors.textPrimary,
@@ -327,6 +313,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     dayPillNumberSelected: {
       color: onPrimaryText,
+    },
+    dayPillNumberCircleSelected: {
+      color: "#FFFFFF",
+      fontSize: 18,
     },
     dayPillMonth: {
       marginTop: 2,
@@ -338,6 +328,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     dayPillMonthSelected: {
       color: onPrimaryText,
       opacity: 0.72,
+    },
+    dayPillMonthCircleSelected: {
+      color: "#FFFFFF",
+      opacity: 0.88,
     },
   });
 };

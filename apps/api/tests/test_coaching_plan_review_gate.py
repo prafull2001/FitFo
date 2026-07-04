@@ -244,5 +244,119 @@ class SupersedePlanJobsTests(unittest.TestCase):
         self.assertEqual(reviews[0]["job_id"], "job-new")
 
 
+class TwoOnOneApprovalMirrorTests(unittest.TestCase):
+    """2:1 coaching (Jacob & Nuno): one coach's approval releases the plan for both."""
+
+    def _db(self):
+        from tests.coaching_fakes import FakeSupabase
+
+        edited_weeks = [
+            {
+                "week": 1,
+                "label": "Foundation",
+                "workouts": [
+                    {
+                        "day": 1,
+                        "name": "Full Body A",
+                        "exercises": [{"name": "Back Squat", "sets": "3", "reps": "5"}],
+                    }
+                ],
+            }
+        ]
+        return FakeSupabase(
+            {
+                "coaching_plan_jobs": [
+                    {
+                        "id": "job-jacob",
+                        "coach_id": "coach-jacob",
+                        "client_id": "client-jacob",
+                        "profile_id": "profile-1",
+                        "status": "pending_review",
+                        "program_id": "prog-jacob",
+                        "input_snapshot": {"intake": {}},
+                    },
+                    {
+                        "id": "job-nuno",
+                        "coach_id": "coach-nuno",
+                        "client_id": "client-nuno",
+                        "profile_id": "profile-1",
+                        "status": "pending_review",
+                        "program_id": "prog-nuno",
+                        "input_snapshot": {"intake": {}},
+                    },
+                ],
+                "coaching_programs": [
+                    {
+                        "id": "prog-jacob",
+                        "client_id": "client-jacob",
+                        "is_template": False,
+                        "status": "draft",
+                        "name": "Edited by Jacob",
+                        "description": "d",
+                        "weeks": edited_weeks,
+                        "metadata": {},
+                    },
+                    {
+                        "id": "prog-nuno",
+                        "client_id": "client-nuno",
+                        "is_template": False,
+                        "status": "draft",
+                        "name": "Unedited draft",
+                        "description": "d",
+                        "weeks": edited_weeks,
+                        "metadata": {},
+                    },
+                ],
+            }
+        )
+
+    def _approve(self, db, jn_ids):
+        now = datetime(2026, 7, 3, tzinfo=timezone.utc)
+        with (
+            mock.patch.object(cpd, "get_coaching_supabase", return_value=db),
+            mock.patch(
+                "app.services.coaching_programs.get_coaching_supabase", return_value=db
+            ),
+            mock.patch(
+                "app.services.coaching_cohort._jacob_nuno_coach_ids",
+                return_value=frozenset(jn_ids),
+            ),
+            mock.patch.object(cpd, "_create_scheduled_calendar"),
+            mock.patch(
+                "app.services.coaching_notifications.notify_client_plan_ready"
+            ) as push,
+        ):
+            cpd.approve_plan_job("job-jacob", coach_id="coach-jacob", now=now)
+        return push
+
+    def test_approval_by_one_jn_coach_releases_sibling_job(self):
+        db = self._db()
+        push = self._approve(db, {"coach-jacob", "coach-nuno"})
+
+        sibling = next(r for r in db.tables["coaching_plan_jobs"] if r["id"] == "job-nuno")
+        self.assertEqual(sibling["status"], "ready")
+        self.assertEqual(sibling["approved_by"], "coach-jacob")
+
+        sibling_prog = next(
+            r for r in db.tables["coaching_programs"] if r["id"] == "prog-nuno"
+        )
+        self.assertEqual(sibling_prog["status"], "active")
+        self.assertEqual(sibling_prog["name"], "Edited by Jacob")
+
+        # The client gets exactly one "plan ready" push.
+        self.assertEqual(push.call_count, 1)
+
+    def test_no_mirroring_for_independent_coaches(self):
+        db = self._db()
+        self._approve(db, set())  # neither coach is in the 2:1 pair
+
+        sibling = next(r for r in db.tables["coaching_plan_jobs"] if r["id"] == "job-nuno")
+        self.assertEqual(sibling["status"], "pending_review")
+        sibling_prog = next(
+            r for r in db.tables["coaching_programs"] if r["id"] == "prog-nuno"
+        )
+        self.assertEqual(sibling_prog["status"], "draft")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -88,6 +88,15 @@ export function CoachLiveBroadcast({
           onJoinChannelSuccess: () => {
             if (!cancelled) setPublishing(true);
           },
+          onUserJoined: (_connection, uid) => {
+            // Duo co-hosts publish as broadcasters; ensure the other host's mic
+            // is subscribed and not muted once they join the channel.
+            try {
+              engine.muteRemoteAudioStream(uid, false);
+            } catch {
+              // ignore — subscription still works via autoSubscribeAudio
+            }
+          },
           onError: (_code, message) => {
             if (!cancelled) setError(message || "Live stream error.");
           },
@@ -103,7 +112,7 @@ export function CoachLiveBroadcast({
           clientRoleType: mod.ClientRoleType.ClientRoleBroadcaster,
           publishCameraTrack: true,
           publishMicrophoneTrack: true,
-          autoSubscribeAudio: false,
+          autoSubscribeAudio: true,
           autoSubscribeVideo: false,
         });
 

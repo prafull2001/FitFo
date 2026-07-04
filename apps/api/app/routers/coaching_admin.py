@@ -7,15 +7,18 @@ require_coach verifies). Gated by the shared admin token guard.
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
 
 from app.routers.admin_auth import require_admin_users_access
-from app.services import coaching_public, supabase_db, twilio_sms
+from app.services import coaching_public, email_send, supabase_db, twilio_sms
 from app.services.coaching_auth import hash_password
 from app.services.coaching_db import SupabaseNotConfiguredError, get_coaching_supabase
+
+_LOG = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/admin/coaching",
@@ -656,7 +659,17 @@ def list_presale_leads(coach_id: str) -> Dict[str, Any]:
         "total": len(rows),
         "notified": sum(1 for r in rows if r.get("notified_at")),
         "pending": sum(1 for r in rows if not r.get("notified_at")),
+        "email_total": sum(1 for r in rows if "@" in str(r.get("email") or "")),
+        "email_notified": sum(
+            1 for r in rows if r.get("email_notified_at")
+        ),
+        "email_pending": sum(
+            1
+            for r in rows
+            if "@" in str(r.get("email") or "") and not r.get("email_notified_at")
+        ),
         "sms_configured": twilio_sms.sms_configured(),
+        "email_configured": email_send.email_configured(),
         "leads": rows,
     }
 
@@ -721,3 +734,97 @@ def send_coach_presale_blast(
             queued=True,
         )
     )
+
+
+@router.post("/coaches/{coach_id}/presale/email-blast")
+def send_coach_presale_email_blast(
+    coach_id: str,
+    body: CoachPresaleBlastRequest,
+    background_tasks: BackgroundTasks,
+) -> Dict[str, Any]:
+    """Email this coach's presale waitlist via Resend. Preview with dry_run=true."""
+    from app.services import coaching_presale_blast as blast
+
+    message = body.message.strip()
+    if not message:
+        raise HTTPException(status_code=400, detail="Message is required.")
+
+    candidates = blast.count_email_candidates(
+        coach_id, only_pending=body.only_pending, limit=body.limit
+    )
+
+    if body.dry_run:
+        return blast.result_to_dict(
+            blast.PresaleBlastResult(
+                candidates=candidates,
+                sent=0,
+                failed=0,
+                dry_run=True,
+                queued=False,
+            )
+        )
+
+    if not email_send.email_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="RESEND_API_KEY is not configured — emails cannot send.",
+        )
+
+    try:
+        supa = get_coaching_supabase()
+        coach = (
+            supa.table("coaching_coaches")
+            .select("name, brand_name")
+            .eq("id", coach_id)
+            .limit(1)
+            .execute()
+            .data
+        )
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    coach_row = coach[0] if coach else {}
+    coach_label = (
+        str(coach_row.get("brand_name") or coach_row.get("name") or "").strip()
+        or "Your coach"
+    )
+
+    background_tasks.add_task(
+        _run_coach_presale_email_blast_task,
+        coach_id,
+        message=message,
+        coach_label=coach_label,
+        only_pending=body.only_pending,
+        limit=body.limit,
+    )
+    return blast.result_to_dict(
+        blast.PresaleBlastResult(
+            candidates=candidates,
+            sent=0,
+            failed=0,
+            dry_run=False,
+            queued=True,
+        )
+    )
+
+
+def _run_coach_presale_email_blast_task(
+    coach_id: str,
+    *,
+    message: str,
+    coach_label: str,
+    only_pending: bool,
+    limit: Optional[int],
+) -> None:
+    from app.services import coaching_presale_blast as blast
+
+    try:
+        blast.run_email_blast(
+            coach_id,
+            message=message,
+            coach_label=coach_label,
+            only_pending=only_pending,
+            limit=limit,
+        )
+    except Exception:
+        _LOG.exception("coach presale email blast failed coach=%s", coach_id)

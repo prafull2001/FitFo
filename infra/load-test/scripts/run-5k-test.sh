@@ -4,7 +4,7 @@
 # Local stack (start first: docker compose up -d from infra/load-test):
 #   ./scripts/run-5k-test.sh
 #
-# Production (off-peak only):
+# Production (smoke test only — script refuses >50 users):
 #   LOAD_TEST_HOST=https://api.fitfo.app \
 #   LOAD_TEST_TOKEN="your-backend-jwt" \
 #     ./scripts/run-5k-test.sh

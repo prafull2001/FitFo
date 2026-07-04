@@ -67,6 +67,8 @@ interface LogsScreenProps {
   workouts: CompletedWorkoutRecord[];
   onStartWorkout?: () => void;
   themeMode?: ThemeMode;
+  /** Hub modal: title + coach icon header, charts only. */
+  variant?: "default" | "modal";
 }
 
 function completedWorkoutSourceLabel(
@@ -119,7 +121,9 @@ export function LogsScreen({
   schedulingWorkoutId = null,
   workouts,
   themeMode = "light",
+  variant = "default",
 }: LogsScreenProps) {
+  const isModalVariant = variant === "modal";
   const { isPro, promptUpgrade } = useEntitlements();
   const insets = useSafeAreaInsets();
   const tabBarScrollPad = useTabBarScrollPadding();
@@ -284,9 +288,59 @@ export function LogsScreen({
       showsVerticalScrollIndicator={false}
     >
       {onBack ? (
-        <HubDetailBackNav onBack={onBack} themeMode={themeMode} variant="close" />
+        isModalVariant ? (
+          <View style={styles.modalHeaderRow}>
+            <Pressable
+              accessibilityLabel="Close"
+              accessibilityRole="button"
+              hitSlop={10}
+              onPress={onBack}
+              style={({ pressed }) => [
+                styles.modalHeaderSide,
+                pressed ? styles.pressed : null,
+              ]}
+            >
+              <Ionicons color={theme.colors.textPrimary} name="close" size={22} />
+            </Pressable>
+            <Text style={styles.modalTitle}>Progress</Text>
+            {onOpenCoach ? (
+              <Pressable
+                accessibilityLabel="Talk to Coach"
+                accessibilityRole="button"
+                hitSlop={10}
+                onPress={onOpenCoach}
+                style={({ pressed }) => [
+                  styles.modalHeaderSide,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <Ionicons color={theme.colors.primary} name="chatbubbles-outline" size={22} />
+              </Pressable>
+            ) : (
+              <View style={styles.modalHeaderSide} />
+            )}
+          </View>
+        ) : (
+          <HubDetailBackNav onBack={onBack} themeMode={themeMode} variant="close" />
+        )
       ) : null}
 
+      {isModalVariant ? (
+        <ProLock
+          locked={!isPro}
+          themeMode={themeMode}
+          onUnlock={() => promptUpgrade("history")}
+          title="Unlock your strength charts"
+          subtitle="Go Pro for full strength progression, volume trends, and history."
+          minHeight={240}
+        >
+          <StrengthProgressionSection
+            completedWorkouts={chartWorkouts}
+            themeMode={themeMode}
+          />
+        </ProLock>
+      ) : (
+        <>
       <View style={styles.titleBlock}>
         <Text style={styles.eyebrow}>Your History</Text>
         <Text style={styles.title}>Progress</Text>
@@ -565,6 +619,8 @@ export function LogsScreen({
         ) : null}
       </View>
       ) : null}
+        </>
+      )}
     </ScrollView>
 
     <DeleteHistoryWorkoutConfirmModal
@@ -594,6 +650,27 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingHorizontal: 20,
       paddingTop: 24,
       gap: 24,
+    },
+    modalHeaderRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+      marginBottom: 12,
+    },
+    modalHeaderSide: {
+      alignItems: "center",
+      height: 40,
+      justifyContent: "center",
+      width: 40,
+    },
+    modalTitle: {
+      color: theme.colors.textPrimary,
+      flex: 1,
+      fontFamily: "Satoshi-Bold",
+      fontSize: 17,
+      fontWeight: "800",
+      letterSpacing: -0.2,
+      textAlign: "center",
     },
     header: {
       flexDirection: "row",

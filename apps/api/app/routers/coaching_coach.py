@@ -1822,6 +1822,40 @@ def regenerate_plan_review(
         raise HTTPException(status_code=400, detail=f"Could not regenerate plan: {exc}") from exc
 
 
+@router.delete("/me/plan-reviews/{job_id}", status_code=204)
+def dismiss_plan_review(
+    job_id: str, coach: Dict[str, Any] = Depends(require_coach)
+) -> None:
+    try:
+        coaching_plan_delivery.dismiss_plan_review(coach["id"], job_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not delete plan: {exc}") from exc
+
+
+@router.delete("/programs/{program_id}", status_code=204)
+def delete_program(
+    program_id: str, coach: Dict[str, Any] = Depends(require_coach)
+) -> None:
+    try:
+        coaching_programs.archive_program_for_coach(str(coach["id"]), program_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not delete program: {exc}") from exc
+
+
 # ─── Link a client to a FitFo app account ───────────────────────────────
 
 
@@ -1942,6 +1976,23 @@ def link_client(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not link client: {exc}") from exc
+
+
+@router.delete("/clients/{client_id}", status_code=204)
+def remove_client(
+    client_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> None:
+    try:
+        coaching_client.remove_client_for_coach(str(coach["id"]), client_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not remove client: {exc}") from exc
 
 
 @router.delete("/clients/{client_id}/link", status_code=204)

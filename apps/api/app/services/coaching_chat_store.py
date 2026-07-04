@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 import os
 import uuid
+from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional
 
 from app.services.coaching_db import get_coaching_supabase
@@ -360,6 +361,57 @@ def to_chat_messages(
     return out
 
 
+# ── direct-thread read state (coach unread badges) ───────────────────────────
+
+
+def mark_coach_direct_thread_read(coach_id: str, client_id: str) -> None:
+    """Persist that the coach opened this client's direct thread."""
+    now = datetime.now(timezone.utc).isoformat()
+    try:
+        get_coaching_supabase().table("coaching_chat_thread_reads").upsert(
+            {
+                "coach_id": coach_id,
+                "client_id": client_id,
+                "read_at": now,
+            },
+            on_conflict="coach_id,client_id",
+        ).execute()
+    except Exception as exc:  # noqa: BLE001
+        _LOG.debug(
+            "direct thread mark read failed (%s %s): %s", coach_id, client_id, exc
+        )
+
+
+def coach_direct_thread_read_at_map(
+    coach_id: str, client_ids: Iterable[str]
+) -> Dict[str, str]:
+    """Latest read_at per client for this coach's direct threads."""
+    ids = sorted({str(cid) for cid in client_ids if cid})
+    if not ids:
+        return {}
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_chat_thread_reads")
+            .select("client_id, read_at")
+            .eq("coach_id", coach_id)
+            .in_("client_id", ids)
+            .execute()
+            .data
+            or []
+        )
+    except Exception as exc:  # noqa: BLE001
+        _LOG.debug("direct thread read map failed (%s): %s", coach_id, exc)
+        return {}
+    out: Dict[str, str] = {}
+    for row in rows:
+        cid = str(row.get("client_id") or "")
+        ts = row.get("read_at")
+        if cid and ts:
+            out[cid] = str(ts)
+    return out
+
+
 # ── media ────────────────────────────────────────────────────────────────────
 
 _MEDIA_EXTENSIONS = {
@@ -403,3 +455,130 @@ def upload_chat_media(
         upsert=False,
     )
     return profile_avatar_public_url(bucket=bucket, object_path=path)
+
+
+# ── message likes ────────────────────────────────────────────────────────────
+
+
+def get_message_row(message_id: str) -> Optional[Dict[str, Any]]:
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_chat_messages")
+        .select("id, coach_id, chat_kind, client_id")
+        .eq("id", message_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    return rows[0] if rows else None
+
+
+def like_counts(message_ids: Iterable[str]) -> Dict[str, int]:
+    ids = sorted({str(mid) for mid in message_ids if mid})
+    if not ids:
+        return {}
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_chat_message_likes")
+        .select("message_id")
+        .in_("message_id", ids)
+        .execute()
+        .data
+        or []
+    )
+    counts: Dict[str, int] = {mid: 0 for mid in ids}
+    for row in rows:
+        mid = str(row.get("message_id") or "")
+        if mid in counts:
+            counts[mid] += 1
+    return counts
+
+
+def liked_message_ids(
+    message_ids: Iterable[str],
+    *,
+    profile_id: Optional[str] = None,
+    coach_id: Optional[str] = None,
+) -> set[str]:
+    ids = sorted({str(mid) for mid in message_ids if mid})
+    if not ids or (not profile_id and not coach_id):
+        return set()
+    query = (
+        get_coaching_supabase()
+        .table("coaching_chat_message_likes")
+        .select("message_id")
+        .in_("message_id", ids)
+    )
+    if coach_id:
+        query = query.eq("coach_id", coach_id)
+    else:
+        query = query.eq("profile_id", profile_id)
+    rows = query.execute().data or []
+    return {str(row.get("message_id") or "") for row in rows if row.get("message_id")}
+
+
+def attach_like_fields(
+    messages: List[Dict[str, Any]],
+    *,
+    profile_id: Optional[str] = None,
+    coach_id: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """Add ``like_count`` and ``liked_by_me`` to formatted message payloads."""
+    if not messages:
+        return messages
+    ids = [str(m.get("id") or "") for m in messages if m.get("id")]
+    counts = like_counts(ids)
+    liked = liked_message_ids(ids, profile_id=profile_id, coach_id=coach_id)
+    out: List[Dict[str, Any]] = []
+    for message in messages:
+        mid = str(message.get("id") or "")
+        enriched = dict(message)
+        enriched["like_count"] = counts.get(mid, 0)
+        enriched["liked_by_me"] = mid in liked
+        out.append(enriched)
+    return out
+
+
+def toggle_message_like(
+    message_id: str,
+    *,
+    profile_id: Optional[str] = None,
+    coach_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    if bool(profile_id) == bool(coach_id):
+        raise ValueError("single_liker_required")
+    supa = get_coaching_supabase()
+    query = (
+        supa.table("coaching_chat_message_likes")
+        .select("message_id")
+        .eq("message_id", message_id)
+    )
+    if coach_id:
+        query = query.eq("coach_id", coach_id)
+    else:
+        query = query.eq("profile_id", profile_id)
+    existing = query.limit(1).execute().data or []
+    if existing:
+        delete_query = (
+            supa.table("coaching_chat_message_likes")
+            .delete()
+            .eq("message_id", message_id)
+        )
+        if coach_id:
+            delete_query = delete_query.eq("coach_id", coach_id)
+        else:
+            delete_query = delete_query.eq("profile_id", profile_id)
+        delete_query.execute()
+        liked = False
+    else:
+        payload: Dict[str, Any] = {"message_id": message_id}
+        if coach_id:
+            payload["coach_id"] = coach_id
+        else:
+            payload["profile_id"] = profile_id
+        supa.table("coaching_chat_message_likes").insert(payload).execute()
+        liked = True
+    count = like_counts([message_id]).get(message_id, 0)
+    return {"message_id": message_id, "liked": liked, "like_count": count}
+

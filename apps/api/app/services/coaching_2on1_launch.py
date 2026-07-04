@@ -569,11 +569,8 @@ def release_launch_redemption_for_profile(profile_id: str) -> None:
         )
 
 
-def launch_checkout_url_for_profile(profile_id: str) -> Optional[str]:
-    """Personal /launch checkout link for a member to start or resume billing."""
-    lead = get_lead_by_profile_id(profile_id)
-    if not lead:
-        return None
+def launch_checkout_url_for_lead(lead: Mapping[str, Any]) -> Optional[str]:
+    """Personal /launch checkout link for a presale lead row."""
     token = ensure_launch_token(lead)
     if not token:
         return None
@@ -582,8 +579,62 @@ def launch_checkout_url_for_profile(profile_id: str) -> Optional[str]:
 
         base = stripe_billing.public_web_url().rstrip("/")
     except Exception:
-        base = "https://www.fitfo.app"
+        base = public_web_url()
     return f"{base}/launch?u={token}"
+
+
+def launch_checkout_url_for_profile(profile_id: str) -> Optional[str]:
+    """Personal /launch checkout link for a member to start or resume billing."""
+    lead = get_lead_by_profile_id(profile_id)
+    if not lead:
+        return None
+    return launch_checkout_url_for_lead(lead)
+
+
+def _lead_launch_is_paid(lead: Mapping[str, Any], *, sync_stripe: bool = True) -> bool:
+    """True when the lead has completed the $100/mo launch charge.
+
+    When ``sync_stripe`` is set, an active Stripe subscription with a missing
+    ``launch_paid_at`` (webhook miss) is reconciled via :func:`record_launch_paid`.
+    """
+    if lead.get("launch_paid_at"):
+        return True
+    if not sync_stripe:
+        return False
+
+    sub_id = (lead.get("launch_subscription_id") or "").strip()
+    if not sub_id:
+        return False
+
+    try:
+        from app.services import stripe_billing
+
+        sub = stripe_billing.retrieve_subscription(sub_id)
+    except Exception:
+        _LOG.warning(
+            "launch: paid check stripe read failed sub=%s", sub_id, exc_info=True
+        )
+        return False
+
+    if str((sub or {}).get("status") or "") != "active":
+        return False
+
+    phone = (lead.get("phone") or "").strip()
+    if len(phone) < 7:
+        return False
+
+    email = (lead.get("email") or "").strip().lower() or None
+    try:
+        record_launch_paid(phone=phone, subscription_id=sub_id, email=email)
+    except Exception:
+        _LOG.warning(
+            "launch: paid reconcile failed lead=%s sub=%s",
+            lead.get("id"),
+            sub_id,
+            exc_info=True,
+        )
+        return False
+    return True
 
 
 def sync_launch_billing_for_profile(profile_id: str) -> None:
@@ -599,6 +650,9 @@ def sync_launch_billing_for_profile(profile_id: str) -> None:
     lead = get_lead_by_profile_id(pid)
     if not lead:
         return
+
+    # Reconcile webhook misses onto the lead row; never revoke access here.
+    _lead_launch_is_paid(lead)
 
     subscription_id = (lead.get("launch_subscription_id") or "").strip() or None
     coach_ids = launch_coach_ids()
@@ -1130,6 +1184,29 @@ def _ensure_launch_entitlement(
         )
 
 
+def launch_checkout_url_for_code(code: str) -> Optional[str]:
+    """Checkout link for the lead that owns a community access code."""
+    canonical = _canonical_code(code)
+    if not canonical:
+        return None
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table(_TABLE)
+            .select("launch_token, launch_paid_at")
+            .eq("community_access_code", canonical)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        return None
+    if not rows:
+        return None
+    return launch_checkout_url_for_lead(rows[0])
+
+
 def preview_code(*, code: str, profile_id: str) -> Dict[str, Any]:
     """Resolve a launch access code to the community/coach it unlocks, WITHOUT
     redeeming. Mirrors :func:`coaching_client.preview_claim_code` so onboarding
@@ -1145,7 +1222,10 @@ def preview_code(*, code: str, profile_id: str) -> Dict[str, Any]:
     supa = get_coaching_supabase()
     rows = (
         supa.table(_TABLE)
-        .select("id, community_access_code, code_redeemed_at, redeemed_profile_id")
+        .select(
+            "id, community_access_code, code_redeemed_at, redeemed_profile_id, "
+            "launch_paid_at, launch_subscription_id, launch_token"
+        )
         .eq("community_access_code", code)
         .limit(1)
         .execute()
@@ -1166,10 +1246,13 @@ def preview_code(*, code: str, profile_id: str) -> Dict[str, Any]:
     ):
         raise ValueError("already_redeemed")
 
+    paid = _lead_launch_is_paid(lead)
     return {
         "coach": get_launch_owner_coach(),
         "community_name": LAUNCH_COMMUNITY_NAME,
         "already_claimed_by_me": already_mine,
+        "paid": paid,
+        "checkout_url": None if paid else launch_checkout_url_for_lead(lead),
     }
 
 
@@ -1194,8 +1277,8 @@ def redeem_code(
     rows = (
         supa.table(_TABLE)
         .select(
-            "id, name, email, community_access_code, code_redeemed_at, "
-            "redeemed_profile_id, launch_subscription_id"
+            "id, name, email, phone, community_access_code, code_redeemed_at, "
+            "redeemed_profile_id, launch_subscription_id, launch_paid_at, launch_token"
         )
         .eq("community_access_code", code)
         .limit(1)
@@ -1209,6 +1292,7 @@ def redeem_code(
 
     already = lead.get("code_redeemed_at")
     redeemed_profile_id = str(lead.get("redeemed_profile_id") or "")
+    already_mine = bool(already) and redeemed_profile_id == profile_id
     if (
         already
         and redeemed_profile_id not in ("", profile_id)
@@ -1216,6 +1300,9 @@ def redeem_code(
     ):
         # Code already bound to a different live account.
         raise ValueError("already_redeemed")
+
+    if not already_mine and not _lead_launch_is_paid(lead):
+        raise ValueError("payment_required")
 
     community = ensure_launch_community()
     if not community:

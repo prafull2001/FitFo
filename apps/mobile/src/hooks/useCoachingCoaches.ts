@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { AppState } from "react-native";
 
 import { getCoachingCoaches, getCreatorWorkouts } from "../lib/api";
 import {
@@ -64,7 +65,7 @@ async function loadCoaches({ force = false }: { force?: boolean } = {}) {
       };
     } catch (err) {
       snapshot = {
-        catalog: [],
+        catalog: snapshot.catalog,
         loading: false,
         error: err instanceof Error ? err.message : "Failed to load coaches",
       };
@@ -78,6 +79,10 @@ async function loadCoaches({ force = false }: { force?: boolean } = {}) {
 }
 
 void loadCoaches();
+
+export async function refetchCoachingCoaches(): Promise<void> {
+  await loadCoaches({ force: true });
+}
 
 /**
  * Loads coaches from the coaching admin roster merged with the creators
@@ -93,6 +98,25 @@ export function useCoachingCoaches(): UseCoachingCoachesReturn {
     }
     void loadCoaches();
   }, [state.loading]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (next) => {
+      if (next === "active" && snapshot.error) {
+        void loadCoaches({ force: true });
+      }
+    });
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => {
+    if (!state.error) {
+      return;
+    }
+    const id = setInterval(() => {
+      void loadCoaches({ force: true });
+    }, 30_000);
+    return () => clearInterval(id);
+  }, [state.error]);
 
   const refetch = useCallback(async () => {
     await loadCoaches({ force: true });

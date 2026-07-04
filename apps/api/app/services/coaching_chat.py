@@ -124,6 +124,14 @@ def format_chat_message(message: Dict[str, Any]) -> Dict[str, Any]:
     }
     if author.get("client_id"):
         payload["author"]["client_id"] = str(author["client_id"])
+    if "like_count" in message:
+        payload["like_count"] = int(message.get("like_count") or 0)
+    else:
+        payload["like_count"] = 0
+    if "liked_by_me" in message:
+        payload["liked_by_me"] = bool(message.get("liked_by_me"))
+    else:
+        payload["liked_by_me"] = False
     return payload
 
 
@@ -173,11 +181,13 @@ def get_direct_thread_for_coach(coach_id: str, client_id: str) -> Dict[str, Any]
     if not _coach_owns_client(coach_id, client_id):
         raise PermissionError("client_not_found")
     _mark_legacy_direct_messages_read(coach_id, client_id)
+    coaching_chat_store.mark_coach_direct_thread_read(coach_id, client_id)
     rows = coaching_chat_store.list_messages(coach_id, "direct", client_id=client_id)
     messages = coaching_chat_store.to_chat_messages(rows, coach_id=coach_id)
+    formatted = [format_chat_message(m) for m in messages]
     return {
         "current_user_id": coaching_chat_store.coach_author_id(coach_id),
-        "messages": [format_chat_message(m) for m in messages],
+        "messages": coaching_chat_store.attach_like_fields(formatted, coach_id=coach_id),
     }
 
 
@@ -353,6 +363,7 @@ def get_room_messages_for_coach(coach_id: str, room_id: str) -> Dict[str, Any]:
         client_id=str(room.get("client_id") or "") if kind == "direct" else None,
     )
     messages = coaching_chat_store.to_chat_messages(rows, coach_id=coach_id)
+    formatted = [format_chat_message(m) for m in messages]
     return {
         "current_user_id": coaching_chat_store.coach_author_id(coach_id),
         "room": {
@@ -363,7 +374,7 @@ def get_room_messages_for_coach(coach_id: str, room_id: str) -> Dict[str, Any]:
         },
         "can_post": True,
         "allow_uploads": kind == "ask",
-        "messages": [format_chat_message(m) for m in messages],
+        "messages": coaching_chat_store.attach_like_fields(formatted, coach_id=coach_id),
         "member_mutes": coaching_chat_member_mute.list_mutes(coach_id),
     }
 
@@ -420,6 +431,26 @@ def delete_room_message_for_coach(
         return
     if not coaching_chat_store.delete_message(coach_id, message_id):
         raise PermissionError("message_not_found")
+
+
+def _coach_can_like_message(coach_id: str, message: Dict[str, Any]) -> bool:
+    message_coach = str(message.get("coach_id") or "")
+    if message_coach == coach_id:
+        return True
+    kind = str(message.get("chat_kind") or "")
+    if kind in _SHARED_ROOM_KINDS:
+        return coach_id in _community_coach_ids(message_coach)
+    if kind == "direct":
+        client_id = str(message.get("client_id") or "")
+        return bool(client_id) and _coach_owns_client(coach_id, client_id)
+    return False
+
+
+def toggle_message_like_for_coach(coach_id: str, message_id: str) -> Dict[str, Any]:
+    row = coaching_chat_store.get_message_row(message_id)
+    if not row or not _coach_can_like_message(coach_id, row):
+        raise PermissionError("message_not_found")
+    return coaching_chat_store.toggle_message_like(message_id, coach_id=coach_id)
 
 
 def archive_room(coach_id: str, room_id: str) -> bool:

@@ -244,17 +244,31 @@ def run_blast(
     return sent
 
 
+def _lead_has_card_on_file(row: Mapping[str, Any]) -> bool:
+    return bool(row.get("card_saved_at") or row.get("launch_paid_at"))
+
+
 def _fetch_email_leads(
-    *, only_pending: bool, limit: Optional[int], source: Optional[str] = None
+    *,
+    only_pending: bool,
+    only_no_card: bool,
+    limit: Optional[int],
+    source: Optional[str] = None,
 ) -> List[Mapping[str, Any]]:
     """Leads with an email address — for Resend launch blasts."""
     supa = get_coaching_supabase()
 
-    def _build_query(*, with_notified_col: bool):
-        cols = "id, name, email" + (", email_notified_at" if with_notified_col else "")
-        query = supa.table(_TABLE).select(cols).not_.is_("email", "null")
+    def _build_query(*, with_notified_col: bool, with_card_cols: bool):
+        cols = ["id", "name", "email"]
+        if with_notified_col:
+            cols.append("email_notified_at")
+        if with_card_cols:
+            cols.extend(["card_saved_at", "launch_paid_at"])
+        query = supa.table(_TABLE).select(", ".join(cols)).not_.is_("email", "null")
         if only_pending and with_notified_col:
             query = query.is_("email_notified_at", "null")
+        if only_no_card and with_card_cols:
+            query = query.is_("card_saved_at", "null").is_("launch_paid_at", "null")
         if source:
             query = query.eq("source", source)
         query = query.order("created_at", desc=False)
@@ -262,30 +276,60 @@ def _fetch_email_leads(
             query = query.limit(limit)
         return query
 
+    def _load(*, with_notified_col: bool, with_card_cols: bool) -> List[Mapping[str, Any]]:
+        if limit:
+            return _build_query(
+                with_notified_col=with_notified_col,
+                with_card_cols=with_card_cols,
+            ).execute().data or []
+        return fetch_all_rows(
+            lambda: _build_query(
+                with_notified_col=with_notified_col,
+                with_card_cols=with_card_cols,
+            )
+        )
+
+    rows: List[Mapping[str, Any]] = []
     try:
-        if limit:
-            rows = _build_query(with_notified_col=True).execute().data or []
-        else:
-            rows = fetch_all_rows(lambda: _build_query(with_notified_col=True))
+        rows = _load(with_notified_col=True, with_card_cols=True)
     except Exception:
-        _LOG.warning("2on1 email-blast: email_notified_at missing (077 pending?)")
-        if limit:
-            rows = _build_query(with_notified_col=False).execute().data or []
-        else:
-            rows = fetch_all_rows(lambda: _build_query(with_notified_col=False))
-    return [r for r in rows if "@" in str(r.get("email") or "")]
+        _LOG.warning("2on1 email-blast: email/card columns missing — falling back")
+        try:
+            rows = _load(with_notified_col=True, with_card_cols=False)
+        except Exception:
+            rows = _load(with_notified_col=False, with_card_cols=False)
+
+    filtered: List[Mapping[str, Any]] = []
+    for row in rows:
+        if "@" not in str(row.get("email") or ""):
+            continue
+        if only_no_card and _lead_has_card_on_file(row):
+            continue
+        filtered.append(row)
+    return filtered
 
 
 def count_email_candidates(
-    *, only_pending: bool, limit: Optional[int], source: Optional[str] = None
+    *,
+    only_pending: bool,
+    only_no_card: bool = True,
+    limit: Optional[int],
+    source: Optional[str] = None,
 ) -> int:
-    return len(_fetch_email_leads(only_pending=only_pending, limit=limit, source=source))
+    return len(
+        _fetch_email_leads(
+            only_pending=only_pending,
+            only_no_card=only_no_card,
+            limit=limit,
+            source=source,
+        )
+    )
 
 
 def run_email_blast(
     *,
-    message: str,
     only_pending: bool,
+    only_no_card: bool = True,
     limit: Optional[int],
     source: Optional[str] = None,
 ) -> tuple[int, int]:
@@ -295,7 +339,12 @@ def run_email_blast(
     """
     from app.services import coaching_emails
 
-    leads = _fetch_email_leads(only_pending=only_pending, limit=limit, source=source)
+    leads = _fetch_email_leads(
+        only_pending=only_pending,
+        only_no_card=only_no_card,
+        limit=limit,
+        source=source,
+    )
     if not leads:
         _LOG.info("2on1 email-blast: no leads to email")
         return 0, 0
@@ -307,9 +356,8 @@ def run_email_blast(
         addr = str(lead.get("email") or "").strip().lower()
         if "@" not in addr:
             continue
-        body = _personalize(message, lead.get("name"))
         if not coaching_emails.send_2on1_presale_launch_blast(
-            buyer_email=addr, body_text=body, name=lead.get("name")
+            buyer_email=addr, body_text="", name=lead.get("name")
         ):
             failed += 1
             continue

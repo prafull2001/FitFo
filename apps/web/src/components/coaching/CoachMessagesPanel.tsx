@@ -12,6 +12,7 @@ import {
   Trash2,
   Volume2,
   VolumeX,
+  Heart,
 } from "lucide-react";
 import {
   ChatElement,
@@ -33,6 +34,7 @@ import {
   sendClientDirectMessage,
   sendRoomMessage,
   setMemberMute,
+  toggleCoachChatMessageLike,
   type CoachChatConfig,
   type CoachChatRoom,
   type CoachMemberMute,
@@ -612,6 +614,54 @@ function formatMessageTime(value: string | null): string {
   return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
+function MessageLikeButton({
+  message,
+  onChange,
+}: {
+  message: CoachRoomChatMessage;
+  onChange: (patch: Pick<CoachRoomChatMessage, "like_count" | "liked_by_me">) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const liked = Boolean(message.liked_by_me);
+  const count = message.like_count ?? 0;
+
+  const toggle = async () => {
+    if (busy) return;
+    setBusy(true);
+    const previous = { liked_by_me: liked, like_count: count };
+    onChange({
+      liked_by_me: !liked,
+      like_count: Math.max(0, count + (liked ? -1 : 1)),
+    });
+    try {
+      const result = await toggleCoachChatMessageLike(message.id);
+      onChange({ liked_by_me: result.liked, like_count: result.like_count });
+    } catch {
+      onChange(previous);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={() => void toggle()}
+      disabled={busy}
+      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition ${
+        liked
+          ? "text-orange-400"
+          : "text-text-muted hover:bg-surface-muted hover:text-text-secondary"
+      }`}
+      aria-pressed={liked}
+      aria-label={liked ? "Unlike message" : "Like message"}
+    >
+      <Heart size={12} className={liked ? "fill-current" : undefined} />
+      {count > 0 ? <span>{count}</span> : null}
+    </button>
+  );
+}
+
 function DirectClientChat({
   clientId,
   clientName,
@@ -630,6 +680,15 @@ function DirectClientChat({
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const patchMessageLike = useCallback(
+    (messageId: string, patch: Pick<CoachRoomChatMessage, "like_count" | "liked_by_me">) => {
+      setMessages((prev) =>
+        prev.map((item) => (item.id === messageId ? { ...item, ...patch } : item)),
+      );
+    },
+    [],
+  );
 
   const load = useCallback(
     async (initial: boolean) => {
@@ -740,6 +799,12 @@ function DirectClientChat({
                         {m.content}
                       </p>
                     ) : null}
+                    <div className="mt-1">
+                      <MessageLikeButton
+                        message={m}
+                        onChange={(patch) => patchMessageLike(m.id, patch)}
+                      />
+                    </div>
                   </div>
                 </div>
               );
@@ -793,6 +858,15 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
   const [sending, setSending] = useState(false);
   const [muteMenuFor, setMuteMenuFor] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const patchMessageLike = useCallback(
+    (messageId: string, patch: Pick<CoachRoomChatMessage, "like_count" | "liked_by_me">) => {
+      setMessages((prev) =>
+        prev.map((item) => (item.id === messageId ? { ...item, ...patch } : item)),
+      );
+    },
+    [],
+  );
 
   const mutedClientIds = useMemo(() => new Set(mutes.map((m) => m.client_id)), [mutes]);
 
@@ -1018,6 +1092,12 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
                         {m.content}
                       </p>
                     ) : null}
+                    <div className="mt-1">
+                      <MessageLikeButton
+                        message={m}
+                        onChange={(patch) => patchMessageLike(m.id, patch)}
+                      />
+                    </div>
                   </div>
                 </div>
               );

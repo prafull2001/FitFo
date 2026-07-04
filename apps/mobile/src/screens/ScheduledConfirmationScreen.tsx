@@ -11,13 +11,13 @@ import { Animated,
 import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
-import { formatScheduleDateAndTime } from "../lib/scheduleTime";
+import { formatScheduleWhen } from "../lib/scheduleTime";
 import { getTheme, type ThemeMode } from "../theme";
 
 interface ScheduledConfirmationScreenProps {
   title: string;
   scheduledFor: string;
-  scheduledTimeMinutes: number;
+  scheduledTimeMinutes: number | null;
   origin: "share" | "manual";
   onDismiss: () => void;
   themeMode?: ThemeMode;
@@ -57,7 +57,7 @@ export function ScheduledConfirmationScreen({
 
   const punchline = useMemo(() => pickLine(origin), [origin]);
   const scheduledLabel = useMemo(
-    () => formatScheduleDateAndTime(scheduledFor, scheduledTimeMinutes),
+    () => formatScheduleWhen(scheduledFor, scheduledTimeMinutes),
     [scheduledFor, scheduledTimeMinutes],
   );
 

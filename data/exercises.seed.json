@@ -1405,6 +1405,20 @@
       "fallback_ids": ["skull_crusher"]
     },
     {
+      "id": "jm_press",
+      "display_name": "JM Press",
+      "category": "arms",
+      "movement": "compound",
+      "movement_pattern": "elbow_extension",
+      "primary_muscle_group": "triceps",
+      "equipment": ["barbell", "bench"],
+      "primary_muscles": ["triceps"],
+      "secondary_muscles": ["chest"],
+      "aliases": ["jm press barbell", "j m press", "jm bench press", "james blaine press", "hybrid skull crusher press"],
+      "video_key": null,
+      "fallback_ids": ["close_grip_bench", "skull_crusher"]
+    },
+    {
       "id": "single_arm_tricep_pushdown",
       "display_name": "Single-Arm Tricep Pushdown",
       "category": "arms",

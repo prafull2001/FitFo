@@ -1,0 +1,1437 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Animated,
+  Image,
+  Modal,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+
+import { Text } from "../components/LocalizedText";
+import { useBottomSheetDrag } from "../components/HubQuickAccessModal";
+import { getBrandAccent } from "../components/WorkoutCard";
+import { useLeaderboard } from "../hooks/useLeaderboard";
+import { formatElapsedDuration } from "../lib/activeWorkoutPresence";
+import { F } from "../lib/fonts";
+import { getTheme, type ThemeMode } from "../theme";
+import type {
+  LeaderboardEntry,
+  LeaderboardMode,
+  LeaderboardResponse,
+  LiveWorkoutLeaderboardEntry,
+  LiveWorkoutLeaderboardResponse,
+} from "../types";
+
+interface LeaderboardScreenProps {
+  accessToken: string | null;
+  themeMode?: ThemeMode;
+}
+
+const MEDAL_COLORS = ["#E8B923", "#B8BFC8", "#C4884A"] as const;
+const FLAME_COLOR = "#FF6F22";
+const LIVE_COLOR = "#22C55E";
+
+type ProfileEntry = {
+  user_id: string;
+  username?: string | null;
+  full_name?: string | null;
+  avatar_url?: string | null;
+  is_current_user?: boolean;
+};
+
+function displayName(entry: ProfileEntry): string {
+  const name = entry.full_name?.trim() || entry.username?.trim();
+  return name || "Member";
+}
+
+function initialsFor(entry: ProfileEntry): string {
+  const name = displayName(entry);
+  const parts = name.replace(/^@/, "").split(/\s+/).filter(Boolean);
+  if (parts.length === 0) {
+    return "?";
+  }
+  const first = parts[0][0] ?? "";
+  const last = parts.length > 1 ? parts[parts.length - 1][0] ?? "" : "";
+  return `${first}${last}`.toUpperCase();
+}
+
+function streakDetailLine(entry: LeaderboardEntry): string {
+  const lastTitle = entry.last_workout_title?.trim();
+  if (lastTitle) {
+    const when = formatRelativeCompletedAt(entry.last_workout_completed_at);
+    return when ? `Last: ${lastTitle} · ${when}` : `Last: ${lastTitle}`;
+  }
+  const workouts = `${entry.total_workouts} workout${
+    entry.total_workouts === 1 ? "" : "s"
+  }`;
+  if (entry.longest_streak_days > entry.current_streak_days) {
+    return `Best ${entry.longest_streak_days} days · ${workouts}`;
+  }
+  return workouts;
+}
+
+function formatCompletedAt(iso: string | null | undefined): string {
+  if (!iso) {
+    return "";
+  }
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+  return date.toLocaleString(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function formatRelativeCompletedAt(iso: string | null | undefined): string {
+  if (!iso) {
+    return "";
+  }
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+  const diffMs = Date.now() - date.getTime();
+  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  if (diffDays <= 0) {
+    return "Today";
+  }
+  if (diffDays === 1) {
+    return "Yesterday";
+  }
+  if (diffDays < 7) {
+    return `${diffDays} days ago`;
+  }
+  return formatCompletedAt(iso);
+}
+
+function entryByRank(
+  entries: LeaderboardEntry[],
+  rank: number,
+): LeaderboardEntry | null {
+  return entries.find((entry) => entry.rank === rank) ?? null;
+}
+
+function resolveCurrentUser(
+  entries: LeaderboardEntry[],
+  pinned: LeaderboardEntry | null | undefined,
+): LeaderboardEntry | null {
+  return (
+    entries.find((entry) => entry.is_current_user) ??
+    pinned ??
+    null
+  );
+}
+
+function buildAllRanked(
+  entries: LeaderboardEntry[],
+  pinned: LeaderboardEntry | null | undefined,
+): LeaderboardEntry[] {
+  const merged = [...entries];
+  if (pinned && !merged.some((entry) => entry.user_id === pinned.user_id)) {
+    merged.push(pinned);
+  }
+  return merged.sort((a, b) => a.rank - b.rank);
+}
+
+function competitiveHeadline(
+  user: LeaderboardEntry,
+  allRanked: LeaderboardEntry[],
+): { title: string; detail: string } {
+  if (user.current_streak_days <= 0) {
+    return {
+      title: "Start your streak today",
+      detail: "Complete a workout to join the board.",
+    };
+  }
+
+  if (user.rank === 1) {
+    const challenger = entryByRank(allRanked, 2);
+    if (!challenger || challenger.current_streak_days <= 0) {
+      return {
+        title: "You're #1",
+        detail: "Train today to keep the top spot.",
+      };
+    }
+    const cushion = user.current_streak_days - challenger.current_streak_days;
+    if (cushion <= 0) {
+      return {
+        title: "You're #1 — barely",
+        detail: `${displayName(challenger)} is tied on streak. Outlast them.`,
+      };
+    }
+    return {
+      title: "You're #1",
+      detail: `${cushion} day${cushion === 1 ? "" : "s"} ahead of ${displayName(challenger)}.`,
+    };
+  }
+
+  const leader = entryByRank(allRanked, 1);
+  const above = entryByRank(allRanked, user.rank - 1);
+  const gapToAbove =
+    above != null ? Math.max(0, above.current_streak_days - user.current_streak_days) : 0;
+  const gapToLeader =
+    leader != null
+      ? Math.max(0, leader.current_streak_days - user.current_streak_days)
+      : 0;
+
+  if (gapToAbove === 0 && above) {
+    return {
+      title: `Rank #${user.rank} — tied with ${displayName(above)}`,
+      detail: "Keep your streak alive to break the tie.",
+    };
+  }
+
+  if (gapToAbove === 1 && above) {
+    return {
+      title: `Rank #${user.rank}`,
+      detail: `One more day catches ${displayName(above)}.`,
+    };
+  }
+
+  if (above && gapToAbove > 0) {
+    return {
+      title: `Rank #${user.rank}`,
+      detail: `${gapToAbove} days behind ${displayName(above)}.`,
+    };
+  }
+
+  if (leader && gapToLeader > 0) {
+    return {
+      title: `Rank #${user.rank}`,
+      detail: `${gapToLeader} days behind the leader.`,
+    };
+  }
+
+  return {
+    title: `Rank #${user.rank}`,
+    detail: "Don't miss today — streaks reset after a rest day.",
+  };
+}
+
+function Avatar({
+  entry,
+  size,
+  theme,
+  ringColor,
+}: {
+  entry: ProfileEntry;
+  size: number;
+  theme: ReturnType<typeof getTheme>;
+  ringColor?: string;
+}) {
+  const radius = size / 2;
+  const image = entry.avatar_url ? (
+    <Image
+      source={{ uri: entry.avatar_url }}
+      style={{ width: size, height: size, borderRadius: radius }}
+    />
+  ) : (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: radius,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: theme.colors.surfaceMuted,
+      }}
+    >
+      <Text
+        translate={false}
+        style={{
+          color: theme.colors.textSecondary,
+          fontFamily: F.medium,
+          fontSize: Math.round(size * 0.34),
+        }}
+      >
+        {initialsFor(entry)}
+      </Text>
+    </View>
+  );
+
+  if (!ringColor) {
+    return image;
+  }
+
+  return (
+    <View
+      style={{
+        borderRadius: radius + 3,
+        borderWidth: 2,
+        borderColor: ringColor,
+        padding: 2,
+      }}
+    >
+      {image}
+    </View>
+  );
+}
+
+function StreakBadge({
+  days,
+  large = false,
+  accent,
+}: {
+  days: number;
+  large?: boolean;
+  accent: string;
+}) {
+  const active = days > 0;
+  return (
+    <View style={badgeStyles.wrap}>
+      <Ionicons
+        color={active ? FLAME_COLOR : "#888"}
+        name={active ? "flame" : "flame-outline"}
+        size={large ? 16 : 14}
+      />
+      <Text
+        translate={false}
+        style={[
+          badgeStyles.days,
+          large ? badgeStyles.daysLarge : null,
+          { color: active ? accent : "#888" },
+        ]}
+      >
+        {days}
+      </Text>
+    </View>
+  );
+}
+
+function LiveBadge({ paused = false }: { paused?: boolean }) {
+  const pulse = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    if (paused) {
+      pulse.setValue(1);
+      return;
+    }
+
+    const animation = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, {
+          toValue: 0.25,
+          duration: 650,
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulse, {
+          toValue: 1,
+          duration: 650,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+
+    animation.start();
+    return () => animation.stop();
+  }, [paused, pulse]);
+
+  const liveColor = paused ? "#94A3B8" : LIVE_COLOR;
+
+  return (
+    <View
+      style={[
+        badgeStyles.liveWrap,
+        {
+          backgroundColor: paused
+            ? "rgba(148, 163, 184, 0.18)"
+            : "rgba(34, 197, 94, 0.16)",
+        },
+      ]}
+    >
+      <Animated.View
+        style={[
+          badgeStyles.liveDot,
+          {
+            backgroundColor: liveColor,
+            opacity: paused ? 1 : pulse,
+          },
+        ]}
+      />
+      <Animated.Text
+        style={[
+          badgeStyles.liveLabel,
+          {
+            color: liveColor,
+            opacity: paused ? 1 : pulse,
+          },
+        ]}
+        translate={false}
+      >
+        {paused ? "Paused" : "Live"}
+      </Animated.Text>
+    </View>
+  );
+}
+
+function LeaderboardFilterTabs({
+  mode,
+  onChange,
+  theme,
+  accent,
+}: {
+  mode: LeaderboardMode;
+  onChange: (mode: LeaderboardMode) => void;
+  theme: ReturnType<typeof getTheme>;
+  accent: string;
+}) {
+  const styles = createStyles(theme);
+  const tabs: { key: LeaderboardMode; label: string }[] = [
+    { key: "streak", label: "Streak" },
+    { key: "live", label: "Live workout" },
+  ];
+
+  return (
+    <View style={styles.filterRow}>
+      {tabs.map((tab) => {
+        const active = tab.key === mode;
+        return (
+          <Pressable
+            key={tab.key}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
+            onPress={() => onChange(tab.key)}
+            style={({ pressed }) => [
+              styles.filterTab,
+              active ? [styles.filterTabActive, { borderColor: accent }] : null,
+              pressed ? styles.pressed : null,
+            ]}
+          >
+            <Text
+              style={[
+                styles.filterTabLabel,
+                active ? { color: theme.colors.textPrimary } : null,
+              ]}
+            >
+              {tab.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+const badgeStyles = StyleSheet.create({
+  wrap: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 3,
+  },
+  days: {
+    fontFamily: F.bold,
+    fontSize: 15,
+  },
+  daysLarge: {
+    fontSize: 20,
+  },
+  liveWrap: {
+    alignItems: "center",
+    borderRadius: 999,
+    flexDirection: "row",
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  liveDot: {
+    borderRadius: 999,
+    height: 6,
+    width: 6,
+  },
+  liveLabel: {
+    fontFamily: F.bold,
+    fontSize: 10,
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
+  },
+});
+
+function PodiumCard({
+  entry,
+  onPress,
+  theme,
+  styles,
+  accent,
+}: {
+  entry: LeaderboardEntry;
+  onPress: (entry: LeaderboardEntry) => void;
+  theme: ReturnType<typeof getTheme>;
+  styles: ReturnType<typeof createStyles>;
+  accent: string;
+}) {
+  const medal = MEDAL_COLORS[entry.rank - 1];
+  return (
+    <Pressable
+      accessibilityHint="View streak and last workout"
+      accessibilityRole="button"
+      onPress={() => onPress(entry)}
+      style={({ pressed }) => [
+        styles.podiumCard,
+        pressed ? styles.pressed : null,
+      ]}
+    >
+      <Text style={[styles.podiumRank, { color: medal }]} translate={false}>
+        #{entry.rank}
+      </Text>
+      <Avatar
+        entry={entry}
+        ringColor={medal}
+        size={entry.rank === 1 ? 52 : 44}
+        theme={theme}
+      />
+      <Text numberOfLines={1} style={styles.podiumName} translate={false}>
+        {displayName(entry)}
+        {entry.is_current_user ? " · You" : ""}
+      </Text>
+      <StreakBadge accent={accent} days={entry.current_streak_days} large />
+    </Pressable>
+  );
+}
+
+function LeaderboardRow({
+  entry,
+  onPress,
+  showDivider,
+  theme,
+  styles,
+  accent,
+}: {
+  entry: LeaderboardEntry;
+  onPress: (entry: LeaderboardEntry) => void;
+  showDivider: boolean;
+  theme: ReturnType<typeof getTheme>;
+  styles: ReturnType<typeof createStyles>;
+  accent: string;
+}) {
+  const medal = entry.rank <= 3 ? MEDAL_COLORS[entry.rank - 1] : undefined;
+  return (
+    <Pressable
+      accessibilityHint="View streak and last workout"
+      accessibilityRole="button"
+      onPress={() => onPress(entry)}
+      style={({ pressed }) => [
+        styles.row,
+        showDivider ? styles.rowDivider : null,
+        entry.is_current_user ? styles.rowCurrentUser : null,
+        entry.rank <= 3 ? styles.rowTop : null,
+        pressed ? styles.pressed : null,
+      ]}
+    >
+      <Text
+        style={[styles.rowRank, medal ? { color: medal } : null]}
+        translate={false}
+      >
+        {entry.rank}
+      </Text>
+      <Avatar entry={entry} size={40} theme={theme} />
+      <View style={styles.rowInfo}>
+        <Text numberOfLines={1} style={styles.rowName} translate={false}>
+          {displayName(entry)}
+          {entry.is_current_user ? " · You" : ""}
+        </Text>
+        <Text numberOfLines={1} style={styles.rowDetail} translate={false}>
+          {streakDetailLine(entry)}
+        </Text>
+      </View>
+      {entry.is_live ? <LiveBadge /> : null}
+      <StreakBadge accent={accent} days={entry.current_streak_days} />
+      <Ionicons
+        color={theme.colors.textMuted}
+        name="chevron-forward"
+        size={16}
+      />
+    </Pressable>
+  );
+}
+
+function liveDetailLine(entry: LiveWorkoutLeaderboardEntry): string {
+  const elapsed = formatElapsedDuration(entry.elapsed_seconds ?? 0);
+  const sets =
+    entry.total_set_count && entry.total_set_count > 0
+      ? `${entry.completed_set_count ?? 0}/${entry.total_set_count} sets`
+      : null;
+  return [entry.workout_title, elapsed, sets].filter(Boolean).join(" · ");
+}
+
+function LiveLeaderboardRow({
+  entry,
+  onPress,
+  showDivider,
+  theme,
+  styles,
+}: {
+  entry: LiveWorkoutLeaderboardEntry;
+  onPress: (entry: LiveWorkoutLeaderboardEntry) => void;
+  showDivider: boolean;
+  theme: ReturnType<typeof getTheme>;
+  styles: ReturnType<typeof createStyles>;
+}) {
+  return (
+    <Pressable
+      accessibilityHint="View live workout details"
+      accessibilityRole="button"
+      onPress={() => onPress(entry)}
+      style={({ pressed }) => [
+        styles.row,
+        showDivider ? styles.rowDivider : null,
+        entry.is_current_user ? styles.rowCurrentUser : null,
+        pressed ? styles.pressed : null,
+      ]}
+    >
+      <Text style={styles.rowRank} translate={false}>
+        {entry.rank}
+      </Text>
+      <Avatar entry={entry} size={40} theme={theme} />
+      <View style={styles.rowInfo}>
+        <View style={styles.rowTitleLine}>
+          <Text numberOfLines={1} style={styles.rowName} translate={false}>
+            {displayName(entry)}
+            {entry.is_current_user ? " · You" : ""}
+          </Text>
+          <LiveBadge paused={entry.is_paused} />
+        </View>
+        <Text numberOfLines={2} style={styles.rowDetail} translate={false}>
+          {liveDetailLine(entry)}
+        </Text>
+      </View>
+      <Ionicons
+        color={theme.colors.textMuted}
+        name="chevron-forward"
+        size={16}
+      />
+    </Pressable>
+  );
+}
+
+function LeaderboardUserSheet({
+  entry,
+  onClose,
+  theme,
+  accent,
+}: {
+  entry: LeaderboardEntry | null;
+  onClose: () => void;
+  theme: ReturnType<typeof getTheme>;
+  accent: string;
+}) {
+  const styles = createStyles(theme);
+  const visible = entry != null;
+  const lastTitle = entry?.last_workout_title?.trim();
+  const exerciseCount = entry?.last_workout_exercise_count ?? 0;
+
+  return (
+    <Modal
+      animationType="slide"
+      onRequestClose={onClose}
+      transparent
+      visible={visible}
+    >
+      <View style={styles.sheetBackdrop}>
+        <Pressable
+          accessibilityLabel="Close profile"
+          onPress={onClose}
+          style={StyleSheet.absoluteFill}
+        />
+        {entry ? (
+          <View style={styles.sheetCard}>
+            <View style={styles.sheetHandle} />
+            <View style={styles.sheetHeader}>
+              <Avatar entry={entry} size={56} theme={theme} />
+              <View style={styles.sheetHeaderInfo}>
+                <Text numberOfLines={1} style={styles.sheetName} translate={false}>
+                  {displayName(entry)}
+                  {entry.is_current_user ? " · You" : ""}
+                </Text>
+                <Text style={styles.sheetRank} translate={false}>
+                  Rank #{entry.rank}
+                </Text>
+              </View>
+              <Pressable
+                accessibilityLabel="Close"
+                accessibilityRole="button"
+                hitSlop={8}
+                onPress={onClose}
+                style={({ pressed }) => [
+                  styles.sheetCloseButton,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <Ionicons
+                  color={theme.colors.textSecondary}
+                  name="close"
+                  size={20}
+                />
+              </Pressable>
+            </View>
+
+            <View style={styles.sheetStatsRow}>
+              <View style={styles.sheetStat}>
+                <StreakBadge accent={accent} days={entry.current_streak_days} large />
+                <Text style={styles.sheetStatLabel}>Active streak</Text>
+              </View>
+              <View style={styles.sheetStat}>
+                <Text style={styles.sheetStatValue} translate={false}>
+                  {entry.longest_streak_days}
+                </Text>
+                <Text style={styles.sheetStatLabel}>Best streak</Text>
+              </View>
+              <View style={styles.sheetStat}>
+                <Text style={styles.sheetStatValue} translate={false}>
+                  {entry.total_workouts}
+                </Text>
+                <Text style={styles.sheetStatLabel}>Workouts</Text>
+              </View>
+            </View>
+
+            <View style={styles.sheetSection}>
+              <Text style={styles.sheetSectionTitle}>Last workout completed</Text>
+              {lastTitle ? (
+                <View style={styles.lastWorkoutCard}>
+                  <View style={styles.lastWorkoutIconWrap}>
+                    <Ionicons color={accent} name="barbell-outline" size={18} />
+                  </View>
+                  <View style={styles.lastWorkoutInfo}>
+                    <Text numberOfLines={2} style={styles.lastWorkoutTitle} translate={false}>
+                      {lastTitle}
+                    </Text>
+                    <Text style={styles.lastWorkoutMeta} translate={false}>
+                      {formatRelativeCompletedAt(entry.last_workout_completed_at)}
+                      {entry.last_workout_completed_at
+                        ? ` · ${formatCompletedAt(entry.last_workout_completed_at)}`
+                        : ""}
+                    </Text>
+                    {exerciseCount > 0 ? (
+                      <Text style={styles.lastWorkoutMeta} translate={false}>
+                        {exerciseCount} exercise{exerciseCount === 1 ? "" : "s"}
+                      </Text>
+                    ) : null}
+                  </View>
+                </View>
+              ) : (
+                <Text style={styles.sheetEmptyText}>
+                  No completed workouts yet.
+                </Text>
+              )}
+            </View>
+          </View>
+        ) : null}
+      </View>
+    </Modal>
+  );
+}
+
+function LiveUserSheet({
+  entry,
+  onClose,
+  theme,
+  accent,
+}: {
+  entry: LiveWorkoutLeaderboardEntry | null;
+  onClose: () => void;
+  theme: ReturnType<typeof getTheme>;
+  accent: string;
+}) {
+  const styles = createStyles(theme);
+  const visible = entry != null;
+
+  return (
+    <Modal
+      animationType="slide"
+      onRequestClose={onClose}
+      transparent
+      visible={visible}
+    >
+      <View style={styles.sheetBackdrop}>
+        <Pressable
+          accessibilityLabel="Close profile"
+          onPress={onClose}
+          style={StyleSheet.absoluteFill}
+        />
+        {entry ? (
+          <View style={styles.sheetCard}>
+            <View style={styles.sheetHandle} />
+            <View style={styles.sheetHeader}>
+              <Avatar entry={entry} size={56} theme={theme} />
+              <View style={styles.sheetHeaderInfo}>
+                <View style={styles.rowTitleLine}>
+                  <Text numberOfLines={1} style={styles.sheetName} translate={false}>
+                    {displayName(entry)}
+                    {entry.is_current_user ? " · You" : ""}
+                  </Text>
+                  <LiveBadge paused={entry.is_paused} />
+                </View>
+                <Text style={styles.sheetRank} translate={false}>
+                  Rank #{entry.rank} ·{" "}
+                  {formatElapsedDuration(entry.elapsed_seconds ?? 0)} in session
+                </Text>
+              </View>
+              <Pressable
+                accessibilityLabel="Close"
+                accessibilityRole="button"
+                hitSlop={8}
+                onPress={onClose}
+                style={({ pressed }) => [
+                  styles.sheetCloseButton,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <Ionicons
+                  color={theme.colors.textSecondary}
+                  name="close"
+                  size={20}
+                />
+              </Pressable>
+            </View>
+
+            <View style={styles.sheetSection}>
+              <Text style={styles.sheetSectionTitle}>Workout in progress</Text>
+              <View style={styles.lastWorkoutCard}>
+                <View style={styles.lastWorkoutIconWrap}>
+                  <Ionicons color={accent} name="barbell-outline" size={18} />
+                </View>
+                <View style={styles.lastWorkoutInfo}>
+                  <Text numberOfLines={2} style={styles.lastWorkoutTitle} translate={false}>
+                    {entry.workout_title}
+                  </Text>
+                  <Text style={styles.lastWorkoutMeta} translate={false}>
+                    Started {formatCompletedAt(entry.started_at)}
+                  </Text>
+                  {(entry.total_set_count ?? 0) > 0 ? (
+                    <Text style={styles.lastWorkoutMeta} translate={false}>
+                      {entry.completed_set_count ?? 0}/{entry.total_set_count} sets
+                      complete
+                    </Text>
+                  ) : null}
+                  {(entry.exercise_count ?? 0) > 0 ? (
+                    <Text style={styles.lastWorkoutMeta} translate={false}>
+                      {entry.exercise_count} exercise
+                      {entry.exercise_count === 1 ? "" : "s"}
+                    </Text>
+                  ) : null}
+                </View>
+              </View>
+            </View>
+          </View>
+        ) : null}
+      </View>
+    </Modal>
+  );
+}
+
+export function LeaderboardScreen({
+  accessToken,
+  themeMode = "dark",
+}: LeaderboardScreenProps) {
+  const theme = getTheme(themeMode);
+  const styles = createStyles(theme);
+  const accent = getBrandAccent(theme);
+  const [mode, setMode] = useState<LeaderboardMode>("streak");
+
+  const { data, isLoading, error, refresh } = useLeaderboard(accessToken, mode);
+  const [selectedEntry, setSelectedEntry] = useState<LeaderboardEntry | null>(null);
+  const [selectedLiveEntry, setSelectedLiveEntry] =
+    useState<LiveWorkoutLeaderboardEntry | null>(null);
+  const sheetDrag = useBottomSheetDrag();
+
+  const streakData =
+    mode === "streak" && data ? (data as LeaderboardResponse) : null;
+  const liveData =
+    mode === "live" && data ? (data as LiveWorkoutLeaderboardResponse) : null;
+
+  const entries = streakData?.entries ?? [];
+  const pinnedUser = streakData?.current_user_entry ?? null;
+  const liveEntries = liveData?.entries ?? [];
+  const pinnedLiveUser = liveData?.current_user_entry ?? null;
+  const allRanked = useMemo(
+    () => buildAllRanked(entries, pinnedUser),
+    [entries, pinnedUser],
+  );
+  const currentUser = useMemo(
+    () => resolveCurrentUser(entries, pinnedUser),
+    [entries, pinnedUser],
+  );
+  const podium = entries.slice(0, 3);
+  const showPodium = podium.length >= 3;
+  const listEntries = showPodium ? entries.slice(3) : entries;
+  const showPinnedUser =
+    pinnedUser && !entries.some((entry) => entry.user_id === pinnedUser.user_id);
+  const headline = currentUser
+    ? competitiveHeadline(currentUser, allRanked)
+    : null;
+
+  const podiumOrder = useMemo(
+    () => (showPodium ? [podium[1], podium[0], podium[2]] : []),
+    [podium, showPodium],
+  );
+
+  useEffect(() => {
+    if (mode !== "live") {
+      return;
+    }
+    const intervalId = setInterval(() => {
+      refresh();
+    }, 30_000);
+    return () => clearInterval(intervalId);
+  }, [mode, refresh]);
+
+  return (
+    <View style={styles.container}>
+      <View {...(sheetDrag?.panHandlers ?? {})} style={styles.sheetDragZone}>
+        <View style={styles.headerRow}>
+          <View style={styles.headerSideSpacer} />
+          <View style={styles.titleBlock}>
+            <Text style={styles.title}>Leaderboard</Text>
+          </View>
+          <View style={styles.headerSideSpacer} />
+        </View>
+      </View>
+
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl
+            colors={[accent]}
+            onRefresh={refresh}
+            refreshing={false}
+            tintColor={accent}
+          />
+        }
+        showsVerticalScrollIndicator={false}
+        style={styles.scroll}
+      >
+        {isLoading ? (
+          <View style={styles.stateWrap}>
+            <ActivityIndicator color={accent} size="small" />
+            <Text style={styles.stateText}>Loading…</Text>
+          </View>
+        ) : error ? (
+          <View style={styles.stateWrap}>
+            <Ionicons
+              color={theme.colors.textMuted}
+              name="cloud-offline-outline"
+              size={24}
+            />
+            <Text style={styles.stateText} translate={false}>
+              {error}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={refresh}
+              style={({ pressed }) => [
+                styles.retryButton,
+                pressed ? styles.pressed : null,
+              ]}
+            >
+              <Text style={styles.retryLabel}>Try again</Text>
+            </Pressable>
+          </View>
+        ) : mode === "live" ? (
+          liveEntries.length === 0 ? (
+            <View style={styles.stateWrap}>
+              <Text style={styles.stateText}>
+                No one is working out right now. Start a session to show up here.
+              </Text>
+            </View>
+          ) : (
+            <>
+              <View style={styles.listCard}>
+                {liveEntries.map((entry, index) => (
+                  <LiveLeaderboardRow
+                    key={entry.user_id}
+                    entry={entry}
+                    onPress={setSelectedLiveEntry}
+                    showDivider={index > 0}
+                    styles={styles}
+                    theme={theme}
+                  />
+                ))}
+              </View>
+              {pinnedLiveUser &&
+              !liveEntries.some((entry) => entry.user_id === pinnedLiveUser.user_id) ? (
+                <View style={styles.pinnedSection}>
+                  <Text style={styles.pinnedLabel}>Your live workout</Text>
+                  <View style={styles.listCard}>
+                    <LiveLeaderboardRow
+                      entry={pinnedLiveUser}
+                      onPress={setSelectedLiveEntry}
+                      showDivider={false}
+                      styles={styles}
+                      theme={theme}
+                    />
+                  </View>
+                </View>
+              ) : null}
+              <Text style={styles.footNote}>
+                Live athletes send a heartbeat while mid-workout.
+              </Text>
+            </>
+          )
+        ) : entries.length === 0 ? (
+          <View style={styles.stateWrap}>
+            <Text style={styles.stateText}>
+              No streaks yet. Finish a workout today to claim the top spot.
+            </Text>
+          </View>
+        ) : (
+          <>
+            {currentUser && headline ? (
+              <Pressable
+                accessibilityHint="View your streak and last workout"
+                accessibilityRole="button"
+                onPress={() => setSelectedEntry(currentUser)}
+                style={({ pressed }) => [
+                  styles.heroCard,
+                  { borderColor: accent },
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <View style={styles.heroTop}>
+                  <View>
+                    <Text style={styles.heroTitle} translate={false}>
+                      {headline.title}
+                    </Text>
+                    <Text style={styles.heroDetail} translate={false}>
+                      {headline.detail}
+                    </Text>
+                  </View>
+                  <StreakBadge
+                    accent={accent}
+                    days={currentUser.current_streak_days}
+                    large
+                  />
+                </View>
+                <Text style={styles.heroFoot} translate={false}>
+                  Rank #{currentUser.rank} · {currentUser.total_workouts} total
+                  workouts
+                </Text>
+              </Pressable>
+            ) : null}
+
+            {showPodium ? (
+              <View style={styles.podiumRow}>
+                {podiumOrder.map((entry) => (
+                  <PodiumCard
+                    key={entry.user_id}
+                    accent={accent}
+                    entry={entry}
+                    onPress={setSelectedEntry}
+                    styles={styles}
+                    theme={theme}
+                  />
+                ))}
+              </View>
+            ) : null}
+
+            {listEntries.length > 0 ? (
+              <View style={styles.listCard}>
+                {listEntries.map((entry, index) => (
+                  <LeaderboardRow
+                    key={entry.user_id}
+                    accent={accent}
+                    entry={entry}
+                    onPress={setSelectedEntry}
+                    showDivider={index > 0}
+                    styles={styles}
+                    theme={theme}
+                  />
+                ))}
+              </View>
+            ) : null}
+
+            {showPinnedUser && pinnedUser ? (
+              <View style={styles.pinnedSection}>
+                <Text style={styles.pinnedLabel}>Your rank</Text>
+                <View style={styles.listCard}>
+                  <LeaderboardRow
+                    accent={accent}
+                    entry={pinnedUser}
+                    onPress={setSelectedEntry}
+                    showDivider={false}
+                    styles={styles}
+                    theme={theme}
+                  />
+                </View>
+              </View>
+            ) : null}
+
+            <Text style={styles.footNote}>
+              Ranked by active streak, then best streak, then total workouts.
+              Miss a day and your streak resets.
+            </Text>
+          </>
+        )}
+      </ScrollView>
+
+      <LeaderboardUserSheet
+        accent={accent}
+        entry={selectedEntry}
+        onClose={() => setSelectedEntry(null)}
+        theme={theme}
+      />
+      <LiveUserSheet
+        accent={accent}
+        entry={selectedLiveEntry}
+        onClose={() => setSelectedLiveEntry(null)}
+        theme={theme}
+      />
+    </View>
+  );
+}
+
+function createStyles(theme: ReturnType<typeof getTheme>) {
+  return StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: theme.colors.background,
+    },
+    sheetDragZone: {
+      paddingBottom: 2,
+    },
+    headerRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      paddingHorizontal: 20,
+      paddingTop: 4,
+      paddingBottom: 12,
+    },
+    headerSideSpacer: {
+      width: 32,
+    },
+    titleBlock: {
+      flex: 1,
+      alignItems: "center",
+    },
+    title: {
+      color: theme.colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 18,
+    },
+    filterRow: {
+      flexDirection: "row",
+      gap: 8,
+      marginTop: 14,
+      marginBottom: 12,
+      paddingHorizontal: 20,
+    },
+    filterTab: {
+      borderColor: theme.colors.borderSoft,
+      borderRadius: 999,
+      borderWidth: 1,
+      flex: 1,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+    },
+    filterTabActive: {
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1.5,
+    },
+    filterTabLabel: {
+      color: theme.colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 13,
+      textAlign: "center",
+    },
+    scroll: {
+      flex: 1,
+    },
+    scrollContent: {
+      paddingHorizontal: 20,
+      paddingBottom: 48,
+    },
+    stateWrap: {
+      alignItems: "center",
+      gap: 10,
+      paddingVertical: 56,
+      paddingHorizontal: 24,
+    },
+    stateText: {
+      color: theme.colors.textSecondary,
+      fontFamily: F.regular,
+      fontSize: 14,
+      textAlign: "center",
+      lineHeight: 20,
+    },
+    retryButton: {
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      borderRadius: theme.radii.large,
+      paddingHorizontal: 16,
+      paddingVertical: 8,
+      marginTop: 4,
+    },
+    retryLabel: {
+      color: theme.colors.textPrimary,
+      fontFamily: F.medium,
+      fontSize: 14,
+    },
+    heroCard: {
+      backgroundColor: theme.colors.surface,
+      borderRadius: theme.radii.large,
+      borderWidth: 1,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      marginBottom: 16,
+      gap: 10,
+    },
+    heroTop: {
+      alignItems: "flex-start",
+      flexDirection: "row",
+      gap: 12,
+      justifyContent: "space-between",
+    },
+    heroTitle: {
+      color: theme.colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 16,
+    },
+    heroDetail: {
+      color: theme.colors.textSecondary,
+      fontFamily: F.regular,
+      fontSize: 13,
+      lineHeight: 18,
+      marginTop: 4,
+      maxWidth: 220,
+    },
+    heroFoot: {
+      color: theme.colors.textMuted,
+      fontFamily: F.regular,
+      fontSize: 12,
+    },
+    podiumRow: {
+      alignItems: "flex-end",
+      flexDirection: "row",
+      gap: 8,
+      justifyContent: "space-between",
+      marginBottom: 16,
+    },
+    podiumCard: {
+      alignItems: "center",
+      backgroundColor: theme.colors.surface,
+      borderColor: theme.colors.borderSoft,
+      borderRadius: theme.radii.large,
+      borderWidth: 1,
+      flex: 1,
+      gap: 6,
+      paddingBottom: 12,
+      paddingHorizontal: 6,
+      paddingTop: 10,
+    },
+    podiumRank: {
+      fontFamily: F.bold,
+      fontSize: 12,
+    },
+    podiumName: {
+      color: theme.colors.textPrimary,
+      fontFamily: F.medium,
+      fontSize: 12,
+      maxWidth: "100%",
+      textAlign: "center",
+    },
+    listCard: {
+      backgroundColor: theme.colors.surface,
+      borderRadius: theme.radii.large,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      overflow: "hidden",
+    },
+    row: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    rowTop: {
+      backgroundColor: theme.colors.surfaceMuted,
+    },
+    rowDivider: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: theme.colors.borderSoft,
+    },
+    rowCurrentUser: {
+      backgroundColor: theme.colors.surfaceMuted,
+    },
+    rowRank: {
+      width: 24,
+      color: theme.colors.textMuted,
+      fontFamily: F.bold,
+      fontSize: 14,
+      textAlign: "center",
+    },
+    rowInfo: {
+      flex: 1,
+      minWidth: 0,
+    },
+    rowTitleLine: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 8,
+      minWidth: 0,
+    },
+    rowName: {
+      color: theme.colors.textPrimary,
+      fontFamily: F.medium,
+      fontSize: 15,
+    },
+    rowDetail: {
+      color: theme.colors.textMuted,
+      fontFamily: F.regular,
+      fontSize: 12,
+      marginTop: 2,
+    },
+    pinnedSection: {
+      marginTop: 16,
+      gap: 8,
+    },
+    pinnedLabel: {
+      color: theme.colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 12,
+      paddingHorizontal: 2,
+    },
+    footNote: {
+      color: theme.colors.textMuted,
+      fontFamily: F.regular,
+      fontSize: 12,
+      textAlign: "center",
+      lineHeight: 17,
+      marginTop: 16,
+    },
+    sheetBackdrop: {
+      flex: 1,
+      justifyContent: "flex-end",
+      backgroundColor: "rgba(0, 0, 0, 0.45)",
+    },
+    sheetCard: {
+      backgroundColor: theme.colors.background,
+      borderTopLeftRadius: 20,
+      borderTopRightRadius: 20,
+      paddingBottom: 28,
+      paddingHorizontal: 20,
+      paddingTop: 10,
+    },
+    sheetHandle: {
+      alignSelf: "center",
+      backgroundColor: theme.colors.borderSoft,
+      borderRadius: 999,
+      height: 4,
+      marginBottom: 14,
+      width: 36,
+    },
+    sheetHeader: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 12,
+      marginBottom: 18,
+    },
+    sheetHeaderInfo: {
+      flex: 1,
+      minWidth: 0,
+    },
+    sheetName: {
+      color: theme.colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 18,
+    },
+    sheetRank: {
+      color: theme.colors.textMuted,
+      fontFamily: F.regular,
+      fontSize: 13,
+      marginTop: 2,
+    },
+    sheetCloseButton: {
+      alignItems: "center",
+      backgroundColor: theme.colors.surfaceMuted,
+      borderRadius: 16,
+      height: 32,
+      justifyContent: "center",
+      width: 32,
+    },
+    sheetStatsRow: {
+      flexDirection: "row",
+      gap: 10,
+      marginBottom: 18,
+    },
+    sheetStat: {
+      alignItems: "center",
+      backgroundColor: theme.colors.surface,
+      borderColor: theme.colors.borderSoft,
+      borderRadius: theme.radii.large,
+      borderWidth: 1,
+      flex: 1,
+      gap: 6,
+      paddingVertical: 12,
+    },
+    sheetStatValue: {
+      color: theme.colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 18,
+    },
+    sheetStatLabel: {
+      color: theme.colors.textMuted,
+      fontFamily: F.regular,
+      fontSize: 11,
+    },
+    sheetSection: {
+      gap: 10,
+    },
+    sheetSectionTitle: {
+      color: theme.colors.textPrimary,
+      fontFamily: F.medium,
+      fontSize: 14,
+    },
+    lastWorkoutCard: {
+      alignItems: "flex-start",
+      backgroundColor: theme.colors.surface,
+      borderColor: theme.colors.borderSoft,
+      borderRadius: theme.radii.large,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 12,
+      padding: 14,
+    },
+    lastWorkoutIconWrap: {
+      alignItems: "center",
+      backgroundColor: theme.colors.surfaceMuted,
+      borderRadius: 12,
+      height: 40,
+      justifyContent: "center",
+      width: 40,
+    },
+    lastWorkoutInfo: {
+      flex: 1,
+      gap: 4,
+      minWidth: 0,
+    },
+    lastWorkoutTitle: {
+      color: theme.colors.textPrimary,
+      fontFamily: F.medium,
+      fontSize: 15,
+      lineHeight: 20,
+    },
+    lastWorkoutMeta: {
+      color: theme.colors.textMuted,
+      fontFamily: F.regular,
+      fontSize: 12,
+      lineHeight: 16,
+    },
+    sheetEmptyText: {
+      color: theme.colors.textSecondary,
+      fontFamily: F.regular,
+      fontSize: 13,
+    },
+    pressed: {
+      opacity: 0.75,
+    },
+  });
+}

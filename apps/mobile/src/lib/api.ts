@@ -17,6 +17,9 @@ import type {
   CreatorPassRedeemResponse,
   CsvImportResponse,
   ExerciseFormGuideData,
+  ActiveWorkoutPresencePayload,
+  LeaderboardResponse,
+  LiveWorkoutLeaderboardResponse,
   LiftLatestSetSnapshot,
   IngestRequest,
   IngestResponse,
@@ -57,12 +60,20 @@ export function logRevenueCatSyncError(
   error: unknown,
   subscription?: RevenueCatSyncSubscriptionSnapshot | null,
 ) {
-  console.error(`[RevenueCat] ${context}`, {
+  const payload = {
     message: error instanceof Error ? error.message : String(error),
     status: error instanceof ApiError ? error.status : undefined,
     subscription,
     error,
-  });
+  };
+  // Fire-and-forget background sync — warn instead of error so transient
+  // network hiccups don't surface as a blocking LogBox overlay in dev.
+  const isTransient =
+    !(error instanceof ApiError) ||
+    error.status === 0 ||
+    AUTH_INFRASTRUCTURE_STATUSES.has(error.status);
+  const log = isTransient ? console.warn : console.error;
+  log(`[RevenueCat] ${context}`, payload);
 }
 
 const API_BASE = process.env.EXPO_PUBLIC_API_URL || "http://localhost:8000";
@@ -150,6 +161,31 @@ export class ApiError extends Error {
     this.name = "ApiError";
     this.status = status;
   }
+}
+
+export const AUTH_SERVER_UNAVAILABLE_TITLE = "Servers might be down";
+export const AUTH_SERVER_UNAVAILABLE_MESSAGE =
+  "We're having trouble reaching FitFo right now. Please try again in a few minutes.";
+
+/** Shown when a request fails due to timeout or unreachable servers (not the user's Wi‑Fi). */
+export const FITFO_UNAVAILABLE_MESSAGE =
+  "FitFo is having trouble right now. Please try again in a moment.";
+
+const AUTH_INFRASTRUCTURE_STATUSES = new Set([0, 408, 425, 429, 500, 502, 503, 504]);
+
+/** Network, timeout, or upstream failures — not wrong OTP / validation. */
+export function isAuthInfrastructureError(error: unknown): boolean {
+  if (error instanceof ApiError) {
+    return AUTH_INFRASTRUCTURE_STATUSES.has(error.status);
+  }
+  if (error instanceof TypeError) {
+    const message = error.message.toLowerCase();
+    return (
+      message.includes("network request failed") ||
+      message.includes("failed to fetch")
+    );
+  }
+  return false;
 }
 
 function defaultMessageForStatus(status: number): string {
@@ -378,9 +414,10 @@ async function request<T>(path: string, init?: RequestOptions): Promise<T> {
       response = await performFetch(path, init, timeoutMs);
     } catch (error) {
       // Network failure or our own timeout abort. Caller-driven aborts are
-      // surfaced immediately; everything else is retried for idempotent reads.
+      // surfaced immediately; everything else is retried when the caller
+      // opted in via `retries` (including idempotent POST mutations).
       const externallyAborted = Boolean(init?.signal?.aborted);
-      if (idempotent && attempt < maxRetries && !externallyAborted) {
+      if (attempt < maxRetries && !externallyAborted) {
         attempt += 1;
         await sleep(retryDelayMs(attempt));
         continue;
@@ -388,17 +425,15 @@ async function request<T>(path: string, init?: RequestOptions): Promise<T> {
       if (externallyAborted) {
         throw error;
       }
-      const message =
-        isAbortError(error)
-          ? "The request timed out. Please try again."
-          : "Network connection lost. Check your connection and try again.";
+      const message = isAbortError(error)
+        ? "The request timed out. Please try again."
+        : FITFO_UNAVAILABLE_MESSAGE;
       throw new ApiError(0, message);
     }
 
     if (!response.ok) {
       const apiError = await errorFromResponse(response);
       if (
-        idempotent &&
         attempt < maxRetries &&
         RETRYABLE_STATUS.has(apiError.status)
       ) {
@@ -834,6 +869,9 @@ export async function syncRevenueCatUser(
     method: "POST",
     accessToken,
     body: JSON.stringify(body),
+    // Idempotent upsert — safe to retry on transient network failures.
+    retries: 2,
+    timeoutMs: 20_000,
   });
 }
 
@@ -1437,6 +1475,46 @@ export async function fetchLiftLatestSnapshot(
     },
   );
   return payload.snapshots ?? [];
+}
+
+export async function fetchStreakLeaderboard(
+  accessToken: string,
+  options?: { limit?: number },
+): Promise<LeaderboardResponse> {
+  const query = options?.limit ? `?limit=${options.limit}` : "";
+  return request<LeaderboardResponse>(`/leaderboard${query}`, {
+    method: "GET",
+    accessToken,
+  });
+}
+
+export async function fetchLiveWorkoutLeaderboard(
+  accessToken: string,
+  options?: { limit?: number },
+): Promise<LiveWorkoutLeaderboardResponse> {
+  const query = options?.limit ? `?limit=${options.limit}` : "";
+  return request<LiveWorkoutLeaderboardResponse>(`/leaderboard/live${query}`, {
+    method: "GET",
+    accessToken,
+  });
+}
+
+export async function upsertActiveWorkoutPresence(
+  accessToken: string,
+  body: ActiveWorkoutPresencePayload,
+): Promise<void> {
+  await request<void>("/leaderboard/presence", {
+    method: "PUT",
+    accessToken,
+    body: JSON.stringify(body),
+  });
+}
+
+export async function clearActiveWorkoutPresence(accessToken: string): Promise<void> {
+  await request<void>("/leaderboard/presence", {
+    method: "DELETE",
+    accessToken,
+  });
 }
 
 export async function listBodyWeightEntries(
@@ -2205,6 +2283,8 @@ export interface CoachingChatMessage {
     name: string;
     is_coach?: boolean;
   };
+  like_count?: number;
+  liked_by_me?: boolean;
 }
 
 export interface CoachingChatMessagesResponse {
@@ -2318,6 +2398,16 @@ export async function sendCoachingChatMessage(
   return request<{ message: CoachingChatMessage }>(
     `/coaching/client/chat/${kind}/${encodeURIComponent(coachId)}/messages`,
     { method: "POST", accessToken, body: JSON.stringify({ content }) },
+  );
+}
+
+export async function toggleCoachingChatMessageLike(
+  accessToken: string,
+  messageId: string,
+): Promise<{ message_id: string; liked: boolean; like_count: number }> {
+  return request<{ message_id: string; liked: boolean; like_count: number }>(
+    `/coaching/client/chat/messages/${encodeURIComponent(messageId)}/like`,
+    { method: "POST", accessToken },
   );
 }
 

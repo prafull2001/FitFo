@@ -321,7 +321,7 @@ def notify_coach_plan_needs_review(
         kind="plan_needs_review",
         title=title,
         body=body,
-        link_path="/coaching/dashboard?view=programs",
+        link_path=f"/coaching/dashboard?view=programs&review_client_id={client_id}",
     )
     profile_id = _coach_profile_id(coach_id)
     if profile_id:

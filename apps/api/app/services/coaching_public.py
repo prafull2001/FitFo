@@ -757,7 +757,7 @@ def fetch_community_presale_leads(coach_id: str) -> list:
     ids = community_member_coach_ids(coach_id)
     rows = (
         supa.table("coaching_presale_leads")
-        .select("id, name, phone, email, source, notified_at, created_at")
+        .select("id, name, phone, email, source, notified_at, email_notified_at, created_at")
         .in_("coach_id", ids)
         .order("created_at", desc=True)
         .execute()

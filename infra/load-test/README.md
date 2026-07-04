@@ -35,7 +35,7 @@ chmod +x scripts/run-load-test.sh scripts/run-5k-test.sh
 # Web UI — set users/spawn rate in http://localhost:8089
 ./scripts/run-5k-test.sh --ui
 
-# Production (off-peak only — real traffic)
+# Production (smoke test only — max 50 users enforced by script)
 LOAD_TEST_HOST=https://api.fitfo.app \
 LOAD_TEST_TOKEN="your-backend-jwt" \
   ./scripts/run-5k-test.sh
@@ -62,10 +62,10 @@ chmod +x scripts/run-load-test.sh
 # Against local HAProxy stack
 ./scripts/run-load-test.sh --users 14000 --spawn-rate 500 --duration 5m
 
-# Against production (careful — run off-peak)
+# Against production (smoke test only — script caps at 50 users)
 LOAD_TEST_HOST=https://api.fitfo.app \
 LOAD_TEST_TOKEN="your-jwt-here" \
-  ./scripts/run-load-test.sh --users 14000 --spawn-rate 500 --duration 5m
+  ./scripts/run-load-test.sh --users 50 --spawn-rate 10 --duration 2m
 ```
 
 Optional env vars:
@@ -77,6 +77,8 @@ Optional env vars:
 | `LOAD_TEST_REVIEWER_PHONE` | — | Must match API `REVIEWER_PHONE` for full OTP flow |
 | `LOAD_TEST_REVIEWER_CODE` | — | Must match API `REVIEWER_OTP_CODE` |
 | `LOAD_TEST_ENABLE_SEND_OTP` | `0` | Set `1` to hit `/auth/send-otp` (uses Twilio — avoid on prod unless intentional) |
+| `LOAD_TEST_ENABLE_HEALTH_PROBES` | `0` | Set `1` to simulate LB `/health` traffic (off by default — wastes RPS on Python) |
+| `LOAD_TEST_PROD_MAX_USERS` | `50` | Hard cap when target host is `api.fitfo.app` |
 | `LOAD_TEST_USERS` | `1000` | Concurrent users |
 | `LOAD_TEST_SPAWN_RATE` | `100` | Users spawned per second |
 | `LOAD_TEST_DURATION` | `3m` | Test duration |
@@ -86,8 +88,8 @@ Optional env vars:
 | User class | What it simulates |
 |------------|-------------------|
 | `FitFoStartupAuthUser` | App open → `/app/version` → `/auth/account-status` → optional OTP |
-| `FitFoReturningUser` | Version gate + `/auth/me` + saved/completed/scheduled workouts |
-| `FitFoHealthProbeUser` | `/health` and `/health/ready` |
+| `FitFoReturningUser` | Version gate once on start + `/auth/me` + saved/completed/scheduled workouts |
+| `FitFoHealthProbeUser` | `/health` and `/health/ready` — **only if** `LOAD_TEST_ENABLE_HEALTH_PROBES=1` |
 
 The 8% failures you saw were from invalid `+1555000xxxx` phones on `/auth/account-status`. The locustfile now uses valid US 555-01xx test numbers.
 
@@ -105,7 +107,7 @@ LOAD_TEST_REVIEWER_CODE="424242" \
 1. **HAProxy stats** (`http://localhost:8404/stats`) — backend health, queue depth, error rate
 2. **503 responses** on `/health/ready` — backends failing Supabase or Redis checks
 3. **p95/p99 latency** in Locust — should stay under 500ms for read endpoints
-4. **Error rate** — target < 1% for `/health`, `/saved-workouts`, `/auth/me`
+4. **Error rate** — target < 1% for `/auth/account-status`, `/saved-workouts`, `/auth/me`
 
 ## Architecture
 

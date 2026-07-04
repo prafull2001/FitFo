@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  GripVertical,
   Loader2,
   Plus,
   Search,
@@ -18,12 +19,15 @@ import {
   approvePlanReview,
   assignTemplateBulk,
   createProgram,
+  deleteCoachProgram,
+  dismissPlanReview,
   fetchPlanReview,
   fetchClientDeepDive,
   fetchProgramLibrary,
   generateProgram,
   listPlanReviews,
   regeneratePlanReview,
+  removeCoachClient,
   savePlanReview,
   type BulkAssignResult,
   type ClientDeepDive,
@@ -36,6 +40,7 @@ import {
   type ProgramWeek,
 } from "@/lib/coachingApi";
 import { ExerciseCombobox } from "./ExerciseCombobox";
+import { cueForCatalogExercise } from "@/lib/exerciseCues";
 import { AiProgramEditBox, ClientContextPanel } from "./ProgramEditor";
 
 // ── Draft model ─────────────────────────────────────────────────────────
@@ -306,9 +311,13 @@ function generatedToDraft(result: GeneratedProgram): Draft {
 export function ProgramsPanel({
   clients,
   initialClientId,
+  initialReviewClientId = null,
+  onInitialReviewHandled,
 }: {
   clients: CohortClient[];
   initialClientId?: string | null;
+  initialReviewClientId?: string | null;
+  onInitialReviewHandled?: () => void;
 }) {
   const [step, setStep] = useState<Step>("start");
   const [brief, setBrief] = useState<Brief>(emptyBrief);
@@ -518,6 +527,32 @@ export function ProgramsPanel({
     }
   };
 
+  const openReviewRef = useRef(openReview);
+  openReviewRef.current = openReview;
+  const handledInitialReviewRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const clientId = initialReviewClientId?.trim();
+    if (!clientId) {
+      handledInitialReviewRef.current = null;
+      return;
+    }
+    if (handledInitialReviewRef.current === clientId) {
+      return;
+    }
+    if (reviewsLoading) {
+      return;
+    }
+
+    const review = reviews.find((row) => row.client_id === clientId);
+    handledInitialReviewRef.current = clientId;
+    if (review) {
+      void openReviewRef.current(review.job_id).finally(() => onInitialReviewHandled?.());
+      return;
+    }
+    onInitialReviewHandled?.();
+  }, [initialReviewClientId, onInitialReviewHandled, reviews, reviewsLoading]);
+
   const approveReview = async () => {
     if (!reviewingJobId || saving) return;
     if (!draft.name.trim()) {
@@ -553,6 +588,55 @@ export function ProgramsPanel({
       void loadReviews();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't regenerate the plan.");
+    }
+  };
+
+  const dismissReview = async (jobId: string) => {
+    if (!window.confirm("Delete this plan from the review queue?")) {
+      return;
+    }
+    setError(null);
+    try {
+      await dismissPlanReview(jobId);
+      if (reviewingJobId === jobId) {
+        resetFlow();
+      }
+      void loadReviews();
+      void loadLibrary();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't delete the plan.");
+    }
+  };
+
+  const deleteProgram = async (programId: string, programName: string) => {
+    if (!window.confirm(`Delete "${programName}"? This cannot be undone.`)) {
+      return;
+    }
+    setError(null);
+    try {
+      await deleteCoachProgram(programId);
+      void loadLibrary();
+      void loadReviews();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't delete the program.");
+    }
+  };
+
+  const removeClient = async (clientId: string, clientName: string) => {
+    if (
+      !window.confirm(
+        `Remove ${clientName} from your roster? Their programs will be deleted and they will lose coaching access.`,
+      )
+    ) {
+      return;
+    }
+    setError(null);
+    try {
+      await removeCoachClient(clientId);
+      void loadLibrary();
+      void loadReviews();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't remove the client.");
     }
   };
 
@@ -653,12 +737,15 @@ export function ProgramsPanel({
             loading={reviewsLoading}
             onReview={(jobId) => void openReview(jobId)}
             onRegenerate={(jobId) => void regenerateReview(jobId)}
+            onDismiss={(jobId) => void dismissReview(jobId)}
           />
           <ProgramLibrarySection
             error={libraryError}
             library={library}
             loading={libraryLoading}
             onRetry={() => void loadLibrary()}
+            onDeleteProgram={(programId, programName) => void deleteProgram(programId, programName)}
+            onRemoveClient={(clientId, clientName) => void removeClient(clientId, clientName)}
           />
           <div className="flex justify-center border-t border-border-soft pt-6">
             <button
@@ -747,6 +834,8 @@ export function ProgramsPanel({
           library={library}
           loading={libraryLoading}
           onRetry={() => void loadLibrary()}
+          onDeleteProgram={(programId, programName) => void deleteProgram(programId, programName)}
+          onRemoveClient={(clientId, clientName) => void removeClient(clientId, clientName)}
         />
       ) : null}
     </div>
@@ -758,11 +847,13 @@ function PlanReviewQueue({
   loading,
   onReview,
   onRegenerate,
+  onDismiss,
 }: {
   reviews: PlanReviewCard[];
   loading: boolean;
   onReview: (jobId: string) => void;
   onRegenerate: (jobId: string) => void;
+  onDismiss: (jobId: string) => void;
 }) {
   return (
     <section className="space-y-4">
@@ -829,7 +920,15 @@ function PlanReviewQueue({
                   </p>
                 ))}
               </div>
-              <div className="flex shrink-0 gap-2">
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onDismiss(review.job_id)}
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border-soft text-text-muted transition hover:border-red-500/40 hover:text-red-300"
+                  aria-label={`Delete ${review.client_name}'s plan`}
+                >
+                  <Trash2 size={15} />
+                </button>
                 <button type="button" onClick={() => onRegenerate(review.job_id)} className={ghostBtn}>
                   Regenerate
                 </button>
@@ -850,15 +949,35 @@ function ProgramLibrarySection({
   loading,
   error,
   onRetry,
+  onDeleteProgram,
+  onRemoveClient,
 }: {
   library: CoachProgramLibrary | null;
   loading: boolean;
   error: string | null;
   onRetry: () => void;
+  onDeleteProgram: (programId: string, programName: string) => void;
+  onRemoveClient: (clientId: string, clientName: string) => void;
 }) {
-  const community = library?.community ?? [];
-  const clients = library?.clients ?? [];
-  const hasPrograms = community.length > 0 || clients.length > 0;
+  const [scope, setScope] = useState<"all" | "community" | "client">("all");
+  const [query, setQuery] = useState("");
+
+  const rows = useMemo(() => buildProgramLibraryRows(library), [library]);
+  const communityCount = rows.filter((row) => row.scope === "community").length;
+  const clientCount = rows.filter((row) => row.scope === "client").length;
+
+  const filteredRows = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return rows.filter((row) => {
+      if (scope === "community" && row.scope !== "community") return false;
+      if (scope === "client" && row.scope !== "client") return false;
+      if (!needle) return true;
+      return (
+        row.programName.toLowerCase().includes(needle) ||
+        row.assigneeLabel.toLowerCase().includes(needle)
+      );
+    });
+  }, [query, rows, scope]);
 
   return (
     <section className="border-t border-border-soft pt-8">
@@ -870,7 +989,7 @@ function ProgramLibrarySection({
           Your programs
         </h2>
         <p className="mt-1 text-sm text-text-muted">
-          Programs you have created for your community and individual clients.
+          All saved programs in one place. Filter by audience or search by name.
         </p>
       </div>
 
@@ -886,143 +1005,202 @@ function ProgramLibrarySection({
             Try again
           </button>
         </div>
-      ) : !hasPrograms ? (
+      ) : rows.length === 0 ? (
         <div className={`${panelCard} text-sm text-text-muted`}>
           No programs yet. Build your first one above and it will show up here.
         </div>
       ) : (
-        <div className="grid gap-5 lg:grid-cols-2">
-          <ProgramLibraryColumn
-            emptyLabel="No community programs yet."
-            programs={community}
-            title="By community"
-            variant="community"
-          />
-          <ProgramLibraryClientsColumn clients={clients} />
-        </div>
+        <section className="overflow-hidden rounded-xl border border-border-soft bg-surface">
+          <div className="flex border-b border-border-soft">
+            {(
+              [
+                ["all", "All", rows.length],
+                ["community", "Community", communityCount],
+                ["client", "Clients", clientCount],
+              ] as const
+            ).map(([key, label, count]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setScope(key)}
+                className={`flex flex-1 items-center justify-center gap-2 px-4 py-3.5 text-sm font-semibold transition ${
+                  scope === key
+                    ? "border-b-2 border-primary text-text-primary"
+                    : "text-text-muted hover:text-text-secondary"
+                }`}
+              >
+                {label}
+                <span
+                  className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${
+                    scope === key
+                      ? "bg-primary/15 text-primary"
+                      : "bg-surface-muted text-text-muted"
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          <div className="border-b border-border-soft px-4 py-3 sm:px-5">
+            <div className="relative max-w-md">
+              <Search
+                size={16}
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-muted"
+              />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search programs or clients"
+                className="w-full rounded-xl border border-border-soft bg-bg py-2.5 pl-9 pr-3 text-sm text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary/40"
+              />
+            </div>
+          </div>
+
+          <div className="max-h-[28rem] overflow-auto">
+            {filteredRows.length === 0 ? (
+              <p className="px-5 py-10 text-center text-sm text-text-muted">
+                No programs match this filter.
+              </p>
+            ) : (
+              <table className="w-full text-left text-sm">
+                <thead className="sticky top-0 z-10 bg-surface text-text-muted">
+                  <tr className="border-b border-border-soft">
+                    <th className="bg-surface px-5 py-3.5 font-medium">Program</th>
+                    <th className="bg-surface px-5 py-3.5 font-medium">Assigned to</th>
+                    <th className="hidden bg-surface px-5 py-3.5 font-medium sm:table-cell">
+                      Weeks
+                    </th>
+                    <th className="hidden bg-surface px-5 py-3.5 font-medium md:table-cell">
+                      Created
+                    </th>
+                    <th className="bg-surface px-5 py-3.5 font-medium">Status</th>
+                    <th className="bg-surface px-5 py-3.5 text-right font-medium">
+                      <span className="sr-only">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredRows.map((row) => (
+                    <tr
+                      key={row.programId}
+                      className="border-b border-border-soft/60 last:border-0 hover:bg-surface-muted/40"
+                    >
+                      <td className="px-5 py-3.5">
+                        <p className="font-semibold text-text-primary">{row.programName}</p>
+                        <p className="mt-0.5 text-xs text-text-muted sm:hidden">
+                          {row.weeks} week{row.weeks === 1 ? "" : "s"}
+                          {row.createdLabel ? ` · ${row.createdLabel}` : ""}
+                        </p>
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <div className="flex flex-col gap-1">
+                          <span className="text-text-secondary">{row.assigneeLabel}</span>
+                          {row.clientId && row.clientName ? (
+                            <button
+                              type="button"
+                              onClick={() => onRemoveClient(row.clientId!, row.clientName!)}
+                              className="w-fit text-left text-xs font-medium text-text-muted transition hover:text-red-300"
+                            >
+                              Remove client
+                            </button>
+                          ) : null}
+                        </div>
+                      </td>
+                      <td className="hidden px-5 py-3.5 text-text-secondary sm:table-cell">
+                        {row.weeks}
+                      </td>
+                      <td className="hidden px-5 py-3.5 text-text-secondary md:table-cell">
+                        {row.createdLabel ?? "—"}
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <ProgramStatusBadge status={row.status} />
+                      </td>
+                      <td className="px-5 py-3.5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => onDeleteProgram(row.programId, row.programName)}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border-soft text-text-muted transition hover:border-red-500/40 hover:text-red-300"
+                          aria-label={`Delete ${row.programName}`}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </section>
       )}
     </section>
   );
 }
 
-function ProgramLibraryColumn({
-  title,
-  programs,
-  emptyLabel,
-  variant,
-}: {
-  title: string;
-  programs: CoachProgram[];
-  emptyLabel: string;
-  variant: "community" | "client";
-}) {
-  return (
-    <div className={panelCard}>
-      <div className="mb-4 flex items-center gap-2.5">
-        <span
-          className={`flex h-9 w-9 items-center justify-center rounded-full ${
-            variant === "community"
-              ? "bg-primary/15 text-primary-bright"
-              : "bg-surface-muted text-text-secondary"
-          }`}
-        >
-          {variant === "community" ? <Users size={17} /> : <User size={17} />}
-        </span>
-        <div>
-          <h3 className="text-[15px] font-semibold text-text-primary">{title}</h3>
-          <p className="text-[12.5px] text-text-muted">
-            {programs.length} program{programs.length === 1 ? "" : "s"}
-          </p>
-        </div>
-      </div>
+type ProgramLibraryTableRow = {
+  programId: string;
+  programName: string;
+  weeks: number;
+  createdAt: string | null;
+  createdLabel: string | null;
+  status: string;
+  scope: "community" | "client";
+  assigneeLabel: string;
+  clientId?: string;
+  clientName?: string;
+};
 
-      {programs.length === 0 ? (
-        <p className="text-sm text-text-muted">{emptyLabel}</p>
-      ) : (
-        <ul className="space-y-2">
-          {programs.map((program) => (
-            <ProgramLibraryRow key={program.id} program={program} variant={variant} />
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
+function buildProgramLibraryRows(
+  library: CoachProgramLibrary | null,
+): ProgramLibraryTableRow[] {
+  if (!library) return [];
 
-function ProgramLibraryClientsColumn({
-  clients,
-}: {
-  clients: CoachProgramLibrary["clients"];
-}) {
-  const programCount = clients.reduce((sum, section) => sum + section.programs.length, 0);
+  const rows: ProgramLibraryTableRow[] = [];
 
-  return (
-    <div className={panelCard}>
-      <div className="mb-4 flex items-center gap-2.5">
-        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-surface-muted text-text-secondary">
-          <User size={17} />
-        </span>
-        <div>
-          <h3 className="text-[15px] font-semibold text-text-primary">By client</h3>
-          <p className="text-[12.5px] text-text-muted">
-            {programCount} program{programCount === 1 ? "" : "s"} across {clients.length} client
-            {clients.length === 1 ? "" : "s"}
-          </p>
-        </div>
-      </div>
+  for (const program of library.community) {
+    const broadcastCount = program.client_count;
+    const isBroadcast = Boolean(program.is_broadcast);
+    rows.push({
+      programId: program.id,
+      programName: program.name,
+      weeks: program.weeks?.length ?? 0,
+      createdAt: program.created_at ?? null,
+      createdLabel: formatProgramCreatedAt(program.created_at),
+      status: program.status || "draft",
+      scope: "community",
+      assigneeLabel:
+        isBroadcast && broadcastCount
+          ? `Community · ${broadcastCount} member${broadcastCount === 1 ? "" : "s"}`
+          : "Community template",
+    });
+  }
 
-      {clients.length === 0 ? (
-        <p className="text-sm text-text-muted">No client-specific programs yet.</p>
-      ) : (
-        <div className="space-y-4">
-          {clients.map((section) => (
-            <div key={section.client_id}>
-              <p className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-text-muted">
-                {section.client_name}
-              </p>
-              <ul className="space-y-2">
-                {section.programs.map((program) => (
-                  <ProgramLibraryRow key={program.id} program={program} variant="client" />
-                ))}
-              </ul>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
+  for (const section of library.clients) {
+    for (const program of section.programs) {
+      rows.push({
+        programId: program.id,
+        programName: program.name,
+        weeks: program.weeks?.length ?? 0,
+        createdAt: program.created_at ?? null,
+        createdLabel: formatProgramCreatedAt(program.created_at),
+        status: program.status || "draft",
+        scope: "client",
+        assigneeLabel: section.client_name,
+        clientId: section.client_id,
+        clientName: section.client_name,
+      });
+    }
+  }
 
-function ProgramLibraryRow({
-  program,
-  variant,
-}: {
-  program: CoachProgram & { client_count?: number; is_broadcast?: boolean };
-  variant: "community" | "client";
-}) {
-  const weekCount = program.weeks?.length ?? 0;
-  const createdLabel = formatProgramCreatedAt(program.created_at);
-  const status = program.status || "draft";
-  const isBroadcast = Boolean(program.is_broadcast);
-  const broadcastCount = program.client_count;
-
-  return (
-    <li className="rounded-[12px] border border-border-soft bg-bg px-3.5 py-3">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[14px] font-semibold text-text-primary">{program.name}</p>
-          <p className="mt-0.5 text-[12.5px] text-text-muted">
-            {weekCount} week{weekCount === 1 ? "" : "s"}
-            {createdLabel ? ` · ${createdLabel}` : ""}
-            {variant === "community" && isBroadcast && broadcastCount
-              ? ` · Sent to ${broadcastCount} member${broadcastCount === 1 ? "" : "s"}`
-              : ""}
-          </p>
-        </div>
-        <ProgramStatusBadge status={status} />
-      </div>
-    </li>
-  );
+  return rows.sort((a, b) => {
+    const aTime = Date.parse(a.createdAt ?? "") || 0;
+    const bTime = Date.parse(b.createdAt ?? "") || 0;
+    if (aTime !== bTime) return bTime - aTime;
+    return a.programName.localeCompare(b.programName);
+  });
 }
 
 function ProgramStatusBadge({ status }: { status: string }) {
@@ -1831,6 +2009,8 @@ function BuildStep(props: {
   const wi = Math.min(activeWeek, Math.max(0, draft.weeks.length - 1));
   const week = draft.weeks[wi];
   const hasClientContext = clientDeepLoading || Boolean(clientDeep);
+  // Exercise currently being dragged by its grip handle (reordered live on dragover).
+  const exerciseDragRef = useRef<{ wi: number; di: number; ei: number } | null>(null);
 
   return (
     <div className="space-y-3">
@@ -1981,7 +2161,8 @@ function BuildStep(props: {
                 </div>
 
                 <div className="px-5 py-4">
-                  <div className="mb-2 hidden gap-2.5 px-0.5 text-[11.5px] font-semibold uppercase tracking-wide text-text-muted sm:grid sm:grid-cols-[minmax(0,1fr)_66px_66px_minmax(0,1.3fr)_30px]">
+                  <div className="mb-2 hidden gap-2.5 px-0.5 text-[11.5px] font-semibold uppercase tracking-wide text-text-muted sm:grid sm:grid-cols-[22px_minmax(0,1fr)_66px_66px_minmax(0,1.3fr)_30px]">
+                    <span />
                     <span>Exercise</span>
                     <span>Sets</span>
                     <span>Reps</span>
@@ -1992,8 +2173,38 @@ function BuildStep(props: {
                     {day.exercises.map((ex, ei) => (
                       <div
                         key={ei}
-                        className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_66px_66px_minmax(0,1.3fr)_30px] sm:items-center"
+                        onDragOver={(e) => {
+                          const drag = exerciseDragRef.current;
+                          if (!drag || drag.wi !== wi || drag.di !== di) return;
+                          e.preventDefault();
+                          if (drag.ei === ei) return;
+                          const from = drag.ei;
+                          exerciseDragRef.current = { wi, di, ei };
+                          mutate((d) => {
+                            const list = d.weeks[wi].workouts[di].exercises;
+                            const [moved] = list.splice(from, 1);
+                            list.splice(ei, 0, moved);
+                          });
+                        }}
+                        onDrop={(e) => e.preventDefault()}
+                        className="grid grid-cols-1 gap-2 sm:grid-cols-[22px_minmax(0,1fr)_66px_66px_minmax(0,1.3fr)_30px] sm:items-center"
                       >
+                        <button
+                          type="button"
+                          draggable
+                          onDragStart={(e) => {
+                            exerciseDragRef.current = { wi, di, ei };
+                            e.dataTransfer.effectAllowed = "move";
+                          }}
+                          onDragEnd={() => {
+                            exerciseDragRef.current = null;
+                          }}
+                          className="hidden cursor-grab items-center justify-center text-text-muted transition hover:text-text-primary active:cursor-grabbing sm:flex"
+                          aria-label="Drag to reorder exercise"
+                          title="Drag to reorder"
+                        >
+                          <GripVertical size={15} />
+                        </button>
                         <ExerciseCombobox
                           value={ex.name}
                           posterUrl={ex.posterUrl}
@@ -2009,11 +2220,18 @@ function BuildStep(props: {
                           onSelectExercise={(found) =>
                             mutate((d) => {
                               const target = d.weeks[wi].workouts[di].exercises[ei];
+                              const changed = target.name.trim() !== found.name.trim();
                               target.name = found.name;
                               target.exerciseId = found.id;
                               target.posterUrl = found.poster_url ?? undefined;
                               if (!target.sets.trim()) target.sets = String(found.default_sets);
                               if (!target.reps.trim()) target.reps = String(found.default_reps);
+                              // The old note described the old exercise — refresh
+                              // it with a cue for the one that's now in the slot.
+                              if (changed || !target.notes.trim()) {
+                                const cue = cueForCatalogExercise(found);
+                                if (cue) target.notes = cue;
+                              }
                             })
                           }
                         />

@@ -71,6 +71,16 @@ export function formatScheduleDateAndTime(
   return `${dateLabel} at ${timeLabel}`;
 }
 
+export function formatScheduleWhen(
+  scheduledFor: string,
+  scheduledTimeMinutes: number | null | undefined,
+): string {
+  if (scheduledTimeMinutes == null) {
+    return formatScheduleDateLabel(scheduledFor);
+  }
+  return formatScheduleDateAndTime(scheduledFor, scheduledTimeMinutes);
+}
+
 export function normalizeScheduleTimeMinutes(
   value: number | null | undefined,
   fallback = DEFAULT_SCHEDULE_TIME_MINUTES,
@@ -112,6 +122,91 @@ export function formatScheduleDateLabel(scheduledFor: string): string {
     month: "short",
     day: "numeric",
   });
+}
+
+/** Long-form date for schedule step hero, e.g. "Friday, July 3". */
+export function formatScheduleDateHeading(scheduledFor: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(scheduledFor.trim());
+  if (!match) {
+    return scheduledFor;
+  }
+  const [, year, month, day] = match;
+  const reference = new Date(
+    Number.parseInt(year, 10),
+    Number.parseInt(month, 10) - 1,
+    Number.parseInt(day, 10),
+    0,
+    0,
+    0,
+    0,
+  );
+  return reference.toLocaleDateString(undefined, {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
+}
+
+export function formatScheduleDateOrbParts(
+  scheduledFor: string,
+): { weekday: string; day: string; month: string } | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(scheduledFor.trim());
+  if (!match) {
+    return null;
+  }
+  const [, year, month, day] = match;
+  const reference = new Date(
+    Number.parseInt(year, 10),
+    Number.parseInt(month, 10) - 1,
+    Number.parseInt(day, 10),
+    0,
+    0,
+    0,
+    0,
+  );
+  return {
+    weekday: reference
+      .toLocaleDateString(undefined, { weekday: "short" })
+      .toUpperCase(),
+    day: String(reference.getDate()),
+    month: reference
+      .toLocaleDateString(undefined, { month: "short" })
+      .toUpperCase(),
+  };
+}
+
+export function getScheduleDateRelativeKind(
+  scheduledFor: string | null | undefined,
+): "today" | "tomorrow" | "other" | null {
+  if (!scheduledFor?.trim()) {
+    return null;
+  }
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(scheduledFor.trim());
+  if (!match) {
+    return null;
+  }
+  const [, year, month, day] = match;
+  const reference = new Date(
+    Number.parseInt(year, 10),
+    Number.parseInt(month, 10) - 1,
+    Number.parseInt(day, 10),
+    0,
+    0,
+    0,
+    0,
+  );
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const diffDays = Math.round(
+    (reference.getTime() - today.getTime()) / (1000 * 60 * 60 * 24),
+  );
+  if (diffDays === 0) {
+    return "today";
+  }
+  if (diffDays === 1) {
+    return "tomorrow";
+  }
+  return "other";
 }
 
 /** Local calendar date (YYYY-MM-DD) for the day after `reference`. */

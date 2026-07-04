@@ -1,8 +1,9 @@
-"""Launch-day SMS blast for per-coach presale waitlists.
+"""Launch-day SMS + email blasts for per-coach presale waitlists.
 
 Texts everyone in ``coaching_presale_leads`` for a coach (pooled across their
 equal-community partners, same as the admin presale panel). Sends via Twilio and
-stamps ``notified_at`` so re-runs can skip people already texted.
+stamps ``notified_at`` so re-runs can skip people already texted. Email blasts
+use Resend and stamp ``email_notified_at`` separately.
 """
 
 from __future__ import annotations
@@ -129,3 +130,78 @@ def run_blast(
         failed,
     )
     return sent
+
+
+def _fetch_email_leads(
+    coach_id: str, *, only_pending: bool, limit: Optional[int]
+) -> List[Mapping[str, Any]]:
+    rows = fetch_community_presale_leads(coach_id)
+    rows = [r for r in rows if "@" in str(r.get("email") or "")]
+    if only_pending:
+        rows = [r for r in rows if not r.get("email_notified_at")]
+    if limit is not None:
+        rows = rows[:limit]
+    return rows
+
+
+def count_email_candidates(
+    coach_id: str, *, only_pending: bool, limit: Optional[int]
+) -> int:
+    return len(_fetch_email_leads(coach_id, only_pending=only_pending, limit=limit))
+
+
+def run_email_blast(
+    coach_id: str,
+    *,
+    message: str,
+    coach_label: str,
+    only_pending: bool,
+    limit: Optional[int],
+) -> tuple[int, int]:
+    """Email every targeted lead via Resend and stamp ``email_notified_at``.
+
+    Returns (sent, failed). Never raises.
+    """
+    from app.services import coaching_emails
+
+    leads = _fetch_email_leads(coach_id, only_pending=only_pending, limit=limit)
+    if not leads:
+        _LOG.info("presale email-blast: no leads coach=%s", coach_id)
+        return 0, 0
+
+    supa = get_coaching_supabase()
+    sent = 0
+    failed = 0
+    for lead in leads:
+        addr = str(lead.get("email") or "").strip().lower()
+        if "@" not in addr:
+            continue
+        body = _personalize(message, lead.get("name"))
+        if not coaching_emails.send_coach_presale_launch_blast(
+            buyer_email=addr,
+            body_text=body,
+            coach_label=coach_label,
+            name=lead.get("name"),
+        ):
+            failed += 1
+            continue
+        sent += 1
+        try:
+            supa.table(_TABLE).update({"email_notified_at": "now()"}).eq(
+                "id", lead["id"]
+            ).execute()
+        except Exception:
+            _LOG.warning(
+                "presale email-blast: mark-notified failed coach=%s lead=%s",
+                coach_id,
+                lead.get("id"),
+            )
+
+    _LOG.info(
+        "presale email-blast: coach=%s candidates=%s sent=%s failed=%s",
+        coach_id,
+        len(leads),
+        sent,
+        failed,
+    )
+    return sent, failed

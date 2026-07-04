@@ -229,10 +229,7 @@ function daysPerWeekSub(days: number): string {
   return "High frequency, train almost daily.";
 }
 
-const goalHelpCopy: Record<
-  OnboardingGoal,
-  { phrase: string; bullets: string[]; icon: keyof typeof Ionicons.glyphMap }
-> = {
+const goalHelpCopy: Record<OnboardingGoal, { phrase: string; bullets: string[] }> = {
   get_stronger: {
     phrase: "building real strength",
     bullets: [
@@ -240,7 +237,6 @@ const goalHelpCopy: Record<
       "Track every rep, set, and PR",
       "Volume that scales as you adapt",
     ],
-    icon: "barbell-outline",
   },
   build_muscle: {
     phrase: "gaining muscle",
@@ -249,7 +245,6 @@ const goalHelpCopy: Record<
       "Recovery and volume in one place",
       "Check-ins when your coach needs to adjust",
     ],
-    icon: "body-outline",
   },
   lose_fat: {
     phrase: "losing body fat",
@@ -258,7 +253,6 @@ const goalHelpCopy: Record<
       "Consistency streaks that stick",
       "Progress you can actually see",
     ],
-    icon: "flame-outline",
   },
   improve_cardio: {
     phrase: "improving cardio",
@@ -267,7 +261,6 @@ const goalHelpCopy: Record<
       "Heart-rate friendly progressions",
       "Hybrid sessions without guesswork",
     ],
-    icon: "walk-outline",
   },
   athletic_performance: {
     phrase: "hybrid athletic performance",
@@ -276,7 +269,6 @@ const goalHelpCopy: Record<
       "Sport-ready weekly structure",
       "Peaks planned, not guessed",
     ],
-    icon: "trophy-outline",
   },
   stay_active: {
     phrase: "staying consistent",
@@ -285,7 +277,6 @@ const goalHelpCopy: Record<
       "Reminders that respect your schedule",
       "Small wins that compound",
     ],
-    icon: "checkmark-circle-outline",
   },
 };
 
@@ -1101,6 +1092,7 @@ export function AuthLandingScreen({
         {/* Login redirect — no account yet */}
         <SignupOnboardingIntroSlide
           back={back}
+          isActive={activeIndex === SIGNUP_INTRO_SLIDE_INDEX}
           next={handleSignupIntroContinue}
           phone={phoneNumber.trim() || initialPhoneNumber?.trim() || undefined}
           width={width}
@@ -1222,25 +1214,14 @@ export function AuthLandingScreen({
           title="You're in the right place."
           width={width}
         >
-          <View style={styles.milestoneHero}>
-            <AnimatedMilestoneIcon
-              icon={primaryGoalHelp.icon}
-              isActive={activeIndex === 5}
-            />
-            <Text style={styles.milestoneLead}>
-              FitFo helps with{" "}
-              <Text style={styles.milestoneHighlight}>{primaryGoalHelp.phrase}</Text>
-              <Text style={styles.milestoneAccent}>.</Text>
-            </Text>
-          </View>
+          <Text style={styles.milestoneSummary}>
+            FitFo helps with {primaryGoalHelp.phrase}.
+          </Text>
           <View style={styles.milestoneBulletList}>
-            {primaryGoalHelp.bullets.map((bullet, bulletIndex) => (
-              <MilestoneBullet
-                index={bulletIndex}
-                isActive={activeIndex === 5}
-                key={bullet}
-                text={bullet}
-              />
+            {primaryGoalHelp.bullets.map((bullet) => (
+              <Text key={bullet} style={styles.milestoneSimpleBullet}>
+                {bullet}
+              </Text>
             ))}
           </View>
         </OnboardingMilestoneSlide>
@@ -1825,144 +1806,6 @@ function OnboardingMilestoneSlide({
   );
 }
 
-function AnimatedMilestoneIcon({
-  icon,
-  isActive,
-}: {
-  icon: keyof typeof Ionicons.glyphMap;
-  isActive: boolean;
-}) {
-  const { colors, styles } = useAuthTheme();
-  const scale = useRef(new Animated.Value(0.72)).current;
-  const opacity = useRef(new Animated.Value(0)).current;
-  const pulse = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (!isActive) {
-      scale.setValue(0.72);
-      opacity.setValue(0);
-      pulse.setValue(0);
-      return;
-    }
-
-    Animated.parallel([
-      Animated.spring(scale, {
-        toValue: 1,
-        friction: 6,
-        tension: 90,
-        useNativeDriver: true,
-      }),
-      Animated.timing(opacity, {
-        toValue: 1,
-        duration: 280,
-        useNativeDriver: true,
-      }),
-    ]).start();
-
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulse, {
-          toValue: 1,
-          duration: 1400,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulse, {
-          toValue: 0,
-          duration: 1400,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [isActive, opacity, pulse, scale]);
-
-  const glowScale = pulse.interpolate({
-    inputRange: [0, 1],
-    outputRange: [1, 1.18],
-  });
-  const glowOpacity = pulse.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.35, 0.75],
-  });
-
-  return (
-    <View style={styles.milestoneIconWrap}>
-      <Animated.View
-        style={[
-          styles.milestoneIconGlow,
-          { opacity: glowOpacity, transform: [{ scale: glowScale }] },
-        ]}
-      />
-      <Animated.View
-        style={[
-          styles.milestoneIconCircle,
-          { opacity, transform: [{ scale }] },
-        ]}
-      >
-        <Ionicons color={colors.accent} name={icon} size={34} />
-      </Animated.View>
-    </View>
-  );
-}
-
-function MilestoneBullet({
-  index,
-  isActive,
-  text,
-}: {
-  index: number;
-  isActive: boolean;
-  text: string;
-}) {
-  const { colors, styles } = useAuthTheme();
-  const opacity = useRef(new Animated.Value(0)).current;
-  const translateX = useRef(new Animated.Value(-16)).current;
-
-  useEffect(() => {
-    if (!isActive) {
-      opacity.setValue(0);
-      translateX.setValue(-16);
-      return;
-    }
-
-    const timer = setTimeout(() => {
-      Animated.parallel([
-        Animated.timing(opacity, {
-          toValue: 1,
-          duration: 360,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-        Animated.timing(translateX, {
-          toValue: 0,
-          duration: 360,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-      ]).start();
-    }, 220 + index * 120);
-
-    return () => clearTimeout(timer);
-  }, [index, isActive, opacity, translateX]);
-
-  return (
-    <Animated.View
-      style={[
-        styles.milestoneBulletRow,
-        { opacity, transform: [{ translateX }] },
-      ]}
-    >
-      <View style={styles.milestoneBulletDot}>
-        <Ionicons color={colors.accent} name="checkmark" size={14} />
-      </View>
-      <Text style={styles.milestoneBulletText}>{text}</Text>
-    </Animated.View>
-  );
-}
-
 function ProfileAssemblyAnimation({
   daysPerWeek,
   experienceLabel,
@@ -2067,42 +1910,124 @@ function ProfileAssemblyAnimation({
   );
 }
 
+const SIGNUP_INTRO_NEXT_STEPS = [
+  "Answer a few quick questions",
+  "Get a plan matched to your goals",
+  "Takes about 2 minutes",
+] as const;
+
 function SignupOnboardingIntroSlide({
   back,
+  isActive,
   next,
   phone,
   width,
 }: {
   back: () => void;
+  isActive: boolean;
   next: () => void;
   phone?: string;
   width: number;
 }) {
   const { colors, styles } = useAuthTheme();
   const insets = useSafeAreaInsets();
+  const titleOpacity = useRef(new Animated.Value(0)).current;
+  const titleY = useRef(new Animated.Value(14)).current;
+  const leadOpacity = useRef(new Animated.Value(0)).current;
+  const stepsOpacity = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!isActive) {
+      titleOpacity.setValue(0);
+      titleY.setValue(14);
+      leadOpacity.setValue(0);
+      stepsOpacity.setValue(0);
+      return;
+    }
+
+    Animated.stagger(80, [
+      Animated.parallel([
+        Animated.timing(titleOpacity, {
+          toValue: 1,
+          duration: 380,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(titleY, {
+          toValue: 0,
+          duration: 380,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]),
+      Animated.timing(leadOpacity, {
+        toValue: 1,
+        duration: 280,
+        easing: Easing.out(Easing.ease),
+        useNativeDriver: true,
+      }),
+      Animated.timing(stepsOpacity, {
+        toValue: 1,
+        duration: 280,
+        easing: Easing.out(Easing.ease),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [isActive, leadOpacity, stepsOpacity, titleOpacity, titleY]);
 
   return (
     <View style={[styles.slide, { width }]}>
       <View
         style={[
-          styles.signupIntroSlide,
-          { paddingBottom: Math.max(insets.bottom, 16) + 20 },
+          styles.stepSlide,
+          Platform.OS === "android"
+            ? { paddingBottom: 16 + insets.bottom }
+            : null,
         ]}
       >
-        <View style={styles.signupIntroBody}>
-          <Text style={styles.signupIntroTitle}>
-            No account
-            {"\n"}
-            found
-            <Text style={styles.signupIntroDot}>.</Text>
-          </Text>
-          <Text style={styles.signupIntroCopy}>
-            {phone
-              ? `Nothing linked to ${phone}. Complete onboarding to create your profile.`
-              : "Nothing linked to that number. Complete onboarding to create your profile."}
-          </Text>
+        <View style={styles.signupIntroBlock}>
+          <View style={styles.stepHeader}>
+            <Animated.Text
+              style={[
+                styles.stepTitle,
+                { opacity: titleOpacity, transform: [{ translateY: titleY }] },
+              ]}
+            >
+              No account found.
+            </Animated.Text>
+          </View>
+
+          <Animated.View style={[styles.signupIntroLead, { opacity: leadOpacity }]}>
+            <Text style={styles.bodyText}>
+              {phone
+                ? "Set up a new profile for this number."
+                : "Set up a new profile to get started."}
+            </Text>
+            {phone ? (
+              <View style={styles.signupIntroPhoneChip}>
+                <Text translate={false} style={styles.signupIntroPhone}>
+                  {phone}
+                </Text>
+              </View>
+            ) : null}
+          </Animated.View>
+
+          <Animated.View style={[styles.signupIntroSteps, { opacity: stepsOpacity }]}>
+            <Text translate={false} style={styles.signupIntroStepsLabel}>
+              WHAT&apos;S NEXT
+            </Text>
+            {SIGNUP_INTRO_NEXT_STEPS.map((step) => (
+              <View key={step} style={styles.signupIntroStepRow}>
+                <View style={styles.signupIntroStepDot} />
+                <Text style={styles.signupIntroStepText}>{step}</Text>
+              </View>
+            ))}
+          </Animated.View>
         </View>
-        <View style={styles.signupIntroFooter}>
+
+        <View style={styles.stepBody} />
+
+        <View style={styles.footer}>
           <Pressable
             accessibilityLabel="Go back"
             accessibilityRole="button"
@@ -3019,81 +2944,25 @@ function createAuthStyles(colors: AuthColors) {
   },
   milestoneBodyScrollContent: {
     flexGrow: 1,
-    gap: 18,
-    justifyContent: "center",
+    gap: 16,
+    justifyContent: "flex-start",
     paddingBottom: 8,
-    paddingTop: 4,
+    paddingTop: 8,
   },
-  milestoneHero: {
-    alignItems: "center",
-    gap: 18,
-  },
-  milestoneIconWrap: {
-    alignItems: "center",
-    height: 112,
-    justifyContent: "center",
-    width: 112,
-  },
-  milestoneIconGlow: {
-    backgroundColor: colors.accentMedium,
-    borderRadius: 999,
-    height: 112,
-    position: "absolute",
-    width: 112,
-  },
-  milestoneIconCircle: {
-    alignItems: "center",
-    backgroundColor: colors.accentSoft,
-    borderColor: colors.accentBorder,
-    borderRadius: 999,
-    borderWidth: 1,
-    height: 88,
-    justifyContent: "center",
-    width: 88,
-  },
-  milestoneLead: {
-    color: colors.text,
-    fontFamily: F.black,
-    fontSize: 24,
-    letterSpacing: -0.6,
-    lineHeight: 32,
-    textAlign: "center",
-  },
-  milestoneHighlight: {
-    color: colors.accent,
-  },
-  milestoneAccent: {
-    color: colors.accent,
+  milestoneSummary: {
+    color: colors.textSecondary,
+    fontFamily: F.medium,
+    fontSize: 16,
+    lineHeight: 24,
   },
   milestoneBulletList: {
-    gap: 12,
-    marginTop: 4,
+    gap: 10,
   },
-  milestoneBulletRow: {
-    alignItems: "center",
-    backgroundColor: colors.surfaceMuted,
-    borderColor: colors.border,
-    borderRadius: 4,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  milestoneBulletDot: {
-    alignItems: "center",
-    backgroundColor: colors.accentSoft,
-    borderRadius: 999,
-    height: 28,
-    justifyContent: "center",
-    width: 28,
-  },
-  milestoneBulletText: {
+  milestoneSimpleBullet: {
     color: colors.textSecondary,
-    flex: 1,
-    fontFamily: F.medium,
-    fontSize: 14,
-    lineHeight: 20,
+    fontFamily: F.regular,
+    fontSize: 15,
+    lineHeight: 22,
   },
   milestoneFootnote: {
     color: colors.textMuted,
@@ -4917,41 +4786,56 @@ function createAuthStyles(colors: AuthColors) {
   authSlideKeyboardRoot: {
     flex: 1,
   },
-  signupIntroSlide: {
-    backgroundColor: colors.stepBackground,
-    flex: 1,
-    justifyContent: "space-between",
-    paddingHorizontal: 28,
-    paddingTop: Platform.OS === "ios" ? 56 : 36,
+  signupIntroBlock: {
+    gap: 18,
   },
-  signupIntroBody: {
-    flex: 1,
-    gap: 14,
-    justifyContent: "center",
+  signupIntroLead: {
+    gap: 10,
   },
-  signupIntroTitle: {
+  signupIntroPhone: {
     color: colors.text,
-    fontFamily: F.display,
-    fontSize: 44,
-    letterSpacing: -1.2,
-    lineHeight: 46,
+    fontFamily: MONO,
+    fontSize: 14,
+    letterSpacing: 0.2,
+    lineHeight: 20,
   },
-  signupIntroDot: {
-    color: colors.accent,
-    fontFamily: F.display,
+  signupIntroPhoneChip: {
+    alignSelf: "flex-start",
+    backgroundColor: colors.accentSoft,
+    borderColor: colors.accentBorder,
+    borderRadius: 4,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
-  signupIntroCopy: {
+  signupIntroSteps: {
+    gap: 10,
+    paddingTop: 2,
+  },
+  signupIntroStepsLabel: {
+    color: colors.textMuted,
+    fontFamily: MONO,
+    fontSize: 11,
+    letterSpacing: 1.2,
+    marginBottom: 2,
+  },
+  signupIntroStepRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 10,
+  },
+  signupIntroStepDot: {
+    backgroundColor: colors.accent,
+    borderRadius: 999,
+    height: 5,
+    width: 5,
+  },
+  signupIntroStepText: {
     color: colors.textSecondary,
+    flex: 1,
     fontFamily: F.medium,
     fontSize: 15,
     lineHeight: 22,
-    maxWidth: 320,
-  },
-  signupIntroFooter: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 12,
-    paddingTop: 20,
   },
   authSlideScroll: {
     backgroundColor: colors.authBackground,

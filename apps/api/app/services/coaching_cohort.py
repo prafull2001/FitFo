@@ -17,7 +17,7 @@ import logging
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from app.services import coaching_public, supabase_db
+from app.services import coaching_chat_store, coaching_public, supabase_db
 from app.services.coaching_analytics import build_coach_analytics
 from app.services.coaching_db import get_coaching_supabase
 
@@ -713,6 +713,21 @@ def _full_coach(coach_id: str, lite: Dict[str, Any]) -> Dict[str, Any]:
     return rows[0] if rows else lite
 
 
+def _activity_sort_ts(client: Dict[str, Any], last_activity_by: Dict[str, str]) -> str:
+    cid = str(client.get("id") or "")
+    return last_activity_by.get(cid) or ""
+
+
+def _sort_clients_by_last_activity(
+    clients: List[Dict[str, Any]],
+    last_activity_by: Dict[str, str],
+) -> None:
+    clients.sort(
+        key=lambda client: _activity_sort_ts(client, last_activity_by),
+        reverse=True,
+    )
+
+
 def _merge_client_enrichment(
     client: Dict[str, Any],
     *,
@@ -871,12 +886,6 @@ def get_cohort_overview(
         _maybe_backfill_shared_launch_clients()
     page_offset = max(0, offset) if paginated else 0
     page_size = limit if paginated else total_clients
-    clients = (
-        all_clients[page_offset : page_offset + page_size]
-        if paginated
-        else all_clients
-    )
-    ids = [c["id"] for c in clients]
     all_ids = [c["id"] for c in all_clients]
 
     canonical_by_alias: Dict[str, str] = {}
@@ -899,11 +908,9 @@ def get_cohort_overview(
     private_room_by: Dict[str, str] = {}
     private_rooms: List[Dict[str, Any]] = []
 
-    detail_ids = ids
-    # Paginated mobile loads ask for 10 clients but used to hydrate metrics for
-    # the entire roster (300+ Supabase rows). Only enrich the current page;
-    # headline stats still use lightweight all-roster queries.
-    rollup_ids = detail_ids if paginated else (all_ids or ids)
+    # Activity metrics hydrate the full roster so paginated client lists can sort
+    # by most-recent activity before slicing the page.
+    activity_rollup_ids = all_ids
 
     if paginated and all_ids:
         page_hit, page_today = _checkin_stats_for_clients(
@@ -912,9 +919,11 @@ def get_cohort_overview(
         hit_yesterday_by.update(page_hit)
         checked_in_today_by.update(page_today)
 
-    if rollup_ids:
-        rollup_id_set = {str(cid) for cid in rollup_ids}
-        rollup_rows = [c for c in all_clients if str(c.get("id") or "") in rollup_id_set]
+    if activity_rollup_ids:
+        activity_rollup_id_set = {str(cid) for cid in activity_rollup_ids}
+        rollup_rows = [
+            c for c in all_clients if str(c.get("id") or "") in activity_rollup_id_set
+        ]
         expanded_rollup_ids = _expanded_rollup_client_ids(
             rollup_rows, siblings_by_canonical
         )
@@ -944,7 +953,7 @@ def get_cohort_overview(
             lambda: supa.table("coaching_daily_checkins")
             .select("client_id, date, submitted_at")
             .in_("client_id", expanded_rollup_ids)
-            .gte("date", _days_ago(60 if not paginated else 14))
+            .gte("date", _days_ago(60))
             .order("submitted_at", desc=True)
             .execute()
         ):
@@ -967,6 +976,24 @@ def get_cohort_overview(
             last_activity_by=last_activity_by,
             week_ago=week_ago,
         )
+
+    _canonicalize_client_activity_maps(
+        canonical_by_alias,
+        hit_yesterday_by,
+        checked_in_today_by,
+        last_activity_by,
+        workouts_by,
+    )
+
+    _sort_clients_by_last_activity(all_clients, last_activity_by)
+
+    clients = (
+        all_clients[page_offset : page_offset + page_size]
+        if paginated
+        else all_clients
+    )
+    ids = [c["id"] for c in clients]
+    detail_ids = ids
 
     if detail_ids:
         for a in _safe_rows(
@@ -1034,17 +1061,9 @@ def get_cohort_overview(
             if cid and cid not in private_room_by:
                 private_room_by[cid] = room["id"]
 
-    native_unread_scope = rollup_ids if paginated else (all_ids or rollup_ids)
+    native_unread_scope = detail_ids if paginated else (all_ids or detail_ids)
     if native_unread_scope:
         _apply_native_direct_unread(coach["id"], native_unread_scope, unread_message_by)
-
-    _canonicalize_client_activity_maps(
-        canonical_by_alias,
-        hit_yesterday_by,
-        checked_in_today_by,
-        last_activity_by,
-        workouts_by,
-    )
 
     last_dm_by = _last_direct_message_at_by_coach(str(coach["id"]))
     if canonical_by_alias:
@@ -1472,13 +1491,37 @@ def _last_direct_message_at_by_coach(coach_id: str, *, limit: int = 500) -> Dict
     return last_at
 
 
+def _direct_message_is_unread(
+    message_created_at: Any, read_at: Optional[str]
+) -> bool:
+    """True when the latest client message is newer than the coach's last view."""
+    msg_at = str(message_created_at or "").strip()
+    if not msg_at:
+        return True
+    if not read_at:
+        return True
+    try:
+        msg_ts = datetime.fromisoformat(msg_at.replace("Z", "+00:00"))
+        read_ts = datetime.fromisoformat(str(read_at).replace("Z", "+00:00"))
+    except ValueError:
+        return msg_at > str(read_at)
+    if msg_ts.tzinfo is None:
+        msg_ts = msg_ts.replace(tzinfo=timezone.utc)
+    if read_ts.tzinfo is None:
+        read_ts = read_ts.replace(tzinfo=timezone.utc)
+    return msg_ts > read_ts
+
+
 def _pending_direct_messages(
     coach_id: str, client_ids: List[str]
 ) -> Dict[str, Dict[str, Any]]:
-    """Clients whose latest native direct message is from the member, not the coach."""
+    """Clients whose latest native direct message is unread by the coach."""
     client_ids = sorted({str(cid) for cid in client_ids if cid})
     if not client_ids:
         return {}
+    read_at_by_client = coaching_chat_store.coach_direct_thread_read_at_map(
+        coach_id, client_ids
+    )
     try:
         rows = (
             get_coaching_supabase()
@@ -1506,6 +1549,10 @@ def _pending_direct_messages(
             continue
         seen.add(client_id)
         if row.get("sender_is_coach"):
+            continue
+        if not _direct_message_is_unread(
+            row.get("created_at"), read_at_by_client.get(client_id)
+        ):
             continue
         body = str(row.get("content") or "").strip()
         if not body and row.get("media_url"):

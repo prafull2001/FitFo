@@ -1,8 +1,31 @@
-import { Modal, Platform, Pressable, StyleSheet, View } from "react-native";
+import { createContext, useContext, useEffect, useRef } from "react";
+import {
+  Animated,
+  Modal,
+  PanResponder,
+  Platform,
+  Pressable,
+  StyleSheet,
+  View,
+  type GestureResponderHandlers,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { ReactNode } from "react";
 
 import { getTheme, type ThemeMode } from "../theme";
+
+interface BottomSheetDragContextValue {
+  panHandlers: GestureResponderHandlers;
+}
+
+const BottomSheetDragContext = createContext<BottomSheetDragContextValue | null>(
+  null,
+);
+
+/** Spread on a header or top chrome region inside a custom HubQuickAccessModal sheet. */
+export function useBottomSheetDrag() {
+  return useContext(BottomSheetDragContext);
+}
 
 interface HubQuickAccessModalProps {
   visible: boolean;
@@ -10,6 +33,101 @@ interface HubQuickAccessModalProps {
   children: ReactNode;
   themeMode?: ThemeMode;
   presentationStyle?: "fullScreen" | "pageSheet" | "formSheet";
+  /** Custom bottom-sheet height as a viewport fraction (0–1). Enables swipe-down dismiss. */
+  sheetHeightFraction?: number;
+}
+
+function CustomBottomSheet({
+  children,
+  onClose,
+  sheetHeightFraction,
+  theme,
+  visible,
+}: {
+  children: ReactNode;
+  onClose: () => void;
+  sheetHeightFraction: number;
+  theme: ReturnType<typeof getTheme>;
+  visible: boolean;
+}) {
+  const dragY = useRef(new Animated.Value(0)).current;
+  const panResponder = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, gesture) =>
+        gesture.dy > 2 && Math.abs(gesture.dy) > Math.abs(gesture.dx * 0.8),
+      onMoveShouldSetPanResponderCapture: (_, gesture) =>
+        gesture.dy > 2 && Math.abs(gesture.dy) > Math.abs(gesture.dx * 0.8),
+      onPanResponderMove: (_, gesture) => {
+        if (gesture.dy > 0) {
+          dragY.setValue(gesture.dy);
+        }
+      },
+      onPanResponderRelease: (_, gesture) => {
+        if (gesture.dy > 48 || gesture.vy > 0.55) {
+          dragY.setValue(0);
+          onClose();
+          return;
+        }
+        Animated.spring(dragY, {
+          toValue: 0,
+          useNativeDriver: true,
+          bounciness: 0,
+        }).start();
+      },
+      onPanResponderTerminate: () => {
+        Animated.spring(dragY, {
+          toValue: 0,
+          useNativeDriver: true,
+          bounciness: 0,
+        }).start();
+      },
+    }),
+  ).current;
+
+  useEffect(() => {
+    if (!visible) {
+      dragY.setValue(0);
+    }
+  }, [dragY, visible]);
+
+  if (!visible) {
+    return null;
+  }
+
+  const clampedFraction = Math.min(Math.max(sheetHeightFraction, 0.5), 0.96);
+
+  return (
+    <Modal animationType="slide" onRequestClose={onClose} transparent visible={visible}>
+      <View style={styles.customOuter}>
+        <Pressable
+          accessibilityLabel="Close"
+          accessibilityRole="button"
+          onPress={onClose}
+          style={styles.customBackdrop}
+        />
+        <Animated.View
+          style={[
+            styles.customSheet,
+            {
+              backgroundColor: theme.colors.background,
+              borderColor: theme.colors.borderSoft,
+              height: `${clampedFraction * 100}%`,
+              transform: [{ translateY: dragY }],
+            },
+          ]}
+        >
+          <View {...panResponder.panHandlers} style={styles.customHandleArea}>
+            <View style={[styles.handle, { backgroundColor: theme.colors.borderSoft }]} />
+          </View>
+          <SafeAreaView edges={["left", "right", "bottom"]} style={styles.customBody}>
+            <BottomSheetDragContext.Provider value={{ panHandlers: panResponder.panHandlers }}>
+              {children}
+            </BottomSheetDragContext.Provider>
+          </SafeAreaView>
+        </Animated.View>
+      </View>
+    </Modal>
+  );
 }
 
 /** Slide-up modal for hub quick-access destinations (Saved, Program, Progress, etc.). */
@@ -19,8 +137,24 @@ export function HubQuickAccessModal({
   children,
   themeMode = "dark",
   presentationStyle,
+  sheetHeightFraction,
 }: HubQuickAccessModalProps) {
   const theme = getTheme(themeMode);
+  const useCustomSheet = sheetHeightFraction != null;
+
+  if (useCustomSheet) {
+    return (
+      <CustomBottomSheet
+        onClose={onClose}
+        sheetHeightFraction={sheetHeightFraction}
+        theme={theme}
+        visible={visible}
+      >
+        {children}
+      </CustomBottomSheet>
+    );
+  }
+
   const useSheetPresentation =
     presentationStyle === undefined ? true : presentationStyle !== "fullScreen";
   const nativePresentation =
@@ -91,12 +225,10 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   handle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
+    width: 44,
+    height: 5,
+    borderRadius: 999,
     alignSelf: "center",
-    marginTop: 6,
-    marginBottom: 6,
   },
   body: {
     flex: 1,
@@ -117,5 +249,30 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24,
     borderTopWidth: StyleSheet.hairlineWidth,
     overflow: "hidden",
+  },
+  customOuter: {
+    flex: 1,
+    justifyContent: "flex-end",
+  },
+  customBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(0,0,0,0.52)",
+  },
+  customSheet: {
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    overflow: "hidden",
+  },
+  customHandleArea: {
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 36,
+    paddingTop: 10,
+    paddingBottom: 8,
+  },
+  customBody: {
+    flex: 1,
+    width: "100%",
   },
 });

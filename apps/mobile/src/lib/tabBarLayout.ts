@@ -1,8 +1,11 @@
 import { Platform, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+/** Main `BottomNav` pill: row padding + icon wrap (keep in sync with BottomNav). */
+export const BOTTOM_NAV_PILL_HEIGHT = 70;
+
 /** CoachShell floating pill: row padding + icon wrap (keep in sync with CoachShell). */
-const COACH_TAB_PILL_HEIGHT = 70;
+const COACH_TAB_PILL_HEIGHT = BOTTOM_NAV_PILL_HEIGHT;
 
 /**
  * Bottom offset for fixed footers (e.g. wizard nav) so they sit fully above the
@@ -34,4 +37,33 @@ export function useTabBarScrollPadding(): number {
   // (End padding only — content still slides under the blurred pill while scrolling.)
   const platformExtra = Platform.OS === "android" ? 28 : 0;
   return pad + platformExtra + Math.max(insets.bottom, 8);
+}
+
+function bottomNavBottomInset(insets: { bottom: number }): number {
+  return Math.max(insets.bottom, Platform.OS === "ios" ? 10 : 8) + 8;
+}
+
+/**
+ * Vertical drag bounds for floating controls rendered inside the main tab
+ * content (`SafeAreaView` top edge only). Keeps the control above `BottomNav`.
+ */
+export function useBottomNavFabBounds(fabSize: number): {
+  minY: number;
+  maxY: number;
+  defaultY: number;
+} {
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const bottomInset = bottomNavBottomInset(insets);
+  const gapAboveNav = 12;
+  const topInset = 8;
+
+  // Content area height — not full window (top safe area is already applied).
+  const containerHeight = windowHeight - insets.top;
+  const maxY =
+    containerHeight - bottomInset - BOTTOM_NAV_PILL_HEIGHT - gapAboveNav - fabSize;
+  const minY = topInset;
+  const defaultY = maxY;
+
+  return { minY, maxY, defaultY };
 }

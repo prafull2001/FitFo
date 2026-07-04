@@ -21,6 +21,7 @@ import {
   getCoachingChatMessages,
   sendCoachingChatMessage,
   sendCoachingChatMessageWithMedia,
+  toggleCoachingChatMessageLike,
   type CoachingChatKind,
   type CoachingChatMessage,
 } from "../../lib/api";
@@ -306,6 +307,36 @@ export function NativeCoachChatScreen({
     }
   }, [accessToken, coachId, draft, kind, pendingMedia, scrollToBottom, sending]);
 
+  const toggleLike = useCallback(
+    async (message: CoachingChatMessage) => {
+      const liked = Boolean(message.liked_by_me);
+      const count = message.like_count ?? 0;
+      const previous = { liked_by_me: liked, like_count: count };
+      const optimistic = {
+        liked_by_me: !liked,
+        like_count: Math.max(0, count + (liked ? -1 : 1)),
+      };
+      setMessages((current) =>
+        current.map((item) => (item.id === message.id ? { ...item, ...optimistic } : item)),
+      );
+      try {
+        const result = await toggleCoachingChatMessageLike(accessToken, message.id);
+        setMessages((current) =>
+          current.map((item) =>
+            item.id === message.id
+              ? { ...item, liked_by_me: result.liked, like_count: result.like_count }
+              : item,
+          ),
+        );
+      } catch {
+        setMessages((current) =>
+          current.map((item) => (item.id === message.id ? { ...item, ...previous } : item)),
+        );
+      }
+    },
+    [accessToken],
+  );
+
   const chooseMedia = useCallback(() => {
     setMediaPickerVisible(true);
   }, []);
@@ -415,7 +446,33 @@ export function NativeCoachChatScreen({
                       </Text>
                     ) : null}
                   </View>
-                  <Text style={[s.timestamp, mine ? s.timestampMine : null]}>{formatTime(message.created_at)}</Text>
+                  <View style={[s.messageMetaRow, mine ? s.messageMetaRowMine : null]}>
+                    <Text style={[s.timestamp, mine ? s.timestampMine : null]}>
+                      {formatTime(message.created_at)}
+                    </Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={message.liked_by_me ? "Unlike message" : "Like message"}
+                      onPress={() => void toggleLike(message)}
+                      style={s.likeButton}
+                    >
+                      <Ionicons
+                        name={message.liked_by_me ? "heart" : "heart-outline"}
+                        size={14}
+                        color={message.liked_by_me ? theme.colors.primary : theme.colors.textMuted}
+                      />
+                      {(message.like_count ?? 0) > 0 ? (
+                        <Text
+                          style={[
+                            s.likeCount,
+                            message.liked_by_me ? s.likeCountActive : null,
+                          ]}
+                        >
+                          {message.like_count}
+                        </Text>
+                      ) : null}
+                    </Pressable>
+                  </View>
                 </View>
               </View>
             );
@@ -434,6 +491,7 @@ export function NativeCoachChatScreen({
     s,
     scrollToBottom,
     theme.colors,
+    toggleLike,
   ]);
 
   return (
@@ -650,8 +708,34 @@ function createStyles(mode: ThemeMode, bottomInset: number) {
     bubbleOther: { backgroundColor: c.surface, borderWidth: 1, borderColor: c.borderSoft, borderBottomLeftRadius: 5 },
     messageText: { fontFamily: F.regular, fontSize: 15, lineHeight: 21, color: c.textPrimary },
     messageTextMine: { color: c.primarySoftText },
-    timestamp: { fontFamily: F.medium, fontSize: 10, color: c.textMuted, marginTop: 4, marginLeft: 3 },
-    timestampMine: { marginRight: 3 },
+    timestamp: { fontFamily: F.medium, fontSize: 10, color: c.textMuted },
+    timestampMine: { marginRight: 0 },
+    messageMetaRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 8,
+      marginLeft: 3,
+      marginTop: 4,
+    },
+    messageMetaRowMine: {
+      justifyContent: "flex-end",
+      marginLeft: 0,
+      marginRight: 3,
+    },
+    likeButton: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 4,
+      paddingVertical: 2,
+    },
+    likeCount: {
+      fontFamily: F.bold,
+      fontSize: 11,
+      color: c.textMuted,
+    },
+    likeCountActive: {
+      color: c.primary,
+    },
     inlineError: {
       fontFamily: F.medium,
       fontSize: 13,

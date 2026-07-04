@@ -13,6 +13,7 @@ interface PresaleLead {
   email: string | null;
   source: string | null;
   notified_at: string | null;
+  email_notified_at?: string | null;
   created_at: string;
 }
 
@@ -21,7 +22,11 @@ interface PresaleResponse {
   total: number;
   notified: number;
   pending?: number;
+  email_total?: number;
+  email_notified?: number;
+  email_pending?: number;
   sms_configured?: boolean;
+  email_configured?: boolean;
   leads: PresaleLead[];
 }
 
@@ -56,6 +61,12 @@ function defaultBlastMessage(coachName: string, handle: string | null | undefine
   const label = coachName.trim() || "your coach";
   const url = storefrontUrl(handle);
   return `{name}, ${label}'s coaching is live on FitFo 🔥 lock in your spot: ${url}\n\nreply STOP to opt out.`;
+}
+
+function defaultEmailBlastMessage(coachName: string, handle: string | null | undefined): string {
+  const label = coachName.trim() || "your coach";
+  const url = storefrontUrl(handle);
+  return `{name}, it's started — join ${label} now: ${url}`;
 }
 
 function manualTextMessage(
@@ -113,13 +124,28 @@ export function CoachPresalePanel({
   const [copied, setCopied] = useState(false);
 
   const [message, setMessage] = useState(() => defaultBlastMessage(displayName, coachHandle));
+  const [emailMessage, setEmailMessage] = useState(() =>
+    defaultEmailBlastMessage(displayName, coachHandle),
+  );
   const [onlyPending, setOnlyPending] = useState(true);
+  const [emailOnlyPending, setEmailOnlyPending] = useState(true);
   const [blastBusy, setBlastBusy] = useState(false);
+  const [emailBusy, setEmailBusy] = useState(false);
   const [blastError, setBlastError] = useState<string | null>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
   const [blastResult, setBlastResult] = useState<BlastResult | null>(null);
+  const [emailResult, setEmailResult] = useState<BlastResult | null>(null);
 
   const pending = useMemo(
     () => data?.pending ?? (data ? data.total - data.notified : 0),
+    [data],
+  );
+  const emailPending = useMemo(
+    () => data?.email_pending ?? 0,
+    [data],
+  );
+  const emailTotal = useMemo(
+    () => data?.email_total ?? 0,
     [data],
   );
 
@@ -145,6 +171,7 @@ export function CoachPresalePanel({
 
   useEffect(() => {
     setMessage(defaultBlastMessage(displayName, coachHandle));
+    setEmailMessage(defaultEmailBlastMessage(displayName, coachHandle));
   }, [displayName, coachHandle]);
 
   const toggle = useCallback(async () => {
@@ -207,7 +234,43 @@ export function CoachPresalePanel({
     [coachId, message, onlyPending, pending, data?.total, load],
   );
 
+  const submitEmailBlast = useCallback(
+    async (dryRun: boolean) => {
+      const target = emailOnlyPending ? emailPending : emailTotal;
+      if (!dryRun) {
+        const ok = window.confirm(
+          `Send this email to ${target} signup${target === 1 ? "" : "s"} now? This delivers in the background.`,
+        );
+        if (!ok) return;
+      }
+      setEmailBusy(true);
+      setEmailError(null);
+      setEmailResult(null);
+      try {
+        const res = await coachAdminApi<BlastResult & { detail?: string }>(
+          `/api/admin/coaching/coaches/${coachId}/presale/email-blast`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              message: emailMessage.trim(),
+              only_pending: emailOnlyPending,
+              dry_run: dryRun,
+            }),
+          },
+        );
+        setEmailResult(res);
+        if (!dryRun) void load();
+      } catch (e) {
+        setEmailError(e instanceof Error ? e.message : "Email blast failed.");
+      } finally {
+        setEmailBusy(false);
+      }
+    },
+    [coachId, emailMessage, emailOnlyPending, emailPending, emailTotal, load],
+  );
+
   const canBlast = !blastBusy && message.trim().length > 0;
+  const canEmailBlast = !emailBusy && emailMessage.trim().length > 0;
   const seg = segmentEstimate(message);
 
   return (
@@ -216,7 +279,7 @@ export function CoachPresalePanel({
         <div>
           <h2 className="text-lg font-bold text-text-primary">Presale interest</h2>
           <p className="mt-0.5 text-sm text-text-muted">
-            Pre-launch signups (phone, no payment) for the launch-day text blast.
+            Pre-launch signups (phone + email) for launch-day SMS and email blasts.
           </p>
         </div>
         <button
@@ -268,6 +331,7 @@ export function CoachPresalePanel({
           </div>
 
           {data.leads.length > 0 ? (
+            <>
             <div className="mt-6 rounded-xl border border-border-soft bg-surface-muted/40 p-4 sm:p-5">
               <p className="text-xs font-semibold uppercase tracking-[0.22em] text-primary">
                 Twilio SMS
@@ -366,6 +430,116 @@ export function CoachPresalePanel({
                 </div>
               ) : null}
             </div>
+
+            <div className="mt-6 rounded-xl border border-border-soft bg-surface-muted/40 p-4 sm:p-5">
+              <p className="text-xs font-semibold uppercase tracking-[0.22em] text-indigo-300">
+                Resend email
+              </p>
+              <h3 className="mt-1 text-base font-bold text-text-primary">Launch email blast</h3>
+              <p className="mt-1 text-sm text-text-muted">
+                Email leads with an address that it&apos;s started — join now.
+              </p>
+
+              {data.email_configured === false ? (
+                <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+                  Resend isn&apos;t configured on the API yet. Set{" "}
+                  <code className="font-mono">RESEND_API_KEY</code> to enable email blasts.
+                </div>
+              ) : null}
+
+              <div className="mt-4 flex flex-wrap items-center gap-4 text-sm text-text-muted">
+                <span>
+                  <strong className="text-text-primary">{emailTotal}</strong> with email
+                </span>
+                <span>
+                  <strong className="text-text-primary">{emailPending}</strong> unsent
+                </span>
+              </div>
+
+              <div className="mt-4">
+                <div className="flex items-baseline justify-between">
+                  <label
+                    htmlFor="presale-email-blast-message"
+                    className="text-sm font-semibold text-text-primary"
+                  >
+                    Message
+                  </label>
+                  <span className="text-xs text-text-muted">
+                    {emailMessage.length}/{MESSAGE_MAX}
+                  </span>
+                </div>
+                <textarea
+                  id="presale-email-blast-message"
+                  value={emailMessage}
+                  maxLength={MESSAGE_MAX}
+                  onChange={(e) => setEmailMessage(e.target.value)}
+                  rows={4}
+                  className="mt-2 w-full resize-none rounded-xl border border-border bg-surface px-4 py-3 text-sm text-text-primary outline-none focus:border-primary/50"
+                />
+                <p className="mt-1.5 text-xs text-text-muted">
+                  Tip: use <code className="font-mono">{"{name}"}</code> for each person&apos;s first name.
+                </p>
+              </div>
+
+              <label className="mt-3 flex w-fit cursor-pointer items-center gap-2.5 text-sm text-text-secondary">
+                <input
+                  type="checkbox"
+                  checked={emailOnlyPending}
+                  onChange={(e) => setEmailOnlyPending(e.target.checked)}
+                  className="h-4 w-4 accent-primary"
+                />
+                Only people not emailed yet ({emailPending})
+              </label>
+
+              <div className="mt-4 flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  disabled={!canEmailBlast}
+                  onClick={() => void submitEmailBlast(true)}
+                  className="rounded-full border border-border-soft bg-surface px-4 py-2 text-xs font-semibold text-text-primary transition hover:border-primary/40 disabled:opacity-50"
+                >
+                  {emailBusy ? "Working…" : "Preview audience"}
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    !canEmailBlast ||
+                    data.email_configured === false ||
+                    emailTotal === 0
+                  }
+                  onClick={() => void submitEmailBlast(false)}
+                  className="rounded-full bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50"
+                >
+                  {emailBusy ? "Working…" : "Send email now"}
+                </button>
+              </div>
+
+              {emailError ? (
+                <p className="mt-3 text-sm text-red-300">{emailError}</p>
+              ) : null}
+
+              {emailResult ? (
+                <div
+                  className={`mt-3 rounded-lg border px-3 py-3 text-sm ${
+                    emailResult.dry_run
+                      ? "border-border-soft bg-surface text-text-secondary"
+                      : "border-indigo-500/30 bg-indigo-500/10 text-text-primary"
+                  }`}
+                >
+                  <p className="font-semibold">
+                    {emailResult.dry_run
+                      ? "Preview — nothing was sent"
+                      : "Queued ✓ — emailing in the background"}
+                  </p>
+                  <p className="mt-1">
+                    {emailResult.dry_run ? "Would email" : "Emailing"}:{" "}
+                    <strong>{emailResult.candidates}</strong> signup
+                    {emailResult.candidates === 1 ? "" : "s"}
+                  </p>
+                </div>
+              ) : null}
+            </div>
+            </>
           ) : null}
 
           {data.leads.length === 0 ? (
@@ -394,9 +568,20 @@ export function CoachPresalePanel({
                         <td className="px-3 py-2 text-text-secondary">{l.email || "—"}</td>
                         <td className="px-3 py-2 text-text-muted">{fmtDate(l.created_at)}</td>
                         <td className="px-3 py-2">
-                          <span className={l.notified_at ? "text-text-muted" : "text-primary"}>
-                            {l.notified_at ? "Notified" : "Waiting"}
-                          </span>
+                          <div className="flex flex-col gap-0.5 text-xs">
+                            <span className={l.notified_at ? "text-text-muted" : "text-primary"}>
+                              SMS: {l.notified_at ? "Sent" : "Waiting"}
+                            </span>
+                            {l.email ? (
+                              <span
+                                className={
+                                  l.email_notified_at ? "text-text-muted" : "text-indigo-300"
+                                }
+                              >
+                                Email: {l.email_notified_at ? "Sent" : "Waiting"}
+                              </span>
+                            ) : null}
+                          </div>
                         </td>
                         <td className="px-3 py-2">
                           {href ? (

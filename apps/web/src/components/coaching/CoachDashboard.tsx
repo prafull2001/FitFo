@@ -36,10 +36,11 @@ import { PersonalWelcomeCard } from "./PersonalWelcomeCard";
 import { findRosterClientMatch, applyWelcomeSentToClients } from "@/lib/coachPersonalWelcome";
 import {
   buildClientWorkoutActivity,
-  coachingSessionTitle,
+  resolveClientWorkoutDetail,
   workoutsThisWeekCount,
 } from "@/lib/coachClientWorkouts";
 import { ClientIntakePanel } from "./ClientIntakePanel";
+import { ClientWorkoutLogDetail, WorkoutListRow } from "./ClientWorkoutLogDetail";
 
 import {
   CoachingApiError,
@@ -112,6 +113,15 @@ function clientLabel(c: { preferred_name?: string | null; name?: string | null }
   return c.preferred_name || c.name || "Unnamed";
 }
 
+function sortClientsByLastActivity(clients: CohortClient[]): CohortClient[] {
+  return [...clients].sort((a, b) => {
+    const left = a.last_activity_at ?? "";
+    const right = b.last_activity_at ?? "";
+    if (left !== right) return right.localeCompare(left);
+    return clientLabel(a).localeCompare(clientLabel(b));
+  });
+}
+
 function clearClientMessageUnread<T extends CohortClient>(client: T): T {
   return {
     ...client,
@@ -171,6 +181,7 @@ export function CoachDashboard() {
   const [justOnboarded, setJustOnboarded] = useState(false);
   const [showAddClient, setShowAddClient] = useState(false);
   const [programClientId, setProgramClientId] = useState<string | null>(null);
+  const [programReviewClientId, setProgramReviewClientId] = useState<string | null>(null);
   const [messageClientId, setMessageClientId] = useState<string | null>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [profileInitialTab, setProfileInitialTab] = useState<ProfileTab>("intake");
@@ -206,6 +217,16 @@ export function CoachDashboard() {
     },
     [overview?.clients],
   );
+
+  const openPlanReview = useCallback((clientId: string) => {
+    const id = clientId.trim();
+    if (!id) return;
+    setSelected(null);
+    setSelectedLead(null);
+    setProfileInitialTab("intake");
+    setProgramReviewClientId(id);
+    setView("programs");
+  }, []);
 
   const load = useCallback(async (mode: "initial" | "refresh" = "initial") => {
     if (mode === "refresh") {
@@ -379,6 +400,16 @@ export function CoachDashboard() {
   useEffect(() => {
     if (!overview || typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
+    const viewParam = params.get("view")?.trim();
+    const reviewClientId = params.get("review_client_id")?.trim();
+    if (viewParam === "programs") {
+      setSelected(null);
+      setSelectedLead(null);
+      setView("programs");
+      if (reviewClientId) {
+        setProgramReviewClientId(reviewClientId);
+      }
+    }
     const clientId = params.get("client_id")?.trim();
     if (!clientId) return;
     const tabParam = params.get("tab");
@@ -473,11 +504,12 @@ export function CoachDashboard() {
 
   const filteredClients = useMemo(() => {
     const list = overview?.clients ?? [];
-    if (!search.trim()) return list;
-    const q = search.trim().toLowerCase();
-    return list.filter((c) =>
-      `${clientLabel(c)} ${c.email ?? ""}`.toLowerCase().includes(q),
-    );
+    const filtered = !search.trim()
+      ? list
+      : list.filter((c) =>
+          `${clientLabel(c)} ${c.email ?? ""}`.toLowerCase().includes(search.trim().toLowerCase()),
+        );
+    return sortClientsByLastActivity(filtered);
   }, [overview?.clients, search]);
 
   const filteredLeads = useMemo(() => {
@@ -740,6 +772,12 @@ export function CoachDashboard() {
               onOpenClient={(clientId, tab = "checkins") => {
                 void openClientProfile(clientId, tab);
               }}
+              onOpenPlanReview={openPlanReview}
+              onViewPrograms={() => {
+                setSelected(null);
+                setSelectedLead(null);
+                setView("programs");
+              }}
             />
             <button
               type="button"
@@ -886,7 +924,12 @@ export function CoachDashboard() {
                 />
               </div>
             ) : view === "programs" ? (
-              <ProgramsPanel clients={rosterForPrograms} initialClientId={programClientId} />
+              <ProgramsPanel
+                clients={rosterForPrograms}
+                initialClientId={programClientId}
+                initialReviewClientId={programReviewClientId}
+                onInitialReviewHandled={() => setProgramReviewClientId(null)}
+              />
             ) : view === "messages" ? (
               <CoachMessagesPanel
                 clients={rosterForPrograms}
@@ -958,12 +1001,16 @@ function NotificationsBell({
   onViewClients,
   onOpenMessage,
   onOpenClient,
+  onOpenPlanReview,
+  onViewPrograms,
 }: {
   items: CoachNotification[];
   unread: number;
   onViewClients: () => void;
   onOpenMessage?: (clientId: string) => void;
   onOpenClient?: (clientId: string, tab?: ProfileTab) => void;
+  onOpenPlanReview?: (clientId: string) => void;
+  onViewPrograms?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [localUnread, setLocalUnread] = useState(unread);
@@ -1023,12 +1070,21 @@ function NotificationsBell({
                   type="button"
                   onClick={() => {
                     setOpen(false);
-                    if (n.kind === "weekly_checkin" && n.client_id && onOpenClient) {
-                      onOpenClient(n.client_id, "checkins");
-                    } else if (n.kind === "workout_completed" && n.client_id && onOpenClient) {
-                      onOpenClient(n.client_id, "logs");
-                    } else if (n.kind === "new_client" && n.client_id && onOpenMessage) {
-                      onOpenMessage(n.client_id);
+                    const clientId = n.client_id?.trim();
+                    if (n.kind === "plan_needs_review") {
+                      if (clientId && onOpenPlanReview) {
+                        onOpenPlanReview(clientId);
+                      } else {
+                        onViewPrograms?.();
+                      }
+                      return;
+                    }
+                    if (n.kind === "weekly_checkin" && clientId && onOpenClient) {
+                      onOpenClient(clientId, "checkins");
+                    } else if (n.kind === "workout_completed" && clientId && onOpenClient) {
+                      onOpenClient(clientId, "logs");
+                    } else if (n.kind === "new_client" && clientId && onOpenMessage) {
+                      onOpenMessage(clientId);
                     } else if (n.kind === "new_client") {
                       onViewClients();
                     }
@@ -1442,6 +1498,16 @@ function ClientProfileScreen({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<ProfileTab>(initialTab);
+  const [selectedWorkoutId, setSelectedWorkoutId] = useState<string | null>(null);
+
+  const selectedWorkout = useMemo(() => {
+    if (!data || !selectedWorkoutId) return null;
+    return resolveClientWorkoutDetail(data, selectedWorkoutId);
+  }, [data, selectedWorkoutId]);
+
+  const toggleWorkoutSelection = useCallback((workoutId: string) => {
+    setSelectedWorkoutId((current) => (current === workoutId ? null : workoutId));
+  }, []);
 
   useEffect(() => {
     setTab(initialTab);
@@ -1530,7 +1596,14 @@ function ClientProfileScreen({
         ) : data ? (
           <>
             <div className="mb-5">
-              <RecentWorkoutsPanel data={data} onViewAll={() => setTab("logs")} />
+              <RecentWorkoutsPanel
+                data={data}
+                selectedWorkoutId={selectedWorkoutId}
+                selectedWorkout={selectedWorkout}
+                onViewAll={() => setTab("logs")}
+                onSelectWorkout={toggleWorkoutSelection}
+                onCloseWorkout={() => setSelectedWorkoutId(null)}
+              />
             </div>
             {tab === "intake" ? (
               <ClientIntakePanel
@@ -1545,7 +1618,13 @@ function ClientProfileScreen({
             ) : tab === "program" ? (
               <ProgramTab data={data} onBuildProgram={onBuildProgram} />
             ) : tab === "logs" ? (
-              <LogsTab data={data} />
+              <LogsTab
+                data={data}
+                selectedWorkoutId={selectedWorkoutId}
+                selectedWorkout={selectedWorkout}
+                onSelectWorkout={toggleWorkoutSelection}
+                onCloseWorkout={() => setSelectedWorkoutId(null)}
+              />
             ) : (
               <CheckinsTab
                 data={data}
@@ -1580,10 +1659,18 @@ function EmptyNote({ children }: { children: ReactNode }) {
 
 function RecentWorkoutsPanel({
   data,
+  selectedWorkoutId,
+  selectedWorkout,
   onViewAll,
+  onSelectWorkout,
+  onCloseWorkout,
 }: {
   data: ClientDeepDive;
+  selectedWorkoutId?: string | null;
+  selectedWorkout?: ReturnType<typeof resolveClientWorkoutDetail>;
   onViewAll: () => void;
+  onSelectWorkout?: (workoutId: string) => void;
+  onCloseWorkout?: () => void;
 }) {
   const activities = useMemo(
     () =>
@@ -1612,24 +1699,27 @@ function RecentWorkoutsPanel({
           </p>
           <div className="space-y-2">
             {activities.map((item) => (
-              <div
+              <WorkoutListRow
                 key={item.id}
-                className="flex items-center justify-between gap-3 rounded-lg border border-border-soft bg-surface-muted px-3 py-2.5"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-text-primary">{item.title}</p>
-                  <p className="text-xs text-text-muted">
-                    {relativeTime(item.completedAt)}
-                    {item.durationMin ? ` · ${item.durationMin} min` : ""}
-                    {item.setCount ? ` · ${item.setCount} sets` : ""}
-                  </p>
-                </div>
-                <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
-                  {item.source === "coaching" ? "Program" : "App"}
-                </span>
-              </div>
+                title={item.title}
+                subtitle={[
+                  relativeTime(item.completedAt),
+                  item.durationMin ? `${item.durationMin} min` : null,
+                  item.setCount ? `${item.setCount} sets` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                source={item.source}
+                selected={selectedWorkoutId === item.id}
+                onClick={() => onSelectWorkout?.(item.id)}
+              />
             ))}
           </div>
+          {selectedWorkout ? (
+            <div className="mt-3">
+              <ClientWorkoutLogDetail detail={selectedWorkout} onClose={onCloseWorkout} />
+            </div>
+          ) : null}
           <button
             type="button"
             onClick={onViewAll}
@@ -1864,30 +1954,31 @@ function ProgramTab({
   );
 }
 
-function LogsTab({ data }: { data: ClientDeepDive }) {
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+function LogsTab({
+  data,
+  selectedWorkoutId,
+  selectedWorkout,
+  onSelectWorkout,
+  onCloseWorkout,
+}: {
+  data: ClientDeepDive;
+  selectedWorkoutId?: string | null;
+  selectedWorkout?: ReturnType<typeof resolveClientWorkoutDetail>;
+  onSelectWorkout?: (workoutId: string) => void;
+  onCloseWorkout?: () => void;
+}) {
+  const activities = useMemo(
+    () =>
+      buildClientWorkoutActivity({
+        workouts: data.workouts,
+        workout_logs: data.workout_logs,
+        mobile: data.mobile,
+        limit: 50,
+      }),
+    [data],
+  );
 
-  const logsBySession = useMemo(() => {
-    const map = new Map<string, Record<string, unknown>[]>();
-    for (const log of data.workout_logs ?? []) {
-      const sid = gstr(log, "session_id");
-      if (!sid) continue;
-      const arr = map.get(sid) ?? [];
-      arr.push(log);
-      map.set(sid, arr);
-    }
-    return map;
-  }, [data.workout_logs]);
-
-  const sessions = useMemo(() => {
-    return [...data.workouts].sort((a, b) => {
-      const ta = new Date(gstr(a, "completed_at") || gstr(a, "scheduled_for") || 0).getTime();
-      const tb = new Date(gstr(b, "completed_at") || gstr(b, "scheduled_for") || 0).getTime();
-      return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
-    });
-  }, [data.workouts]);
-
-  if (!sessions.length) {
+  if (!activities.length) {
     return (
       <ProfileCard>
         <EmptyNote>No workout sessions logged yet.</EmptyNote>
@@ -1895,109 +1986,32 @@ function LogsTab({ data }: { data: ClientDeepDive }) {
     );
   }
 
-  const toggle = (id: string) =>
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  if (selectedWorkout) {
+    return (
+      <div className="space-y-3">
+        <ClientWorkoutLogDetail detail={selectedWorkout} onClose={onCloseWorkout} />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-2.5">
-      {sessions.map((s, i) => {
-        const sid = gstr(s, "id");
-        const sets = logsBySession.get(sid) ?? [];
-        const isOpen = expanded.has(sid);
-        const when = gv(s, "completed_at") || gv(s, "scheduled_for");
-        const completed = Boolean(gv(s, "completed_at"));
-        const title = completed ? coachingSessionTitle(s as Record<string, unknown>) : "Scheduled session";
-        return (
-          <div key={sid || i} className="rounded-xl border border-border-soft bg-surface">
-            <button
-              onClick={() => sid && toggle(sid)}
-              className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
-            >
-              <div>
-                <p className="text-sm font-semibold text-text-primary">
-                  {title}
-                  {!completed && gv(s, "day") ? (
-                    <span className="text-text-muted"> · Day {gstr(s, "day")}</span>
-                  ) : null}
-                </p>
-                <p className="text-xs text-text-muted">
-                  {fmtDate(when)}
-                  {completed && gv(s, "duration_min") ? ` · ${gstr(s, "duration_min")} min` : ""}
-                  {completed ? " · Completed" : " · Scheduled"}
-                  {gv(s, "rating") ? ` · rated ${gstr(s, "rating")}/5` : ""}
-                  {sets.length ? ` · ${sets.length} sets` : ""}
-                </p>
-              </div>
-              <span className="shrink-0 text-xs text-text-muted">{isOpen ? "Hide" : "View sets"}</span>
-            </button>
-            {isOpen ? (
-              <div className="border-t border-border-soft px-4 py-3">
-                {gv(s, "notes") ? (
-                  <p className="mb-2 text-sm text-text-secondary">{gstr(s, "notes")}</p>
-                ) : null}
-                {sets.length ? (
-                  <table className="w-full text-left text-sm">
-                    <thead>
-                      <tr className="text-[11px] uppercase tracking-wide text-text-muted">
-                        <th className="py-1 pr-3 font-semibold">Exercise</th>
-                        <th className="py-1 pr-3 font-semibold">Set</th>
-                        <th className="py-1 pr-3 font-semibold">Reps</th>
-                        <th className="py-1 pr-3 font-semibold">Weight</th>
-                        <th className="py-1 font-semibold">RPE</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {[...sets]
-                        .sort((a, b) => (gnum(a, "set_number") ?? 0) - (gnum(b, "set_number") ?? 0))
-                        .map((log, li) => {
-                          const editedAt = gstr(log, "edited_at");
-                          const originalReps = gnum(log, "original_reps");
-                          const originalWeight = gnum(log, "original_weight_lbs");
-                          const editedTitle = editedAt
-                            ? [
-                                originalWeight != null ? `was ${originalWeight} lb` : null,
-                                originalReps != null ? `was ${originalReps} reps` : null,
-                              ]
-                                .filter(Boolean)
-                                .join(", ") || "edited by client"
-                            : undefined;
-                          return (
-                            <tr key={li} className="border-t border-border-soft/60">
-                              <td className="py-1.5 pr-3 text-text-primary">
-                                {gstr(log, "exercise_name")}
-                                {editedAt ? (
-                                  <span
-                                    className="ml-1.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary"
-                                    title={editedTitle}
-                                  >
-                                    Edited
-                                  </span>
-                                ) : null}
-                              </td>
-                              <td className="py-1.5 pr-3 text-text-secondary">{gstr(log, "set_number") || "—"}</td>
-                              <td className="py-1.5 pr-3 text-text-secondary">{gstr(log, "reps") || "—"}</td>
-                              <td className="py-1.5 pr-3 text-text-secondary">
-                                {gnum(log, "weight_lbs") != null ? `${gstr(log, "weight_lbs")} lb` : "—"}
-                              </td>
-                              <td className="py-1.5 text-text-secondary">{gstr(log, "rpe") || "—"}</td>
-                            </tr>
-                          );
-                        })}
-                    </tbody>
-                  </table>
-                ) : (
-                  <EmptyNote>No set-by-set logs recorded for this session.</EmptyNote>
-                )}
-              </div>
-            ) : null}
-          </div>
-        );
-      })}
+      {activities.map((item) => (
+        <WorkoutListRow
+          key={item.id}
+          title={item.title}
+          subtitle={[
+            fmtDate(item.completedAt),
+            item.durationMin ? `${item.durationMin} min` : null,
+            item.setCount ? `${item.setCount} sets` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          source={item.source}
+          selected={selectedWorkoutId === item.id}
+          onClick={() => onSelectWorkout?.(item.id)}
+        />
+      ))}
     </div>
   );
 }
@@ -2493,6 +2507,7 @@ function initialsFrom(name: string): string {
 type AgoraClient = import("agora-rtc-sdk-ng").IAgoraRTCClient;
 type AgoraLocalTrack = import("agora-rtc-sdk-ng").ILocalTrack;
 type AgoraCameraTrack = import("agora-rtc-sdk-ng").ICameraVideoTrack;
+type AgoraRemoteUser = import("agora-rtc-sdk-ng").IAgoraRTCRemoteUser;
 
 function CoachLiveControl({ coachId }: { coachId: string }) {
   const [current, setCurrent] = useState<CoachLiveSession | null>(null);
@@ -2618,10 +2633,52 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
     }
     const client = AgoraRTC.createClient({ mode: "live", codec: "h264", role: "host" });
     clientRef.current = client;
+
+    const playCoHostAudio = (user: AgoraRemoteUser) => {
+      if (!user.audioTrack) return;
+      try {
+        user.audioTrack.play();
+      } catch {
+        /* browser autoplay policies — audio still routes once allowed */
+      }
+    };
+
+    const subscribeCoHostAudio = async (user: AgoraRemoteUser) => {
+      if (!user.hasAudio) return;
+      await client.subscribe(user, "audio");
+      playCoHostAudio(user);
+    };
+
+    client.on("user-published", async (user, mediaType) => {
+      if (mediaType !== "audio") return;
+      try {
+        await subscribeCoHostAudio(user);
+      } catch (err) {
+        logCoachLiveSetup("warn", "cohost_audio_subscribe_failed", {
+          coachId,
+          sessionId: payload.session_id,
+          uid: user.uid,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    });
+
     await client.setClientRole("host");
     try {
       await client.join(payload.app_id, payload.channel, payload.token, payload.uid);
       await client.publish(tracks);
+      for (const user of client.remoteUsers) {
+        try {
+          await subscribeCoHostAudio(user);
+        } catch (err) {
+          logCoachLiveSetup("warn", "cohost_audio_subscribe_failed", {
+            coachId,
+            sessionId: payload.session_id,
+            uid: user.uid,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
     } catch (err) {
       throw toCoachLiveSetupError(err, "connecting");
     }

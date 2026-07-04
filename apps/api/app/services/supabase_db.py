@@ -23,6 +23,9 @@ from app.services.http_cache import TtlCacheMap
 
 _LOG = logging.getLogger(__name__)
 _PROFILE_CACHE: TtlCacheMap[Optional[Dict[str, Any]]] = TtlCacheMap(60.0)
+# Login preflight only needs a boolean — cache to avoid hammering Supabase on
+# repeated account-status checks during OTP entry.
+_PHONE_EXISTS_CACHE: TtlCacheMap[bool] = TtlCacheMap(120.0)
 
 # Supabase's edge silently closes idle keep-alive connections. When a request
 # reuses one of those already-dead pooled connections, httpx fails immediately
@@ -1169,15 +1172,19 @@ def increment_ai_coach_usage(user_id: str, session_key: str) -> int:
     return next_count
 
 
-def list_completed_workouts(user_id: str) -> List[Dict[str, Any]]:
+def list_completed_workouts(
+    user_id: str, *, limit: Optional[int] = None
+) -> List[Dict[str, Any]]:
     supa = get_supabase()
-    result = (
+    query = (
         supa.table("completed_workouts")
         .select("*")
         .eq("user_id", user_id)
         .order("completed_at", desc=True)
-        .execute()
     )
+    if limit is not None:
+        query = query.limit(limit)
+    result = query.execute()
     return list(result.data or [])
 
 
@@ -1199,6 +1206,79 @@ def fetch_lift_set_logs_latest_snapshot(user_id: str) -> List[Dict[str, Any]]:
             patch["weight_lbs"] = float(wl)
         normalized.append(patch)
     return normalized
+
+
+def fetch_streak_leaderboard(
+    user_id: str,
+    *,
+    limit: int = 50,
+) -> List[Dict[str, Any]]:
+    """Workout-streak ranking: consecutive-day streaks, top N plus the caller's row."""
+    supa = get_supabase()
+    result = supa.rpc(
+        "streak_leaderboard",
+        {
+            "p_user_id": user_id,
+            "p_limit": limit,
+        },
+    ).execute()
+    return [row for row in (result.data or []) if isinstance(row, dict)]
+
+
+def fetch_live_workout_leaderboard(
+    user_id: str,
+    *,
+    limit: int = 50,
+) -> List[Dict[str, Any]]:
+    """Athletes mid-workout with a fresh heartbeat, longest session first."""
+    supa = get_supabase()
+    result = supa.rpc(
+        "live_workout_leaderboard",
+        {
+            "p_user_id": user_id,
+            "p_limit": limit,
+        },
+    ).execute()
+    return [row for row in (result.data or []) if isinstance(row, dict)]
+
+
+def upsert_active_workout_presence(
+    user_id: str,
+    *,
+    title: str,
+    started_at: str,
+    is_paused: bool,
+    exercise_count: int,
+    completed_set_count: int,
+    total_set_count: int,
+) -> Dict[str, Any]:
+    supa = get_supabase()
+    now = datetime.now(timezone.utc).isoformat()
+    payload = {
+        "user_id": user_id,
+        "title": title,
+        "started_at": started_at,
+        "is_paused": is_paused,
+        "exercise_count": exercise_count,
+        "completed_set_count": completed_set_count,
+        "total_set_count": total_set_count,
+        "last_seen_at": now,
+        "updated_at": now,
+    }
+    result = (
+        supa.table("active_workout_sessions")
+        .upsert(payload, on_conflict="user_id")
+        .execute()
+    )
+    rows = result.data or []
+    if not rows:
+        raise RuntimeError("active_workout_sessions upsert returned no data")
+    return rows[0]
+
+
+def clear_active_workout_presence(user_id: str) -> None:
+    supa = get_supabase()
+    supa.table("active_workout_sessions").delete().eq("user_id", user_id).execute()
 
 
 def create_completed_workout(
@@ -1297,18 +1377,59 @@ def delete_completed_workout(completed_workout_id: str, *, user_id: str) -> None
 
 def get_profile_by_phone(phone: str) -> Optional[Dict[str, Any]]:
     """Resolve profile from raw user input; canonical E.164 first, then legacy heuristic."""
+    keys = _profile_phone_lookup_keys(phone)
+    if not keys:
+        return None
     supa = get_supabase()
-    for normalized_phone in _profile_phone_lookup_keys(phone):
-        result = (
-            supa.table("profiles")
-            .select(PROFILE_SELECT_FIELDS)
-            .eq("phone", normalized_phone)
-            .limit(1)
-            .execute()
-        )
-        if result.data:
-            return _attach_profile_onboarding(result.data[0])
-    return None
+    result = (
+        supa.table("profiles")
+        .select(PROFILE_SELECT_FIELDS)
+        .in_("phone", keys)
+        .limit(1)
+        .execute()
+    )
+    if not result.data:
+        return None
+    return _attach_profile_onboarding(result.data[0])
+
+
+def _profile_exists_uncached(phone: str) -> bool:
+    """Single lightweight query — no onboarding hydration."""
+    keys = _profile_phone_lookup_keys(phone)
+    if not keys:
+        return False
+    supa = get_supabase()
+    result = (
+        supa.table("profiles")
+        .select("id")
+        .in_("phone", keys)
+        .limit(1)
+        .execute()
+    )
+    return bool(result.data)
+
+
+def profile_exists_by_phone(phone: str) -> bool:
+    """Fast existence check for login/signup preflight (``/auth/account-status``)."""
+    try:
+        cache_key = normalize_phone_number(phone)
+    except ValueError:
+        cache_key = (phone or "").strip()
+    if not cache_key:
+        return False
+    return _PHONE_EXISTS_CACHE.get_or_load(
+        cache_key, lambda: _profile_exists_uncached(phone)
+    )
+
+
+def clear_profile_exists_cache_for_phone(phone: str) -> None:
+    """Drop cached existence after signup so the next account-status is fresh."""
+    for key in _profile_phone_lookup_keys(phone):
+        _PHONE_EXISTS_CACHE.invalidate(key)
+    try:
+        _PHONE_EXISTS_CACHE.invalidate(normalize_phone_number(phone))
+    except ValueError:
+        pass
 
 
 def _fetch_profile_by_id(profile_id: str) -> Optional[Dict[str, Any]]:
@@ -1557,6 +1678,7 @@ def create_profile(*, full_name: str, phone: str) -> Dict[str, Any]:
     result = supa.table("profiles").insert(payload).execute()
     if not result.data:
         raise RuntimeError("Supabase insert (profiles) returned no data")
+    clear_profile_exists_cache_for_phone(normalized_phone)
     return _attach_profile_onboarding(result.data[0])
 
 

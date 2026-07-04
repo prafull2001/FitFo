@@ -7,6 +7,7 @@ persisted: we only ever return a draft for the app to show and let the user edit
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import tempfile
@@ -18,9 +19,9 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, s
 from app.routers.deps import require_profile_id
 from app.data import exercise_catalog as exercise_catalog_data
 from app.schemas.voice_workouts import VoiceDraftPayload, VoiceDraftResponse
-from app.services import recovery_map, supabase_db, voice_workout
-from app.services.rate_limit import voice_draft_limiter
+from app.services import recovery_map, supabase_db, voice_workout, whisper
 from app.services.whisper import WhisperError
+from app.services.rate_limit import voice_draft_limiter
 
 router = APIRouter(prefix="/workouts", tags=["workouts"])
 
@@ -94,7 +95,9 @@ def _parse_existing_draft(raw: Optional[str]) -> Optional[Dict[str, Any]]:
 
 def _recovery_block(profile_id: str) -> str:
     try:
-        completed = supabase_db.list_completed_workouts(profile_id)
+        # build_prompt_context only scores the 60 most recent workouts, so
+        # don't pull the user's whole history just to throw most of it away.
+        completed = supabase_db.list_completed_workouts(profile_id, limit=60)
         return recovery_map.build_prompt_context(completed).prompt_block
     except Exception as exc:  # noqa: BLE001 — recovery is best-effort context
         _log.warning("[voice-draft] recovery context unavailable: %s", exc)
@@ -134,12 +137,6 @@ async def create_voice_draft(
         )
 
     existing_plan = _parse_existing_draft(existingWorkoutDraft)
-    profile = supabase_db.get_profile_by_id(profile_id)
-    recovery_block = _recovery_block(profile_id)
-    onboarding = (profile or {}).get("onboarding") or {}
-    profile_equipment = exercise_catalog_data.normalize_equipment_list(
-        onboarding.get("available_equipment") or []
-    )
 
     tmp_path: Optional[Path] = None
     try:
@@ -147,8 +144,27 @@ async def create_voice_draft(
             tmp.write(raw)
             tmp_path = Path(tmp.name)
 
-        result = await voice_workout.create_voice_draft(
-            tmp_path,
+        # Transcription is the long pole, so kick it off immediately and load
+        # the profile + recovery context (blocking Supabase HTTP calls) in
+        # worker threads while it runs, instead of one after another.
+        transcription_task = asyncio.create_task(whisper.transcribe_file(tmp_path))
+        try:
+            profile, recovery_block = await asyncio.gather(
+                asyncio.to_thread(supabase_db.get_profile_by_id, profile_id),
+                asyncio.to_thread(_recovery_block, profile_id),
+            )
+            transcription = await transcription_task
+        except BaseException:
+            transcription_task.cancel()
+            raise
+
+        onboarding = (profile or {}).get("onboarding") or {}
+        profile_equipment = exercise_catalog_data.normalize_equipment_list(
+            onboarding.get("available_equipment") or []
+        )
+
+        result = await voice_workout.draft_from_transcription(
+            transcription,
             source=source,
             profile=profile,
             recovery_block=recovery_block,
