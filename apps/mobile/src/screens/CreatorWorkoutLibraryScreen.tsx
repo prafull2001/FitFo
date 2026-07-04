@@ -8,6 +8,7 @@ import {
   View,
   type ImageSourcePropType,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -28,6 +29,7 @@ import {
   getCreatorStats,
   isDuoCommunityCreator,
   openCreatorProfileUrl,
+  resolveCreatorAccent,
   type CreatorWorkoutCatalog,
 } from "../lib/creatorWorkouts";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
@@ -108,17 +110,19 @@ export function CreatorWorkoutLibraryScreen({
   onGoToCommunity,
 }: CreatorWorkoutLibraryScreenProps) {
   const theme = getTheme(themeMode);
-  const accent = creator.accent ?? theme.colors.primary;
+  const isDuoCommunity = isDuoCommunityCreator(creator);
+  const communityDisplayName = getCreatorCommunityDisplayName(creator);
+  const heroDisplayName = isDuoCommunity ? communityDisplayName : creator.name;
+  const accent = isDuoCommunity ? theme.colors.primary : resolveCreatorAccent(creator);
+  const ctaAccent = isDuoCommunity ? theme.colors.primaryBright : accent;
   const tabBarScrollPad = useTabBarScrollPadding();
+  const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
   const heroHeight = Math.min(Math.round(screenWidth * 1.02), 460);
   const styles = createStyles(theme);
 
   const conversion = useCreatorConversionProfile(creator);
   const stats = useMemo(() => getCreatorStats(creator), [creator]);
-  const isDuoCommunity = isDuoCommunityCreator(creator);
-  const communityDisplayName = getCreatorCommunityDisplayName(creator);
-  const heroDisplayName = isDuoCommunity ? communityDisplayName : creator.name;
   const routines = useMemo(
     () =>
       creator.workouts.map((workout) =>
@@ -184,11 +188,11 @@ export function CreatorWorkoutLibraryScreen({
 
   return (
     <ScrollView
-      style={styles.container}
+      style={[styles.container, { marginTop: -insets.top }]}
       contentContainerStyle={{ paddingBottom: tabBarScrollPad }}
       showsVerticalScrollIndicator={false}
     >
-      <View style={[styles.hero, { height: heroHeight }]}>
+      <View style={[styles.hero, { height: heroHeight + insets.top }]}>
         {isDuoCommunity && creator.duoAvatarUrls && creator.duoAvatarUrls.length >= 2 ? (
           <DuoCommunityHero urls={creator.duoAvatarUrls} styles={styles} />
         ) : (
@@ -223,6 +227,7 @@ export function CreatorWorkoutLibraryScreen({
           onPress={onBack}
           style={({ pressed }) => [
             styles.backButton,
+            { top: 12 + insets.top },
             pressed ? styles.pressed : null,
           ]}
           hitSlop={10}
@@ -267,21 +272,28 @@ export function CreatorWorkoutLibraryScreen({
             })()
           ) : null}
 
-          <View style={styles.heroActionWrap}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={primaryCtaLabel}
-              onPress={handlePrimaryPress}
-              style={({ pressed }) => [
-                styles.primaryCta,
-                pressed ? styles.pressed : null,
-              ]}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={primaryCtaLabel}
+            onPress={handlePrimaryPress}
+            style={({ pressed }) => [
+              styles.heroActionWrap,
+              isDuoCommunity
+                ? {
+                    backgroundColor: "rgba(255, 111, 34, 0.16)",
+                    borderTopColor: "rgba(255, 130, 56, 0.32)",
+                  }
+                : null,
+              pressed ? styles.pressed : null,
+            ]}
+          >
+            <Text
+              numberOfLines={1}
+              style={[styles.primaryCtaText, { color: ctaAccent }]}
             >
-              <Text numberOfLines={1} style={styles.primaryCtaText}>
-                {primaryCtaLabel}
-              </Text>
-            </Pressable>
-          </View>
+              {primaryCtaLabel}
+            </Text>
+          </Pressable>
         </View>
       </View>
 
@@ -428,33 +440,28 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       paddingHorizontal: 20,
       paddingTop: 8,
     },
-    primaryCta: {
-      minHeight: 52,
-      borderRadius: 999,
-      backgroundColor: theme.colors.primary,
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 8,
-      paddingHorizontal: 28,
-      alignSelf: "center",
-    },
-    primaryCtaText: {
-      color: "#FFFFFF",
-      fontSize: 16,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-    },
     heroActionWrap: {
       marginTop: 2,
       marginHorizontal: -20,
-      paddingHorizontal: 20,
-      paddingTop: 10,
-      paddingBottom: 18,
+      minHeight: 56,
+      flexDirection: "row",
       alignItems: "center",
-      backgroundColor: "rgba(255,255,255,0.12)",
+      justifyContent: "center",
+      paddingHorizontal: 20,
+      paddingVertical: 16,
+      alignSelf: "stretch",
+      width: "100%",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.18)"
+          : "rgba(71, 88, 240, 0.10)",
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: "rgba(255,255,255,0.18)",
+    },
+    primaryCtaText: {
+      fontSize: 16,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
     },
     sectionLabel: {
       color: theme.colors.textMuted,

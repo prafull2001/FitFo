@@ -10,7 +10,6 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { useBottomNavFabBounds } from "../lib/tabBarLayout";
-import { getBrandAccent } from "./WorkoutCard";
 import { getTheme, type ThemeMode } from "../theme";
 
 interface LeaderboardFabProps {
@@ -33,7 +32,7 @@ export function LeaderboardFab({
   themeMode = "dark",
 }: LeaderboardFabProps) {
   const theme = getTheme(themeMode);
-  const accent = getBrandAccent(theme);
+  const styles = createStyles(theme);
   const { width: windowWidth } = useWindowDimensions();
   const { minY, maxY, defaultY } = useBottomNavFabBounds(FAB_SIZE);
 
@@ -127,49 +126,54 @@ export function LeaderboardFab({
         style={[
           styles.fab,
           animatedStyle,
-          {
-            backgroundColor: theme.colors.surface,
-            borderColor: accent,
-          },
         ]}
       >
-        <Ionicons color={accent} name="flame-outline" size={21} />
+        <Ionicons color={theme.colors.textPrimary} name="flame-outline" size={22} />
         {showBadge ? (
-          <View
-            style={[
-              styles.badge,
-              {
-                backgroundColor: accent,
-                borderColor: theme.colors.surface,
-              },
-            ]}
-          />
+          <View style={styles.badge}>
+            <View style={styles.badgeInner} />
+          </View>
         ) : null}
       </Animated.View>
     </GestureDetector>
   );
 }
 
-const styles = StyleSheet.create({
-  fab: {
-    position: "absolute",
-    left: 0,
-    top: 0,
-    zIndex: 45,
-    width: FAB_SIZE,
-    height: FAB_SIZE,
-    borderRadius: FAB_SIZE / 2,
-    borderWidth: 1.5,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  badge: {
-    position: "absolute",
-    top: 2,
-    right: 2,
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    borderWidth: 2,
-  },
-});
+const createStyles = (theme: ReturnType<typeof getTheme>) =>
+  StyleSheet.create({
+    fab: {
+      position: "absolute",
+      left: 0,
+      top: 0,
+      zIndex: 45,
+      width: FAB_SIZE,
+      height: FAB_SIZE,
+      borderRadius: 12,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1.5,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.18)"
+          : "rgba(20, 32, 85, 0.16)",
+      ...theme.shadows.softCard,
+    },
+    badge: {
+      position: "absolute",
+      top: 6,
+      right: 6,
+      width: 14,
+      height: 14,
+      borderRadius: 999,
+      backgroundColor: theme.colors.surface,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    badgeInner: {
+      width: 10,
+      height: 10,
+      borderRadius: 999,
+      backgroundColor: theme.colors.primary,
+    },
+  });

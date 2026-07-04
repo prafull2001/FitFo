@@ -23,6 +23,7 @@ import {
   coachSpecialtyLabel,
   coachWorkoutsMeta,
   createCreatorWorkoutPreview,
+  resolveCreatorAccent,
   type CreatorWorkoutCatalog,
   type CreatorWorkoutCatalogEntry,
 } from "../lib/creatorWorkouts";
@@ -314,7 +315,7 @@ function CoachListRows({
   return (
     <View style={styles.coachList}>
       {creators.map((creator, index) => {
-        const coachAccent = creator.accent ?? accent;
+        const coachAccent = resolveCreatorAccent(creator);
 
         return (
           <Pressable

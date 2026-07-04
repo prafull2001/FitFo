@@ -245,8 +245,8 @@ const styles = StyleSheet.create({
   },
   androidSheet: {
     height: "92%",
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
     borderTopWidth: StyleSheet.hairlineWidth,
     overflow: "hidden",
   },
@@ -259,8 +259,8 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(0,0,0,0.52)",
   },
   customSheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
     borderTopWidth: StyleSheet.hairlineWidth,
     overflow: "hidden",
   },

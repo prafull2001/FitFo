@@ -3085,6 +3085,15 @@ export default function App() {
     void refetchCoachingCoaches();
   }, [activeTab, accessToken, currentUser, loadCoachingMe]);
 
+  // Warm the public coach catalog as soon as the user is signed in so Discover
+  // is ready when they open the Coaching tab.
+  useEffect(() => {
+    if (!isAuthReady || !currentUser) {
+      return;
+    }
+    void refetchCoachingCoaches();
+  }, [currentUser?.id, isAuthReady]);
+
   useEffect(() => {
     if (activeTab !== "profile" || !accessToken || !currentUser || coachingMeHydrated) {
       return;
@@ -7178,7 +7187,7 @@ export default function App() {
 
       if (shouldShowCoachingDiscovery) {
         return (
-          <>
+          <View style={{ flex: 1 }}>
             {accessToken && !coachingHubImmersive ? (
               <View style={{ paddingHorizontal: 16, marginBottom: 8 }}>
                 <PublicLiveBanner
@@ -7208,12 +7217,12 @@ export default function App() {
               availableEquipment={currentUser.onboarding?.available_equipment ?? null}
               variant="coaching"
             />
-          </>
+          </View>
         );
       }
 
       return (
-        <>
+        <View style={{ flex: 1 }}>
           {accessToken && !coachingHubImmersive ? (
             <View style={{ paddingHorizontal: 16, marginBottom: 8 }}>
               <PublicLiveBanner
@@ -7241,7 +7250,7 @@ export default function App() {
             onboarding={currentUser.onboarding ?? null}
             themeMode={themeMode}
           />
-        </>
+        </View>
       );
     }
 
@@ -7508,9 +7517,6 @@ export default function App() {
     setIsCreatorWorkoutsVisible(false);
     setIsCoachingDiscoveryVisible(false);
     setCoachingHubImmersive(false);
-    if (tab === "coaching") {
-      setCoachingSection("hub");
-    }
     setActiveTab(tab);
   }, []);
 

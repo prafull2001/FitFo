@@ -211,7 +211,7 @@ export function CoachingTabScreen({
   const showSectionNav = !hubImmersive;
 
   const renderHub = () => {
-    if (waitingForHub) {
+    if (waitingForIntakeStatus || waitingForHub) {
       return (
         <View style={styles.center}>
           <ActivityIndicator color={theme.colors.primary} />
@@ -353,15 +353,6 @@ export function CoachingTabScreen({
       />
     );
   };
-
-  if (waitingForIntakeStatus) {
-    return (
-      <View style={[styles.container, styles.center]}>
-        <ActivityIndicator color={theme.colors.primary} />
-        <Text style={styles.loadingText}>Loading…</Text>
-      </View>
-    );
-  }
 
   if (needsIntakeGate) {
     return (

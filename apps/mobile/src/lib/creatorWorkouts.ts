@@ -614,6 +614,52 @@ function isJacobNunoCommunityName(name: string | null | undefined): boolean {
 
 export { isJacobNunoCommunityName };
 
+export const FITFO_BRAND_ACCENT = "#FF6F22";
+
+function isJacobNunoBrandedCreator(
+  creator: Pick<
+    CreatorWorkoutCatalog,
+    "communityName" | "name" | "handle" | "duoAvatarUrls"
+  >,
+): boolean {
+  if (getCreatorCommunityDisplayName(creator) === "Jacob & Nuno") {
+    return true;
+  }
+  if ((creator.duoAvatarUrls?.length ?? 0) >= 2) {
+    return true;
+  }
+  const blob = [creator.communityName, creator.name, creator.handle]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+  return (
+    blob.includes("jacob") ||
+    blob.includes("jacoboestreicher") ||
+    blob.includes("nuno") ||
+    blob.includes("nunoliftz")
+  );
+}
+
+/** Jacob & Nuno share FitFo orange; solo coaches keep their own accent. */
+export function resolveCreatorAccent(
+  creator: Pick<
+    CreatorWorkoutCatalog,
+    "accent" | "communityName" | "name" | "handle" | "duoAvatarUrls"
+  >,
+): string {
+  if (isJacobNunoBrandedCreator(creator)) {
+    return FITFO_BRAND_ACCENT;
+  }
+  return creator.accent ?? FITFO_BRAND_ACCENT;
+}
+
+function withResolvedAccent(catalog: CreatorWorkoutCatalog): CreatorWorkoutCatalog {
+  return {
+    ...catalog,
+    accent: resolveCreatorAccent(catalog),
+  };
+}
+
 export function getCreatorCommunityDisplayName(
   creator: Pick<CreatorWorkoutCatalog, "communityName" | "name" | "handle">,
 ): string {
@@ -834,7 +880,7 @@ export function buildCreatorWorkoutCatalogFromApi(
         creator.handle ||
         "Creator";
 
-      return {
+      return withResolvedAccent({
         id: creator.id,
         name,
         specialty:
@@ -853,7 +899,7 @@ export function buildCreatorWorkoutCatalogFromApi(
         featured: creator.featured ?? false,
         sortOrder: creator.sort_order ?? 999,
         workouts: entries,
-      } satisfies CreatorWorkoutCatalog;
+      } satisfies CreatorWorkoutCatalog);
     });
 }
 
@@ -889,37 +935,39 @@ export function mergeCoachingAndCreatorCatalogs(
     const library = libraryByHandle.get(handle);
     if (library) {
       const avatarUrl = base.avatarUrl ?? library.avatarUrl ?? null;
-      merged.push({
-        ...base,
-        workouts: library.workouts,
-        accent: library.accent ?? base.accent,
-        avatar: avatarUrl
-          ? resolveCreatorAvatar({
-              handle,
-              id: base.id,
+      merged.push(
+        withResolvedAccent({
+          ...base,
+          workouts: library.workouts,
+          accent: library.accent ?? base.accent,
+          avatar: avatarUrl
+            ? resolveCreatorAvatarOrNull({
+                handle,
+                id: base.id,
+                avatarUrl,
+                preferRemote: true,
+                allowBundledFallback: false,
+              }) ?? base.avatar
+            : base.avatar,
+          avatarUrl,
+          tagline: base.tagline ?? library.tagline,
+          bio: base.bio ?? library.bio,
+          specialty: base.specialty || library.specialty,
+          featured: library.featured ?? false,
+          sortOrder: library.sortOrder ?? 999,
+          duoAvatarUrls:
+            resolveDuoAvatarUrls({
+              apiUrls: base.duoAvatarUrls ?? library.duoAvatarUrls,
+              communityName:
+                base.communityName ?? library.communityName ?? base.name,
               avatarUrl,
-              preferRemote: true,
-              allowBundledFallback: false,
-            })
-          : base.avatar,
-        avatarUrl,
-        tagline: base.tagline ?? library.tagline,
-        bio: base.bio ?? library.bio,
-        specialty: base.specialty || library.specialty,
-        featured: library.featured ?? false,
-        sortOrder: library.sortOrder ?? 999,
-        duoAvatarUrls:
-          resolveDuoAvatarUrls({
-            apiUrls: base.duoAvatarUrls ?? library.duoAvatarUrls,
-            communityName:
-              base.communityName ?? library.communityName ?? base.name,
-            avatarUrl,
-            handle,
-          }) ?? base.duoAvatarUrls,
-      });
+              handle,
+            }) ?? base.duoAvatarUrls,
+        }),
+      );
       continue;
     }
-    merged.push({ ...base, featured: false, sortOrder: 999 });
+    merged.push(withResolvedAccent({ ...base, featured: false, sortOrder: 999 }));
   }
 
   return merged;
@@ -1024,7 +1072,7 @@ export function buildCatalogFromCoachingCoaches(
         handle ||
         "Community";
 
-    return {
+    return withResolvedAccent({
       id: coach.id,
       name: coach.brand_name || coach.name || handle || "Coach",
       specialty: coach.specialty || "Coaching",
@@ -1054,7 +1102,7 @@ export function buildCatalogFromCoachingCoaches(
         handle,
       }),
       workouts: [],
-    } satisfies CreatorWorkoutCatalog;
+    } satisfies CreatorWorkoutCatalog);
   });
 }
 

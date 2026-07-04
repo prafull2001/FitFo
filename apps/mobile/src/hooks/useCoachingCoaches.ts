@@ -4,6 +4,7 @@ import { AppState } from "react-native";
 import { getCoachingCoaches, getCreatorWorkouts } from "../lib/api";
 import type { CoachingCoachApi, CreatorWorkoutApiCreator } from "../lib/api";
 import {
+  buildCatalogFromCoachingCoaches,
   mergeCoachingAndCreatorCatalogs,
   type CreatorWorkoutCatalog,
 } from "../lib/creatorWorkouts";
@@ -86,12 +87,19 @@ async function loadCoaches({ force = false }: { force?: boolean } = {}) {
         libraryError = errorMessage(libraryResult.reason);
       }
 
-      const catalog =
-        coachingCoaches.length > 0 || creatorRows.length > 0
-          ? mergeCoachingAndCreatorCatalogs(coachingCoaches, creatorRows)
-          : hadCatalog
-            ? snapshot.catalog
-            : [];
+      let catalog: CreatorWorkoutCatalog[] = hadCatalog ? snapshot.catalog : [];
+      if (coachingCoaches.length > 0 || creatorRows.length > 0) {
+        try {
+          catalog = mergeCoachingAndCreatorCatalogs(coachingCoaches, creatorRows);
+        } catch {
+          catalog =
+            coachingCoaches.length > 0
+              ? buildCatalogFromCoachingCoaches(coachingCoaches)
+              : hadCatalog
+                ? snapshot.catalog
+                : [];
+        }
+      }
 
       snapshot = {
         catalog,

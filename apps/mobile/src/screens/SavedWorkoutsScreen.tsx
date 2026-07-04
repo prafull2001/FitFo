@@ -21,7 +21,7 @@ import {
 import { Text } from "../components/LocalizedText";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useDeviceInsets } from "../lib/appInsets";
 import { getWorkoutImage } from "../lib/workoutImages";
 
 import {
@@ -924,7 +924,7 @@ export function SavedWorkoutsScreen({
   onOpenPublicLives,
 }: SavedWorkoutsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
-  const insets = useSafeAreaInsets();
+  const insets = useDeviceInsets();
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
@@ -1234,7 +1234,7 @@ export function SavedWorkoutsScreen({
         ) : undefined
       }
       ref={scrollViewRef}
-      style={styles.container}
+      style={[styles.container, { marginTop: -insets.top }]}
       contentContainerStyle={[
         styles.content,
         styles.hubScrollContent,
@@ -1244,12 +1244,7 @@ export function SavedWorkoutsScreen({
       ]}
       showsVerticalScrollIndicator={false}
     >
-      <View
-        style={[
-          styles.hubTopShell,
-          { marginTop: -insets.top, paddingTop: insets.top },
-        ]}
-      >
+      <View style={[styles.hubTopShell, { paddingTop: insets.top }]}>
         <View style={styles.headerRow}>
           <View style={styles.titleBlock}>
             <Text style={[styles.eyebrow, { color: accent }]}>YOUR HUB</Text>
@@ -1567,7 +1562,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       justifyContent: "space-between",
       gap: 12,
       paddingHorizontal: 2,
-      marginTop: 38,
+      marginTop: 20,
       marginBottom: 30,
     },
     titleBlock: {
@@ -1579,7 +1574,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       alignItems: "center",
       gap: 8,
-      paddingTop: 14,
+      paddingTop: 6,
     },
     headerScheduleButton: {
       width: 40,
