@@ -578,6 +578,9 @@ export function ActiveWorkoutScreen({
         (set.targetDurationSec != null ? String(set.targetDurationSec) : "");
       set.loggedWeight = finalWeight;
       set.loggedReps = finalReps;
+      if (String(finalWeight).trim()) {
+        set.weightUnit = set.weightUnit ?? preferredWeightUnit;
+      }
       set.completed = true;
 
       loggedSetLabel =

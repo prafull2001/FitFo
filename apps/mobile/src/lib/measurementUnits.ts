@@ -99,6 +99,18 @@ export function weightUnitForSystem(system: MeasurementUnitSystem): WeightUnit {
   return system === "metric" ? "kg" : "lb";
 }
 
+/** Normalize persisted set unit fields (`weightUnit`, `weight_unit`, legacy variants). */
+export function normalizeWeightUnit(value: unknown): WeightUnit | undefined {
+  const raw = typeof value === "string" ? value.trim().toLowerCase() : "";
+  if (raw === "kg" || raw === "kilogram" || raw === "kilograms") {
+    return "kg";
+  }
+  if (raw === "lb" || raw === "lbs" || raw === "pound" || raw === "pounds") {
+    return "lb";
+  }
+  return undefined;
+}
+
 export function convertWeightValue(
   value: number,
   from: WeightUnit,

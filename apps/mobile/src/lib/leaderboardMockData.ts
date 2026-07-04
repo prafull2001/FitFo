@@ -276,6 +276,7 @@ function buildMockLiveData(): LiveWorkoutLeaderboardResponse {
 const MOCK_STREAK_RESPONSE: LeaderboardResponse = {
   entries: MOCK_STREAK_ENTRIES,
   current_user_entry: null,
+  total_participants: MOCK_STREAK_ENTRIES.length,
 };
 
 /** Optional pinned row — set USE_MOCK_PINNED_USER to preview the footer rank card. */
@@ -294,6 +295,7 @@ export function getMockLeaderboardData(
         (entry) => entry.user_id !== MOCK_CURRENT_USER_ID,
       ).map((entry, index) => ({ ...entry, rank: index + 1 })),
       current_user_entry: MOCK_STREAK_PINNED,
+      total_participants: MOCK_STREAK_ENTRIES.length,
     };
   }
 

@@ -87,6 +87,10 @@ interface PaywallScreenProps {
   themeMode?: ThemeMode;
 }
 
+/** App Store intro trial length — keep in sync with App Store Connect. */
+const FALLBACK_ANNUAL_PRICE = "$39.99";
+const FALLBACK_MONTHLY_PRICE = "$5.99";
+
 function toPriceNumber(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) {
     return value;
@@ -108,16 +112,6 @@ function formatMoney(amount: number, currencyCode: string): string {
   } catch {
     return `$${amount.toFixed(2)}`;
   }
-}
-
-function formatTrialEndDate(addDays: number): string {
-  const target = new Date();
-  target.setDate(target.getDate() + addDays);
-  return target.toLocaleDateString(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-  });
 }
 
 function formatCampaignExpiry(expiresAt: string | null): string | null {
@@ -417,8 +411,6 @@ export function PaywallScreen({
     posthog.capture("paywall_pricing_unavailable");
   }, [pricingFailedToLoad, posthog]);
 
-  const trialEndLabel = useMemo(() => formatTrialEndDate(TRIAL_DAYS), []);
-
   const purchaseBusy = isLoading || Boolean(purchasingId);
   const busy = purchaseBusy || creatorCodeBusy;
 
@@ -538,7 +530,7 @@ export function PaywallScreen({
       }
       return "Pricing unavailable";
     }
-    return "Try 7 days completely free";
+    return "Subscribe now";
   })();
 
   const ctaSubLabel = (() => {
@@ -547,11 +539,11 @@ export function PaywallScreen({
     }
     if (selectedPlan === "annual") {
       return annualPriceString
-        ? `Then ${annualPriceString}/year on ${trialEndLabel}`
+        ? `${annualPriceString}/year · billed today`
         : null;
     }
     return monthlyPriceString
-      ? `Then ${monthlyPriceString}/month on ${trialEndLabel}`
+      ? `${monthlyPriceString}/month · billed today`
       : null;
   })();
 
@@ -560,10 +552,10 @@ export function PaywallScreen({
       unlockSuccessKind === "creator_pass"
         ? `${appliedFreePass?.code ?? "Your code"} unlocked free Pro access. Enjoy Fitfo on us.`
         : unlockSuccessKind === "creator_trial"
-          ? `${appliedCodeTrial?.code ?? "Your code"} unlocked ${TRIAL_DAYS} days of Pro${
+          ? `${appliedCodeTrial?.code ?? "Your code"} unlocked Pro${
               codeTrialExpiryLabel ? ` until ${codeTrialExpiryLabel}` : ""
             }.`
-          : `Your ${TRIAL_DAYS} days completely free have started. Cancel anytime before ${trialEndLabel} and you won't be charged a cent.`;
+          : "Your subscription is active. Enjoy all Pro features.";
 
     return (
       <View style={styles.successRoot}>
@@ -642,16 +634,6 @@ export function PaywallScreen({
           />
         </View>
         <Text style={styles.eyebrow}>Fitfo Pro</Text>
-        <Text style={styles.title}>{proPitch.title}</Text>
-        <Text style={styles.subtitle}>{proPitch.subtitle}</Text>
-        <View style={styles.freePill}>
-          <Ionicons
-            color={theme.colors.primary}
-            name="checkmark-circle"
-            size={13}
-          />
-          <Text style={styles.freePillText}>Free Fitfo still works without Pro</Text>
-        </View>
       </View>
 
       <FitfoProExplainer pitch={proPitch} themeMode={themeMode} />
@@ -720,7 +702,7 @@ export function PaywallScreen({
           </Text>
         ) : creatorCodeState.kind === "code_trial" ? (
           <Text style={[styles.creatorCodeFeedback, styles.creatorCodeSuccess]}>
-            {creatorCodeState.code} unlocked {TRIAL_DAYS} days of Pro
+            {creatorCodeState.code} unlocked Pro
             {codeTrialExpiryLabel ? ` until ${codeTrialExpiryLabel}` : ""}.
           </Text>
         ) : creatorCodeState.kind === "invalid" ? (
@@ -844,7 +826,7 @@ export function PaywallScreen({
           </View>
         </Pressable>
 
-        {/* Monthly — also includes a 7-day free trial intro offer. */}
+        {/* Monthly */}
         <Pressable
           accessibilityRole="radio"
           accessibilityState={{ selected: selectedPlan === "monthly" }}
@@ -857,13 +839,6 @@ export function PaywallScreen({
             pressed ? styles.planCardPressed : null,
           ]}
         >
-          <View style={styles.badgeRow}>
-            <View style={styles.badge}>
-              <Ionicons color={theme.colors.primary} name="gift" size={12} />
-              <Text style={styles.badgeText}>{TRIAL_DAYS}-day free trial</Text>
-            </View>
-          </View>
-
           <View style={styles.planRow}>
             <View style={styles.radioOuter}>
               {selectedPlan === "monthly" ? <View style={styles.radioInner} /> : null}
@@ -877,7 +852,7 @@ export function PaywallScreen({
                     <Text style={styles.planPricePeriod}>/month</Text>
                   </Text>
                   <Text style={styles.planSubLabel}>
-                    Free for {TRIAL_DAYS} days, then billed every month
+                    Billed every month · Cancel anytime
                   </Text>
                 </>
               ) : offeringLoading ? (
@@ -963,15 +938,15 @@ export function PaywallScreen({
         {selectedPackage ? (
           <View style={styles.trialBlockCompact}>
             <Text style={styles.trialPrimary}>
-              {TRIAL_DAYS}-day free trial
               {selectedPlan === "annual" && annualPriceString
-                ? ` · then ${annualPriceString}/year`
+                ? `${annualPriceString}/year`
                 : selectedPlan === "monthly" && monthlyPriceString
-                  ? ` · then ${monthlyPriceString}/month`
-                  : ""}
+                  ? `${monthlyPriceString}/month`
+                  : "Subscription"}
             </Text>
             <Text style={styles.trialSecondary}>
-              Cancel before {trialEndLabel} — you won&apos;t be charged.
+              Billed today through {BILLED_THROUGH}. Cancel anytime in{" "}
+              {MANAGE_SUBSCRIPTIONS_PATH}.
             </Text>
           </View>
         ) : null}
@@ -1114,50 +1089,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Black",
       fontWeight: "900",
       letterSpacing: 1.8,
-      textTransform: "uppercase",
-    },
-    title: {
-      color: theme.colors.textPrimary,
-      fontSize: 30,
-      lineHeight: 34,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      letterSpacing: -1,
-      textAlign: "center",
-    },
-    subtitle: {
-      color: theme.colors.textSecondary,
-      fontSize: 14,
-      lineHeight: 20,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "600",
-      textAlign: "center",
-      maxWidth: 320,
-    },
-    freePill: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-      marginTop: 4,
-      paddingHorizontal: 12,
-      paddingVertical: 6,
-      borderRadius: 999,
-      borderWidth: 1,
-      borderColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.30)"
-          : "rgba(71, 88, 240, 0.24)",
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.10)"
-          : "rgba(71, 88, 240, 0.08)",
-    },
-    freePillText: {
-      color: theme.colors.textPrimary,
-      fontSize: 11.5,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      letterSpacing: 0.4,
       textTransform: "uppercase",
     },
     benefitList: {

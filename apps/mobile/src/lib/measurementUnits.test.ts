@@ -3,6 +3,7 @@ import {
   convertLoggedWeightString,
   convertWeightValue,
   formatLoggedWeightForUnit,
+  normalizeWeightUnit,
 } from "./measurementUnits";
 
 describe("measurementUnits weight conversion", () => {
@@ -21,5 +22,13 @@ describe("measurementUnits weight conversion", () => {
   it("preserves empty and invalid weight strings", () => {
     expect(convertLoggedWeightString("", "lb", "kg")).toBe("");
     expect(convertLoggedWeightString("abc", "lb", "kg")).toBe("abc");
+  });
+
+  it("normalizes persisted weight unit aliases", () => {
+    expect(normalizeWeightUnit("kg")).toBe("kg");
+    expect(normalizeWeightUnit("KG")).toBe("kg");
+    expect(normalizeWeightUnit("lbs")).toBe("lb");
+    expect(normalizeWeightUnit("pounds")).toBe("lb");
+    expect(normalizeWeightUnit(undefined)).toBeUndefined();
   });
 });

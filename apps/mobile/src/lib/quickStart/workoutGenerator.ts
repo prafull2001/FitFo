@@ -3,6 +3,7 @@ import type { CatalogExercise } from "../exerciseSubstitutions";
 import type { SavedRoutinePreview, WorkoutExercise, WorkoutPlan } from "../../types";
 import {
   bicepFocus,
+  MACHINE_QUICK_START_BUCKETS,
   QUICK_START_BUCKETS,
   tricepFocus,
 } from "./exerciseBuckets";
@@ -28,6 +29,7 @@ export const QUICK_START_WORKOUT_FOCUSES: readonly QuickStartFocus[] = [
   { id: "core", label: "Core" },
   { id: "chest_back", label: "Chest/Back" },
   { id: "sharms", label: "Sharms" },
+  { id: "machines", label: "Machines" },
 ] as const;
 
 export const MAX_QUICK_START_GENERATION_ATTEMPTS = 100;
@@ -49,6 +51,11 @@ const TEMPLATE_META: Record<
   core: { label: "Core", muscleGroups: [], estimatedMinutes: 20 },
   chest_back: { label: "Chest/Back", muscleGroups: ["chest", "back"], estimatedMinutes: 54 },
   sharms: { label: "Sharms", muscleGroups: ["shoulders", "arms"], estimatedMinutes: 65 },
+  machines: {
+    label: "Machines",
+    muscleGroups: ["chest", "back", "shoulders", "arms", "legs"],
+    estimatedMinutes: 54,
+  },
 };
 
 type Random = () => number;
@@ -226,6 +233,38 @@ function buildSharms(random: Random): QuickStartCandidate {
   ]);
 }
 
+function buildMachines(random: Random): QuickStartCandidate {
+  const used = new Set<string>();
+  const picks: QuickStartExercisePick[] = [];
+  if (random() < 0.5) {
+    picks.push(
+      takeExercise(
+        "chestA",
+        MACHINE_QUICK_START_BUCKETS.chestNonInclinePress,
+        used,
+        random,
+      ),
+    );
+    picks.push(
+      takeExercise("chestB", MACHINE_QUICK_START_BUCKETS.chestIncline, used, random),
+    );
+  } else {
+    picks.push(
+      takeExercise("chestA", MACHINE_QUICK_START_BUCKETS.chestIncline, used, random),
+    );
+    picks.push(
+      takeExercise("chestB", MACHINE_QUICK_START_BUCKETS.chestFly, used, random),
+    );
+  }
+  picks.push(takeExercise("back", MACHINE_QUICK_START_BUCKETS.anyBack, used, random));
+  picks.push(
+    takeExercise("shoulderPress", MACHINE_QUICK_START_BUCKETS.shoulderPress, used, random),
+  );
+  picks.push(takeExercise("tricep", MACHINE_QUICK_START_BUCKETS.triceps, used, random));
+  picks.push(takeExercise("quad", MACHINE_QUICK_START_BUCKETS.lowerPress, used, random));
+  return withMeta("machines", picks);
+}
+
 export function buildQuickStartCandidate(
   workoutType: QuickStartWorkoutType,
   random: Random = defaultRandom,
@@ -249,6 +288,8 @@ export function buildQuickStartCandidate(
       return buildChestBack(random);
     case "sharms":
       return buildSharms(random);
+    case "machines":
+      return buildMachines(random);
   }
 }
 

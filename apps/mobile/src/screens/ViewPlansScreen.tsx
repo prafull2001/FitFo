@@ -14,6 +14,8 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "../components/LocalizedText";
 import {
+  AUTO_RENEW_CLAUSE,
+  BILLED_THROUGH,
   MANAGE_SUBSCRIPTIONS_PATH,
   STORE_PRICING_NAME,
   SUBSCRIPTION_ACCOUNT,
@@ -327,7 +329,7 @@ export function ViewPlansScreen({
           <View style={styles.urgencyStrip}>
             <Ionicons color={theme.colors.primaryLight} name="time-outline" size={18} />
             <Text style={styles.urgencyText}>
-              7-day free trial · Cancel anytime · No commitment today
+              Cancel anytime · Billed through {BILLED_THROUGH}
             </Text>
           </View>
         ) : null}
@@ -391,7 +393,7 @@ export function ViewPlansScreen({
               <ActivityIndicator color={theme.colors.surface} style={styles.planSpinner} />
             ) : (
               <View style={styles.planCta}>
-                <Text style={styles.planCtaText}>Start free trial</Text>
+                <Text style={styles.planCtaText}>Subscribe</Text>
                 <Ionicons color={theme.colors.surface} name="arrow-forward" size={17} />
               </View>
             )}
@@ -433,7 +435,7 @@ export function ViewPlansScreen({
         </Pressable>
 
         <Text style={styles.finePrint}>
-          {`7-day free trial where eligible. After that, your plan renews until you cancel in ${MANAGE_SUBSCRIPTIONS_PATH}.`}
+          {`${AUTO_RENEW_CLAUSE} Manage in ${MANAGE_SUBSCRIPTIONS_PATH}.`}
         </Text>
       </ScrollView>
     </View>

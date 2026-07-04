@@ -55,7 +55,7 @@ export const PRO_FEATURE_CARDS: readonly ProFeatureCard[] = [
     id: "structure",
     icon: "barbell-outline",
     title: "Structured sessions",
-    description: "Sets, reps, rest, and logging — not a folder of saved clips.",
+    description: "Sets, reps, rest, and logging. Not a folder of saved clips.",
   },
   {
     id: "coach",
@@ -107,7 +107,7 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
       "You've used your free import. Pro unlocks unlimited TikTok and Instagram imports.",
     highlightTitle: "Unlimited imports",
     highlightBody:
-      "Drop any link — Fitfo builds the sets, reps, and rest so you can start training immediately.",
+      "Drop any link and Fitfo builds the sets, reps, and rest so you can start training immediately.",
     spotlightIds: ["imports", "structure"],
   },
   save_limit: {
@@ -124,7 +124,7 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
       "Free covers one active plan. Pro unlocks your full calendar and multiple programs.",
     highlightTitle: "Full calendar",
     highlightBody:
-      "Stack coach programs, imports, and custom splits — know exactly what's on every day.",
+      "Stack coach programs, imports, and custom splits. Know exactly what's on every day.",
     spotlightIds: ["programs", "library"],
   },
   program_generation: {
@@ -142,7 +142,7 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
       "You've used your free AI coach messages. Pro gives unlimited in-workout coaching.",
     highlightTitle: "Coach in every session",
     highlightBody:
-      "Ask for swaps, form cues, and what to hit next — without stopping your workout.",
+      "Ask for swaps, form cues, and what to hit next without stopping your workout.",
     spotlightIds: ["coach", "structure"],
   },
   history: {
@@ -151,7 +151,7 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
       "Free shows recent sessions. Pro unlocks complete history, charts, and strength trends.",
     highlightTitle: "Progress that compounds",
     highlightBody:
-      "Track PRs, volume, and consistency over months — not just your last few workouts.",
+      "Track PRs, volume, and consistency over months, not just your last few workouts.",
     spotlightIds: ["progress", "structure"],
   },
   full_program: {
@@ -169,7 +169,7 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
       "You've tried your free sample session. Pro unlocks unlimited training every day.",
     highlightTitle: "No more one-and-done",
     highlightBody:
-      "Import, schedule, and log as many sessions as you want — Pro removes the caps.",
+      "Import, schedule, and log as many sessions as you want. Pro removes the caps.",
     spotlightIds: ["structure", "imports"],
   },
 };

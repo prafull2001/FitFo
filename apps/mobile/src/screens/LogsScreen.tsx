@@ -331,7 +331,7 @@ export function LogsScreen({
           themeMode={themeMode}
           onUnlock={() => promptUpgrade("history")}
           title="Unlock your strength charts"
-          subtitle="Go Pro for full strength progression, volume trends, and history."
+          subtitle="Go Pro for strength charts and volume trends. See your full training history."
           minHeight={240}
         >
           <StrengthProgressionSection
@@ -453,7 +453,7 @@ export function LogsScreen({
           themeMode={themeMode}
           onUnlock={() => promptUpgrade("history")}
           title="Unlock your strength charts"
-          subtitle="Go Pro for full strength progression, volume trends, and history."
+          subtitle="Go Pro for strength charts and volume trends. See your full training history."
           minHeight={240}
         >
           <StrengthProgressionSection
@@ -612,7 +612,7 @@ export function LogsScreen({
             </View>
             <Ionicons
               color={theme.colors.primary}
-              name="sparkles"
+              name="chevron-forward"
               size={16}
             />
           </Pressable>

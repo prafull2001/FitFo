@@ -100,6 +100,20 @@
       "fallback_ids": ["bb_bench_press", "dumbbell_bench_press"]
     },
     {
+      "id": "incline_machine_chest_press",
+      "display_name": "Incline Machine Chest Press",
+      "category": "chest",
+      "movement": "compound",
+      "movement_pattern": "horizontal_push",
+      "primary_muscle_group": "chest",
+      "equipment": ["machine"],
+      "primary_muscles": ["chest"],
+      "secondary_muscles": ["triceps", "front delts"],
+      "aliases": ["incline chest press machine", "incline machine press", "upper chest machine press", "incline seated chest press"],
+      "video_key": null,
+      "fallback_ids": ["machine_chest_press", "incline_db_press"]
+    },
+    {
       "id": "cable_chest_press",
       "display_name": "Cable Chest Press",
       "category": "chest",
@@ -938,7 +952,7 @@
       "equipment": ["machine"],
       "primary_muscles": ["rear delts"],
       "secondary_muscles": ["rhomboids"],
-      "aliases": ["pec deck reverse fly", "machine reverse fly", "rear delt machine", "machine pec fly reverse"],
+      "aliases": ["pec deck reverse fly", "machine reverse fly", "rear delt machine", "machine pec fly reverse", "reverse pec deck"],
       "video_key": null,
       "fallback_ids": ["rear_delt_fly"]
     },

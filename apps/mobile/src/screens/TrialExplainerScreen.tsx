@@ -19,7 +19,6 @@ import {
   AUTO_RENEW_CLAUSE,
   BILLED_THROUGH,
   MANAGE_SUBSCRIPTIONS_PATH,
-  TRIAL_REMINDER,
 } from "../lib/storeCopy";
 import { getTheme, type ThemeMode } from "../theme";
 
@@ -33,7 +32,7 @@ interface TrialExplainerScreenProps {
   themeMode?: ThemeMode;
 }
 
-const TRIAL_TIMELINE: Array<{
+const PRO_TIMELINE: Array<{
   icon: keyof typeof Ionicons.glyphMap;
   marker: string;
   title: string;
@@ -41,21 +40,21 @@ const TRIAL_TIMELINE: Array<{
 }> = [
   {
     icon: "lock-open-outline",
-    marker: "Today",
-    title: "Try Pro free for 7 days — totally optional.",
-    body: "Want imports, AI coaching, and unlimited history? Start a free trial. Skip it and Fitfo still works on the free plan.",
+    marker: "Subscribe",
+    title: "Unlock Pro instantly.",
+    body: "Import workouts, get AI coaching, and unlimited history as soon as you subscribe.",
   },
   {
-    icon: "notifications-outline",
-    marker: "Day 5",
-    title: "We'll remind you before any charge.",
-    body: TRIAL_REMINDER,
+    icon: "barbell-outline",
+    marker: "Features",
+    title: "Built for serious lifters.",
+    body: "Everything in Pro — imports, AI coach, unlimited workout history, and more.",
   },
   {
     icon: "card-outline",
-    marker: "Day 7",
-    title: "Only billed if you keep Pro.",
-    body: `Cancel anytime in the first 7 days from ${MANAGE_SUBSCRIPTIONS_PATH} and you won't be charged.`,
+    marker: "Billing",
+    title: "Cancel anytime.",
+    body: `Manage or cancel your subscription in ${MANAGE_SUBSCRIPTIONS_PATH}.`,
   },
 ];
 
@@ -123,8 +122,8 @@ export function TrialExplainerScreen({
       <Text style={styles.title}>Free to use. Pro when you want more.</Text>
       <Text style={styles.body}>
         Log workouts, join your coach community, and use the app on the free
-        plan. Pro adds imports, AI coaching, and unlimited history — try it
-        free for 7 days, or skip and stay on free Fitfo.
+        plan. Pro adds imports, AI coaching, and unlimited history — subscribe
+        when you&apos;re ready, or skip and stay on free Fitfo.
       </Text>
 
       <View style={styles.freePill}>
@@ -133,7 +132,7 @@ export function TrialExplainerScreen({
       </View>
 
       <View style={styles.benefits}>
-        {TRIAL_TIMELINE.map(({ icon, marker, title, body }) => (
+        {PRO_TIMELINE.map(({ icon, marker, title, body }) => (
           <View key={marker} style={styles.timelineRow}>
             <View style={styles.timelineIconWrap}>
               <Ionicons color={theme.colors.primary} name={icon} size={18} />
@@ -149,7 +148,7 @@ export function TrialExplainerScreen({
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="See plans and start your free trial"
+        accessibilityLabel="See Pro plans and subscribe"
         onPress={() => {
           posthog.capture("trial_explainer_continue");
           onContinue();

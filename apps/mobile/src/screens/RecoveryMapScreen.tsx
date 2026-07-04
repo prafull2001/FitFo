@@ -21,7 +21,6 @@ import Body, {
 } from "react-native-body-highlighter";
 
 import { CustomProgramBuilderModal } from "../components/CustomProgramBuilderModal";
-import { HubDetailBackNav } from "../components/HubDetailBackNav";
 import {
   formatProgramScheduleLabel,
   getProgramSplitLabel,
@@ -413,25 +412,39 @@ export function RecoveryMapScreen({
       showsVerticalScrollIndicator={false}
     >
       {onBack ? (
-        <HubDetailBackNav onBack={onBack} themeMode={themeMode} variant="close" />
+        <View style={styles.headerRow}>
+          <Pressable
+            accessibilityLabel="Close"
+            accessibilityRole="button"
+            hitSlop={10}
+            onPress={onBack}
+            style={({ pressed }) => [
+              styles.headerSideSpacer,
+              styles.headerCloseButton,
+              pressed ? styles.pressed : null,
+            ]}
+          >
+            <Ionicons color={theme.colors.textPrimary} name="close" size={22} />
+          </Pressable>
+          <View style={styles.titleBlock}>
+            <View style={styles.titleRow}>
+              <Text style={styles.headerTitle}>Recovery</Text>
+              <View style={[
+                styles.statusChip,
+                { borderColor: isAllReady ? "#22C55E55" : "#F9731655", backgroundColor: isAllReady ? "#22C55E1F" : "#F973161F" },
+              ]}>
+                <View style={[styles.statusDot, { backgroundColor: isAllReady ? "#22C55E" : "#F97316" }]} />
+                <Text style={[styles.statusChipText, { color: isAllReady ? "#22C55E" : "#F97316" }]}>
+                  {isAllReady
+                    ? `${readyStates.length} / ${RECOVERY_MUSCLES.length} ready`
+                    : `${nonReadyStates.length} with fatigue`}
+                </Text>
+              </View>
+            </View>
+          </View>
+          <View style={styles.headerSideSpacer} />
+        </View>
       ) : null}
-      <View style={styles.headerRow}>
-        <View style={styles.titleBlock}>
-          <Text style={[styles.eyebrow, { color: accent }]}>YOUR BODY</Text>
-          <Text style={styles.title}>Recovery</Text>
-        </View>
-        <View style={[
-          styles.statusChip,
-          { borderColor: isAllReady ? "#22C55E55" : "#F9731655", backgroundColor: isAllReady ? "#22C55E1F" : "#F973161F" },
-        ]}>
-          <View style={[styles.statusDot, { backgroundColor: isAllReady ? "#22C55E" : "#F97316" }]} />
-          <Text style={[styles.statusChipText, { color: isAllReady ? "#22C55E" : "#F97316" }]}>
-            {isAllReady
-              ? `${readyStates.length} / ${RECOVERY_MUSCLES.length} ready`
-              : `${nonReadyStates.length} with fatigue`}
-          </Text>
-        </View>
-      </View>
 
       {isAllReady ? (
         <AllFreshCard onStartWorkout={onStartWorkout} themeMode={themeMode} />
@@ -1253,16 +1266,52 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     headerRow: {
       flexDirection: "row",
-      alignItems: "flex-start",
-      justifyContent: "space-between",
-      gap: 12,
+      alignItems: "center",
       paddingHorizontal: 2,
-      marginTop: 4,
-      marginBottom: 4,
+      marginBottom: 8,
+    },
+    headerSideSpacer: {
+      width: 40,
+    },
+    headerCloseButton: {
+      alignItems: "center",
+      height: 40,
+      justifyContent: "center",
     },
     titleBlock: {
-      gap: 2,
       flex: 1,
+      alignItems: "center",
+    },
+    titleRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
+    headerTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 18,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.3,
+    },
+    statusChip: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      height: 22,
+      paddingHorizontal: 7,
+      borderRadius: 999,
+      borderWidth: 1,
+    },
+    statusDot: {
+      width: 5,
+      height: 5,
+      borderRadius: 999,
+    },
+    statusChipText: {
+      fontSize: 10,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
     },
     eyebrow: {
       fontSize: 11,
@@ -1279,25 +1328,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
       letterSpacing: -1.4,
     },
-    statusChip: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 7,
-      height: 30,
-      paddingHorizontal: 12,
-      borderRadius: 999,
-      borderWidth: 1,
-      marginTop: 22,
-    },
-    statusDot: {
-      width: 7,
-      height: 7,
-      borderRadius: 999,
-    },
-    statusChipText: {
-      fontSize: 12.5,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+    pressed: {
+      opacity: 0.75,
     },
     bodyCardWrapper: {
       position: "relative",

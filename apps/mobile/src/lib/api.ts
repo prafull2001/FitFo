@@ -55,6 +55,7 @@ import type {
 
 import Constants from "expo-constants";
 
+import { normalizeWeightUnit } from "./measurementUnits";
 import type { RevenueCatSyncSubscriptionSnapshot } from "./revenueCat";
 
 export function logRevenueCatSyncError(
@@ -102,7 +103,9 @@ export function getApiBaseUrl(): string {
   return PRODUCTION_API_BASE;
 }
 
-const API_BASE = getApiBaseUrl();
+function resolveRequestApiBase(init?: RequestOptions): string {
+  return init?.apiBaseUrl ?? getApiBaseUrl();
+}
 
 export interface AppVersionRequirementsResponse {
   minimum_supported_version: string;
@@ -152,7 +155,7 @@ export async function translateAppStrings(
       __DEV__ &&
       error instanceof ApiError &&
       error.status === 404 &&
-      API_BASE !== LOCAL_DEV_API_BASE
+      getApiBaseUrl() !== LOCAL_DEV_API_BASE
     ) {
       return request<TranslationBatchResponse>("/app/translations", {
         ...init,
@@ -373,7 +376,7 @@ async function performFetch(
   }
 
   const timer = setTimeout(() => controller.abort(), timeoutMs);
-  const apiBaseUrl = init?.apiBaseUrl ?? API_BASE;
+  const apiBaseUrl = resolveRequestApiBase(init);
   const {
     accessToken,
     apiBaseUrl: _apiBaseUrl,
@@ -496,12 +499,18 @@ function normalizeCompletedWorkoutRecord(
       const sets = Array.isArray(exercise?.sets) ? exercise.sets : [];
       return {
         ...exercise,
-        sets: sets.map((set: any) => ({
-          ...set,
-          loggedWeight: normalizeLoggedField(set?.loggedWeight ?? set?.logged_weight),
-          loggedReps: normalizeLoggedField(set?.loggedReps ?? set?.logged_reps),
-          rir: normalizeLoggedField(set?.rir ?? set?.RIR),
-        })),
+        sets: sets.map((set: any) => {
+          const weightUnit = normalizeWeightUnit(
+            set?.weightUnit ?? set?.weight_unit,
+          );
+          return {
+            ...set,
+            loggedWeight: normalizeLoggedField(set?.loggedWeight ?? set?.logged_weight),
+            loggedReps: normalizeLoggedField(set?.loggedReps ?? set?.logged_reps),
+            rir: normalizeLoggedField(set?.rir ?? set?.RIR),
+            ...(weightUnit ? { weightUnit } : {}),
+          };
+        }),
       };
     }),
   };
@@ -550,7 +559,7 @@ export async function resolveExerciseByName(
   name: string,
 ): Promise<ExerciseFormGuideData | null> {
   const res = await fetch(
-    `${API_BASE}/exercises/resolve?name=${encodeURIComponent(name)}`,
+    `${getApiBaseUrl()}/exercises/resolve?name=${encodeURIComponent(name)}`,
   );
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`resolve exercise failed: ${res.status}`);
@@ -672,7 +681,7 @@ export async function sendOtp(
       body.intent === "signup"
         ? Boolean((body.full_name ?? "").trim())
         : undefined,
-    apiUrl: API_BASE,
+    apiUrl: getApiBaseUrl(),
   });
 
   try {
@@ -779,7 +788,7 @@ export async function uploadProfileAvatar(
     } as unknown as Blob,
   );
 
-  const response = await fetch(`${API_BASE}/auth/me/avatar`, {
+  const response = await fetch(`${getApiBaseUrl()}/auth/me/avatar`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -828,7 +837,7 @@ export async function importWorkoutsFromCsv(
     } as unknown as Blob,
   );
 
-  const response = await fetch(`${API_BASE}/imports/workouts/csv`, {
+  const response = await fetch(`${getApiBaseUrl()}/imports/workouts/csv`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -1157,7 +1166,7 @@ export async function deleteCompletedWorkout(
   completedWorkoutId: string,
 ): Promise<void> {
   const response = await fetch(
-    `${API_BASE}/completed-workouts/${encodeURIComponent(completedWorkoutId)}`,
+    `${getApiBaseUrl()}/completed-workouts/${encodeURIComponent(completedWorkoutId)}`,
     {
       method: "DELETE",
       headers: {
@@ -1228,7 +1237,7 @@ export async function uploadWorkoutPostPhoto(
     } as unknown as Blob,
   );
 
-  const response = await fetch(`${API_BASE}/workout-posts/photo`, {
+  const response = await fetch(`${getApiBaseUrl()}/workout-posts/photo`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -1265,7 +1274,7 @@ export async function deleteWorkoutPost(
   postId: string,
 ): Promise<void> {
   const response = await fetch(
-    `${API_BASE}/workout-posts/${encodeURIComponent(postId)}`,
+    `${getApiBaseUrl()}/workout-posts/${encodeURIComponent(postId)}`,
     {
       method: "DELETE",
       headers: {
@@ -2028,7 +2037,7 @@ export async function submitWeeklyCheckIn(
     );
   }
 
-  const response = await fetch(`${API_BASE}/coaching/client/checkins`, {
+  const response = await fetch(`${getApiBaseUrl()}/coaching/client/checkins`, {
     method: "POST",
     headers: { Authorization: `Bearer ${accessToken}` },
     body: form,
@@ -2077,7 +2086,7 @@ export async function updateWeeklyCheckIn(
   }
 
   const response = await fetch(
-    `${API_BASE}/coaching/client/checkins/${encodeURIComponent(input.checkinId)}`,
+    `${getApiBaseUrl()}/coaching/client/checkins/${encodeURIComponent(input.checkinId)}`,
     {
       method: "PATCH",
       headers: { Authorization: `Bearer ${accessToken}` },
@@ -2480,7 +2489,7 @@ export async function sendCoachingChatMessageWithMedia(
   );
 
   const response = await fetch(
-    `${API_BASE}/coaching/client/chat/${kind}/${encodeURIComponent(coachId)}/messages/media`,
+    `${getApiBaseUrl()}/coaching/client/chat/${kind}/${encodeURIComponent(coachId)}/messages/media`,
     {
       method: "POST",
       headers: {

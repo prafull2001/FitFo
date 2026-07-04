@@ -64,7 +64,6 @@ export function ProLock({
             pressed ? styles.ctaPressed : null,
           ]}
         >
-          <Ionicons color="#FFFFFF" name="sparkles" size={15} />
           <Text style={styles.ctaText}>{ctaLabel}</Text>
         </Pressable>
       </View>
@@ -100,6 +99,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       justifyContent: "center",
       gap: 8,
       paddingHorizontal: 24,
+      paddingBottom: 48,
     },
     lockBadge: {
       width: 44,
@@ -135,10 +135,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       maxWidth: 280,
     },
     cta: {
-      marginTop: 6,
-      flexDirection: "row",
+      marginTop: 8,
+      marginBottom: 16,
       alignItems: "center",
-      gap: 7,
+      justifyContent: "center",
       paddingHorizontal: 18,
       minHeight: 44,
       borderRadius: 999,

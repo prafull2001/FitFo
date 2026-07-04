@@ -818,6 +818,8 @@ export interface LeaderboardResponse {
   entries: LeaderboardEntry[];
   /** The caller's row when they rank outside the returned top list. */
   current_user_entry?: LeaderboardEntry | null;
+  /** Total users ranked on the streak leaderboard. */
+  total_participants?: number;
 }
 
 export interface ExerciseFormGuideData {

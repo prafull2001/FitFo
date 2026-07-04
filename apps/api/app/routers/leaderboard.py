@@ -19,7 +19,17 @@ def _split_leaderboard_rows(
     limit: int,
     entry_model: type[LeaderboardEntry] | type[LiveWorkoutLeaderboardEntry],
 ):
-    all_entries = [entry_model(**row) for row in rows]
+    total_participants = 0
+    if rows:
+        raw_total = rows[0].get("total_participants")
+        if raw_total is not None:
+            total_participants = int(raw_total)
+
+    cleaned_rows = [
+        {key: value for key, value in row.items() if key != "total_participants"}
+        for row in rows
+    ]
+    all_entries = [entry_model(**row) for row in cleaned_rows]
     entries = [entry for entry in all_entries if entry.rank <= limit]
     current_user_entry = next(
         (
@@ -29,7 +39,7 @@ def _split_leaderboard_rows(
         ),
         None,
     )
-    return entries, current_user_entry
+    return entries, current_user_entry, total_participants
 
 
 @router.get("", response_model=LeaderboardResponse)
@@ -39,7 +49,7 @@ def get_streak_leaderboard(
 ) -> LeaderboardResponse:
     try:
         rows = supabase_db.fetch_streak_leaderboard(profile_id, limit=limit)
-        entries, current_user_entry = _split_leaderboard_rows(
+        entries, current_user_entry, total_participants = _split_leaderboard_rows(
             rows,
             limit=limit,
             entry_model=LeaderboardEntry,
@@ -51,7 +61,9 @@ def get_streak_leaderboard(
             limit=limit,
         )
         return LeaderboardResponse(
-            entries=entries, current_user_entry=current_user_entry
+            entries=entries,
+            current_user_entry=current_user_entry,
+            total_participants=total_participants,
         )
     except supabase_db.SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -68,7 +80,7 @@ def get_live_workout_leaderboard(
 ) -> LiveWorkoutLeaderboardResponse:
     try:
         rows = supabase_db.fetch_live_workout_leaderboard(profile_id, limit=limit)
-        entries, current_user_entry = _split_leaderboard_rows(
+        entries, current_user_entry, _total_participants = _split_leaderboard_rows(
             rows,
             limit=limit,
             entry_model=LiveWorkoutLeaderboardEntry,

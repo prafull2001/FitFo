@@ -147,11 +147,11 @@ const LOWER_1: WorkoutTemplate = {
   label: "Lower 1",
   muscleGroups: ["legs"],
   exercises: [
-    { name: "Standing Calf Raises" },
-    { name: "Leg Extensions" },
+    { name: "Seated Calf Raise" },
+    { name: "Leg Extension" },
     { name: "Hack Squat", restKind: "compound" },
-    { name: "Adductor Machine" },
-    { name: "Seated Hamstring Curls" },
+    { name: "Hip Adduction Machine" },
+    { name: "Seated Leg Curl" },
   ],
 };
 
@@ -159,11 +159,11 @@ const LEGS: WorkoutTemplate = {
   label: "Legs",
   muscleGroups: ["legs"],
   exercises: [
-    { name: "Standing Calf Raises" },
-    { name: "Leg Extensions" },
+    { name: "Seated Calf Raise" },
+    { name: "Leg Extension" },
     { name: "Hack Squat", restKind: "compound" },
-    { name: "Adductor Machine" },
-    { name: "Seated Hamstring Curls" },
+    { name: "Hip Adduction Machine" },
+    { name: "Seated Leg Curl" },
   ],
 };
 
@@ -171,12 +171,12 @@ const PUSH: WorkoutTemplate = {
   label: "Push",
   muscleGroups: ["chest", "shoulders", "arms"],
   exercises: [
-    { name: "Flat Press", restKind: "compound" },
-    { name: "Incline Press", restKind: "compound" },
-    { name: "Single-Arm Tricep Extension" },
-    { name: "JM Press", restKind: "compound" },
-    { name: "Shoulder Press", restKind: "compound" },
-    { name: "Lateral Raises" },
+    { name: "Machine Chest Press", restKind: "compound" },
+    { name: "Incline Machine Chest Press", restKind: "compound" },
+    { name: "Machine Tricep Extension" },
+    { name: "Tricep Pushdown" },
+    { name: "Machine Shoulder Press", restKind: "compound" },
+    { name: "Machine Lateral Raise" },
   ],
 };
 
@@ -185,10 +185,9 @@ const PULL: WorkoutTemplate = {
   muscleGroups: ["back", "arms"],
   exercises: [
     { name: "Lat Pulldown", restKind: "compound" },
-    { name: "Lat Pullover" },
-    { name: "T-Bar Row", restKind: "compound" },
-    { name: "Preacher Curl" },
-    { name: "Hammer Curl" },
+    { name: "Machine Row", restKind: "compound" },
+    { name: "Machine Preacher Curl" },
+    { name: "Machine Bicep Curl" },
   ],
 };
 

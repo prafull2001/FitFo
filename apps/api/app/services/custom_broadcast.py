@@ -26,7 +26,7 @@ from app.services import expo_push
 from app.services.supabase_db import (
     list_active_paying_user_ids,
     list_churned_winback_user_ids,
-    list_expo_push_tokens_for_users,
+    list_primary_expo_push_tokens_for_users,
     list_user_ids_with_push_tokens,
 )
 
@@ -112,12 +112,18 @@ def run_broadcast(
 ) -> int:
     """Fan out the push to every user. Meant to run in the background.
 
+    Sends one notification per user (most recently updated device token).
     Returns the number of device tokens pushed. Best-effort: never raises.
     """
-    token_map = list_expo_push_tokens_for_users(user_ids)
+    token_map = list_primary_expo_push_tokens_for_users(user_ids)
     all_tokens: List[str] = []
+    seen_tokens: set[str] = set()
     for uid in user_ids:
-        all_tokens.extend(token_map.get(uid, []))
+        token = token_map.get(uid)
+        if not token or token in seen_tokens:
+            continue
+        seen_tokens.add(token)
+        all_tokens.append(token)
 
     if not all_tokens:
         _LOG.info("custom-broadcast: kind=%s no device tokens to send", kind)
@@ -142,7 +148,7 @@ def run_broadcast(
     _LOG.info(
         "custom-broadcast: kind=%s recipients=%s tokens=%s done",
         kind,
-        len(user_ids),
+        len(all_tokens),
         sent,
     )
     return sent

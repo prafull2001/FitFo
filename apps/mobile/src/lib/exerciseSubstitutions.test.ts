@@ -13,6 +13,11 @@ describe("matchCatalogExercise", () => {
     expect(matchCatalogExercise("Bench Press")?.name).toBe("Barbell Bench Press");
     expect(matchCatalogExercise("Lat Pulldown")?.name).toBe("Lat Pulldown");
     expect(matchCatalogExercise("RDL")?.name).toBe("Romanian Deadlift");
+    expect(matchCatalogExercise("Chest Press Machine")?.name).toBe("Machine Chest Press");
+    expect(matchCatalogExercise("Incline Machine Chest Press")?.name).toBe(
+      "Incline Machine Chest Press",
+    );
+    expect(matchCatalogExercise("Reverse Pec Deck")?.name).toBe("Machine Rear Delt");
   });
 });
 

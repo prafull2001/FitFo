@@ -100,6 +100,8 @@ export default function AdminNotificationsPage() {
   const canSubmit =
     !busy && !!segment && title.trim().length > 0 && body.trim().length > 0;
 
+  const alreadyQueued = result?.queued === true;
+
   const segmentLabel =
     segments.find((s) => s.key === (result?.segment ?? segment))?.label ?? segment;
 
@@ -181,10 +183,10 @@ export default function AdminNotificationsPage() {
             </button>
             <button
               type="submit"
-              disabled={!canSubmit}
+              disabled={!canSubmit || alreadyQueued}
               className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-40"
             >
-              {busy ? "…" : "Send"}
+              {busy ? "…" : alreadyQueued ? "Sent" : "Send"}
             </button>
           </div>
         </form>

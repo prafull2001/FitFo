@@ -2,6 +2,7 @@ import {
   getCatalogExercises,
   type CatalogExercise,
 } from "../exerciseSubstitutions";
+import { exerciseFitsAvailableEquipment } from "../equipment";
 
 export type ChestVariant = "flat" | "incline" | "decline" | "fly" | "pullover";
 export type BicepFocus = "standard" | "preacher" | "long_head" | "hammer";
@@ -11,6 +12,7 @@ const CHEST_VARIANTS: Partial<Record<string, ChestVariant>> = {
   bb_bench_press: "flat",
   dumbbell_bench_press: "flat",
   machine_chest_press: "flat",
+  incline_machine_chest_press: "incline",
   cable_chest_press: "flat",
   push_up: "flat",
   weighted_push_up: "flat",
@@ -186,9 +188,39 @@ export const QUICK_START_BUCKETS = {
   coreStability: matches((exercise) => hasPattern(exercise, "core_anti_extension")),
 } as const;
 
+const MACHINE_GYM_EQUIPMENT = ["machine", "cable"] as const;
+
+function fitsMachineGym(exercise: CatalogExercise): boolean {
+  return exerciseFitsAvailableEquipment(exercise.equipment, MACHINE_GYM_EQUIPMENT);
+}
+
+function filterMachineGym(pool: readonly CatalogExercise[]): CatalogExercise[] {
+  return pool.filter(fitsMachineGym);
+}
+
+export const MACHINE_QUICK_START_BUCKETS = {
+  chestPress: filterMachineGym(QUICK_START_BUCKETS.chestPress),
+  chestNonInclinePress: filterMachineGym(QUICK_START_BUCKETS.chestNonInclinePress),
+  chestIncline: filterMachineGym(QUICK_START_BUCKETS.chestIncline),
+  chestFly: filterMachineGym(QUICK_START_BUCKETS.chestFly),
+  anyBack: filterMachineGym(QUICK_START_BUCKETS.anyBack),
+  shoulderPress: filterMachineGym(QUICK_START_BUCKETS.shoulderPress),
+  triceps: filterMachineGym(QUICK_START_BUCKETS.triceps),
+  lowerPress: filterMachineGym(QUICK_START_BUCKETS.lowerPress),
+} as const;
+
 export function isBucketExercise(
   bucket: keyof typeof QUICK_START_BUCKETS,
   exercise: CatalogExercise,
 ): boolean {
   return QUICK_START_BUCKETS[bucket].some((candidate) => candidate.id === exercise.id);
+}
+
+export function isMachineBucketExercise(
+  bucket: keyof typeof MACHINE_QUICK_START_BUCKETS,
+  exercise: CatalogExercise,
+): boolean {
+  return MACHINE_QUICK_START_BUCKETS[bucket].some(
+    (candidate) => candidate.id === exercise.id,
+  );
 }

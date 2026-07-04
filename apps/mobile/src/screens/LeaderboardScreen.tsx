@@ -156,9 +156,17 @@ function buildAllRanked(
   return merged.sort((a, b) => a.rank - b.rank);
 }
 
+function formatRankLabel(rank: number, totalParticipants?: number | null): string {
+  if (totalParticipants != null && totalParticipants > 0) {
+    return `Rank #${rank} of ${totalParticipants.toLocaleString()}`;
+  }
+  return `Rank #${rank}`;
+}
+
 function competitiveHeadline(
   user: LeaderboardEntry,
   allRanked: LeaderboardEntry[],
+  totalParticipants?: number | null,
 ): { title: string; detail: string } {
   if (user.current_streak_days <= 0) {
     return {
@@ -199,34 +207,34 @@ function competitiveHeadline(
 
   if (gapToAbove === 0 && above) {
     return {
-      title: `Rank #${user.rank} — tied with ${displayName(above)}`,
+      title: `${formatRankLabel(user.rank, totalParticipants)} — tied with ${displayName(above)}`,
       detail: "Keep your streak alive to break the tie.",
     };
   }
 
   if (gapToAbove === 1 && above) {
     return {
-      title: `Rank #${user.rank}`,
+      title: formatRankLabel(user.rank, totalParticipants),
       detail: `One more day catches ${displayName(above)}.`,
     };
   }
 
   if (above && gapToAbove > 0) {
     return {
-      title: `Rank #${user.rank}`,
+      title: formatRankLabel(user.rank, totalParticipants),
       detail: `${gapToAbove} days behind ${displayName(above)}.`,
     };
   }
 
   if (leader && gapToLeader > 0) {
     return {
-      title: `Rank #${user.rank}`,
+      title: formatRankLabel(user.rank, totalParticipants),
       detail: `${gapToLeader} days behind the leader.`,
     };
   }
 
   return {
-    title: `Rank #${user.rank}`,
+    title: formatRankLabel(user.rank, totalParticipants),
     detail: "Don't miss today — streaks reset after a rest day.",
   };
 }
@@ -657,11 +665,13 @@ function LeaderboardUserSheet({
   onClose,
   theme,
   accent,
+  totalParticipants,
 }: {
   entry: LeaderboardEntry | null;
   onClose: () => void;
   theme: ReturnType<typeof getTheme>;
   accent: string;
+  totalParticipants?: number | null;
 }) {
   const styles = createStyles(theme);
   const visible = entry != null;
@@ -692,7 +702,7 @@ function LeaderboardUserSheet({
                   {entry.is_current_user ? " · You" : ""}
                 </Text>
                 <Text style={styles.sheetRank} translate={false}>
-                  Rank #{entry.rank}
+                  {formatRankLabel(entry.rank, totalParticipants)}
                 </Text>
               </View>
               <Pressable
@@ -890,6 +900,7 @@ export function LeaderboardScreen({
 
   const entries = streakData?.entries ?? [];
   const pinnedUser = streakData?.current_user_entry ?? null;
+  const totalParticipants = streakData?.total_participants ?? null;
   const liveEntries = liveData?.entries ?? [];
   const pinnedLiveUser = liveData?.current_user_entry ?? null;
   const allRanked = useMemo(
@@ -906,7 +917,7 @@ export function LeaderboardScreen({
   const showPinnedUser =
     pinnedUser && !entries.some((entry) => entry.user_id === pinnedUser.user_id);
   const headline = currentUser
-    ? competitiveHeadline(currentUser, allRanked)
+    ? competitiveHeadline(currentUser, allRanked, totalParticipants)
     : null;
 
   const podiumOrder = useMemo(
@@ -1067,8 +1078,7 @@ export function LeaderboardScreen({
                   />
                 </View>
                 <Text style={styles.heroFoot} translate={false}>
-                  Rank #{currentUser.rank} · {currentUser.total_workouts} total
-                  workouts
+                  {currentUser.total_workouts} total workouts
                 </Text>
               </Pressable>
             ) : null}
@@ -1132,6 +1142,7 @@ export function LeaderboardScreen({
         entry={selectedEntry}
         onClose={() => setSelectedEntry(null)}
         theme={theme}
+        totalParticipants={totalParticipants}
       />
       <LiveUserSheet
         accent={accent}

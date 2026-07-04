@@ -434,6 +434,36 @@ def list_expo_push_tokens_for_users(
     return out
 
 
+def list_primary_expo_push_tokens_for_users(
+    user_ids: List[str],
+) -> Dict[str, str]:
+    """Most recently updated Expo push token per user (for one-notif broadcasts)."""
+    ids = [str(u).strip() for u in user_ids if u and str(u).strip()]
+    if not ids:
+        return {}
+
+    supa = get_supabase()
+    out: Dict[str, str] = {}
+    chunk_size = 200
+    for offset in range(0, len(ids), chunk_size):
+        chunk = ids[offset : offset + chunk_size]
+        result = (
+            supa.table("user_push_tokens")
+            .select("user_id, expo_push_token, updated_at")
+            .in_("user_id", chunk)
+            .order("updated_at", desc=True)
+            .execute()
+        )
+        for row in result.data or []:
+            uid = str(row.get("user_id") or "").strip()
+            tok = row.get("expo_push_token")
+            if not uid or uid in out:
+                continue
+            if isinstance(tok, str) and tok.strip():
+                out[uid] = tok.strip()
+    return out
+
+
 def list_user_ids_with_push_tokens(*, limit: Optional[int] = None) -> List[str]:
     """Distinct profile ids that have at least one registered Expo push token."""
     supa = get_supabase()

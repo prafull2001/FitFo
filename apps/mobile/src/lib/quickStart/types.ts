@@ -10,7 +10,8 @@ export type QuickStartWorkoutType =
   | "full_body"
   | "core"
   | "chest_back"
-  | "sharms";
+  | "sharms"
+  | "machines";
 
 export interface QuickStartFocus {
   id: QuickStartWorkoutType;

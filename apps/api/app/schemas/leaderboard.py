@@ -24,6 +24,7 @@ class LeaderboardResponse(BaseModel):
     entries: List[LeaderboardEntry]
     # The caller's row when they rank outside the returned top list.
     current_user_entry: Optional[LeaderboardEntry] = None
+    total_participants: int = 0
 
 
 class LiveWorkoutLeaderboardEntry(BaseModel):

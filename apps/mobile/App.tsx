@@ -401,6 +401,7 @@ import { SavedWorkoutsScreen } from "./src/screens/SavedWorkoutsScreen";
 import { LeaderboardScreen } from "./src/screens/LeaderboardScreen";
 import { LeaderboardFab } from "./src/components/LeaderboardFab";
 import { refreshLeaderboardCaches } from "./src/hooks/useLeaderboard";
+import { refetchCoachingCoaches } from "./src/hooks/useCoachingCoaches";
 import { CreatorWorkoutsScreen } from "./src/screens/CreatorWorkoutsScreen";
 import { CreatorWorkoutLibraryScreen } from "./src/screens/CreatorWorkoutLibraryScreen";
 import { type CreatorWorkoutCatalog } from "./src/lib/creatorWorkouts";
@@ -987,7 +988,7 @@ export default function App() {
     useState(false);
   const [isCoachingDiscoveryVisible, setIsCoachingDiscoveryVisible] =
     useState(false);
-  const [coachingSection, setCoachingSection] = useState<CoachingSection>("hub");
+  const [coachingSection, setCoachingSection] = useState<CoachingSection>("discover");
   const [pendingCoachingChat, setPendingCoachingChat] = useState<{
     coachId: string;
     kind: CoachingChatKind;
@@ -3081,6 +3082,7 @@ export default function App() {
       return;
     }
     void loadCoachingMe(accessToken);
+    void refetchCoachingCoaches();
   }, [activeTab, accessToken, currentUser, loadCoachingMe]);
 
   useEffect(() => {
@@ -3099,9 +3101,7 @@ export default function App() {
   useEffect(() => {
     if (activeTab !== "coaching") {
       setCoachingHubImmersive(false);
-      return;
     }
-    setCoachingSection("hub");
   }, [activeTab]);
 
   // Coach profile is a stack overlay on saved/coaching — restore the tab bar.
@@ -7119,24 +7119,6 @@ export default function App() {
         );
       }
 
-      if (!coachingMeHydrated && coachingLoading && !hasCoachingHub) {
-        return (
-          <View
-            style={[
-              styles.loadingScreen,
-              { backgroundColor: getTheme(themeMode).colors.background },
-            ]}
-          >
-            <FitfoLoadingAnimation
-              caption="Loading Coaches"
-              label="Loading coaches"
-              size={splashLogoSize}
-              themeMode={themeMode}
-            />
-          </View>
-        );
-      }
-
       const isCoachingMember =
         Boolean(coachingMe?.linked) || hasCoachingHub || hasMemberCommunity;
       const hubEntitlement = coachingHubPayload?.activeEntitlements?.[0];
@@ -7167,7 +7149,7 @@ export default function App() {
             coachingLoading={coachingLoading}
             onRefresh={refreshCoachingMe}
             onCompleteWorkout={handleCompleteCoachingWorkout}
-          onViewWorkoutLogs={setViewingWorkoutLogsSessionId}
+            onViewWorkoutLogs={setViewingWorkoutLogsSessionId}
             onStartCoachingWorkout={handleStartCoachingWorkout}
             onScheduleCoachingProgramWeek={handleScheduleCoachingProgramWeek}
             onSubmitIntake={handleSubmitCoachingIntake}

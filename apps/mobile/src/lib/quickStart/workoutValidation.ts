@@ -1,4 +1,4 @@
-import { bicepFocus, chestVariant, isBucketExercise, tricepFocus } from "./exerciseBuckets";
+import { bicepFocus, chestVariant, isBucketExercise, isMachineBucketExercise, tricepFocus } from "./exerciseBuckets";
 import type { QuickStartCandidate } from "./types";
 
 function hasBucket(
@@ -32,6 +32,15 @@ function hasDistinctArmFocus(
   const firstFocus = focus(first);
   const secondFocus = focus(second);
   return Boolean(firstFocus && secondFocus && firstFocus !== secondFocus);
+}
+
+function hasMachineBucket(
+  candidate: QuickStartCandidate,
+  slot: string,
+  bucket: Parameters<typeof isMachineBucketExercise>[0],
+): boolean {
+  const pick = candidate.picks.find((entry) => entry.slot === slot);
+  return Boolean(pick && isMachineBucketExercise(bucket, pick.exercise));
 }
 
 function hasAtLeastOneIncline(candidate: QuickStartCandidate, slots: string[]): boolean {
@@ -152,6 +161,34 @@ export function getQuickStartValidationErrors(
       if (!hasDistinctArmFocus(candidate, "bicepA", "bicepB", bicepFocus)) errors.push("Sharms biceps need different curl focuses.");
       if (!hasDistinctArmFocus(candidate, "tricepA", "tricepB", tricepFocus)) errors.push("Sharms triceps need different tricep focuses.");
       break;
+    case "machines": {
+      const chestSlots = ["chestA", "chestB"];
+      if (
+        chestSlots.some(
+          (slot) =>
+            !hasMachineBucket(candidate, slot, "chestPress") &&
+            !hasMachineBucket(candidate, slot, "chestFly"),
+        )
+      ) {
+        errors.push("Machines needs two chest movements.");
+      }
+      if (!hasAtLeastOneIncline(candidate, chestSlots)) {
+        errors.push("Machines needs incline chest work.");
+      }
+      if (!hasMachineBucket(candidate, "back", "anyBack")) {
+        errors.push("Machines needs a back movement.");
+      }
+      if (!hasMachineBucket(candidate, "shoulderPress", "shoulderPress")) {
+        errors.push("Machines needs shoulder press.");
+      }
+      if (!hasMachineBucket(candidate, "tricep", "triceps")) {
+        errors.push("Machines needs triceps.");
+      }
+      if (!hasMachineBucket(candidate, "quad", "lowerPress")) {
+        errors.push("Machines needs a leg press.");
+      }
+      break;
+    }
   }
 
   return errors;

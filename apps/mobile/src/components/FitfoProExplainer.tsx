@@ -1,12 +1,6 @@
 import { View, StyleSheet } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 import { Text } from "./LocalizedText";
-import {
-  FREE_VS_PRO_ROWS,
-  orderFeatureCards,
-  type ProFeatureCard,
-  type ProPitch,
-} from "../lib/fitfoProContent";
+import { FREE_VS_PRO_ROWS, type ProPitch } from "../lib/fitfoProContent";
 import { getTheme, type ThemeMode } from "../theme";
 
 interface FitfoProExplainerProps {
@@ -16,38 +10,6 @@ interface FitfoProExplainerProps {
   showComparison?: boolean;
 }
 
-function FeatureCard({
-  card,
-  featured,
-  themeMode = "dark",
-}: {
-  card: ProFeatureCard;
-  featured?: boolean;
-  themeMode?: ThemeMode;
-}) {
-  const theme = getTheme(themeMode);
-  const styles = createStyles(theme);
-
-  return (
-    <View style={[styles.featureCard, featured ? styles.featureCardFeatured : null]}>
-      <View
-        style={[
-          styles.featureIconWrap,
-          featured ? styles.featureIconWrapFeatured : null,
-        ]}
-      >
-        <Ionicons
-          color={theme.colors.primary}
-          name={card.icon}
-          size={18}
-        />
-      </View>
-      <Text style={styles.featureTitle}>{card.title}</Text>
-      <Text style={styles.featureDescription}>{card.description}</Text>
-    </View>
-  );
-}
-
 export function FitfoProExplainer({
   pitch,
   themeMode = "dark",
@@ -55,32 +17,15 @@ export function FitfoProExplainer({
 }: FitfoProExplainerProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
-  const spotlight = new Set(pitch.spotlightIds ?? []);
-  const cards = orderFeatureCards(pitch.spotlightIds);
 
   return (
     <View style={styles.root}>
       {pitch.highlightTitle && pitch.highlightBody ? (
         <View style={styles.highlightCard}>
-          <View style={styles.highlightHeader}>
-            <Ionicons color={theme.colors.primary} name="sparkles" size={16} />
-            <Text style={styles.highlightTitle}>{pitch.highlightTitle}</Text>
-          </View>
+          <Text style={styles.highlightTitle}>{pitch.highlightTitle}</Text>
           <Text style={styles.highlightBody}>{pitch.highlightBody}</Text>
         </View>
       ) : null}
-
-      <Text style={styles.sectionLabel}>Everything you unlock</Text>
-      <View style={styles.featureGrid}>
-        {cards.map((card) => (
-          <FeatureCard
-            key={card.id}
-            card={card}
-            featured={spotlight.has(card.id)}
-            themeMode={themeMode}
-          />
-        ))}
-      </View>
 
       {showComparison ? (
         <>
@@ -117,13 +62,6 @@ export function FitfoProExplainer({
           </View>
         </>
       ) : null}
-
-      <View style={styles.socialProof}>
-        <Ionicons color={theme.colors.primary} name="people-outline" size={16} />
-        <Text style={styles.socialProofText}>
-          Built for lifters who finish what they save — import once, train it for real.
-        </Text>
-      </View>
     </View>
   );
 }
@@ -147,11 +85,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
           ? "rgba(255, 111, 34, 0.10)"
           : "rgba(71, 88, 240, 0.08)",
     },
-    highlightHeader: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 8,
-    },
     highlightTitle: {
       color: theme.colors.textPrimary,
       fontSize: 15,
@@ -174,62 +107,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       letterSpacing: 1.3,
       textTransform: "uppercase",
       marginTop: 2,
-    },
-    featureGrid: {
-      flexDirection: "row",
-      flexWrap: "wrap",
-      gap: 10,
-    },
-    featureCard: {
-      width: "48%",
-      flexGrow: 1,
-      minWidth: 148,
-      borderRadius: 16,
-      padding: 12,
-      gap: 6,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      backgroundColor: theme.colors.surface,
-      ...theme.shadows.softCard,
-    },
-    featureCardFeatured: {
-      borderColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.42)"
-          : "rgba(71, 88, 240, 0.32)",
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.08)"
-          : "rgba(71, 88, 240, 0.06)",
-    },
-    featureIconWrap: {
-      width: 34,
-      height: 34,
-      borderRadius: 12,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    featureIconWrapFeatured: {
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.16)"
-          : "rgba(71, 88, 240, 0.12)",
-    },
-    featureTitle: {
-      color: theme.colors.textPrimary,
-      fontSize: 13.5,
-      lineHeight: 17,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.2,
-    },
-    featureDescription: {
-      color: theme.colors.textSecondary,
-      fontSize: 12,
-      lineHeight: 16,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
     },
     compareCard: {
       borderRadius: 18,
@@ -296,27 +173,5 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       textAlign: "center",
-    },
-    socialProof: {
-      flexDirection: "row",
-      alignItems: "flex-start",
-      gap: 10,
-      paddingVertical: 10,
-      paddingHorizontal: 12,
-      borderRadius: 14,
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.04)"
-          : "rgba(71, 88, 240, 0.06)",
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-    },
-    socialProofText: {
-      flex: 1,
-      color: theme.colors.textSecondary,
-      fontSize: 13,
-      lineHeight: 18,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "600",
     },
   });
