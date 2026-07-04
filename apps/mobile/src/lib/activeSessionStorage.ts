@@ -61,3 +61,14 @@ export async function clearStoredActiveSession(userId: string): Promise<void> {
   }
   await AsyncStorage.removeItem(storageKey(trimmedUserId));
 }
+
+export function countLoggedSetsInSession(
+  exercises: ActiveSessionPreview["exercises"],
+): number {
+  return exercises.reduce(
+    (count, exercise) =>
+      count +
+      exercise.sets.filter((set) => set.completed || set.skipped).length,
+    0,
+  );
+}

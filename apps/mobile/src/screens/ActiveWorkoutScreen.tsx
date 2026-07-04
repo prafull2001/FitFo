@@ -23,6 +23,7 @@ import type { CoachChatMessage } from "../types";
 import { ExercisePickerSheet } from "../components/ExercisePickerSheet";
 import { F } from "../lib/fonts";
 import { DEFAULT_REST_BETWEEN_SETS_SEC } from "../lib/fitfo";
+import { countLoggedSetsInSession } from "../lib/activeSessionStorage";
 import { suggestRestSecondsForExercise } from "../lib/exerciseRest";
 import { LiveWorkoutActivity } from "../lib/liveWorkoutActivity";
 import { darkColors, type ThemeMode } from "../theme";
@@ -301,10 +302,22 @@ export function ActiveWorkoutScreen({
   // ── Reset on new session ────────────────────────────────────────────────────
   useEffect(() => {
     setExercises(deepCloneExercises(session.exercises));
-    setIsPaused(false);
-    setPausedAtWallMs(null);
-    setPausedAccumulatorMs(0);
+    setIsPaused(session.workoutPausedAtWallMs != null);
+    setPausedAtWallMs(session.workoutPausedAtWallMs ?? null);
+    setPausedAccumulatorMs(session.workoutPausedAccumulatorMs ?? 0);
   }, [session.startedAt]);
+
+  // Keep local set logs when the parent restores progress after backgrounding.
+  useEffect(() => {
+    setExercises((prev) => {
+      const prevLogged = countLoggedSetsInSession(prev);
+      const nextLogged = countLoggedSetsInSession(session.exercises);
+      if (nextLogged > prevLogged) {
+        return deepCloneExercises(session.exercises);
+      }
+      return prev;
+    });
+  }, [session.exercises]);
 
   // ── Persist logged sets to the parent session while the workout is open ─────
   useEffect(() => {

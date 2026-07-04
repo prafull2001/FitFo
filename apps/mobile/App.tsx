@@ -106,6 +106,7 @@ import {
 } from "./src/hooks/useSharedIngestUrl";
 import {
   clearStoredActiveSession,
+  countLoggedSetsInSession,
   getStoredActiveSession,
   storeActiveSession,
 } from "./src/lib/activeSessionStorage";
@@ -1029,6 +1030,7 @@ export default function App() {
   const workoutAnalyticsSourceRef = useRef<WorkoutAnalyticsSource>("unknown");
   const appOpenedTrackedRef = useRef(false);
   const activeSessionFirstSetLoggedRef = useRef(false);
+  const activeSessionRef = useRef<ActiveSessionPreview | null>(null);
   const [isAddWorkoutVisible, setIsAddWorkoutVisible] = useState(false);
   const [openManualExercisePicker, setOpenManualExercisePicker] = useState(false);
   const [isExtractSubmitting, setIsExtractSubmitting] = useState(false);
@@ -1763,9 +1765,8 @@ export default function App() {
     syncPaidUserPersonProperties(currentUser.id, hasProAccess);
   }, [currentUser?.id, hasProAccess, isBillingCheckPending]);
 
-  const resetPostLoginState = useCallback(() => {
+  const resetNavigationAfterLogin = useCallback(() => {
     setActiveTab("saved");
-    setActiveSession(null);
     setIsActiveWorkoutVisible(false);
     setIsFitnessProfileVisible(false);
     setIsProfileVisible(false);
@@ -1783,6 +1784,28 @@ export default function App() {
     appOpenedTrackedRef.current = false;
     activeSessionFirstSetLoggedRef.current = false;
   }, []);
+
+  const resetPostLoginState = useCallback(() => {
+    resetNavigationAfterLogin();
+    setActiveSession(null);
+  }, [resetNavigationAfterLogin]);
+
+  const restorePersistedActiveSession = useCallback((userId: string) => {
+    void getStoredActiveSession(userId).then((restored) => {
+      if (!restored) {
+        setActiveSession(null);
+        return;
+      }
+      setActiveSession({
+        ...restored,
+        hubTimerFrozenWallMs:
+          restored.hubTimerFrozenWallMs ??
+          getWorkoutHubFreezeReferenceMs(restored),
+      });
+    });
+  }, []);
+
+  activeSessionRef.current = activeSession;
 
   useEffect(() => {
     const wasVisible = prevActiveWorkoutVisibleRef.current;
@@ -1816,19 +1839,72 @@ export default function App() {
     }
   }, [activeSession, isActiveWorkoutVisible]);
 
-  // Persist in-progress workouts locally so force-quit / relaunch can resume.
+  // Persist in-progress workouts locally so backgrounding / relaunch can resume.
   useEffect(() => {
     const userId = currentUser?.id;
     if (!userId || !activeSession) {
       return;
     }
-
-    const timeoutId = setTimeout(() => {
-      void storeActiveSession(userId, activeSession);
-    }, 400);
-
-    return () => clearTimeout(timeoutId);
+    void storeActiveSession(userId, activeSession);
   }, [activeSession, currentUser?.id]);
+
+  // Flush + reconcile when the app leaves or returns from the background.
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (next) => {
+      const userId = currentUser?.id;
+      if (!userId) {
+        return;
+      }
+
+      if (next === "background" || next === "inactive") {
+        const session = activeSessionRef.current;
+        if (session) {
+          void storeActiveSession(userId, session);
+        }
+        return;
+      }
+
+      if (next !== "active") {
+        return;
+      }
+
+      void getStoredActiveSession(userId).then((stored) => {
+        if (!stored) {
+          return;
+        }
+        setActiveSession((current) => {
+          if (!current) {
+            return {
+              ...stored,
+              hubTimerFrozenWallMs:
+                stored.hubTimerFrozenWallMs ??
+                getWorkoutHubFreezeReferenceMs(stored),
+            };
+          }
+          if (current.startedAt !== stored.startedAt) {
+            return current;
+          }
+          const currentLogged = countLoggedSetsInSession(current.exercises);
+          const storedLogged = countLoggedSetsInSession(stored.exercises);
+          if (storedLogged <= currentLogged) {
+            return current;
+          }
+          return {
+            ...stored,
+            hubTimerFrozenWallMs:
+              current.hubTimerFrozenWallMs ?? stored.hubTimerFrozenWallMs,
+            workoutPausedAtWallMs:
+              current.workoutPausedAtWallMs ?? stored.workoutPausedAtWallMs,
+            workoutPausedAccumulatorMs:
+              current.workoutPausedAccumulatorMs ??
+              stored.workoutPausedAccumulatorMs,
+          };
+        });
+      });
+    });
+
+    return () => sub.remove();
+  }, [currentUser?.id]);
 
   // Publish mid-workout presence for the live leaderboard.
   useEffect(() => {
@@ -5267,7 +5343,8 @@ export default function App() {
       setAuthLandingIndex(0);
       setAuthMode("signup");
       setIsOnboardingReviewVisible(false);
-      resetPostLoginState();
+      resetNavigationAfterLogin();
+      restorePersistedActiveSession(profile.id);
 
       if (
         profile.onboarding?.completed_at &&
@@ -5279,19 +5356,6 @@ export default function App() {
         setV2MigrationState("done");
       }
 
-      void getStoredActiveSession(profile.id).then((restored) => {
-        if (!restored) {
-          return;
-        }
-        setActiveSession({
-          ...restored,
-          // Pause the hub timer until the athlete taps Resume after relaunch.
-          hubTimerFrozenWallMs:
-            restored.hubTimerFrozenWallMs ??
-            getWorkoutHubFreezeReferenceMs(restored),
-        });
-      });
-
       // Mirror the Supabase ↔ RevenueCat mapping to the API. The RC SDK
       // is configured with appUserID = profile.id by useRevenueCat
       // (Purchases.logIn under the hood), and this call gives the
@@ -5301,7 +5365,7 @@ export default function App() {
         logRevenueCatSyncError("sync-user mapping failed", error);
       });
     },
-    [resetPostLoginState],
+    [resetNavigationAfterLogin, restorePersistedActiveSession],
   );
 
   const shouldShowInstagramOnboarding = useCallback(
@@ -5634,10 +5698,10 @@ export default function App() {
 
     const bootstrapAuth = async () => {
       setAuthSubmittingMode("bootstrap");
+      let storedSession: Awaited<ReturnType<typeof getStoredAuthSession>> = null;
 
       try {
-
-        const storedSession = await getStoredAuthSession();
+        storedSession = await getStoredAuthSession();
         if (!storedSession?.accessToken) {
           // No athlete session — a coach may still be signed in on their own
           // track. Restore it so they land back on their dashboard.
@@ -5661,11 +5725,37 @@ export default function App() {
           });
         }
       } catch (error) {
-        if (error instanceof ApiError && error.status === 401) {
+        if (
+          error instanceof ApiError &&
+          error.status === 401 &&
+          isRejectedAuthSessionError(error)
+        ) {
           await clearAuthSession().catch(() => undefined);
         }
 
         if (isMounted) {
+          if (
+            storedSession?.accessToken &&
+            storedSession.profile &&
+            !(
+              error instanceof ApiError &&
+              error.status === 401 &&
+              isRejectedAuthSessionError(error)
+            )
+          ) {
+            applyAuthenticatedSession(
+              storedSession.profile,
+              storedSession.accessToken,
+            );
+            posthog.identify(storedSession.profile.id, {
+              $set: {
+                name: storedSession.profile.full_name,
+                phone: storedSession.profile.phone,
+              },
+            });
+            return;
+          }
+
           setAccessToken(null);
           setCurrentUser(null);
           if (!(error instanceof ApiError && error.status === 401)) {

@@ -8,7 +8,7 @@ from app.schemas.leaderboard import (
     LiveWorkoutLeaderboardEntry,
     LiveWorkoutLeaderboardResponse,
 )
-from app.services import supabase_db
+from app.services import leaderboard_showcase, supabase_db
 
 router = APIRouter(prefix="/leaderboard", tags=["leaderboard"])
 
@@ -43,6 +43,12 @@ def get_streak_leaderboard(
             rows,
             limit=limit,
             entry_model=LeaderboardEntry,
+        )
+        entries, current_user_entry = leaderboard_showcase.apply_streak_showcase(
+            entries,
+            current_user_entry,
+            viewer_id=profile_id,
+            limit=limit,
         )
         return LeaderboardResponse(
             entries=entries, current_user_entry=current_user_entry

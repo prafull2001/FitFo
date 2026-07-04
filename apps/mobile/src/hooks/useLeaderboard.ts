@@ -17,6 +17,8 @@ type LeaderboardData =
   | { mode: "streak"; data: LeaderboardResponse }
   | { mode: "live"; data: LiveWorkoutLeaderboardResponse };
 
+const LEADERBOARD_TOP_LIMIT = 10;
+
 const _cache: Partial<Record<LeaderboardMode, LeaderboardData["data"] | null>> =
   {};
 const _inflight: Partial<
@@ -49,8 +51,8 @@ function fetchAndCache(
 
   const request =
     mode === "live"
-      ? fetchLiveWorkoutLeaderboard(accessToken, { limit: 50 })
-      : fetchStreakLeaderboard(accessToken, { limit: 50 });
+      ? fetchLiveWorkoutLeaderboard(accessToken, { limit: LEADERBOARD_TOP_LIMIT })
+      : fetchStreakLeaderboard(accessToken, { limit: LEADERBOARD_TOP_LIMIT });
 
   const promise = request
     .then((result) => {

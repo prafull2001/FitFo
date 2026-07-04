@@ -45,13 +45,25 @@ type ProfileEntry = {
 };
 
 function displayName(entry: ProfileEntry): string {
-  const name = entry.full_name?.trim() || entry.username?.trim();
-  return name || "Member";
+  const username = entry.username?.trim();
+  if (username) {
+    return `@${username.replace(/^@/, "")}`;
+  }
+  const fullName = entry.full_name?.trim();
+  return fullName || "Member";
 }
 
 function initialsFor(entry: ProfileEntry): string {
-  const name = displayName(entry);
-  const parts = name.replace(/^@/, "").split(/\s+/).filter(Boolean);
+  const username = entry.username?.trim();
+  if (username) {
+    const clean = username.replace(/^@/, "");
+    if (clean.length >= 2) {
+      return clean.slice(0, 2).toUpperCase();
+    }
+    return (clean[0] ?? "?").toUpperCase();
+  }
+  const name = entry.full_name?.trim() || "Member";
+  const parts = name.split(/\s+/).filter(Boolean);
   if (parts.length === 0) {
     return "?";
   }
@@ -528,6 +540,7 @@ function LeaderboardRow({
       ]}
     >
       <Text
+        numberOfLines={1}
         style={[styles.rowRank, medal ? { color: medal } : null]}
         translate={false}
       >
@@ -588,7 +601,7 @@ function LiveLeaderboardRow({
         pressed ? styles.pressed : null,
       ]}
     >
-      <Text style={styles.rowRank} translate={false}>
+      <Text numberOfLines={1} style={styles.rowRank} translate={false}>
         {entry.rank}
       </Text>
       <Avatar entry={entry} size={40} theme={theme} />
@@ -1065,7 +1078,6 @@ export function LeaderboardScreen({
             ) : null}
 
             <Text style={styles.footNote}>
-              Ranked by active streak, then best streak, then total workouts.
               Miss a day and your streak resets.
             </Text>
           </>
@@ -1262,11 +1274,12 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       backgroundColor: theme.colors.surfaceMuted,
     },
     rowRank: {
-      width: 24,
+      minWidth: 36,
+      flexShrink: 0,
       color: theme.colors.textMuted,
       fontFamily: F.bold,
       fontSize: 14,
-      textAlign: "center",
+      textAlign: "right",
     },
     rowInfo: {
       flex: 1,
