@@ -79,6 +79,9 @@ const ADVANCED_OR_MOBILITY_IDS = new Set([
   "battle_ropes",
   "clean_and_press",
   "barbell_complex",
+  // Gymnastics / skill moves — never roll into a general Quick Start session.
+  "handstand_push_up",
+  "pike_push_up",
 ]);
 
 const CATALOG = getCatalogExercises().filter(

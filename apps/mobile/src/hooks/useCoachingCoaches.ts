@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 
-import { getCoachingCoaches, getCreatorWorkouts } from "../lib/api";
+import { getApiBaseUrl, getCoachingCoaches, getCreatorWorkouts } from "../lib/api";
 import type { CoachingCoachApi, CreatorWorkoutApiCreator } from "../lib/api";
+import {
+  readCoachingCoachesCache,
+  writeCoachingCoachesCache,
+} from "../lib/coachingCoachesCache";
 import {
   buildCatalogFromCoachingCoaches,
   mergeCoachingAndCreatorCatalogs,
@@ -29,6 +33,7 @@ let snapshot: CatalogSnapshot = {
 };
 
 let inflight: Promise<void> | null = null;
+let cacheHydrateStarted = false;
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -50,12 +55,60 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : "Failed to load coaches";
 }
 
+function buildCatalogFromSources(
+  coachingCoaches: CoachingCoachApi[],
+  creatorRows: CreatorWorkoutApiCreator[],
+  fallbackCatalog: CreatorWorkoutCatalog[],
+): CreatorWorkoutCatalog[] {
+  if (coachingCoaches.length === 0 && creatorRows.length === 0) {
+    return fallbackCatalog;
+  }
+
+  try {
+    return mergeCoachingAndCreatorCatalogs(coachingCoaches, creatorRows);
+  } catch {
+    if (coachingCoaches.length > 0) {
+      return buildCatalogFromCoachingCoaches(coachingCoaches);
+    }
+    return fallbackCatalog;
+  }
+}
+
+async function catalogFromDiskCache(
+  fallbackCatalog: CreatorWorkoutCatalog[],
+): Promise<CreatorWorkoutCatalog[]> {
+  const cached = await readCoachingCoachesCache();
+  if (!cached?.coachingCoaches.length) {
+    return fallbackCatalog;
+  }
+  return buildCatalogFromSources(
+    cached.coachingCoaches,
+    cached.creatorRows ?? [],
+    fallbackCatalog,
+  );
+}
+
+async function ensureCacheHydrated(): Promise<void> {
+  if (cacheHydrateStarted || snapshot.catalog.length > 0) {
+    return;
+  }
+  cacheHydrateStarted = true;
+
+  const catalog = await catalogFromDiskCache([]);
+  if (catalog.length > 0) {
+    snapshot = { catalog, loading: true, error: null };
+    emit();
+  }
+}
+
 async function loadCoaches({ force = false }: { force?: boolean } = {}) {
   if (inflight && !force) {
     return inflight;
   }
 
   inflight = (async () => {
+    await ensureCacheHydrated();
+
     const hadCatalog = snapshot.catalog.length > 0;
     snapshot = {
       ...snapshot,
@@ -87,18 +140,26 @@ async function loadCoaches({ force = false }: { force?: boolean } = {}) {
         libraryError = errorMessage(libraryResult.reason);
       }
 
-      let catalog: CreatorWorkoutCatalog[] = hadCatalog ? snapshot.catalog : [];
-      if (coachingCoaches.length > 0 || creatorRows.length > 0) {
-        try {
-          catalog = mergeCoachingAndCreatorCatalogs(coachingCoaches, creatorRows);
-        } catch {
-          catalog =
-            coachingCoaches.length > 0
-              ? buildCatalogFromCoachingCoaches(coachingCoaches)
-              : hadCatalog
-                ? snapshot.catalog
-                : [];
-        }
+      let catalog = buildCatalogFromSources(
+        coachingCoaches,
+        creatorRows,
+        hadCatalog ? snapshot.catalog : [],
+      );
+
+      if (catalog.length === 0) {
+        catalog = await catalogFromDiskCache(hadCatalog ? snapshot.catalog : []);
+      }
+
+      if (coachingCoaches.length > 0) {
+        await writeCoachingCoachesCache({ coachingCoaches, creatorRows });
+      }
+
+      if (catalog.length === 0 && (coachingError || libraryError)) {
+        console.warn("[Fitfo coaches] load failed", {
+          apiUrl: getApiBaseUrl(),
+          coachingError,
+          libraryError,
+        });
       }
 
       snapshot = {
@@ -107,10 +168,14 @@ async function loadCoaches({ force = false }: { force?: boolean } = {}) {
         error: catalog.length > 0 ? null : coachingError ?? libraryError,
       };
     } catch (err) {
+      const cachedCatalog = await catalogFromDiskCache(snapshot.catalog);
       snapshot = {
-        catalog: snapshot.catalog,
+        catalog: cachedCatalog.length > 0 ? cachedCatalog : snapshot.catalog,
         loading: false,
-        error: errorMessage(err),
+        error:
+          cachedCatalog.length > 0 || snapshot.catalog.length > 0
+            ? null
+            : errorMessage(err),
       };
     } finally {
       inflight = null;
