@@ -413,7 +413,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     content: {
       paddingHorizontal: 20,
-      paddingTop: 24,
+      paddingTop: 8,
       gap: 16,
     },
     header: {
@@ -421,7 +421,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
-      marginTop: 4,
       marginBottom: 4,
     },
     backButton: {
