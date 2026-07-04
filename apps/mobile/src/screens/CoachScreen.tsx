@@ -300,10 +300,18 @@ export function CoachScreen({
         ListEmptyComponent={
           !hasActiveWorkout ? (
             <View style={styles.emptyState}>
-              <Text style={styles.emptyTitle}>No conversations yet</Text>
-              <Text style={styles.emptySub}>
-                Tap the compose button to start a new chat.
+              <Text translate={false} style={styles.emptyEyebrow}>
+                FITFO PRO
               </Text>
+              <Text style={styles.emptyTitle}>
+                A coach that knows everything about you
+              </Text>
+              <Text style={styles.emptySub}>
+                Talk through what you should have done, what to do next, or
+                anything about your training. Your coach already has your
+                history, goals, and workouts.
+              </Text>
+              <Text style={styles.emptyHint}>Tap + to start a chat.</Text>
             </View>
           ) : null
         }
@@ -405,23 +413,42 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       marginLeft: 20,
     },
     emptyState: {
-      paddingHorizontal: 20,
-      paddingTop: 48,
       alignItems: "center",
-      gap: 8,
+      gap: 12,
+      paddingHorizontal: 28,
+      paddingTop: 40,
+    },
+    emptyEyebrow: {
+      color: colors.primary,
+      fontFamily: F.bold,
+      fontSize: 11,
+      letterSpacing: 1.1,
+      textAlign: "center",
     },
     emptyTitle: {
       color: colors.textPrimary,
-      fontSize: 16,
-      fontFamily: F.semiBold,
+      fontSize: 20,
+      fontFamily: F.bold,
+      letterSpacing: -0.4,
+      lineHeight: 26,
+      maxWidth: 300,
       textAlign: "center",
     },
     emptySub: {
       color: colors.textSecondary,
-      fontSize: 14,
+      fontSize: 15,
       fontFamily: F.regular,
+      lineHeight: 22,
+      maxWidth: 320,
       textAlign: "center",
-      lineHeight: 20,
+    },
+    emptyHint: {
+      color: colors.textMuted,
+      fontSize: 13,
+      fontFamily: F.medium,
+      lineHeight: 18,
+      marginTop: 4,
+      textAlign: "center",
     },
     detailHeader: {
       flexDirection: "row",

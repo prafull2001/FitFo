@@ -21,6 +21,7 @@ import Body, {
 } from "react-native-body-highlighter";
 
 import { CustomProgramBuilderModal } from "../components/CustomProgramBuilderModal";
+import { useEntitlements } from "../context/EntitlementsContext";
 import {
   formatProgramScheduleLabel,
   getProgramSplitLabel,
@@ -127,6 +128,7 @@ export function RecoveryMapScreen({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const accent = theme.colors.primary;
+  const { isPro } = useEntitlements();
   const { width: screenWidth } = useWindowDimensions();
   const isDark = theme.mode === "dark";
 
@@ -427,22 +429,40 @@ export function RecoveryMapScreen({
             <Ionicons color={theme.colors.textPrimary} name="close" size={22} />
           </Pressable>
           <View style={styles.titleBlock}>
-            <View style={styles.titleRow}>
-              <Text style={styles.headerTitle}>Recovery</Text>
-              <View style={[
-                styles.statusChip,
-                { borderColor: isAllReady ? "#22C55E55" : "#F9731655", backgroundColor: isAllReady ? "#22C55E1F" : "#F973161F" },
-              ]}>
-                <View style={[styles.statusDot, { backgroundColor: isAllReady ? "#22C55E" : "#F97316" }]} />
-                <Text style={[styles.statusChipText, { color: isAllReady ? "#22C55E" : "#F97316" }]}>
+            <Text style={styles.headerTitle}>Recovery</Text>
+          </View>
+          {isPro ? (
+            <View style={styles.headerStatusSlot}>
+              <View
+                style={[
+                  styles.statusChip,
+                  {
+                    borderColor: isAllReady ? "#22C55E55" : "#F9731655",
+                    backgroundColor: isAllReady ? "#22C55E1F" : "#F973161F",
+                  },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.statusDot,
+                    { backgroundColor: isAllReady ? "#22C55E" : "#F97316" },
+                  ]}
+                />
+                <Text
+                  style={[
+                    styles.statusChipText,
+                    { color: isAllReady ? "#22C55E" : "#F97316" },
+                  ]}
+                >
                   {isAllReady
                     ? `${readyStates.length} / ${RECOVERY_MUSCLES.length} ready`
                     : `${nonReadyStates.length} with fatigue`}
                 </Text>
               </View>
             </View>
-          </View>
-          <View style={styles.headerSideSpacer} />
+          ) : (
+            <View style={styles.headerSideSpacer} />
+          )}
         </View>
       ) : null}
 
@@ -1273,6 +1293,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     headerSideSpacer: {
       width: 40,
     },
+    headerStatusSlot: {
+      alignItems: "flex-end",
+      justifyContent: "center",
+      minWidth: 40,
+    },
     headerCloseButton: {
       alignItems: "center",
       height: 40,
@@ -1281,11 +1306,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     titleBlock: {
       flex: 1,
       alignItems: "center",
-    },
-    titleRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 8,
     },
     headerTitle: {
       color: theme.colors.textPrimary,

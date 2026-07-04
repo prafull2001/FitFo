@@ -1209,7 +1209,8 @@ export function AuthLandingScreen({
           width={width}
         >
           <Text style={styles.milestoneSummary}>
-            FitFo helps with {primaryGoalHelp.phrase}.
+            FitFo helps with{" "}
+            <Text style={styles.milestoneSummaryAccent}>{primaryGoalHelp.phrase}</Text>.
           </Text>
           <View style={styles.milestoneBulletList}>
             {primaryGoalHelp.bullets.map((bullet) => (
@@ -2973,6 +2974,10 @@ function createAuthStyles(colors: AuthColors) {
     fontFamily: F.medium,
     fontSize: 16,
     lineHeight: 24,
+  },
+  milestoneSummaryAccent: {
+    color: colors.accent,
+    fontFamily: F.bold,
   },
   milestoneBulletList: {
     gap: 10,
