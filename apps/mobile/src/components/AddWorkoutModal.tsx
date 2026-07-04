@@ -480,7 +480,7 @@ export function AddWorkoutModal({
           style={[
             useCreateWorkoutSheet ? styles.createSheetRoot : styles.pageRoot,
             useCreateWorkoutSheet
-              ? { paddingBottom: insets.bottom }
+              ? { paddingTop: insets.top, paddingBottom: insets.bottom }
               : { paddingTop: insets.top },
           ]}
         >
@@ -1119,7 +1119,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     sheetOverlay: {
       flex: 1,
-      justifyContent: "flex-end",
     },
     sheetBackdrop: {
       ...StyleSheet.absoluteFillObject,
@@ -1132,7 +1131,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       borderTopLeftRadius: 32,
       borderTopRightRadius: 32,
       borderWidth: 2,
-      height: "92%",
+      flex: 1,
       overflow: "hidden",
     },
     sheetHandle: {

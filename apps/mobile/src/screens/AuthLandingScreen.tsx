@@ -930,7 +930,16 @@ export function AuthLandingScreen({
               ? "padding"
               : undefined
         }
-        style={styles.root}
+        style={[
+          styles.root,
+          {
+            marginTop: -insets.top,
+            paddingTop: insets.top,
+            ...(Platform.OS === "android"
+              ? { marginBottom: -insets.bottom, paddingBottom: insets.bottom }
+              : null),
+          },
+        ]}
       >
       <ScrollView
         ref={scrollRef}
@@ -958,7 +967,7 @@ export function AuthLandingScreen({
             <View
               style={[
                 styles.welcomeHeader,
-                { paddingTop: Math.max(insets.top, compactWelcome ? 8 : 12) },
+                { paddingTop: compactWelcome ? 20 : 28 },
               ]}
             >
               <View style={styles.wordmarkRow}>
@@ -1911,6 +1920,7 @@ function SignupOnboardingIntroSlide({
   const insets = useSafeAreaInsets();
   const titleOpacity = useRef(new Animated.Value(0)).current;
   const titleY = useRef(new Animated.Value(14)).current;
+  const logoOpacity = useRef(new Animated.Value(0)).current;
   const leadOpacity = useRef(new Animated.Value(0)).current;
   const stepsOpacity = useRef(new Animated.Value(0)).current;
 
@@ -1918,12 +1928,19 @@ function SignupOnboardingIntroSlide({
     if (!isActive) {
       titleOpacity.setValue(0);
       titleY.setValue(14);
+      logoOpacity.setValue(0);
       leadOpacity.setValue(0);
       stepsOpacity.setValue(0);
       return;
     }
 
     Animated.stagger(80, [
+      Animated.timing(logoOpacity, {
+        toValue: 1,
+        duration: 280,
+        easing: Easing.out(Easing.ease),
+        useNativeDriver: true,
+      }),
       Animated.parallel([
         Animated.timing(titleOpacity, {
           toValue: 1,
@@ -1951,20 +1968,38 @@ function SignupOnboardingIntroSlide({
         useNativeDriver: true,
       }),
     ]).start();
-  }, [isActive, leadOpacity, stepsOpacity, titleOpacity, titleY]);
+  }, [isActive, leadOpacity, logoOpacity, stepsOpacity, titleOpacity, titleY]);
 
   return (
-    <View style={[styles.slide, { width }]}>
+    <View style={[styles.slide, styles.signupIntroOuter, { width }]}>
       <View
-        style={[
-          styles.stepSlide,
-          Platform.OS === "android"
-            ? { paddingBottom: 16 + insets.bottom }
-            : null,
-        ]}
+        style={styles.signupIntroSlide}
       >
+        <View
+          style={[
+            styles.signupIntroInner,
+            {
+              paddingBottom:
+                Platform.OS === "android" ? 24 : insets.bottom + 24,
+            },
+          ]}
+        >
+        <Animated.View style={[styles.signupIntroLogoHeader, { opacity: logoOpacity }]}>
+          <View style={styles.wordmarkRow}>
+            <Image
+              accessibilityIgnoresInvertColors
+              source={require("../../assets/vector-no-bg.png")}
+              resizeMode="contain"
+              style={styles.signupIntroLogo}
+            />
+            <Text style={styles.wordmark}>
+              Fit<Text style={styles.wordmarkAccent}>Fo</Text>
+            </Text>
+          </View>
+        </Animated.View>
+
         <View style={styles.signupIntroBlock}>
-          <View style={styles.stepHeader}>
+          <View style={[styles.stepHeader, styles.signupIntroHeader]}>
             <Animated.Text
               style={[
                 styles.stepTitle,
@@ -2019,6 +2054,7 @@ function SignupOnboardingIntroSlide({
             <Ionicons color={colors.textSecondary} name="chevron-back" size={22} />
           </Pressable>
           <PrimaryButton label="Continue" onPress={next} />
+        </View>
         </View>
       </View>
     </View>
@@ -2597,13 +2633,15 @@ function Field({
 function createAuthStyles(colors: AuthColors) {
   return StyleSheet.create({
   root: {
-    backgroundColor: colors.background,
+    backgroundColor: colors.isDark ? "#000000" : colors.background,
     flex: 1,
   },
   carousel: {
+    backgroundColor: colors.isDark ? "#000000" : colors.background,
     flex: 1,
   },
   slide: {
+    backgroundColor: colors.isDark ? "#000000" : colors.background,
     flex: 1,
   },
   welcome: {
@@ -2880,6 +2918,9 @@ function createAuthStyles(colors: AuthColors) {
   },
   stepHeader: {
     gap: 6,
+  },
+  signupIntroHeader: {
+    gap: 8,
   },
   stepTitle: {
     color: colors.text,
@@ -4764,11 +4805,34 @@ function createAuthStyles(colors: AuthColors) {
   authSlideKeyboardRoot: {
     flex: 1,
   },
+  signupIntroOuter: {
+    backgroundColor: colors.stepBackground,
+    flex: 1,
+  },
+  signupIntroSlide: {
+    backgroundColor: colors.stepBackground,
+    flex: 1,
+  },
+  signupIntroInner: {
+    flex: 1,
+    gap: 16,
+    paddingHorizontal: 28,
+    paddingTop: 12,
+  },
+  signupIntroLogoHeader: {
+    alignItems: "center",
+    marginBottom: 4,
+    marginTop: 24,
+  },
+  signupIntroLogo: {
+    height: 32,
+    width: 32,
+  },
   signupIntroBlock: {
-    gap: 18,
+    gap: 12,
   },
   signupIntroLead: {
-    gap: 10,
+    gap: 8,
   },
   signupIntroPhone: {
     color: colors.text,
@@ -4783,19 +4847,19 @@ function createAuthStyles(colors: AuthColors) {
     borderColor: colors.accentBorder,
     borderRadius: 4,
     borderWidth: 1,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     paddingVertical: 8,
   },
   signupIntroSteps: {
-    gap: 10,
-    paddingTop: 2,
+    gap: 12,
+    paddingTop: 8,
   },
   signupIntroStepsLabel: {
     color: colors.textMuted,
     fontFamily: MONO,
     fontSize: 11,
     letterSpacing: 1.2,
-    marginBottom: 2,
+    marginBottom: 4,
   },
   signupIntroStepRow: {
     alignItems: "center",
@@ -4823,7 +4887,7 @@ function createAuthStyles(colors: AuthColors) {
     flexGrow: 1,
     paddingBottom: 36,
     paddingHorizontal: 28,
-    paddingTop: Platform.OS === "ios" ? 56 : 36,
+    paddingTop: Platform.OS === "ios" ? 20 : 16,
   },
   authSlideScrollContentKeyboard: {
     justifyContent: "flex-end",
