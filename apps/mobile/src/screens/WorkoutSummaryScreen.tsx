@@ -222,7 +222,7 @@ export function WorkoutSummaryScreen({
                 pressed && canReplaySession ? styles.startWorkoutButtonPressed : null,
               ]}
             >
-              <Ionicons color={theme.mode === "dark" ? "#151515" : theme.colors.surface} name="play-circle" size={18} />
+              <Ionicons color="#FFFFFF" name="play-circle" size={18} />
               <Text style={styles.startWorkoutButtonText}>Start this workout again</Text>
             </Pressable>
           ) : null}
@@ -384,9 +384,9 @@ export function WorkoutSummaryScreen({
         ) : (
           <View style={styles.emptyCard}>
             <Ionicons color={theme.colors.primary} name="reader-outline" size={20} />
-            <Text style={styles.emptyTitle}>No exercises were saved for this workout</Text>
+            <Text style={styles.emptyTitle}>No exercise details</Text>
             <Text style={styles.emptyBody}>
-              The workout log still belongs to your account, but this session did not include exercise details.
+              Workout saved without a breakdown.
             </Text>
           </View>
         )}
@@ -498,6 +498,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     actionStack: {
       gap: 12,
+      marginTop: -14,
     },
     startWorkoutButton: {
       flexDirection: "row",
@@ -516,7 +517,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       opacity: 0.88,
     },
     startWorkoutButtonText: {
-      color: theme.mode === "dark" ? "#151515" : theme.colors.surface,
+      color: "#FFFFFF",
       fontSize: 16,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",

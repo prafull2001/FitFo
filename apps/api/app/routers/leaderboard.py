@@ -1,10 +1,35 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.routers.deps import require_profile_id
-from app.schemas.leaderboard import LeaderboardEntry, LeaderboardResponse
+from app.schemas.leaderboard import (
+    ActiveWorkoutPresenceRequest,
+    LeaderboardEntry,
+    LeaderboardResponse,
+    LiveWorkoutLeaderboardEntry,
+    LiveWorkoutLeaderboardResponse,
+)
 from app.services import supabase_db
 
 router = APIRouter(prefix="/leaderboard", tags=["leaderboard"])
+
+
+def _split_leaderboard_rows(
+    rows: list[dict],
+    *,
+    limit: int,
+    entry_model: type[LeaderboardEntry] | type[LiveWorkoutLeaderboardEntry],
+):
+    all_entries = [entry_model(**row) for row in rows]
+    entries = [entry for entry in all_entries if entry.rank <= limit]
+    current_user_entry = next(
+        (
+            entry
+            for entry in all_entries
+            if entry.is_current_user and entry.rank > limit
+        ),
+        None,
+    )
+    return entries, current_user_entry
 
 
 @router.get("", response_model=LeaderboardResponse)
@@ -14,15 +39,10 @@ def get_streak_leaderboard(
 ) -> LeaderboardResponse:
     try:
         rows = supabase_db.fetch_streak_leaderboard(profile_id, limit=limit)
-        all_entries = [LeaderboardEntry(**row) for row in rows]
-        entries = [entry for entry in all_entries if entry.rank <= limit]
-        current_user_entry = next(
-            (
-                entry
-                for entry in all_entries
-                if entry.is_current_user and entry.rank > limit
-            ),
-            None,
+        entries, current_user_entry = _split_leaderboard_rows(
+            rows,
+            limit=limit,
+            entry_model=LeaderboardEntry,
         )
         return LeaderboardResponse(
             entries=entries, current_user_entry=current_user_entry
@@ -32,4 +52,64 @@ def get_streak_leaderboard(
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Failed to load leaderboard: {exc}"
+        ) from exc
+
+
+@router.get("/live", response_model=LiveWorkoutLeaderboardResponse)
+def get_live_workout_leaderboard(
+    limit: int = Query(default=50, ge=1, le=100),
+    profile_id: str = Depends(require_profile_id),
+) -> LiveWorkoutLeaderboardResponse:
+    try:
+        rows = supabase_db.fetch_live_workout_leaderboard(profile_id, limit=limit)
+        entries, current_user_entry = _split_leaderboard_rows(
+            rows,
+            limit=limit,
+            entry_model=LiveWorkoutLeaderboardEntry,
+        )
+        return LiveWorkoutLeaderboardResponse(
+            entries=entries, current_user_entry=current_user_entry
+        )
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to load live workout board: {exc}"
+        ) from exc
+
+
+@router.put("/presence", status_code=status.HTTP_204_NO_CONTENT)
+def upsert_active_workout_presence(
+    body: ActiveWorkoutPresenceRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> None:
+    try:
+        supabase_db.upsert_active_workout_presence(
+            profile_id,
+            title=body.title.strip(),
+            started_at=body.started_at,
+            is_paused=body.is_paused,
+            exercise_count=body.exercise_count,
+            completed_set_count=body.completed_set_count,
+            total_set_count=body.total_set_count,
+        )
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to update workout presence: {exc}"
+        ) from exc
+
+
+@router.delete("/presence", status_code=status.HTTP_204_NO_CONTENT)
+def clear_active_workout_presence(
+    profile_id: str = Depends(require_profile_id),
+) -> None:
+    try:
+        supabase_db.clear_active_workout_presence(profile_id)
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to clear workout presence: {exc}"
         ) from exc

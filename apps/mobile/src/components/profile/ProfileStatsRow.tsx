@@ -1,7 +1,10 @@
 import { StyleSheet, View } from "react-native";
 import { Text } from "../LocalizedText";
+import { Ionicons } from "@expo/vector-icons";
 
 import { getTheme, type ThemeMode } from "../../theme";
+
+const FLAME_COLOR = "#FF6F22";
 
 export interface ProfileStat {
   key: string;
@@ -13,7 +16,7 @@ interface ProfileStatsRowProps {
   stats: ProfileStat[];
   themeMode?: ThemeMode;
   /** Sits beside the avatar in the Instagram-style profile header. */
-  variant?: "card" | "inline";
+  variant?: "card" | "inline" | "hero";
 }
 
 /** Flat stat row — value over label, no tiles or icons. */
@@ -24,6 +27,30 @@ export function ProfileStatsRow({
 }: ProfileStatsRowProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme, variant);
+
+  if (variant === "hero") {
+    const streak = stats.find((stat) => stat.key === "streak") ?? stats[0];
+    const days = Number(streak?.value);
+    const active = Number.isFinite(days) && days > 0;
+
+    return (
+      <View style={styles.heroShell}>
+        <View style={styles.heroBadge}>
+          <Ionicons
+            color={active ? FLAME_COLOR : theme.colors.textMuted}
+            name={active ? "flame" : "flame-outline"}
+            size={24}
+          />
+          <Text style={[styles.heroValue, active ? styles.heroValueActive : null]} numberOfLines={1}>
+            {streak?.value ?? "0"}
+          </Text>
+        </View>
+        <Text style={styles.heroLabel} numberOfLines={1}>
+          {streak?.label ?? "Streak"}
+        </Text>
+      </View>
+    );
+  }
 
   const content = (
     <View style={styles.row}>
@@ -49,9 +76,40 @@ export function ProfileStatsRow({
 
 const createStyles = (
   theme: ReturnType<typeof getTheme>,
-  variant: "card" | "inline",
+  variant: "card" | "inline" | "hero",
 ) =>
   StyleSheet.create({
+    heroShell: {
+      alignItems: "flex-end",
+      justifyContent: "center",
+      gap: 2,
+      minWidth: 72,
+    },
+    heroBadge: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+    },
+    heroValue: {
+      color: theme.colors.textMuted,
+      fontSize: 34,
+      lineHeight: 38,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -1.1,
+    },
+    heroValueActive: {
+      color: theme.colors.textPrimary,
+    },
+    heroLabel: {
+      color: theme.colors.textMuted,
+      fontSize: 12,
+      lineHeight: 14,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      letterSpacing: 0.1,
+      textAlign: "right",
+    },
     inlineShell: {
       alignSelf: "flex-end",
       borderRadius: 11,

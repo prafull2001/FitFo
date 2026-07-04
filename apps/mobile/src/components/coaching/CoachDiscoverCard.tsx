@@ -1,51 +1,104 @@
-import { Pressable, StyleSheet, View, type ImageSourcePropType } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { Image } from "expo-image";
 import { Text } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
 import { FitfoLoadingAnimation } from "../FitfoLoadingAnimation";
 import { CreatorAvatar } from "../CreatorAvatar";
-import { type CreatorWorkoutCatalog } from "../../lib/creatorWorkouts";
-import { coachDiscoverMetaLine } from "../../lib/coachDiscoverUtils";
+import {
+  isDuoCommunityCreator,
+  type CreatorWorkoutCatalog,
+} from "../../lib/creatorWorkouts";
+import {
+  buildCoachAvatarUrls,
+  buildMemberFacepileUrls,
+  resolveCommunityAvatarSource,
+} from "../../lib/communityFacepile";
+import {
+  formatMemberCount,
+  formatMemberCountCompact,
+} from "../../lib/coachDiscoverUtils";
 import { getTheme, type ThemeMode } from "../../theme";
-import { coachingCardBorder } from "./coachingTabStyles";
 
-const LOCAL_DUO_AVATAR_BY_PATH_SUFFIX: Record<string, ImageSourcePropType> = {
-  "/assets/team/nuno1.jpeg": require("../../../assets/team/nuno.png"),
-  "/assets/team/jacob1.jpeg": require("../../../assets/team/jacob.jpg"),
-};
+const COACH_AVATAR_SIZE = 36;
+const MEMBER_FACEPILE_SIZE = 15;
+const MEMBER_FACEPILE_OVERLAP = 5;
 
-function duoAvatarSource(url: string): ImageSourcePropType {
-  const suffix = url.includes("/assets/team/")
-    ? url.slice(url.indexOf("/assets/team/"))
-    : url;
-  return LOCAL_DUO_AVATAR_BY_PATH_SUFFIX[suffix] ?? { uri: url };
+function CoachLeadAvatars({
+  creator,
+  styles,
+}: {
+  creator: CreatorWorkoutCatalog;
+  styles: ReturnType<typeof createStyles>;
+}) {
+  const coachUrls = buildCoachAvatarUrls(creator);
+
+  if (coachUrls.length >= 2) {
+    return (
+      <View style={styles.coachDuoWrap}>
+        {coachUrls.slice(0, 2).map((url, index) => {
+          const source = resolveCommunityAvatarSource(url);
+          const uri =
+            typeof source === "object" && source && "uri" in source ? source.uri : null;
+          return (
+            <Image
+              key={url}
+              source={source}
+              style={[
+                styles.coachDuoAvatar,
+                index > 0 ? styles.coachDuoAvatarTrail : styles.coachDuoAvatarLead,
+              ]}
+              contentFit="cover"
+              cachePolicy={uri ? "memory-disk" : undefined}
+              recyclingKey={uri ? `coach:${url}` : undefined}
+              transition={0}
+            />
+          );
+        })}
+      </View>
+    );
+  }
+
+  return (
+    <CreatorAvatar
+      creator={creator}
+      style={styles.coachSingleAvatar}
+      resizeMode="cover"
+      allowBundledFallback={false}
+    />
+  );
 }
 
-function DuoCoachAvatars({
+function MemberJoinFacepile({
   urls,
   styles,
 }: {
   urls: string[];
   styles: ReturnType<typeof createStyles>;
 }) {
-  const shown = urls.filter(Boolean).slice(0, 2);
-  if (shown.length < 2) {
+  if (urls.length === 0) {
     return null;
   }
+
   return (
-    <View style={styles.duoAvatarWrap}>
-      {shown.map((url, index) => {
-        const source = duoAvatarSource(url);
-        const uri = typeof source === "object" && source && "uri" in source ? source.uri : null;
+    <View style={styles.memberFacepileWrap}>
+      {urls.map((url, index) => {
+        const source = resolveCommunityAvatarSource(url);
+        const uri =
+          typeof source === "object" && source && "uri" in source ? source.uri : null;
         return (
           <Image
-            key={url}
+            key={`${url}-${index}`}
             source={source}
-            style={[styles.duoAvatar, index > 0 ? styles.duoAvatarOverlap : null]}
+            style={[
+              styles.memberFacepileAvatar,
+              index > 0
+                ? { marginLeft: -MEMBER_FACEPILE_OVERLAP, zIndex: index + 1 }
+                : { zIndex: 1 },
+            ]}
             contentFit="cover"
             cachePolicy={uri ? "memory-disk" : undefined}
-            recyclingKey={uri ? `duo:${url}` : undefined}
+            recyclingKey={uri ? `member:${url}` : undefined}
             transition={0}
           />
         );
@@ -67,11 +120,16 @@ export function CoachDiscoverCard({
 }) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
+  const memberUrls = buildMemberFacepileUrls(creator, 2);
+  const coachUrls = buildCoachAvatarUrls(creator);
+  const isDuoCoach = coachUrls.length >= 2 || isDuoCommunityCreator(creator);
+  const coachName = creator.communityName || creator.name;
 
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`View ${creator.communityName || creator.name}'s profile`}
+      hitSlop={6}
       onPress={onPress}
       style={({ pressed }) => [
         styles.card,
@@ -79,38 +137,33 @@ export function CoachDiscoverCard({
         pressed ? styles.pressed : null,
       ]}
     >
-      <View style={styles.avatarWrap}>
-        {creator.duoAvatarUrls && creator.duoAvatarUrls.length >= 2 ? (
-          <DuoCoachAvatars urls={creator.duoAvatarUrls} styles={styles} />
-        ) : (
-          <CreatorAvatar
-            creator={creator}
-            style={styles.avatar}
-            resizeMode="cover"
-            allowBundledFallback={false}
-          />
-        )}
+      <View style={[styles.coachLeadWrap, isDuoCoach ? styles.coachLeadWrapDuo : null]}>
+        <CoachLeadAvatars creator={creator} styles={styles} />
       </View>
 
-      <View style={styles.copy}>
-        <View style={styles.titleRow}>
-          <Text numberOfLines={1} style={styles.name}>
-            {creator.communityName || creator.name}
-          </Text>
-          <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
-        </View>
-        <Text numberOfLines={1} style={styles.specialty}>
-          {creator.specialty}
-        </Text>
-        {creator.tagline ? (
-          <Text numberOfLines={1} style={styles.tagline}>
-            {creator.tagline}
-          </Text>
-        ) : null}
-        <Text numberOfLines={1} style={styles.meta}>
-          {coachDiscoverMetaLine(creator)}
+      <View style={styles.nameWrap}>
+        <Text numberOfLines={2} style={styles.name}>
+          {coachName}
         </Text>
       </View>
+
+      <View
+        accessibilityLabel={
+          (creator.memberCount ?? 0) > 0
+            ? formatMemberCount(creator.memberCount)
+            : "Join community"
+        }
+        style={styles.memberShell}
+      >
+        <MemberJoinFacepile urls={memberUrls} styles={styles} />
+        <Text numberOfLines={1} style={styles.joinLabel}>
+          {(creator.memberCount ?? 0) > 0
+            ? formatMemberCountCompact(creator.memberCount)
+            : "Join"}
+        </Text>
+      </View>
+
+      <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={14} />
     </Pressable>
   );
 }
@@ -205,10 +258,10 @@ export function CoachDiscoverCards({
 function createStyles(theme: ReturnType<typeof getTheme>) {
   return StyleSheet.create({
     list: {
-      gap: 10,
+      gap: 6,
     },
     listFullBleed: {
-      gap: 10,
+      gap: 6,
       paddingHorizontal: 16,
       paddingTop: 4,
       paddingBottom: 8,
@@ -216,90 +269,117 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     card: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 12,
-      padding: 12,
-      borderRadius: 18,
-      borderWidth: 1,
-      borderColor: coachingCardBorder(theme),
-      backgroundColor: theme.colors.surface,
+      gap: 8,
+      minHeight: 54,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 12,
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.05)" : theme.colors.surface,
       ...theme.shadows.card,
     },
     cardFullBleed: {
-      borderRadius: 16,
+      borderRadius: 12,
     },
-    avatarWrap: {
-      width: 72,
-      height: 72,
-      borderRadius: 16,
-      overflow: "hidden",
-      backgroundColor: theme.colors.surfaceMuted,
+    coachLeadWrap: {
+      width: 46,
+      height: 46,
+      alignItems: "center",
+      justifyContent: "center",
       flexShrink: 0,
     },
-    avatar: {
-      width: "100%",
-      height: "100%",
+    coachLeadWrapDuo: {
+      width: 54,
+      height: 48,
     },
-    duoAvatarWrap: {
+    coachSingleAvatar: {
+      width: COACH_AVATAR_SIZE + 4,
+      height: COACH_AVATAR_SIZE + 4,
+      borderRadius: (COACH_AVATAR_SIZE + 4) / 2,
+    },
+    coachDuoWrap: {
       width: "100%",
       height: "100%",
+      position: "relative",
+    },
+    coachDuoAvatar: {
+      position: "absolute",
+      width: COACH_AVATAR_SIZE,
+      height: COACH_AVATAR_SIZE,
+      borderRadius: COACH_AVATAR_SIZE / 2,
+      borderWidth: 2,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.05)"
+          : theme.colors.surface,
+      backgroundColor: theme.colors.surfaceMuted,
+    },
+    coachDuoAvatarLead: {
+      left: 0,
+      top: 2,
+      zIndex: 1,
+    },
+    coachDuoAvatarTrail: {
+      right: 0,
+      bottom: 2,
+      zIndex: 2,
+    },
+    nameWrap: {
+      flex: 1,
+      flexShrink: 1,
+      minWidth: 0,
+      justifyContent: "center",
+    },
+    name: {
+      color: theme.colors.textPrimary,
+      fontSize: 14,
+      lineHeight: 18,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.2,
+    },
+    memberShell: {
+      alignItems: "center",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.06)"
+          : theme.colors.surfaceMuted,
+      borderColor: theme.colors.borderSoft,
+      borderRadius: 999,
+      borderWidth: 1,
+      flexDirection: "row",
+      flexShrink: 0,
+      gap: 5,
+      maxWidth: 118,
+      minHeight: 30,
+      paddingHorizontal: 7,
+      paddingVertical: 4,
+    },
+    memberFacepileWrap: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
     },
-    duoAvatar: {
-      width: 38,
-      height: 38,
-      borderRadius: 19,
-      borderWidth: 2,
-      borderColor: theme.colors.surface,
+    memberFacepileAvatar: {
+      width: MEMBER_FACEPILE_SIZE,
+      height: MEMBER_FACEPILE_SIZE,
+      borderRadius: MEMBER_FACEPILE_SIZE / 2,
+      borderWidth: 1.5,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.05)"
+          : theme.colors.surface,
       backgroundColor: theme.colors.surfaceMuted,
     },
-    duoAvatarOverlap: {
-      marginLeft: -14,
-    },
-    copy: {
-      flex: 1,
-      minWidth: 0,
-      gap: 2,
-    },
-    titleRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      gap: 8,
-    },
-    name: {
-      flex: 1,
-      minWidth: 0,
-      color: theme.colors.textPrimary,
-      fontSize: 16,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.25,
-    },
-    specialty: {
-      color: theme.colors.textSecondary,
-      fontSize: 13,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "600",
-    },
-    tagline: {
-      color: theme.mode === "dark" ? theme.colors.textSecondary : theme.colors.textMuted,
-      fontSize: 12,
-      lineHeight: 16,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-    },
-    meta: {
-      marginTop: 2,
+    joinLabel: {
       color:
         theme.mode === "dark"
           ? "rgba(196, 184, 178, 0.78)"
           : theme.colors.textMuted,
-      fontSize: 12,
-      lineHeight: 16,
+      fontSize: 10,
+      lineHeight: 12,
       fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
+      fontWeight: "600",
     },
     pressed: {
       opacity: 0.88,

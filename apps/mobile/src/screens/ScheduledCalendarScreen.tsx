@@ -17,6 +17,7 @@ import {
   CALENDAR_DAYS_BACK,
   DAY_LABELS_SHORT,
   MONTH_LABELS,
+  MONTH_LABELS_LONG,
   WEEKDAY_LABELS_LONG,
   buildCalendarDays,
   formatReadableDate,
@@ -195,10 +196,10 @@ export function ScheduledCalendarScreen({
         </View>
         <View style={styles.dateHeaderInfo}>
           <Text style={styles.dateHeaderWeekday}>
-            {WEEKDAY_LABELS_LONG[selectedDateObject.getDay()]}
+            {MONTH_LABELS_LONG[selectedDateObject.getMonth()]}
           </Text>
           <Text style={styles.dateHeaderStatus}>
-            {MONTH_LABELS[selectedDateObject.getMonth()]}
+            {WEEKDAY_LABELS_LONG[selectedDateObject.getDay()]}
             {" • "}
             {scheduledForSelected.length > 0
               ? `${scheduledForSelected.length} scheduled`

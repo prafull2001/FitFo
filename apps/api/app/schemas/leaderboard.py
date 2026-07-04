@@ -1,6 +1,6 @@
 from typing import List, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class LeaderboardEntry(BaseModel):
@@ -13,9 +13,44 @@ class LeaderboardEntry(BaseModel):
     longest_streak_days: int
     total_workouts: int
     is_current_user: bool = False
+    last_workout_id: Optional[str] = None
+    last_workout_title: Optional[str] = None
+    last_workout_completed_at: Optional[str] = None
+    last_workout_exercise_count: Optional[int] = None
+    is_live: bool = False
 
 
 class LeaderboardResponse(BaseModel):
     entries: List[LeaderboardEntry]
     # The caller's row when they rank outside the returned top list.
     current_user_entry: Optional[LeaderboardEntry] = None
+
+
+class LiveWorkoutLeaderboardEntry(BaseModel):
+    rank: int
+    user_id: str
+    username: Optional[str] = None
+    full_name: Optional[str] = None
+    avatar_url: Optional[str] = None
+    workout_title: str
+    started_at: str
+    is_paused: bool = False
+    exercise_count: int = 0
+    completed_set_count: int = 0
+    total_set_count: int = 0
+    elapsed_seconds: int = 0
+    is_current_user: bool = False
+
+
+class LiveWorkoutLeaderboardResponse(BaseModel):
+    entries: List[LiveWorkoutLeaderboardEntry]
+    current_user_entry: Optional[LiveWorkoutLeaderboardEntry] = None
+
+
+class ActiveWorkoutPresenceRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    started_at: str
+    is_paused: bool = False
+    exercise_count: int = Field(default=0, ge=0)
+    completed_set_count: int = Field(default=0, ge=0)
+    total_set_count: int = Field(default=0, ge=0)

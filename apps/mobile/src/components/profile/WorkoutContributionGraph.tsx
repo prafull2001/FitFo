@@ -17,21 +17,6 @@ const GAP = 3;
 const WEEKDAY_COL_WIDTH = 14;
 const WEEKDAY_LABELS = ["", "M", "", "W", "", "F", ""];
 
-// Maps a day's workout count to an alpha so busier days read darker — GitHub style.
-function intensityAlpha(count: number, maxCount: number): number {
-  if (count <= 0) {
-    return 0;
-  }
-  if (maxCount <= 1) {
-    return 1;
-  }
-  const ratio = count / maxCount;
-  // Three visible buckets above the empty state.
-  if (ratio <= 0.34) return 0.45;
-  if (ratio <= 0.67) return 0.7;
-  return 1;
-}
-
 /** GitHub-style contribution grid of completed-workout days. Columns = weeks, rows = weekdays. */
 export function WorkoutContributionGraph({
   graph,
@@ -42,6 +27,7 @@ export function WorkoutContributionGraph({
   const styles = createStyles(theme);
 
   const emptyColor = theme.mode === "dark" ? theme.colors.surfaceMuted : theme.colors.track;
+  const activeColor = theme.colors.primary;
 
   const columns = useMemo(() => graph.weeks, [graph.weeks]);
 
@@ -60,7 +46,7 @@ export function WorkoutContributionGraph({
           {columns.map((week, weekIndex) => (
             <View key={weekIndex} style={styles.weekCol}>
               {week.map((day) => {
-                const alpha = intensityAlpha(day.count, graph.maxCount);
+                const active = day.count > 0;
                 return (
                   <View
                     key={day.date}
@@ -68,9 +54,9 @@ export function WorkoutContributionGraph({
                       styles.cell,
                       day.isFuture
                         ? styles.cellFuture
-                        : alpha === 0
-                          ? { backgroundColor: emptyColor }
-                          : { backgroundColor: withAlpha(theme.colors.primary, alpha) },
+                        : active
+                          ? { backgroundColor: activeColor }
+                          : { backgroundColor: emptyColor },
                     ]}
                   />
                 );
@@ -81,12 +67,8 @@ export function WorkoutContributionGraph({
       </View>
 
       <View style={styles.legendRow}>
-        <Text style={styles.legendText}>Less</Text>
         <View style={[styles.legendCell, { backgroundColor: emptyColor }]} />
-        <View style={[styles.legendCell, { backgroundColor: withAlpha(theme.colors.primary, 0.45) }]} />
-        <View style={[styles.legendCell, { backgroundColor: withAlpha(theme.colors.primary, 0.7) }]} />
-        <View style={[styles.legendCell, { backgroundColor: theme.colors.primary }]} />
-        <Text style={styles.legendText}>More</Text>
+        <View style={[styles.legendCell, { backgroundColor: activeColor }]} />
       </View>
     </>
   );
@@ -104,15 +86,6 @@ export function WorkoutContributionGraph({
       {body}
     </ProfileSection>
   );
-}
-
-// Hex (#RRGGBB) → rgba with the given alpha.
-function withAlpha(hex: string, alpha: number): string {
-  const clean = hex.replace("#", "");
-  const r = parseInt(clean.slice(0, 2), 16);
-  const g = parseInt(clean.slice(2, 4), 16);
-  const b = parseInt(clean.slice(4, 6), 16);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
 const createStyles = (theme: ReturnType<typeof getTheme>) =>
@@ -165,13 +138,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       justifyContent: "flex-end",
       gap: 4,
-    },
-    legendText: {
-      color: theme.colors.textMuted,
-      fontSize: 10,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
-      marginHorizontal: 2,
     },
     legendCell: {
       width: 11,

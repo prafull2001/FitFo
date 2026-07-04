@@ -1172,15 +1172,19 @@ def increment_ai_coach_usage(user_id: str, session_key: str) -> int:
     return next_count
 
 
-def list_completed_workouts(user_id: str) -> List[Dict[str, Any]]:
+def list_completed_workouts(
+    user_id: str, *, limit: Optional[int] = None
+) -> List[Dict[str, Any]]:
     supa = get_supabase()
-    result = (
+    query = (
         supa.table("completed_workouts")
         .select("*")
         .eq("user_id", user_id)
         .order("completed_at", desc=True)
-        .execute()
     )
+    if limit is not None:
+        query = query.limit(limit)
+    result = query.execute()
     return list(result.data or [])
 
 
@@ -1219,6 +1223,62 @@ def fetch_streak_leaderboard(
         },
     ).execute()
     return [row for row in (result.data or []) if isinstance(row, dict)]
+
+
+def fetch_live_workout_leaderboard(
+    user_id: str,
+    *,
+    limit: int = 50,
+) -> List[Dict[str, Any]]:
+    """Athletes mid-workout with a fresh heartbeat, longest session first."""
+    supa = get_supabase()
+    result = supa.rpc(
+        "live_workout_leaderboard",
+        {
+            "p_user_id": user_id,
+            "p_limit": limit,
+        },
+    ).execute()
+    return [row for row in (result.data or []) if isinstance(row, dict)]
+
+
+def upsert_active_workout_presence(
+    user_id: str,
+    *,
+    title: str,
+    started_at: str,
+    is_paused: bool,
+    exercise_count: int,
+    completed_set_count: int,
+    total_set_count: int,
+) -> Dict[str, Any]:
+    supa = get_supabase()
+    now = datetime.now(timezone.utc).isoformat()
+    payload = {
+        "user_id": user_id,
+        "title": title,
+        "started_at": started_at,
+        "is_paused": is_paused,
+        "exercise_count": exercise_count,
+        "completed_set_count": completed_set_count,
+        "total_set_count": total_set_count,
+        "last_seen_at": now,
+        "updated_at": now,
+    }
+    result = (
+        supa.table("active_workout_sessions")
+        .upsert(payload, on_conflict="user_id")
+        .execute()
+    )
+    rows = result.data or []
+    if not rows:
+        raise RuntimeError("active_workout_sessions upsert returned no data")
+    return rows[0]
+
+
+def clear_active_workout_presence(user_id: str) -> None:
+    supa = get_supabase()
+    supa.table("active_workout_sessions").delete().eq("user_id", user_id).execute()
 
 
 def create_completed_workout(

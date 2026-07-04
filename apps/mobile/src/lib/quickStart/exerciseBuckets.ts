@@ -58,6 +58,7 @@ const TRICEP_FOCUSES: Partial<Record<string, TricepFocus>> = {
   overhead_rope_extension: "overhead",
   skull_crusher: "overhead",
   tate_press: "overhead",
+  jm_press: "compound",
   tricep_dip: "compound",
   bench_dip: "compound",
   close_grip_bench: "compound",

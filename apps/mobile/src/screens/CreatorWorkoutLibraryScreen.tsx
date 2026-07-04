@@ -25,7 +25,6 @@ import {
   coachWorkoutsMeta,
   createCreatorWorkoutPreview,
   getCreatorCommunityDisplayName,
-  getCreatorSocialLinks,
   getCreatorStats,
   isDuoCommunityCreator,
   openCreatorProfileUrl,
@@ -117,7 +116,6 @@ export function CreatorWorkoutLibraryScreen({
 
   const conversion = useCreatorConversionProfile(creator);
   const stats = useMemo(() => getCreatorStats(creator), [creator]);
-  const social = useMemo(() => getCreatorSocialLinks(creator), [creator]);
   const isDuoCommunity = isDuoCommunityCreator(creator);
   const communityDisplayName = getCreatorCommunityDisplayName(creator);
   const heroDisplayName = isDuoCommunity ? communityDisplayName : creator.name;
@@ -248,97 +246,46 @@ export function CreatorWorkoutLibraryScreen({
           <Text numberOfLines={isDuoCommunity ? 2 : 1} style={styles.heroName}>
             {heroDisplayName}
           </Text>
-          {(() => {
-            const motto = splitMottoPromise(conversion.heroPromise);
-            if (motto) {
+
+          {conversion.heroPromise.trim() ? (
+            (() => {
+              const motto = splitMottoPromise(conversion.heroPromise);
+              if (motto) {
+                return (
+                  <Text numberOfLines={3} style={styles.heroMotto}>
+                    {motto.prefix}
+                    <Text style={{ color: accent }}>{motto.word}</Text>
+                    {motto.suffix}
+                  </Text>
+                );
+              }
               return (
-                <Text numberOfLines={3} style={styles.heroMotto}>
-                  {motto.prefix}
-                  <Text style={{ color: accent }}>{motto.word}</Text>
-                  {motto.suffix}
+                <Text numberOfLines={3} style={styles.heroTagline}>
+                  {conversion.heroPromise}
                 </Text>
               );
-            }
-            return (
-              <Text numberOfLines={3} style={styles.heroTagline}>
-                {conversion.heroPromise}
+            })()
+          ) : null}
+
+          <View style={styles.heroActionWrap}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={primaryCtaLabel}
+              onPress={handlePrimaryPress}
+              style={({ pressed }) => [
+                styles.primaryCta,
+                pressed ? styles.pressed : null,
+              ]}
+            >
+              <Text numberOfLines={1} style={styles.primaryCtaText}>
+                {primaryCtaLabel}
               </Text>
-            );
-          })()}
+            </Pressable>
+          </View>
         </View>
       </View>
 
       <View style={styles.body}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={primaryCtaLabel}
-          onPress={handlePrimaryPress}
-          style={({ pressed }) => [
-            styles.primaryCta,
-            pressed ? styles.pressed : null,
-          ]}
-        >
-          <Text style={styles.primaryCtaText}>{primaryCtaLabel}</Text>
-        </Pressable>
-
-        <View style={styles.actionRow}>
-          {social.tiktok ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Open ${creator.name} on TikTok`}
-              onPress={() => void openCreatorProfileUrl(social.tiktok as string)}
-              style={({ pressed }) => [
-                styles.socialButton,
-                pressed ? styles.pressed : null,
-              ]}
-            >
-              <Ionicons
-                color={theme.colors.textPrimary}
-                name="logo-tiktok"
-                size={18}
-              />
-            </Pressable>
-          ) : null}
-
-          {social.instagram ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Open ${creator.name} on Instagram`}
-              onPress={() =>
-                void openCreatorProfileUrl(social.instagram as string)
-              }
-              style={({ pressed }) => [
-                styles.socialButton,
-                pressed ? styles.pressed : null,
-              ]}
-            >
-              <Ionicons
-                color={theme.colors.textPrimary}
-                name="logo-instagram"
-                size={18}
-              />
-            </Pressable>
-          ) : null}
-        </View>
-
-        <View style={styles.aboutBlock}>
-          <Text style={styles.sectionLabel}>About</Text>
-          {conversion.aboutTraits.length > 0 ? (
-            <>
-              <Text style={styles.aboutLeadIn}>Perfect if you&apos;re…</Text>
-              <View style={styles.aboutTraitRow}>
-                {conversion.aboutTraits.map((trait) => (
-                  <View key={trait} style={styles.aboutTraitChip}>
-                    <Text style={styles.aboutTraitText}>{trait}</Text>
-                  </View>
-                ))}
-              </View>
-            </>
-          ) : (
-            <Text style={styles.aboutText}>{conversion.aboutText}</Text>
-          )}
-        </View>
-
         <CreatorProfileConversionSections
           creator={creator}
           conversion={conversion}
@@ -429,8 +376,8 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     heroContent: {
       paddingHorizontal: 20,
-      paddingBottom: 22,
-      gap: 8,
+      paddingBottom: 0,
+      gap: 4,
     },
     verifiedRow: {
       flexDirection: "row",
@@ -479,10 +426,9 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     body: {
       paddingHorizontal: 20,
-      paddingTop: 18,
+      paddingTop: 8,
     },
     primaryCta: {
-      marginTop: 16,
       minHeight: 52,
       borderRadius: 999,
       backgroundColor: theme.colors.primary,
@@ -490,6 +436,8 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       alignItems: "center",
       justifyContent: "center",
       gap: 8,
+      paddingHorizontal: 28,
+      alignSelf: "center",
     },
     primaryCtaText: {
       color: "#FFFFFF",
@@ -497,58 +445,16 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
     },
-    actionRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 12,
-      marginTop: 12,
-    },
-    socialButton: {
-      width: 44,
-      height: 44,
-      borderRadius: 999,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: theme.colors.surface,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: theme.colors.borderSoft,
-    },
-    aboutBlock: {
-      marginTop: 24,
-      gap: 8,
-    },
-    aboutText: {
-      color: theme.colors.textSecondary,
-      fontSize: 15,
-      lineHeight: 22,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-    },
-    aboutLeadIn: {
-      color: theme.colors.textMuted,
-      fontSize: 13,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-    },
-    aboutTraitRow: {
-      flexDirection: "row",
-      flexWrap: "wrap",
-      gap: 8,
+    heroActionWrap: {
       marginTop: 2,
-    },
-    aboutTraitChip: {
-      borderRadius: 999,
-      paddingHorizontal: 12,
-      paddingVertical: 7,
-      backgroundColor: `${theme.colors.primary}1A`,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: `${theme.colors.primary}55`,
-    },
-    aboutTraitText: {
-      color: theme.colors.primary,
-      fontSize: 13,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+      marginHorizontal: -20,
+      paddingHorizontal: 20,
+      paddingTop: 10,
+      paddingBottom: 18,
+      alignItems: "center",
+      backgroundColor: "rgba(255,255,255,0.12)",
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: "rgba(255,255,255,0.18)",
     },
     sectionLabel: {
       color: theme.colors.textMuted,

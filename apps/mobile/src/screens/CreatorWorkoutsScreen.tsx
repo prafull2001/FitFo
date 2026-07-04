@@ -445,10 +445,6 @@ export function CreatorWorkoutsScreen({
     followedCreators.length > 0
       ? `${followedCreators.length} following`
       : null;
-  const discoverCountLabel =
-    sortedDiscoverCreators.length > 0
-      ? `${sortedDiscoverCreators.length} ${sortedDiscoverCreators.length === 1 ? "community" : "communities"}`
-      : null;
   const coachingSectionVariant = isCoachingTab
     ? "inset"
     : activeFilter === "coaches"
@@ -515,7 +511,6 @@ export function CreatorWorkoutsScreen({
 
       {showDiscover ? (
         <ProfileSection
-          subtitle={discoverCountLabel}
           themeMode={themeMode}
           title="Discover coaches"
           variant={coachingSectionVariant}
@@ -650,9 +645,6 @@ export function CreatorWorkoutsScreen({
           <View style={styles.coachingBrowseLowerPad}>
             <View style={styles.coachingDiscoverHeaderRow}>
               <Text style={styles.coachingDiscoverTitle}>Discover coaches</Text>
-              {discoverCountLabel ? (
-                <Text style={styles.coachingDiscoverCount}>{discoverCountLabel}</Text>
-              ) : null}
             </View>
           </View>
           <FlatList
@@ -715,7 +707,8 @@ export function CreatorWorkoutsScreen({
 }
 
 function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
-  const browseBg = theme.colors.background;
+  const browseBg =
+    theme.mode === "dark" ? "#1A1A1A" : theme.colors.surface;
 
   return StyleSheet.create({
     container: {
@@ -756,7 +749,7 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       paddingHorizontal: COACHING_PAGE.padH,
     },
     coachingBrowseSeparator: {
-      height: 10,
+      height: 8,
     },
     coachingBrowseEmpty: {
       alignItems: "center",
@@ -823,14 +816,11 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       borderTopRightRadius: 28,
       overflow: "hidden",
       backgroundColor: browseBg,
-      borderWidth: 1,
-      borderBottomWidth: 0,
-      borderColor: theme.colors.borderSoft,
     },
     coachingBrowseLowerPad: {
       paddingHorizontal: 16,
       paddingTop: 18,
-      paddingBottom: 8,
+      paddingBottom: 16,
       gap: 14,
     },
     coachingDiscoverHeaderRow: {
@@ -845,12 +835,6 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       letterSpacing: -0.3,
-    },
-    coachingDiscoverCount: {
-      color: theme.colors.textMuted,
-      fontSize: 13,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
     },
     sectionDivider: {
       height: StyleSheet.hairlineWidth,

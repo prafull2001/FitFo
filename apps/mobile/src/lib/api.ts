@@ -17,7 +17,9 @@ import type {
   CreatorPassRedeemResponse,
   CsvImportResponse,
   ExerciseFormGuideData,
+  ActiveWorkoutPresencePayload,
   LeaderboardResponse,
+  LiveWorkoutLeaderboardResponse,
   LiftLatestSetSnapshot,
   IngestRequest,
   IngestResponse,
@@ -1482,6 +1484,35 @@ export async function fetchStreakLeaderboard(
   const query = options?.limit ? `?limit=${options.limit}` : "";
   return request<LeaderboardResponse>(`/leaderboard${query}`, {
     method: "GET",
+    accessToken,
+  });
+}
+
+export async function fetchLiveWorkoutLeaderboard(
+  accessToken: string,
+  options?: { limit?: number },
+): Promise<LiveWorkoutLeaderboardResponse> {
+  const query = options?.limit ? `?limit=${options.limit}` : "";
+  return request<LiveWorkoutLeaderboardResponse>(`/leaderboard/live${query}`, {
+    method: "GET",
+    accessToken,
+  });
+}
+
+export async function upsertActiveWorkoutPresence(
+  accessToken: string,
+  body: ActiveWorkoutPresencePayload,
+): Promise<void> {
+  await request<void>("/leaderboard/presence", {
+    method: "PUT",
+    accessToken,
+    body: JSON.stringify(body),
+  });
+}
+
+export async function clearActiveWorkoutPresence(accessToken: string): Promise<void> {
+  await request<void>("/leaderboard/presence", {
+    method: "DELETE",
     accessToken,
   });
 }

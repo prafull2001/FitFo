@@ -64,7 +64,7 @@ export function ProLock({
             pressed ? styles.ctaPressed : null,
           ]}
         >
-          <Ionicons color={theme.colors.surface} name="sparkles" size={15} />
+          <Ionicons color="#FFFFFF" name="sparkles" size={15} />
           <Text style={styles.ctaText}>{ctaLabel}</Text>
         </Pressable>
       </View>
@@ -149,7 +149,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       opacity: 0.9,
     },
     ctaText: {
-      color: theme.colors.surface,
+      color: "#FFFFFF",
       fontSize: 14,
       fontFamily: "Satoshi-Bold",
       fontWeight: "900",

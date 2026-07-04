@@ -57,6 +57,13 @@ export type VoiceWorkoutButtonProps = {
   disabled?: boolean;
   /** Override styling on the trigger button (e.g. full-width inside a modal). */
   style?: StyleProp<ViewStyle>;
+  /** When true, only the sheet is rendered — pair with `open` / `onOpenChange`. */
+  hideTrigger?: boolean;
+  /** Controlled sheet visibility from a parent icon/button. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** Full page sheet (default) or a small centered card modal. */
+  sheetPresentation?: "full" | "compact";
 };
 
 type Phase = "idle" | "recording" | "uploading" | "followup" | "error";
@@ -66,6 +73,11 @@ const WAVE_BAR_COUNT = 28;
 
 const VOICE_RECORDING_OPTIONS = {
   ...RecordingPresets.HIGH_QUALITY,
+  // Speech-optimized: transcription models resample to 16 kHz mono anyway, so
+  // the 44.1 kHz stereo default just makes the upload ~8x slower for nothing.
+  sampleRate: 16000,
+  numberOfChannels: 1,
+  bitRate: 32000,
   isMeteringEnabled: true,
 };
 
@@ -213,13 +225,19 @@ function RecordingOrb({
   accent,
   level,
   onPress,
+  size = "default",
 }: {
   active: boolean;
   paused: boolean;
   accent: string;
   level: number;
   onPress: () => void;
+  size?: "default" | "compact";
 }) {
+  const orbMetrics =
+    size === "compact"
+      ? { wrap: 96, ring: 68, core: 64, icon: 28 }
+      : { wrap: 168, ring: 120, core: 112, icon: 40 };
   const ring1 = useRef(new Animated.Value(0)).current;
   const ring2 = useRef(new Animated.Value(0)).current;
   const breathe = useRef(new Animated.Value(1)).current;
@@ -308,20 +326,34 @@ function RecordingOrb({
       onPress={onPress}
       style={({ pressed }) => [
         stylesWave.orbWrap,
+        {
+          width: orbMetrics.wrap,
+          height: orbMetrics.wrap,
+        },
         pressed ? { opacity: 0.92, transform: [{ scale: 0.98 }] } : null,
       ]}
     >
       <Animated.View
         style={[
           stylesWave.orbRing,
-          { backgroundColor: orbColor },
+          {
+            backgroundColor: orbColor,
+            width: orbMetrics.ring,
+            height: orbMetrics.ring,
+            borderRadius: orbMetrics.ring / 2,
+          },
           ringStyle(ring1),
         ]}
       />
       <Animated.View
         style={[
           stylesWave.orbRing,
-          { backgroundColor: orbColor },
+          {
+            backgroundColor: orbColor,
+            width: orbMetrics.ring,
+            height: orbMetrics.ring,
+            borderRadius: orbMetrics.ring / 2,
+          },
           ringStyle(ring2),
         ]}
       />
@@ -331,11 +363,18 @@ function RecordingOrb({
           {
             backgroundColor: orbColor,
             shadowColor: orbColor,
+            width: orbMetrics.core,
+            height: orbMetrics.core,
+            borderRadius: orbMetrics.core / 2,
             transform: [{ scale: Animated.multiply(breathe, liveScale) }],
           },
         ]}
       >
-        <Ionicons color="#FFFFFF" name={paused ? "play" : "mic"} size={40} />
+        <Ionicons
+          color="#FFFFFF"
+          name={paused ? "play" : "mic"}
+          size={orbMetrics.icon}
+        />
       </Animated.View>
     </Pressable>
   );
@@ -356,6 +395,10 @@ export function VoiceWorkoutButton({
   iconWrapStyle,
   disabled = false,
   style,
+  hideTrigger = false,
+  open = false,
+  onOpenChange,
+  sheetPresentation = "full",
 }: VoiceWorkoutButtonProps) {
   const theme = getTheme(themeMode);
   const recorder = useAudioRecorder(VOICE_RECORDING_OPTIONS);
@@ -383,6 +426,15 @@ export function VoiceWorkoutButton({
     [onError],
   );
 
+  const notifyClosed = useCallback(() => {
+    onOpenChange?.(false);
+  }, [onOpenChange]);
+
+  const closeSheet = useCallback(() => {
+    setSheetVisible(false);
+    notifyClosed();
+  }, [notifyClosed]);
+
   const clearSuccessTimer = useCallback(() => {
     if (successTimerRef.current) {
       clearTimeout(successTimerRef.current);
@@ -405,12 +457,12 @@ export function VoiceWorkoutButton({
       pendingDraftRef.current = draft;
       setPhase("idle");
       setIsPaused(false);
-      setSheetVisible(false);
+      closeSheet();
 
       clearSuccessTimer();
       successTimerRef.current = setTimeout(deliverPendingDraft, 360);
     },
-    [clearSuccessTimer, deliverPendingDraft],
+    [clearSuccessTimer, closeSheet, deliverPendingDraft],
   );
 
   useEffect(() => {
@@ -440,6 +492,7 @@ export function VoiceWorkoutButton({
             },
           ],
         );
+        notifyClosed();
         return;
       }
 
@@ -456,7 +509,14 @@ export function VoiceWorkoutButton({
       setSheetVisible(true);
       reportError("Couldn't start recording. Please try again.");
     }
-  }, [recorder, reportError]);
+  }, [notifyClosed, recorder, reportError]);
+
+  useEffect(() => {
+    if (!open || sheetVisible || phase !== "idle") {
+      return;
+    }
+    void beginRecording();
+  }, [beginRecording, open, phase, sheetVisible]);
 
   const uploadRecording = useCallback(
     async (uri: string) => {
@@ -541,20 +601,44 @@ export function VoiceWorkoutButton({
     setIsPaused(false);
     setFollowUpMessage(null);
     setErrorMessage(null);
-  }, [clearSuccessTimer, isPaused, recorder, recorderState.isRecording]);
+    notifyClosed();
+  }, [
+    clearSuccessTimer,
+    isPaused,
+    notifyClosed,
+    recorder,
+    recorderState.isRecording,
+  ]);
+
+  useEffect(() => {
+    if (!hideTrigger || open || !sheetVisible) {
+      return;
+    }
+    cancelEverything();
+  }, [cancelEverything, hideTrigger, open, sheetVisible]);
 
   const styles = useMemo(() => makeStyles(theme), [theme]);
   const insets = useSafeAreaInsets();
   const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
 
-  const renderSheetBody = () => {
+  const isCompactSheet = sheetPresentation === "compact";
+
+  const renderSheetBody = (compact = false) => {
+    const sheetBodyStyle = compact ? styles.sheetBodyCompact : styles.sheetBody;
+    const heroStyle = compact ? styles.recordHeroCompact : styles.recordHero;
+    const titleStyle = compact ? styles.sheetTitleCompact : styles.sheetTitle;
+    const subtitleStyle = compact
+      ? styles.processingSubtitleCompact
+      : styles.processingSubtitle;
+    const orbSize = compact ? "compact" : "default";
+
     if (phase === "uploading") {
       return (
-        <View style={styles.sheetBody}>
-          <View style={styles.processingHero}>
+        <View style={sheetBodyStyle}>
+          <View style={compact ? styles.processingHeroCompact : styles.processingHero}>
             <View
               style={[
-                styles.processingOrb,
+                compact ? styles.processingOrbCompact : styles.processingOrb,
                 {
                   backgroundColor:
                     theme.mode === "dark"
@@ -570,10 +654,10 @@ export function VoiceWorkoutButton({
             >
               <ActivityIndicator size="large" color={accent} />
             </View>
-            <Text style={styles.sheetTitle} translate={false}>
+            <Text style={titleStyle} translate={false}>
               Building your workout
             </Text>
-            <Text style={styles.processingSubtitle} translate={false}>
+            <Text style={subtitleStyle} translate={false}>
               Transcribing into a draft you can review.
             </Text>
           </View>
@@ -583,11 +667,11 @@ export function VoiceWorkoutButton({
 
     if (phase === "followup") {
       return (
-        <View style={styles.sheetBody}>
-          <View style={styles.feedbackHero}>
+        <View style={sheetBodyStyle}>
+          <View style={compact ? styles.feedbackHeroCompact : styles.feedbackHero}>
             <View
               style={[
-                styles.feedbackOrb,
+                compact ? styles.feedbackOrbCompact : styles.feedbackOrb,
                 {
                   backgroundColor:
                     theme.mode === "dark"
@@ -601,25 +685,27 @@ export function VoiceWorkoutButton({
                 },
               ]}
             >
-              <Ionicons color={accent} name="mic-outline" size={40} />
+              <Ionicons color={accent} name="mic-outline" size={compact ? 28 : 40} />
             </View>
-            <Text style={styles.sheetTitle} translate={false}>
+            <Text style={titleStyle} translate={false}>
               Didn't catch that
             </Text>
-            <Text style={styles.processingSubtitle}>{followUpMessage}</Text>
-            <View style={styles.exampleList}>
-              <Text style={styles.exampleEyebrow} translate={false}>
-                For example
-              </Text>
-              {EXAMPLE_PHRASES.slice(0, 2).map((phrase) => (
-                <Text key={phrase} style={styles.exampleLineCompact} translate={false}>
-                  “{phrase}”
+            <Text style={subtitleStyle}>{followUpMessage}</Text>
+            {!compact ? (
+              <View style={styles.exampleList}>
+                <Text style={styles.exampleEyebrow} translate={false}>
+                  For example
                 </Text>
-              ))}
-            </View>
+                {EXAMPLE_PHRASES.slice(0, 2).map((phrase) => (
+                  <Text key={phrase} style={styles.exampleLineCompact} translate={false}>
+                    “{phrase}”
+                  </Text>
+                ))}
+              </View>
+            ) : null}
           </View>
 
-          <View style={styles.controlRow}>
+          <View style={compact ? styles.controlRowCompact : styles.controlRow}>
             <Pressable
               accessibilityLabel="Close"
               onPress={cancelEverything}
@@ -653,11 +739,11 @@ export function VoiceWorkoutButton({
 
     if (phase === "error") {
       return (
-        <View style={styles.sheetBody}>
-          <View style={styles.feedbackHero}>
+        <View style={sheetBodyStyle}>
+          <View style={compact ? styles.feedbackHeroCompact : styles.feedbackHero}>
             <View
               style={[
-                styles.feedbackOrb,
+                compact ? styles.feedbackOrbCompact : styles.feedbackOrb,
                 {
                   backgroundColor: "rgba(255, 90, 76, 0.1)",
                   borderColor: "rgba(255, 90, 76, 0.24)",
@@ -665,15 +751,19 @@ export function VoiceWorkoutButton({
                 },
               ]}
             >
-              <Ionicons color={theme.colors.error} name="alert-circle-outline" size={40} />
+              <Ionicons
+                color={theme.colors.error}
+                name="alert-circle-outline"
+                size={compact ? 28 : 40}
+              />
             </View>
-            <Text style={styles.sheetTitle} translate={false}>
+            <Text style={titleStyle} translate={false}>
               Couldn't create workout
             </Text>
-            <Text style={styles.processingSubtitle}>{errorMessage}</Text>
+            <Text style={subtitleStyle}>{errorMessage}</Text>
           </View>
 
-          <View style={styles.controlRow}>
+          <View style={compact ? styles.controlRowCompact : styles.controlRow}>
             <Pressable
               accessibilityLabel="Close"
               onPress={cancelEverything}
@@ -706,8 +796,8 @@ export function VoiceWorkoutButton({
     }
 
     return (
-      <View style={styles.sheetBody}>
-        <View style={styles.recordHero}>
+      <View style={sheetBodyStyle}>
+        <View style={heroStyle}>
           <RecordingStatusPill
             label={isPaused ? "Paused" : "Listening"}
             pulse={isLiveRecording}
@@ -720,16 +810,19 @@ export function VoiceWorkoutButton({
             level={normalizeMetering(recorderState.metering)}
             onPress={togglePause}
             paused={isPaused}
+            size={orbSize}
           />
 
-          <Text style={styles.timer} translate={false}>
+          <Text style={compact ? styles.timerCompact : styles.timer} translate={false}>
             {formatTimer(elapsed)}
           </Text>
-          <Text style={styles.timerCap} translate={false}>
-            {formatTimer(MAX_RECORDING_SECONDS)} max
-          </Text>
+          {!compact ? (
+            <Text style={styles.timerCap} translate={false}>
+              {formatTimer(MAX_RECORDING_SECONDS)} max
+            </Text>
+          ) : null}
 
-          <View style={styles.waveStrip}>
+          <View style={compact ? styles.waveStripCompact : styles.waveStrip}>
             <VoiceWaveform
               accent={accent}
               active={isLiveRecording}
@@ -738,15 +831,19 @@ export function VoiceWorkoutButton({
             />
           </View>
 
-          <Text style={styles.recordHint} translate={false}>
-            Speak naturally. Say exercises, sets, and reps.
+          <Text style={compact ? styles.recordHintCompact : styles.recordHint} translate={false}>
+            {compact
+              ? "Say exercises, sets, and reps."
+              : "Speak naturally. Say exercises, sets, and reps."}
           </Text>
-          <Text style={styles.recordHintExample} translate={false}>
-            “{EXAMPLE_PHRASES[1]}”
-          </Text>
+          {!compact ? (
+            <Text style={styles.recordHintExample} translate={false}>
+              “{EXAMPLE_PHRASES[1]}”
+            </Text>
+          ) : null}
         </View>
 
-        <View style={styles.controlRow}>
+        <View style={compact ? styles.controlRowCompact : styles.controlRow}>
           <Pressable
             accessibilityLabel="Cancel recording"
             onPress={cancelEverything}
@@ -781,77 +878,125 @@ export function VoiceWorkoutButton({
 
   return (
     <>
-      {variant === "card" ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={label}
-          disabled={disabled}
-          onPress={() => void beginRecording()}
-          style={({ pressed }) => [
-            styles.cardBtn,
-            disabled && styles.disabled,
-            pressed && styles.pressed,
-            style,
-          ]}
-        >
-          <View style={iconWrapStyle}>
-            <Ionicons color={theme.colors.primary} name="mic" size={24} />
-          </View>
-          <Text style={labelStyle}>{label}</Text>
-          {sublabel ? <Text style={sublabelStyle}>{sublabel}</Text> : null}
-        </Pressable>
-      ) : variant === "pill" ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={label}
-          disabled={disabled}
-          onPress={() => void beginRecording()}
-          style={({ pressed }) => [
-            styles.pill,
-            disabled && styles.disabled,
-            pressed && styles.pressed,
-            style,
-          ]}
-        >
-          <Ionicons color={theme.colors.primary} name="mic" size={18} />
-          <Text style={[styles.pillLabel, labelStyle]}>{label}</Text>
-        </Pressable>
-      ) : (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={label}
-          disabled={disabled}
-          onPress={() => void beginRecording()}
-          style={({ pressed }) => [
-            styles.iconBtn,
-            disabled && styles.disabled,
-            pressed && styles.pressed,
-            style,
-          ]}
-        >
-          <Ionicons color={theme.colors.primary} name="mic" size={22} />
-        </Pressable>
-      )}
+      {!hideTrigger ? (
+        variant === "card" ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            disabled={disabled}
+            onPress={() => void beginRecording()}
+            style={({ pressed }) => [
+              styles.cardBtn,
+              disabled && styles.disabled,
+              pressed && styles.pressed,
+              style,
+            ]}
+          >
+            <View style={iconWrapStyle}>
+              <Ionicons color={theme.colors.primary} name="mic" size={24} />
+            </View>
+            <Text style={labelStyle}>{label}</Text>
+            {sublabel ? <Text style={sublabelStyle}>{sublabel}</Text> : null}
+          </Pressable>
+        ) : variant === "pill" ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            disabled={disabled}
+            onPress={() => void beginRecording()}
+            style={({ pressed }) => [
+              styles.pill,
+              disabled && styles.disabled,
+              pressed && styles.pressed,
+              style,
+            ]}
+          >
+            <Ionicons color={theme.colors.primary} name="mic" size={18} />
+            <Text style={[styles.pillLabel, labelStyle]}>{label}</Text>
+          </Pressable>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            disabled={disabled}
+            onPress={() => void beginRecording()}
+            style={({ pressed }) => [
+              styles.iconBtn,
+              disabled && styles.disabled,
+              pressed && styles.pressed,
+              style,
+            ]}
+          >
+            <Ionicons color={theme.colors.primary} name="mic" size={22} />
+          </Pressable>
+        )
+      ) : null}
 
-      <Modal
-        animationType="slide"
-        onDismiss={deliverPendingDraft}
-        onRequestClose={cancelEverything}
-        presentationStyle={Platform.OS === "ios" ? "pageSheet" : "fullScreen"}
-        visible={sheetVisible}
-      >
-        <View
-          style={[
-            styles.sheetShell,
-            androidBottomInset > 0
-              ? { paddingBottom: 28 + androidBottomInset }
-              : null,
-          ]}
+      {isCompactSheet ? (
+        <Modal
+          animationType="fade"
+          onDismiss={deliverPendingDraft}
+          onRequestClose={cancelEverything}
+          transparent
+          visible={sheetVisible}
         >
-          <View style={styles.handle} />
-          {renderSheetBody()}
-        </View>
-      </Modal>
+          <View style={styles.compactBackdrop}>
+            <Pressable
+              accessibilityLabel="Close voice workout"
+              onPress={cancelEverything}
+              style={styles.compactDismiss}
+            />
+            <View
+              style={[
+                styles.compactCard,
+                {
+                  marginBottom: Math.max(insets.bottom, 16),
+                  borderColor: theme.colors.borderSoft,
+                  backgroundColor: theme.colors.surface,
+                },
+              ]}
+            >
+              <View style={styles.compactHeader}>
+                <Text style={styles.compactHeaderTitle} translate={false}>
+                  Voice workout
+                </Text>
+                <Pressable
+                  accessibilityLabel="Close"
+                  hitSlop={8}
+                  onPress={cancelEverything}
+                  style={({ pressed }) => [
+                    styles.compactCloseBtn,
+                    pressed ? styles.controlPressed : null,
+                  ]}
+                >
+                  <Ionicons color={theme.colors.textMuted} name="close" size={20} />
+                </Pressable>
+              </View>
+              {renderSheetBody(true)}
+            </View>
+          </View>
+        </Modal>
+      ) : (
+        <Modal
+          animationType="slide"
+          onDismiss={deliverPendingDraft}
+          onRequestClose={cancelEverything}
+          presentationStyle={Platform.OS === "ios" ? "pageSheet" : "fullScreen"}
+          visible={sheetVisible}
+        >
+          <View
+            style={[
+              styles.sheetShell,
+              androidBottomInset > 0
+                ? { paddingBottom: 28 + androidBottomInset }
+                : null,
+            ]}
+          >
+            <View style={styles.handle} />
+            {renderSheetBody()}
+          </View>
+        </Modal>
+      )}
     </>
   );
 }
@@ -1200,6 +1345,141 @@ function makeStyles(theme: ReturnType<typeof getTheme>) {
     controlPressed: {
       opacity: 0.82,
       transform: [{ scale: 0.97 }],
+    },
+    compactBackdrop: {
+      flex: 1,
+      justifyContent: "flex-end",
+      paddingHorizontal: 16,
+      backgroundColor: "rgba(0, 0, 0, 0.52)",
+    },
+    compactDismiss: {
+      ...StyleSheet.absoluteFillObject,
+    },
+    compactCard: {
+      borderRadius: 22,
+      borderWidth: 1,
+      maxWidth: 380,
+      paddingBottom: 16,
+      paddingHorizontal: 16,
+      paddingTop: 14,
+      width: "100%",
+      alignSelf: "center",
+      ...theme.shadows.softCard,
+    },
+    compactHeader: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+      marginBottom: 8,
+    },
+    compactHeaderTitle: {
+      color: colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 16,
+      letterSpacing: -0.2,
+    },
+    compactCloseBtn: {
+      alignItems: "center",
+      borderRadius: 999,
+      height: 32,
+      justifyContent: "center",
+      width: 32,
+    },
+    sheetBodyCompact: {
+      alignItems: "center",
+      gap: 10,
+      width: "100%",
+    },
+    recordHeroCompact: {
+      alignItems: "center",
+      gap: 8,
+      paddingBottom: 4,
+      paddingTop: 2,
+      width: "100%",
+    },
+    processingHeroCompact: {
+      alignItems: "center",
+      gap: 10,
+      paddingBottom: 8,
+      paddingTop: 8,
+      width: "100%",
+    },
+    processingOrbCompact: {
+      alignItems: "center",
+      borderRadius: 36,
+      borderWidth: 1,
+      elevation: 4,
+      height: 72,
+      justifyContent: "center",
+      marginBottom: 2,
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: 0.24,
+      shadowRadius: 16,
+      width: 72,
+    },
+    feedbackHeroCompact: {
+      alignItems: "center",
+      gap: 8,
+      paddingBottom: 4,
+      paddingTop: 4,
+      width: "100%",
+    },
+    feedbackOrbCompact: {
+      alignItems: "center",
+      borderRadius: 32,
+      borderWidth: 1,
+      elevation: 4,
+      height: 64,
+      justifyContent: "center",
+      marginBottom: 2,
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: 0.24,
+      shadowRadius: 16,
+      width: 64,
+    },
+    sheetTitleCompact: {
+      color: colors.textPrimary,
+      fontFamily: F.black,
+      fontSize: 20,
+      letterSpacing: -0.4,
+      textAlign: "center",
+    },
+    processingSubtitleCompact: {
+      color: colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 14,
+      lineHeight: 20,
+      maxWidth: 260,
+      textAlign: "center",
+    },
+    timerCompact: {
+      color: colors.textPrimary,
+      fontFamily: F.black,
+      fontSize: 34,
+      fontVariant: ["tabular-nums"],
+      letterSpacing: -0.8,
+    },
+    waveStripCompact: {
+      height: 36,
+      justifyContent: "center",
+      marginTop: 2,
+      width: "100%",
+    },
+    recordHintCompact: {
+      color: colors.textSecondary,
+      fontFamily: F.medium,
+      fontSize: 13,
+      lineHeight: 18,
+      marginTop: 2,
+      maxWidth: 260,
+      textAlign: "center",
+    },
+    controlRowCompact: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingTop: 6,
+      width: "100%",
     },
   });
 }

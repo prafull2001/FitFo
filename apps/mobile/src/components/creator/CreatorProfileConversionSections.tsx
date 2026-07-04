@@ -28,20 +28,6 @@ export function CreatorProfileConversionSections({
 
   return (
     <>
-      {conversion.bestFor.length > 0 ? (
-        <View style={styles.fitBlock}>
-          <Text style={styles.sectionLabel}>Best for</Text>
-          <BulletList items={conversion.bestFor} theme={theme} positive />
-        </View>
-      ) : null}
-
-      {conversion.showNotBestFor && conversion.notBestFor.length > 0 ? (
-        <View style={styles.fitBlock}>
-          <Text style={styles.sectionLabel}>Not best for</Text>
-          <BulletList items={conversion.notBestFor} theme={theme} />
-        </View>
-      ) : null}
-
       {conversion.trustStats.length > 0 ? (
         <View style={styles.trustTable}>
           {conversion.trustStats.map((row, index) => (
@@ -51,17 +37,6 @@ export function CreatorProfileConversionSections({
             >
               <Text style={styles.trustTableLabel}>{row.label}</Text>
               <Text style={styles.trustTableValue}>{row.value}</Text>
-            </View>
-          ))}
-        </View>
-      ) : null}
-
-      {conversion.trustSignals.length > 0 ? (
-        <View style={styles.trustSignalList}>
-          {conversion.trustSignals.map((signal) => (
-            <View key={signal} style={styles.trustSignalRow}>
-              <Ionicons color={theme.colors.primary} name="checkmark" size={14} />
-              <Text style={styles.trustSignalText}>{signal}</Text>
             </View>
           ))}
         </View>
@@ -80,60 +55,12 @@ export function CreatorProfileConversionSections({
           </View>
         </View>
       ) : null}
-
-      {conversion.clientRequirements ? (
-        <View style={styles.card}>
-          <Text style={styles.sectionLabel}>Requirements</Text>
-          <Text style={styles.bodyText}>{conversion.clientRequirements}</Text>
-        </View>
-      ) : null}
-
-      {conversion.testimonials.length > 0 ? (
-        <View style={styles.testimonialList}>
-          {conversion.testimonials.map((item) => (
-            <View key={`${item.author}-${item.quote.slice(0, 12)}`} style={styles.testimonialCard}>
-              <Text style={styles.testimonialQuote}>"{item.quote}"</Text>
-              <Text style={styles.testimonialAuthor}>— {item.author}</Text>
-            </View>
-          ))}
-        </View>
-      ) : null}
     </>
-  );
-}
-
-function BulletList({
-  items,
-  theme,
-  positive = false,
-}: {
-  items: string[];
-  theme: ReturnType<typeof getTheme>;
-  positive?: boolean;
-}) {
-  const styles = createStyles(theme);
-  return (
-    <View style={styles.bulletList}>
-      {items.map((item) => (
-        <View key={item} style={styles.bulletRow}>
-          <Ionicons
-            color={positive ? theme.colors.success : theme.colors.textMuted}
-            name={positive ? "checkmark" : "close"}
-            size={14}
-          />
-          <Text style={styles.bulletText}>{item}</Text>
-        </View>
-      ))}
-    </View>
   );
 }
 
 function createStyles(theme: ReturnType<typeof getTheme>) {
   return StyleSheet.create({
-    fitBlock: {
-      marginTop: 24,
-      gap: 8,
-    },
     sectionLabel: {
       color: theme.colors.textMuted,
       fontSize: 11,
@@ -141,22 +68,6 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontWeight: "800",
       letterSpacing: 1.4,
       textTransform: "uppercase",
-    },
-    bulletList: {
-      gap: 8,
-    },
-    bulletRow: {
-      flexDirection: "row",
-      alignItems: "flex-start",
-      gap: 8,
-    },
-    bulletText: {
-      flex: 1,
-      color: theme.colors.textSecondary,
-      fontSize: 14,
-      lineHeight: 20,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
     },
     card: {
       marginTop: 18,
@@ -215,53 +126,6 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       textAlign: "right",
-    },
-    trustSignalList: {
-      marginTop: 16,
-      gap: 8,
-    },
-    trustSignalRow: {
-      flexDirection: "row",
-      alignItems: "flex-start",
-      gap: 8,
-    },
-    trustSignalText: {
-      flex: 1,
-      color: theme.colors.textSecondary,
-      fontSize: 14,
-      lineHeight: 20,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-    },
-    testimonialList: {
-      marginTop: 20,
-      gap: 10,
-    },
-    testimonialCard: {
-      borderRadius: 14,
-      backgroundColor: theme.colors.surfaceMuted,
-      padding: 14,
-      gap: 6,
-    },
-    testimonialQuote: {
-      color: theme.colors.textPrimary,
-      fontSize: 14,
-      lineHeight: 20,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-    },
-    testimonialAuthor: {
-      color: theme.colors.textMuted,
-      fontSize: 12,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
-    },
-    bodyText: {
-      color: theme.colors.textSecondary,
-      fontSize: 15,
-      lineHeight: 22,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
     },
   });
 }

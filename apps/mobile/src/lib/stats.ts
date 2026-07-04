@@ -160,7 +160,7 @@ export interface ContributionGraph {
 
 // Builds a GitHub-style contribution grid from completed workouts. The grid ends
 // on the current week and spans `weeks` columns; each cell holds that day's
-// completed-workout count so the UI can shade by intensity.
+// completed-workout count so the UI can mark active days.
 export function buildContributionWeeks(
   workouts: CompletedWorkoutRecord[],
   options?: { weeks?: number },

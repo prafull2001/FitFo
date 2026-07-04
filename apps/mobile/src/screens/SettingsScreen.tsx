@@ -13,6 +13,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
 
 import { DeleteAccountConfirmModal } from "../components/DeleteAccountConfirmModal";
+import { UsernameEditModal } from "../components/profile/UsernameEditModal";
 
 import { openFeatureSuggestion } from "../lib/featureSuggestion";
 import { openHelpEmail } from "../lib/helpEmail";
@@ -28,6 +29,9 @@ interface SettingsScreenProps {
   onManageSubscription?: () => Promise<boolean>;
   onThemeModeChange?: (mode: ThemeMode) => void;
   onEditOnboarding?: () => void;
+  onUpdateUsername?: (username: string) => Promise<void>;
+  /** ISO timestamp of the last successful username change, for the 7-day cooldown. */
+  usernameChangedAt?: string | null;
   isDeletingAccount?: boolean;
   profile: UserProfile;
   themeMode?: ThemeMode;
@@ -40,6 +44,8 @@ export function SettingsScreen({
   onManageSubscription,
   onThemeModeChange,
   onEditOnboarding,
+  onUpdateUsername,
+  usernameChangedAt = null,
   isDeletingAccount = false,
   profile,
   themeMode = "dark",
@@ -53,6 +59,7 @@ export function SettingsScreen({
 
   const [isLanguageModalOpen, setIsLanguageModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [isUsernameModalOpen, setIsUsernameModalOpen] = useState(false);
   const [languageChangeError, setLanguageChangeError] = useState<string | null>(
     null,
   );
@@ -126,6 +133,25 @@ export function SettingsScreen({
         </Pressable>
 
         <View style={styles.infoList}>
+          {onUpdateUsername ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setIsUsernameModalOpen(true)}
+              style={styles.infoCard}
+            >
+              <View style={styles.infoIcon}>
+                <Ionicons color={theme.colors.primary} name="at-outline" size={18} />
+              </View>
+              <View style={styles.infoCopy}>
+                <Text style={styles.infoTitle}>Username</Text>
+                <Text translate={false} style={styles.infoBody}>
+                  {profile.username ? `@${profile.username}` : "Set your username"}
+                </Text>
+              </View>
+              <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
+            </Pressable>
+          ) : null}
+
           {onThemeModeChange ? (
             <View style={styles.infoCard}>
               <View style={styles.infoIcon}>
@@ -364,6 +390,17 @@ export function SettingsScreen({
           void onDeleteAccount();
         }}
       />
+
+      {onUpdateUsername ? (
+        <UsernameEditModal
+          currentUsername={profile.username}
+          onClose={() => setIsUsernameModalOpen(false)}
+          onSave={onUpdateUsername}
+          themeMode={themeMode}
+          usernameChangedAt={usernameChangedAt}
+          visible={isUsernameModalOpen}
+        />
+      ) : null}
     </>
   );
 }

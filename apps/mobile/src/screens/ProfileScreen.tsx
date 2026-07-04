@@ -1,51 +1,40 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   View,
 } from "react-native";
-import { Text, TextInput } from "../components/LocalizedText";
+import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 
-import { ApiError, checkUsernameAvailability } from "../lib/api";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { ProfileAvatarCircle } from "../components/ProfileAvatarCircle";
 import { WorkoutContributionGraph } from "../components/profile/WorkoutContributionGraph";
 import { FollowedCoachesSection } from "../components/profile/FollowedCoachesSection";
-import { PostCard } from "../components/profile/PostCard";
 import { ProfileStatsRow } from "../components/profile/ProfileStatsRow";
 import { FeedbackCard } from "../components/WorkoutCard";
 import {
   buildContributionWeeks,
-  getLongestStreakDays,
   getStreakDays,
-  getThisWeekStats,
-  getTotalWorkouts,
 } from "../lib/stats";
+import { USE_DEV_MOCK_DATA } from "../lib/devMockData";
+import { getMockCompletedWorkouts } from "../lib/profileMockData";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
   CoachingClientMe,
   CompletedWorkoutRecord,
   UserProfile,
-  WorkoutPost,
 } from "../types";
 import type { CreatorWorkoutCatalog } from "../lib/creatorWorkouts";
 import { formatCoachingCommunityName } from "../lib/coachingCommunityDisplay";
 
-const USERNAME_RE = /^[a-z0-9](?:[a-z0-9_]{1,18}[a-z0-9])$/;
-const USERNAME_DEBOUNCE_MS = 350;
-const USERNAME_COOLDOWN_DAYS = 7;
 const GENERIC_NAME_PATTERNS = ["fitfo user", "apple user", "icloud user"];
 const CONTRIBUTION_WEEKS = 16;
 
-type ProfileViewTab = "activity" | "community" | "posts";
+type ProfileViewTab = "activity" | "community";
 
 const PROFILE_VIEW_TABS: {
   activeIcon: keyof typeof Ionicons.glyphMap;
@@ -55,7 +44,6 @@ const PROFILE_VIEW_TABS: {
 }[] = [
   { key: "activity", icon: "barbell-outline", activeIcon: "barbell", label: "Activity" },
   { key: "community", icon: "people-outline", activeIcon: "people", label: "Community" },
-  { key: "posts", icon: "grid-outline", activeIcon: "grid", label: "Posts" },
 ];
 
 function isGenericAppleName(name: string): boolean {
@@ -65,18 +53,12 @@ function isGenericAppleName(name: string): boolean {
 
 interface ProfileScreenProps {
   onOpenSettings: () => void;
-  onUpdateUsername?: (username: string) => Promise<void>;
-  /** ISO timestamp of the last successful username change, for the 7-day cooldown. */
-  usernameChangedAt?: string | null;
   /** Opens photo options (library / camera / remove). */
   onManageProfilePhoto?: () => void;
   isProfilePhotoBusy?: boolean;
-  onDeletePost: (post: WorkoutPost) => void;
   completedWorkouts: CompletedWorkoutRecord[];
   completedWorkoutsError?: string | null;
   onRetryWorkoutHistory?: () => void;
-  posts: WorkoutPost[];
-  postsLoading?: boolean;
   profile: UserProfile;
   themeMode?: ThemeMode;
   userId?: string | null;
@@ -90,16 +72,11 @@ interface ProfileScreenProps {
 
 export function ProfileScreen({
   onOpenSettings,
-  onUpdateUsername,
-  usernameChangedAt,
   onManageProfilePhoto,
   isProfilePhotoBusy = false,
-  onDeletePost,
   completedWorkouts,
   completedWorkoutsError = null,
   onRetryWorkoutHistory,
-  posts,
-  postsLoading = false,
   profile,
   themeMode = "dark",
   userId = null,
@@ -115,85 +92,6 @@ export function ProfileScreen({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
 
-  // Username modal state
-  const [isUsernameModalOpen, setIsUsernameModalOpen] = useState(false);
-  const [draftUsername, setDraftUsername] = useState(profile.username ?? "");
-  const [usernameAvailability, setUsernameAvailability] = useState<
-    "idle" | "checking" | "available" | "taken" | "error"
-  >("idle");
-  const [isSavingUsername, setIsSavingUsername] = useState(false);
-  const usernameDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    if (isUsernameModalOpen) {
-      setDraftUsername(profile.username ?? "");
-      setUsernameAvailability("idle");
-    }
-  }, [isUsernameModalOpen, profile.username]);
-
-  const cooldownDaysLeft = useMemo(() => {
-    if (!usernameChangedAt) return 0;
-    const ms =
-      USERNAME_COOLDOWN_DAYS * 24 * 60 * 60 * 1000 -
-      (Date.now() - new Date(usernameChangedAt).getTime());
-    return ms > 0 ? Math.ceil(ms / (24 * 60 * 60 * 1000)) : 0;
-  }, [usernameChangedAt]);
-  const isUsernameCooledDown = cooldownDaysLeft > 0;
-  const usernameCooldownLabel =
-    cooldownDaysLeft === 1 ? "1 day" : `${cooldownDaysLeft} days`;
-  const usernameCooldownMessage = `You can change your username in ${usernameCooldownLabel}.`;
-
-  const cleanDraftUsername = draftUsername.trim().toLowerCase();
-  const isUsernameFormatValid = USERNAME_RE.test(cleanDraftUsername);
-  const usernameIsUnchanged =
-    cleanDraftUsername === (profile.username ?? "").toLowerCase();
-  const canSaveUsername =
-    isUsernameFormatValid &&
-    !usernameIsUnchanged &&
-    usernameAvailability === "available" &&
-    !isUsernameCooledDown;
-
-  useEffect(() => {
-    if (usernameDebounceRef.current) {
-      clearTimeout(usernameDebounceRef.current);
-    }
-    if (!isUsernameFormatValid || usernameIsUnchanged) {
-      setUsernameAvailability("idle");
-      return;
-    }
-    setUsernameAvailability("checking");
-    usernameDebounceRef.current = setTimeout(async () => {
-      try {
-        const res = await checkUsernameAvailability(cleanDraftUsername);
-        setUsernameAvailability(res.available ? "available" : "taken");
-      } catch {
-        setUsernameAvailability("error");
-      }
-    }, USERNAME_DEBOUNCE_MS);
-    return () => {
-      if (usernameDebounceRef.current) clearTimeout(usernameDebounceRef.current);
-    };
-  }, [cleanDraftUsername, isUsernameFormatValid, usernameIsUnchanged]);
-
-  function errorMessage(error: unknown): string {
-    if (error instanceof ApiError) return error.message;
-    if (error instanceof Error) return error.message;
-    return "Something went wrong. Try again.";
-  }
-
-  const handleSaveUsername = async () => {
-    if (!canSaveUsername || isSavingUsername || !onUpdateUsername) return;
-    setIsSavingUsername(true);
-    try {
-      await onUpdateUsername(cleanDraftUsername);
-      setIsUsernameModalOpen(false);
-    } catch (error) {
-      Alert.alert("Could not update username", errorMessage(error));
-    } finally {
-      setIsSavingUsername(false);
-    }
-  };
-
   const hasGenericName = isGenericAppleName(profile.full_name);
   const displayName =
     hasGenericName && profile.username ? `@${profile.username}` : profile.full_name;
@@ -205,33 +103,24 @@ export function ProfileScreen({
     .slice(0, 2)
     .toUpperCase();
 
+  const effectiveWorkouts = USE_DEV_MOCK_DATA
+    ? getMockCompletedWorkouts()
+    : completedWorkouts;
+  const effectiveWorkoutsError = USE_DEV_MOCK_DATA ? null : completedWorkoutsError;
+
   const contributionGraph = useMemo(
-    () => buildContributionWeeks(completedWorkouts, { weeks: CONTRIBUTION_WEEKS }),
-    [completedWorkouts],
+    () => buildContributionWeeks(effectiveWorkouts, { weeks: CONTRIBUTION_WEEKS }),
+    [effectiveWorkouts],
   );
 
   const profileStats = useMemo(() => {
-    if (completedWorkoutsError) {
-      return [
-        { key: "streak", label: "Streak", value: "-" },
-        { key: "week", label: "Week", value: "-" },
-        { key: "total", label: "Workouts", value: "-" },
-        { key: "best", label: "Best", value: "-" },
-      ];
+    if (effectiveWorkoutsError) {
+      return [{ key: "streak", label: "Streak", value: "-" }];
     }
 
-    const streak = getStreakDays(completedWorkouts);
-    const thisWeek = getThisWeekStats(completedWorkouts);
-    const total = getTotalWorkouts(completedWorkouts);
-    const best = getLongestStreakDays(completedWorkouts);
-
-    return [
-      { key: "streak", label: "Streak", value: String(streak) },
-      { key: "week", label: "Week", value: String(thisWeek.count) },
-      { key: "total", label: "Workouts", value: String(total) },
-      { key: "best", label: "Best", value: String(best) },
-    ];
-  }, [completedWorkouts, completedWorkoutsError]);
+    const streak = getStreakDays(effectiveWorkouts);
+    return [{ key: "streak", label: "Streak", value: String(streak) }];
+  }, [effectiveWorkouts, effectiveWorkoutsError]);
 
   const coachingCommunity = useMemo(() => {
     if (!coachingMe?.linked) {
@@ -253,9 +142,6 @@ export function ProfileScreen({
     }
     return { communityName, programLine };
   }, [coachingMe]);
-
-  const postsSubtitle =
-    posts.length > 0 ? `${posts.length} post${posts.length === 1 ? "" : "s"}` : null;
 
   const headerUsername = profile.username
     ? `@${profile.username}`
@@ -330,48 +216,25 @@ export function ProfileScreen({
           </View>
 
           <View style={styles.statsWrap}>
-            <ProfileStatsRow stats={profileStats} themeMode={themeMode} variant="inline" />
+            <ProfileStatsRow stats={profileStats} themeMode={themeMode} variant="hero" />
           </View>
         </View>
 
         <View style={styles.profileCopy}>
-          <Text numberOfLines={2} style={styles.profileName}>
-            {displayName}
+          <Text numberOfLines={1} style={styles.profileUsername}>
+            {profile.username ? `@${profile.username}` : displayName}
           </Text>
-          {onUpdateUsername ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setIsUsernameModalOpen(true)}
-              style={styles.usernameRow}
-            >
-              <Text
-                style={[
-                  styles.usernameHandle,
-                  !profile.username && styles.usernameHandlePlaceholder,
-                ]}
-              >
-                {profile.username ? `@${profile.username}` : "Set username"}
-              </Text>
-              <Ionicons
-                color={isUsernameCooledDown ? theme.colors.textMuted : theme.colors.primary}
-                name={isUsernameCooledDown ? "lock-closed-outline" : "pencil"}
-                size={13}
-              />
-            </Pressable>
-          ) : profile.username ? (
-            <Text style={styles.usernameHandle}>@{profile.username}</Text>
-          ) : null}
-          {isUsernameCooledDown ? (
-            <Text style={styles.usernameCooldownInline}>
-              Change in {usernameCooldownLabel}
+          {!hasGenericName && profile.full_name.trim() ? (
+            <Text numberOfLines={2} style={styles.profileDisplayName}>
+              {profile.full_name}
             </Text>
           ) : null}
         </View>
 
-        {completedWorkoutsError ? (
+        {effectiveWorkoutsError ? (
           <FeedbackCard
             actionLabel="Try again"
-            body={completedWorkoutsError}
+            body={effectiveWorkoutsError}
             icon="alert-circle-outline"
             onAction={onRetryWorkoutHistory}
             theme={theme}
@@ -406,7 +269,7 @@ export function ProfileScreen({
 
         {activeViewTab === "activity" ? (
           <View style={styles.tabPanel}>
-            {completedWorkoutsError ? (
+            {effectiveWorkoutsError ? (
               <Text style={styles.tabMeta}>Workout history unavailable right now.</Text>
             ) : (
               <Text style={styles.tabMeta}>
@@ -414,7 +277,7 @@ export function ProfileScreen({
                 {contributionGraph.totalDays === 1 ? "day" : "days"}
               </Text>
             )}
-            {!completedWorkoutsError ? (
+            {!effectiveWorkoutsError ? (
               <WorkoutContributionGraph
                 graph={contributionGraph}
                 themeMode={themeMode}
@@ -444,9 +307,16 @@ export function ProfileScreen({
                   pressed ? styles.coachingCtaPressed : null,
                 ]}
               >
-                <Ionicons color={theme.colors.primary} name="people-outline" size={18} />
-                <Text style={styles.coachingCtaText}>Find a coach</Text>
-                <Ionicons color={theme.colors.primary} name="chevron-forward" size={14} />
+                <View style={styles.coachingCtaIconWrap}>
+                  <Ionicons color={theme.colors.textPrimary} name="people-outline" size={20} />
+                </View>
+                <View style={styles.coachingCtaTextWrap}>
+                  <Text style={styles.coachingCtaTitle}>Find a coach</Text>
+                  <Text numberOfLines={2} style={styles.coachingCtaBody}>
+                    Browse coaching communities.
+                  </Text>
+                </View>
+                <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={20} />
               </Pressable>
             ) : null}
 
@@ -490,144 +360,7 @@ export function ProfileScreen({
             ) : null}
           </View>
         ) : null}
-
-        {activeViewTab === "posts" ? (
-          <View style={styles.tabPanel}>
-            {postsSubtitle ? <Text style={styles.tabMeta}>{postsSubtitle}</Text> : null}
-            {postsLoading && posts.length === 0 ? (
-              <View style={styles.feedLoading}>
-                <ActivityIndicator color={theme.colors.primary} />
-              </View>
-            ) : posts.length === 0 ? (
-              <View style={styles.postsEmptyState}>
-                <Text style={styles.emptyBody}>
-                  Log a workout to post your first update.
-                </Text>
-              </View>
-            ) : (
-              <View style={styles.feed}>
-                {posts.map((post, index) => (
-                  <PostCard
-                    key={post.id}
-                    embedded
-                    embeddedFirst={index === 0}
-                    onDelete={onDeletePost}
-                    post={post}
-                    themeMode={themeMode}
-                  />
-                ))}
-              </View>
-            )}
-          </View>
-        ) : null}
       </ScrollView>
-
-      {/* Username edit modal */}
-      <Modal
-        animationType="fade"
-        onRequestClose={() => {
-          if (!isSavingUsername) setIsUsernameModalOpen(false);
-        }}
-        transparent
-        visible={isUsernameModalOpen}
-      >
-        <View style={styles.modalOuter}>
-          <Pressable
-            disabled={isSavingUsername}
-            onPress={() => setIsUsernameModalOpen(false)}
-            style={styles.modalBackdrop}
-          />
-          <KeyboardAvoidingView
-            behavior={Platform.OS === "ios" ? "padding" : undefined}
-            style={styles.modalRoot}
-          >
-            <View style={styles.modalCard}>
-              <Text style={styles.modalTitle}>Your username</Text>
-              {isUsernameCooledDown ? (
-                <Text style={styles.cooldownNotice}>{usernameCooldownMessage}</Text>
-              ) : (
-                <Text style={styles.modalCaption}>
-                  Usernames must be unique. You can change yours once every 7 days.
-                </Text>
-              )}
-              <View style={styles.usernameInputShell}>
-                <Text style={styles.usernameAt}>@</Text>
-                <TextInput
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  autoFocus
-                  editable={!isSavingUsername && !isUsernameCooledDown}
-                  keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
-                  maxLength={20}
-                  onChangeText={(v) =>
-                    setDraftUsername(v.toLowerCase().replace(/[^a-z0-9_]/g, ""))
-                  }
-                  placeholder="fitfo_lifter"
-                  placeholderTextColor={theme.colors.textMuted}
-                  selectionColor={theme.colors.primary}
-                  style={styles.usernameInput}
-                  translatePlaceholder={false}
-                  value={draftUsername}
-                />
-                {usernameAvailability === "checking" ? (
-                  <ActivityIndicator color={theme.colors.primary} size="small" />
-                ) : usernameAvailability === "available" ? (
-                  <Ionicons color={theme.colors.success} name="checkmark-circle" size={20} />
-                ) : usernameAvailability === "taken" ? (
-                  <Ionicons color={theme.colors.error} name="close-circle" size={20} />
-                ) : null}
-              </View>
-              {usernameAvailability === "taken" ? (
-                <Text style={styles.usernameHintError}>That username is already taken.</Text>
-              ) : usernameAvailability === "available" ? (
-                <Text style={styles.usernameHintOk}>@{cleanDraftUsername} is available!</Text>
-              ) : !isUsernameFormatValid && draftUsername.length > 0 ? (
-                <Text style={styles.usernameHintError}>
-                  3-20 chars, letters, numbers, underscores. Must start and end with a
-                  letter or number.
-                </Text>
-              ) : null}
-              <View style={styles.modalActions}>
-                <Pressable
-                  disabled={isSavingUsername}
-                  hitSlop={8}
-                  onPress={() => setIsUsernameModalOpen(false)}
-                  style={styles.modalButtonGhost}
-                >
-                  <Text style={styles.modalButtonGhostText}>Cancel</Text>
-                </Pressable>
-                <Pressable
-                  disabled={isSavingUsername || !canSaveUsername}
-                  hitSlop={8}
-                  onPress={() => {
-                    void handleSaveUsername();
-                  }}
-                  style={[
-                    styles.modalButtonPrimary,
-                    !canSaveUsername || isSavingUsername
-                      ? styles.modalButtonPrimaryDisabled
-                      : null,
-                    isUsernameCooledDown ? styles.modalButtonCooldown : null,
-                  ]}
-                >
-                  {isSavingUsername ? (
-                    <ActivityIndicator color={theme.colors.surface} size="small" />
-                  ) : (
-                    <Text
-                      style={[
-                        styles.modalButtonPrimaryText,
-                        isUsernameCooledDown ? styles.modalButtonCooldownText : null,
-                      ]}
-                    >
-                      {isUsernameCooledDown ? `Wait ${usernameCooldownLabel}` : "Save"}
-                    </Text>
-                  )}
-                </Pressable>
-              </View>
-            </View>
-          </KeyboardAvoidingView>
-        </View>
-      </Modal>
     </>
   );
 }
@@ -765,37 +498,19 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       overflow: "hidden",
       ...theme.shadows.softCard,
     },
-    profileName: {
+    profileUsername: {
       color: theme.colors.textPrimary,
-      fontSize: 15,
-      lineHeight: 19,
+      fontSize: 20,
+      lineHeight: 24,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
-      letterSpacing: -0.3,
+      fontWeight: "800",
+      letterSpacing: -0.4,
       textAlign: "left",
     },
-    usernameRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "flex-start",
-      gap: 5,
-    },
-    usernameHandle: {
+    profileDisplayName: {
       color: theme.colors.textMuted,
       fontSize: 14,
       lineHeight: 18,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-      textAlign: "left",
-    },
-    usernameHandlePlaceholder: {
-      color: theme.colors.primary,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
-    },
-    usernameCooldownInline: {
-      color: theme.colors.textMuted,
-      fontSize: 12,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
       textAlign: "left",
@@ -834,28 +549,43 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     coachingCta: {
       flexDirection: "row",
       alignItems: "center",
-      justifyContent: "flex-start",
-      gap: 6,
-      paddingHorizontal: 14,
-      paddingVertical: 12,
+      gap: 14,
+      padding: 14,
       backgroundColor:
         theme.mode === "dark" ? "rgba(255, 111, 34, 0.08)" : "rgba(71, 88, 240, 0.06)",
     },
     coachingCtaPressed: {
       opacity: 0.82,
     },
-    coachingCtaText: {
-      color: theme.colors.primary,
-      fontSize: 14,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
-    },
-    feed: {
-      gap: 0,
-    },
-    feedLoading: {
-      paddingVertical: 20,
+    coachingCtaIconWrap: {
+      width: 44,
+      height: 44,
+      borderRadius: 13,
       alignItems: "center",
+      justifyContent: "center",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.06)"
+          : theme.colors.surfaceMuted,
+    },
+    coachingCtaTextWrap: {
+      flex: 1,
+      gap: 3,
+      minWidth: 0,
+    },
+    coachingCtaTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 16,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.3,
+    },
+    coachingCtaBody: {
+      color: theme.colors.textSecondary,
+      fontSize: 13,
+      lineHeight: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
     },
     inviteCard: {
       flexDirection: "row",
@@ -890,164 +620,5 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 18,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
-    },
-    postsEmptyState: {
-      alignItems: "center",
-      gap: 8,
-      paddingVertical: 8,
-      paddingHorizontal: 4,
-    },
-    emptyIconWrap: {
-      width: 48,
-      height: 48,
-      borderRadius: 16,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: theme.colors.surfaceMuted,
-      marginBottom: 4,
-    },
-    emptyTitle: {
-      color: theme.colors.textPrimary,
-      fontSize: 17,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-    },
-    emptyBody: {
-      color: theme.colors.textSecondary,
-      fontFamily: "satoshi",
-      fontSize: 14,
-      lineHeight: 20,
-      textAlign: "center",
-    },
-    modalOuter: {
-      flex: 1,
-    },
-    modalRoot: {
-      flex: 1,
-      justifyContent: "center",
-      paddingHorizontal: 24,
-    },
-    modalBackdrop: {
-      ...StyleSheet.absoluteFillObject,
-      backgroundColor: "rgba(0, 0, 0, 0.55)",
-    },
-    modalCard: {
-      borderRadius: 22,
-      backgroundColor: theme.colors.surface,
-      padding: 22,
-      gap: 14,
-      borderWidth: 1,
-      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
-      ...theme.shadows.card,
-    },
-    modalTitle: {
-      color: theme.colors.textPrimary,
-      fontSize: 22,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.5,
-    },
-    modalCaption: {
-      color: theme.colors.textSecondary,
-      fontSize: 14,
-      fontFamily: "Satoshi-Regular",
-      fontWeight: "400",
-      lineHeight: 20,
-      marginTop: -6,
-    },
-    cooldownNotice: {
-      color: theme.colors.textMuted,
-      fontSize: 13,
-      lineHeight: 18,
-      marginBottom: 4,
-    },
-    usernameInputShell: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-      minHeight: 52,
-      borderRadius: 14,
-      borderWidth: 1.5,
-      borderColor: theme.colors.borderSoft,
-      backgroundColor: theme.colors.surface,
-      paddingHorizontal: 14,
-      paddingVertical: 10,
-      marginBottom: 6,
-    },
-    usernameAt: {
-      fontSize: 18,
-      lineHeight: 24,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      color: theme.colors.textMuted,
-    },
-    usernameInput: {
-      flex: 1,
-      minWidth: 0,
-      fontSize: 18,
-      lineHeight: 24,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      color: theme.colors.textPrimary,
-      paddingVertical: 0,
-    },
-    usernameHintOk: {
-      fontSize: 12,
-      color: theme.colors.success,
-      fontFamily: "Satoshi-Medium",
-      marginBottom: 4,
-    },
-    usernameHintError: {
-      fontSize: 12,
-      color: theme.colors.error,
-      fontFamily: "Satoshi-Medium",
-      marginBottom: 4,
-    },
-    modalActions: {
-      flexDirection: "row",
-      justifyContent: "flex-end",
-      gap: 10,
-      marginTop: 6,
-    },
-    modalButtonGhost: {
-      minHeight: 48,
-      paddingHorizontal: 18,
-      borderRadius: 16,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    modalButtonGhostText: {
-      color: theme.colors.textSecondary,
-      fontSize: 16,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
-    },
-    modalButtonPrimary: {
-      minHeight: 48,
-      minWidth: 100,
-      paddingHorizontal: 20,
-      borderRadius: 16,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: theme.colors.primary,
-      ...theme.shadows.primary,
-    },
-    modalButtonPrimaryDisabled: {
-      opacity: 0.45,
-    },
-    modalButtonCooldown: {
-      backgroundColor: theme.colors.surfaceMuted,
-      shadowOpacity: 0,
-      elevation: 0,
-      opacity: 1,
-    },
-    modalButtonPrimaryText: {
-      color: theme.colors.surface,
-      fontSize: 16,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-    },
-    modalButtonCooldownText: {
-      color: theme.colors.textMuted,
     },
   });

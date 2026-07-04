@@ -623,10 +623,36 @@ async def create_voice_draft(
     language: Optional[str] = None,
 ) -> VoiceDraftResult:
     """Full pipeline: transcribe → LLM → validate. Network-bound."""
+    transcription = await whisper.transcribe_file(audio_path, language=language)
+    return await draft_from_transcription(
+        transcription,
+        source=source,
+        profile=profile,
+        recovery_block=recovery_block,
+        equipment=equipment,
+        injuries=injuries,
+        existing_plan=existing_plan,
+    )
+
+
+async def draft_from_transcription(
+    transcription: Optional[Mapping[str, Any]],
+    *,
+    source: str,
+    profile: Optional[Mapping[str, Any]] = None,
+    recovery_block: str = "Recovery data unavailable.",
+    equipment: Sequence[str] | None = None,
+    injuries: Sequence[str] | None = None,
+    existing_plan: Optional[Mapping[str, Any]] = None,
+) -> VoiceDraftResult:
+    """LLM → validate, starting from an already-completed transcription.
+
+    Split from :func:`create_voice_draft` so the caller can run transcription
+    concurrently with the profile/recovery lookups it needs for the prompt.
+    """
     if source not in VALID_SOURCES:
         raise VoiceWorkoutError(f"Invalid source: {source}")
 
-    transcription = await whisper.transcribe_file(audio_path, language=language)
     transcript = str((transcription or {}).get("text") or "").strip()
     if not transcript:
         return VoiceDraftResult(

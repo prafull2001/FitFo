@@ -90,6 +90,9 @@ import { RootErrorBoundary } from "./src/components/RootErrorBoundary";
 import { BottomNav } from "./src/components/BottomNav";
 import {
   ScheduleWorkoutModal,
+  HUB_SCHEDULE_PLACEHOLDER_ID,
+  QUICK_START_SCHEDULE_ID,
+  buildQuickStartScheduleTarget,
   type ScheduleWorkoutTarget,
 } from "./src/components/ScheduleWorkoutModal";
 import { useShareIntent } from "expo-share-intent";
@@ -106,6 +109,13 @@ import {
   getStoredActiveSession,
   storeActiveSession,
 } from "./src/lib/activeSessionStorage";
+import {
+  buildActiveWorkoutPresencePayload,
+} from "./src/lib/activeWorkoutPresence";
+import {
+  clearActiveWorkoutPresence,
+  upsertActiveWorkoutPresence,
+} from "./src/lib/api";
 import {
   clearAuthSession,
   getStoredAuthSession,
@@ -139,14 +149,12 @@ import {
   createIngestionJob,
   claimCoaching,
   createScheduledWorkout,
-  createWorkoutPost,
   fetchCoachingClientMe,
   redeemLaunchCommunityCode,
   scheduleCoachingProgramWeek,
   deleteAccount,
   deleteCompletedWorkout,
   deleteProfileAvatar,
-  deleteWorkoutPost,
   deleteSavedWorkout,
   deleteScheduledWorkout,
   fetchLiftLatestSnapshot,
@@ -156,7 +164,6 @@ import {
   listCompletedWorkouts,
   listSavedWorkouts,
   listScheduledWorkouts,
-  listWorkoutPosts,
   patchProfile,
   redeemReferralCode,
   saveInstagramHandle,
@@ -171,7 +178,6 @@ import {
   updateSavedWorkout,
   updateScheduledWorkout,
   uploadProfileAvatar,
-  uploadWorkoutPostPhoto,
   verifyOtp,
 } from "./src/lib/api";
 import type { CoachingChatKind } from "./src/lib/api";
@@ -181,6 +187,7 @@ import * as Application from "expo-application";
 import { submitCancelFeedback, type CancelReasonId } from "./src/lib/cancelFeedback";
 import {
   formatScheduleDateAndTime,
+  formatScheduleWhen,
   DEFAULT_SCHEDULE_TIME_MINUTES,
   getTomorrowIsoDate,
   normalizeScheduleTimeMinutes,
@@ -378,10 +385,6 @@ import {
 // Push `data.kind` for "a coach is live now" (server: coaching_notifications.notify_live_started).
 const COACHING_LIVE_NOTIFICATION_KIND = "coaching-live";
 import { isCoachingChatMuted, syncCoachingChatMutesFromServer } from "./src/lib/coachingChatMute";
-import {
-  PostComposerModal,
-  type PostComposerSubmit,
-} from "./src/components/profile/PostComposerModal";
 import { ProgressChartsScreen } from "./src/screens/ProgressChartsScreen";
 import { CustomProgramScreen } from "./src/screens/CustomProgramScreen";
 import { HubQuickAccessModal } from "./src/components/HubQuickAccessModal";
@@ -394,7 +397,7 @@ import { SavedLibraryScreen } from "./src/screens/SavedLibraryScreen";
 import { SavedWorkoutsScreen } from "./src/screens/SavedWorkoutsScreen";
 import { LeaderboardScreen } from "./src/screens/LeaderboardScreen";
 import { LeaderboardFab } from "./src/components/LeaderboardFab";
-import { refreshStreakLeaderboard } from "./src/hooks/useLeaderboard";
+import { refreshLeaderboardCaches } from "./src/hooks/useLeaderboard";
 import { CreatorWorkoutsScreen } from "./src/screens/CreatorWorkoutsScreen";
 import { CreatorWorkoutLibraryScreen } from "./src/screens/CreatorWorkoutLibraryScreen";
 import { type CreatorWorkoutCatalog } from "./src/lib/creatorWorkouts";
@@ -426,8 +429,6 @@ import type {
   TrainingSplit,
   UserProfile,
   WorkoutPlan,
-  WorkoutPost,
-  WorkoutPostStats,
   CoachingClientMe,
   CoachingIntakeSubmission,
 } from "./src/types";
@@ -456,6 +457,25 @@ interface ScheduleAgainTarget {
   initialScheduledFor?: string | null;
   initialScheduledTimeMinutes?: number | null;
   mode?: "schedule" | "reschedule";
+}
+
+const HUB_SCHEDULE_TARGET_ID = HUB_SCHEDULE_PLACEHOLDER_ID;
+
+function buildHubSchedulePlaceholderTarget(): ScheduleWorkoutTarget {
+  return {
+    id: HUB_SCHEDULE_TARGET_ID,
+    title: "Workout",
+    description: null,
+    workoutId: null,
+    jobId: null,
+    sourceUrl: null,
+    workoutPlan: null,
+    metaLeft: "",
+    metaRight: "",
+    badgeLabel: null,
+    savedWorkoutId: null,
+    mode: "schedule",
+  };
 }
 
 function buildScheduleTargetFromSavedRoutine(
@@ -580,7 +600,7 @@ type AuthSubmitMode =
 interface ScheduledConfirmationState {
   title: string;
   scheduledFor: string;
-  scheduledTimeMinutes: number;
+  scheduledTimeMinutes: number | null;
   origin: "share" | "manual";
 }
 
@@ -1084,10 +1104,6 @@ export default function App() {
   );
   const [deletingCompletedWorkoutId, setDeletingCompletedWorkoutId] =
     useState<string | null>(null);
-  // Personal training-feed posts (caption + optional photo), backed by /workout-posts.
-  const [workoutPosts, setWorkoutPosts] = useState<WorkoutPost[]>([]);
-  const [workoutPostsLoading, setWorkoutPostsLoading] = useState(false);
-  const [workoutPostsLoaded, setWorkoutPostsLoaded] = useState(false);
   // Coaching (client side)
   const [coachingMe, setCoachingMe] = useState<CoachingClientMe | null>(null);
   const coachingMeRef = useRef<CoachingClientMe | null>(null);
@@ -1133,13 +1149,6 @@ export default function App() {
     setCoachingSection("hub");
     setActiveTab("coaching");
   }, []);
-  const [isSavingPost, setIsSavingPost] = useState(false);
-  const [composerVisible, setComposerVisible] = useState(false);
-  const [composerStats, setComposerStats] = useState<WorkoutPostStats | null>(null);
-  const [composerInitialPhotoUri, setComposerInitialPhotoUri] = useState<string | null>(null);
-  const [composerCompletedWorkoutId, setComposerCompletedWorkoutId] = useState<
-    string | null
-  >(null);
   const [latestLiftSnapshots, setLatestLiftSnapshots] = useState<LiftLatestSetSnapshot[]>(
     [],
   );
@@ -1821,6 +1830,38 @@ export default function App() {
     return () => clearTimeout(timeoutId);
   }, [activeSession, currentUser?.id]);
 
+  // Publish mid-workout presence for the live leaderboard.
+  useEffect(() => {
+    if (!accessToken || !currentUser?.id) {
+      return;
+    }
+
+    if (!activeSession) {
+      void clearActiveWorkoutPresence(accessToken);
+      return;
+    }
+
+    const syncPresence = () => {
+      void upsertActiveWorkoutPresence(
+        accessToken,
+        buildActiveWorkoutPresencePayload(activeSession),
+      );
+    };
+
+    syncPresence();
+    const intervalId = setInterval(syncPresence, 45_000);
+    const appStateSub = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        syncPresence();
+      }
+    });
+
+    return () => {
+      clearInterval(intervalId);
+      appStateSub.remove();
+    };
+  }, [accessToken, activeSession, currentUser?.id]);
+
   useEffect(() => {
     setActiveSession((current) => {
       if (!current?.workoutPlan) {
@@ -2475,19 +2516,6 @@ export default function App() {
     }
   }, []);
 
-  const loadWorkoutPosts = useCallback(async (token: string) => {
-    setWorkoutPostsLoading(true);
-    try {
-      const rows = await listWorkoutPosts(token);
-      setWorkoutPosts(rows);
-      setWorkoutPostsLoaded(true);
-    } catch {
-      // Feed is non-critical — fail quietly and let a later open retry.
-    } finally {
-      setWorkoutPostsLoading(false);
-    }
-  }, []);
-
   const loadCoachingMe = useCallback(async (token: string) => {
     const userId = coachingCacheUserIdRef.current;
 
@@ -2766,82 +2794,6 @@ export default function App() {
     setPendingCommunityJoin(true);
   }, [currentUser?.id]);
 
-  const handleOpenComposer = useCallback(
-    (
-      stats?: WorkoutPostStats | null,
-      completedWorkoutId?: string | null,
-      initialPhotoUri?: string | null,
-    ) => {
-      setComposerStats(stats ?? null);
-      setComposerCompletedWorkoutId(completedWorkoutId ?? null);
-      setComposerInitialPhotoUri(initialPhotoUri ?? null);
-      setComposerVisible(true);
-    },
-    [],
-  );
-
-  const handleSubmitPost = useCallback(
-    async (input: PostComposerSubmit) => {
-      if (!accessToken || isSavingPost) {
-        return;
-      }
-      setIsSavingPost(true);
-      try {
-        let photoUrl: string | null = null;
-        if (input.photo) {
-          photoUrl = await uploadWorkoutPostPhoto(accessToken, input.photo);
-        }
-        const created = await createWorkoutPost(accessToken, {
-          caption: input.caption || null,
-          photo_url: photoUrl,
-          completed_workout_id: composerCompletedWorkoutId,
-          stats: composerStats ?? {},
-        });
-        setWorkoutPosts((curr) => [created, ...curr]);
-        setComposerVisible(false);
-        setComposerStats(null);
-        setComposerCompletedWorkoutId(null);
-        setComposerInitialPhotoUri(null);
-      } catch (error) {
-        Alert.alert(
-          "Could not post",
-          error instanceof Error ? error.message : "Something went wrong. Try again.",
-        );
-      } finally {
-        setIsSavingPost(false);
-      }
-    },
-    [accessToken, composerCompletedWorkoutId, composerStats, isSavingPost],
-  );
-
-  const handleDeletePost = useCallback(
-    (post: WorkoutPost) => {
-      Alert.alert("Delete this post?", "This removes it from your profile feed.", [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete",
-          style: "destructive",
-          onPress: () => {
-            if (!accessToken) {
-              return;
-            }
-            // Optimistic removal; restore on failure.
-            const previous = workoutPosts;
-            setWorkoutPosts((curr) => curr.filter((row) => row.id !== post.id));
-            void deleteWorkoutPost(accessToken, post.id).catch((error) => {
-              setWorkoutPosts(previous);
-              Alert.alert(
-                "Could not delete post",
-                error instanceof Error ? error.message : "Try again.",
-              );
-            });
-          },
-        },
-      ]);
-    },
-    [accessToken, workoutPosts],
-  );
-
   const loadLatestLiftSnapshots = useCallback(async (token: string) => {
     try {
       const rows = await fetchLiftLatestSnapshot(token);
@@ -2986,8 +2938,6 @@ export default function App() {
       setCompletedWorkoutsLoaded(false);
       setCompletedWorkoutsError(null);
       setDeletingCompletedWorkoutId(null);
-      setWorkoutPosts([]);
-      setWorkoutPostsLoaded(false);
       setCoachingMe(null);
       setCoachingMeHydrated(false);
       setCoachingError(null);
@@ -3039,14 +2989,13 @@ export default function App() {
     void loadCompletedWorkouts(accessToken);
   }, [accessToken, activeTab, currentUser, loadCompletedWorkouts]);
 
-  // Refresh the personal feed + workout history whenever the profile tab opens.
+  // Refresh workout history whenever the profile tab opens.
   useEffect(() => {
     if (activeTab !== "profile" || !accessToken || !currentUser) {
       return;
     }
-    void loadWorkoutPosts(accessToken);
     void loadCompletedWorkouts(accessToken);
-  }, [activeTab, accessToken, currentUser, loadWorkoutPosts, loadCompletedWorkouts]);
+  }, [activeTab, accessToken, currentUser, loadCompletedWorkouts]);
 
   // Keep coaching membership fresh whenever the Coaches tab opens.
   useEffect(() => {
@@ -4311,6 +4260,32 @@ export default function App() {
     [dismissHubQuickAccessSheets],
   );
 
+  const handleOpenScheduleWorkoutModal = useCallback(
+    (scheduledFor?: string) => {
+      dismissHubQuickAccessSheets();
+      setScheduleAgainError(null);
+
+      const schedulableSaved = savedWorkouts.filter(
+        (routine) => !isManualWorkoutInProgress(routine),
+      );
+      const target =
+        (schedulableSaved[0] &&
+          buildScheduleTargetFromSavedRoutine(schedulableSaved[0])) ||
+        buildPastScheduleWorkoutOptions(completedWorkouts)[0] ||
+        (savedWorkouts[0] &&
+          buildScheduleTargetFromSavedRoutine(savedWorkouts[0])) ||
+        buildQuickStartScheduleTarget();
+
+      setScheduleAgainTarget({
+        ...target,
+        initialScheduledFor: scheduledFor?.trim() || null,
+        initialScheduledTimeMinutes: DEFAULT_SCHEDULE_TIME_MINUTES,
+        mode: "schedule",
+      });
+    },
+    [completedWorkouts, dismissHubQuickAccessSheets, savedWorkouts],
+  );
+
   const handleScheduleAgainFromCelebration = useCallback(() => {
     if (!workoutCelebration) {
       return;
@@ -4344,7 +4319,7 @@ export default function App() {
   const performScheduleAgain = useCallback(
     async (
       scheduledFor: string,
-      scheduledTimeMinutes: number,
+      scheduledTimeMinutes: number | null,
       options?: {
         swapWith?: ScheduledWorkoutRecord;
         postponeProgramTail?: boolean;
@@ -4366,7 +4341,7 @@ export default function App() {
       const applyCelebrationNextSession = (
         scheduled: ScheduledWorkoutRecord,
         title: string,
-        timeMinutes: number,
+        timeMinutes: number | null,
       ) => {
         if (!scheduleNextFromCelebrationRef.current) {
           return;
@@ -4379,7 +4354,7 @@ export default function App() {
                 nextSession: {
                   scheduledWorkoutId: scheduled.id,
                   title,
-                  whenLabel: formatScheduleDateAndTime(
+                  whenLabel: formatScheduleWhen(
                     scheduled.scheduled_for,
                     scheduled.scheduled_time_minutes ?? timeMinutes,
                   ),
@@ -4618,7 +4593,7 @@ export default function App() {
     (
       target: ScheduleAgainTarget,
       scheduledFor: string,
-      scheduledTimeMinutes: number,
+      scheduledTimeMinutes: number | null,
       options?: { skipConfirmation?: boolean },
     ) => {
       const scheduledWorkoutId =
@@ -4749,7 +4724,7 @@ export default function App() {
   const handleConfirmScheduleAgain = useCallback(
     (
       scheduledFor: string,
-      scheduledTimeMinutes: number,
+      scheduledTimeMinutes: number | null,
       target: ScheduleWorkoutTarget,
     ) => {
       confirmScheduleForTarget(target, scheduledFor, scheduledTimeMinutes);
@@ -4760,6 +4735,14 @@ export default function App() {
   const scheduleWorkoutOptions = useMemo(() => {
     if (!scheduleAgainTarget) {
       return [];
+    }
+    if (
+      scheduleAgainTarget.id === HUB_SCHEDULE_TARGET_ID ||
+      scheduleAgainTarget.id === QUICK_START_SCHEDULE_ID
+    ) {
+      return savedWorkouts
+        .filter((routine) => !isManualWorkoutInProgress(routine))
+        .map(buildScheduleTargetFromSavedRoutine);
     }
     return buildScheduleWorkoutOptions(savedWorkouts, scheduleAgainTarget);
   }, [savedWorkouts, scheduleAgainTarget]);
@@ -6813,6 +6796,8 @@ export default function App() {
           onDeleteAccount={handleDeleteAccount}
           onManageSubscription={handleManageSubscription}
           onEditOnboarding={() => setIsFitnessProfileVisible(true)}
+          onUpdateUsername={handleUpdateUsername}
+          usernameChangedAt={usernameChangedAt}
           isDeletingAccount={isDeletingAccount}
           profile={currentUser}
           themeMode={themeMode}
@@ -6902,6 +6887,7 @@ export default function App() {
           onOpenNotifications={handleOpenNotifications}
           notificationUnreadCount={inboxUnreadCount}
           onOpenSavedList={() => setIsSavedLibraryVisible(true)}
+          onOpenScheduleWorkout={handleOpenScheduleWorkoutModal}
           onSavedWorkoutsCardMeasured={(rect) => {
             if (hubTourStep === "saved_card") {
               setHubTourCoachRect(rect);
@@ -6943,7 +6929,7 @@ export default function App() {
           onOpenPublicLives={openPublicLives}
         />
         <LeaderboardFab
-          onDragRefresh={() => refreshStreakLeaderboard(accessToken)}
+          onDragRefresh={() => refreshLeaderboardCaches(accessToken)}
           onPress={() => setHubSubpage("leaderboard")}
           themeMode={themeMode}
         />
@@ -7192,9 +7178,6 @@ export default function App() {
             onOpenSettings={() => setIsSettingsVisible(true)}
             onManageProfilePhoto={handleManageProfilePhoto}
             isProfilePhotoBusy={isAvatarBusy}
-            onUpdateUsername={handleUpdateUsername}
-            usernameChangedAt={usernameChangedAt}
-            onDeletePost={handleDeletePost}
             completedWorkouts={completedWorkouts}
             completedWorkoutsError={completedWorkoutsError}
             onRetryWorkoutHistory={() => {
@@ -7202,8 +7185,6 @@ export default function App() {
                 void loadCompletedWorkouts(accessToken);
               }
             }}
-            posts={workoutPosts}
-            postsLoading={workoutPostsLoading}
             profile={currentUser}
             themeMode={themeMode}
             userId={currentUser.id}
@@ -7724,22 +7705,6 @@ export default function App() {
                     liftSnapshots={latestLiftSnapshots}
                     nextSession={workoutCelebration.nextSession}
                     onDone={() => setWorkoutCelebration(null)}
-                    onShareToProfile={(photoUri) => {
-                      const w = workoutCelebration.workout;
-                      handleOpenComposer(
-                        {
-                          title: w.title,
-                          durationMin: Math.max(
-                            1,
-                            Math.round(workoutCelebration.durationSec / 60),
-                          ),
-                          exerciseCount: w.exercises.length,
-                          streakDays: workoutCelebration.streakDays,
-                        },
-                        w.id,
-                        photoUri,
-                      );
-                    }}
                     onScheduleAgain={
                       workoutCelebration.nextSession
                         ? undefined
@@ -7782,22 +7747,6 @@ export default function App() {
                   themeMode={themeMode}
                 />
               ) : null}
-              <PostComposerModal
-                isSaving={isSavingPost}
-                onClose={() => {
-                  if (!isSavingPost) {
-                    setComposerVisible(false);
-                    setComposerInitialPhotoUri(null);
-                  }
-                }}
-                onSubmit={(input) => {
-                  void handleSubmitPost(input);
-                }}
-                stats={composerStats}
-                initialPhotoUri={composerInitialPhotoUri}
-                themeMode={themeMode}
-                visible={composerVisible}
-              />
             </>
           )
         ) : coachSession ? (
@@ -8074,8 +8023,9 @@ export default function App() {
           schedulingWorkoutId={
             isSchedulingAgain ? scheduleAgainTarget?.id ?? null : null
           }
-          workouts={completedWorkouts}
           themeMode={themeMode}
+          variant="modal"
+          workouts={completedWorkouts}
         />
       </HubQuickAccessModal>
 
@@ -8099,12 +8049,12 @@ export default function App() {
 
       <HubQuickAccessModal
         onClose={() => setHubSubpage(null)}
+        sheetHeightFraction={0.86}
         themeMode={themeMode}
         visible={hubQuickAccessBaseVisible && hubSubpage === "leaderboard"}
       >
         <LeaderboardScreen
           accessToken={accessToken}
-          onBack={() => setHubSubpage(null)}
           themeMode={themeMode}
         />
       </HubQuickAccessModal>
@@ -8228,6 +8178,10 @@ export default function App() {
         job={job}
         ingestionJobId={jobId}
         onClose={handleCloseAddWorkout}
+        onScheduleWorkout={() => {
+          setIsAddWorkoutVisible(false);
+          setIsSavedLibraryVisible(true);
+        }}
         accessToken={accessToken}
         onVoiceWorkoutDraft={handleVoiceWorkoutDraft}
         onContinueInBackground={handleSendImportToBackground}

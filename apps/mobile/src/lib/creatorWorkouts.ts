@@ -908,6 +908,14 @@ export function mergeCoachingAndCreatorCatalogs(
         specialty: base.specialty || library.specialty,
         featured: library.featured ?? false,
         sortOrder: library.sortOrder ?? 999,
+        duoAvatarUrls:
+          resolveDuoAvatarUrls({
+            apiUrls: base.duoAvatarUrls ?? library.duoAvatarUrls,
+            communityName:
+              base.communityName ?? library.communityName ?? base.name,
+            avatarUrl,
+            handle,
+          }) ?? base.duoAvatarUrls,
       });
       continue;
     }

@@ -71,9 +71,9 @@ export function formatCoachDiscoverPrice(
   return formatCoachPrice(creator.coachingPriceCents, creator.pricingModel);
 }
 
-export function formatProgramSummary(creator: CreatorWorkoutCatalog): string {
+export function formatProgramSummary(creator: CreatorWorkoutCatalog): string | null {
   const count = creator.workouts.length;
-  if (count === 0) return "Programs coming soon";
+  if (count === 0) return null;
   return `${count} ${count === 1 ? "program" : "programs"}`;
 }
 
@@ -89,10 +89,23 @@ export function formatMemberCount(count: number | null | undefined): string {
   return `${n} members`;
 }
 
+/** Shorter label for tight discover-card member pills. */
+export function formatMemberCountCompact(count: number | null | undefined): string {
+  const n = count ?? 0;
+  if (n >= 1_000_000) {
+    return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+  }
+  if (n >= 1_000) {
+    return `${Math.round(n / 1_000)}K`;
+  }
+  return String(n);
+}
+
 export function coachDiscoverMetaLine(creator: CreatorWorkoutCatalog): string {
   const parts = [formatMemberCount(creator.memberCount)];
   const price = formatCoachDiscoverPrice(creator);
   if (price) parts.push(price);
-  parts.push(formatProgramSummary(creator));
+  const programs = formatProgramSummary(creator);
+  if (programs) parts.push(programs);
   return parts.join(" · ");
 }

@@ -49,7 +49,6 @@ interface ShareCustomizerModalProps {
     selection: ShareCustomizerSelection,
     backgroundImageUri: string,
   ) => Promise<void>;
-  onPostToProfile?: (backgroundImageUri: string) => void;
 }
 
 export function ShareCustomizerModal({
@@ -58,7 +57,6 @@ export function ShareCustomizerModal({
   isSharing,
   onClose,
   onShare,
-  onPostToProfile,
 }: ShareCustomizerModalProps) {
   const insets = useSafeAreaInsets();
   const { height, width } = useWindowDimensions();
@@ -239,22 +237,6 @@ export function ShareCustomizerModal({
                   </>
                 )}
               </Pressable>
-
-              {onPostToProfile ? (
-                <Pressable
-                  accessibilityLabel="Post photo to your profile"
-                  accessibilityRole="button"
-                  disabled={isSharing || isPickingPhoto}
-                  onPress={() => onPostToProfile(backgroundImageUri)}
-                  style={({ pressed }) => [
-                    styles.profileButton,
-                    pressed ? styles.profileButtonPressed : null,
-                  ]}
-                >
-                  <Ionicons color={ORANGE} name="create-outline" size={19} />
-                  <Text style={styles.profileButtonText}>Post to your profile</Text>
-                </Pressable>
-              ) : null}
 
               <Pressable
                 accessibilityLabel="Choose a different story photo"
@@ -586,24 +568,6 @@ const styles = StyleSheet.create({
   },
   destinationActions: {
     gap: 10,
-  },
-  profileButton: {
-    minHeight: 50,
-    borderRadius: 17,
-    borderWidth: 1.5,
-    borderColor: ORANGE,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-  },
-  profileButtonPressed: {
-    opacity: 0.78,
-  },
-  profileButtonText: {
-    fontFamily: F.bold,
-    fontSize: 16,
-    color: ORANGE,
   },
   changePhotoButton: {
     minHeight: 34,

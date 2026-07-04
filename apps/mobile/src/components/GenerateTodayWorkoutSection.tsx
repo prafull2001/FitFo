@@ -8,11 +8,11 @@ import {
   View,
 } from "react-native";
 import { Text } from "./LocalizedText";
+import { Ionicons } from "@expo/vector-icons";
 
 import {
   formatTodayWorkoutSetLabel,
   recommendTodayWorkoutFocus,
-  recommendTodayWorkoutFocusHint,
   TODAY_WORKOUT_FOCUSES,
   type TodayWorkoutFocusId,
 } from "../lib/generateTodayWorkout";
@@ -24,11 +24,14 @@ import {
   summarizeQuickStartWorkout,
   type GeneratedQuickStartWorkout,
 } from "../lib/quickStart/workoutGenerator";
+import { getBrandAccent } from "./WorkoutCard";
 import { getTheme, type ThemeMode } from "../theme";
 import type { CompletedWorkoutRecord } from "../types";
 
 interface GenerateTodayWorkoutSectionProps {
   completedWorkouts?: readonly CompletedWorkoutRecord[];
+  embedded?: boolean;
+  layout?: "default" | "embedded" | "hero";
   onStartWorkout: (workout: GeneratedQuickStartWorkout) => void;
   resetKey?: string | number | boolean;
   themeMode?: ThemeMode;
@@ -37,13 +40,17 @@ interface GenerateTodayWorkoutSectionProps {
 
 export function GenerateTodayWorkoutSection({
   completedWorkouts = [],
+  embedded = false,
+  layout: layoutProp,
   onStartWorkout,
   resetKey,
   themeMode = "dark",
   userId = null,
 }: GenerateTodayWorkoutSectionProps) {
   const theme = getTheme(themeMode);
-  const styles = createStyles(theme);
+  const accent = getBrandAccent(theme);
+  const layout = layoutProp ?? (embedded ? "embedded" : "default");
+  const styles = useMemo(() => createStyles(theme, layout), [layout, theme]);
   const recommendedFocus = useMemo(
     () => recommendTodayWorkoutFocus(completedWorkouts),
     [completedWorkouts],
@@ -86,11 +93,6 @@ export function GenerateTodayWorkoutSection({
       setFocus(recommendedFocus);
     }
   }, [manualFocus, recommendedFocus]);
-
-  const recommendationHint = useMemo(
-    () => recommendTodayWorkoutFocusHint(completedWorkouts, focus),
-    [completedWorkouts, focus],
-  );
 
   const replaceWorkout = useCallback(
     (nextFocus: TodayWorkoutFocusId, animate: boolean) => {
@@ -153,14 +155,6 @@ export function GenerateTodayWorkoutSection({
 
   return (
     <View style={styles.sectionCard}>
-      <View style={styles.header}>
-        <Text style={styles.eyebrow}>Quick start</Text>
-        <Text style={styles.subtitle}>
-          {recommendationHint ??
-            "Pick a focus and roll a balanced session in seconds."}
-        </Text>
-      </View>
-
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -212,7 +206,7 @@ export function GenerateTodayWorkoutSection({
                   pressed ? styles.rollButtonPressed : null,
                 ]}
               >
-                <Text style={styles.rollButtonText}>Roll</Text>
+                <Ionicons color={accent} name="dice-outline" size={18} />
               </Pressable>
             </View>
 
@@ -255,44 +249,35 @@ export function GenerateTodayWorkoutSection({
   );
 }
 
-const createStyles = (theme: ReturnType<typeof getTheme>) =>
-  StyleSheet.create({
+const createStyles = (
+  theme: ReturnType<typeof getTheme>,
+  layout: "default" | "embedded" | "hero" = "default",
+) => {
+  const isCompact = layout === "embedded" || layout === "hero";
+  const isHero = layout === "hero";
+
+  return StyleSheet.create({
     sectionCard: {
-      gap: 16,
-    },
-    header: {
-      gap: 6,
-    },
-    eyebrow: {
-      color: theme.colors.primary,
-      fontSize: 11,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      letterSpacing: 1.2,
-      textTransform: "uppercase",
-    },
-    subtitle: {
-      color: theme.colors.textMuted,
-      fontSize: 13,
-      lineHeight: 18,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
+      gap: isHero ? 14 : isCompact ? 10 : 16,
     },
     focusStrip: {
-      gap: 8,
+      gap: isCompact ? 6 : 8,
       paddingRight: 8,
-      paddingVertical: 2,
+      paddingVertical: isHero ? 2 : isCompact ? 0 : 2,
     },
     focusPill: {
-      borderRadius: 999,
+      borderRadius: isCompact ? 10 : 999,
       borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      backgroundColor:
-        theme.mode === "dark"
+      borderColor: isHero
+        ? "rgba(255, 255, 255, 0.1)"
+        : theme.colors.borderSoft,
+      backgroundColor: isHero
+        ? "rgba(255, 255, 255, 0.05)"
+        : theme.mode === "dark"
           ? "rgba(255, 255, 255, 0.04)"
           : theme.colors.surfaceMuted,
-      paddingHorizontal: 16,
-      paddingVertical: 10,
+      paddingHorizontal: isCompact ? 14 : 16,
+      paddingVertical: isCompact ? 8 : 10,
     },
     focusPillActive: {
       backgroundColor: theme.colors.primary,
@@ -308,12 +293,21 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.surface,
     },
     previewCard: {
-      borderRadius: 20,
-      borderWidth: 1,
+      backgroundColor: isHero
+        ? "transparent"
+        : isCompact
+          ? theme.mode === "dark"
+            ? "rgba(255, 255, 255, 0.03)"
+            : theme.colors.surfaceMuted
+          : theme.colors.surface,
+      borderBottomLeftRadius: isHero ? 0 : isCompact ? 14 : 20,
+      borderBottomRightRadius: isHero ? 0 : isCompact ? 14 : 20,
+      borderTopLeftRadius: isHero ? 0 : isCompact ? 10 : 20,
+      borderTopRightRadius: isHero ? 0 : isCompact ? 10 : 20,
+      borderWidth: isHero ? 0 : 1,
       borderColor: theme.colors.borderSoft,
-      backgroundColor: theme.colors.surface,
-      padding: 14,
-      gap: 12,
+      gap: isHero ? 12 : isCompact ? 10 : 12,
+      padding: isHero ? 0 : isCompact ? 12 : 14,
     },
     previewHeader: {
       flexDirection: "row",
@@ -327,10 +321,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     previewTitle: {
       color: theme.colors.textPrimary,
-      fontSize: 22,
+      fontSize: isHero ? 26 : 22,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: -0.5,
+      letterSpacing: isHero ? -0.7 : -0.5,
     },
     previewMeta: {
       color: theme.colors.textMuted,
@@ -339,24 +333,23 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "600",
     },
     rollButton: {
-      borderRadius: 999,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      backgroundColor:
-        theme.mode === "dark"
+      alignItems: "center",
+      backgroundColor: isHero
+        ? "rgba(255, 255, 255, 0.06)"
+        : theme.mode === "dark"
           ? "rgba(255, 255, 255, 0.04)"
           : theme.colors.surfaceMuted,
-      paddingHorizontal: 14,
-      paddingVertical: 8,
+      borderColor: isHero
+        ? "rgba(255, 255, 255, 0.1)"
+        : theme.colors.borderSoft,
+      borderRadius: 10,
+      borderWidth: 1,
+      height: 36,
+      justifyContent: "center",
+      width: 36,
     },
     rollButtonPressed: {
       opacity: 0.85,
-    },
-    rollButtonText: {
-      color: theme.colors.textPrimary,
-      fontSize: 13,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
     },
     exerciseList: {
       gap: 8,
@@ -426,3 +419,4 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "600",
     },
   });
+};

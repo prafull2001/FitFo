@@ -25,6 +25,21 @@ export const MONTH_LABELS = [
   "Dec",
 ];
 
+export const MONTH_LABELS_LONG = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
 export const CALENDAR_DAYS_BACK = 90;
 export const CALENDAR_DAYS_FORWARD = 90;
 

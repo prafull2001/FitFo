@@ -4,13 +4,14 @@ import {
   useRef,
   useState,
 } from "react";
+import { LinearGradient } from "expo-linear-gradient";
 import {
   ActivityIndicator,
   Modal,
   Pressable,
   ScrollView,
   StyleSheet,
-  useWindowDimensions,
+  TextInput,
   View,
 } from "react-native";
 import { Text } from "./LocalizedText";
@@ -20,28 +21,31 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WorkoutSchedulePicker } from "./WorkoutSchedulePicker";
 import { useDefaultScheduleTimeMinutes } from "./ScheduleTimePicker";
 import { getBrandAccent } from "./WorkoutCard";
-import { normalizeScheduleTimeMinutes } from "../lib/scheduleTime";
+import {
+  buildQuickStartScheduleTarget,
+  buildTemplateScheduleTargets,
+  countScheduleChoicesByCategory,
+  filterScheduleChoices,
+  formatScheduleChoiceMeta,
+  getScheduleOptionCategory,
+  mergeScheduleChoices,
+  QUICK_START_SCHEDULE_ID,
+  SCHEDULE_WORKOUT_FILTERS,
+  scheduleTargetsMatch,
+  type ScheduleWorkoutCategory,
+  type ScheduleWorkoutTarget,
+} from "../lib/scheduleWorkoutPicker";
+import {
+  formatScheduleDateHeading,
+  formatScheduleDateOrbParts,
+  getScheduleDateRelativeKind,
+  normalizeScheduleTimeMinutes,
+} from "../lib/scheduleTime";
 import { getTheme, type ThemeMode } from "../theme";
-import type { WorkoutPlan } from "../types";
 
-export interface ScheduleWorkoutTarget {
-  id: string;
-  title: string;
-  description: string | null;
-  workoutId: string | null;
-  jobId: string | null;
-  sourceUrl: string | null;
-  workoutPlan: WorkoutPlan | null;
-  metaLeft: string;
-  metaRight: string;
-  badgeLabel: string | null;
-  thumbnailUrl?: string | null;
-  savedWorkoutId: string | null;
-  scheduledWorkoutId?: string | null;
-  initialScheduledFor?: string | null;
-  initialScheduledTimeMinutes?: number | null;
-  mode?: "schedule" | "reschedule";
-}
+export const HUB_SCHEDULE_PLACEHOLDER_ID = "__hub_schedule__";
+export { QUICK_START_SCHEDULE_ID, buildQuickStartScheduleTarget };
+export type { ScheduleWorkoutTarget };
 
 interface ScheduleWorkoutModalProps {
   visible: boolean;
@@ -53,13 +57,15 @@ interface ScheduleWorkoutModalProps {
   onClose: () => void;
   onConfirm: (
     scheduledFor: string,
-    scheduledTimeMinutes: number,
+    scheduledTimeMinutes: number | null,
     target: ScheduleWorkoutTarget,
   ) => void;
   themeMode?: ThemeMode;
 }
 
-type WorkoutSourceTab = "new" | "past";
+function isPlaceholderTarget(target: ScheduleWorkoutTarget | null | undefined): boolean {
+  return target?.id === HUB_SCHEDULE_PLACEHOLDER_ID;
+}
 
 function toIsoDate(date: Date): string {
   const year = date.getFullYear();
@@ -105,113 +111,74 @@ function normalizeInitialDateIso(
   return toIsoDate(parsed);
 }
 
-function targetsMatch(
-  left: ScheduleWorkoutTarget,
-  right: ScheduleWorkoutTarget,
-): boolean {
-  if (left.id === right.id) {
-    return true;
-  }
-  if (left.savedWorkoutId && left.savedWorkoutId === right.savedWorkoutId) {
-    return true;
+function resolveInitialScheduleTarget(
+  initialTarget: ScheduleWorkoutTarget | null,
+  choices: ScheduleWorkoutTarget[],
+): ScheduleWorkoutTarget | null {
+  if (choices.length === 0) {
+    return isPlaceholderTarget(initialTarget) ? null : initialTarget;
   }
   if (
-    left.title.trim().toLowerCase() === right.title.trim().toLowerCase() &&
-    left.workoutId &&
-    left.workoutId === right.workoutId
+    initialTarget &&
+    !isPlaceholderTarget(initialTarget) &&
+    choices.some((option) => scheduleTargetsMatch(option, initialTarget))
   ) {
-    return true;
+    return initialTarget;
   }
-  return false;
+  return choices[0] ?? null;
 }
 
-function countExercises(plan: WorkoutPlan | null): number {
-  if (!plan?.blocks) {
-    return 0;
+function buildScheduleDateStepCopy(
+  selectedDate: string | null,
+  workoutTitle: string | null | undefined,
+  isReschedule: boolean,
+): { headline: string; subline: string } {
+  if (isReschedule) {
+    return {
+      headline: "Pick your new day",
+      subline: "Move this session to when you'll actually get it done.",
+    };
   }
-  return plan.blocks.reduce(
-    (total, block) => total + block.exercises.length,
-    0,
-  );
+
+  const workout = workoutTitle?.trim();
+  const relative = getScheduleDateRelativeKind(selectedDate);
+
+  if (relative === "today") {
+    return {
+      headline: workout ? `${workout} today. Let's go.` : "Show up today.",
+      subline: "Lock in the day while you're motivated. Then just execute.",
+    };
+  }
+  if (relative === "tomorrow") {
+    return {
+      headline: workout ? `${workout} tomorrow. You in?` : "Tomorrow's the move",
+      subline: "Future you is already proud. Commit now, show up later.",
+    };
+  }
+  return {
+    headline: workout ? `Plan your ${workout} day` : "Claim your training day",
+    subline: "Scheduled beats spontaneous. Pick when you'll show up.",
+  };
 }
 
-function formatWorkoutMeta(option: ScheduleWorkoutTarget): string {
-  const exerciseCount = countExercises(option.workoutPlan);
-  const sourceLabel = option.metaLeft?.trim() || "Saved";
-  if (exerciseCount > 0) {
-    return `${sourceLabel} • ${exerciseCount} ${exerciseCount === 1 ? "exercise" : "exercises"}`;
-  }
-  if (option.metaRight?.trim()) {
-    return `${sourceLabel} • ${option.metaRight}`;
-  }
-  return sourceLabel;
-}
-
-function WorkoutTargetIcon({
-  color,
-  size = 42,
-}: {
-  color: string;
-  size?: number;
-}) {
-  return (
-    <View
-      style={{
-        width: size,
-        height: size,
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
-      <View
-        style={{
-          position: "absolute",
-          width: size,
-          height: size,
-          borderRadius: size / 2,
-          borderWidth: 2,
-          borderColor: color,
-          opacity: 0.28,
-        }}
-      />
-      <View
-        style={{
-          position: "absolute",
-          width: size * 0.58,
-          height: size * 0.58,
-          borderRadius: (size * 0.58) / 2,
-          borderWidth: 2,
-          borderColor: color,
-          opacity: 0.55,
-        }}
-      />
-      <View
-        style={{
-          width: size * 0.22,
-          height: size * 0.22,
-          borderRadius: (size * 0.22) / 2,
-          backgroundColor: color,
-        }}
-      />
-    </View>
-  );
-}
-
-function resolveInitialWorkoutTab(
-  target: ScheduleWorkoutTarget | null,
-  newOptions: ScheduleWorkoutTarget[],
+function scheduleOptionIcon(
+  option: ScheduleWorkoutTarget,
   pastOptions: ScheduleWorkoutTarget[],
-): WorkoutSourceTab {
-  if (!target) {
-    return "new";
+): keyof typeof Ionicons.glyphMap {
+  const category = getScheduleOptionCategory(option, pastOptions);
+  if (category === "template") {
+    return option.id === QUICK_START_SCHEDULE_ID ? "create-outline" : "flash-outline";
   }
-  const inPast = pastOptions.some((option) => targetsMatch(option, target));
-  const inNew = newOptions.some((option) => targetsMatch(option, target));
-  if (inPast && !inNew) {
-    return "past";
+  if (category === "past") {
+    return "time-outline";
   }
-  return "new";
+  if (option.sourceUrl) {
+    return "link-outline";
+  }
+  return "bookmark-outline";
 }
+
+export type ScheduleWorkoutStep = "workout" | "date" | "time";
 
 export function ScheduleWorkoutModal({
   visible,
@@ -228,14 +195,14 @@ export function ScheduleWorkoutModal({
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
   const insets = useSafeAreaInsets();
-  const { width: screenWidth } = useWindowDimensions();
-  const isCompactPhone = screenWidth <= 430;
   const isReschedule = initialTarget?.mode === "reschedule";
   const upcomingDates = useMemo(() => buildUpcomingDates(14), []);
   const defaultDateIso = upcomingDates[0] ? toIsoDate(upcomingDates[0]) : null;
   const defaultScheduleTimeMinutes = useDefaultScheduleTimeMinutes();
   const wasVisibleRef = useRef(visible);
+  const initialStep: ScheduleWorkoutStep = isReschedule ? "date" : "workout";
 
+  const [step, setStep] = useState<ScheduleWorkoutStep>(initialStep);
   const [selectedTarget, setSelectedTarget] = useState<ScheduleWorkoutTarget | null>(
     initialTarget,
   );
@@ -247,28 +214,76 @@ export function ScheduleWorkoutModal({
   const [baselineTimeMinutes, setBaselineTimeMinutes] = useState(
     defaultScheduleTimeMinutes,
   );
-  const [workoutSourceTab, setWorkoutSourceTab] =
-    useState<WorkoutSourceTab>("new");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [activeFilter, setActiveFilter] = useState<ScheduleWorkoutCategory>("all");
 
-  const pickerOptions = useMemo(() => {
-    if (!initialTarget) {
-      return workoutOptions;
+  const savedWorkoutOptions = useMemo(
+    () => workoutOptions.filter((option) => !isPlaceholderTarget(option)),
+    [workoutOptions],
+  );
+
+  const templateOptions = useMemo(() => {
+    if (!visible || isReschedule) {
+      return [];
     }
-    return workoutOptions.length > 0 ? workoutOptions : [initialTarget];
-  }, [initialTarget, workoutOptions]);
+    return buildTemplateScheduleTargets();
+  }, [isReschedule, visible]);
 
-  const activeWorkoutOptions = useMemo(() => {
+  const scheduleChoices = useMemo(() => {
     if (isReschedule) {
-      return pickerOptions;
+      return initialTarget ? [initialTarget] : [];
     }
-    return workoutSourceTab === "past" ? pastWorkoutOptions : pickerOptions;
-  }, [isReschedule, pastWorkoutOptions, pickerOptions, workoutSourceTab]);
+    const userWorkouts = mergeScheduleChoices(pastWorkoutOptions, savedWorkoutOptions);
+    return [
+      ...templateOptions,
+      buildQuickStartScheduleTarget(),
+      ...userWorkouts,
+    ];
+  }, [
+    initialTarget,
+    isReschedule,
+    pastWorkoutOptions,
+    savedWorkoutOptions,
+    templateOptions,
+  ]);
+
+  const categoryCounts = useMemo(
+    () => countScheduleChoicesByCategory(scheduleChoices, pastWorkoutOptions),
+    [pastWorkoutOptions, scheduleChoices],
+  );
+
+  const visibleFilters = useMemo(
+    () =>
+      SCHEDULE_WORKOUT_FILTERS.filter(
+        (filter) =>
+          filter.id === "all" ||
+          categoryCounts[filter.id as Exclude<ScheduleWorkoutCategory, "all">] > 0,
+      ),
+    [categoryCounts],
+  );
+
+  const filteredChoices = useMemo(
+    () =>
+      filterScheduleChoices({
+        choices: scheduleChoices,
+        pastOptions: pastWorkoutOptions,
+        query: searchQuery,
+        category: activeFilter,
+      }),
+    [activeFilter, pastWorkoutOptions, scheduleChoices, searchQuery],
+  );
 
   useEffect(() => {
+    if (visible && !wasVisibleRef.current) {
+      setStep(initialStep);
+      setSearchQuery("");
+      setActiveFilter("all");
+    }
     if (visible && !wasVisibleRef.current && initialTarget) {
-      setSelectedTarget(initialTarget);
-      setWorkoutSourceTab(
-        resolveInitialWorkoutTab(initialTarget, pickerOptions, pastWorkoutOptions),
+      setSelectedTarget(
+        isReschedule
+          ? initialTarget
+          : resolveInitialScheduleTarget(initialTarget, scheduleChoices),
       );
       const nextDate = normalizeInitialDateIso(
         initialTarget.initialScheduledFor,
@@ -287,65 +302,218 @@ export function ScheduleWorkoutModal({
   }, [
     defaultDateIso,
     defaultScheduleTimeMinutes,
+    initialStep,
     initialTarget,
-    pastWorkoutOptions,
-    pickerOptions,
+    isReschedule,
+    scheduleChoices,
     visible,
   ]);
 
   useEffect(() => {
-    if (!selectedTarget || isReschedule) {
+    if (isReschedule || scheduleChoices.length === 0) {
       return;
     }
-    const inActiveList = activeWorkoutOptions.some((option) =>
-      targetsMatch(option, selectedTarget),
-    );
-    if (!inActiveList && activeWorkoutOptions[0]) {
-      setSelectedTarget(activeWorkoutOptions[0]);
+    if (
+      !selectedTarget ||
+      isPlaceholderTarget(selectedTarget) ||
+      !scheduleChoices.some((option) => scheduleTargetsMatch(option, selectedTarget))
+    ) {
+      setSelectedTarget(scheduleChoices[0] ?? null);
     }
-  }, [activeWorkoutOptions, isReschedule, selectedTarget]);
+  }, [isReschedule, scheduleChoices, selectedTarget]);
 
-  const hasChanges = useMemo(() => {
-    if (!selectedDate) {
-      return false;
+  useEffect(() => {
+    if (
+      filteredChoices.length === 0 ||
+      !selectedTarget ||
+      filteredChoices.some((option) => scheduleTargetsMatch(option, selectedTarget))
+    ) {
+      return;
     }
-    if (!isReschedule) {
-      return true;
-    }
-    return (
+    setSelectedTarget(filteredChoices[0] ?? null);
+  }, [filteredChoices, selectedTarget]);
+
+  const hasRescheduleChanges = useMemo(
+    () =>
       selectedDate !== baselineDate ||
-      scheduledTimeMinutes !== baselineTimeMinutes
-    );
-  }, [
-    baselineDate,
-    baselineTimeMinutes,
-    isReschedule,
-    scheduledTimeMinutes,
-    selectedDate,
-  ]);
+      scheduledTimeMinutes !== baselineTimeMinutes,
+    [baselineDate, baselineTimeMinutes, scheduledTimeMinutes, selectedDate],
+  );
 
-  const confirmLabel = useMemo(() => {
+  const hasRescheduleChangesWithoutTime = useMemo(
+    () => selectedDate !== baselineDate || baselineTimeMinutes != null,
+    [baselineDate, baselineTimeMinutes, selectedDate],
+  );
+
+  const canContinueWorkout = Boolean(
+    selectedTarget && !isPlaceholderTarget(selectedTarget),
+  );
+
+  const canContinueDate = Boolean(selectedDate);
+
+  const primaryFooterLabel = useMemo(() => {
     if (isScheduling) {
-      return isReschedule ? "Saving…" : "Scheduling…";
+      if (step === "time") {
+        return isReschedule ? "Saving…" : "Scheduling…";
+      }
+      return "Continue…";
+    }
+    if (step === "workout") {
+      return "Continue";
+    }
+    if (step === "date") {
+      return "Continue";
     }
     if (isReschedule) {
-      return hasChanges ? "Save schedule" : "No changes";
+      return hasRescheduleChanges ? "Save schedule" : "No changes";
     }
     if (selectedTarget?.title) {
       return `Schedule ${selectedTarget.title}`;
     }
     return "Schedule workout";
-  }, [hasChanges, isReschedule, isScheduling, selectedTarget?.title]);
+  }, [
+    hasRescheduleChanges,
+    isReschedule,
+    isScheduling,
+    selectedTarget?.title,
+    step,
+  ]);
 
-  const handleConfirm = () => {
-    if (!selectedDate || isScheduling || !hasChanges || !selectedTarget) {
+  const canPressPrimary = useMemo(() => {
+    if (isScheduling) {
+      return false;
+    }
+    if (step === "workout") {
+      return canContinueWorkout;
+    }
+    if (step === "date") {
+      return canContinueDate;
+    }
+    if (!selectedDate || !selectedTarget || isPlaceholderTarget(selectedTarget)) {
+      return false;
+    }
+    if (isReschedule) {
+      return hasRescheduleChanges;
+    }
+    return true;
+  }, [
+    canContinueDate,
+    canContinueWorkout,
+    hasRescheduleChanges,
+    isReschedule,
+    isScheduling,
+    selectedDate,
+    selectedTarget,
+    step,
+  ]);
+
+  const canSkipTime = useMemo(() => {
+    if (step !== "time" || isScheduling) {
+      return false;
+    }
+    if (!selectedDate || !selectedTarget || isPlaceholderTarget(selectedTarget)) {
+      return false;
+    }
+    if (isReschedule) {
+      return hasRescheduleChangesWithoutTime;
+    }
+    return true;
+  }, [
+    hasRescheduleChangesWithoutTime,
+    isReschedule,
+    isScheduling,
+    selectedDate,
+    selectedTarget,
+    step,
+  ]);
+
+  const skipTimeLabel = isReschedule ? "Save without time" : "Skip. No specific time.";
+
+  const stepTitle = useMemo(() => {
+    if (step === "workout") {
+      return "Pick a workout";
+    }
+    if (step === "time") {
+      return "Pick a time";
+    }
+    return "";
+  }, [step]);
+
+  const dateStepCopy = useMemo(
+    () =>
+      buildScheduleDateStepCopy(
+        selectedDate,
+        selectedTarget?.title,
+        isReschedule,
+      ),
+    [isReschedule, selectedDate, selectedTarget?.title],
+  );
+
+  const selectedDateOrb = useMemo(
+    () => (selectedDate ? formatScheduleDateOrbParts(selectedDate) : null),
+    [selectedDate],
+  );
+
+  const stepSubtitle =
+    step === "time" ? "Optional. Add a reminder time or skip." : null;
+
+  const canGoBack =
+    !isScheduling && (step === "time" || (step === "date" && !isReschedule));
+
+  const handleBack = () => {
+    if (step === "time") {
+      setStep("date");
       return;
     }
-    onConfirm(selectedDate, scheduledTimeMinutes, selectedTarget);
+    if (step === "date") {
+      setStep("workout");
+    }
+  };
+
+  const handlePrimary = () => {
+    if (step === "workout") {
+      if (canContinueWorkout) {
+        setStep("date");
+      }
+      return;
+    }
+    if (step === "date") {
+      if (canContinueDate) {
+        setStep("time");
+      }
+      return;
+    }
+    handleConfirm(scheduledTimeMinutes);
+  };
+
+  const handleSkipTime = () => {
+    handleConfirm(null);
+  };
+
+  const handleConfirm = (timeMinutes: number | null) => {
+    if (
+      !selectedDate ||
+      isScheduling ||
+      !selectedTarget ||
+      isPlaceholderTarget(selectedTarget)
+    ) {
+      return;
+    }
+    if (step === "time") {
+      if (timeMinutes == null) {
+        if (!canSkipTime) {
+          return;
+        }
+      } else if (!canPressPrimary) {
+        return;
+      }
+    }
+    onConfirm(selectedDate, timeMinutes, selectedTarget);
   };
 
   const headerTitle = isReschedule ? "Reschedule workout" : "Schedule workout";
-  const showPastTab = !isReschedule && pastWorkoutOptions.length > 0;
+
+  const showFooter = step === "workout" ? canContinueWorkout : true;
 
   return (
     <Modal
@@ -357,195 +525,282 @@ export function ScheduleWorkoutModal({
       <View style={[styles.pageRoot, { paddingTop: insets.top }]}>
         <View style={styles.pageSafeArea}>
           <View style={styles.pageHeader}>
-            <Pressable
-              accessibilityLabel="Close"
-              accessibilityRole="button"
-              disabled={isScheduling}
-              hitSlop={10}
-              onPress={onClose}
-              style={({ pressed }) => [
-                styles.headerCloseButton,
-                pressed ? styles.headerCloseButtonPressed : null,
-              ]}
-            >
-              <Ionicons color={theme.colors.textPrimary} name="close" size={20} />
-            </Pressable>
+            {canGoBack ? (
+              <Pressable
+                accessibilityLabel="Back"
+                accessibilityRole="button"
+                disabled={isScheduling}
+                hitSlop={10}
+                onPress={handleBack}
+                style={({ pressed }) => [
+                  styles.headerCloseButton,
+                  pressed ? styles.headerCloseButtonPressed : null,
+                ]}
+              >
+                <Ionicons
+                  color={theme.colors.textPrimary}
+                  name="arrow-back"
+                  size={20}
+                />
+              </Pressable>
+            ) : (
+              <Pressable
+                accessibilityLabel="Close"
+                accessibilityRole="button"
+                disabled={isScheduling}
+                hitSlop={10}
+                onPress={onClose}
+                style={({ pressed }) => [
+                  styles.headerCloseButton,
+                  pressed ? styles.headerCloseButtonPressed : null,
+                ]}
+              >
+                <Ionicons color={theme.colors.textPrimary} name="close" size={20} />
+              </Pressable>
+            )}
             <Text style={styles.headerTitle}>{headerTitle}</Text>
             <View style={styles.headerSpacer} />
           </View>
 
-          <ScrollView
-            bounces={false}
-            contentContainerStyle={[
-              styles.cardContent,
-              isCompactPhone ? styles.cardContentCompact : null,
-            ]}
-            keyboardShouldPersistTaps="handled"
-            nestedScrollEnabled
-            showsVerticalScrollIndicator={false}
-            style={styles.cardScroll}
-          >
-            {selectedTarget ? (
-              <>
-                <Text style={styles.title}>
-                  {isReschedule ? selectedTarget.title : "Pick a workout"}
-                </Text>
-                {!isReschedule ? (
-                  <Text style={styles.subtitle}>
-                    Choose a fresh routine or repeat a past session, then set when.
-                  </Text>
-                ) : null}
-
-                {!isReschedule ? (
-                  <View style={styles.workoutPickerBlock}>
-                    <View style={styles.workoutPickerHeader}>
-                      <Text style={styles.sectionLabel}>Workout</Text>
-                      {showPastTab ? (
-                        <View style={styles.sourceTabs}>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityState={{
-                              selected: workoutSourceTab === "new",
-                            }}
-                            onPress={() => setWorkoutSourceTab("new")}
-                            style={[
-                              styles.sourceTab,
-                              workoutSourceTab === "new"
-                                ? styles.sourceTabSelected
-                                : null,
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.sourceTabText,
-                                workoutSourceTab === "new"
-                                  ? styles.sourceTabTextSelected
-                                  : null,
-                              ]}
-                            >
-                              New
-                            </Text>
-                          </Pressable>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityState={{
-                              selected: workoutSourceTab === "past",
-                            }}
-                            onPress={() => setWorkoutSourceTab("past")}
-                            style={[
-                              styles.sourceTab,
-                              workoutSourceTab === "past"
-                                ? styles.sourceTabSelected
-                                : null,
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.sourceTabText,
-                                workoutSourceTab === "past"
-                                  ? styles.sourceTabTextSelected
-                                  : null,
-                              ]}
-                            >
-                              Past
-                            </Text>
-                          </Pressable>
-                        </View>
-                      ) : null}
-                    </View>
-
-                    <View style={styles.workoutList}>
-                      {activeWorkoutOptions.length > 0 ? (
-                        activeWorkoutOptions.map((option) => {
-                          const isSelected = targetsMatch(option, selectedTarget);
-                          const meta = formatWorkoutMeta(option);
-
-                          return (
-                            <Pressable
-                              key={option.id}
-                              accessibilityRole="button"
-                              accessibilityLabel={`Select workout: ${option.title}`}
-                              accessibilityState={{ selected: isSelected }}
-                              onPress={() => setSelectedTarget(option)}
-                              style={[
-                                styles.workoutRow,
-                                isSelected ? styles.workoutRowSelected : null,
-                              ]}
-                            >
-                              <View style={styles.workoutRowIconWrap}>
-                                <WorkoutTargetIcon
-                                  color={isSelected ? accent : theme.colors.textMuted}
-                                  size={28}
-                                />
-                              </View>
-                              <View style={styles.workoutRowCopy}>
-                                <Text
-                                  numberOfLines={1}
-                                  style={[
-                                    styles.workoutRowTitle,
-                                    !isSelected ? styles.workoutRowTitleMuted : null,
-                                  ]}
-                                >
-                                  {option.title}
-                                </Text>
-                                <Text
-                                  numberOfLines={1}
-                                  style={[
-                                    styles.workoutRowMeta,
-                                    !isSelected ? styles.workoutRowMetaMuted : null,
-                                  ]}
-                                >
-                                  {meta}
-                                </Text>
-                              </View>
-                              <View
-                                style={[
-                                  styles.workoutRowCheck,
-                                  isSelected ? styles.workoutRowCheckSelected : null,
-                                ]}
-                              >
-                                {isSelected ? (
-                                  <Ionicons color="#0A0A0A" name="checkmark" size={14} />
-                                ) : null}
-                              </View>
-                            </Pressable>
-                          );
-                        })
-                      ) : (
-                        <View style={styles.workoutEmptyCard}>
-                          <Text style={styles.workoutEmptyText}>
-                            {workoutSourceTab === "past"
-                              ? "No past sessions yet."
-                              : "No workouts available."}
-                          </Text>
-                        </View>
-                      )}
-                    </View>
+          <View style={styles.stepBody}>
+            {step === "date" ? (
+              <View style={styles.dateStepHero}>
+                <Text style={styles.dateStepHeadline}>{dateStepCopy.headline}</Text>
+                <Text style={styles.dateStepSubline}>{dateStepCopy.subline}</Text>
+                {selectedDateOrb ? (
+                  <View
+                    accessibilityLabel={
+                      selectedDate
+                        ? formatScheduleDateHeading(selectedDate)
+                        : undefined
+                    }
+                    style={styles.dateOrbWrap}
+                  >
+                    <LinearGradient
+                      colors={
+                        theme.mode === "dark"
+                          ? ["#FF9A52", "#FF6F22", "#E05612"]
+                          : ["#7B86FF", "#4758F0", "#3A48D6"]
+                      }
+                      end={{ x: 1, y: 1 }}
+                      start={{ x: 0, y: 0 }}
+                      style={styles.dateOrb}
+                    >
+                      <Text style={styles.dateOrbWeekday}>
+                        {selectedDateOrb.weekday}
+                      </Text>
+                      <Text style={styles.dateOrbDay}>{selectedDateOrb.day}</Text>
+                      <Text style={styles.dateOrbMonth}>
+                        {selectedDateOrb.month}
+                      </Text>
+                    </LinearGradient>
                   </View>
                 ) : null}
-
-                <WorkoutSchedulePicker
-                  currentScheduledFor={isReschedule ? baselineDate : null}
-                  currentScheduledTimeMinutes={
-                    isReschedule ? baselineTimeMinutes : null
-                  }
-                  onDateChange={setSelectedDate}
-                  onTimeChange={setScheduledTimeMinutes}
-                  scheduledTimeMinutes={scheduledTimeMinutes}
-                  selectedDate={selectedDate}
-                  themeMode={themeMode}
-                />
-
-                {error ? (
-                  <View style={styles.errorCard}>
-                    <Text style={styles.errorText}>{error}</Text>
-                  </View>
+              </View>
+            ) : stepTitle ? (
+              <View style={styles.stepHeading}>
+                <Text style={styles.title}>{stepTitle}</Text>
+                {stepSubtitle ? (
+                  <Text style={styles.subtitle}>{stepSubtitle}</Text>
                 ) : null}
-              </>
+              </View>
             ) : null}
-          </ScrollView>
 
-          {selectedTarget ? (
+            {step === "workout" && !isReschedule ? (
+              <View style={styles.workoutPickerShell}>
+                <View style={styles.searchBar}>
+                  <Ionicons
+                    color={theme.colors.textMuted}
+                    name="search"
+                    size={18}
+                  />
+                  <TextInput
+                    autoCorrect={false}
+                    onChangeText={setSearchQuery}
+                    placeholder="Search workouts"
+                    placeholderTextColor={theme.colors.textMuted}
+                    returnKeyType="search"
+                    style={styles.searchInput}
+                    value={searchQuery}
+                  />
+                  {searchQuery ? (
+                    <Pressable
+                      accessibilityLabel="Clear search"
+                      accessibilityRole="button"
+                      hitSlop={8}
+                      onPress={() => setSearchQuery("")}
+                      style={({ pressed }) => [
+                        styles.searchClearButton,
+                        pressed ? styles.searchClearButtonPressed : null,
+                      ]}
+                    >
+                      <Ionicons
+                        color={theme.colors.textMuted}
+                        name="close-circle"
+                        size={18}
+                      />
+                    </Pressable>
+                  ) : null}
+                </View>
+
+                {visibleFilters.length > 1 ? (
+                  <ScrollView
+                    horizontal
+                    nestedScrollEnabled
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.filterRow}
+                    style={styles.filterScroll}
+                  >
+                    {visibleFilters.map((filter) => {
+                      const isActive = activeFilter === filter.id;
+                      return (
+                        <Pressable
+                          key={filter.id}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: isActive }}
+                          onPress={() => setActiveFilter(filter.id)}
+                          style={[
+                            styles.filterPill,
+                            isActive ? styles.filterPillActive : null,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.filterPillText,
+                              isActive ? styles.filterPillTextActive : null,
+                            ]}
+                          >
+                            {filter.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                ) : null}
+
+                <ScrollView
+                  nestedScrollEnabled
+                  showsVerticalScrollIndicator={false}
+                  style={styles.workoutListScroll}
+                  contentContainerStyle={styles.workoutList}
+                >
+                  {filteredChoices.length > 0 ? (
+                    filteredChoices.map((option) => {
+                      const isSelected = Boolean(
+                        selectedTarget &&
+                          scheduleTargetsMatch(option, selectedTarget),
+                      );
+                      const meta = formatScheduleChoiceMeta(option, pastWorkoutOptions);
+                      const iconName = scheduleOptionIcon(option, pastWorkoutOptions);
+
+                      return (
+                        <Pressable
+                          key={option.id}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Select workout: ${option.title}`}
+                          accessibilityState={{ selected: isSelected }}
+                          onPress={() => setSelectedTarget(option)}
+                          style={[
+                            styles.workoutRow,
+                            isSelected ? styles.workoutRowSelected : null,
+                          ]}
+                        >
+                          <View
+                            style={[
+                              styles.workoutRowIconWrap,
+                              isSelected ? styles.workoutRowIconWrapSelected : null,
+                            ]}
+                          >
+                            <Ionicons
+                              color={isSelected ? accent : theme.colors.textMuted}
+                              name={iconName}
+                              size={18}
+                            />
+                          </View>
+                          <View style={styles.workoutRowCopy}>
+                            <Text
+                              numberOfLines={1}
+                              style={[
+                                styles.workoutRowTitle,
+                                !isSelected ? styles.workoutRowTitleMuted : null,
+                              ]}
+                            >
+                              {option.title}
+                            </Text>
+                            <Text
+                              numberOfLines={1}
+                              style={[
+                                styles.workoutRowMeta,
+                                !isSelected ? styles.workoutRowMetaMuted : null,
+                              ]}
+                            >
+                              {meta}
+                            </Text>
+                          </View>
+                          <View
+                            style={[
+                              styles.workoutRowCheck,
+                              isSelected ? styles.workoutRowCheckSelected : null,
+                            ]}
+                          >
+                            {isSelected ? (
+                              <Ionicons color="#0A0A0A" name="checkmark" size={14} />
+                            ) : null}
+                          </View>
+                        </Pressable>
+                      );
+                    })
+                  ) : (
+                    <View style={styles.emptyResults}>
+                      <Text style={styles.emptyResultsText}>
+                        No workouts match your search.
+                      </Text>
+                    </View>
+                  )}
+                </ScrollView>
+              </View>
+            ) : null}
+
+            {step === "date" ? (
+              <WorkoutSchedulePicker
+                currentScheduledFor={isReschedule ? baselineDate : null}
+                currentScheduledTimeMinutes={
+                  isReschedule ? baselineTimeMinutes : null
+                }
+                hideSectionLabels
+                mode="date"
+                selectedDayVariant="circle"
+                onDateChange={setSelectedDate}
+                onTimeChange={setScheduledTimeMinutes}
+                scheduledTimeMinutes={scheduledTimeMinutes}
+                selectedDate={selectedDate}
+                themeMode={themeMode}
+              />
+            ) : null}
+
+            {step === "time" ? (
+              <WorkoutSchedulePicker
+                currentScheduledFor={isReschedule ? baselineDate : null}
+                currentScheduledTimeMinutes={
+                  isReschedule ? baselineTimeMinutes : null
+                }
+                mode="time"
+                onDateChange={setSelectedDate}
+                onTimeChange={setScheduledTimeMinutes}
+                scheduledTimeMinutes={scheduledTimeMinutes}
+                selectedDate={selectedDate}
+                themeMode={themeMode}
+              />
+            ) : null}
+
+            {error ? (
+              <View style={styles.errorCard}>
+                <Text style={styles.errorText}>{error}</Text>
+              </View>
+            ) : null}
+          </View>
+
+          {showFooter ? (
             <View
               style={[
                 styles.footer,
@@ -553,26 +808,50 @@ export function ScheduleWorkoutModal({
               ]}
             >
               <Pressable
-                accessibilityLabel={confirmLabel}
+                accessibilityLabel={primaryFooterLabel}
                 accessibilityRole="button"
-                disabled={!selectedDate || isScheduling || !hasChanges}
-                onPress={handleConfirm}
+                disabled={!canPressPrimary || isScheduling}
+                onPress={handlePrimary}
                 style={[
                   styles.primaryButton,
-                  !selectedDate || isScheduling || !hasChanges
-                    ? styles.primaryButtonDisabled
-                    : null,
+                  !canPressPrimary || isScheduling ? styles.primaryButtonDisabled : null,
                 ]}
               >
                 {isScheduling ? (
                   <>
-                    <ActivityIndicator color="#0A0A0A" size="small" />
-                    <Text style={styles.primaryButtonText}>{confirmLabel}</Text>
+                    <ActivityIndicator color="#FFFFFF" size="small" />
+                    <Text style={styles.primaryButtonText}>{primaryFooterLabel}</Text>
                   </>
                 ) : (
-                  <Text style={styles.primaryButtonText}>{confirmLabel}</Text>
+                  <Text style={styles.primaryButtonText}>{primaryFooterLabel}</Text>
                 )}
               </Pressable>
+
+              {step === "time" ? (
+                <Pressable
+                  accessibilityLabel={skipTimeLabel}
+                  accessibilityRole="button"
+                  disabled={!canSkipTime || isScheduling}
+                  hitSlop={8}
+                  onPress={handleSkipTime}
+                  style={({ pressed }) => [
+                    styles.secondaryButton,
+                    !canSkipTime || isScheduling ? styles.secondaryButtonDisabled : null,
+                    pressed ? styles.secondaryButtonPressed : null,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.secondaryButtonText,
+                      !canSkipTime || isScheduling
+                        ? styles.secondaryButtonTextDisabled
+                        : null,
+                    ]}
+                  >
+                    {skipTimeLabel}
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
           ) : null}
         </View>
@@ -622,21 +901,83 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     headerSpacer: {
       width: 38,
     },
-    cardScroll: {
-      width: "100%",
+    stepBody: {
       flex: 1,
-    },
-    cardContent: {
       paddingHorizontal: 20,
       paddingTop: 12,
-      paddingBottom: 20,
+      paddingBottom: 12,
       gap: 14,
     },
-    cardContentCompact: {
-      paddingHorizontal: 18,
-      paddingTop: 10,
-      paddingBottom: 18,
-      gap: 12,
+    stepHeading: {
+      gap: 6,
+    },
+    dateStepHero: {
+      alignItems: "center",
+      gap: 10,
+      paddingBottom: 6,
+    },
+    dateStepHeadline: {
+      color: theme.colors.textPrimary,
+      fontFamily: "Satoshi-Bold",
+      fontSize: 24,
+      fontWeight: "800",
+      letterSpacing: -0.45,
+      lineHeight: 30,
+      textAlign: "center",
+    },
+    dateStepSubline: {
+      color: theme.colors.textSecondary,
+      fontFamily: "Satoshi-Medium",
+      fontSize: 15,
+      fontWeight: "500",
+      lineHeight: 22,
+      textAlign: "center",
+      maxWidth: 320,
+    },
+    dateOrbWrap: {
+      marginTop: 10,
+      ...theme.shadows.primary,
+    },
+    dateOrb: {
+      width: 136,
+      height: 136,
+      borderRadius: 68,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: 10,
+    },
+    dateOrbWeekday: {
+      color: "#FFFFFF",
+      fontFamily: "Satoshi-Black",
+      fontSize: 11,
+      fontWeight: "900",
+      letterSpacing: 1.6,
+      opacity: 0.92,
+    },
+    dateOrbDay: {
+      color: "#FFFFFF",
+      fontFamily: "Satoshi-Bold",
+      fontSize: 52,
+      fontWeight: "800",
+      letterSpacing: -1.5,
+      lineHeight: 54,
+      marginTop: -2,
+    },
+    dateOrbMonth: {
+      color: "#FFFFFF",
+      fontFamily: "Satoshi-Bold",
+      fontSize: 12,
+      fontWeight: "800",
+      letterSpacing: 1.4,
+      marginTop: -2,
+      opacity: 0.9,
+    },
+    subtitle: {
+      color: theme.colors.textMuted,
+      fontFamily: "Satoshi-Medium",
+      fontSize: 14,
+      fontWeight: "500",
+      lineHeight: 20,
     },
     title: {
       color: theme.colors.textPrimary,
@@ -646,88 +987,126 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
       letterSpacing: -0.4,
     },
-    subtitle: {
-      marginTop: -6,
-      color: theme.colors.textMuted,
-      fontSize: 13,
-      lineHeight: 18,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-    },
-    workoutPickerBlock: {
-      gap: 10,
-    },
-    workoutPickerHeader: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-    },
-    sectionLabel: {
-      color: theme.colors.textMuted,
-      fontSize: 11,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      letterSpacing: 1.2,
-      textTransform: "uppercase",
-    },
-    sourceTabs: {
-      flexDirection: "row",
-      borderRadius: 999,
-      padding: 3,
+    workoutPickerShell: {
+      flex: 1,
+      borderRadius: 18,
       backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.06)"
-          : theme.colors.surfaceMuted,
+        theme.mode === "dark" ? "#1A1A1A" : theme.colors.surface,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
-      gap: 2,
+      padding: 12,
+      gap: 10,
     },
-    sourceTab: {
+    searchBar: {
+      alignItems: "center",
+      alignSelf: "stretch",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.04)"
+          : theme.colors.surfaceMuted,
+      borderColor: theme.colors.borderSoft,
+      borderRadius: 12,
+      borderWidth: 1,
+      flexDirection: "row",
+      flexGrow: 0,
+      flexShrink: 0,
+      gap: 8,
+      minHeight: 42,
+      paddingHorizontal: 12,
+    },
+    searchInput: {
+      color: theme.colors.textPrimary,
+      flex: 1,
+      fontFamily: "Satoshi-Medium",
+      fontSize: 15,
+      fontWeight: "500",
+      paddingVertical: 8,
+    },
+    searchClearButton: {
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    searchClearButtonPressed: {
+      opacity: 0.75,
+    },
+    filterScroll: {
+      flexGrow: 0,
+      flexShrink: 0,
+      maxHeight: 36,
+    },
+    filterRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 8,
+      paddingBottom: 2,
+    },
+    filterPill: {
+      alignSelf: "flex-start",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.05)"
+          : theme.colors.surfaceMuted,
+      borderColor: theme.colors.borderSoft,
       borderRadius: 999,
-      paddingVertical: 6,
-      paddingHorizontal: 14,
+      borderWidth: 1,
+      paddingHorizontal: 12,
+      paddingVertical: 7,
     },
-    sourceTabSelected: {
-      backgroundColor: theme.colors.primary,
+    filterPillActive: {
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.16)"
+          : "rgba(71, 88, 240, 0.1)",
+      borderColor: theme.colors.primary,
     },
-    sourceTabText: {
+    filterPillText: {
       color: theme.colors.textMuted,
-      fontSize: 12,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+      fontSize: 12,
+      fontWeight: "700",
     },
-    sourceTabTextSelected: {
-      color: theme.mode === "dark" ? "#0A0A0A" : theme.colors.surface,
+    filterPillTextActive: {
+      color: theme.colors.primary,
+    },
+    workoutListScroll: {
+      flex: 1,
     },
     workoutList: {
-      gap: 8,
+      gap: 6,
     },
     workoutRow: {
       width: "100%",
       flexDirection: "row",
       alignItems: "center",
-      gap: 12,
-      borderRadius: 16,
-      paddingVertical: 12,
-      paddingHorizontal: 14,
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      ...theme.shadows.softCard,
+      gap: 10,
+      borderRadius: 12,
+      paddingVertical: 10,
+      paddingHorizontal: 10,
+      backgroundColor: "transparent",
     },
     workoutRowSelected: {
-      borderColor: theme.colors.primary,
       backgroundColor:
         theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.10)"
+          ? "rgba(255, 111, 34, 0.12)"
           : "rgba(71, 88, 240, 0.08)",
     },
     workoutRowIconWrap: {
       width: 36,
       height: 36,
+      borderRadius: 10,
       alignItems: "center",
       justifyContent: "center",
       flexShrink: 0,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.04)"
+          : theme.colors.surfaceMuted,
+    },
+    workoutRowIconWrapSelected: {
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.18)"
+          : "rgba(71, 88, 240, 0.12)",
     },
     workoutRowCopy: {
       flex: 1,
@@ -767,19 +1146,18 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderColor: theme.colors.primary,
       backgroundColor: theme.colors.primary,
     },
-    workoutEmptyCard: {
-      width: "100%",
-      borderRadius: 18,
-      padding: 18,
-      backgroundColor: theme.colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
+    emptyResults: {
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: 12,
+      paddingVertical: 28,
     },
-    workoutEmptyText: {
+    emptyResultsText: {
       color: theme.colors.textMuted,
-      fontSize: 14,
       fontFamily: "Satoshi-Medium",
+      fontSize: 14,
       fontWeight: "600",
+      textAlign: "center",
     },
     errorCard: {
       borderRadius: 18,
@@ -796,6 +1174,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     footer: {
       paddingHorizontal: 20,
       paddingTop: 10,
+      gap: 10,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: theme.colors.borderSoft,
       backgroundColor: theme.mode === "dark" ? "#0B0B0B" : theme.colors.background,
@@ -816,12 +1195,35 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       opacity: 0.55,
     },
     primaryButtonText: {
-      color: theme.mode === "dark" ? "#0A0A0A" : theme.colors.surface,
+      color: "#FFFFFF",
       flexShrink: 1,
       fontFamily: "Satoshi-Bold",
       fontSize: 15,
       fontWeight: "800",
       lineHeight: 18,
       textAlign: "center",
+    },
+    secondaryButton: {
+      alignItems: "center",
+      justifyContent: "center",
+      minHeight: 44,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+    },
+    secondaryButtonDisabled: {
+      opacity: 0.45,
+    },
+    secondaryButtonPressed: {
+      opacity: 0.75,
+    },
+    secondaryButtonText: {
+      color: theme.colors.textSecondary,
+      fontFamily: "Satoshi-Bold",
+      fontSize: 14,
+      fontWeight: "700",
+      textAlign: "center",
+    },
+    secondaryButtonTextDisabled: {
+      color: theme.colors.textMuted,
     },
   });

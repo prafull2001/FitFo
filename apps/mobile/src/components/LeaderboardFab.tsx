@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { StyleSheet, useWindowDimensions } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -21,7 +21,7 @@ interface LeaderboardFabProps {
 
 const FAB_SIZE = 48;
 const HORIZONTAL_INSET = 20;
-const TAP_SLOP = 10;
+const DRAG_MIN_DISTANCE = 12;
 const SNAP_SPRING = { damping: 18, stiffness: 260 };
 
 /** Bottom-right streak FAB — drag to refresh ranks, tap to open, always snaps home. */
@@ -71,38 +71,53 @@ export function LeaderboardFab({
     windowWidth,
   ]);
 
-  const panGesture = Gesture.Pan()
-    .onStart(() => {
-      dragStartX.value = posX.value;
-      dragStartY.value = posY.value;
-    })
-    .onUpdate((event) => {
-      const nextX = dragStartX.value + event.translationX;
-      const nextY = dragStartY.value + event.translationY;
-      posX.value = Math.min(Math.max(boundsMinX.value, nextX), boundsMaxX.value);
-      posY.value = Math.min(
-        Math.max(boundsMinY.value, nextY),
-        boundsMaxY.value,
-      );
-    })
-    .onEnd((event) => {
-      const moved = Math.hypot(event.translationX, event.translationY);
-      posX.value = withSpring(homeX.value, SNAP_SPRING);
-      posY.value = withSpring(homeY.value, SNAP_SPRING);
+  const panGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .minDistance(DRAG_MIN_DISTANCE)
+        .onStart(() => {
+          dragStartX.value = posX.value;
+          dragStartY.value = posY.value;
+        })
+        .onUpdate((event) => {
+          const nextX = dragStartX.value + event.translationX;
+          const nextY = dragStartY.value + event.translationY;
+          posX.value = Math.min(
+            Math.max(boundsMinX.value, nextX),
+            boundsMaxX.value,
+          );
+          posY.value = Math.min(
+            Math.max(boundsMinY.value, nextY),
+            boundsMaxY.value,
+          );
+        })
+        .onEnd(() => {
+          posX.value = withSpring(homeX.value, SNAP_SPRING);
+          posY.value = withSpring(homeY.value, SNAP_SPRING);
+          runOnJS(onDragRefresh)();
+        }),
+    [onDragRefresh],
+  );
 
-      if (moved < TAP_SLOP) {
-        runOnJS(onPress)();
-        return;
-      }
-      runOnJS(onDragRefresh)();
-    });
+  const tapGesture = useMemo(
+    () =>
+      Gesture.Tap()
+        .runOnJS(true)
+        .onEnd(onPress),
+    [onPress],
+  );
+
+  const gesture = useMemo(
+    () => Gesture.Exclusive(panGesture, tapGesture),
+    [panGesture, tapGesture],
+  );
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: posX.value }, { translateY: posY.value }],
   }));
 
   return (
-    <GestureDetector gesture={panGesture}>
+    <GestureDetector gesture={gesture}>
       <Animated.View
         accessibilityHint="Drag to refresh streak ranks"
         accessibilityLabel="Open streak leaderboard"
@@ -127,7 +142,7 @@ const styles = StyleSheet.create({
     position: "absolute",
     left: 0,
     top: 0,
-    zIndex: 30,
+    zIndex: 45,
     width: FAB_SIZE,
     height: FAB_SIZE,
     borderRadius: FAB_SIZE / 2,

@@ -659,7 +659,7 @@ export interface ScheduledWorkoutCreateRequest {
   source_url?: string | null;
   thumbnail_url?: string | null;
   scheduled_for: string;
-  scheduled_time_minutes?: number;
+  scheduled_time_minutes?: number | null;
   title: string;
   description?: string | null;
   meta_left?: string | null;
@@ -670,7 +670,7 @@ export interface ScheduledWorkoutCreateRequest {
 
 export interface ScheduledWorkoutUpdateRequest {
   scheduled_for?: string;
-  scheduled_time_minutes?: number;
+  scheduled_time_minutes?: number | null;
   status?: ScheduledWorkoutStatus;
   title?: string;
   description?: string | null;
@@ -775,6 +775,43 @@ export interface LeaderboardEntry {
   longest_streak_days: number;
   total_workouts: number;
   is_current_user?: boolean;
+  last_workout_id?: string | null;
+  last_workout_title?: string | null;
+  last_workout_completed_at?: string | null;
+  last_workout_exercise_count?: number | null;
+  is_live?: boolean;
+}
+
+export interface LiveWorkoutLeaderboardEntry {
+  rank: number;
+  user_id: string;
+  username?: string | null;
+  full_name?: string | null;
+  avatar_url?: string | null;
+  workout_title: string;
+  started_at: string;
+  is_paused?: boolean;
+  exercise_count?: number;
+  completed_set_count?: number;
+  total_set_count?: number;
+  elapsed_seconds?: number;
+  is_current_user?: boolean;
+}
+
+export interface LiveWorkoutLeaderboardResponse {
+  entries: LiveWorkoutLeaderboardEntry[];
+  current_user_entry?: LiveWorkoutLeaderboardEntry | null;
+}
+
+export type LeaderboardMode = "streak" | "live";
+
+export interface ActiveWorkoutPresencePayload {
+  title: string;
+  started_at: string;
+  is_paused: boolean;
+  exercise_count: number;
+  completed_set_count: number;
+  total_set_count: number;
 }
 
 export interface LeaderboardResponse {

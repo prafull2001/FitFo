@@ -105,63 +105,55 @@ export function FollowedCoachesSection({
     );
   }
 
-  return (
-    <ProfileSection subtitle={countLabel} themeMode={themeMode} title="Following">
-      {loading ? (
+  if (loading) {
+    return (
+      <ProfileSection subtitle={countLabel} themeMode={themeMode} title="Following">
         <View style={styles.loadingInner}>
           <ActivityIndicator color={theme.colors.primary} />
         </View>
-      ) : followedCreators.length === 0 ? (
-        <View style={styles.emptyState}>
-          <View style={styles.emptyIconWrap}>
-            <Ionicons color={theme.colors.primary} name="people-outline" size={22} />
-          </View>
-          <Text style={styles.emptyTitle}>Find coaches to follow</Text>
-          <Text style={styles.emptyBody}>Keep their workouts close at hand.</Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={onBrowseCreators}
-            style={({ pressed }) => [styles.emptyCta, pressed ? styles.pressed : null]}
-          >
-            <Text style={styles.emptyCtaText}>Browse coaches</Text>
-            <Ionicons color="#FFFFFF" name="arrow-forward" size={14} />
-          </Pressable>
-        </View>
-      ) : (
-        <ScrollView
-          horizontal
-          contentContainerStyle={styles.strip}
-          showsHorizontalScrollIndicator={false}
-        >
-          {followedCreators.map((creator) => {
-            const accent = creator.accent ?? theme.colors.primary;
+      </ProfileSection>
+    );
+  }
 
-            return (
-              <Pressable
-                key={creator.id}
-                accessibilityLabel={`Open ${creator.name}'s page`}
-                accessibilityRole="button"
-                onPress={() => onOpenCreator(creator)}
-                style={({ pressed }) => [styles.coachTile, pressed ? styles.pressed : null]}
-              >
-                <View style={[styles.avatarRing, { borderColor: `${accent}44` }]}>
-                  <CreatorAvatar
-                    creator={creator}
-                    style={styles.avatar}
-                    allowBundledFallback={false}
-                  />
-                </View>
-                <Text numberOfLines={2} style={styles.coachName}>
-                  {creator.name}
-                </Text>
-                <Text numberOfLines={1} style={styles.coachMeta}>
-                  {coachSpecialtyLabel(creator.specialty)}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      )}
+  if (followedCreators.length === 0) {
+    return null;
+  }
+
+  return (
+    <ProfileSection subtitle={countLabel} themeMode={themeMode} title="Following">
+      <ScrollView
+        horizontal
+        contentContainerStyle={styles.strip}
+        showsHorizontalScrollIndicator={false}
+      >
+        {followedCreators.map((creator) => {
+          const accent = creator.accent ?? theme.colors.primary;
+
+          return (
+            <Pressable
+              key={creator.id}
+              accessibilityLabel={`Open ${creator.name}'s page`}
+              accessibilityRole="button"
+              onPress={() => onOpenCreator(creator)}
+              style={({ pressed }) => [styles.coachTile, pressed ? styles.pressed : null]}
+            >
+              <View style={[styles.avatarRing, { borderColor: `${accent}44` }]}>
+                <CreatorAvatar
+                  creator={creator}
+                  style={styles.avatar}
+                  allowBundledFallback={false}
+                />
+              </View>
+              <Text numberOfLines={2} style={styles.coachName}>
+                {creator.name}
+              </Text>
+              <Text numberOfLines={1} style={styles.coachMeta}>
+                {coachSpecialtyLabel(creator.specialty)}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
     </ProfileSection>
   );
 }
@@ -171,55 +163,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     loadingInner: {
       paddingVertical: 16,
       alignItems: "center",
-    },
-    emptyState: {
-      alignItems: "center",
-      gap: 4,
-      paddingVertical: 8,
-    },
-    emptyIconWrap: {
-      width: 44,
-      height: 44,
-      borderRadius: 14,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.12)"
-          : "rgba(71, 88, 240, 0.10)",
-      marginBottom: 6,
-    },
-    emptyTitle: {
-      color: theme.colors.textPrimary,
-      fontSize: 16,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.2,
-    },
-    emptyBody: {
-      maxWidth: 250,
-      color: theme.colors.textSecondary,
-      fontFamily: "satoshi",
-      fontSize: 13,
-      lineHeight: 19,
-      textAlign: "center",
-    },
-    emptyCta: {
-      marginTop: 10,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-      paddingVertical: 11,
-      paddingHorizontal: 18,
-      borderRadius: 999,
-      backgroundColor: theme.colors.primary,
-      ...theme.shadows.primary,
-    },
-    emptyCtaText: {
-      color: "#FFFFFF",
-      fontSize: 13,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
     },
     strip: {
       gap: 10,
