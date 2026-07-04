@@ -97,9 +97,6 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
     title: "Train with the full Fitfo toolkit",
     subtitle:
       "Free Fitfo covers logging and communities. Pro is for athletes who import, program, and track progress seriously.",
-    highlightTitle: "Why athletes upgrade",
-    highlightBody:
-      "Stop hoarding workout videos you never do. Pro turns saves into sessions you actually finish.",
   },
   import_limit: {
     title: "Keep importing workouts",

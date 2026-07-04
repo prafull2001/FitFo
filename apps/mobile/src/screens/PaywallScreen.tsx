@@ -161,7 +161,6 @@ export function PaywallScreen({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
-  const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
   const proPitch = useMemo(() => {
     const base = getProPitch(reasonKey ?? "generic");
     if (!reason) {
@@ -624,19 +623,7 @@ export function PaywallScreen({
         showsVerticalScrollIndicator={false}
         style={styles.scroll}
       >
-      <View style={styles.headerBlock}>
-        <View style={styles.heroIcon}>
-          <Image
-            accessibilityIgnoresInvertColors
-            resizeMode="contain"
-            source={require("../../assets/vector-no-bg.png")}
-            style={styles.logo}
-          />
-        </View>
-        <Text style={styles.eyebrow}>Fitfo Pro</Text>
-      </View>
-
-      <FitfoProExplainer pitch={proPitch} themeMode={themeMode} />
+      
 
       <View style={styles.creatorCodeBlock}>
         <View style={styles.creatorCodeHeader}>
@@ -711,6 +698,8 @@ export function PaywallScreen({
           </Text>
         ) : null}
       </View>
+
+      <FitfoProExplainer pitch={proPitch} themeMode={themeMode} />
 
       {!sdkOk ? (
         <Text style={styles.hint}>
@@ -930,9 +919,7 @@ export function PaywallScreen({
       <View
         style={[
           styles.stickyFooter,
-          androidBottomInset > 0
-            ? { paddingBottom: Math.max(12, androidBottomInset) }
-            : null,
+          { paddingBottom: Math.max(insets.bottom, 20) + 8 },
         ]}
       >
         {selectedPackage ? (

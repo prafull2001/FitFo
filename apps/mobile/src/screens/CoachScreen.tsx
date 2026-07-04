@@ -300,9 +300,6 @@ export function CoachScreen({
         ListEmptyComponent={
           !hasActiveWorkout ? (
             <View style={styles.emptyState}>
-              <Text translate={false} style={styles.emptyEyebrow}>
-                FITFO PRO
-              </Text>
               <Text style={styles.emptyTitle}>
                 A coach that knows everything about you
               </Text>
@@ -417,13 +414,6 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       gap: 12,
       paddingHorizontal: 28,
       paddingTop: 40,
-    },
-    emptyEyebrow: {
-      color: colors.primary,
-      fontFamily: F.bold,
-      fontSize: 11,
-      letterSpacing: 1.1,
-      textAlign: "center",
     },
     emptyTitle: {
       color: colors.textPrimary,
