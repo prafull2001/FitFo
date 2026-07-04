@@ -1204,34 +1204,21 @@ def fetch_lift_set_logs_latest_snapshot(user_id: str) -> List[Dict[str, Any]]:
     return normalized
 
 
-def fetch_lift_leaderboard(
+def fetch_streak_leaderboard(
     user_id: str,
     *,
-    exercise_query: Optional[str] = None,
     limit: int = 50,
 ) -> List[Dict[str, Any]]:
-    """Global strength ranking: each user's best estimated-1RM set, top N plus caller."""
+    """Workout-streak ranking: consecutive-day streaks, top N plus the caller's row."""
     supa = get_supabase()
     result = supa.rpc(
-        "lift_leaderboard",
+        "streak_leaderboard",
         {
             "p_user_id": user_id,
-            "p_exercise_query": exercise_query,
             "p_limit": limit,
         },
     ).execute()
-    raw = result.data or []
-    normalized: List[Dict[str, Any]] = []
-    for row in raw:
-        if not isinstance(row, dict):
-            continue
-        patch = dict(row)
-        for numeric_field in ("weight_lbs", "estimated_one_rm_lbs"):
-            value = patch.get(numeric_field)
-            if value is not None:
-                patch[numeric_field] = float(value)
-        normalized.append(patch)
-    return normalized
+    return [row for row in (result.data or []) if isinstance(row, dict)]
 
 
 def create_completed_workout(

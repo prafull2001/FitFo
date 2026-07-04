@@ -138,7 +138,7 @@ def open_direct(
 
 
 def _message_payload(message: Dict[str, Any]) -> Dict[str, Any]:
-    author = message.get("user") or {}
+    author = message.get("author") or message.get("user") or {}
     attachments: List[Dict[str, Any]] = []
     for raw in message.get("attachments") or []:
         if not isinstance(raw, dict):
@@ -167,7 +167,7 @@ def _message_payload(message: Dict[str, Any]) -> Dict[str, Any]:
         first_type = attachments[0].get("content_type") or ""
         message_type = "video" if first_type.startswith("video/") else "image"
 
-    return {
+    payload: Dict[str, Any] = {
         "id": str(message.get("id") or ""),
         "content": str(message.get("content") or ""),
         "created_at": message.get("created_at"),
@@ -178,7 +178,12 @@ def _message_payload(message: Dict[str, Any]) -> Dict[str, Any]:
             "name": author.get("name") or author.get("username") or "Member",
             "is_coach": bool(author.get("is_coach")),
         },
+        "like_count": int(message.get("like_count") or 0),
+        "liked_by_me": bool(message.get("liked_by_me")),
     }
+    if author.get("client_id"):
+        payload["author"]["client_id"] = str(author["client_id"])
+    return payload
 
 
 @router.get("/{kind}/{coach_id}/messages")
@@ -200,7 +205,7 @@ def list_messages(
             "allow_uploads": result.get("allow_uploads", False),
             "muted": result.get("muted", False),
             "muted_until": result.get("muted_until"),
-            "messages": [_message_payload(message) for message in result["messages"]],
+            "messages": result["messages"],
         }
     except PermissionError as exc:
         detail = str(exc)
@@ -286,6 +291,25 @@ async def send_message_with_media(
         if str(exc) in {"empty_message", "unsupported_media_type", "media_too_large", "empty_media"}:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         raise HTTPException(status_code=400, detail="invalid_message") from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=500, detail=f"chat_error: {exc}") from exc
+
+
+@router.post("/messages/{message_id}/like")
+def toggle_message_like(
+    message_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    try:
+        return coaching_client_chat.toggle_message_like_for_client(profile_id, message_id)
+    except PermissionError as exc:
+        detail = str(exc)
+        if detail in {"no_entitlement", "not_linked", "message_not_found"}:
+            status = 404 if detail == "message_not_found" else 403
+            raise HTTPException(status_code=status, detail=detail) from exc
+        raise HTTPException(status_code=403, detail="no_entitlement") from exc
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001

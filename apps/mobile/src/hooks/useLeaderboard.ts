@@ -1,48 +1,77 @@
 import { useCallback, useEffect, useState } from "react";
 import type { LeaderboardResponse } from "../types";
-import { fetchLiftLeaderboard } from "../lib/api";
+import { fetchStreakLeaderboard } from "../lib/api";
 
-// Module-level session cache keyed by exercise filter — keeps the board
-// instant when reopening the FAB within a session.
-const _cache: Record<string, LeaderboardResponse> = {};
+let _cache: LeaderboardResponse | null | undefined;
+let _inflight: Promise<LeaderboardResponse> | null = null;
+const _subscribers = new Set<() => void>();
 
-function cacheKeyFor(exercise: string | null): string {
-  return exercise?.trim().toLowerCase() || "overall";
+function notifySubscribers(): void {
+  _subscribers.forEach((listener) => listener());
 }
 
-export function useLeaderboard(
-  accessToken: string | null,
-  exercise: string | null,
-): {
+function fetchAndCache(accessToken: string): Promise<LeaderboardResponse> {
+  if (_inflight) {
+    return _inflight;
+  }
+  _inflight = fetchStreakLeaderboard(accessToken, { limit: 50 })
+    .then((result) => {
+      _cache = result;
+      return result;
+    })
+    .finally(() => {
+      _inflight = null;
+    });
+  return _inflight;
+}
+
+/** Clears cache and prefetches — used by the draggable FAB pull-to-refresh gesture. */
+export function refreshStreakLeaderboard(accessToken: string | null): void {
+  _cache = undefined;
+  notifySubscribers();
+  if (!accessToken) {
+    return;
+  }
+  void fetchAndCache(accessToken)
+    .then(() => notifySubscribers())
+    .catch(() => notifySubscribers());
+}
+
+export function useLeaderboard(accessToken: string | null): {
   data: LeaderboardResponse | null;
   isLoading: boolean;
   error: string | null;
   refresh: () => void;
 } {
-  const cacheKey = cacheKeyFor(exercise);
-  const [data, setData] = useState<LeaderboardResponse | null>(
-    _cache[cacheKey] ?? null,
-  );
+  const [data, setData] = useState<LeaderboardResponse | null>(_cache ?? null);
   const [isLoading, setIsLoading] = useState(
-    Boolean(accessToken) && _cache[cacheKey] === undefined,
+    Boolean(accessToken) && _cache === undefined,
   );
   const [error, setError] = useState<string | null>(null);
-  const [refreshNonce, setRefreshNonce] = useState(0);
+  const [tick, setTick] = useState(0);
 
   const refresh = useCallback(() => {
-    delete _cache[cacheKey];
-    setRefreshNonce((nonce) => nonce + 1);
-  }, [cacheKey]);
+    refreshStreakLeaderboard(accessToken);
+  }, [accessToken]);
+
+  useEffect(() => {
+    const listener = () => setTick((value) => value + 1);
+    _subscribers.add(listener);
+    return () => {
+      _subscribers.delete(listener);
+    };
+  }, []);
 
   useEffect(() => {
     if (!accessToken) {
       setData(null);
       setIsLoading(false);
+      setError(null);
       return;
     }
 
-    if (_cache[cacheKey] !== undefined) {
-      setData(_cache[cacheKey]);
+    if (_cache !== undefined) {
+      setData(_cache);
       setIsLoading(false);
       setError(null);
       return;
@@ -52,33 +81,30 @@ export function useLeaderboard(
     setIsLoading(true);
     setError(null);
 
-    (async () => {
-      try {
-        const result = await fetchLiftLeaderboard(accessToken, {
-          exercise,
-          limit: 50,
-        });
-        _cache[cacheKey] = result;
+    void fetchAndCache(accessToken)
+      .then((result) => {
         if (!cancelled) {
           setData(result);
+          setError(null);
         }
-      } catch (err) {
+      })
+      .catch((err) => {
         if (!cancelled) {
           setError(
             err instanceof Error ? err.message : "Failed to load leaderboard.",
           );
         }
-      } finally {
+      })
+      .finally(() => {
         if (!cancelled) {
           setIsLoading(false);
         }
-      }
-    })();
+      });
 
     return () => {
       cancelled = true;
     };
-  }, [accessToken, cacheKey, exercise, refreshNonce]);
+  }, [accessToken, tick]);
 
   return { data, isLoading, error, refresh };
 }

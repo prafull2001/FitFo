@@ -200,6 +200,21 @@ def set_member_mute(
         raise HTTPException(status_code=400, detail=f"chat_mute_failed: {exc}") from exc
 
 
+@router.post("/messages/{message_id}/like")
+def toggle_message_like(
+    message_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    try:
+        return coaching_chat.toggle_message_like_for_coach(str(coach["id"]), message_id)
+    except PermissionError as exc:
+        raise HTTPException(status_code=404, detail="message_not_found") from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise _handle_chat_error(exc) from exc
+
+
 @router.delete("/rooms/{room_id}", status_code=204)
 def archive_room(
     room_id: str,

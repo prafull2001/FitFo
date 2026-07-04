@@ -9,11 +9,9 @@ class LeaderboardEntry(BaseModel):
     username: Optional[str] = None
     full_name: Optional[str] = None
     avatar_url: Optional[str] = None
-    exercise_name: str
-    weight_lbs: float
-    reps: Optional[int] = None
-    estimated_one_rm_lbs: float
-    recorded_at: str
+    current_streak_days: int
+    longest_streak_days: int
+    total_workouts: int
     is_current_user: bool = False
 
 

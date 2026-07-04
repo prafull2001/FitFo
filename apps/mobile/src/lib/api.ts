@@ -1475,25 +1475,15 @@ export async function fetchLiftLatestSnapshot(
   return payload.snapshots ?? [];
 }
 
-export async function fetchLiftLeaderboard(
+export async function fetchStreakLeaderboard(
   accessToken: string,
-  options?: { exercise?: string | null; limit?: number },
+  options?: { limit?: number },
 ): Promise<LeaderboardResponse> {
-  const params = new URLSearchParams();
-  if (options?.exercise?.trim()) {
-    params.set("exercise", options.exercise.trim());
-  }
-  if (options?.limit) {
-    params.set("limit", String(options.limit));
-  }
-  const query = params.toString();
-  return request<LeaderboardResponse>(
-    `/leaderboard${query ? `?${query}` : ""}`,
-    {
-      method: "GET",
-      accessToken,
-    },
-  );
+  const query = options?.limit ? `?limit=${options.limit}` : "";
+  return request<LeaderboardResponse>(`/leaderboard${query}`, {
+    method: "GET",
+    accessToken,
+  });
 }
 
 export async function listBodyWeightEntries(
@@ -2262,6 +2252,8 @@ export interface CoachingChatMessage {
     name: string;
     is_coach?: boolean;
   };
+  like_count?: number;
+  liked_by_me?: boolean;
 }
 
 export interface CoachingChatMessagesResponse {
@@ -2375,6 +2367,16 @@ export async function sendCoachingChatMessage(
   return request<{ message: CoachingChatMessage }>(
     `/coaching/client/chat/${kind}/${encodeURIComponent(coachId)}/messages`,
     { method: "POST", accessToken, body: JSON.stringify({ content }) },
+  );
+}
+
+export async function toggleCoachingChatMessageLike(
+  accessToken: string,
+  messageId: string,
+): Promise<{ message_id: string; liked: boolean; like_count: number }> {
+  return request<{ message_id: string; liked: boolean; like_count: number }>(
+    `/coaching/client/chat/messages/${encodeURIComponent(messageId)}/like`,
+    { method: "POST", accessToken },
   );
 }
 

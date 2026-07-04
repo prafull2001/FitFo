@@ -292,10 +292,17 @@ def get_messages_for_client(
             can_post = False
             muted = True
             muted_until = mute.get("muted_until")
+
+    from app.services.coaching_chat import format_chat_message
+
+    formatted = coaching_chat_store.attach_like_fields(
+        [format_chat_message(m) for m in messages],
+        profile_id=profile_id,
+    )
     return {
         "room": room,
         "current_user_id": coaching_chat_store.client_author_id(client_id),
-        "messages": messages,
+        "messages": formatted,
         "can_post": can_post,
         "allow_uploads": allow_uploads,
         "muted": muted,
@@ -381,3 +388,15 @@ def send_message_for_client(
     except Exception:  # noqa: BLE001 — never fail the send
         pass
     return formatted
+
+
+def toggle_message_like_for_client(profile_id: str, message_id: str) -> Dict[str, Any]:
+    row = coaching_chat_store.get_message_row(message_id)
+    if not row:
+        raise PermissionError("message_not_found")
+    coach_id = str(row["coach_id"])
+    kind = str(row["chat_kind"])
+    from app.services import coaching_entitlements
+
+    coaching_entitlements.require_chat_access(profile_id, coach_id, kind=kind)
+    return coaching_chat_store.toggle_message_like(message_id, profile_id=profile_id)

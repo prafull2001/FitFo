@@ -1,73 +1,138 @@
-import { Platform, Pressable, StyleSheet } from "react-native";
+import { useEffect } from "react";
+import { StyleSheet, useWindowDimensions } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
 
+import { useBottomNavFabBounds } from "../lib/tabBarLayout";
+import { getBrandAccent } from "./WorkoutCard";
 import { getTheme, type ThemeMode } from "../theme";
 
 interface LeaderboardFabProps {
   onPress: () => void;
+  onDragRefresh: () => void;
   themeMode?: ThemeMode;
 }
 
-const FAB_SIZE = 56;
+const FAB_SIZE = 48;
+const HORIZONTAL_INSET = 20;
+const TAP_SLOP = 10;
+const SNAP_SPRING = { damping: 18, stiffness: 260 };
 
-/** Floating trophy button on the hub that opens the social strength leaderboard. */
-export function LeaderboardFab({ onPress, themeMode = "dark" }: LeaderboardFabProps) {
+/** Bottom-right streak FAB — drag to refresh ranks, tap to open, always snaps home. */
+export function LeaderboardFab({
+  onPress,
+  onDragRefresh,
+  themeMode = "dark",
+}: LeaderboardFabProps) {
   const theme = getTheme(themeMode);
-  const insets = useSafeAreaInsets();
-  // Clear the floating BottomNav pill (keep in sync with BottomNav's bottomInset).
-  const navBottomInset =
-    Math.max(insets.bottom, Platform.OS === "ios" ? 10 : 8) + 8;
-  const bottom = navBottomInset + 76;
+  const accent = getBrandAccent(theme);
+  const { width: windowWidth } = useWindowDimensions();
+  const { minY, maxY, defaultY } = useBottomNavFabBounds(FAB_SIZE);
 
-  const gradientColors: readonly [string, string] =
-    theme.mode === "dark"
-      ? ["#FF853D", "#E05612"]
-      : ["#6B76F6", "#3A48D6"];
+  const homeX = useSharedValue(windowWidth - FAB_SIZE - HORIZONTAL_INSET);
+  const homeY = useSharedValue(defaultY);
+  const boundsMinX = useSharedValue(HORIZONTAL_INSET);
+  const boundsMaxX = useSharedValue(windowWidth - FAB_SIZE - HORIZONTAL_INSET);
+  const boundsMinY = useSharedValue(minY);
+  const boundsMaxY = useSharedValue(maxY);
+
+  const posX = useSharedValue(homeX.value);
+  const posY = useSharedValue(homeY.value);
+  const dragStartX = useSharedValue(0);
+  const dragStartY = useSharedValue(0);
+
+  useEffect(() => {
+    const x = windowWidth - FAB_SIZE - HORIZONTAL_INSET;
+    homeX.value = x;
+    homeY.value = defaultY;
+    boundsMinX.value = HORIZONTAL_INSET;
+    boundsMaxX.value = x;
+    boundsMinY.value = minY;
+    boundsMaxY.value = maxY;
+    posX.value = withSpring(x, SNAP_SPRING);
+    posY.value = withSpring(defaultY, SNAP_SPRING);
+  }, [
+    boundsMaxY,
+    boundsMinX,
+    boundsMinY,
+    defaultY,
+    homeX,
+    homeY,
+    maxY,
+    minY,
+    posX,
+    posY,
+    windowWidth,
+  ]);
+
+  const panGesture = Gesture.Pan()
+    .onStart(() => {
+      dragStartX.value = posX.value;
+      dragStartY.value = posY.value;
+    })
+    .onUpdate((event) => {
+      const nextX = dragStartX.value + event.translationX;
+      const nextY = dragStartY.value + event.translationY;
+      posX.value = Math.min(Math.max(boundsMinX.value, nextX), boundsMaxX.value);
+      posY.value = Math.min(
+        Math.max(boundsMinY.value, nextY),
+        boundsMaxY.value,
+      );
+    })
+    .onEnd((event) => {
+      const moved = Math.hypot(event.translationX, event.translationY);
+      posX.value = withSpring(homeX.value, SNAP_SPRING);
+      posY.value = withSpring(homeY.value, SNAP_SPRING);
+
+      if (moved < TAP_SLOP) {
+        runOnJS(onPress)();
+        return;
+      }
+      runOnJS(onDragRefresh)();
+    });
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: posX.value }, { translateY: posY.value }],
+  }));
 
   return (
-    <Pressable
-      accessibilityLabel="Open leaderboard"
-      accessibilityRole="button"
-      hitSlop={8}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.fab,
-        theme.shadows.primary,
-        { bottom },
-        pressed ? styles.pressed : null,
-      ]}
-    >
-      <LinearGradient
-        colors={gradientColors}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={styles.gradient}
+    <GestureDetector gesture={panGesture}>
+      <Animated.View
+        accessibilityHint="Drag to refresh streak ranks"
+        accessibilityLabel="Open streak leaderboard"
+        accessibilityRole="button"
+        style={[
+          styles.fab,
+          animatedStyle,
+          {
+            backgroundColor: theme.colors.surface,
+            borderColor: accent,
+          },
+        ]}
       >
-        <Ionicons color="#FFFFFF" name="trophy" size={24} />
-      </LinearGradient>
-    </Pressable>
+        <Ionicons color={accent} name="flame-outline" size={21} />
+      </Animated.View>
+    </GestureDetector>
   );
 }
 
 const styles = StyleSheet.create({
   fab: {
     position: "absolute",
-    right: 20,
+    left: 0,
+    top: 0,
     zIndex: 30,
     width: FAB_SIZE,
     height: FAB_SIZE,
     borderRadius: FAB_SIZE / 2,
-  },
-  gradient: {
-    flex: 1,
-    borderRadius: FAB_SIZE / 2,
+    borderWidth: 1.5,
     alignItems: "center",
     justifyContent: "center",
-  },
-  pressed: {
-    transform: [{ scale: 0.94 }],
-    opacity: 0.9,
   },
 });

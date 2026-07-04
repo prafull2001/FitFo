@@ -1,5 +1,3 @@
-from typing import Optional
-
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.routers.deps import require_profile_id
@@ -10,16 +8,12 @@ router = APIRouter(prefix="/leaderboard", tags=["leaderboard"])
 
 
 @router.get("", response_model=LeaderboardResponse)
-def get_lift_leaderboard(
-    exercise: Optional[str] = Query(default=None, max_length=80),
+def get_streak_leaderboard(
     limit: int = Query(default=50, ge=1, le=100),
     profile_id: str = Depends(require_profile_id),
 ) -> LeaderboardResponse:
     try:
-        exercise_query = exercise.strip() if exercise and exercise.strip() else None
-        rows = supabase_db.fetch_lift_leaderboard(
-            profile_id, exercise_query=exercise_query, limit=limit
-        )
+        rows = supabase_db.fetch_streak_leaderboard(profile_id, limit=limit)
         all_entries = [LeaderboardEntry(**row) for row in rows]
         entries = [entry for entry in all_entries if entry.rank <= limit]
         current_user_entry = next(

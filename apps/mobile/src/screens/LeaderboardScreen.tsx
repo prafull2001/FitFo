@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -13,6 +13,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Text } from "../components/LocalizedText";
 import { getBrandAccent } from "../components/WorkoutCard";
 import { useLeaderboard } from "../hooks/useLeaderboard";
+import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
 import type { LeaderboardEntry } from "../types";
 
@@ -22,18 +23,12 @@ interface LeaderboardScreenProps {
   themeMode?: ThemeMode;
 }
 
-const LIFT_FILTERS: Array<{ key: string; label: string; query: string | null }> = [
-  { key: "overall", label: "Overall", query: null },
-  { key: "bench", label: "Bench", query: "bench press" },
-  { key: "squat", label: "Squat", query: "squat" },
-  { key: "deadlift", label: "Deadlift", query: "deadlift" },
-];
-
-const MEDAL_COLORS = ["#F5C542", "#C0C7D1", "#CD8A4B"] as const;
+const MEDAL_COLORS = ["#E8B923", "#B8BFC8", "#C4884A"] as const;
+const FLAME_COLOR = "#FF6F22";
 
 function displayName(entry: LeaderboardEntry): string {
   const name = entry.full_name?.trim() || entry.username?.trim();
-  return name || "Lifter";
+  return name || "Member";
 }
 
 function initialsFor(entry: LeaderboardEntry): string {
@@ -47,31 +42,138 @@ function initialsFor(entry: LeaderboardEntry): string {
   return `${first}${last}`.toUpperCase();
 }
 
-function bestLiftLine(entry: LeaderboardEntry): string {
-  const weight = Math.round(entry.weight_lbs);
-  const reps = entry.reps && entry.reps > 0 ? ` × ${entry.reps}` : "";
-  return `${entry.exercise_name} · ${weight} lb${reps}`;
+function streakDetailLine(entry: LeaderboardEntry): string {
+  const workouts = `${entry.total_workouts} workout${
+    entry.total_workouts === 1 ? "" : "s"
+  }`;
+  if (entry.longest_streak_days > entry.current_streak_days) {
+    return `Best ${entry.longest_streak_days} days · ${workouts}`;
+  }
+  return workouts;
+}
+
+function entryByRank(
+  entries: LeaderboardEntry[],
+  rank: number,
+): LeaderboardEntry | null {
+  return entries.find((entry) => entry.rank === rank) ?? null;
+}
+
+function resolveCurrentUser(
+  entries: LeaderboardEntry[],
+  pinned: LeaderboardEntry | null | undefined,
+): LeaderboardEntry | null {
+  return (
+    entries.find((entry) => entry.is_current_user) ??
+    pinned ??
+    null
+  );
+}
+
+function buildAllRanked(
+  entries: LeaderboardEntry[],
+  pinned: LeaderboardEntry | null | undefined,
+): LeaderboardEntry[] {
+  const merged = [...entries];
+  if (pinned && !merged.some((entry) => entry.user_id === pinned.user_id)) {
+    merged.push(pinned);
+  }
+  return merged.sort((a, b) => a.rank - b.rank);
+}
+
+function competitiveHeadline(
+  user: LeaderboardEntry,
+  allRanked: LeaderboardEntry[],
+): { title: string; detail: string } {
+  if (user.current_streak_days <= 0) {
+    return {
+      title: "Start your streak today",
+      detail: "Complete a workout to join the board.",
+    };
+  }
+
+  if (user.rank === 1) {
+    const challenger = entryByRank(allRanked, 2);
+    if (!challenger || challenger.current_streak_days <= 0) {
+      return {
+        title: "You're #1",
+        detail: "Train today to keep the top spot.",
+      };
+    }
+    const cushion = user.current_streak_days - challenger.current_streak_days;
+    if (cushion <= 0) {
+      return {
+        title: "You're #1 — barely",
+        detail: `${displayName(challenger)} is tied on streak. Outlast them.`,
+      };
+    }
+    return {
+      title: "You're #1",
+      detail: `${cushion} day${cushion === 1 ? "" : "s"} ahead of ${displayName(challenger)}.`,
+    };
+  }
+
+  const leader = entryByRank(allRanked, 1);
+  const above = entryByRank(allRanked, user.rank - 1);
+  const gapToAbove =
+    above != null ? Math.max(0, above.current_streak_days - user.current_streak_days) : 0;
+  const gapToLeader =
+    leader != null
+      ? Math.max(0, leader.current_streak_days - user.current_streak_days)
+      : 0;
+
+  if (gapToAbove === 0 && above) {
+    return {
+      title: `Rank #${user.rank} — tied with ${displayName(above)}`,
+      detail: "Keep your streak alive to break the tie.",
+    };
+  }
+
+  if (gapToAbove === 1 && above) {
+    return {
+      title: `Rank #${user.rank}`,
+      detail: `One more day catches ${displayName(above)}.`,
+    };
+  }
+
+  if (above && gapToAbove > 0) {
+    return {
+      title: `Rank #${user.rank}`,
+      detail: `${gapToAbove} days behind ${displayName(above)}.`,
+    };
+  }
+
+  if (leader && gapToLeader > 0) {
+    return {
+      title: `Rank #${user.rank}`,
+      detail: `${gapToLeader} days behind the leader.`,
+    };
+  }
+
+  return {
+    title: `Rank #${user.rank}`,
+    detail: "Don't miss today — streaks reset after a rest day.",
+  };
 }
 
 function Avatar({
   entry,
   size,
   theme,
+  ringColor,
 }: {
   entry: LeaderboardEntry;
   size: number;
   theme: ReturnType<typeof getTheme>;
+  ringColor?: string;
 }) {
   const radius = size / 2;
-  if (entry.avatar_url) {
-    return (
-      <Image
-        source={{ uri: entry.avatar_url }}
-        style={{ width: size, height: size, borderRadius: radius }}
-      />
-    );
-  }
-  return (
+  const image = entry.avatar_url ? (
+    <Image
+      source={{ uri: entry.avatar_url }}
+      style={{ width: size, height: size, borderRadius: radius }}
+    />
+  ) : (
     <View
       style={{
         width: size,
@@ -79,19 +181,170 @@ function Avatar({
         borderRadius: radius,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: theme.colors.surfaceStrong,
+        backgroundColor: theme.colors.surfaceMuted,
       }}
     >
       <Text
         translate={false}
         style={{
           color: theme.colors.textSecondary,
-          fontSize: Math.round(size * 0.36),
-          fontWeight: "700",
+          fontFamily: F.medium,
+          fontSize: Math.round(size * 0.34),
         }}
       >
         {initialsFor(entry)}
       </Text>
+    </View>
+  );
+
+  if (!ringColor) {
+    return image;
+  }
+
+  return (
+    <View
+      style={{
+        borderRadius: radius + 3,
+        borderWidth: 2,
+        borderColor: ringColor,
+        padding: 2,
+      }}
+    >
+      {image}
+    </View>
+  );
+}
+
+function StreakBadge({
+  days,
+  large = false,
+  accent,
+}: {
+  days: number;
+  large?: boolean;
+  accent: string;
+}) {
+  const active = days > 0;
+  return (
+    <View style={badgeStyles.wrap}>
+      <Ionicons
+        color={active ? FLAME_COLOR : "#888"}
+        name={active ? "flame" : "flame-outline"}
+        size={large ? 16 : 14}
+      />
+      <Text
+        translate={false}
+        style={[
+          badgeStyles.days,
+          large ? badgeStyles.daysLarge : null,
+          { color: active ? accent : "#888" },
+        ]}
+      >
+        {days}
+      </Text>
+      <Text style={[badgeStyles.label, large ? badgeStyles.labelLarge : null]}>
+        {days === 1 ? "day" : "days"}
+      </Text>
+    </View>
+  );
+}
+
+const badgeStyles = StyleSheet.create({
+  wrap: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 3,
+  },
+  days: {
+    fontFamily: F.bold,
+    fontSize: 15,
+  },
+  daysLarge: {
+    fontSize: 20,
+  },
+  label: {
+    color: "#888",
+    fontFamily: F.regular,
+    fontSize: 11,
+    marginBottom: 1,
+  },
+  labelLarge: {
+    fontSize: 12,
+  },
+});
+
+function PodiumCard({
+  entry,
+  theme,
+  styles,
+  accent,
+}: {
+  entry: LeaderboardEntry;
+  theme: ReturnType<typeof getTheme>;
+  styles: ReturnType<typeof createStyles>;
+  accent: string;
+}) {
+  const medal = MEDAL_COLORS[entry.rank - 1];
+  return (
+    <View style={styles.podiumCard}>
+      <Text style={[styles.podiumRank, { color: medal }]} translate={false}>
+        #{entry.rank}
+      </Text>
+      <Avatar
+        entry={entry}
+        ringColor={medal}
+        size={entry.rank === 1 ? 52 : 44}
+        theme={theme}
+      />
+      <Text numberOfLines={1} style={styles.podiumName} translate={false}>
+        {displayName(entry)}
+        {entry.is_current_user ? " · You" : ""}
+      </Text>
+      <StreakBadge accent={accent} days={entry.current_streak_days} large />
+    </View>
+  );
+}
+
+function LeaderboardRow({
+  entry,
+  showDivider,
+  theme,
+  styles,
+  accent,
+}: {
+  entry: LeaderboardEntry;
+  showDivider: boolean;
+  theme: ReturnType<typeof getTheme>;
+  styles: ReturnType<typeof createStyles>;
+  accent: string;
+}) {
+  const medal = entry.rank <= 3 ? MEDAL_COLORS[entry.rank - 1] : undefined;
+  return (
+    <View
+      style={[
+        styles.row,
+        showDivider ? styles.rowDivider : null,
+        entry.is_current_user ? styles.rowCurrentUser : null,
+        entry.rank <= 3 ? styles.rowTop : null,
+      ]}
+    >
+      <Text
+        style={[styles.rowRank, medal ? { color: medal } : null]}
+        translate={false}
+      >
+        {entry.rank}
+      </Text>
+      <Avatar entry={entry} size={40} theme={theme} />
+      <View style={styles.rowInfo}>
+        <Text numberOfLines={1} style={styles.rowName} translate={false}>
+          {displayName(entry)}
+          {entry.is_current_user ? " · You" : ""}
+        </Text>
+        <Text numberOfLines={1} style={styles.rowDetail} translate={false}>
+          {streakDetailLine(entry)}
+        </Text>
+      </View>
+      <StreakBadge accent={accent} days={entry.current_streak_days} />
     </View>
   );
 }
@@ -105,22 +358,27 @@ export function LeaderboardScreen({
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
 
-  const [filterKey, setFilterKey] = useState("overall");
-  const activeFilter =
-    LIFT_FILTERS.find((filter) => filter.key === filterKey) ?? LIFT_FILTERS[0];
-  const { data, isLoading, error, refresh } = useLeaderboard(
-    accessToken,
-    activeFilter.query,
-  );
+  const { data, isLoading, error, refresh } = useLeaderboard(accessToken);
 
   const entries = data?.entries ?? [];
+  const pinnedUser = data?.current_user_entry ?? null;
+  const allRanked = useMemo(
+    () => buildAllRanked(entries, pinnedUser),
+    [entries, pinnedUser],
+  );
+  const currentUser = useMemo(
+    () => resolveCurrentUser(entries, pinnedUser),
+    [entries, pinnedUser],
+  );
   const podium = entries.slice(0, 3);
-  const rest = entries.slice(3);
-  const showPodium = podium.length === 3;
-  const listEntries = showPodium ? rest : entries;
-  const currentUserOutsideTop = data?.current_user_entry ?? null;
+  const showPodium = podium.length >= 3;
+  const listEntries = showPodium ? entries.slice(3) : entries;
+  const showPinnedUser =
+    pinnedUser && !entries.some((entry) => entry.user_id === pinnedUser.user_id);
+  const headline = currentUser
+    ? competitiveHeadline(currentUser, allRanked)
+    : null;
 
-  // Center the champion: silver, gold, bronze.
   const podiumOrder = useMemo(
     () => (showPodium ? [podium[1], podium[0], podium[2]] : []),
     [podium, showPodium],
@@ -146,39 +404,10 @@ export function LeaderboardScreen({
           />
         </Pressable>
         <View style={styles.titleBlock}>
-          <Text style={styles.eyebrow}>STRONGEST LIFTERS</Text>
-          <Text style={styles.title}>Leaderboard</Text>
+          <Text style={styles.title}>Streak leaderboard</Text>
+          <Text style={styles.subtitle}>Who keeps showing up</Text>
         </View>
         <View style={styles.headerSpacer} />
-      </View>
-
-      <View style={styles.filterRow}>
-        {LIFT_FILTERS.map((filter) => {
-          const isActive = filter.key === filterKey;
-          return (
-            <Pressable
-              key={filter.key}
-              accessibilityRole="button"
-              onPress={() => setFilterKey(filter.key)}
-              style={({ pressed }) => [
-                styles.filterChip,
-                isActive
-                  ? { backgroundColor: accent, borderColor: accent }
-                  : null,
-                pressed ? styles.pressed : null,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.filterChipLabel,
-                  isActive ? styles.filterChipLabelActive : null,
-                ]}
-              >
-                {filter.label}
-              </Text>
-            </Pressable>
-          );
-        })}
       </View>
 
       <ScrollView
@@ -196,15 +425,15 @@ export function LeaderboardScreen({
       >
         {isLoading ? (
           <View style={styles.stateWrap}>
-            <ActivityIndicator color={accent} size="large" />
-            <Text style={styles.stateText}>Ranking the strongest…</Text>
+            <ActivityIndicator color={accent} size="small" />
+            <Text style={styles.stateText}>Loading…</Text>
           </View>
         ) : error ? (
           <View style={styles.stateWrap}>
             <Ionicons
               color={theme.colors.textMuted}
               name="cloud-offline-outline"
-              size={30}
+              size={24}
             />
             <Text style={styles.stateText} translate={false}>
               {error}
@@ -214,166 +443,92 @@ export function LeaderboardScreen({
               onPress={refresh}
               style={({ pressed }) => [
                 styles.retryButton,
-                { borderColor: accent },
                 pressed ? styles.pressed : null,
               ]}
             >
-              <Text style={[styles.retryLabel, { color: accent }]}>
-                Try again
-              </Text>
+              <Text style={styles.retryLabel}>Try again</Text>
             </Pressable>
           </View>
         ) : entries.length === 0 ? (
           <View style={styles.stateWrap}>
-            <Ionicons color={theme.colors.textMuted} name="trophy-outline" size={30} />
             <Text style={styles.stateText}>
-              No lifts logged yet for this movement. Finish a workout to claim
-              the top spot.
+              No streaks yet. Finish a workout today to claim the top spot.
             </Text>
           </View>
         ) : (
           <>
+            {currentUser && headline ? (
+              <View style={[styles.heroCard, { borderColor: accent }]}>
+                <View style={styles.heroTop}>
+                  <View>
+                    <Text style={styles.heroTitle} translate={false}>
+                      {headline.title}
+                    </Text>
+                    <Text style={styles.heroDetail} translate={false}>
+                      {headline.detail}
+                    </Text>
+                  </View>
+                  <StreakBadge
+                    accent={accent}
+                    days={currentUser.current_streak_days}
+                    large
+                  />
+                </View>
+                <Text style={styles.heroFoot} translate={false}>
+                  Rank #{currentUser.rank} · {currentUser.total_workouts} total
+                  workouts
+                </Text>
+              </View>
+            ) : null}
+
             {showPodium ? (
               <View style={styles.podiumRow}>
-                {podiumOrder.map((entry) => {
-                  const medalIndex = entry.rank - 1;
-                  const isChampion = entry.rank === 1;
-                  return (
-                    <View
-                      key={entry.user_id}
-                      style={[
-                        styles.podiumSlot,
-                        isChampion ? styles.podiumSlotChampion : null,
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.podiumAvatarRing,
-                          {
-                            borderColor:
-                              MEDAL_COLORS[medalIndex] ?? theme.colors.border,
-                          },
-                          isChampion ? styles.podiumAvatarRingChampion : null,
-                        ]}
-                      >
-                        <Avatar
-                          entry={entry}
-                          size={isChampion ? 74 : 58}
-                          theme={theme}
-                        />
-                      </View>
-                      <View
-                        style={[
-                          styles.podiumRankBadge,
-                          {
-                            backgroundColor:
-                              MEDAL_COLORS[medalIndex] ?? theme.colors.border,
-                          },
-                        ]}
-                      >
-                        <Text style={styles.podiumRankBadgeText} translate={false}>
-                          {entry.rank}
-                        </Text>
-                      </View>
-                      <Text
-                        numberOfLines={1}
-                        style={styles.podiumName}
-                        translate={false}
-                      >
-                        {displayName(entry)}
-                      </Text>
-                      <Text style={styles.podiumScore} translate={false}>
-                        {Math.round(entry.estimated_one_rm_lbs)} lb
-                      </Text>
-                      <Text
-                        numberOfLines={1}
-                        style={styles.podiumLift}
-                        translate={false}
-                      >
-                        {bestLiftLine(entry)}
-                      </Text>
-                    </View>
-                  );
-                })}
+                {podiumOrder.map((entry) => (
+                  <PodiumCard
+                    key={entry.user_id}
+                    accent={accent}
+                    entry={entry}
+                    styles={styles}
+                    theme={theme}
+                  />
+                ))}
               </View>
             ) : null}
 
-            {showPodium && listEntries.length > 0 ? (
-              <Text style={styles.sectionLabel}>TOP 50</Text>
+            {listEntries.length > 0 ? (
+              <View style={styles.listCard}>
+                {listEntries.map((entry, index) => (
+                  <LeaderboardRow
+                    key={entry.user_id}
+                    accent={accent}
+                    entry={entry}
+                    showDivider={index > 0}
+                    styles={styles}
+                    theme={theme}
+                  />
+                ))}
+              </View>
             ) : null}
 
-            <View style={styles.listCard}>
-              {listEntries.map((entry, index) => (
-                <View
-                  key={entry.user_id}
-                  style={[
-                    styles.row,
-                    index > 0 ? styles.rowDivider : null,
-                    entry.is_current_user
-                      ? [styles.rowCurrentUser, { borderColor: accent }]
-                      : null,
-                  ]}
-                >
-                  <Text style={styles.rowRank} translate={false}>
-                    {entry.rank}
-                  </Text>
-                  <Avatar entry={entry} size={40} theme={theme} />
-                  <View style={styles.rowInfo}>
-                    <Text
-                      numberOfLines={1}
-                      style={styles.rowName}
-                      translate={false}
-                    >
-                      {displayName(entry)}
-                      {entry.is_current_user ? "  (You)" : ""}
-                    </Text>
-                    <Text
-                      numberOfLines={1}
-                      style={styles.rowLift}
-                      translate={false}
-                    >
-                      {bestLiftLine(entry)}
-                    </Text>
-                  </View>
-                  <View style={styles.rowScoreWrap}>
-                    <Text style={[styles.rowScore, { color: accent }]} translate={false}>
-                      {Math.round(entry.estimated_one_rm_lbs)}
-                    </Text>
-                    <Text style={styles.rowScoreUnit}>lb est. 1RM</Text>
-                  </View>
-                </View>
-              ))}
-            </View>
-
-            {currentUserOutsideTop ? (
-              <View style={[styles.yourRankCard, { borderColor: accent }]}>
-                <Text style={styles.rowRank} translate={false}>
-                  {currentUserOutsideTop.rank}
-                </Text>
-                <Avatar entry={currentUserOutsideTop} size={40} theme={theme} />
-                <View style={styles.rowInfo}>
-                  <Text numberOfLines={1} style={styles.rowName} translate={false}>
-                    {displayName(currentUserOutsideTop)}  (You)
-                  </Text>
-                  <Text numberOfLines={1} style={styles.rowLift} translate={false}>
-                    {bestLiftLine(currentUserOutsideTop)}
-                  </Text>
-                </View>
-                <View style={styles.rowScoreWrap}>
-                  <Text style={[styles.rowScore, { color: accent }]} translate={false}>
-                    {Math.round(currentUserOutsideTop.estimated_one_rm_lbs)}
-                  </Text>
-                  <Text style={styles.rowScoreUnit}>lb est. 1RM</Text>
+            {showPinnedUser && pinnedUser ? (
+              <View style={styles.pinnedSection}>
+                <Text style={styles.pinnedLabel}>Your rank</Text>
+                <View style={styles.listCard}>
+                  <LeaderboardRow
+                    accent={accent}
+                    entry={pinnedUser}
+                    showDivider={false}
+                    styles={styles}
+                    theme={theme}
+                  />
                 </View>
               </View>
             ) : null}
 
-            <View style={styles.footNoteWrap}>
-              <Text style={styles.footNote}>
-                Rankings use each lifter's best set, scored as an estimated
-                one-rep max.
-              </Text>
-            </View>
+            <Text style={styles.footNote}>
+              Ranked by active streak, then best streak, then total workouts.
+              Miss a day and your streak resets.
+            </Text>
           </>
         )}
       </ScrollView>
@@ -392,7 +547,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       alignItems: "center",
       paddingHorizontal: 20,
       paddingTop: 8,
-      paddingBottom: 4,
+      paddingBottom: 12,
     },
     backButton: {
       width: 38,
@@ -409,40 +564,16 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     headerSpacer: {
       width: 38,
     },
-    eyebrow: {
-      color: theme.colors.textMuted,
-      fontSize: 11,
-      fontWeight: "700",
-      letterSpacing: 1.4,
-    },
     title: {
       color: theme.colors.textPrimary,
-      fontSize: 22,
-      fontWeight: "800",
-      marginTop: 2,
+      fontFamily: F.bold,
+      fontSize: 18,
     },
-    filterRow: {
-      flexDirection: "row",
-      gap: 8,
-      paddingHorizontal: 20,
-      paddingVertical: 14,
-    },
-    filterChip: {
-      flex: 1,
-      alignItems: "center",
-      paddingVertical: 9,
-      borderRadius: theme.radii.large,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      backgroundColor: theme.colors.surface,
-    },
-    filterChipLabel: {
-      color: theme.colors.textSecondary,
+    subtitle: {
+      color: theme.colors.textMuted,
+      fontFamily: F.regular,
       fontSize: 13,
-      fontWeight: "700",
-    },
-    filterChipLabelActive: {
-      color: "#FFFFFF",
+      marginTop: 2,
     },
     scroll: {
       flex: 1,
@@ -453,87 +584,92 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     stateWrap: {
       alignItems: "center",
-      gap: 12,
-      paddingVertical: 64,
+      gap: 10,
+      paddingVertical: 56,
       paddingHorizontal: 24,
     },
     stateText: {
       color: theme.colors.textSecondary,
+      fontFamily: F.regular,
       fontSize: 14,
       textAlign: "center",
       lineHeight: 20,
     },
     retryButton: {
-      borderWidth: 1.5,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
       borderRadius: theme.radii.large,
-      paddingHorizontal: 20,
-      paddingVertical: 9,
+      paddingHorizontal: 16,
+      paddingVertical: 8,
+      marginTop: 4,
     },
     retryLabel: {
+      color: theme.colors.textPrimary,
+      fontFamily: F.medium,
       fontSize: 14,
-      fontWeight: "700",
+    },
+    heroCard: {
+      backgroundColor: theme.colors.surface,
+      borderRadius: theme.radii.large,
+      borderWidth: 1,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      marginBottom: 16,
+      gap: 10,
+    },
+    heroTop: {
+      alignItems: "flex-start",
+      flexDirection: "row",
+      gap: 12,
+      justifyContent: "space-between",
+    },
+    heroTitle: {
+      color: theme.colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 16,
+    },
+    heroDetail: {
+      color: theme.colors.textSecondary,
+      fontFamily: F.regular,
+      fontSize: 13,
+      lineHeight: 18,
+      marginTop: 4,
+      maxWidth: 220,
+    },
+    heroFoot: {
+      color: theme.colors.textMuted,
+      fontFamily: F.regular,
+      fontSize: 12,
     },
     podiumRow: {
-      flexDirection: "row",
       alignItems: "flex-end",
-      justifyContent: "space-between",
+      flexDirection: "row",
       gap: 8,
-      paddingTop: 10,
-      paddingBottom: 20,
+      justifyContent: "space-between",
+      marginBottom: 16,
     },
-    podiumSlot: {
+    podiumCard: {
+      alignItems: "center",
+      backgroundColor: theme.colors.surface,
+      borderColor: theme.colors.borderSoft,
+      borderRadius: theme.radii.large,
+      borderWidth: 1,
       flex: 1,
-      alignItems: "center",
+      gap: 6,
+      paddingBottom: 12,
+      paddingHorizontal: 6,
+      paddingTop: 10,
     },
-    podiumSlotChampion: {
-      marginBottom: 14,
-    },
-    podiumAvatarRing: {
-      borderWidth: 2.5,
-      borderRadius: 999,
-      padding: 3,
-    },
-    podiumAvatarRingChampion: {
-      borderWidth: 3,
-    },
-    podiumRankBadge: {
-      width: 22,
-      height: 22,
-      borderRadius: 11,
-      alignItems: "center",
-      justifyContent: "center",
-      marginTop: -12,
-    },
-    podiumRankBadgeText: {
-      color: "#1A1206",
+    podiumRank: {
+      fontFamily: F.bold,
       fontSize: 12,
-      fontWeight: "800",
     },
     podiumName: {
       color: theme.colors.textPrimary,
-      fontSize: 13,
-      fontWeight: "700",
-      marginTop: 6,
+      fontFamily: F.medium,
+      fontSize: 12,
       maxWidth: "100%",
-    },
-    podiumScore: {
-      color: theme.colors.textPrimary,
-      fontSize: 17,
-      fontWeight: "800",
-      marginTop: 1,
-    },
-    podiumLift: {
-      color: theme.colors.textMuted,
-      fontSize: 11,
-      marginTop: 1,
-      maxWidth: "100%",
-    },
-    sectionLabel: {
-      color: theme.colors.textMuted,
-      fontSize: 11,
-      fontWeight: "700",
-      letterSpacing: 1.2,
-      marginBottom: 8,
+      textAlign: "center",
     },
     listCard: {
       backgroundColor: theme.colors.surface,
@@ -549,19 +685,21 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       paddingHorizontal: 14,
       paddingVertical: 12,
     },
+    rowTop: {
+      backgroundColor: theme.colors.surfaceMuted,
+    },
     rowDivider: {
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: theme.colors.borderSoft,
     },
     rowCurrentUser: {
       backgroundColor: theme.colors.surfaceMuted,
-      borderLeftWidth: 3,
     },
     rowRank: {
-      width: 26,
+      width: 24,
       color: theme.colors.textMuted,
+      fontFamily: F.bold,
       fontSize: 14,
-      fontWeight: "800",
       textAlign: "center",
     },
     rowInfo: {
@@ -570,45 +708,32 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     rowName: {
       color: theme.colors.textPrimary,
+      fontFamily: F.medium,
       fontSize: 15,
-      fontWeight: "700",
     },
-    rowLift: {
+    rowDetail: {
       color: theme.colors.textMuted,
+      fontFamily: F.regular,
       fontSize: 12,
-      marginTop: 1,
+      marginTop: 2,
     },
-    rowScoreWrap: {
-      alignItems: "flex-end",
+    pinnedSection: {
+      marginTop: 16,
+      gap: 8,
     },
-    rowScore: {
-      fontSize: 17,
-      fontWeight: "800",
-    },
-    rowScoreUnit: {
+    pinnedLabel: {
       color: theme.colors.textMuted,
-      fontSize: 10,
-      fontWeight: "600",
-    },
-    yourRankCard: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 12,
-      marginTop: 12,
-      paddingHorizontal: 14,
-      paddingVertical: 12,
-      backgroundColor: theme.colors.surfaceMuted,
-      borderRadius: theme.radii.large,
-      borderWidth: 1.5,
-    },
-    footNoteWrap: {
-      marginTop: 18,
+      fontFamily: F.medium,
+      fontSize: 12,
+      paddingHorizontal: 2,
     },
     footNote: {
       color: theme.colors.textMuted,
-      fontSize: 11,
+      fontFamily: F.regular,
+      fontSize: 12,
       textAlign: "center",
-      lineHeight: 16,
+      lineHeight: 17,
+      marginTop: 16,
     },
     pressed: {
       opacity: 0.75,

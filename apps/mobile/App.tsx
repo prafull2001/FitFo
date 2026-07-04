@@ -394,6 +394,7 @@ import { SavedLibraryScreen } from "./src/screens/SavedLibraryScreen";
 import { SavedWorkoutsScreen } from "./src/screens/SavedWorkoutsScreen";
 import { LeaderboardScreen } from "./src/screens/LeaderboardScreen";
 import { LeaderboardFab } from "./src/components/LeaderboardFab";
+import { refreshStreakLeaderboard } from "./src/hooks/useLeaderboard";
 import { CreatorWorkoutsScreen } from "./src/screens/CreatorWorkoutsScreen";
 import { CreatorWorkoutLibraryScreen } from "./src/screens/CreatorWorkoutLibraryScreen";
 import { type CreatorWorkoutCatalog } from "./src/lib/creatorWorkouts";
@@ -6942,6 +6943,7 @@ export default function App() {
           onOpenPublicLives={openPublicLives}
         />
         <LeaderboardFab
+          onDragRefresh={() => refreshStreakLeaderboard(accessToken)}
           onPress={() => setHubSubpage("leaderboard")}
           themeMode={themeMode}
         />

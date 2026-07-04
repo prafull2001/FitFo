@@ -32,6 +32,7 @@ def _db(rooms=None, messages=None, clients=None, coaches=None):
             ],
             "coaching_chat_rooms": rooms or [],
             "coaching_chat_messages": messages or [],
+            "coaching_chat_message_likes": [],
             "coaching_chat_thread_reads": [],
             "coaching_chat_member_mutes": [],
             "coaching_messages": [],
@@ -403,6 +404,42 @@ class CoachChatServiceTests(unittest.TestCase):
         ]
         assert out["messages"][0]["author"]["name"] == "Jacob"
         assert out["messages"][1]["author"]["name"] == "Nuno"
+
+
+class MessageLikeTests(unittest.TestCase):
+    def test_toggle_like_for_coach(self) -> None:
+        from app.services import coaching_chat as svc
+
+        db = _db(
+            messages=[
+                {
+                    "id": "msg-1",
+                    "coach_id": "coach-1",
+                    "chat_kind": "general",
+                    "client_id": None,
+                    "sender_is_coach": False,
+                    "sender_client_id": "client-1",
+                    "content": "Great session",
+                    "created_at": "2026-07-02T19:00:00Z",
+                }
+            ],
+            rooms=[_general_room()],
+        )
+        with _wired(db):
+            first = svc.toggle_message_like_for_coach("coach-1", "msg-1")
+            second = svc.toggle_message_like_for_coach("coach-1", "msg-1")
+            thread = svc.get_room_messages_for_coach("coach-1", "room-general")
+
+        assert first == {"message_id": "msg-1", "liked": True, "like_count": 1}
+        assert second == {"message_id": "msg-1", "liked": False, "like_count": 0}
+        assert thread["messages"][0]["like_count"] == 0
+        assert thread["messages"][0]["liked_by_me"] is False
+
+        with _wired(db):
+            svc.toggle_message_like_for_coach("coach-1", "msg-1")
+            thread = svc.get_room_messages_for_coach("coach-1", "room-general")
+        assert thread["messages"][0]["like_count"] == 1
+        assert thread["messages"][0]["liked_by_me"] is True
 
 
 class CoachChatRouterTests(unittest.TestCase):

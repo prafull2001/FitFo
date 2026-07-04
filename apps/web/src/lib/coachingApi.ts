@@ -749,6 +749,8 @@ export interface CoachRoomChatMessage {
   message_type: string;
   attachments: CoachRoomChatAttachment[];
   author: { id: string; name: string; is_coach?: boolean; client_id?: string };
+  like_count?: number;
+  liked_by_me?: boolean;
 }
 
 export interface CoachMemberMute {
@@ -818,6 +820,17 @@ export function deleteRoomMessage(roomId: string, messageId: string): Promise<vo
   return request<void>(
     `/me/chat/rooms/${encodeURIComponent(roomId)}/messages/${encodeURIComponent(messageId)}`,
     { method: "DELETE", auth: "coach" },
+  );
+}
+
+export function toggleCoachChatMessageLike(messageId: string): Promise<{
+  message_id: string;
+  liked: boolean;
+  like_count: number;
+}> {
+  return request<{ message_id: string; liked: boolean; like_count: number }>(
+    `/me/chat/messages/${encodeURIComponent(messageId)}/like`,
+    { method: "POST", auth: "coach" },
   );
 }
 
