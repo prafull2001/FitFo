@@ -26,7 +26,7 @@ const CREATORS: Creator[] = [
     name: "Jacob",
     role: "Hypertrophy Coach",
     handle: "@jacoboestreichercoaching",
-    followers: 1_500_000,
+    followers: 1_600_000,
     src: "/assets/team/jacob.jpg",
     instagram: "https://www.instagram.com/jacoboestreichercoaching/",
     tiktok: "https://www.tiktok.com/@jacoboestreichercoaching?lang=en",
@@ -51,7 +51,7 @@ const CREATORS: Creator[] = [
   },
 ];
 
-const TEAM_COMBINED_FOLLOWERS = "2.5M+";
+const TEAM_COMBINED_FOLLOWERS = "2.6M+";
 
 function formatFollowers(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
