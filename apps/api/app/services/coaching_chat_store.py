@@ -24,6 +24,29 @@ _LOG = logging.getLogger(__name__)
 
 CHAT_KINDS = ("announcement", "general", "ask", "direct")
 
+_LIKES_TABLE_MISSING = False
+
+
+def _is_missing_likes_table(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    return "coaching_chat_message_likes" in text and (
+        "pgrst205" in text
+        or "schema cache" in text
+        or "could not find the table" in text
+    )
+
+
+def _mark_likes_table_missing(exc: BaseException) -> None:
+    global _LIKES_TABLE_MISSING
+    if _LIKES_TABLE_MISSING:
+        return
+    _LIKES_TABLE_MISSING = True
+    _LOG.warning(
+        "coaching_chat_message_likes is missing; chat likes disabled until "
+        "apps/api/sql/088_coaching_chat_message_likes.sql is applied: %s",
+        exc,
+    )
+
 _MESSAGE_SELECT = (
     "id, coach_id, chat_kind, client_id, sender_is_coach, sender_client_id, "
     "content, media_url, media_type, media_filename, created_at"
@@ -478,15 +501,23 @@ def like_counts(message_ids: Iterable[str]) -> Dict[str, int]:
     ids = sorted({str(mid) for mid in message_ids if mid})
     if not ids:
         return {}
-    rows = (
-        get_coaching_supabase()
-        .table("coaching_chat_message_likes")
-        .select("message_id")
-        .in_("message_id", ids)
-        .execute()
-        .data
-        or []
-    )
+    if _LIKES_TABLE_MISSING:
+        return {mid: 0 for mid in ids}
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_chat_message_likes")
+            .select("message_id")
+            .in_("message_id", ids)
+            .execute()
+            .data
+            or []
+        )
+    except Exception as exc:  # noqa: BLE001
+        if _is_missing_likes_table(exc):
+            _mark_likes_table_missing(exc)
+            return {mid: 0 for mid in ids}
+        raise
     counts: Dict[str, int] = {mid: 0 for mid in ids}
     for row in rows:
         mid = str(row.get("message_id") or "")
@@ -504,6 +535,8 @@ def liked_message_ids(
     ids = sorted({str(mid) for mid in message_ids if mid})
     if not ids or (not profile_id and not coach_id):
         return set()
+    if _LIKES_TABLE_MISSING:
+        return set()
     query = (
         get_coaching_supabase()
         .table("coaching_chat_message_likes")
@@ -514,7 +547,13 @@ def liked_message_ids(
         query = query.eq("coach_id", coach_id)
     else:
         query = query.eq("profile_id", profile_id)
-    rows = query.execute().data or []
+    try:
+        rows = query.execute().data or []
+    except Exception as exc:  # noqa: BLE001
+        if _is_missing_likes_table(exc):
+            _mark_likes_table_missing(exc)
+            return set()
+        raise
     return {str(row.get("message_id") or "") for row in rows if row.get("message_id")}
 
 
@@ -555,6 +594,8 @@ def toggle_message_like(
 ) -> Dict[str, Any]:
     if bool(profile_id) == bool(coach_id):
         raise ValueError("single_liker_required")
+    if _LIKES_TABLE_MISSING:
+        return {"message_id": message_id, "liked": False, "like_count": 0}
     supa = get_coaching_supabase()
     query = (
         supa.table("coaching_chat_message_likes")
@@ -565,27 +606,33 @@ def toggle_message_like(
         query = query.eq("coach_id", coach_id)
     else:
         query = query.eq("profile_id", profile_id)
-    existing = query.limit(1).execute().data or []
-    if existing:
-        delete_query = (
-            supa.table("coaching_chat_message_likes")
-            .delete()
-            .eq("message_id", message_id)
-        )
-        if coach_id:
-            delete_query = delete_query.eq("coach_id", coach_id)
+    try:
+        existing = query.limit(1).execute().data or []
+        if existing:
+            delete_query = (
+                supa.table("coaching_chat_message_likes")
+                .delete()
+                .eq("message_id", message_id)
+            )
+            if coach_id:
+                delete_query = delete_query.eq("coach_id", coach_id)
+            else:
+                delete_query = delete_query.eq("profile_id", profile_id)
+            delete_query.execute()
+            liked = False
         else:
-            delete_query = delete_query.eq("profile_id", profile_id)
-        delete_query.execute()
-        liked = False
-    else:
-        payload: Dict[str, Any] = {"message_id": message_id}
-        if coach_id:
-            payload["coach_id"] = coach_id
-        else:
-            payload["profile_id"] = profile_id
-        supa.table("coaching_chat_message_likes").insert(payload).execute()
-        liked = True
+            payload: Dict[str, Any] = {"message_id": message_id}
+            if coach_id:
+                payload["coach_id"] = coach_id
+            else:
+                payload["profile_id"] = profile_id
+            supa.table("coaching_chat_message_likes").insert(payload).execute()
+            liked = True
+    except Exception as exc:  # noqa: BLE001
+        if _is_missing_likes_table(exc):
+            _mark_likes_table_missing(exc)
+            return {"message_id": message_id, "liked": False, "like_count": 0}
+        raise
     count = like_counts([message_id]).get(message_id, 0)
     return {"message_id": message_id, "liked": liked, "like_count": count}
 

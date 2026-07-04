@@ -16,7 +16,23 @@ JACOB_SHOWCASE_EMAIL = "jacob@fitfo.app"
 JACOB_SHOWCASE_STREAK_DAYS = 50
 JACOB_SHOWCASE_FALLBACK_NAME = "Jacob Oestreicher"
 JACOB_SHOWCASE_FALLBACK_USERNAME = "jacoboestreichercoaching"
-JACOB_SHOWCASE_FALLBACK_AVATAR = "/assets/team/jacob1.jpeg"
+JACOB_SHOWCASE_FALLBACK_AVATAR = "https://www.fitfo.app/assets/team/jacob1.jpeg"
+
+
+def _resolve_avatar_url(url: Optional[str]) -> Optional[str]:
+    clean = (url or "").strip()
+    if not clean:
+        return None
+    if clean.startswith(("http://", "https://")):
+        return clean
+    try:
+        from app.services.stripe_billing import public_web_url
+
+        base = public_web_url().rstrip("/")
+    except Exception:
+        base = "https://www.fitfo.app"
+    path = clean if clean.startswith("/") else f"/{clean}"
+    return f"{base}{path}"
 
 
 def jacob_showcase_enabled() -> bool:
@@ -64,9 +80,8 @@ def _build_showcase_entry(
         profile.get("full_name")
         or JACOB_SHOWCASE_FALLBACK_NAME
     )
-    avatar_url = (
-        profile.get("avatar_url")
-        or JACOB_SHOWCASE_FALLBACK_AVATAR
+    avatar_url = _resolve_avatar_url(
+        profile.get("avatar_url") or JACOB_SHOWCASE_FALLBACK_AVATAR,
     )
     if real:
         if real.username:
@@ -74,7 +89,7 @@ def _build_showcase_entry(
         if real.full_name:
             full_name = real.full_name
         if real.avatar_url:
-            avatar_url = real.avatar_url
+            avatar_url = _resolve_avatar_url(real.avatar_url)
 
     return LeaderboardEntry(
         rank=1,

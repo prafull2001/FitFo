@@ -59,6 +59,10 @@ class TestLeaderboardShowcase(unittest.TestCase):
         self.assertEqual(result[0].rank, 1)
         self.assertEqual(result[0].user_id, "jacob-id")
         self.assertEqual(result[0].current_streak_days, 50)
+        self.assertTrue(
+            result[0].avatar_url.endswith("/assets/team/jacob1.jpeg"),
+        )
+        self.assertTrue(result[0].avatar_url.startswith("https://"))
         self.assertEqual(result[1].user_id, "alice-id")
         self.assertEqual(result[1].rank, 2)
         self.assertEqual(result[2].user_id, "bob-id")
@@ -115,6 +119,19 @@ class TestLeaderboardShowcase(unittest.TestCase):
         )
         self.assertEqual(result, entries)
         self.assertIsNone(pinned)
+
+    def test_resolve_avatar_url_absolutizes_relative_paths(self):
+        resolved = leaderboard_showcase._resolve_avatar_url(
+            "/assets/team/jacob1.jpeg",
+        )
+        self.assertTrue(resolved.startswith("https://"))
+        self.assertTrue(resolved.endswith("/assets/team/jacob1.jpeg"))
+        self.assertEqual(
+            leaderboard_showcase._resolve_avatar_url(
+                "https://cdn.example.com/jacob.jpg",
+            ),
+            "https://cdn.example.com/jacob.jpg",
+        )
 
 
 if __name__ == "__main__":

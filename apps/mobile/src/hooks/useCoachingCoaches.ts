@@ -2,7 +2,9 @@ import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 
 import { getCoachingCoaches, getCreatorWorkouts } from "../lib/api";
+import type { CoachingCoachApi, CreatorWorkoutApiCreator } from "../lib/api";
 import {
+  buildCatalogFromCoachingCoaches,
   mergeCoachingAndCreatorCatalogs,
   type CreatorWorkoutCatalog,
 } from "../lib/creatorWorkouts";
@@ -44,30 +46,62 @@ function getSnapshot(): CatalogSnapshot {
   return snapshot;
 }
 
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : "Failed to load coaches";
+}
+
 async function loadCoaches({ force = false }: { force?: boolean } = {}) {
   if (inflight && !force) {
     return inflight;
   }
 
   inflight = (async () => {
+    snapshot = { ...snapshot, loading: true, error: null };
+    emit();
+
+    let coachingCoaches: CoachingCoachApi[] = [];
+    let creatorRows: CreatorWorkoutApiCreator[] = [];
+    let coachingError: string | null = null;
+    let libraryError: string | null = null;
+
     try {
-      const [coachingData, workoutData] = await Promise.all([
-        getCoachingCoaches(),
-        getCreatorWorkouts(),
-      ]);
+      try {
+        const coachingData = await getCoachingCoaches();
+        coachingCoaches = coachingData.coaches ?? [];
+        if (coachingCoaches.length > 0) {
+          snapshot = {
+            catalog: buildCatalogFromCoachingCoaches(coachingCoaches),
+            loading: true,
+            error: null,
+          };
+          emit();
+        }
+      } catch (err) {
+        coachingError = errorMessage(err);
+      }
+
+      try {
+        const workoutData = await getCreatorWorkouts();
+        creatorRows = workoutData.creators ?? [];
+      } catch (err) {
+        libraryError = errorMessage(err);
+      }
+
+      const catalog =
+        coachingCoaches.length > 0 || creatorRows.length > 0
+          ? mergeCoachingAndCreatorCatalogs(coachingCoaches, creatorRows)
+          : snapshot.catalog;
+
       snapshot = {
-        catalog: mergeCoachingAndCreatorCatalogs(
-          coachingData.coaches,
-          workoutData.creators,
-        ),
+        catalog,
         loading: false,
-        error: null,
+        error: catalog.length > 0 ? null : coachingError ?? libraryError,
       };
     } catch (err) {
       snapshot = {
         catalog: snapshot.catalog,
         loading: false,
-        error: err instanceof Error ? err.message : "Failed to load coaches",
+        error: errorMessage(err),
       };
     } finally {
       inflight = null;
