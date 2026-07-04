@@ -1928,8 +1928,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     hubQuickLinkRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 14,
-      paddingVertical: 12,
+      gap: 16,
+      paddingVertical: 14,
       paddingHorizontal: 2,
     },
     hubQuickLinkIcon: {
@@ -2159,7 +2159,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     listRowTextBlock: {
       flex: 1,
-      gap: 2,
+      gap: 3,
     },
     listRowTitle: {
       color: theme.colors.textPrimary,
