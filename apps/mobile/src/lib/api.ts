@@ -53,6 +53,8 @@ import type {
   CoachingIntakeSubmission,
 } from "../types";
 
+import Constants from "expo-constants";
+
 import type { RevenueCatSyncSubscriptionSnapshot } from "./revenueCat";
 
 export function logRevenueCatSyncError(
@@ -76,8 +78,31 @@ export function logRevenueCatSyncError(
   log(`[RevenueCat] ${context}`, payload);
 }
 
-const API_BASE = process.env.EXPO_PUBLIC_API_URL || "http://localhost:8000";
+const PRODUCTION_API_BASE = "https://api.fitfo.app";
 const LOCAL_DEV_API_BASE = "http://localhost:8000";
+
+function trimTrailingSlash(url: string): string {
+  return url.replace(/\/$/, "");
+}
+
+/** Resolve API host — env at build time, app.config extra, then safe release default. */
+export function getApiBaseUrl(): string {
+  const fromEnv = (process.env.EXPO_PUBLIC_API_URL ?? "").trim();
+  if (fromEnv) {
+    return trimTrailingSlash(fromEnv);
+  }
+  const extra = Constants.expoConfig?.extra as Record<string, unknown> | undefined;
+  const fromExtra = typeof extra?.apiUrl === "string" ? extra.apiUrl.trim() : "";
+  if (fromExtra) {
+    return trimTrailingSlash(fromExtra);
+  }
+  if (__DEV__) {
+    return LOCAL_DEV_API_BASE;
+  }
+  return PRODUCTION_API_BASE;
+}
+
+const API_BASE = getApiBaseUrl();
 
 export interface AppVersionRequirementsResponse {
   minimum_supported_version: string;

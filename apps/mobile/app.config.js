@@ -145,6 +145,7 @@ export default {
       "./plugins/withGoogleSignInPodfile.js",
     ],
     extra: {
+      apiUrl: process.env.EXPO_PUBLIC_API_URL?.trim() || "https://api.fitfo.app",
       universalLinkHost: universalLinkHost,
       facebookAppId: process.env.EXPO_PUBLIC_FACEBOOK_APP_ID ?? "",
       minimumSupportedVersion:

@@ -4,7 +4,6 @@ import { AppState } from "react-native";
 import { getCoachingCoaches, getCreatorWorkouts } from "../lib/api";
 import type { CoachingCoachApi, CreatorWorkoutApiCreator } from "../lib/api";
 import {
-  buildCatalogFromCoachingCoaches,
   mergeCoachingAndCreatorCatalogs,
   type CreatorWorkoutCatalog,
 } from "../lib/creatorWorkouts";
@@ -24,7 +23,7 @@ type CatalogSnapshot = {
 
 let snapshot: CatalogSnapshot = {
   catalog: [],
-  loading: true,
+  loading: false,
   error: null,
 };
 
@@ -56,7 +55,12 @@ async function loadCoaches({ force = false }: { force?: boolean } = {}) {
   }
 
   inflight = (async () => {
-    snapshot = { ...snapshot, loading: true, error: null };
+    const hadCatalog = snapshot.catalog.length > 0;
+    snapshot = {
+      ...snapshot,
+      loading: !hadCatalog,
+      error: null,
+    };
     emit();
 
     let coachingCoaches: CoachingCoachApi[] = [];
@@ -65,32 +69,29 @@ async function loadCoaches({ force = false }: { force?: boolean } = {}) {
     let libraryError: string | null = null;
 
     try {
-      try {
-        const coachingData = await getCoachingCoaches();
-        coachingCoaches = coachingData.coaches ?? [];
-        if (coachingCoaches.length > 0) {
-          snapshot = {
-            catalog: buildCatalogFromCoachingCoaches(coachingCoaches),
-            loading: true,
-            error: null,
-          };
-          emit();
-        }
-      } catch (err) {
-        coachingError = errorMessage(err);
+      const [coachingResult, libraryResult] = await Promise.allSettled([
+        getCoachingCoaches(),
+        getCreatorWorkouts(),
+      ]);
+
+      if (coachingResult.status === "fulfilled") {
+        coachingCoaches = coachingResult.value.coaches ?? [];
+      } else {
+        coachingError = errorMessage(coachingResult.reason);
       }
 
-      try {
-        const workoutData = await getCreatorWorkouts();
-        creatorRows = workoutData.creators ?? [];
-      } catch (err) {
-        libraryError = errorMessage(err);
+      if (libraryResult.status === "fulfilled") {
+        creatorRows = libraryResult.value.creators ?? [];
+      } else {
+        libraryError = errorMessage(libraryResult.reason);
       }
 
       const catalog =
         coachingCoaches.length > 0 || creatorRows.length > 0
           ? mergeCoachingAndCreatorCatalogs(coachingCoaches, creatorRows)
-          : snapshot.catalog;
+          : hadCatalog
+            ? snapshot.catalog
+            : [];
 
       snapshot = {
         catalog,
@@ -112,8 +113,6 @@ async function loadCoaches({ force = false }: { force?: boolean } = {}) {
   return inflight;
 }
 
-void loadCoaches();
-
 export async function refetchCoachingCoaches(): Promise<void> {
   await loadCoaches({ force: true });
 }
@@ -127,15 +126,15 @@ export function useCoachingCoaches(): UseCoachingCoachesReturn {
   const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
   useEffect(() => {
-    if (!state.loading && !inflight) {
-      return;
-    }
     void loadCoaches();
-  }, [state.loading]);
+  }, []);
 
   useEffect(() => {
     const sub = AppState.addEventListener("change", (next) => {
-      if (next === "active" && snapshot.error) {
+      if (
+        next === "active" &&
+        (snapshot.error || (snapshot.catalog.length === 0 && !snapshot.loading))
+      ) {
         void loadCoaches({ force: true });
       }
     });
