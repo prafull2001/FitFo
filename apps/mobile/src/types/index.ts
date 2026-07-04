@@ -820,6 +820,8 @@ export interface LeaderboardResponse {
   current_user_entry?: LeaderboardEntry | null;
   /** Total users ranked on the streak leaderboard. */
   total_participants?: number;
+  /** Total registered FitFo users. */
+  total_users?: number;
 }
 
 export interface ExerciseFormGuideData {

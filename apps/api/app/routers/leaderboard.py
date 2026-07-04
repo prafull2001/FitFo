@@ -60,10 +60,12 @@ def get_streak_leaderboard(
             viewer_id=profile_id,
             limit=limit,
         )
+        total_users = supabase_db.fetch_total_user_count()
         return LeaderboardResponse(
             entries=entries,
             current_user_entry=current_user_entry,
             total_participants=total_participants,
+            total_users=total_users,
         )
     except supabase_db.SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc

@@ -1272,6 +1272,13 @@ def fetch_live_workout_leaderboard(
     return [row for row in (result.data or []) if isinstance(row, dict)]
 
 
+def fetch_total_user_count() -> int:
+    """Total registered profiles — used for community size in the leaderboard header."""
+    supa = get_supabase()
+    result = supa.table("profiles").select("id", count="exact").limit(1).execute()
+    return int(result.count or 0)
+
+
 def upsert_active_workout_presence(
     user_id: str,
     *,

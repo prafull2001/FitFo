@@ -49,8 +49,6 @@ function formatDownloadCountLabel(total: number): string {
   return `${total.toLocaleString()}+`;
 }
 
-const LEADERBOARD_DOWNLOAD_LABEL = formatDownloadCountLabel(LEADERBOARD_COMMUNITY_SIZE);
-
 type ProfileEntry = {
   user_id: string;
   username?: string | null;
@@ -948,6 +946,11 @@ export function LeaderboardScreen({
   const headline = currentUser
     ? competitiveHeadline(currentUser, allRanked)
     : null;
+  const totalUsers =
+    streakData?.total_users && streakData.total_users > 0
+      ? streakData.total_users
+      : LEADERBOARD_COMMUNITY_SIZE;
+  const totalUsersLabel = formatDownloadCountLabel(totalUsers);
 
   const podiumOrder = useMemo(
     () => (showPodium ? [podium[1], podium[0], podium[2]] : []),
@@ -988,14 +991,15 @@ export function LeaderboardScreen({
           <View style={styles.titleBlock}>
             <Text style={styles.title}>Leaderboard</Text>
           </View>
-          <View style={[styles.headerSideSpacer, styles.headerStatSlot]}>
+          <View style={styles.headerStatSlot}>
             <View style={styles.headerStatChip}>
               <Text
-                accessibilityLabel={`${LEADERBOARD_COMMUNITY_SIZE.toLocaleString()} downloads`}
+                accessibilityLabel={`${totalUsers.toLocaleString()} total users`}
+                numberOfLines={1}
                 style={styles.headerStatText}
                 translate={false}
               >
-                {LEADERBOARD_DOWNLOAD_LABEL}
+                {totalUsersLabel}
               </Text>
             </View>
           </View>
@@ -1212,13 +1216,17 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       width: 40,
     },
     headerStatSlot: {
+      minWidth: 40,
       alignItems: "flex-end",
       justifyContent: "center",
+      flexShrink: 0,
     },
     headerStatChip: {
       borderRadius: 8,
-      paddingHorizontal: 8,
-      paddingVertical: 4,
+      paddingHorizontal: 7,
+      paddingVertical: 3,
+      alignSelf: "flex-end",
+      flexShrink: 0,
       backgroundColor:
         theme.mode === "dark"
           ? "rgba(255, 255, 255, 0.06)"
@@ -1232,8 +1240,8 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     headerStatText: {
       color: theme.colors.textMuted,
       fontFamily: F.bold,
-      fontSize: 13,
-      letterSpacing: -0.2,
+      fontSize: 12,
+      letterSpacing: -0.1,
     },
     headerCloseButton: {
       alignItems: "center",
