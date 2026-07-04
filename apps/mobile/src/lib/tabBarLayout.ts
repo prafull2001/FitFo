@@ -1,6 +1,8 @@
 import { Platform, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useDeviceInsets } from "./appInsets";
+
 /** Main `BottomNav` pill: row padding + icon wrap (keep in sync with BottomNav). */
 export const BOTTOM_NAV_PILL_HEIGHT = 70;
 
@@ -53,13 +55,19 @@ export function useBottomNavFabBounds(fabSize: number): {
   defaultY: number;
 } {
   const insets = useSafeAreaInsets();
+  const deviceInsets = useDeviceInsets();
   const { height: windowHeight } = useWindowDimensions();
   const bottomInset = bottomNavBottomInset(insets);
   const gapAboveNav = 12;
   const topInset = 8;
 
-  // Content area height — not full window (top safe area is already applied).
-  const containerHeight = windowHeight - insets.top;
+  // Content area height — not full window. The app shell consumes the top
+  // safe area on both platforms, and on Android also the bottom (system nav
+  // bar) inset, so both are outside the container the FAB moves in.
+  const containerHeight =
+    windowHeight -
+    deviceInsets.top -
+    (Platform.OS === "android" ? deviceInsets.bottom : 0);
   const maxY =
     containerHeight - bottomInset - BOTTOM_NAV_PILL_HEIGHT - gapAboveNav - fabSize;
   const minY = topInset;

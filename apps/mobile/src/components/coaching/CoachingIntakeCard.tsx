@@ -12,7 +12,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useDeviceInsets } from "../../lib/appInsets";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 
@@ -541,7 +541,7 @@ export function CoachingIntakeCard({
 }: CoachingIntakeCardProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
-  const insets = useSafeAreaInsets();
+  const insets = useDeviceInsets();
   const { height: windowHeight } = useWindowDimensions();
   const sheetHeight = Math.round(windowHeight * 0.92);
   const [isOpen, setIsOpen] = useState(false);

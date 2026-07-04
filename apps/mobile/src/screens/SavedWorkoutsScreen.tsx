@@ -1273,6 +1273,18 @@ export function SavedWorkoutsScreen({
             >
               <Ionicons color={accent} name="calendar-outline" size={20} />
             </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add workout"
+              hitSlop={10}
+              onPress={onAddWorkout}
+              style={({ pressed }) => [
+                styles.headerScheduleButton,
+                pressed ? styles.bentoPressed : null,
+              ]}
+            >
+              <Ionicons color={accent} name="add" size={24} />
+            </Pressable>
           </View>
         </View>
 

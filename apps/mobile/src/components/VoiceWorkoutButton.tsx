@@ -19,7 +19,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useDeviceInsets } from "../lib/appInsets";
 import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import {
@@ -618,7 +618,7 @@ export function VoiceWorkoutButton({
   }, [cancelEverything, hideTrigger, open, sheetVisible]);
 
   const styles = useMemo(() => makeStyles(theme), [theme]);
-  const insets = useSafeAreaInsets();
+  const insets = useDeviceInsets();
   const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
 
   const isCompactSheet = sheetPresentation === "compact";

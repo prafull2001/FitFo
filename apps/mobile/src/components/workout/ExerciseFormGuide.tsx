@@ -10,7 +10,7 @@ import {
 import { Image } from "expo-image";
 import { VideoView, useVideoPlayer } from "expo-video";
 import { Ionicons } from "@expo/vector-icons";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useDeviceInsets } from "../../lib/appInsets";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
@@ -47,7 +47,7 @@ export function ExerciseFormGuide({
 }: ExerciseFormGuideProps) {
   const theme = getTheme(themeMode);
   const C = theme.colors;
-  const insets = useSafeAreaInsets();
+  const insets = useDeviceInsets();
   const { data, isLoading } = useExerciseFormGuide(exerciseName, exerciseId);
 
   const player = useVideoPlayer(null, (p) => {

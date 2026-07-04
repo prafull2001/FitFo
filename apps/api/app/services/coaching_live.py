@@ -312,7 +312,10 @@ def list_for_member(
 ) -> List[Dict[str, Any]]:
     """Entitlement-gated list of the coach's lives (cancelled excluded), each with
     a derived member-facing status."""
-    require_entitlement(profile_id, coach_id)
+    # Accept entitlements to any duo/community partner coach, matching the
+    # join/chat/question gates — a member entitled through the partner must not
+    # see an empty "no_entitlement" list for sessions they are allowed to join.
+    _require_live_entitlement(profile_id, coach_id)
     out: List[Dict[str, Any]] = []
     for s in _list_sessions_for_community(coach_id):
         status = derive_status(s, now)
@@ -765,7 +768,7 @@ def live_session_stats(coach_id: str, session_id: str) -> Dict[str, Any]:
 
 
 def current_live_for_member(profile_id: str, coach_id: str) -> Dict[str, Any]:
-    require_entitlement(profile_id, coach_id)
+    _require_live_entitlement(profile_id, coach_id)
     session = _get_current_live_across_community(coach_id)
     return session or {"status": "none"}
 

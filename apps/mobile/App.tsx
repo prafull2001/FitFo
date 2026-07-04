@@ -11,6 +11,7 @@ import {
   AppState,
   InteractionManager,
   Linking,
+  Platform,
   Pressable,
   StyleSheet,
   useWindowDimensions,
@@ -21,6 +22,7 @@ import {
   SafeAreaProvider,
   SafeAreaView,
 } from "react-native-safe-area-context";
+import { AppShellInsets } from "./src/lib/appInsets";
 import { Ionicons } from "@expo/vector-icons";
 import {
   Directions,
@@ -7599,7 +7601,18 @@ export default function App() {
       userId={currentUser?.id ?? null}
       onPromptUpgrade={(key) => openUpgradePrompt(key as UpgradePromptKey)}
     >
-      <SafeAreaView edges={["top", "left", "right"]} style={styles.safeArea}>
+      <SafeAreaView
+        edges={
+          // Android is forced edge-to-edge (SDK 54+): also consume the bottom
+          // inset so the system navigation bar is dead space and the whole app
+          // renders above it. Screens see bottom: 0 via AppShellInsets below.
+          Platform.OS === "android"
+            ? ["top", "left", "right", "bottom"]
+            : ["top", "left", "right"]
+        }
+        style={styles.safeArea}
+      >
+      <AppShellInsets>
       <StatusBar style={themeMode === "dark" ? "light" : "dark"} />
       <View style={styles.appShell}>
         {appVersionGate === "blocked" ? (
@@ -8309,6 +8322,7 @@ export default function App() {
         visible={scheduleAgainTarget != null}
         workoutOptions={scheduleWorkoutOptions}
       />
+    </AppShellInsets>
     </SafeAreaView>
     </EntitlementsProvider>
     </GestureHandlerRootView>

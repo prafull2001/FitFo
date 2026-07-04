@@ -12,7 +12,7 @@ import {
   StyleSheet,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useDeviceInsets } from "../lib/appInsets";
 import { Text, TextInput } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -60,7 +60,7 @@ export function ExercisePickerSheet({
 }: ExercisePickerSheetProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
-  const insets = useSafeAreaInsets();
+  const insets = useDeviceInsets();
   const slideAnim = useRef(new Animated.Value(600)).current;
 
   const [muscleFilter, setMuscleFilter] = useState<PickerMuscleFilter>("all");

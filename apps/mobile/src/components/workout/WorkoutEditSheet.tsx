@@ -8,7 +8,7 @@ import {
   StyleSheet,
   Animated,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useDeviceInsets } from "../../lib/appInsets";
 import { Text } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import type { ActiveExercisePreview } from "../../types";
@@ -33,7 +33,7 @@ export default function WorkoutEditSheet({
   onRemove,
   onSwap,
 }: WorkoutEditSheetProps) {
-  const insets = useSafeAreaInsets();
+  const insets = useDeviceInsets();
   const slideAnim = useRef(new Animated.Value(600)).current;
 
   useEffect(() => {

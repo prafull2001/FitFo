@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { Modal, Platform, Pressable, StyleSheet, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useDeviceInsets } from "../../lib/appInsets";
 import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
@@ -44,7 +44,7 @@ export function ChatMediaPickerModal({
 }: ChatMediaPickerModalProps) {
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
-  const insets = useSafeAreaInsets();
+  const insets = useDeviceInsets();
 
   return (
     <Modal animationType="fade" transparent visible={visible} onRequestClose={onClose}>

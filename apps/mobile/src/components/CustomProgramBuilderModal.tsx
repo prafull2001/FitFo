@@ -12,7 +12,7 @@ import {
   StyleSheet,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useDeviceInsets } from "../lib/appInsets";
 import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -234,7 +234,7 @@ export function CustomProgramBuilderModal({
 }: CustomProgramBuilderModalProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
-  const insets = useSafeAreaInsets();
+  const insets = useDeviceInsets();
   const minimumDurationWeeks =
     generationMode === "update"
       ? getProgramCurrentWeek(initialProgram)

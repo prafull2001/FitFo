@@ -1,6 +1,6 @@
 import { Modal, Platform, Pressable, StyleSheet, View } from "react-native";
 import { BlurView } from "expo-blur";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useDeviceInsets } from "../lib/appInsets";
 
 import { ReviewPromptCard, type ReviewPromptContext } from "./ReviewPromptCard";
 import { getTheme, type ThemeMode } from "../theme";
@@ -23,7 +23,7 @@ export function ReviewPromptModal({
   visible: boolean;
   themeMode?: ThemeMode;
 }) {
-  const insets = useSafeAreaInsets();
+  const insets = useDeviceInsets();
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
 

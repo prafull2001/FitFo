@@ -8,7 +8,7 @@ import {
   StyleSheet,
   Animated,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useDeviceInsets } from "../../lib/appInsets";
 import { Text, TextInput } from "../LocalizedText";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Ionicons } from "@expo/vector-icons";
@@ -60,7 +60,7 @@ export default function WorkoutOverviewSheet({
   onReorder,
   onRename,
 }: WorkoutOverviewSheetProps) {
-  const insets = useSafeAreaInsets();
+  const insets = useDeviceInsets();
   const slideAnim = useRef(new Animated.Value(600)).current;
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const sourcePlatform = getImportSourcePlatform(sourceUrl);

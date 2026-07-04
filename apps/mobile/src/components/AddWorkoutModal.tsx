@@ -18,7 +18,7 @@ import {
 import { Text, TextInput } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useDeviceInsets } from "../lib/appInsets";
 
 import { FitfoLoadingAnimation } from "./FitfoLoadingAnimation";
 import { getBrandAccent } from "./WorkoutCard";
@@ -225,7 +225,7 @@ export function AddWorkoutModal({
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
   const { width: screenWidth } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
+  const insets = useDeviceInsets();
   const isCompactPhone = screenWidth <= 430;
   const readClipboardSuggestion = useCallback(async () => {
     try {

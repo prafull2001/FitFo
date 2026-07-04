@@ -7,7 +7,7 @@ import {
   StyleSheet,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useDeviceInsets } from "../../lib/appInsets";
 import { Text } from "../LocalizedText";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
@@ -103,7 +103,7 @@ export default function RestTimerPickerModal({
   onConfirm,
   onClose,
 }: RestTimerPickerModalProps) {
-  const insets = useSafeAreaInsets();
+  const insets = useDeviceInsets();
   const initMins = Math.floor(currentSeconds / 60);
   const initSecs = Math.round((currentSeconds % 60) / 5) * 5; // snap to nearest 5s
 

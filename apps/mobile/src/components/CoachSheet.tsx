@@ -17,7 +17,7 @@ import {
 } from "react-native";
 import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useDeviceInsets } from "../lib/appInsets";
 import CoachChatView from "./CoachChatView";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
@@ -50,7 +50,7 @@ export default function CoachSheet({
   onOpenSuggestFeatures,
 }: CoachSheetProps) {
   const theme = getTheme(themeMode);
-  const insets = useSafeAreaInsets();
+  const insets = useDeviceInsets();
   /** Modals often report 0 bottom inset — use a small fallback only then. */
   const composerBottomInset =
     insets.bottom > 0 ? insets.bottom : Platform.OS === "ios" ? 8 : 6;

@@ -16,7 +16,7 @@ import {
 } from "react-native";
 import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useDeviceInsets } from "../lib/appInsets";
 
 import { WorkoutSchedulePicker } from "./WorkoutSchedulePicker";
 import { useDefaultScheduleTimeMinutes } from "./ScheduleTimePicker";
@@ -194,7 +194,7 @@ export function ScheduleWorkoutModal({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
-  const insets = useSafeAreaInsets();
+  const insets = useDeviceInsets();
   const isReschedule = initialTarget?.mode === "reschedule";
   const upcomingDates = useMemo(() => buildUpcomingDates(14), []);
   const defaultDateIso = upcomingDates[0] ? toIsoDate(upcomingDates[0]) : null;

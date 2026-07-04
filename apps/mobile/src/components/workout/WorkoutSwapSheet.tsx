@@ -8,7 +8,7 @@ import {
   StyleSheet,
   Animated,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useDeviceInsets } from "../../lib/appInsets";
 import { Text, TextInput } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import type { ActiveExercisePreview } from "../../types";
@@ -37,7 +37,7 @@ export default function WorkoutSwapSheet({
   onSwap,
   onEdit,
 }: WorkoutSwapSheetProps) {
-  const insets = useSafeAreaInsets();
+  const insets = useDeviceInsets();
   const slideAnim = useRef(new Animated.Value(600)).current;
   const [query, setQuery] = useState("");
   const inputRef = useRef<TextInput>(null);

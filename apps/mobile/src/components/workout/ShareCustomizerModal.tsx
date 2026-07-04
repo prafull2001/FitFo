@@ -15,7 +15,7 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useDeviceInsets } from "../../lib/appInsets";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
@@ -58,7 +58,7 @@ export function ShareCustomizerModal({
   onClose,
   onShare,
 }: ShareCustomizerModalProps) {
-  const insets = useSafeAreaInsets();
+  const insets = useDeviceInsets();
   const { height, width } = useWindowDimensions();
   const storyCaptureRef = useRef<View>(null);
   const [highlightedSetId, setHighlightedSetId] = useState<string | null>(null);
