@@ -6,7 +6,7 @@ import { Nav } from "@/components/site/Nav";
 export const metadata: Metadata = {
   title: "Privacy Policy",
   description:
-    "Fitfo privacy policy covering workout imports, account data, SMS sign-in, Apple Sign-In, app subscriptions (Apple), coaching subscriptions and card holds (Stripe), saved workouts, logged sessions, and account deletion.",
+    "Fitfo privacy policy covering workout imports, account data, SMS sign-in and text messaging disclosures, Apple Sign-In, app subscriptions (Apple), coaching subscriptions and card holds (Stripe), saved workouts, logged sessions, and account deletion.",
   alternates: {
     canonical: "/privacy",
   },
@@ -161,7 +161,7 @@ export default function PrivacyPage() {
                   coaching program, we initiate a temporary card hold (up to
                   $100) through Stripe to verify a valid payment method before
                   your first billing date. This hold is released and not captured
-                  unless you convert to a paid subscription. See Section 6 for
+                  unless you convert to a paid subscription. See Section 7 for
                   details.
                 </li>
                 <li>
@@ -270,7 +270,38 @@ export default function PrivacyPage() {
                 not sell data to any of them.
               </p>
 
-              <H2>6. Card holds for coaching programs</H2>
+              <H2>6. SMS and text messaging</H2>
+              <p>
+                If you provide a mobile phone number, Fitfo may send you SMS
+                messages for account verification, coaching program updates, and
+                related service notifications. If you opt in to marketing
+                messages, we may also send launch announcements and promotional
+                updates about coaching programs.
+              </p>
+              <p>
+                <strong>Mobile number non-sharing.</strong> We do not sell,
+                rent, loan, or share your mobile phone number with third parties
+                for their own marketing or promotional purposes. Your number is
+                used only to deliver Fitfo messages as described in this policy
+                and is shared with our SMS delivery providers (such as Twilio
+                and Sendblue) solely to transmit messages on our behalf.
+              </p>
+              <p>
+                <strong>Message frequency.</strong> Message frequency varies.
+                You may receive one-time verification codes when signing in,
+                occasional transactional messages related to your account or
+                coaching enrollment, and—if you opt in—recurring promotional
+                messages during launch or enrollment periods. During active
+                launch windows you may receive several messages in a short
+                period.
+              </p>
+              <p>
+                <strong>Message and data rates.</strong> Message and data rates
+                may apply. Check with your mobile carrier for details about your
+                plan.
+              </p>
+
+              <H2>7. Card holds for coaching programs</H2>
               <p>
                 When you enroll in a coaching program, Fitfo (via Stripe)
                 initiates a temporary authorization hold of up to $100 on your
@@ -293,7 +324,7 @@ export default function PrivacyPage() {
                 converted to a charge, depending on your financial institution.
               </p>
 
-              <H2>7. How long we keep data</H2>
+              <H2>8. How long we keep data</H2>
               <p>
                 We keep your data for as long as your account is active. When you
                 delete your account we immediately and permanently remove your
@@ -308,7 +339,7 @@ export default function PrivacyPage() {
                 not full card details.
               </p>
 
-              <H2>8. Your rights</H2>
+              <H2>9. Your rights</H2>
               <ul>
                 <li>
                   <strong>Access or export your data:</strong> email us and we
@@ -343,7 +374,7 @@ export default function PrivacyPage() {
                 information for cross-context behavioral advertising.
               </p>
 
-              <H2>9. Children</H2>
+              <H2>10. Children</H2>
               <p>
                 Fitfo is not directed to children under 13 and we do not
                 knowingly collect personal information from anyone under 13. If
@@ -351,7 +382,7 @@ export default function PrivacyPage() {
                 delete it.
               </p>
 
-              <H2>10. International transfers</H2>
+              <H2>11. International transfers</H2>
               <p>
                 Our servers and sub-processors are primarily located in the
                 United States. If you access Fitfo from outside the US, you
@@ -359,7 +390,7 @@ export default function PrivacyPage() {
                 US under the safeguards described in this policy.
               </p>
 
-              <H2>11. Security</H2>
+              <H2>12. Security</H2>
               <p>
                 All traffic between your device and our servers uses HTTPS/TLS.
                 Stored data is encrypted at rest by our infrastructure providers.
@@ -370,7 +401,7 @@ export default function PrivacyPage() {
                 subscriptions).
               </p>
 
-              <H2>12. Third-party content (TikTok / Instagram videos)</H2>
+              <H2>13. Third-party content (TikTok / Instagram videos)</H2>
               <p>
                 Fitfo does not host or redistribute third-party video content.
                 When you share a TikTok or Instagram video into Fitfo, we fetch
@@ -382,7 +413,7 @@ export default function PrivacyPage() {
                 and we will remove it.
               </p>
 
-              <H2>13. Apple App Tracking Transparency (ATT) and advertising</H2>
+              <H2>14. Apple App Tracking Transparency (ATT) and advertising</H2>
               <p>
                 Fitfo does <strong>not</strong> run third-party advertising SDKs
                 or sell your personal information for cross-context behavioral
@@ -392,14 +423,14 @@ export default function PrivacyPage() {
                 app before enabling it.
               </p>
 
-              <H2>14. Changes to this policy</H2>
+              <H2>15. Changes to this policy</H2>
               <p>
                 We will update this page if our practices change. Material
                 changes will be communicated via the app or email before they
                 take effect.
               </p>
 
-              <H2>15. Contact</H2>
+              <H2>16. Contact</H2>
               <p>
                 Questions, requests, or concerns? Email{" "}
                 <a href="mailto:nirv@fitfo.app">nirv@fitfo.app</a>. We respond
