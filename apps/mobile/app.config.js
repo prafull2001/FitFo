@@ -10,7 +10,7 @@ export default {
   expo: {
     name: displayName,
     slug: "fitfo-mobile",
-    version: "2.0.8",
+    version: "2.0.9",
     orientation: "portrait",
     icon: "./assets/icon.png",
     scheme: "fitfo",
@@ -24,7 +24,7 @@ export default {
     ios: {
       supportsTablet: true,
       bundleIdentifier: "com.fitfo.mobile",
-      buildNumber: "80",
+      buildNumber: "81",
       icon: "./assets/icon.png",
       usesAppleSignIn: true,
       associatedDomains: [`applinks:${universalLinkHost}`],
@@ -57,7 +57,7 @@ export default {
       edgeToEdgeEnabled: true,
       predictiveBackGestureEnabled: false,
       package: "com.fitfo.mobile",
-      versionCode: 73,
+      versionCode: 74,
       intentFilters: [
         {
           action: "VIEW",
