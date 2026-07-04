@@ -528,8 +528,15 @@ def attach_like_fields(
     if not messages:
         return messages
     ids = [str(m.get("id") or "") for m in messages if m.get("id")]
-    counts = like_counts(ids)
-    liked = liked_message_ids(ids, profile_id=profile_id, coach_id=coach_id)
+    # Likes are decoration — never let them take down the message list (e.g.
+    # the likes table missing because a SQL migration wasn't applied yet).
+    try:
+        counts = like_counts(ids)
+        liked = liked_message_ids(ids, profile_id=profile_id, coach_id=coach_id)
+    except Exception:
+        _LOG.exception("chat like lookup failed; serving messages without likes")
+        counts = {}
+        liked = set()
     out: List[Dict[str, Any]] = []
     for message in messages:
         mid = str(message.get("id") or "")

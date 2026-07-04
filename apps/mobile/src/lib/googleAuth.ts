@@ -7,7 +7,7 @@ import { NativeModules, Platform } from "react-native";
  * While `false`, the "Continue with Google" button is hidden so the flow can't
  * half-work. Mirrors the Apple sign-in plumbing in `appleAuth.ts`.
  */
-export const GOOGLE_SIGN_IN_ENABLED = true;
+export const GOOGLE_SIGN_IN_ENABLED = false;
 
 type GoogleSignInModule = typeof import("@react-native-google-signin/google-signin");
 
