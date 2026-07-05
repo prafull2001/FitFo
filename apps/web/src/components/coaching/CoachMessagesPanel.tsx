@@ -147,12 +147,14 @@ export function CoachMessagesPanel({
   initialClientId,
   onInitialClientHandled,
   onClientUnreadCleared,
+  onOpenClientProgram,
 }: {
   clients: CohortClient[];
   onAddClient?: () => void;
   initialClientId?: string | null;
   onInitialClientHandled?: () => void;
   onClientUnreadCleared?: (clientId: string) => void;
+  onOpenClientProgram?: (clientId: string) => void;
 }) {
   const [elements, setElements] = useState<WhopElementsHandle | null>(null);
   const [config, setConfig] = useState<CoachChatConfig | null>(null);
@@ -533,6 +535,11 @@ export function CoachMessagesPanel({
             key={activeDirectClientId}
             clientId={activeDirectClientId}
             clientName={activeDirectClientName}
+            onOpenProgram={
+              onOpenClientProgram
+                ? () => onOpenClientProgram(activeDirectClientId)
+                : undefined
+            }
             onThreadOpened={clearClientUnread}
             onMessageActivity={bumpDirectMessageActivity}
           />
@@ -665,11 +672,13 @@ function MessageLikeButton({
 function DirectClientChat({
   clientId,
   clientName,
+  onOpenProgram,
   onThreadOpened,
   onMessageActivity,
 }: {
   clientId: string;
   clientName: string;
+  onOpenProgram?: () => void;
   onThreadOpened?: (clientId: string) => void;
   onMessageActivity?: (clientId: string) => void;
 }) {
@@ -742,8 +751,33 @@ function DirectClientChat({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="border-b border-border-soft px-4 py-2.5">
-        <p className="text-[14px] font-semibold text-text-primary">{clientName}</p>
-        <p className="text-[12px] text-text-muted">Private direct thread</p>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            {onOpenProgram ? (
+              <button
+                type="button"
+                onClick={onOpenProgram}
+                className="truncate text-left text-[14px] font-semibold text-text-primary transition hover:text-primary"
+              >
+                {clientName}
+              </button>
+            ) : (
+              <p className="truncate text-[14px] font-semibold text-text-primary">{clientName}</p>
+            )}
+            <p className="text-[12px] text-text-muted">
+              {onOpenProgram ? "Private thread · click name to edit program" : "Private direct thread"}
+            </p>
+          </div>
+          {onOpenProgram ? (
+            <button
+              type="button"
+              onClick={onOpenProgram}
+              className="shrink-0 rounded-full border border-border-soft px-3 py-1.5 text-[12px] font-semibold text-text-secondary transition hover:border-primary/40 hover:text-primary"
+            >
+              Edit program
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {loading ? (
