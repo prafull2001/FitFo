@@ -25,6 +25,9 @@ DEFAULT_ARR_USD = 100_000
 DEFAULT_ACCOUNTS = 15_000
 DEFAULT_WEEKS_LIVE = 6
 DEFAULT_REPLY_TO = "arjun@fitfo.app"
+DEFAULT_FROM_EMAIL = "Arjun Kulkarni <arjun@fitfo.app>"
+DEFAULT_CC = "nirv@fitfo.app"
+_LOGO_URL = "https://www.fitfo.app/assets/Fitfo-VectorTrace-1024.png"
 
 
 @dataclass(frozen=True)
@@ -147,6 +150,25 @@ def build_subject(metrics: OutreachMetrics) -> str:
     )
 
 
+def _send_outreach_email(
+    *,
+    to: str,
+    subject: str,
+    html: str,
+    text: str,
+    reply_to: str,
+) -> None:
+    email_send.send_email(
+        to=to,
+        subject=subject,
+        html=html,
+        text=text,
+        from_email=DEFAULT_FROM_EMAIL,
+        reply_to=reply_to.strip() or DEFAULT_REPLY_TO,
+        cc=DEFAULT_CC,
+    )
+
+
 def build_investor_email_html(
     *,
     first_name: str,
@@ -164,6 +186,10 @@ def build_investor_email_html(
 <html>
 <body style="margin:0;padding:24px 16px;background:#ffffff;font-family:Georgia,'Times New Roman',serif;color:#111111;">
   <div style="max-width:560px;margin:0 auto;font-size:16px;line-height:1.65;">
+    <p style="margin:0 0 28px;text-align:center;">
+      <img src="{_LOGO_URL}" width="72" alt="FitFo"
+           style="display:block;margin:0 auto;border:0;outline:none;height:auto;width:72px;" />
+    </p>
     <p style="margin:0 0 16px;">Hey {name},</p>
     <p style="margin:0 0 16px;">I'm Arjun, cofounder/CTO of FitFo.</p>
     <p style="margin:0 0 16px;">
@@ -247,7 +273,9 @@ def get_outreach_status() -> dict[str, Any]:
             "arr_usd": DEFAULT_ARR_USD,
             "accounts": DEFAULT_ACCOUNTS,
             "weeks_live": DEFAULT_WEEKS_LIVE,
+            "from_email": DEFAULT_FROM_EMAIL,
             "reply_to": DEFAULT_REPLY_TO,
+            "cc": DEFAULT_CC,
         },
         "preview": preview_email(),
     }
@@ -258,7 +286,7 @@ def send_test_email(*, to: str, metrics: OutreachMetrics) -> bool:
     if not clean:
         return False
     preview = preview_email(first_name="Alex", fund_name="Accel", metrics=metrics)
-    email_send.send_email(
+    _send_outreach_email(
         to=clean,
         subject=f"[TEST] {preview['subject']}",
         html=preview["html"],
@@ -294,7 +322,7 @@ def run_outreach_blast(
 
     for contact in targets:
         try:
-            email_send.send_email(
+            _send_outreach_email(
                 to=contact["email"],
                 subject=subject,
                 html=build_investor_email_html(

@@ -15,7 +15,9 @@ interface OutreachStatus {
     arr_usd: number;
     accounts: number;
     weeks_live: number;
+    from_email: string;
     reply_to: string;
+    cc: string;
   };
   preview: {
     subject: string;
@@ -33,11 +35,6 @@ interface BlastResult {
   queued?: boolean;
 }
 
-function formatUsd(amount: number): string {
-  if (amount >= 1_000_000) return `$${(amount / 1_000_000).toFixed(1)}M`;
-  if (amount >= 1_000) return `$${Math.round(amount / 1_000)}k`;
-  return `$${amount.toLocaleString()}`;
-}
 
 export default function AdminVcOutreachPage() {
   const [status, setStatus] = useState<OutreachStatus | null>(null);
@@ -139,8 +136,6 @@ export default function AdminVcOutreachPage() {
     [load, payload, testEmail],
   );
 
-  const subjectPreview = `FitFo: ${formatUsd(arrUsd)} ARR, 0 CAC (20 min this week?)`;
-
   return (
     <main className={`${ADMIN_PAGE_MAIN_CLASS} flex min-h-dvh flex-col`}>
       <AdminPageHeader title="Outreach" />
@@ -173,8 +168,9 @@ export default function AdminVcOutreachPage() {
           <section className="mt-6 rounded-2xl border border-border bg-surface p-4 sm:p-5">
             <h2 className="font-display text-lg font-bold text-text-primary">Intro email</h2>
             <p className="mt-1 text-sm text-text-muted">
-              Plain intro to book 20-minute calls via reply. Each investor gets their first name;
-              fund name is used when available (otherwise &quot;your fund&quot;).
+              Plain intro to book 20-minute calls via reply. Sent from{" "}
+              <code className="text-xs">arjun@fitfo.app</code> with{" "}
+              <code className="text-xs">nirv@fitfo.app</code> CC&apos;d.
             </p>
 
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -228,7 +224,10 @@ export default function AdminVcOutreachPage() {
 
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm font-medium text-text-secondary">
-                Subject: <span className="text-text-primary">{subjectPreview}</span>
+                Subject:{" "}
+                <span className="text-text-primary">
+                  {status.preview.subject}
+                </span>
               </p>
               <button
                 type="button"

@@ -19,7 +19,7 @@ from __future__ import annotations
 import logging
 import os
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Union
 
 import httpx
 from dotenv import load_dotenv
@@ -70,6 +70,7 @@ def send_email(
     html: str,
     from_email: Optional[str] = None,
     reply_to: Optional[str] = None,
+    cc: Optional[Union[str, List[str]]] = None,
     text: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Send one transactional email. Raises on config/HTTP errors.
@@ -89,6 +90,10 @@ def send_email(
         payload["text"] = text
     if reply_to:
         payload["reply_to"] = reply_to
+    if cc:
+        cc_list = [cc.strip()] if isinstance(cc, str) else [c.strip() for c in cc if c.strip()]
+        if cc_list:
+            payload["cc"] = cc_list
 
     resp = httpx.post(
         _RESEND_ENDPOINT,

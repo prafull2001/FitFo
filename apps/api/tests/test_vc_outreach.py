@@ -1,6 +1,9 @@
 import unittest
+import unittest.mock
 
 from app.services import vc_outreach as vo
+
+_LOGO_URL = vo._LOGO_URL
 
 
 class VcOutreachTests(unittest.TestCase):
@@ -25,6 +28,7 @@ class VcOutreachTests(unittest.TestCase):
         self.assertNotIn("Schedule 20 minutes", html)
         self.assertNotIn("Schedule here", html)
         self.assertIn("Just reply to this email", html)
+        self.assertIn(_LOGO_URL, html)
 
     def test_email_text_matches_meeting_copy(self):
         text = vo.build_investor_email_text(
@@ -49,6 +53,25 @@ class VcOutreachTests(unittest.TestCase):
         self.assertNotIn("\u2014", subject)
         self.assertNotIn("pre-seed", subject.lower())
         self.assertIn("FitFo:", subject)
+
+    def test_send_outreach_email_uses_arjun_from_and_nirv_cc(self):
+        with unittest.mock.patch("app.services.vc_outreach.email_send.send_email") as send:
+            vo._send_outreach_email(
+                to="investor@example.com",
+                subject="FitFo intro",
+                html="<p>Hi</p>",
+                text="Hi",
+                reply_to="arjun@fitfo.app",
+            )
+        send.assert_called_once_with(
+            to="investor@example.com",
+            subject="FitFo intro",
+            html="<p>Hi</p>",
+            text="Hi",
+            from_email="Arjun Kulkarni <arjun@fitfo.app>",
+            reply_to="arjun@fitfo.app",
+            cc="nirv@fitfo.app",
+        )
 
     def test_load_contacts_from_json(self):
         contacts = vo.load_contacts()
