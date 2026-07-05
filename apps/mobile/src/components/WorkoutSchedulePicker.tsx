@@ -179,6 +179,7 @@ export function WorkoutSchedulePicker({
                 <Text
                   style={[
                     styles.dayPillLabel,
+                    useCircleDays ? styles.dayPillLabelCircle : null,
                     isSelected
                       ? useCircleDays
                         ? styles.dayPillLabelCircleSelected
@@ -191,6 +192,7 @@ export function WorkoutSchedulePicker({
                 <Text
                   style={[
                     styles.dayPillNumber,
+                    useCircleDays ? styles.dayPillNumberCircle : null,
                     isSelected
                       ? useCircleDays
                         ? styles.dayPillNumberCircleSelected
@@ -203,6 +205,7 @@ export function WorkoutSchedulePicker({
                 <Text
                   style={[
                     styles.dayPillMonth,
+                    useCircleDays ? styles.dayPillMonthCircle : null,
                     isSelected
                       ? useCircleDays
                         ? styles.dayPillMonthCircleSelected
@@ -300,12 +303,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       borderColor: theme.colors.primary,
     },
     dayPillCircle: {
-      height: 58,
-      minWidth: 58,
-      width: 58,
-      borderRadius: 29,
+      height: 72,
+      minWidth: 72,
+      width: 72,
+      borderRadius: 36,
       paddingHorizontal: 0,
-      paddingVertical: 6,
+      paddingVertical: 8,
+      justifyContent: "center",
       flexShrink: 0,
     },
     dayPillCircleSelected: {
@@ -319,6 +323,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       fontFamily: "Satoshi-Black",
       fontWeight: "900",
       letterSpacing: 1.1,
+    },
+    dayPillLabelCircle: {
+      fontSize: 9,
+      lineHeight: 11,
+      letterSpacing: 0.8,
     },
     dayPillLabelSelected: {
       color: onPrimaryText,
@@ -334,12 +343,18 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
     },
+    dayPillNumberCircle: {
+      marginTop: 1,
+      fontSize: 18,
+      lineHeight: 20,
+    },
     dayPillNumberSelected: {
       color: onPrimaryText,
     },
     dayPillNumberCircleSelected: {
       color: "#FFFFFF",
       fontSize: 18,
+      lineHeight: 20,
     },
     dayPillMonth: {
       marginTop: 2,
@@ -347,6 +362,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       fontSize: 11,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
+    },
+    dayPillMonthCircle: {
+      marginTop: 0,
+      fontSize: 10,
+      lineHeight: 12,
     },
     dayPillMonthSelected: {
       color: onPrimaryText,

@@ -2,6 +2,7 @@ import {
   useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Image,
   Linking,
   Pressable,
@@ -13,6 +14,9 @@ import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
 
+import { DeleteHistoryWorkoutConfirmModal } from "../components/DeleteHistoryWorkoutConfirmModal";
+import { InlineEditableText } from "../components/InlineEditableText";
+import { LogDateEditModal } from "../components/LogDateEditModal";
 import { ExerciseThumb } from "../components/workout/ExerciseThumb";
 import { CoachNotesCard } from "../components/workout/CoachNotesCard";
 import {
@@ -29,12 +33,16 @@ import {
   getImportSourcePlatform,
 } from "../lib/importSource";
 import { getTheme, type ThemeMode } from "../theme";
-import type { ActiveSetPreview, CompletedWorkoutRecord } from "../types";
+import type { ActiveSetPreview, CompletedWorkoutRecord, CompletedWorkoutUpdateRequest } from "../types";
 
 interface WorkoutSummaryScreenProps {
   onBack: () => void;
   onRepeatWorkout?: () => void;
   onScheduleAgain?: () => void;
+  onDeleteWorkout?: () => Promise<void>;
+  onUpdateWorkout?: (patch: CompletedWorkoutUpdateRequest) => Promise<void>;
+  isDeleting?: boolean;
+  isUpdating?: boolean;
   isSchedulingAgain?: boolean;
   workout: CompletedWorkoutRecord;
   themeMode?: ThemeMode;
@@ -123,15 +131,43 @@ function formatSourceUrl(sourceUrl: string) {
   }
 }
 
+function shiftStartedAtForCompletedDate(
+  startedAt: string | null | undefined,
+  nextCompletedAt: string,
+): string | undefined {
+  if (!startedAt?.trim()) {
+    return undefined;
+  }
+  const started = new Date(startedAt);
+  const nextCompleted = new Date(nextCompletedAt);
+  if (Number.isNaN(started.getTime()) || Number.isNaN(nextCompleted.getTime())) {
+    return startedAt;
+  }
+  const shifted = new Date(nextCompleted);
+  shifted.setHours(
+    started.getHours(),
+    started.getMinutes(),
+    started.getSeconds(),
+    started.getMilliseconds(),
+  );
+  return shifted.toISOString();
+}
+
 export function WorkoutSummaryScreen({
   onBack,
   onRepeatWorkout,
   onScheduleAgain,
+  onDeleteWorkout,
+  onUpdateWorkout,
+  isDeleting = false,
+  isUpdating = false,
   isSchedulingAgain = false,
   workout,
   themeMode = "light",
 }: WorkoutSummaryScreenProps) {
   const [expandedSetIds, setExpandedSetIds] = useState<Set<string>>(() => new Set());
+  const [isDateEditorVisible, setIsDateEditorVisible] = useState(false);
+  const [isDeleteConfirmVisible, setIsDeleteConfirmVisible] = useState(false);
   const posthog = usePostHog();
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -165,7 +201,60 @@ export function WorkoutSummaryScreen({
     });
   };
 
+  const handleSaveTitle = async (nextTitle: string) => {
+    const trimmed = nextTitle.trim();
+    if (!trimmed || trimmed === workout.title.trim() || !onUpdateWorkout) {
+      return;
+    }
+    try {
+      await onUpdateWorkout({ title: trimmed });
+      posthog.capture("completed_workout_renamed", { workout_id: workout.id });
+    } catch (error) {
+      Alert.alert(
+        "Could not rename workout",
+        error instanceof Error ? error.message : "Try again in a moment.",
+      );
+    }
+  };
+
+  const handleSaveCompletedDate = async (nextCompletedAt: string) => {
+    if (!onUpdateWorkout || nextCompletedAt === workout.completed_at) {
+      setIsDateEditorVisible(false);
+      return;
+    }
+    try {
+      await onUpdateWorkout({
+        completed_at: nextCompletedAt,
+        started_at: shiftStartedAtForCompletedDate(workout.started_at, nextCompletedAt),
+      });
+      posthog.capture("completed_workout_date_changed", { workout_id: workout.id });
+      setIsDateEditorVisible(false);
+    } catch (error) {
+      Alert.alert(
+        "Could not change date",
+        error instanceof Error ? error.message : "Try again in a moment.",
+      );
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!onDeleteWorkout) {
+      return;
+    }
+    try {
+      await onDeleteWorkout();
+      posthog.capture("completed_workout_deleted", { workout_id: workout.id });
+      setIsDeleteConfirmVisible(false);
+    } catch (error) {
+      Alert.alert(
+        "Could not delete workout",
+        error instanceof Error ? error.message : "Try again in a moment.",
+      );
+    }
+  };
+
   return (
+    <>
     <ScrollView
       style={styles.container}
       contentContainerStyle={styles.content}
@@ -185,10 +274,39 @@ export function WorkoutSummaryScreen({
 
       <View style={styles.heroCard}>
         <Text style={styles.eyebrow}>Workout Summary</Text>
-        <Text style={styles.title}>{displayTitle}</Text>
-        <Text style={styles.completedAt}>
-          Completed {formatCompletedWorkoutDate(workout.completed_at)}
-        </Text>
+        {onUpdateWorkout ? (
+          <InlineEditableText
+            containerStyle={styles.titleEditor}
+            disabled={isUpdating}
+            hideHint
+            maxLength={200}
+            onSave={(next) => {
+              void handleSaveTitle(next);
+            }}
+            textStyle={styles.title}
+            themeMode={themeMode}
+            value={workout.title}
+          />
+        ) : (
+          <Text style={styles.title}>{displayTitle}</Text>
+        )}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Change workout date"
+          disabled={!onUpdateWorkout || isUpdating}
+          onPress={() => setIsDateEditorVisible(true)}
+          style={({ pressed }) => [
+            styles.completedAtRow,
+            pressed && onUpdateWorkout ? styles.pressed : null,
+          ]}
+        >
+          <Text style={styles.completedAt}>
+            Completed {formatCompletedWorkoutDate(workout.completed_at)}
+          </Text>
+          {onUpdateWorkout ? (
+            <Ionicons color={theme.colors.textMuted} name="calendar-outline" size={14} />
+          ) : null}
+        </Pressable>
         <Text style={styles.summary}>
           {workout.summary || workout.description || "Your completed workout is saved to your account."}
         </Text>
@@ -249,6 +367,51 @@ export function WorkoutSummaryScreen({
                   </Text>
                 </>
               )}
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+
+      {onDeleteWorkout || onUpdateWorkout ? (
+        <View style={styles.manageCard}>
+          {onUpdateWorkout ? (
+            <Pressable
+              accessibilityRole="button"
+              disabled={isUpdating}
+              onPress={() => setIsDateEditorVisible(true)}
+              style={({ pressed }) => [
+                styles.manageRow,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Ionicons color={theme.colors.primary} name="calendar-outline" size={18} />
+              <View style={styles.manageCopy}>
+                <Text style={styles.manageTitle}>Move to another day</Text>
+                <Text style={styles.manageHint}>
+                  Log this workout on a past date in your history
+                </Text>
+              </View>
+              <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
+            </Pressable>
+          ) : null}
+          {onDeleteWorkout ? (
+            <Pressable
+              accessibilityRole="button"
+              disabled={isDeleting}
+              onPress={() => setIsDeleteConfirmVisible(true)}
+              style={({ pressed }) => [
+                styles.manageRow,
+                styles.manageRowDanger,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Ionicons color={theme.colors.error} name="trash-outline" size={18} />
+              <View style={styles.manageCopy}>
+                <Text style={[styles.manageTitle, styles.manageTitleDanger]}>
+                  Delete workout
+                </Text>
+                <Text style={styles.manageHint}>Remove this session from your logs</Text>
+              </View>
             </Pressable>
           ) : null}
         </View>
@@ -392,6 +555,28 @@ export function WorkoutSummaryScreen({
         )}
       </View>
     </ScrollView>
+
+    <LogDateEditModal
+      initialIso={workout.completed_at}
+      isSaving={isUpdating}
+      onCancel={() => setIsDateEditorVisible(false)}
+      onSave={handleSaveCompletedDate}
+      themeMode={themeMode}
+      visible={isDateEditorVisible}
+      workoutTitle={workout.title}
+    />
+
+    <DeleteHistoryWorkoutConfirmModal
+      isDeleting={isDeleting}
+      onCancel={() => setIsDeleteConfirmVisible(false)}
+      onConfirm={() => {
+        void handleConfirmDelete();
+      }}
+      themeMode={themeMode}
+      visible={isDeleteConfirmVisible}
+      workoutTitle={workout.title}
+    />
+    </>
   );
 }
 
@@ -455,6 +640,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "700",
       letterSpacing: -1.2,
     },
+    titleEditor: {
+      alignSelf: "stretch",
+    },
+    completedAtRow: {
+      alignItems: "center",
+      alignSelf: "flex-start",
+      flexDirection: "row",
+      gap: 6,
+    },
     completedAt: {
       color: theme.colors.textMuted,
       fontSize: 13,
@@ -499,6 +693,48 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     actionStack: {
       gap: 12,
       marginTop: -14,
+    },
+    manageCard: {
+      borderRadius: theme.radii.large,
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      overflow: "hidden",
+      ...theme.shadows.softCard,
+    },
+    manageRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 12,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: theme.colors.borderSoft,
+    },
+    manageRowDanger: {
+      borderBottomWidth: 0,
+    },
+    manageCopy: {
+      flex: 1,
+      gap: 2,
+      minWidth: 0,
+    },
+    manageTitle: {
+      color: theme.colors.textPrimary,
+      fontFamily: "Satoshi-Bold",
+      fontSize: 15,
+    },
+    manageTitleDanger: {
+      color: theme.colors.error,
+    },
+    manageHint: {
+      color: theme.colors.textMuted,
+      fontFamily: "Satoshi-Medium",
+      fontSize: 12,
+      lineHeight: 17,
+    },
+    pressed: {
+      opacity: 0.88,
     },
     startWorkoutButton: {
       flexDirection: "row",

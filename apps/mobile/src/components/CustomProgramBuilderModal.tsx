@@ -46,6 +46,9 @@ import {
   type StoredCustomProgramRecord,
 } from "../lib/customProgram";
 import { EquipmentSelector } from "./EquipmentSelector";
+import { ProLock } from "./ProLock";
+import { useEntitlements } from "../context/EntitlementsContext";
+import { getProPitch } from "../lib/fitfoProContent";
 import { formatEquipmentSummary, normalizeEquipmentList } from "../lib/equipment";
 import type { EquipmentToken } from "../lib/equipment";
 import { formatScheduleDateLabel } from "../lib/scheduleTime";
@@ -235,6 +238,9 @@ export function CustomProgramBuilderModal({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const insets = useDeviceInsets();
+  const { isPro, promptUpgrade } = useEntitlements();
+  const proPitch = useMemo(() => getProPitch("program_generation"), []);
+  const isBuilderLocked = !isPro;
   const minimumDurationWeeks =
     generationMode === "update"
       ? getProgramCurrentWeek(initialProgram)
@@ -408,6 +414,10 @@ export function CustomProgramBuilderModal({
 
   const goNext = async () => {
     if (isSubmitting) {
+      return;
+    }
+    if (isBuilderLocked) {
+      promptUpgrade("program_generation");
       return;
     }
     if (step === "goals" && !hasBuildMuscle) {
@@ -858,7 +868,20 @@ export function CustomProgramBuilderModal({
             </Text>
           </View>
 
-          {renderStep()}
+          {step === "complete" ? (
+            renderStep()
+          ) : (
+            <ProLock
+              locked={isBuilderLocked}
+              minHeight={280}
+              onUnlock={() => promptUpgrade("program_generation")}
+              subtitle={proPitch.subtitle}
+              themeMode={themeMode}
+              title={proPitch.title}
+            >
+              {renderStep()}
+            </ProLock>
+          )}
 
           {error ? (
             <View style={styles.errorBox}>
@@ -867,7 +890,7 @@ export function CustomProgramBuilderModal({
           ) : null}
         </ScrollView>
 
-        {step !== "complete" ? (
+        {step !== "complete" && !isBuilderLocked ? (
           <View
             style={[
               styles.footer,

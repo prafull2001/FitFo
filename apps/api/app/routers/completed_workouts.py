@@ -4,6 +4,7 @@ from app.routers.deps import require_profile_id
 from app.schemas.workout_persistence import (
     CompletedWorkoutCreateRequest,
     CompletedWorkoutResponse,
+    CompletedWorkoutUpdateRequest,
 )
 from app.services import supabase_db
 
@@ -70,6 +71,35 @@ def create_completed_workout(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to save completed workout: {exc}") from exc
+
+
+@router.patch("/{completed_workout_id}", response_model=CompletedWorkoutResponse)
+def update_completed_workout(
+    completed_workout_id: str,
+    body: CompletedWorkoutUpdateRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> CompletedWorkoutResponse:
+    patch = body.model_dump(exclude_unset=True)
+    if not patch:
+        raise HTTPException(status_code=400, detail="No fields to update")
+    try:
+        row = supabase_db.update_completed_workout(
+            completed_workout_id,
+            user_id=profile_id,
+            fields=patch,
+        )
+        return CompletedWorkoutResponse(**row)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to update workout: {exc}",
+        ) from exc
 
 
 @router.delete("/{completed_workout_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -87,6 +87,7 @@ const FIRST_ONBOARDING_SLIDE_INDEX = 2;
 const AUTH_SLIDE_INDEX = 12;
 const ONBOARDING_STEP_COUNT = 10;
 const USERNAME_RE = /^[a-z0-9](?:[a-z0-9_]{1,18}[a-z0-9])$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** Async availability check is debounced to avoid hammering the API. */
 const USERNAME_AVAILABILITY_DEBOUNCE_MS = 350;
 const MIN_ONBOARDING_AGE = 1;
@@ -168,7 +169,7 @@ interface AuthLandingScreenProps {
   initialUsernameAvailable?: boolean;
   isAppleSubmitting?: boolean;
   isGoogleSubmitting?: boolean;
-  isPasswordSubmitting?: boolean;
+  isEmailSubmitting?: boolean;
   isSubmitting?: boolean;
   notice?: string | null;
   onAppleSignIn: () => void;
@@ -177,8 +178,8 @@ interface AuthLandingScreenProps {
   onCompleteReview?: () => void;
   onCreateAccount: (fullName: string, phone: string) => void;
   onLogin: (phone: string) => void;
-  onPasswordSignup?: (fullName: string, username: string, password: string) => void;
-  onPasswordLogin?: (username: string, password: string) => void;
+  onEmailSignup?: (fullName: string, email: string, password: string) => void;
+  onEmailLogin?: (email: string, password: string) => void;
   onOnboardingPayloadChange?: (payload: SaveOnboardingRequest | null) => void;
   /**
    * Username chosen during the onboarding carousel. Forwarded to the app
@@ -341,7 +342,7 @@ export function AuthLandingScreen({
   initialUsernameAvailable = false,
   isAppleSubmitting = false,
   isGoogleSubmitting = false,
-  isPasswordSubmitting = false,
+  isEmailSubmitting = false,
   isSubmitting = false,
   notice,
   onAppleSignIn,
@@ -350,8 +351,8 @@ export function AuthLandingScreen({
   onCompleteReview,
   onCreateAccount,
   onLogin,
-  onPasswordSignup,
-  onPasswordLogin,
+  onEmailSignup,
+  onEmailLogin,
   onOnboardingPayloadChange,
   onProposedUsernameChange,
   onSelectCoach,
@@ -388,8 +389,8 @@ export function AuthLandingScreen({
   const [fullName, setFullName] = useState(initialFullName ?? "");
   const [phoneCountryCode, setPhoneCountryCode] = useState(initialPhone.countryCode);
   const [phoneNumber, setPhoneNumber] = useState(initialPhone.localNumber);
-  const [usePasswordAuth, setUsePasswordAuth] = useState(false);
-  const [authUsername, setAuthUsername] = useState("");
+  const [useEmailAuth, setUseEmailAuth] = useState(false);
+  const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
   const [isAppleAvailable, setIsAppleAvailable] = useState(false);
   const suggestedBirthYear = String(new Date().getFullYear() - SUGGESTED_BIRTH_AGE);
@@ -586,6 +587,13 @@ export function AuthLandingScreen({
     (usernameAvailability === "available" || usernameAvailability === "error");
 
   useEffect(() => {
+    if (!cleanProposedUsername) {
+      return;
+    }
+    setAuthUsername(cleanProposedUsername);
+  }, [cleanProposedUsername]);
+
+  useEffect(() => {
     if (!isUsernameFormatValid) {
       setUsernameAvailability(null);
       onProposedUsernameChange?.(null);
@@ -681,21 +689,21 @@ export function AuthLandingScreen({
 
   const canSubmit = isReviewMode && !isReviewAuthSlide
     ? !isSubmitting
-    : usePasswordAuth
+    : useEmailAuth
       ? authMode === "signup"
         ? Boolean(
             fullName.trim() &&
-              USERNAME_RE.test(authUsername.trim().toLowerCase()) &&
+              EMAIL_RE.test(authEmail.trim().toLowerCase()) &&
               authPassword.length >= 8,
           ) &&
           !isSubmitting &&
-          !isPasswordSubmitting
+          !isEmailSubmitting
         : Boolean(
-            USERNAME_RE.test(authUsername.trim().toLowerCase()) &&
+            EMAIL_RE.test(authEmail.trim().toLowerCase()) &&
               authPassword.length > 0,
           ) &&
           !isSubmitting &&
-          !isPasswordSubmitting
+          !isEmailSubmitting
       : authMode === "signup"
         ? Boolean(fullName.trim() && phoneNumber.trim()) && !isSubmitting
         : Boolean(phoneNumber.trim()) && !isSubmitting;
@@ -971,14 +979,14 @@ export function AuthLandingScreen({
       onCompleteReview();
       return;
     }
-    if (usePasswordAuth) {
-      const username = authUsername.trim().toLowerCase();
+    if (useEmailAuth) {
+      const email = authEmail.trim().toLowerCase();
       const password = authPassword;
       if (authMode === "signup") {
-        onPasswordSignup?.(fullName.trim(), username, password);
+        onEmailSignup?.(fullName.trim(), email, password);
         return;
       }
-      onPasswordLogin?.(username, password);
+      onEmailLogin?.(email, password);
       return;
     }
     const phone = formattedPhone;
@@ -1583,18 +1591,18 @@ export function AuthLandingScreen({
                   />
                 ) : null}
 
-                {usePasswordAuth ? (
+                {useEmailAuth ? (
                   <>
                     <Field
                       autoCapitalize="none"
                       autoCorrect={false}
-                      icon="at-outline"
-                      label="Username"
-                      onChangeText={(value) =>
-                        setAuthUsername(value.replace(/[^a-z0-9_]/gi, "").toLowerCase())
-                      }
-                      placeholder="alexrivera"
-                      value={authUsername}
+                      icon="mail-outline"
+                      keyboardType="email-address"
+                      label="Email"
+                      onChangeText={(value) => setAuthEmail(value.trim())}
+                      placeholder="you@example.com"
+                      textContentType="emailAddress"
+                      value={authEmail}
                     />
                     <Field
                       autoCapitalize="none"
@@ -1604,6 +1612,7 @@ export function AuthLandingScreen({
                       onChangeText={setAuthPassword}
                       placeholder={authMode === "signup" ? "At least 8 characters" : "Your password"}
                       secureTextEntry
+                      textContentType={authMode === "signup" ? "newPassword" : "password"}
                       value={authPassword}
                     />
                   </>
@@ -1614,6 +1623,7 @@ export function AuthLandingScreen({
                     onCountryCodeChange={setPhoneCountryCode}
                     themeMode={themeMode}
                     value={phoneNumber}
+                    variant="auth"
                   />
                 )}
 
@@ -1637,13 +1647,13 @@ export function AuthLandingScreen({
                     pressed && styles.pressed,
                   ]}
                 >
-                  {isSubmitting || isPasswordSubmitting ? (
+                  {isSubmitting || isEmailSubmitting ? (
                     <>
                       <ActivityIndicator color={colors.buttonText} size="small" />
                       <Text style={styles.submitBtnText}>
                         {isReviewMode && !isReviewAuthSlide
                           ? "Continuing"
-                          : usePasswordAuth
+                          : useEmailAuth
                             ? authMode === "signup"
                               ? "Creating Account"
                               : "Signing In"
@@ -1655,7 +1665,7 @@ export function AuthLandingScreen({
                       <Text style={styles.submitBtnText}>
                         {isReviewMode && !isReviewAuthSlide
                           ? "Continue"
-                          : usePasswordAuth
+                          : useEmailAuth
                             ? authMode === "signup"
                               ? "Create Account"
                               : "Sign In"
@@ -1667,18 +1677,26 @@ export function AuthLandingScreen({
                 </Pressable>
 
                 {!(isReviewMode && !isReviewAuthSlide) &&
-                (onPasswordSignup || onPasswordLogin) ? (
+                (onEmailSignup || onEmailLogin) ? (
                   <Pressable
-                    onPress={() => setUsePasswordAuth((current) => !current)}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setUseEmailAuth((current) => !current);
+                    }}
                     style={({ pressed }) => [
                       styles.passwordToggle,
                       pressed && styles.pressed,
                     ]}
                   >
+                    <Ionicons
+                      color={colors.accent}
+                      name={useEmailAuth ? "call-outline" : "mail-outline"}
+                      size={18}
+                    />
                     <Text style={styles.passwordToggleText}>
-                      {usePasswordAuth
+                      {useEmailAuth
                         ? "Use phone number instead"
-                        : "Use username & password instead"}
+                        : "Use email instead"}
                     </Text>
                   </Pressable>
                 ) : null}
@@ -2834,17 +2852,19 @@ function Field({
   onFocus,
   placeholder,
   secureTextEntry = false,
+  textContentType,
   value,
 }: {
   autoCapitalize?: "none" | "words" | "sentences" | "characters";
   autoCorrect?: boolean;
   icon: keyof typeof Ionicons.glyphMap;
-  keyboardType?: "phone-pad";
+  keyboardType?: "phone-pad" | "email-address";
   label: string;
   onChangeText: (value: string) => void;
   onFocus?: () => void;
   placeholder: string;
   secureTextEntry?: boolean;
+  textContentType?: "emailAddress" | "password" | "newPassword";
   value: string;
 }) {
   const { colors, styles } = useAuthTheme();
@@ -2863,6 +2883,7 @@ function Field({
           placeholderTextColor={colors.inputPlaceholder}
           secureTextEntry={secureTextEntry}
           style={styles.fieldInput}
+          textContentType={textContentType}
           value={value}
         />
       </View>
@@ -5349,12 +5370,21 @@ function createAuthStyles(colors: AuthColors) {
   },
   passwordToggle: {
     alignItems: "center",
-    paddingVertical: 4,
+    backgroundColor: colors.accentSoft,
+    borderColor: colors.accentBorder,
+    borderRadius: 4,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 8,
+    justifyContent: "center",
+    minHeight: 50,
+    paddingHorizontal: 16,
   },
   passwordToggleText: {
     color: colors.accent,
     fontFamily: F.bold,
     fontSize: 14,
+    letterSpacing: 0.2,
     textAlign: "center",
   },
   legal: {

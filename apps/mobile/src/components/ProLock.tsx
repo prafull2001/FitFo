@@ -21,6 +21,7 @@ export function ProLock({
   themeMode = "dark",
   blurIntensity = 18,
   minHeight,
+  overlayPosition = "center",
 }: {
   locked: boolean;
   onUnlock: () => void;
@@ -31,6 +32,7 @@ export function ProLock({
   themeMode?: ThemeMode;
   blurIntensity?: number;
   minHeight?: number;
+  overlayPosition?: "center" | "top";
 }) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -49,7 +51,12 @@ export function ProLock({
         tint={themeMode === "dark" ? "dark" : "light"}
         style={StyleSheet.absoluteFill}
       />
-      <View style={styles.overlay}>
+      <View
+        style={[
+          styles.overlay,
+          overlayPosition === "top" ? styles.overlayTop : null,
+        ]}
+      >
         <View style={styles.lockBadge}>
           <Ionicons color={theme.colors.primary} name="lock-closed" size={20} />
         </View>
@@ -100,6 +107,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 8,
       paddingHorizontal: 24,
       paddingBottom: 48,
+    },
+    overlayTop: {
+      justifyContent: "flex-start",
+      paddingBottom: 0,
+      paddingTop: 28,
     },
     lockBadge: {
       width: 44,

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Optional
@@ -11,6 +12,12 @@ from twilio.base.exceptions import TwilioRestException
 from twilio.rest import Client
 
 logger = logging.getLogger(__name__)
+
+_VERIFY_GEO_PERMISSION_CODES = frozenset({60605})
+_BLOCKED_COUNTRY_RE = re.compile(
+    r"\b([A-Z]{2})\b is blocked(?: for sms channel)?",
+    re.IGNORECASE,
+)
 
 
 def log_twilio_rest_exception(
@@ -97,6 +104,50 @@ def _friendly_name() -> str:
     _load_env_if_missing()
     friendly_name = (os.environ.get("TWILIO_VERIFY_FRIENDLY_NAME") or "").strip()
     return friendly_name or "Fitfo"
+
+
+def is_verify_geo_permission_error(exc: TwilioRestException) -> bool:
+    """True when Twilio Verify Geo Permissions blocked delivery (error 60605)."""
+    code = getattr(exc, "code", None)
+    if code in _VERIFY_GEO_PERMISSION_CODES:
+        return True
+    detail = str(getattr(exc, "msg", None) or exc).lower()
+    return (
+        "geo-permission" in detail
+        or "geo permission" in detail
+        or "blocked by verify geo" in detail
+    )
+
+
+def blocked_country_from_verify_error(exc: TwilioRestException) -> Optional[str]:
+    detail = str(getattr(exc, "msg", None) or exc)
+    match = _BLOCKED_COUNTRY_RE.search(detail)
+    if match:
+        return match.group(1).upper()
+    return None
+
+
+def user_facing_error(exc: TwilioRestException) -> Optional[str]:
+    """
+    Map Twilio Verify failures to short, actionable copy for auth endpoints.
+
+    Returns None when the raw Twilio message should be shown instead.
+    """
+    if not is_verify_geo_permission_error(exc):
+        return None
+
+    country = blocked_country_from_verify_error(exc)
+    if country:
+        return (
+            f"We can't send a verification text to phone numbers in {country} yet. "
+            "Try signing in with Apple or Google instead, or email support@fitfo.app "
+            "and we'll help you get set up."
+        )
+    return (
+        "We can't send a verification text to that phone number's country yet. "
+        "Try signing in with Apple or Google instead, or email support@fitfo.app "
+        "and we'll help you get set up."
+    )
 
 
 def send_sms_otp(phone: str):

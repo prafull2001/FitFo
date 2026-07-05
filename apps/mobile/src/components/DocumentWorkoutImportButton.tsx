@@ -1,0 +1,240 @@
+import { useCallback, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  StyleSheet,
+  View,
+  type StyleProp,
+  type TextStyle,
+  type ViewStyle,
+} from "react-native";
+import * as DocumentPicker from "expo-document-picker";
+import * as ImagePicker from "expo-image-picker";
+import { Ionicons } from "@expo/vector-icons";
+
+import {
+  DocumentWorkoutImportPickerModal,
+  type DocumentWorkoutImportSource,
+} from "./DocumentWorkoutImportPickerModal";
+import { Text } from "./LocalizedText";
+import { createDocumentWorkoutDraft } from "../lib/documentWorkout";
+import { F } from "../lib/fonts";
+import type { VoiceWorkoutDraft, VoiceWorkoutSource } from "../lib/voiceWorkout";
+import { getTheme, type ThemeMode } from "../theme";
+
+interface DocumentWorkoutImportButtonProps {
+  accessToken: string;
+  source: VoiceWorkoutSource;
+  onWorkoutDraftCreated: (draft: VoiceWorkoutDraft) => void;
+  onError?: (message: string) => void;
+  themeMode?: ThemeMode;
+  disabled?: boolean;
+  style?: StyleProp<ViewStyle>;
+  label?: string;
+  sublabel?: string;
+  labelStyle?: StyleProp<TextStyle>;
+  sublabelStyle?: StyleProp<TextStyle>;
+}
+
+async function requestPhotoLibraryPermission(): Promise<boolean> {
+  const current = await ImagePicker.getMediaLibraryPermissionsAsync();
+  if (current.granted) {
+    return true;
+  }
+  const next = await ImagePicker.requestMediaLibraryPermissionsAsync();
+  return next.granted;
+}
+
+export function DocumentWorkoutImportButton({
+  accessToken,
+  source,
+  onWorkoutDraftCreated,
+  onError,
+  themeMode = "dark",
+  disabled = false,
+  style,
+  label = "Import from notes or PDF",
+  sublabel = "Screenshot, photo, or PDF file",
+  labelStyle,
+  sublabelStyle,
+}: DocumentWorkoutImportButtonProps) {
+  const theme = getTheme(themeMode);
+  const accent = theme.colors.primary;
+  const styles = createStyles(theme);
+  const [isImporting, setIsImporting] = useState(false);
+  const [pickerVisible, setPickerVisible] = useState(false);
+
+  const runImport = useCallback(
+    async (fileUri: string, mimeType: string | null, name: string | null) => {
+      setIsImporting(true);
+      try {
+        const result = await createDocumentWorkoutDraft(accessToken, {
+          fileUri,
+          mimeType,
+          name,
+          source,
+        });
+        if (result.kind === "draft") {
+          onWorkoutDraftCreated(result.draft);
+          return;
+        }
+        onError?.(result.message);
+        Alert.alert("Need a clearer workout", result.message);
+      } catch (error) {
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Couldn't import that file right now.";
+        onError?.(message);
+        Alert.alert("Import failed", message);
+      } finally {
+        setIsImporting(false);
+      }
+    },
+    [accessToken, onError, onWorkoutDraftCreated, source],
+  );
+
+  const pickPhoto = useCallback(async () => {
+    const granted = await requestPhotoLibraryPermission();
+    if (!granted) {
+      Alert.alert(
+        "Photos access needed",
+        "Allow photo library access to import a workout screenshot.",
+      );
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      quality: 0.92,
+      allowsEditing: false,
+    });
+    if (result.canceled || !result.assets?.[0]) {
+      return;
+    }
+    const asset = result.assets[0];
+    await runImport(asset.uri, asset.mimeType ?? "image/jpeg", asset.fileName ?? null);
+  }, [runImport]);
+
+  const pickDocument = useCallback(async () => {
+    const picked = await DocumentPicker.getDocumentAsync({
+      copyToCacheDirectory: true,
+      multiple: false,
+      type: ["image/*", "application/pdf"],
+    });
+    if (picked.canceled || !picked.assets?.[0]) {
+      return;
+    }
+    const asset = picked.assets[0];
+    await runImport(asset.uri, asset.mimeType ?? null, asset.name ?? null);
+  }, [runImport]);
+
+  const openPicker = useCallback(() => {
+    if (disabled || isImporting) {
+      return;
+    }
+    setPickerVisible(true);
+  }, [disabled, isImporting]);
+
+  const handlePickerSelect = useCallback(
+    (source: DocumentWorkoutImportSource) => {
+      setPickerVisible(false);
+      if (source === "photo") {
+        void pickPhoto();
+        return;
+      }
+      void pickDocument();
+    },
+    [pickDocument, pickPhoto],
+  );
+
+  return (
+    <>
+      <DocumentWorkoutImportPickerModal
+        onClose={() => setPickerVisible(false)}
+        onSelect={handlePickerSelect}
+        themeMode={themeMode}
+        visible={pickerVisible}
+      />
+      <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      disabled={disabled || isImporting}
+      onPress={openPicker}
+      style={({ pressed }) => [
+        styles.button,
+        disabled || isImporting ? styles.buttonDisabled : null,
+        pressed && !disabled && !isImporting ? styles.buttonPressed : null,
+        style,
+      ]}
+    >
+      <View style={styles.iconWrap}>
+        {isImporting ? (
+          <ActivityIndicator color={accent} size="small" />
+        ) : (
+          <Ionicons color={accent} name="document-text-outline" size={18} />
+        )}
+      </View>
+      <View style={styles.copy}>
+        <Text style={[styles.label, labelStyle]}>
+          {isImporting ? "Reading your workout…" : label}
+        </Text>
+        <Text style={[styles.sublabel, sublabelStyle]}>{sublabel}</Text>
+      </View>
+      {!isImporting ? (
+        <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
+      ) : null}
+    </Pressable>
+    </>
+  );
+}
+
+const createStyles = (theme: ReturnType<typeof getTheme>) =>
+  StyleSheet.create({
+    button: {
+      alignItems: "center",
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.05)" : theme.colors.surfaceMuted,
+      borderColor: theme.colors.borderSoft,
+      borderRadius: 14,
+      borderStyle: "dashed",
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 12,
+      minHeight: 64,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    buttonDisabled: {
+      opacity: 0.65,
+    },
+    buttonPressed: {
+      opacity: 0.9,
+    },
+    iconWrap: {
+      alignItems: "center",
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 111, 34, 0.12)" : "rgba(255, 111, 34, 0.1)",
+      borderRadius: 12,
+      height: 40,
+      justifyContent: "center",
+      width: 40,
+    },
+    copy: {
+      flex: 1,
+      gap: 2,
+      minWidth: 0,
+    },
+    label: {
+      color: theme.colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 14,
+      letterSpacing: -0.1,
+    },
+    sublabel: {
+      color: theme.colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 12,
+      lineHeight: 16,
+    },
+  });

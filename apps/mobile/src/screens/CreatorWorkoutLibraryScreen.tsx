@@ -114,7 +114,6 @@ export function CreatorWorkoutLibraryScreen({
   const communityDisplayName = getCreatorCommunityDisplayName(creator);
   const heroDisplayName = isDuoCommunity ? communityDisplayName : creator.name;
   const accent = isDuoCommunity ? theme.colors.primary : resolveCreatorAccent(creator);
-  const ctaAccent = isDuoCommunity ? theme.colors.primaryBright : accent;
   const tabBarScrollPad = useTabBarScrollPadding();
   const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
@@ -234,7 +233,7 @@ export function CreatorWorkoutLibraryScreen({
           accessibilityRole="button"
           accessibilityLabel="Back"
         >
-          <Ionicons color="#FFFFFF" name="arrow-back" size={20} />
+          <Ionicons color="#0A0A0A" name="arrow-back" size={20} />
         </Pressable>
 
         <View style={styles.heroContent}>
@@ -271,25 +270,28 @@ export function CreatorWorkoutLibraryScreen({
               );
             })()
           ) : null}
+        </View>
 
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={primaryCtaLabel}
-            onPress={handlePrimaryPress}
-            style={({ pressed }) => [
-              styles.heroActionWrap,
-              isDuoCommunity ? styles.heroActionWrapDuo : null,
-              pressed ? styles.pressed : null,
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={primaryCtaLabel}
+          onPress={handlePrimaryPress}
+          style={({ pressed }) => [
+            styles.heroActionWrap,
+            isDuoCommunity ? styles.heroActionWrapDuo : null,
+            pressed ? styles.pressed : null,
+          ]}
+        >
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.primaryCtaText,
+              isDuoCommunity ? styles.primaryCtaTextDuo : null,
             ]}
           >
-            <Text
-              numberOfLines={1}
-              style={[styles.primaryCtaText, { color: ctaAccent }]}
-            >
-              {primaryCtaLabel}
-            </Text>
-          </Pressable>
-        </View>
+            {primaryCtaLabel}
+          </Text>
+        </Pressable>
       </View>
 
       <View style={styles.body}>
@@ -379,11 +381,11 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       borderRadius: 999,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: "rgba(0,0,0,0.32)",
+      backgroundColor: "#FFFFFF",
     },
     heroContent: {
       paddingHorizontal: 20,
-      paddingBottom: 0,
+      paddingBottom: 14,
       gap: 4,
     },
     verifiedRow: {
@@ -436,8 +438,6 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       paddingTop: 8,
     },
     heroActionWrap: {
-      marginTop: 2,
-      marginHorizontal: -20,
       minHeight: 56,
       flexDirection: "row",
       alignItems: "center",
@@ -455,13 +455,17 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
           : "rgba(71, 88, 240, 0.18)",
     },
     heroActionWrapDuo: {
-      backgroundColor: "#120E0C",
-      borderTopColor: "rgba(255, 130, 56, 0.35)",
+      backgroundColor: "#FFFFFF",
+      borderTopColor: "rgba(255, 255, 255, 0.16)",
     },
     primaryCtaText: {
+      color: "#FFFFFF",
       fontSize: 16,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
+    },
+    primaryCtaTextDuo: {
+      color: "#0A0A0A",
     },
     sectionLabel: {
       color: theme.colors.textMuted,

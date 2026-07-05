@@ -48,6 +48,12 @@ class SavedWorkoutResponse(BaseModel):
     updated_at: Optional[str] = None
 
 
+class CompletedWorkoutUpdateRequest(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    completed_at: Optional[str] = None
+    started_at: Optional[str] = None
+
+
 class CompletedWorkoutCreateRequest(BaseModel):
     workout_id: Optional[str] = None
     job_id: Optional[str] = None

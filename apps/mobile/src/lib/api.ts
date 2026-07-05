@@ -7,6 +7,8 @@ import type {
   GoogleSignInResponse,
   PasswordAuthResponse,
   PasswordLoginRequest,
+  EmailLoginRequest,
+  EmailSignupRequest,
   PasswordSignupRequest,
   AuthMethodsResponse,
   LinkMethodResponse,
@@ -19,6 +21,7 @@ import type {
   UserCustomExerciseRecord,
   CompletedWorkoutCreateRequest,
   CompletedWorkoutRecord,
+  CompletedWorkoutUpdateRequest,
   CreatorCodeRedeemRequest,
   CreatorCodeRedeemResponse,
   CreatorCodeValidateRequest,
@@ -838,6 +841,24 @@ export async function googleSignIn(
   });
 }
 
+export async function emailSignup(
+  body: EmailSignupRequest,
+): Promise<PasswordAuthResponse> {
+  return request<PasswordAuthResponse>("/auth/email/signup", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function emailLogin(
+  body: EmailLoginRequest,
+): Promise<PasswordAuthResponse> {
+  return request<PasswordAuthResponse>("/auth/email/login", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
 export async function passwordSignup(
   body: PasswordSignupRequest,
 ): Promise<PasswordAuthResponse> {
@@ -1384,6 +1405,22 @@ export async function createCompletedWorkout(
     accessToken,
     body: JSON.stringify(body),
   });
+  return normalizeCompletedWorkoutRecord(row);
+}
+
+export async function updateCompletedWorkout(
+  accessToken: string,
+  completedWorkoutId: string,
+  body: CompletedWorkoutUpdateRequest,
+): Promise<CompletedWorkoutRecord> {
+  const row = await request<CompletedWorkoutRecord>(
+    `/completed-workouts/${completedWorkoutId}`,
+    {
+      method: "PATCH",
+      accessToken,
+      body: JSON.stringify(body),
+    },
+  );
   return normalizeCompletedWorkoutRecord(row);
 }
 

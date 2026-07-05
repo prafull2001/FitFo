@@ -1,11 +1,13 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  KeyboardAvoidingView,
+  InputAccessoryView,
+  Keyboard,
   Platform,
   Pressable,
   ScrollView,
@@ -84,6 +86,8 @@ interface FitnessProfileScreenProps {
 const DEFAULT_AGE = 22;
 const DEFAULT_WEIGHT_LBS = 180;
 const DEFAULT_HEIGHT_INCHES = 70;
+const STAT_INPUT_ACCESSORY_ID = "fitness-profile-stat-input";
+const EDITOR_FOOTER_HEIGHT = 92;
 const dayOptions = [3, 4, 5, 6, 7] as const;
 
 const goalOptions: Array<{
@@ -159,12 +163,6 @@ function clampDays(value: number | null | undefined): number {
   return Math.min(7, Math.max(3, Math.round(value ?? 4)));
 }
 
-function finitePositive(value: number | null | undefined, fallback: number): number {
-  return typeof value === "number" && Number.isFinite(value) && value > 0
-    ? value
-    : fallback;
-}
-
 function parseBirthDate(value: string | null | undefined):
   | { age: number; day: number; iso: string; month: number; year: number }
   | null {
@@ -189,22 +187,37 @@ function parseBirthDate(value: string | null | undefined):
 }
 
 function buildPayloadFromOnboarding(onboarding: UserOnboarding | null): SaveOnboardingRequest {
-  const parsedBirth = parseBirthDate(onboarding?.birth_date);
-  const age = parsedBirth?.age ?? finitePositive(onboarding?.age, DEFAULT_AGE);
+  if (!onboarding) {
+    return {
+      age: DEFAULT_AGE,
+      birth_date: null,
+      custom_split_notes: null,
+      days_per_week: 4,
+      experience_level: "intermediate",
+      goals: ["build_muscle"],
+      height_inches: DEFAULT_HEIGHT_INCHES,
+      sex: "prefer_not_to_say",
+      training_split: "ppl",
+      weight_lbs: DEFAULT_WEIGHT_LBS,
+      available_equipment: [...DEFAULT_AVAILABLE_EQUIPMENT],
+    };
+  }
+
+  const parsedBirth = parseBirthDate(onboarding.birth_date);
   return {
-    age,
-    birth_date: parsedBirth?.iso ?? null,
-    custom_split_notes: onboarding?.custom_split_notes ?? null,
-    days_per_week: clampDays(onboarding?.days_per_week),
-    experience_level: onboarding?.experience_level ?? "intermediate",
-    goals: onboarding?.goals?.length ? [...onboarding.goals] : ["build_muscle"],
-    height_inches: finitePositive(onboarding?.height_inches, DEFAULT_HEIGHT_INCHES),
-    sex: onboarding?.sex ?? "prefer_not_to_say",
-    training_split: onboarding?.training_split ?? "ppl",
-    weight_lbs: finitePositive(onboarding?.weight_lbs, DEFAULT_WEIGHT_LBS),
+    age: parsedBirth?.age ?? onboarding.age,
+    birth_date: parsedBirth?.iso ?? onboarding.birth_date ?? null,
+    custom_split_notes: onboarding.custom_split_notes ?? null,
+    days_per_week: clampDays(onboarding.days_per_week),
+    experience_level: onboarding.experience_level ?? "intermediate",
+    goals: onboarding.goals?.length ? [...onboarding.goals] : ["build_muscle"],
+    height_inches: onboarding.height_inches,
+    sex: onboarding.sex ?? "prefer_not_to_say",
+    training_split: onboarding.training_split ?? "ppl",
+    weight_lbs: onboarding.weight_lbs,
     available_equipment:
-      normalizeEquipmentList(onboarding?.available_equipment).length > 0
-        ? normalizeEquipmentList(onboarding?.available_equipment)
+      normalizeEquipmentList(onboarding.available_equipment).length > 0
+        ? normalizeEquipmentList(onboarding.available_equipment)
         : [...DEFAULT_AVAILABLE_EQUIPMENT],
   };
 }
@@ -301,6 +314,7 @@ export function FitnessProfileScreen({
   const [editingField, setEditingField] = useState<FitnessProfileField | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
 
   const [birthMonth, setBirthMonth] = useState("");
   const [birthDay, setBirthDay] = useState("");
@@ -441,6 +455,57 @@ export function FitnessProfileScreen({
     trainingSplit,
   ]);
 
+  const buildSavePayload = useCallback((): SaveOnboardingRequest => {
+    const base = basePayload;
+    switch (editingField) {
+      case "birthday":
+        return {
+          ...base,
+          age: computedAge ?? base.age,
+          birth_date: birthDateIso,
+        };
+      case "body":
+        return {
+          ...base,
+          height_inches: totalHeightInches,
+          weight_lbs: numericWeight,
+        };
+      case "trainingDays":
+        return { ...base, days_per_week: daysPerWeek };
+      case "goals":
+        return { ...base, goals: selectedGoals };
+      case "equipment":
+        return { ...base, available_equipment: availableEquipment };
+      case "sex":
+        return { ...base, sex };
+      case "experience":
+        return { ...base, experience_level: experienceLevel };
+      case "trainingSplit":
+        return {
+          ...base,
+          training_split: trainingSplit,
+          custom_split_notes:
+            trainingSplit === "custom" ? customSplitNotes.trim() || null : null,
+        };
+      default:
+        return base;
+    }
+  }, [
+    availableEquipment,
+    basePayload,
+    birthDateIso,
+    computedAge,
+    customSplitNotes,
+    daysPerWeek,
+    editingField,
+    experienceLevel,
+    numericWeight,
+    selectedGoals,
+    sex,
+    totalHeightInches,
+    trainingSplit,
+  ]);
+
   const canSaveCurrentField = useMemo(() => {
     switch (editingField) {
       case "birthday":
@@ -528,6 +593,28 @@ export function FitnessProfileScreen({
     setEditingField(field);
   };
 
+  useEffect(() => {
+    if (!editingField) {
+      setKeyboardHeight(0);
+      return;
+    }
+
+    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+
+    const showSub = Keyboard.addListener(showEvent, (event) => {
+      setKeyboardHeight(event.endCoordinates.height);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [editingField]);
+
   const closeEditor = () => {
     resetDraftFromPayload(basePayload);
     setInstagramHandle(profile.instagram_handle ?? "");
@@ -549,7 +636,7 @@ export function FitnessProfileScreen({
               : undefined;
         await onSaveInstagram(cleanInstagramHandle, instagramStatus);
       } else {
-        await onSave(currentPayload);
+        await onSave(buildSavePayload());
       }
       setSaveNotice(`${getFieldLabel(editingField)} saved`);
       setEditingField(null);
@@ -565,18 +652,21 @@ export function FitnessProfileScreen({
 
   if (editingField) {
     return (
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={styles.container}
-      >
+      <View style={styles.container}>
         <View style={styles.editorRoot}>
           <ScrollView
+            automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
             contentContainerStyle={[
               styles.editorContent,
-              { paddingBottom: 132 + androidBottomInset },
+              {
+                paddingBottom:
+                  EDITOR_FOOTER_HEIGHT + keyboardHeight + androidBottomInset + 16,
+              },
             ]}
+            keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
+            style={styles.editorScroll}
           >
             <View style={styles.header}>
               <Pressable
@@ -608,7 +698,8 @@ export function FitnessProfileScreen({
           <View
             style={[
               styles.footer,
-              androidBottomInset > 0
+              { bottom: keyboardHeight },
+              keyboardHeight === 0 && androidBottomInset > 0
                 ? { paddingBottom: 20 + androidBottomInset }
                 : null,
             ]}
@@ -641,7 +732,25 @@ export function FitnessProfileScreen({
             </Pressable>
           </View>
         </View>
-      </KeyboardAvoidingView>
+
+        {Platform.OS === "ios" ? (
+          <InputAccessoryView nativeID={STAT_INPUT_ACCESSORY_ID}>
+            <View style={styles.inputAccessory}>
+              <Pressable
+                accessibilityRole="button"
+                hitSlop={8}
+                onPress={() => Keyboard.dismiss()}
+                style={({ pressed }) => [
+                  styles.inputAccessoryButton,
+                  pressed ? styles.inputAccessoryButtonPressed : null,
+                ]}
+              >
+                <Text style={styles.inputAccessoryButtonText}>Done</Text>
+              </Pressable>
+            </View>
+          </InputAccessoryView>
+        ) : null}
+      </View>
     );
   }
 
@@ -654,30 +763,29 @@ export function FitnessProfileScreen({
       showsVerticalScrollIndicator={false}
       style={styles.container}
     >
-      <View style={styles.header}>
-        <Pressable hitSlop={10} onPress={onBack} style={styles.backButton}>
+      <View style={styles.pageHeader}>
+        <Pressable
+          accessibilityLabel="Back"
+          accessibilityRole="button"
+          hitSlop={10}
+          onPress={onBack}
+          style={styles.pageBackButton}
+        >
           <Ionicons color={theme.colors.textPrimary} name="chevron-back" size={22} />
-          <Text style={styles.backButtonText}>Back</Text>
         </Pressable>
+        <Text style={styles.pageTitle}>Fitness profile</Text>
+        <View style={styles.pageHeaderSpacer} />
       </View>
 
-      <View style={styles.hero}>
-        <Text style={styles.eyebrow}>FITFO PROFILE</Text>
-        <Text style={styles.title}>Fitness profile</Text>
-        <Text style={styles.heroBody}>
-          Your training defaults, body stats, and personalization settings.
-        </Text>
-        {saveNotice ? (
-          <View style={styles.savedPill}>
-            <Ionicons color={theme.colors.success} name="checkmark-circle" size={15} />
-            <Text style={styles.savedPillText}>{saveNotice}</Text>
-          </View>
-        ) : null}
-      </View>
+      {saveNotice ? (
+        <View style={styles.savedPill}>
+          <Ionicons color={theme.colors.success} name="checkmark-circle" size={15} />
+          <Text style={styles.savedPillText}>{saveNotice}</Text>
+        </View>
+      ) : null}
 
-      <View style={styles.rowList}>
+      <View style={styles.listGroup}>
         <ProfileFieldRow
-          icon="calendar-outline"
           label="Birthday"
           onPress={() => openEditor("birthday")}
           styles={styles}
@@ -685,7 +793,6 @@ export function FitnessProfileScreen({
           value={formatBirthday(currentPayload)}
         />
         <ProfileFieldRow
-          icon="scale-outline"
           label="Height and weight"
           onPress={() => openEditor("body")}
           styles={styles}
@@ -696,7 +803,6 @@ export function FitnessProfileScreen({
           )}`}
         />
         <ProfileFieldRow
-          icon="calendar-number-outline"
           label="Training days"
           onPress={() => openEditor("trainingDays")}
           styles={styles}
@@ -704,7 +810,6 @@ export function FitnessProfileScreen({
           value={`${currentPayload.days_per_week} days/week`}
         />
         <ProfileFieldRow
-          icon="flag-outline"
           label="Goals"
           onPress={() => openEditor("goals")}
           styles={styles}
@@ -712,7 +817,6 @@ export function FitnessProfileScreen({
           value={formatGoals(currentPayload.goals)}
         />
         <ProfileFieldRow
-          icon="barbell-outline"
           label="Equipment"
           onPress={() => openEditor("equipment")}
           styles={styles}
@@ -720,7 +824,6 @@ export function FitnessProfileScreen({
           value={formatEquipmentSummary(availableEquipment)}
         />
         <ProfileFieldRow
-          icon="logo-instagram"
           label="Instagram"
           onPress={() => openEditor("instagram")}
           styles={styles}
@@ -728,7 +831,6 @@ export function FitnessProfileScreen({
           value={profile.instagram_handle ? `@${profile.instagram_handle}` : "Add handle"}
         />
         <ProfileFieldRow
-          icon="body-outline"
           label="Sex"
           onPress={() => openEditor("sex")}
           styles={styles}
@@ -736,7 +838,6 @@ export function FitnessProfileScreen({
           value={labelForValue(sexOptions, currentPayload.sex)}
         />
         <ProfileFieldRow
-          icon="fitness-outline"
           label="Experience"
           onPress={() => openEditor("experience")}
           styles={styles}
@@ -744,7 +845,7 @@ export function FitnessProfileScreen({
           value={labelForValue(experienceOptions, currentPayload.experience_level)}
         />
         <ProfileFieldRow
-          icon="git-branch-outline"
+          isLast
           label="Training split"
           onPress={() => openEditor("trainingSplit")}
           styles={styles}
@@ -1125,7 +1226,7 @@ function getFieldSubtitle(field: FitnessProfileField): string {
 }
 
 interface ProfileFieldRowProps {
-  icon: IconName;
+  isLast?: boolean;
   label: string;
   onPress: () => void;
   styles: ReturnType<typeof createStyles>;
@@ -1134,7 +1235,7 @@ interface ProfileFieldRowProps {
 }
 
 function ProfileFieldRow({
-  icon,
+  isLast = false,
   label,
   onPress,
   styles,
@@ -1147,19 +1248,17 @@ function ProfileFieldRow({
       onPress={onPress}
       style={({ pressed }) => [
         styles.infoRow,
+        !isLast ? styles.infoRowDivider : null,
         pressed ? styles.infoRowPressed : null,
       ]}
     >
-      <View style={styles.infoIcon}>
-        <Ionicons color={theme.colors.primary} name={icon} size={19} />
-      </View>
-      <View style={styles.infoCopy}>
-        <Text style={styles.infoLabel}>{label}</Text>
-        <Text numberOfLines={2} style={styles.infoValue}>
+      <Text style={styles.infoLabel}>{label}</Text>
+      <View style={styles.infoValueRow}>
+        <Text numberOfLines={1} style={styles.infoValue}>
           {value}
         </Text>
+        <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
       </View>
-      <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
     </Pressable>
   );
 }
@@ -1225,6 +1324,9 @@ function StatInput({
       <Text style={styles.statLabel}>{label}</Text>
       <View style={styles.statInputShell}>
         <TextInput
+          inputAccessoryViewID={
+            Platform.OS === "ios" ? STAT_INPUT_ACCESSORY_ID : undefined
+          }
           keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
           keyboardType={decimal ? "decimal-pad" : "number-pad"}
           onChangeText={onChange}
@@ -1289,11 +1391,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: theme.colors.background,
     },
     content: {
+      gap: 16,
       paddingHorizontal: 20,
-      paddingTop: 24,
-      gap: 20,
+      paddingTop: 8,
     },
     editorRoot: {
+      flex: 1,
+    },
+    editorScroll: {
       flex: 1,
     },
     editorContent: {
@@ -1301,25 +1406,36 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingTop: 24,
       gap: 24,
     },
-    header: {
-      minHeight: 38,
-      flexDirection: "row",
+    pageHeader: {
       alignItems: "center",
+      flexDirection: "row",
       justifyContent: "space-between",
+      minHeight: 44,
     },
-    backButton: {
-      flexDirection: "row",
+    pageBackButton: {
       alignItems: "center",
-      gap: 4,
-      paddingVertical: 6,
-      paddingRight: 10,
-      marginLeft: -4,
+      height: 44,
+      justifyContent: "center",
+      marginLeft: -8,
+      width: 44,
     },
-    backButtonText: {
+    pageTitle: {
       color: theme.colors.textPrimary,
-      fontSize: 15,
+      flex: 1,
       fontFamily: "Satoshi-Bold",
+      fontSize: 17,
       fontWeight: "700",
+      letterSpacing: -0.3,
+      textAlign: "center",
+    },
+    pageHeaderSpacer: {
+      width: 44,
+    },
+    header: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+      minHeight: 38,
     },
     iconButton: {
       width: 42,
@@ -1334,15 +1450,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
     },
-    hero: {
-      borderRadius: 28,
-      padding: 22,
-      gap: 10,
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
-      ...theme.shadows.card,
-    },
     eyebrow: {
       color: theme.colors.primary,
       fontSize: 12,
@@ -1351,30 +1458,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       letterSpacing: 1.1,
       textTransform: "uppercase",
     },
-    title: {
-      color: theme.colors.textPrimary,
-      fontSize: 34,
-      lineHeight: 38,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-    },
-    heroBody: {
-      color: theme.colors.textSecondary,
-      fontSize: 15,
-      lineHeight: 22,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-    },
     savedPill: {
-      marginTop: 4,
       alignSelf: "flex-start",
-      minHeight: 30,
-      borderRadius: 999,
-      paddingHorizontal: 11,
-      flexDirection: "row",
       alignItems: "center",
-      gap: 6,
       backgroundColor: theme.colors.successSoft,
+      borderRadius: 999,
+      flexDirection: "row",
+      gap: 6,
+      minHeight: 28,
+      paddingHorizontal: 10,
     },
     savedPillText: {
       color: theme.colors.success,
@@ -1382,52 +1474,50 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
     },
-    rowList: {
-      gap: 12,
+    listGroup: {
+      backgroundColor: theme.colors.surface,
+      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
+      borderRadius: 16,
+      borderWidth: 1,
+      overflow: "hidden",
     },
     infoRow: {
-      minHeight: 76,
-      borderRadius: 22,
-      paddingHorizontal: 16,
-      paddingVertical: 14,
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
-      flexDirection: "row",
       alignItems: "center",
-      gap: 13,
-      ...theme.shadows.softCard,
+      flexDirection: "row",
+      gap: 12,
+      minHeight: 52,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+    },
+    infoRowDivider: {
+      borderBottomColor: theme.colors.borderSoft,
+      borderBottomWidth: StyleSheet.hairlineWidth,
     },
     infoRowPressed: {
-      opacity: 0.82,
-      transform: [{ scale: 0.99 }],
-    },
-    infoIcon: {
-      width: 42,
-      height: 42,
-      borderRadius: 14,
-      alignItems: "center",
-      justifyContent: "center",
       backgroundColor: theme.colors.surfaceMuted,
     },
-    infoCopy: {
-      flex: 1,
-      gap: 3,
-    },
     infoLabel: {
-      color: theme.colors.textMuted,
-      fontSize: 12,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "900",
-      letterSpacing: 0.8,
-      textTransform: "uppercase",
+      color: theme.colors.textPrimary,
+      flex: 1,
+      fontFamily: "Satoshi-Medium",
+      fontSize: 15,
+      fontWeight: "500",
+    },
+    infoValueRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      flexShrink: 1,
+      gap: 4,
+      justifyContent: "flex-end",
+      maxWidth: "52%",
     },
     infoValue: {
-      color: theme.colors.textPrimary,
-      fontSize: 17,
-      lineHeight: 22,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+      color: theme.colors.textSecondary,
+      flexShrink: 1,
+      fontFamily: "Satoshi-Medium",
+      fontSize: 14,
+      fontWeight: "500",
+      textAlign: "right",
     },
     editorIntro: {
       gap: 10,
@@ -1770,6 +1860,28 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderTopColor: theme.colors.borderSoft,
       backgroundColor:
         theme.mode === "dark" ? "rgba(8, 8, 8, 0.94)" : "rgba(243, 246, 255, 0.94)",
+    },
+    inputAccessory: {
+      alignItems: "flex-end",
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(18, 18, 18, 0.98)" : theme.colors.surface,
+      borderTopColor: theme.colors.borderSoft,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+    },
+    inputAccessoryButton: {
+      paddingHorizontal: 8,
+      paddingVertical: 6,
+    },
+    inputAccessoryButtonPressed: {
+      opacity: 0.7,
+    },
+    inputAccessoryButtonText: {
+      color: theme.colors.primary,
+      fontFamily: "Satoshi-Bold",
+      fontSize: 16,
+      fontWeight: "700",
     },
     saveButton: {
       minHeight: 58,

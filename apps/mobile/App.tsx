@@ -87,7 +87,6 @@ import {
 import { FitfoLoadingAnimation } from "./src/components/FitfoLoadingAnimation";
 import { RootErrorBoundary } from "./src/components/RootErrorBoundary";
 import { BottomNav } from "./src/components/BottomNav";
-import { MainTabPager } from "./src/components/MainTabPager";
 import {
   ScheduleWorkoutModal,
   HUB_SCHEDULE_PLACEHOLDER_ID,
@@ -113,6 +112,7 @@ import {
 import {
   buildActiveWorkoutPresencePayload,
 } from "./src/lib/activeWorkoutPresence";
+import { syncCompletedWorkoutToAppleHealth } from "./src/lib/appleHealthService";
 import {
   clearActiveWorkoutPresence,
   upsertActiveWorkoutPresence,
@@ -142,8 +142,8 @@ import {
   ApiError,
   appleSignIn,
   googleSignIn,
-  passwordLogin,
-  passwordSignup,
+  emailLogin,
+  emailSignup,
   checkAccountStatus,
   isAuthInfrastructureError,
   completeCoachingWorkout,
@@ -178,6 +178,7 @@ import {
   submitCoachingIntake,
   syncRevenueCatUser,
   logRevenueCatSyncError,
+  updateCompletedWorkout,
   updateSavedWorkout,
   updateScheduledWorkout,
   uploadProfileAvatar,
@@ -425,6 +426,7 @@ import type {
   CoachChatMessage,
   CoachConversation,
   CompletedWorkoutRecord,
+  CompletedWorkoutUpdateRequest,
   LiftLatestSetSnapshot,
   OnboardingGoal,
   OtpIntent,
@@ -602,7 +604,7 @@ type AuthSubmitMode =
   | "otp"
   | "apple"
   | "google"
-  | "password"
+  | "email"
   | "bootstrap";
 
 interface ScheduledConfirmationState {
@@ -635,6 +637,9 @@ function resolveAuthErrorMessage(
   error: unknown,
   fallbackMessage: string,
 ): { message: string | null; showInfrastructureAlert: boolean } {
+  if (error instanceof ApiError && error.status === 429) {
+    return { message: error.message, showInfrastructureAlert: false };
+  }
   if (isAuthInfrastructureError(error)) {
     return { message: null, showInfrastructureAlert: true };
   }
@@ -1112,6 +1117,8 @@ export default function App() {
     null,
   );
   const [deletingCompletedWorkoutId, setDeletingCompletedWorkoutId] =
+    useState<string | null>(null);
+  const [updatingCompletedWorkoutId, setUpdatingCompletedWorkoutId] =
     useState<string | null>(null);
   // Coaching (client side)
   const [coachingMe, setCoachingMe] = useState<CoachingClientMe | null>(null);
@@ -1624,11 +1631,16 @@ export default function App() {
       if (isPro) {
         return;
       }
+      // Hub sheets and builder modals sit in native Modal layers above the
+      // paywall overlay — dismiss them so unlock goes straight to checkout.
+      setHubSubpage(null);
+      setIsCustomProgramBuilderVisible(false);
+      setIsCustomProgramVisible(false);
       setUpgradePromptKey(key);
       setIsUpgradePaywallVisible(true);
       posthog.capture("upgrade_prompt_shown", { reason: key });
     },
-    [isPro],
+    [isPro, posthog],
   );
 
   const handleDismissPostPaywallWelcome = useCallback(async () => {
@@ -2904,6 +2916,31 @@ export default function App() {
         await loadLatestLiftSnapshots(accessToken);
       } finally {
         setDeletingCompletedWorkoutId(null);
+      }
+    },
+    [accessToken, loadLatestLiftSnapshots],
+  );
+
+  const handleUpdateCompletedWorkoutRecord = useCallback(
+    async (recordId: string, patch: CompletedWorkoutUpdateRequest) => {
+      if (!accessToken) {
+        throw new Error("You need to be signed in to update workouts.");
+      }
+      setUpdatingCompletedWorkoutId(recordId);
+      try {
+        const updated = await updateCompletedWorkout(accessToken, recordId, patch);
+        setCompletedWorkouts((curr) =>
+          dedupeCompletedWorkouts(
+            curr.map((row) => (row.id === recordId ? updated : row)),
+          ),
+        );
+        setSelectedCompletedWorkout((curr) =>
+          curr?.id === recordId ? updated : curr,
+        );
+        setCompletedWorkoutsError(null);
+        await loadLatestLiftSnapshots(accessToken);
+      } finally {
+        setUpdatingCompletedWorkoutId(null);
       }
     },
     [accessToken, loadLatestLiftSnapshots],
@@ -5112,6 +5149,10 @@ export default function App() {
 
   const handleGenerateCustomProgram = useCallback(
     async (config: CustomProgramConfig): Promise<CustomProgramBuildResult> => {
+      if (!isPro) {
+        openUpgradePrompt("program_generation");
+        throw new Error("Custom programs are part of Fitfo Pro.");
+      }
       if (!currentUser?.id) {
         throw new Error("Sign in before building a custom program.");
       }
@@ -5132,6 +5173,8 @@ export default function App() {
       currentUser?.id,
       customProgramGenerationMode,
       handleBuildCustomProgram,
+      isPro,
+      openUpgradePrompt,
       storedCustomProgram,
     ],
   );
@@ -5205,6 +5248,26 @@ export default function App() {
         return;
       }
       finishingWorkoutStartedAtRef.current = session.startedAt;
+
+      // Mirror the finished session into Apple Health. No-op unless the
+      // athlete connected it in Settings; runs alongside the backend save so
+      // a failure on either side never blocks the other.
+      const healthFinishedAtMs = Date.now();
+      const healthPausedMs =
+        (session.workoutPausedAccumulatorMs ?? 0) +
+        (session.workoutPausedAtWallMs != null
+          ? Math.max(0, healthFinishedAtMs - session.workoutPausedAtWallMs)
+          : 0);
+      void syncCompletedWorkoutToAppleHealth({
+        title: session.title ?? null,
+        startedAtMs: session.startedAt,
+        endedAtMs: healthFinishedAtMs,
+        activeDurationSeconds: Math.max(
+          0,
+          durationSec - Math.round(healthPausedMs / 1000),
+        ),
+        bodyWeightLbs: currentUser?.onboarding?.weight_lbs ?? null,
+      });
 
       const optimisticId = `optimistic-${session.startedAt}`;
       if (currentUser?.id) {
@@ -5319,6 +5382,7 @@ export default function App() {
       completedWorkouts.length,
       completedWorkoutsLoaded,
       currentUser?.id,
+      currentUser?.onboarding?.weight_lbs,
       loadLatestLiftSnapshots,
       loadCoachingMe,
       loadScheduledWorkouts,
@@ -5947,18 +6011,17 @@ export default function App() {
     }
   }, [finalizeAuthSession]);
 
-  const handlePasswordSignup = useCallback(
-    async (fullName: string, username: string, password: string) => {
-      setAuthSubmittingMode("password");
+  const handleEmailSignup = useCallback(
+    async (fullName: string, email: string, password: string) => {
+      setAuthSubmittingMode("email");
       setAuthError(null);
       setAuthNotice(null);
       setAuthPrefillFullName(fullName);
-      setProposedUsername(username);
 
       try {
-        const response = await passwordSignup({
+        const response = await emailSignup({
           full_name: fullName,
-          username,
+          email,
           password,
         });
         const profile = await finalizeAuthSession(
@@ -5967,13 +6030,13 @@ export default function App() {
           "signup",
         );
         posthog.identify(profile.id, {
-          $set: { name: profile.full_name, username: profile.username },
+          $set: { name: profile.full_name, email: profile.email },
           $set_once: {
             first_sign_in_date: new Date().toISOString(),
             signed_up_at: profile.created_at ?? new Date().toISOString(),
           },
         });
-        posthog.capture("password_sign_up_completed", { user_id: profile.id });
+        posthog.capture("email_sign_up_completed", { user_id: profile.id });
       } catch (error) {
         reportAuthError(
           error,
@@ -5988,27 +6051,27 @@ export default function App() {
     [finalizeAuthSession],
   );
 
-  const handlePasswordLogin = useCallback(
-    async (username: string, password: string) => {
-      setAuthSubmittingMode("password");
+  const handleEmailLogin = useCallback(
+    async (email: string, password: string) => {
+      setAuthSubmittingMode("email");
       setAuthError(null);
       setAuthNotice(null);
 
       try {
-        const response = await passwordLogin({ username, password });
+        const response = await emailLogin({ email, password });
         const profile = await finalizeAuthSession(
           response.profile,
           response.access_token,
           "login",
         );
         posthog.identify(profile.id, {
-          $set: { name: profile.full_name, username: profile.username },
+          $set: { name: profile.full_name, email: profile.email },
         });
-        posthog.capture("password_sign_in_completed", { user_id: profile.id });
+        posthog.capture("email_sign_in_completed", { user_id: profile.id });
       } catch (error) {
         reportAuthError(
           error,
-          "Invalid username or password.",
+          "Invalid email or password.",
           setAuthError,
           () => setIsServerUnavailableModalVisible(true),
         );
@@ -6874,6 +6937,18 @@ export default function App() {
           onScheduleAgain={() =>
             handleRequestScheduleAgainForCompleted(selectedCompletedWorkout)
           }
+          onDeleteWorkout={() =>
+            handleDeleteCompletedWorkoutRecord(selectedCompletedWorkout)
+          }
+          onUpdateWorkout={(patch) =>
+            handleUpdateCompletedWorkoutRecord(selectedCompletedWorkout.id, patch)
+          }
+          isDeleting={
+            deletingCompletedWorkoutId === selectedCompletedWorkout.id
+          }
+          isUpdating={
+            updatingCompletedWorkoutId === selectedCompletedWorkout.id
+          }
           isSchedulingAgain={
             isSchedulingAgain &&
             scheduleAgainTarget?.id === selectedCompletedWorkout.id
@@ -7005,6 +7080,11 @@ export default function App() {
           themeMode={themeMode}
           accessToken={accessToken}
           onProfileUpdated={setCurrentUser}
+          onWorkoutsImported={() => {
+            if (accessToken) {
+              void loadSavedWorkouts(accessToken);
+            }
+          }}
         />
       );
     }
@@ -7601,7 +7681,7 @@ export default function App() {
     activeTab === "saved" && !hubQuickAccessBlocked && hasAppAccess;
 
   // Switch to one of the three primary bottom-nav tabs, clearing any open
-  // subpage/modal state — shared by the BottomNav taps and the swipe gesture.
+  // subpage/modal state.
   const handleSelectMainTab = useCallback((tab: AppTab) => {
     setIsActiveWorkoutVisible(false);
     setSelectedCompletedWorkout(null);
@@ -7625,8 +7705,8 @@ export default function App() {
     setActiveTab(tab);
   }, []);
 
-  // Bottom nav (and therefore tab-swiping) is only available on the primary
-  // tab screens — not during a workout, modal, or subpage.
+  // Bottom nav is only available on the primary tab screens — not during a
+  // workout, modal, or subpage.
   const isBottomNavVisible =
     !isFitnessProfileVisible &&
     !isSettingsVisible &&
@@ -7645,25 +7725,7 @@ export default function App() {
     !showPublicLives &&
     !isCoachHubVisible;
 
-  const tabSwipeEnabled =
-    isBottomNavVisible &&
-    !selectedCreator &&
-    !isCreatorWorkoutsVisible &&
-    !isCoachingDiscoveryVisible &&
-    !isCoachingConnectionVisible &&
-    !selectedSavedRoutine &&
-    !selectedCompletedWorkout &&
-    (["saved", "coaching", "profile"] as AppTab[]).includes(activeTab);
-
-  const mainTabScreen = tabSwipeEnabled ? (
-    <MainTabPager
-      activeTab={activeTab}
-      onTabChange={handleSelectMainTab}
-      renderPage={(tab) => renderAuthenticatedScreen(tab)}
-    />
-  ) : (
-    renderAuthenticatedScreen()
-  );
+  const mainTabScreen = renderAuthenticatedScreen();
 
   return (
     <RootErrorBoundary>
@@ -7739,7 +7801,7 @@ export default function App() {
               initialUsernameAvailable={Boolean(onboardingReviewUsername)}
               isAppleSubmitting={authSubmittingMode === "apple"}
               isGoogleSubmitting={authSubmittingMode === "google"}
-              isPasswordSubmitting={authSubmittingMode === "password"}
+              isEmailSubmitting={authSubmittingMode === "email"}
               isSubmitting={
                 authMode === "signup"
                   ? authSubmittingMode === "signup"
@@ -7752,8 +7814,8 @@ export default function App() {
               onCompleteReview={handleCompleteAuthLandingReview}
               onCreateAccount={handleCreateAccount}
               onLogin={handleLogin}
-              onPasswordLogin={handlePasswordLogin}
-              onPasswordSignup={handlePasswordSignup}
+              onEmailLogin={handleEmailLogin}
+              onEmailSignup={handleEmailSignup}
               onOnboardingPayloadChange={setAuthLandingOnboardingPayload}
               onProposedUsernameChange={setProposedUsername}
               onSelectMode={handleSelectModeFromOnboardingReview}
@@ -7974,7 +8036,7 @@ export default function App() {
             initialPhoneNumber={authPrefillPhone}
             isAppleSubmitting={authSubmittingMode === "apple"}
             isGoogleSubmitting={authSubmittingMode === "google"}
-            isPasswordSubmitting={authSubmittingMode === "password"}
+            isEmailSubmitting={authSubmittingMode === "email"}
             isSubmitting={
               authMode === "signup"
                 ? authSubmittingMode === "signup"
@@ -7986,8 +8048,8 @@ export default function App() {
             onChangeIndex={setAuthLandingIndex}
             onCreateAccount={handleCreateAccount}
             onLogin={handleLogin}
-            onPasswordLogin={handlePasswordLogin}
-            onPasswordSignup={handlePasswordSignup}
+            onEmailLogin={handleEmailLogin}
+            onEmailSignup={handleEmailSignup}
             onOnboardingPayloadChange={setAuthLandingOnboardingPayload}
             onProposedUsernameChange={setProposedUsername}
             onUnitSystemChange={handleUnitSystemChange}

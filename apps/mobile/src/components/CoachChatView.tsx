@@ -145,7 +145,8 @@ export default function CoachChatView({
   const messagePositionsRef = useRef<Record<number, number>>({});
   const previousMessageCountRef = useRef(messages.length);
   const previousPendingRef = useRef(pending);
-  const previousActiveRef = useRef(isActive);
+  const previousActiveRef = useRef(false);
+  const shouldScrollToEndOnLayoutRef = useRef(false);
   const workoutRef = useRef(workout);
   useEffect(() => {
     workoutRef.current = workout;
@@ -207,36 +208,60 @@ export default function CoachChatView({
     const answerAnchorIndex =
       firstNewAssistantIndex >= 0
         ? firstNewAssistantIndex
-        : justOpened
-          ? latestAssistantIndex
-          : -1;
+        : latestAssistantIndex;
+    const shouldScrollToLatestOnOpen = justOpened && messages.length > 0;
     const shouldAnchorAnswer =
       isActive &&
+      !justOpened &&
       answerAnchorIndex >= 0 &&
-      (wasPending || messages.length > previousMessageCount || justOpened);
+      (wasPending || messages.length > previousMessageCount);
     const shouldScrollToPending =
       isActive &&
       pending &&
-      (messages.length > previousMessageCount || !wasPending || justOpened);
+      (messages.length > previousMessageCount || !wasPending);
 
     previousActiveRef.current = isActive;
     previousPendingRef.current = pending;
     previousMessageCountRef.current = messages.length;
 
-    if (!isActive) return;
+    if (!isActive) {
+      shouldScrollToEndOnLayoutRef.current = false;
+      return;
+    }
+
+    if (shouldScrollToLatestOnOpen) {
+      shouldScrollToEndOnLayoutRef.current = true;
+    }
+
+    const scrollToLatest = (animated: boolean) => {
+      scrollRef.current?.scrollToEnd({ animated });
+    };
+
     const t = setTimeout(() => {
+      if (shouldScrollToLatestOnOpen || shouldScrollToPending) {
+        scrollToLatest(!justOpened);
+        return;
+      }
       if (shouldAnchorAnswer) {
         const y = messagePositionsRef.current[answerAnchorIndex];
         if (typeof y === "number") {
           scrollRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: true });
+          return;
         }
-        return;
-      }
-      if (shouldScrollToPending) {
-        scrollRef.current?.scrollToEnd({ animated: true });
+        scrollToLatest(true);
       }
     }, 80);
-    return () => clearTimeout(t);
+
+    const retry = shouldScrollToLatestOnOpen
+      ? setTimeout(() => scrollToLatest(false), 240)
+      : undefined;
+
+    return () => {
+      clearTimeout(t);
+      if (retry) {
+        clearTimeout(retry);
+      }
+    };
   }, [messages, pending, isActive]);
 
   const send = async (override?: string) => {
@@ -438,6 +463,13 @@ export default function CoachChatView({
             : null,
         ]}
         keyboardShouldPersistTaps="handled"
+        onContentSizeChange={() => {
+          if (!shouldScrollToEndOnLayoutRef.current) {
+            return;
+          }
+          scrollRef.current?.scrollToEnd({ animated: false });
+          shouldScrollToEndOnLayoutRef.current = false;
+        }}
       >
         {messages.length === 0 && !pending && (
           <View style={styles.emptyState}>

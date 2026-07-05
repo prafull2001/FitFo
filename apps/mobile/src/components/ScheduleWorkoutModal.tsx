@@ -235,8 +235,8 @@ export function ScheduleWorkoutModal({
     }
     const userWorkouts = mergeScheduleChoices(pastWorkoutOptions, savedWorkoutOptions);
     return [
-      ...templateOptions,
       buildQuickStartScheduleTarget(),
+      ...templateOptions,
       ...userWorkouts,
     ];
   }, [

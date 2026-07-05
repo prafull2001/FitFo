@@ -26,8 +26,8 @@ import {
   ScheduleTimePicker,
   useDefaultScheduleTimeMinutes,
 } from "./ScheduleTimePicker";
-import { coachingCardBorder } from "./coaching/coachingTabStyles";
 import { GenerateTodayWorkoutSection } from "./GenerateTodayWorkoutSection";
+import { DocumentWorkoutImportButton } from "./DocumentWorkoutImportButton";
 import { VoiceWorkoutButton } from "./VoiceWorkoutButton";
 import { F } from "../lib/fonts";
 import { getCreatorDisplayLabel } from "../lib/fitfo";
@@ -681,6 +681,16 @@ export function AddWorkoutModal({
                           <Text style={styles.importBentoSub}>Log live</Text>
                         </Pressable>
                       </View>
+
+                      {showVoiceOption && onVoiceWorkoutDraft ? (
+                        <DocumentWorkoutImportButton
+                          accessToken={accessToken as string}
+                          onWorkoutDraftCreated={onVoiceWorkoutDraft}
+                          source="create_modal"
+                          style={styles.documentImportButton}
+                          themeMode={themeMode}
+                        />
+                      ) : null}
                     </View>
                   </>
                 ) : (
@@ -848,6 +858,16 @@ export function AddWorkoutModal({
                         <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
                       </Pressable>
                     </View>
+
+                    {showVoiceOption && onVoiceWorkoutDraft ? (
+                      <DocumentWorkoutImportButton
+                        accessToken={accessToken as string}
+                        onWorkoutDraftCreated={onVoiceWorkoutDraft}
+                        source="create_modal"
+                        style={styles.documentImportButton}
+                        themeMode={themeMode}
+                      />
+                    ) : null}
                   </View>
                 )}
               </>
@@ -1126,11 +1146,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     createSheetRoot: {
       backgroundColor: theme.mode === "dark" ? "#1A1A1A" : theme.colors.surface,
-      borderBottomWidth: 0,
-      borderColor: coachingCardBorder(theme),
       borderTopLeftRadius: 32,
       borderTopRightRadius: 32,
-      borderWidth: 2,
       flex: 1,
       overflow: "hidden",
     },
@@ -1254,6 +1271,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     createWorkoutAltActions: {
       marginTop: 28,
+    },
+    documentImportButton: {
+      marginTop: 10,
     },
     importCompactFooter: {
       borderTopColor:

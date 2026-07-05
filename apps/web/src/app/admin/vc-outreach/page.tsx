@@ -165,6 +165,15 @@ export default function AdminVcOutreachPage() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<BlastResult | null>(null);
   const [apolloResult, setApolloResult] = useState<ApolloImportResult | null>(null);
+  const [openvcFile, setOpenvcFile] = useState<File | null>(null);
+  const [openvcLimit, setOpenvcLimit] = useState("2545");
+  const [openvcBusy, setOpenvcBusy] = useState(false);
+  const [openvcResult, setOpenvcResult] = useState<{
+    queued?: boolean;
+    funds_in_csv?: number;
+    added?: number;
+    funds_scanned?: number;
+  } | null>(null);
   const [confirm, setConfirm] = useState<PendingConfirm | null>(null);
   const [pipelineRefreshKey, setPipelineRefreshKey] = useState(0);
 
@@ -354,6 +363,61 @@ export default function AdminVcOutreachPage() {
     [apolloLimit, runApollo],
   );
 
+  const runOpenvcImport = useCallback(
+    async (dryRun: boolean) => {
+      if (!openvcFile) {
+        setError("Choose an OpenVC CSV file first.");
+        return;
+      }
+      setOpenvcBusy(true);
+      setError(null);
+      setOpenvcResult(null);
+      try {
+        const form = new FormData();
+        form.append("file", openvcFile);
+        form.append("limit", openvcLimit.trim() || "2545");
+        form.append("dry_run", dryRun ? "true" : "false");
+        const res = await fetch(`${API}?action=openvc`, {
+          method: "POST",
+          body: form,
+        });
+        const raw = await res.text();
+        let json: Record<string, unknown> & { detail?: string };
+        try {
+          json = JSON.parse(raw) as typeof json;
+        } catch {
+          throw new Error(
+            res.status === 504
+              ? "OpenVC import timed out. Try a lower limit first."
+              : `OpenVC import failed (${res.status}).`,
+          );
+        }
+        if (!res.ok) {
+          throw new Error(String(json.detail || `OpenVC import failed (${res.status}).`));
+        }
+        setOpenvcResult(json);
+        if (json.queued) {
+          window.setTimeout(() => {
+            void load();
+            bumpPipeline();
+          }, 30_000);
+          window.setTimeout(() => {
+            void load();
+            bumpPipeline();
+          }, 120_000);
+        } else if (!dryRun) {
+          void load();
+          bumpPipeline();
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "OpenVC import failed.");
+      } finally {
+        setOpenvcBusy(false);
+      }
+    },
+    [bumpPipeline, load, openvcFile, openvcLimit],
+  );
+
   return (
     <main className={`${ADMIN_PAGE_MAIN_WIDE_CLASS} flex min-h-dvh flex-col pb-16`}>
       <AdminPageHeader
@@ -505,7 +569,10 @@ export default function AdminVcOutreachPage() {
                           ? "border-primary/50 bg-primary/10 text-primary"
                           : "border-border-soft text-text-secondary hover:border-primary/30 hover:text-primary"
                       }`}
-                      onClick={() => setApolloSegment(seg)}
+                      onClick={() => {
+                        setApolloSegment(seg);
+                        confirmApolloAdd(seg);
+                      }}
                     >
                       {SEGMENT_LABELS[seg]}
                     </button>
@@ -519,6 +586,64 @@ export default function AdminVcOutreachPage() {
                 >
                   Add {SEGMENT_LABELS[apolloSegment]} leads
                 </button>
+              </div>
+
+              <div className="mt-6 rounded-xl border border-border-soft bg-surface-elevated/30 p-4">
+                <h3 className="text-sm font-semibold text-text-primary">Import OpenVC CSV</h3>
+                <p className="mt-1 text-xs text-text-muted">
+                  Upload an OpenVC export. We look up one partner email per fund via Apollo using
+                  each fund&apos;s website domain, then add them to the leads list below.
+                </p>
+                <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">
+                  <Field label="CSV file">
+                    <input
+                      accept=".csv,text/csv"
+                      className="block w-full text-xs text-text-secondary file:mr-3 file:rounded-lg file:border-0 file:bg-primary/15 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-primary"
+                      type="file"
+                      onChange={(e) => setOpenvcFile(e.target.files?.[0] ?? null)}
+                    />
+                  </Field>
+                  <Field label="Funds to scan">
+                    <input
+                      className="w-full min-w-[120px] rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
+                      type="number"
+                      min={1}
+                      max={5000}
+                      value={openvcLimit}
+                      onChange={(e) => setOpenvcLimit(e.target.value)}
+                    />
+                  </Field>
+                  <button
+                    type="button"
+                    disabled={openvcBusy || !openvcFile || !status.apollo_configured}
+                    className="h-10 shrink-0 rounded-lg border border-border-soft px-4 text-sm font-medium text-text-secondary disabled:opacity-40"
+                    onClick={() => void runOpenvcImport(true)}
+                  >
+                    Preview
+                  </button>
+                  <button
+                    type="button"
+                    disabled={openvcBusy || !openvcFile || !status.apollo_configured}
+                    className="h-10 shrink-0 rounded-lg bg-primary px-4 text-sm font-semibold text-black disabled:opacity-40"
+                    onClick={() => {
+                      setConfirm({
+                        title: "Import OpenVC funds?",
+                        body: `Scan up to ${openvcLimit || 2545} funds from this CSV and add partner emails to your leads list? This runs in the background and can take a while.`,
+                        confirmLabel: "Import CSV",
+                        action: () => void runOpenvcImport(false),
+                      });
+                    }}
+                  >
+                    Import CSV
+                  </button>
+                </div>
+                {openvcResult ? (
+                  <p className="mt-3 text-sm text-text-secondary">
+                    {openvcResult.queued
+                      ? `Import queued for ${openvcResult.funds_in_csv ?? "?"} funds. Refresh in a few minutes to see new leads.`
+                      : `Preview: scanned ${openvcResult.funds_scanned ?? 0}, would add ${openvcResult.added ?? 0}.`}
+                  </p>
+                ) : null}
               </div>
 
               <ApolloScrapePresets

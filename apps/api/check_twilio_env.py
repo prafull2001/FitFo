@@ -82,6 +82,11 @@ def main() -> int:
         return 1
 
     print("OK: Verify service SID is reachable with these credentials.")
+    print(
+        "NOTE: International OTP requires Verify Geo Permissions in Twilio Console:\n"
+        "  https://console.twilio.com/us1/develop/verify/geopermissions\n"
+        "  Enable SMS for each country FitFo supports (error 60605 = country disabled)."
+    )
     return 0
 
 

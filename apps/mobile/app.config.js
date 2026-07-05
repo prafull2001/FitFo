@@ -132,6 +132,17 @@ export default {
           android: ["com.instagram.android"],
         },
       ],
+      [
+        "@kingstinct/react-native-healthkit",
+        {
+          NSHealthShareUsageDescription:
+            "Fitfo reads your steps, active energy, distance, heart rate, and workouts from Apple Health to show your daily activity alongside your training.",
+          NSHealthUpdateUsageDescription:
+            "Fitfo saves your completed workouts to Apple Health so they appear in your workout history and count toward your activity.",
+          // Background delivery needs its own capability review; not needed for MVP.
+          background: false,
+        },
+      ],
       "./plugins/withInstagramStoriesShare.js",
       "./plugins/withFitFoLiveActivity.js",
       [

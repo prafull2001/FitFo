@@ -36,6 +36,7 @@ from app.routers import (
     completed_workouts,
     creator_workouts,
     csv_imports,
+    document_workouts,
     exercises,
     feedback,
     health,
@@ -124,6 +125,7 @@ app.include_router(instagram.router)
 app.include_router(jobs.router)
 app.include_router(saved_workouts.router)
 app.include_router(voice_workouts.router)
+app.include_router(document_workouts.router)
 app.include_router(csv_imports.router)
 app.include_router(feedback.router)
 app.include_router(completed_workouts.router)

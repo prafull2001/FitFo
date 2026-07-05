@@ -2,6 +2,7 @@ import {
   adminUnauthorizedResponse,
   isAdminAuthenticated,
   proxyAdminApi,
+  proxyAdminMultipart,
 } from "@/lib/adminSession";
 
 export const runtime = "nodejs";
@@ -23,9 +24,15 @@ export async function POST(request: Request) {
   if (!(await isAdminAuthenticated())) {
     return adminUnauthorizedResponse();
   }
-  const body = await request.text();
   const url = new URL(request.url);
   const action = url.searchParams.get("action");
+
+  if (action === "openvc") {
+    const formData = await request.formData();
+    return proxyAdminMultipart("/admin/vc-outreach/openvc", formData);
+  }
+
+  const body = await request.text();
   const path =
     action === "test"
       ? "/admin/vc-outreach/test"

@@ -1438,6 +1438,34 @@ def get_completed_workout(completed_workout_id: str, *, user_id: str) -> Dict[st
     return result.data
 
 
+_COMPLETED_WORKOUT_UPDATABLE_FIELDS = frozenset({"title", "completed_at", "started_at"})
+
+
+def update_completed_workout(
+    completed_workout_id: str,
+    *,
+    user_id: str,
+    fields: Dict[str, Any],
+) -> Dict[str, Any]:
+    patch: Dict[str, Any] = {
+        key: value for key, value in fields.items() if key in _COMPLETED_WORKOUT_UPDATABLE_FIELDS
+    }
+    if not patch:
+        raise ValueError("No fields to update")
+
+    supa = get_supabase()
+    result = (
+        supa.table("completed_workouts")
+        .update(patch)
+        .eq("id", completed_workout_id)
+        .eq("user_id", user_id)
+        .execute()
+    )
+    if not result.data:
+        raise RuntimeError("Completed workout not found")
+    return result.data[0]
+
+
 def delete_completed_workout(completed_workout_id: str, *, user_id: str) -> None:
     supa = get_supabase()
     existing = (
@@ -1935,6 +1963,67 @@ def create_profile_with_password(
     if not result.data:
         raise RuntimeError("Supabase insert (profiles via password) returned no data")
     return _attach_profile_onboarding(result.data[0])
+
+
+def create_profile_with_email_password(
+    *,
+    full_name: str,
+    email: str,
+    password: str,
+) -> Dict[str, Any]:
+    """Create an email+password athlete account (no phone / OAuth required)."""
+    from app.services.coaching_auth import hash_password
+
+    supa = get_supabase()
+    clean_name = (full_name or "").strip()
+    if not clean_name:
+        raise ValueError("Full name is required")
+    clean_email = (email or "").strip().lower()
+    if not clean_email or "@" not in clean_email or is_placeholder_profile_email(clean_email):
+        raise ValueError("invalid_email")
+    if get_profile_by_email(clean_email) is not None:
+        raise EmailInUseError("email_in_use")
+
+    now = datetime.now(timezone.utc).isoformat()
+    payload: Dict[str, Any] = {
+        "full_name": clean_name,
+        "email": clean_email,
+        "password_hash": hash_password(password),
+        "password_set_at": now,
+    }
+    result = supa.table("profiles").insert(payload).execute()
+    if not result.data:
+        raise RuntimeError("Supabase insert (profiles via email) returned no data")
+    return _attach_profile_onboarding(result.data[0])
+
+
+def authenticate_profile_by_email(
+    email: str,
+    password: str,
+) -> Optional[Dict[str, Any]]:
+    """Verify email + password. Returns the profile row or None."""
+    from app.services.coaching_auth import verify_password
+
+    clean_email = (email or "").strip().lower()
+    clean_password = password or ""
+    if not clean_email or not clean_password:
+        return None
+
+    supa = get_supabase()
+    result = (
+        supa.table("profiles")
+        .select(f"{PROFILE_SELECT_FIELDS}, password_hash")
+        .eq("email", clean_email)
+        .limit(1)
+        .execute()
+    )
+    if not result.data:
+        return None
+    row = result.data[0]
+    if not verify_password(clean_password, row.get("password_hash")):
+        return None
+    row.pop("password_hash", None)
+    return _attach_profile_onboarding(row)
 
 
 def authenticate_profile_by_username(

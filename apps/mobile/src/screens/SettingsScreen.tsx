@@ -1,7 +1,6 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
-  Linking,
   Modal,
   Pressable,
   ScrollView,
@@ -13,9 +12,11 @@ import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
 
+import { AppleHealthCard } from "../components/AppleHealthCard";
 import { DeleteAccountConfirmModal } from "../components/DeleteAccountConfirmModal";
 import { SignInMethodsModal } from "../components/SignInMethodsModal";
 import { UsernameEditModal } from "../components/profile/UsernameEditModal";
+import { WorkoutImportModal } from "../components/WorkoutImportModal";
 
 import { openFeatureSuggestion } from "../lib/featureSuggestion";
 import { openHelpEmail } from "../lib/helpEmail";
@@ -41,6 +42,179 @@ interface SettingsScreenProps {
   accessToken?: string | null;
   /** Receives the refreshed profile after linking a sign-in method. */
   onProfileUpdated?: (profile: UserProfile) => void;
+  /** Called after a CSV import finishes so saved workouts can refresh. */
+  onWorkoutsImported?: () => void;
+}
+
+type SettingsRowProps = {
+  destructive?: boolean;
+  divider?: boolean;
+  disabled?: boolean;
+  icon: keyof typeof Ionicons.glyphMap;
+  onPress?: () => void;
+  themeMode?: ThemeMode;
+  title: string;
+  trailing?: ReactNode;
+  translateValue?: boolean;
+  value?: string;
+};
+
+function SettingsRow({
+  destructive = false,
+  divider = true,
+  disabled = false,
+  icon,
+  onPress,
+  themeMode = "dark",
+  title,
+  trailing,
+  translateValue = true,
+  value,
+}: SettingsRowProps) {
+  const theme = getTheme(themeMode);
+  const rowStyles = settingsRowStyles(theme);
+  const accent = destructive ? theme.colors.error : theme.colors.primary;
+  const content = (
+    <>
+      <Ionicons color={accent} name={icon} size={20} style={rowStyles.icon} />
+      <View style={rowStyles.copy}>
+        <Text style={[rowStyles.title, destructive ? rowStyles.titleDestructive : null]}>
+          {title}
+        </Text>
+        {value ? (
+          <Text translate={translateValue} style={rowStyles.value}>
+            {value}
+          </Text>
+        ) : null}
+      </View>
+      {trailing !== undefined ? (
+        trailing
+      ) : (
+        <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
+      )}
+    </>
+  );
+
+  if (onPress) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        disabled={disabled}
+        onPress={onPress}
+        style={({ pressed }) => [
+          rowStyles.row,
+          divider ? rowStyles.divider : null,
+          pressed && !disabled ? rowStyles.rowPressed : null,
+          disabled ? rowStyles.rowDisabled : null,
+        ]}
+      >
+        {content}
+      </Pressable>
+    );
+  }
+
+  return (
+    <View
+      style={[
+        rowStyles.row,
+        divider ? rowStyles.divider : null,
+        disabled ? rowStyles.rowDisabled : null,
+      ]}
+    >
+      {content}
+    </View>
+  );
+}
+
+function SettingsSection({
+  children,
+  themeMode = "dark",
+  title,
+}: {
+  children: ReactNode;
+  themeMode?: ThemeMode;
+  title: string;
+}) {
+  const theme = getTheme(themeMode);
+  const sectionStyles = settingsSectionStyles(theme);
+
+  return (
+    <View style={sectionStyles.section}>
+      <Text style={sectionStyles.label}>{title}</Text>
+      <View style={sectionStyles.group}>{children}</View>
+    </View>
+  );
+}
+
+function settingsSectionStyles(theme: ReturnType<typeof getTheme>) {
+  return StyleSheet.create({
+    section: {
+      gap: 8,
+    },
+    label: {
+      color: theme.colors.textMuted,
+      fontFamily: "Satoshi-Bold",
+      fontSize: 11,
+      fontWeight: "800",
+      letterSpacing: 1.2,
+      paddingHorizontal: 4,
+      textTransform: "uppercase",
+    },
+    group: {
+      backgroundColor: theme.colors.surface,
+      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
+      borderRadius: 14,
+      borderWidth: 1,
+      overflow: "hidden",
+    },
+  });
+}
+
+function settingsRowStyles(theme: ReturnType<typeof getTheme>) {
+  return StyleSheet.create({
+    row: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 12,
+      minHeight: 48,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+    },
+    rowPressed: {
+      opacity: 0.72,
+    },
+    rowDisabled: {
+      opacity: 0.5,
+    },
+    divider: {
+      borderBottomColor: theme.colors.borderSoft,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+    },
+    icon: {
+      width: 22,
+    },
+    copy: {
+      flex: 1,
+      gap: 1,
+      minWidth: 0,
+    },
+    title: {
+      color: theme.colors.textPrimary,
+      fontFamily: "Satoshi-Bold",
+      fontSize: 15,
+      fontWeight: "700",
+      letterSpacing: -0.2,
+    },
+    value: {
+      color: theme.colors.textMuted,
+      fontFamily: "satoshi",
+      fontSize: 12,
+      lineHeight: 16,
+    },
+    titleDestructive: {
+      color: theme.colors.error,
+    },
+  });
 }
 
 export function SettingsScreen({
@@ -57,6 +231,7 @@ export function SettingsScreen({
   themeMode = "dark",
   accessToken = null,
   onProfileUpdated,
+  onWorkoutsImported,
 }: SettingsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
   const posthog = usePostHog();
@@ -69,6 +244,7 @@ export function SettingsScreen({
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isUsernameModalOpen, setIsUsernameModalOpen] = useState(false);
   const [isSignInMethodsOpen, setIsSignInMethodsOpen] = useState(false);
+  const [isWorkoutImportOpen, setIsWorkoutImportOpen] = useState(false);
   const [languageChangeError, setLanguageChangeError] = useState<string | null>(
     null,
   );
@@ -96,6 +272,8 @@ export function SettingsScreen({
   const selectedLanguage =
     SUPPORTED_LANGUAGES.find((option) => option.code === language) ??
     SUPPORTED_LANGUAGES[0];
+  const showProfileSection =
+    Boolean(onUpdateUsername) || Boolean(onEditOnboarding) || Boolean(accessToken);
 
   return (
     <>
@@ -118,215 +296,156 @@ export function SettingsScreen({
           <View style={styles.headerSpacer} />
         </View>
 
-        <Pressable
-          accessibilityHint="Opens your email app to contact the Fitfo team"
-          accessibilityRole="button"
-          onPress={handleGetHelp}
-          style={({ pressed }) => [styles.helpCard, pressed ? styles.helpCardPressed : null]}
-        >
-          <View style={styles.helpIconWrap}>
-            <Ionicons color={theme.colors.surface} name="chatbubbles" size={18} />
-          </View>
-          <View style={styles.helpCopy}>
-            <Text style={styles.helpEyebrow}>WE&apos;RE HERE FOR YOU</Text>
-            <Text style={styles.helpTitle}>Need help?</Text>
-            <Text style={styles.helpBody}>
-              Questions, bugs, or feedback? Email us anytime. A real person on the
-              Fitfo team will reply.
-            </Text>
-          </View>
-          <View style={styles.helpCtaRow}>
-            <View style={styles.helpCta}>
-              <Text style={styles.helpCtaText}>Email us</Text>
-              <Ionicons color={theme.colors.surface} name="arrow-forward" size={14} />
-            </View>
-            <Pressable
-              accessibilityHint="Opens the exercise suggestion form on fitfo.app"
-              accessibilityRole="button"
-              hitSlop={6}
-              onPress={() => {
-                posthog.capture("exercise_suggestion_opened");
-                void Linking.openURL("https://fitfo.app/exercise-suggestions");
-              }}
-              style={({ pressed }) => [
-                styles.helpSecondaryCta,
-                pressed ? styles.helpSecondaryCtaPressed : null,
-              ]}
-            >
-              <Text style={styles.helpSecondaryCtaText}>Suggest a exercise</Text>
-            </Pressable>
-          </View>
-        </Pressable>
+        {showProfileSection ? (
+          <SettingsSection themeMode={themeMode} title="Profile">
+            {onUpdateUsername ? (
+              <SettingsRow
+                divider={Boolean(onEditOnboarding || accessToken)}
+                icon="at-outline"
+                onPress={() => setIsUsernameModalOpen(true)}
+                themeMode={themeMode}
+                title="Username"
+                translateValue={false}
+                value={profile.username ? `@${profile.username}` : "Not set"}
+              />
+            ) : null}
 
-        <View style={styles.infoList}>
-          {onUpdateUsername ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setIsUsernameModalOpen(true)}
-              style={styles.infoCard}
-            >
-              <View style={styles.infoIcon}>
-                <Ionicons color={theme.colors.primary} name="at-outline" size={18} />
-              </View>
-              <View style={styles.infoCopy}>
-                <Text style={styles.infoTitle}>Username</Text>
-                <Text translate={false} style={styles.infoBody}>
-                  {profile.username ? `@${profile.username}` : "Set your username"}
-                </Text>
-              </View>
-              <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
-            </Pressable>
-          ) : null}
+            {onEditOnboarding ? (
+              <SettingsRow
+                divider={Boolean(accessToken)}
+                icon="body-outline"
+                onPress={onEditOnboarding}
+                themeMode={themeMode}
+                title="Fitness profile"
+              />
+            ) : null}
+
+            {accessToken ? (
+              <SettingsRow
+                divider={false}
+                icon="key-outline"
+                onPress={() => setIsSignInMethodsOpen(true)}
+                themeMode={themeMode}
+                title="Sign-in methods"
+              />
+            ) : null}
+          </SettingsSection>
+        ) : null}
+
+        <SettingsSection themeMode={themeMode} title="Preferences">
+          <SettingsRow
+            divider={Boolean(onThemeModeChange)}
+            icon="globe-outline"
+            onPress={() => setIsLanguageModalOpen(true)}
+            themeMode={themeMode}
+            title="Language"
+            translateValue={false}
+            value={selectedLanguage.nativeName}
+          />
 
           {onThemeModeChange ? (
-            <View style={styles.infoCard}>
-              <View style={styles.infoIcon}>
-                <Ionicons color={theme.colors.primary} name="moon-outline" size={18} />
-              </View>
-              <View style={styles.infoCopy}>
-                <Text style={styles.infoTitle}>Dark mode</Text>
-                <Text style={styles.infoBody}>
-                  Easier on the eyes in low light. Turn off anytime for the bright canvas.
-                </Text>
-              </View>
-              <Switch
-                accessibilityHint="Uses dark colors across Fitfo."
-                accessibilityLabel="Dark mode"
-                accessibilityRole="switch"
-                ios_backgroundColor={theme.colors.track}
-                onValueChange={(enabled) => {
-                  onThemeModeChange(enabled ? "dark" : "light");
-                }}
-                thumbColor={theme.mode === "dark" ? theme.colors.surfaceStrong : "#FFFFFF"}
-                trackColor={{
-                  false: theme.colors.track,
-                  true:
-                    theme.mode === "dark"
-                      ? theme.colors.primary
-                      : theme.colors.primaryBright,
-                }}
-                value={themeMode === "dark"}
-              />
-            </View>
+            <SettingsRow
+              divider={false}
+              icon="moon-outline"
+              themeMode={themeMode}
+              title="Dark mode"
+              trailing={
+                <Switch
+                  accessibilityHint="Uses dark colors across Fitfo."
+                  accessibilityLabel="Dark mode"
+                  accessibilityRole="switch"
+                  ios_backgroundColor={theme.colors.track}
+                  onValueChange={(enabled) => {
+                    onThemeModeChange(enabled ? "dark" : "light");
+                  }}
+                  thumbColor={
+                    theme.mode === "dark" ? theme.colors.surfaceStrong : "#FFFFFF"
+                  }
+                  trackColor={{
+                    false: theme.colors.track,
+                    true:
+                      theme.mode === "dark"
+                        ? theme.colors.primary
+                        : theme.colors.primaryBright,
+                  }}
+                  value={themeMode === "dark"}
+                />
+              }
+            />
           ) : null}
+        </SettingsSection>
 
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setIsLanguageModalOpen(true)}
-            style={styles.infoCard}
-          >
-            <View style={styles.infoIcon}>
-              <Ionicons color={theme.colors.primary} name="globe-outline" size={18} />
-            </View>
-            <View style={styles.infoCopy}>
-              <Text style={styles.infoTitle}>Language</Text>
-              <Text translate={false} style={styles.infoBody}>
-                {selectedLanguage.nativeName}
-              </Text>
-            </View>
-            <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
-          </Pressable>
+        <SettingsSection themeMode={themeMode} title="Integrations">
+          <AppleHealthCard embedded themeMode={themeMode} />
 
           {accessToken ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setIsSignInMethodsOpen(true)}
-              style={styles.infoCard}
-            >
-              <View style={styles.infoIcon}>
-                <Ionicons color={theme.colors.primary} name="key-outline" size={18} />
-              </View>
-              <View style={styles.infoCopy}>
-                <Text style={styles.infoTitle}>Sign-in methods</Text>
-                <Text style={styles.infoBody}>
-                  Link your phone number, Apple, or Google to this account.
-                </Text>
-              </View>
-              <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
-            </Pressable>
+            <SettingsRow
+              divider={false}
+              icon="download-outline"
+              onPress={() => setIsWorkoutImportOpen(true)}
+              themeMode={themeMode}
+              title="Import workouts"
+              value="From Hevy, Strong, and other apps"
+            />
           ) : null}
+        </SettingsSection>
 
-          {onEditOnboarding ? (
-            <Pressable onPress={onEditOnboarding} style={styles.infoCard}>
-              <View style={styles.infoIcon}>
-                <Ionicons color={theme.colors.primary} name="body-outline" size={18} />
-              </View>
-              <View style={styles.infoCopy}>
-                <Text style={styles.infoTitle}>Fitness profile</Text>
-                <Text style={styles.infoBody}>
-                  Update your birthday, height, weight, goals, and training days.
-                </Text>
-              </View>
-              <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
-            </Pressable>
-          ) : null}
+        <SettingsSection themeMode={themeMode} title="Support">
+          <SettingsRow
+            icon="chatbubbles-outline"
+            onPress={handleGetHelp}
+            themeMode={themeMode}
+            title="Get help"
+          />
 
-          <Pressable onPress={handleSuggestFeatures} style={styles.infoCard}>
-            <View style={styles.infoIcon}>
-              <Ionicons color={theme.colors.primary} name="mail-outline" size={18} />
-            </View>
-            <View style={styles.infoCopy}>
-              <Text style={styles.infoTitle}>Suggest features</Text>
-              <Text style={styles.infoBody}>
-                Tell us what would make Fitfo feel more useful for your training.
-              </Text>
-            </View>
-            <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
-          </Pressable>
+          <SettingsRow
+            divider={Boolean(onManageSubscription)}
+            icon="mail-outline"
+            onPress={handleSuggestFeatures}
+            themeMode={themeMode}
+            title="Suggest features"
+          />
 
           {onManageSubscription ? (
-            <Pressable
+            <SettingsRow
+              divider={false}
+              icon="card-outline"
               onPress={() => {
                 void onManageSubscription();
               }}
-              style={styles.infoCard}
-            >
-              <View style={styles.infoIcon}>
-                <Ionicons color={theme.colors.primary} name="card-outline" size={18} />
-              </View>
-              <View style={styles.infoCopy}>
-                <Text style={styles.infoTitle}>Manage Fitfo Pro</Text>
-                <Text style={styles.infoBody}>
-                  Update your plan, apply a creator code, or cancel.
-                </Text>
-              </View>
-              <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
-            </Pressable>
+              themeMode={themeMode}
+              title="Manage Fitfo Pro"
+            />
           ) : null}
+        </SettingsSection>
+
+        <View style={styles.settingsGroup}>
+          <SettingsRow
+            destructive
+            divider={false}
+            icon="log-out-outline"
+            onPress={onLogout}
+            themeMode={themeMode}
+            title="Log out"
+            trailing={null}
+          />
         </View>
 
-        <Pressable onPress={onLogout} style={styles.logoutButton}>
-          <Ionicons color={theme.colors.error} name="log-out-outline" size={18} />
-          <Text style={styles.logoutText}>Log Out</Text>
+        <Pressable
+          disabled={isDeletingAccount}
+          onPress={handleDeletePressed}
+          style={({ pressed }) => [
+            styles.deleteLink,
+            pressed && !isDeletingAccount ? styles.deleteLinkPressed : null,
+            isDeletingAccount ? styles.deleteLinkDisabled : null,
+          ]}
+        >
+          {isDeletingAccount ? (
+            <ActivityIndicator color={theme.colors.error} size="small" />
+          ) : (
+            <Text style={styles.deleteLinkText}>Delete account</Text>
+          )}
         </Pressable>
-
-        <View style={styles.dangerZone}>
-          <Text style={styles.dangerEyebrow}>Danger Zone</Text>
-          <Pressable
-            disabled={isDeletingAccount}
-            onPress={handleDeletePressed}
-            style={[
-              styles.deleteButton,
-              isDeletingAccount ? styles.deleteButtonDisabled : null,
-            ]}
-          >
-            {isDeletingAccount ? (
-              <>
-                <ActivityIndicator color={theme.colors.error} size="small" />
-                <Text style={styles.deleteText}>Deleting…</Text>
-              </>
-            ) : (
-              <>
-                <Ionicons color={theme.colors.error} name="trash-outline" size={18} />
-                <Text style={styles.deleteText}>Delete Account</Text>
-              </>
-            )}
-          </Pressable>
-          <Text style={styles.dangerBody}>
-            Permanently remove your profile, saved workouts, schedule, and history.
-            This cannot be undone.
-          </Text>
-        </View>
       </ScrollView>
 
       {/* Language picker modal */}
@@ -460,6 +579,16 @@ export function SettingsScreen({
           visible={isSignInMethodsOpen}
         />
       ) : null}
+
+      {accessToken ? (
+        <WorkoutImportModal
+          accessToken={accessToken}
+          onClose={() => setIsWorkoutImportOpen(false)}
+          onImported={() => onWorkoutsImported?.()}
+          themeMode={themeMode}
+          visible={isWorkoutImportOpen}
+        />
+      ) : null}
     </>
   );
 }
@@ -473,7 +602,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     content: {
       paddingHorizontal: 20,
       paddingTop: 8,
-      gap: 16,
+      gap: 20,
     },
     header: {
       minHeight: 44,
@@ -501,206 +630,30 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     headerSpacer: {
       width: 44,
     },
-    helpCard: {
-      borderRadius: 18,
-      padding: 14,
-      gap: 10,
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.14)"
-          : "rgba(71, 88, 240, 0.08)",
+    settingsGroup: {
+      backgroundColor: theme.colors.surface,
+      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
+      borderRadius: 14,
       borderWidth: 1,
-      borderColor:
-        theme.mode === "dark"
-          ? "rgba(255, 130, 56, 0.55)"
-          : "rgba(71, 88, 240, 0.28)",
-      ...theme.shadows.primary,
+      overflow: "hidden",
     },
-    helpCardPressed: {
-      opacity: 0.94,
-      transform: [{ scale: 0.985 }],
-    },
-    helpIconWrap: {
-      width: 36,
-      height: 36,
-      borderRadius: 12,
+    deleteLink: {
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: theme.colors.primary,
-    },
-    helpCopy: {
-      gap: 4,
-    },
-    helpEyebrow: {
-      color: theme.colors.primaryBright,
-      fontSize: 10,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      letterSpacing: 1.1,
-    },
-    helpTitle: {
-      color: theme.colors.textPrimary,
-      fontSize: 20,
-      lineHeight: 24,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.6,
-    },
-    helpBody: {
-      color: theme.colors.textSecondary,
-      fontFamily: "satoshi",
-      fontSize: 13,
-      lineHeight: 18,
-    },
-    helpCta: {
-      alignSelf: "flex-start",
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-      minHeight: 36,
-      paddingHorizontal: 14,
+      minHeight: 40,
       paddingVertical: 8,
-      borderRadius: 999,
-      backgroundColor: theme.colors.primary,
     },
-    helpCtaText: {
-      color: theme.colors.surface,
-      fontSize: 14,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: 0.1,
-    },
-    helpCtaRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 8,
-    },
-    helpSecondaryCta: {
-      alignSelf: "flex-start",
-      minHeight: 32,
-      justifyContent: "center",
-      paddingHorizontal: 12,
-      paddingVertical: 6,
-      borderRadius: 999,
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.08)"
-          : "rgba(20, 32, 85, 0.06)",
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor:
-        theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.14)"
-          : "rgba(20, 32, 85, 0.12)",
-    },
-    helpSecondaryCtaPressed: {
+    deleteLinkPressed: {
       opacity: 0.7,
     },
-    helpSecondaryCtaText: {
-      color: theme.colors.textSecondary,
-      fontSize: 12.5,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
+    deleteLinkDisabled: {
+      opacity: 0.5,
     },
-    infoList: {
-      gap: 12,
-    },
-    infoCard: {
-      borderRadius: 22,
-      backgroundColor: theme.colors.surface,
-      paddingVertical: 16,
-      paddingHorizontal: 16,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 12,
-      borderWidth: 1,
-      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
-      ...theme.shadows.softCard,
-    },
-    infoIcon: {
-      width: 40,
-      height: 40,
-      borderRadius: 14,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    infoCopy: {
-      flex: 1,
-      gap: 4,
-    },
-    infoTitle: {
-      color: theme.colors.textPrimary,
-      fontSize: 16,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.3,
-    },
-    infoBody: {
-      color: theme.colors.textSecondary,
-      fontFamily: "satoshi",
+    deleteLinkText: {
+      color: theme.colors.error,
+      fontFamily: "Satoshi-Medium",
       fontSize: 13,
-      lineHeight: 19,
-    },
-    logoutButton: {
-      marginTop: 4,
-      minHeight: 58,
-      borderRadius: 20,
-      borderWidth: 1,
-      borderColor: theme.colors.error,
-      backgroundColor:
-        theme.mode === "dark" ? "rgba(255, 105, 60, 0.08)" : theme.colors.errorSoft,
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 10,
-    },
-    logoutText: {
-      color: theme.colors.error,
-      fontSize: 15,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: 0.3,
-    },
-    dangerZone: {
-      marginTop: 16,
-      gap: 10,
-    },
-    dangerEyebrow: {
-      color: theme.colors.textMuted,
-      fontSize: 11,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      letterSpacing: 1.6,
-      textTransform: "uppercase",
-      paddingHorizontal: 4,
-    },
-    deleteButton: {
-      minHeight: 54,
-      borderRadius: 18,
-      borderWidth: 1,
-      borderColor: theme.colors.error,
-      backgroundColor: "transparent",
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 10,
-    },
-    deleteButtonDisabled: {
-      opacity: 0.55,
-    },
-    deleteText: {
-      color: theme.colors.error,
-      fontSize: 15,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: 0.2,
-    },
-    dangerBody: {
-      color: theme.colors.textMuted,
-      fontFamily: "satoshi",
-      fontSize: 12,
-      lineHeight: 17,
-      paddingHorizontal: 4,
+      fontWeight: "600",
     },
     modalOuter: {
       flex: 1,

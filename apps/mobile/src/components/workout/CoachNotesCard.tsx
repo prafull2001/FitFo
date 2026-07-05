@@ -1,5 +1,4 @@
 import { StyleSheet, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
 import { resolveCoachCueLines } from "../../lib/exerciseFormCues";
@@ -40,7 +39,6 @@ export function CoachNotesCard({
   return (
     <View style={styles.card}>
       <View style={styles.header}>
-        <Ionicons color={theme.colors.primary} name="sparkles-outline" size={14} />
         <Text style={styles.label}>Coach cue</Text>
       </View>
       <View style={styles.lineList}>

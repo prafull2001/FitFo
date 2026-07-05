@@ -6,6 +6,8 @@ export type UpgradePromptKey =
   | "save_limit"
   | "schedule_limit"
   | "program_generation"
+  | "recovery"
+  | "coach"
   | "ai_coach"
   | "history"
   | "full_program"
@@ -85,8 +87,9 @@ export const PRO_FEATURE_CARDS: readonly ProFeatureCard[] = [
 
 export const FREE_VS_PRO_ROWS: readonly FreeVsProRow[] = [
   { label: "Video imports", free: "1 try", pro: "Unlimited" },
-  { label: "AI coach", free: "Demo", pro: "Unlimited" },
-  { label: "Workout history", free: "Last 3 sessions", pro: "Full history + charts" },
+  { label: "AI coach", free: "Limited", pro: "Unlimited" },
+  { label: "Recovery", free: "No", pro: "Muscle recovery map" },
+  { label: "Logs", free: "No", pro: "Full history + charts" },
   { label: "Coach programs", free: "1-week preview", pro: "Every week & session" },
   { label: "Scheduling", free: "1 active plan", pro: "Full calendar" },
   { label: "Saved library", free: "Limited", pro: "Unlimited" },
@@ -132,6 +135,24 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
     highlightBody:
       "Pro builds the split, schedules the sessions, and keeps the plan moving with you.",
     spotlightIds: ["programs", "progress"],
+  },
+  recovery: {
+    title: "Track muscle recovery with Pro",
+    subtitle:
+      "See what's ready to train and what's still fatigued based on your logged sessions.",
+    highlightTitle: "Train smarter",
+    highlightBody:
+      "Muscle-by-muscle recovery maps update as you log workouts so you know when to push and when to rest.",
+    spotlightIds: ["progress", "structure"],
+  },
+  coach: {
+    title: "Your coach knows everything about you",
+    subtitle:
+      "Pro unlocks unlimited coach chats with your history, goals, and workouts.",
+    highlightTitle: "AI coach on demand",
+    highlightBody:
+      "Ask follow-ups, plan your next session, and get advice that actually knows your training log.",
+    spotlightIds: ["coach", "structure"],
   },
   ai_coach: {
     title: "Keep your coach going",

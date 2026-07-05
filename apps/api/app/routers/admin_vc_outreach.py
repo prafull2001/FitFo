@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 import httpx
@@ -17,6 +17,7 @@ from app.services.apollo_investors import (
     apollo_configured,
     run_apollo_import,
 )
+from app.services.openvc_import import import_openvc_csv, parse_openvc_csv
 from app.services.vc_outreach import (
     DEFAULT_REPLY_TO,
     OutreachMetrics,
@@ -202,6 +203,59 @@ def _run_apollo_import_task(
         )
     except Exception:
         _LOG.exception("Apollo background import failed mode=%s segment=%s", mode, segment)
+
+
+def _run_openvc_import_task(*, csv_text: str, limit: int) -> None:
+    try:
+        result = import_openvc_csv(csv_text, limit=limit, dry_run=False)
+        _LOG.info(
+            "OpenVC import finished scanned=%s added=%s enriched=%s",
+            result.funds_scanned,
+            result.added,
+            result.enriched,
+        )
+    except Exception:
+        _LOG.exception("OpenVC background import failed")
+
+
+@router.post("/openvc", dependencies=[Depends(require_admin_users_access)])
+async def vc_outreach_openvc(
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    limit: int = Form(default=500),
+    dry_run: str = Form(default="false"),
+) -> dict[str, Any]:
+    if not file.filename or not file.filename.lower().endswith(".csv"):
+        raise HTTPException(status_code=400, detail="csv_file_required")
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="empty_csv")
+    try:
+        csv_text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=400, detail="invalid_csv_encoding") from exc
+
+    capped_limit = max(1, min(int(limit), 5000))
+    preview = dry_run.strip().lower() in {"1", "true", "yes", "on"}
+    if preview:
+        try:
+            return import_openvc_csv(csv_text, limit=capped_limit, dry_run=True).to_dict()
+        except ApolloNotConfiguredError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    if not apollo_configured():
+        raise HTTPException(status_code=503, detail="Set APOLLO_API_KEY to import OpenVC funds.")
+    background_tasks.add_task(
+        _run_openvc_import_task,
+        csv_text=csv_text,
+        limit=capped_limit,
+    )
+    return {
+        "queued": True,
+        "dry_run": False,
+        "limit": capped_limit,
+        "funds_in_csv": len(parse_openvc_csv(csv_text)),
+    }
 
 
 @router.get("/contacts", dependencies=[Depends(require_admin_users_access)])

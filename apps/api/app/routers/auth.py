@@ -4,7 +4,7 @@ import re
 import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from twilio.base.exceptions import TwilioRestException
 
 from app.routers.deps import require_access_payload, require_profile_id
@@ -17,6 +17,8 @@ from app.schemas.auth import (
     AppleSignInResponse,
     GoogleSignInRequest,
     GoogleSignInResponse,
+    EmailLoginRequest,
+    EmailSignupRequest,
     AuthMethodsResponse,
     LinkAppleRequest,
     LinkGoogleRequest,
@@ -58,6 +60,7 @@ from app.services import (
     coaching_client,
     google_auth,
     jwt_auth,
+    otp_rate_limit,
     supabase_db,
     twilio_verify,
 )
@@ -77,6 +80,38 @@ def _phone_log_hint(canonical_e164: str) -> str:
     if len(digits) >= 4:
         return f"***{digits[-4:]}"
     return "***"
+
+
+def _http_exception_for_twilio_verify(
+    exc: TwilioRestException,
+    *,
+    log_label: str,
+    phone_hint: str = "?",
+) -> HTTPException:
+    detail = twilio_verify.user_facing_error(exc) or str(exc.msg or exc)
+    log_fn = logger.warning
+    if twilio_verify.is_verify_geo_permission_error(exc):
+        log_fn(
+            "%s verify_geo_blocked phone_hint=%s blocked_country=%s twilio_code=%s "
+            "http_status=%s detail=%s",
+            log_label,
+            phone_hint,
+            twilio_verify.blocked_country_from_verify_error(exc) or "?",
+            getattr(exc, "code", ""),
+            getattr(exc, "status", ""),
+            str(getattr(exc, "msg", None) or exc),
+        )
+    else:
+        log_fn(
+            "%s twilio_rest_error phone_hint=%s twilio_code=%s http_status=%s uri=%s detail=%s",
+            log_label,
+            phone_hint,
+            getattr(exc, "code", ""),
+            getattr(exc, "status", ""),
+            getattr(exc, "uri", ""),
+            detail,
+        )
+    return HTTPException(status_code=400, detail=detail)
 
 
 def _reviewer_credentials() -> Optional[Tuple[str, str]]:
@@ -307,7 +342,7 @@ def account_status(body: AccountStatusRequest) -> AccountStatusResponse:
 
 
 @router.post("/send-otp", response_model=SendOtpResponse)
-def send_otp(body: SendOtpRequest) -> SendOtpResponse:
+def send_otp(body: SendOtpRequest, request: Request) -> SendOtpResponse:
     signup_has_name = (
         bool((body.full_name or "").strip()) if body.intent == "signup" else None
     )
@@ -358,6 +393,11 @@ def send_otp(body: SendOtpRequest) -> SendOtpResponse:
                     detail="You already have an account. Please log in.",
                 )
 
+        otp_rate_limit.enforce_send_otp_rate_limit(
+            normalized_phone=normalized_phone,
+            request=request,
+        )
+
         logger.info(
             "send_otp invoking_twilio intent=%s phone_hint=%s",
             body.intent,
@@ -405,18 +445,11 @@ def send_otp(body: SendOtpRequest) -> SendOtpResponse:
         )
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except TwilioRestException as exc:
-        detail = str(exc.msg or exc)
-        logger.warning(
-            "send_otp twilio_rest_error intent=%s phone_hint=%s twilio_code=%s "
-            "http_status=%s uri=%s detail=%s",
-            body.intent,
-            phone_hint or "?",
-            getattr(exc, "code", ""),
-            getattr(exc, "status", ""),
-            getattr(exc, "uri", ""),
-            detail,
-        )
-        raise HTTPException(status_code=400, detail=detail) from exc
+        raise _http_exception_for_twilio_verify(
+            exc,
+            log_label="send_otp",
+            phone_hint=phone_hint or "?",
+        ) from exc
     except Exception as exc:
         logger.exception(
             "send_otp unexpected failure intent=%s phone_hint=%s",
@@ -510,20 +543,13 @@ def verify_otp(body: VerifyOtpRequest) -> VerifyOtpResponse:
     ) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except TwilioRestException as exc:
-        detail = str(exc.msg or exc)
-        hint = (
-            _phone_log_hint(normalized_phone) if normalized_phone else "?"
-        )
-        logger.warning(
-            "verify_otp twilio_rest_error phone_hint=%s twilio_code=%s "
-            "http_status=%s uri=%s detail=%s",
-            hint,
-            getattr(exc, "code", ""),
-            getattr(exc, "status", ""),
-            getattr(exc, "uri", ""),
-            detail,
-        )
-        raise HTTPException(status_code=400, detail=detail) from exc
+        raise _http_exception_for_twilio_verify(
+            exc,
+            log_label="verify_otp",
+            phone_hint=(
+                _phone_log_hint(normalized_phone) if normalized_phone else "?"
+            ),
+        ) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to verify OTP: {exc}") from exc
 
@@ -679,6 +705,74 @@ def google_sign_in(body: GoogleSignInRequest) -> GoogleSignInResponse:
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Failed to sign in with Google: {exc}"
+        ) from exc
+
+
+@router.post("/email/signup", response_model=PasswordAuthResponse)
+def email_signup(body: EmailSignupRequest) -> PasswordAuthResponse:
+    """Create an athlete account with email and password."""
+    clean_email = _clean_email(body.email)
+    clean_password = _clean_password(body.password)
+    clean_name = _clean_signup_name(body.full_name)
+    try:
+        profile = supabase_db.create_profile_with_email_password(
+            full_name=clean_name,
+            email=clean_email,
+            password=clean_password,
+        )
+        return _password_auth_response(profile, message="Account created.")
+    except supabase_db.EmailInUseError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="An account with that email already exists. Try logging in.",
+        ) from exc
+    except ValueError as exc:
+        if str(exc) == "invalid_email":
+            raise HTTPException(
+                status_code=400, detail="Enter a valid email address."
+            ) from exc
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except HTTPException:
+        raise
+    except (
+        supabase_db.SupabaseNotConfiguredError,
+        jwt_auth.JwtNotConfiguredError,
+    ) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to create account: {exc}"
+        ) from exc
+
+
+@router.post("/email/login", response_model=PasswordAuthResponse)
+def email_login(body: EmailLoginRequest) -> PasswordAuthResponse:
+    """Sign in with email and password."""
+    clean_email = _clean_email(body.email)
+    clean_password = (body.password or "").strip()
+    if not clean_password:
+        raise HTTPException(status_code=400, detail="Password is required.")
+    try:
+        profile = supabase_db.authenticate_profile_by_email(
+            clean_email,
+            clean_password,
+        )
+        if profile is None:
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid email or password.",
+            )
+        return _password_auth_response(profile, message="Welcome back.")
+    except HTTPException:
+        raise
+    except (
+        supabase_db.SupabaseNotConfiguredError,
+        jwt_auth.JwtNotConfiguredError,
+    ) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to sign in: {exc}"
         ) from exc
 
 
@@ -996,6 +1090,10 @@ def link_phone_send(
                 "phone",
                 "That phone number is already linked to another FitFo account.",
             )
+        otp_rate_limit.enforce_link_phone_send_rate_limit(
+            profile_id=profile_id,
+            normalized_phone=normalized_phone,
+        )
         verification = twilio_verify.send_sms_otp(normalized_phone)
         twilio_status = str(getattr(verification, "status", "pending"))
         return LinkPhoneSendResponse(
@@ -1014,7 +1112,11 @@ def link_phone_send(
     ) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except TwilioRestException as exc:
-        raise HTTPException(status_code=400, detail=str(exc.msg or exc)) from exc
+        raise _http_exception_for_twilio_verify(
+            exc,
+            log_label="link_phone_send",
+            phone_hint=_phone_log_hint(normalized_phone),
+        ) from exc
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Failed to send the verification code: {exc}"
@@ -1066,7 +1168,11 @@ def link_phone_verify(
     ) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except TwilioRestException as exc:
-        raise HTTPException(status_code=400, detail=str(exc.msg or exc)) from exc
+        raise _http_exception_for_twilio_verify(
+            exc,
+            log_label="link_phone_verify",
+            phone_hint=_phone_log_hint(normalized_phone),
+        ) from exc
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Failed to link the phone number: {exc}"

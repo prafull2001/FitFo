@@ -14,6 +14,9 @@ import { usePostHog } from "posthog-react-native";
 
 import CoachChatView from "../components/CoachChatView";
 import { DeleteChatConfirmModal } from "../components/DeleteChatConfirmModal";
+import { ProLock } from "../components/ProLock";
+import { useEntitlements } from "../context/EntitlementsContext";
+import { getProPitch } from "../lib/fitfoProContent";
 import {
   generateConversationTitle,
   isDefaultChatTitle,
@@ -57,11 +60,24 @@ export function CoachScreen({
   onBack,
 }: CoachScreenProps) {
   const posthog = usePostHog();
+  const { isPro, promptUpgrade } = useEntitlements();
+  const proPitch = useMemo(() => getProPitch("coach"), []);
   const theme = getTheme(themeMode);
   const accent = theme.colors.primary;
   const insets = useSafeAreaInsets();
   const tabBarScrollPad = useTabBarScrollPadding();
   const styles = useMemo(() => createStyles(theme), [theme]);
+
+  const openDetail = useCallback(
+    (target: DetailTarget) => {
+      if (!isPro) {
+        promptUpgrade("coach");
+        return;
+      }
+      setDetail(target);
+    },
+    [isPro, promptUpgrade],
+  );
 
   const [detail, setDetail] = useState<DetailTarget | null>(null);
   const [pendingDelete, setPendingDelete] = useState<CoachConversation | null>(null);
@@ -96,6 +112,10 @@ export function CoachScreen({
   }, [deleteConversation, pendingDelete]);
 
   const handleNewChat = useCallback(() => {
+    if (!isPro) {
+      promptUpgrade("coach");
+      return;
+    }
     const id = `general-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const now = new Date().toISOString();
     const newConv: CoachConversation = {
@@ -108,8 +128,8 @@ export function CoachScreen({
     };
     onConversationsChange([newConv, ...conversations]);
     posthog.capture("coach_new_chat_started");
-    setDetail({ kind: "conversation", id });
-  }, [conversations, onConversationsChange, posthog]);
+    openDetail({ kind: "conversation", id });
+  }, [conversations, isPro, onConversationsChange, openDetail, posthog, promptUpgrade]);
 
   const handleMessagesChange: Dispatch<SetStateAction<CoachChatMessage[]>> = useCallback(
     (update: SetStateAction<CoachChatMessage[]>) => {
@@ -141,7 +161,7 @@ export function CoachScreen({
   );
 
   // --- Detail view ---
-  if (detail) {
+  if (detail && isPro) {
     const isActiveWorkout = detail.kind === "active_workout";
     const detailMessages = isActiveWorkout
       ? (activeWorkoutMessages ?? [])
@@ -235,6 +255,15 @@ export function CoachScreen({
         </Pressable>
       </View>
 
+      <ProLock
+        locked={!isPro}
+        minHeight={420}
+        overlayPosition="top"
+        onUnlock={() => promptUpgrade("coach")}
+        subtitle={proPitch.subtitle}
+        themeMode={themeMode}
+        title={proPitch.title}
+      >
       <FlatList
         data={conversations}
         keyExtractor={(item) => item.id}
@@ -245,7 +274,7 @@ export function CoachScreen({
         ListHeaderComponent={
           hasActiveWorkout ? (
             <Pressable
-              onPress={() => setDetail({ kind: "active_workout" })}
+              onPress={() => openDetail({ kind: "active_workout" })}
               style={({ pressed }) => [styles.activeRow, pressed && styles.rowPressed]}
             >
               <View style={styles.activeRowLeft}>
@@ -266,7 +295,7 @@ export function CoachScreen({
           return (
             <View style={styles.row}>
               <Pressable
-                onPress={() => setDetail({ kind: "conversation", id: item.id })}
+                onPress={() => openDetail({ kind: "conversation", id: item.id })}
                 style={({ pressed }) => [styles.rowMain, pressed && styles.rowPressed]}
                 accessibilityRole="button"
                 accessibilityLabel={`Open ${title}`}
@@ -314,6 +343,7 @@ export function CoachScreen({
         }
         ItemSeparatorComponent={() => <View style={styles.separator} />}
       />
+      </ProLock>
     </View>
   );
 }

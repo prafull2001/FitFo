@@ -7,6 +7,7 @@ import {
   Pressable,
   StyleSheet,
   Animated,
+  useWindowDimensions,
 } from "react-native";
 import { useDeviceInsets } from "../../lib/appInsets";
 import { Text, TextInput } from "../LocalizedText";
@@ -20,6 +21,7 @@ import {
 import DraggableFlatList, {
   type RenderItemParams,
 } from "react-native-draggable-flatlist";
+import { ExerciseThumb } from "./ExerciseThumb";
 import type { ActiveExercisePreview } from "../../types";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
@@ -63,6 +65,8 @@ export default function WorkoutOverviewSheet({
   onRename,
 }: WorkoutOverviewSheetProps) {
   const insets = useDeviceInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const sheetMaxHeight = Math.round(windowHeight * 0.88);
   const slideAnim = useRef(new Animated.Value(600)).current;
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const sourcePlatform = getImportSourcePlatform(sourceUrl);
@@ -151,20 +155,28 @@ export default function WorkoutOverviewSheet({
             disabled={isActive}
             style={styles.exerciseMain}
           >
-            <View style={[styles.badge, allDone && styles.badgeDone]}>
-              <Text
-                style={[
-                  styles.badgeText,
-                  allDone && styles.badgeTextDone,
-                ]}
-              >
-                {allDone ? "✓" : String(idx + 1).padStart(2, "0")}
-              </Text>
-            </View>
+            <ExerciseThumb
+              exerciseName={ex.name}
+              index={idx}
+              size="compact"
+              themeMode="dark"
+            />
             <View style={styles.exerciseInfo}>
-              <Text style={styles.exerciseName} numberOfLines={1}>
-                {ex.name}
-              </Text>
+              <View style={styles.exerciseTitleRow}>
+                <Text style={styles.exerciseName} numberOfLines={1}>
+                  {ex.name}
+                </Text>
+                <View style={[styles.badge, allDone && styles.badgeDone]}>
+                  <Text
+                    style={[
+                      styles.badgeText,
+                      allDone && styles.badgeTextDone,
+                    ]}
+                  >
+                    {allDone ? "✓" : String(idx + 1).padStart(2, "0")}
+                  </Text>
+                </View>
+              </View>
               <Text style={styles.exerciseMeta}>
                 {done}/{total} sets · {restSeconds}s rest
                 {skippedCount > 0 ? ` · ${skippedCount} skipped` : ""}
@@ -355,7 +367,7 @@ export default function WorkoutOverviewSheet({
           <Animated.View
             style={[
               styles.sheet,
-              { transform: [{ translateY: slideAnim }] },
+              { maxHeight: sheetMaxHeight, transform: [{ translateY: slideAnim }] },
               Platform.OS === "android"
                 ? { paddingBottom: 34 + insets.bottom }
                 : null,
@@ -433,9 +445,9 @@ export default function WorkoutOverviewSheet({
               showsVerticalScrollIndicator={false}
               contentContainerStyle={styles.list}
               style={styles.listScroll}
+              ListFooterComponent={renderFooter}
+              nestedScrollEnabled
             />
-
-            {renderFooter()}
           </Animated.View>
         </View>
       </GestureHandlerRootView>
@@ -465,7 +477,8 @@ const styles = StyleSheet.create({
     padding: 14,
     paddingHorizontal: 18,
     paddingBottom: 34,
-    maxHeight: "88%",
+    flexDirection: "column",
+    overflow: "hidden",
     gap: 8,
   },
   handle: {
@@ -555,11 +568,11 @@ const styles = StyleSheet.create({
   },
   list: {
     gap: 8,
-    paddingBottom: 4,
+    paddingBottom: 8,
   },
   listScroll: {
-    flexGrow: 0,
-    flexShrink: 1,
+    flex: 1,
+    minHeight: 0,
   },
   exerciseRow: {
     flexDirection: "row",
@@ -595,9 +608,9 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   badge: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
+    width: 28,
+    height: 28,
+    borderRadius: 9,
     backgroundColor: C.surfaceStrong,
     alignItems: "center",
     justifyContent: "center",
@@ -618,7 +631,14 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
+  exerciseTitleRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 8,
+    minWidth: 0,
+  },
   exerciseName: {
+    flex: 1,
     fontFamily: F.bold,
     fontSize: 14,
     color: C.textPrimary,

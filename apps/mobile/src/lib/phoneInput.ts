@@ -134,11 +134,3 @@ export function phonePlaceholder(countryCode: string): string {
   const country = countryByCode(countryCode);
   return `+${country.dial} …`;
 }
-
-export function phoneInputHint(countryCode: string): string {
-  const country = countryByCode(countryCode);
-  if (countryCode === "US" || countryCode === "CA") {
-    return "US & Canada numbers — or pick another country.";
-  }
-  return `Using ${country.name} (+${country.dial}). Enter your local number, or paste +${country.dial}…`;
-}

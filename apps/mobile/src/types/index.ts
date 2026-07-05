@@ -358,6 +358,17 @@ export interface GoogleSignInResponse {
   message: string;
 }
 
+export interface EmailSignupRequest {
+  full_name: string;
+  email: string;
+  password: string;
+}
+
+export interface EmailLoginRequest {
+  email: string;
+  password: string;
+}
+
 export interface PasswordSignupRequest {
   full_name: string;
   username: string;
@@ -811,6 +822,12 @@ export interface WorkoutPostCreateRequest {
   photo_url?: string | null;
   completed_workout_id?: string | null;
   stats?: WorkoutPostStats;
+}
+
+export interface CompletedWorkoutUpdateRequest {
+  title?: string;
+  completed_at?: string;
+  started_at?: string | null;
 }
 
 export interface CompletedWorkoutCreateRequest {

@@ -4,20 +4,19 @@ import {
   Modal,
   Pressable,
   StyleSheet,
-  TextInput,
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
-import { Text } from "./LocalizedText";
+import { Text, TextInput } from "./LocalizedText";
 import {
   applyPhoneInputChange,
   countryByCode,
-  phoneInputHint,
   phonePlaceholder,
   PHONE_COUNTRIES,
   type Country,
 } from "../lib/phoneInput";
+import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
 
 type PhoneNumberFieldProps = {
@@ -27,6 +26,7 @@ type PhoneNumberFieldProps = {
   onChangeText: (value: string) => void;
   label?: string;
   themeMode?: ThemeMode;
+  variant?: "default" | "auth";
   onFocus?: () => void;
 };
 
@@ -37,12 +37,13 @@ export function PhoneNumberField({
   onChangeText,
   label = "Phone Number",
   themeMode = "light",
+  variant = "default",
   onFocus,
 }: PhoneNumberFieldProps) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [query, setQuery] = useState("");
   const theme = getTheme(themeMode);
-  const styles = useMemo(() => createStyles(theme), [theme]);
+  const styles = useMemo(() => createStyles(theme, variant), [theme, variant]);
   const country = countryByCode(countryCode);
 
   const handleChange = (text: string) => {
@@ -98,7 +99,6 @@ export function PhoneNumberField({
           />
         </View>
       </View>
-      <Text style={styles.hint}>{phoneInputHint(countryCode)}</Text>
 
       <Modal animationType="slide" transparent visible={pickerOpen}>
         <Pressable style={styles.modalBackdrop} onPress={() => setPickerOpen(false)}>
@@ -146,16 +146,33 @@ export function PhoneNumberField({
   );
 }
 
-function createStyles(theme: ReturnType<typeof getTheme>) {
+function createStyles(
+  theme: ReturnType<typeof getTheme>,
+  variant: "default" | "auth",
+) {
+  const isAuth = variant === "auth";
+  const shellRadius = isAuth ? 4 : 16;
+  const shellBorderWidth = isAuth ? 0 : 1;
+  const shellMinHeight = isAuth ? 56 : undefined;
+  const shellPaddingVertical = isAuth ? 0 : 14;
+
   return StyleSheet.create({
     fieldGroup: {
-      gap: 8,
+      gap: isAuth ? 7 : 8,
     },
-    fieldLabel: {
-      color: theme.colors.textSecondary,
-      fontSize: 13,
-      fontWeight: "600",
-    },
+    fieldLabel: isAuth
+      ? {
+          color: theme.colors.textMuted,
+          fontFamily: F.bold,
+          fontSize: 11,
+          letterSpacing: 1.6,
+          textTransform: "uppercase",
+        }
+      : {
+          color: theme.colors.textSecondary,
+          fontFamily: F.bold,
+          fontSize: 13,
+        },
     row: {
       flexDirection: "row",
       gap: 10,
@@ -164,43 +181,41 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       alignItems: "center",
       backgroundColor: theme.colors.surfaceMuted,
       borderColor: theme.colors.borderSoft,
-      borderRadius: 16,
-      borderWidth: 1,
+      borderRadius: shellRadius,
+      borderWidth: shellBorderWidth,
       flexDirection: "row",
       gap: 4,
+      minHeight: shellMinHeight,
       minWidth: 96,
-      paddingHorizontal: 10,
-      paddingVertical: 14,
+      paddingHorizontal: isAuth ? 12 : 10,
+      paddingVertical: shellPaddingVertical,
     },
     countryFlag: {
       fontSize: 18,
     },
     countryDial: {
       color: theme.colors.textPrimary,
+      fontFamily: F.bold,
       fontSize: 15,
-      fontWeight: "600",
     },
     inputShell: {
       alignItems: "center",
       backgroundColor: theme.colors.surfaceMuted,
       borderColor: theme.colors.borderSoft,
-      borderRadius: 16,
-      borderWidth: 1,
+      borderRadius: shellRadius,
+      borderWidth: shellBorderWidth,
       flex: 1,
       flexDirection: "row",
       gap: 10,
-      paddingHorizontal: 14,
-      paddingVertical: 14,
+      minHeight: shellMinHeight,
+      paddingHorizontal: isAuth ? 16 : 14,
+      paddingVertical: shellPaddingVertical,
     },
     input: {
       color: theme.colors.textPrimary,
       flex: 1,
+      fontFamily: F.bold,
       fontSize: 16,
-    },
-    hint: {
-      color: theme.colors.textMuted,
-      fontSize: 11,
-      lineHeight: 15,
     },
     modalBackdrop: {
       backgroundColor: "rgba(0,0,0,0.45)",
@@ -218,8 +233,8 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     modalTitle: {
       color: theme.colors.textPrimary,
+      fontFamily: F.bold,
       fontSize: 17,
-      fontWeight: "700",
       marginBottom: 12,
     },
     searchInput: {
@@ -228,6 +243,8 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       borderRadius: 12,
       borderWidth: 1,
       color: theme.colors.textPrimary,
+      fontFamily: F.regular,
+      fontSize: 16,
       marginBottom: 8,
       paddingHorizontal: 12,
       paddingVertical: 10,
@@ -250,12 +267,13 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     countryRowName: {
       color: theme.colors.textPrimary,
       flex: 1,
+      fontFamily: F.regular,
       fontSize: 15,
     },
     countryRowDial: {
       color: theme.colors.textSecondary,
+      fontFamily: F.bold,
       fontSize: 14,
-      fontWeight: "600",
     },
     pressed: {
       opacity: 0.85,

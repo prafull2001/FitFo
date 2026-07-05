@@ -21,7 +21,9 @@ import Body, {
 } from "react-native-body-highlighter";
 
 import { CustomProgramBuilderModal } from "../components/CustomProgramBuilderModal";
+import { ProLock } from "../components/ProLock";
 import { useEntitlements } from "../context/EntitlementsContext";
+import { getProPitch } from "../lib/fitfoProContent";
 import {
   formatProgramScheduleLabel,
   getProgramSplitLabel,
@@ -128,7 +130,8 @@ export function RecoveryMapScreen({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const accent = theme.colors.primary;
-  const { isPro } = useEntitlements();
+  const { isPro, promptUpgrade } = useEntitlements();
+  const proPitch = useMemo(() => getProPitch("recovery"), []);
   const { width: screenWidth } = useWindowDimensions();
   const isDark = theme.mode === "dark";
 
@@ -466,6 +469,15 @@ export function RecoveryMapScreen({
         </View>
       ) : null}
 
+      <ProLock
+        locked={!isPro}
+        minHeight={420}
+        overlayPosition="top"
+        onUnlock={() => promptUpgrade("recovery")}
+        subtitle={proPitch.subtitle}
+        themeMode={themeMode}
+        title={proPitch.title}
+      >
       {isAllReady ? (
         <AllFreshCard onStartWorkout={onStartWorkout} themeMode={themeMode} />
       ) : (
@@ -526,6 +538,7 @@ export function RecoveryMapScreen({
           themeMode={themeMode}
         />
       ) : null}
+      </ProLock>
 
       {profile ? (
         <CustomProgramBuilderModal

@@ -153,7 +153,7 @@ const JACOB_NUNO_DUO_CONVERSION: Partial<CreatorConversionProfile> = {
     "Exercise demos and form notes",
     "Active on social media",
   ],
-  primaryCta: "Join Jacob & Nuno",
+  primaryCta: "Join the community",
   programsSectionTitle: "Sample workouts from Jacob & Nuno",
 };
 
