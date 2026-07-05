@@ -58,7 +58,7 @@ export default function AdminVcOutreachPage() {
   const [replyTo, setReplyTo] = useState("arjun@fitfo.app");
   const [testEmail, setTestEmail] = useState("");
   const [limit, setLimit] = useState("");
-  const [apolloLimit, setApolloLimit] = useState("50");
+  const [apolloLimit, setApolloLimit] = useState("100");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [apolloBusy, setApolloBusy] = useState(false);
@@ -168,7 +168,7 @@ export default function AdminVcOutreachPage() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            limit: Number(apolloLimit) || 50,
+            limit: Number(apolloLimit) || 100,
             dry_run: dryRun,
           }),
         });
@@ -258,7 +258,7 @@ export default function AdminVcOutreachPage() {
                 onClick={() => {
                   if (
                     !window.confirm(
-                      `Add up to ${apolloLimit || 50} new leads from Apollo to the list?`,
+                      `Add up to ${apolloLimit || 100} new leads from Apollo to the list?`,
                     )
                   ) {
                     return;

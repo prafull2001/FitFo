@@ -45,7 +45,7 @@ class VcOutreachTestRequest(BaseModel):
 
 
 class VcOutreachApolloRequest(BaseModel):
-    limit: int = Field(default=50, ge=1, le=500)
+    limit: int = Field(default=100, ge=1, le=500)
     dry_run: bool = Field(default=True)
 
 

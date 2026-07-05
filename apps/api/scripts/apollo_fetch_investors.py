@@ -16,7 +16,7 @@ from app.services.apollo_investors import import_investors_from_apollo  # noqa: 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Import VC contacts from Apollo.io")
-    parser.add_argument("--limit", type=int, default=50, help="Max contacts to enrich")
+    parser.add_argument("--limit", type=int, default=100, help="Max contacts to enrich")
     parser.add_argument(
         "--dry-run",
         action="store_true",

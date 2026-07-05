@@ -147,7 +147,7 @@ def enrich_person(apollo_id: str) -> Optional[dict[str, str]]:
 
 def import_investors_from_apollo(
     *,
-    limit: int = 50,
+    limit: int = 100,
     dry_run: bool = True,
     delay_sec: float = 0.35,
 ) -> ApolloImportResult:
