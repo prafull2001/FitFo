@@ -207,7 +207,10 @@ import { buildRevenueCatSyncSubscriptionSnapshot, REVENUECAT_PRODUCT_IDS } from 
 import { LiveWorkoutActivity } from "./src/lib/liveWorkoutActivity";
 import { getWorkoutHubFreezeReferenceMs } from "./src/lib/workoutTimer";
 import { signInWithApple } from "./src/lib/appleAuth";
-import { signInWithGoogle } from "./src/lib/googleAuth";
+import {
+  GOOGLE_SIGN_IN_UNAVAILABLE_MESSAGE,
+  signInWithGoogle,
+} from "./src/lib/googleAuth";
 import {
   CUSTOM_PROGRAM_BADGE_LABEL,
   buildCustomProgramScheduledWorkouts,
@@ -5923,12 +5926,14 @@ export default function App() {
       });
       posthog.capture("google_sign_in_completed", { user_id: profile.id });
     } catch (error) {
-      reportAuthError(
-        error,
-        "Unable to sign in with Google right now.",
-        setAuthError,
-        () => setIsServerUnavailableModalVisible(true),
-      );
+      // Whatever went wrong — native SDK, network, backend — never surface a
+      // raw error (or worse, crash): one friendly retry message, always.
+      if (isAuthInfrastructureError(error)) {
+        setAuthError(null);
+        setIsServerUnavailableModalVisible(true);
+      } else {
+        setAuthError(GOOGLE_SIGN_IN_UNAVAILABLE_MESSAGE);
+      }
     } finally {
       setAuthSubmittingMode(null);
     }
@@ -6914,6 +6919,8 @@ export default function App() {
           isDeletingAccount={isDeletingAccount}
           profile={currentUser}
           themeMode={themeMode}
+          accessToken={accessToken}
+          onProfileUpdated={setCurrentUser}
         />
       );
     }

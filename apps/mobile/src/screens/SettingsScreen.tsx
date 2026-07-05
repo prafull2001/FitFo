@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   ActivityIndicator,
+  Linking,
   Modal,
   Pressable,
   ScrollView,
@@ -13,6 +14,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
 
 import { DeleteAccountConfirmModal } from "../components/DeleteAccountConfirmModal";
+import { SignInMethodsModal } from "../components/SignInMethodsModal";
 import { UsernameEditModal } from "../components/profile/UsernameEditModal";
 
 import { openFeatureSuggestion } from "../lib/featureSuggestion";
@@ -35,6 +37,10 @@ interface SettingsScreenProps {
   isDeletingAccount?: boolean;
   profile: UserProfile;
   themeMode?: ThemeMode;
+  /** Enables the "Sign-in methods" row (account linking). */
+  accessToken?: string | null;
+  /** Receives the refreshed profile after linking a sign-in method. */
+  onProfileUpdated?: (profile: UserProfile) => void;
 }
 
 export function SettingsScreen({
@@ -49,6 +55,8 @@ export function SettingsScreen({
   isDeletingAccount = false,
   profile,
   themeMode = "dark",
+  accessToken = null,
+  onProfileUpdated,
 }: SettingsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
   const posthog = usePostHog();
@@ -60,6 +68,7 @@ export function SettingsScreen({
   const [isLanguageModalOpen, setIsLanguageModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isUsernameModalOpen, setIsUsernameModalOpen] = useState(false);
+  const [isSignInMethodsOpen, setIsSignInMethodsOpen] = useState(false);
   const [languageChangeError, setLanguageChangeError] = useState<string | null>(
     null,
   );
@@ -126,9 +135,26 @@ export function SettingsScreen({
               Fitfo team will reply.
             </Text>
           </View>
-          <View style={styles.helpCta}>
-            <Text style={styles.helpCtaText}>Email us</Text>
-            <Ionicons color={theme.colors.surface} name="arrow-forward" size={14} />
+          <View style={styles.helpCtaRow}>
+            <View style={styles.helpCta}>
+              <Text style={styles.helpCtaText}>Email us</Text>
+              <Ionicons color={theme.colors.surface} name="arrow-forward" size={14} />
+            </View>
+            <Pressable
+              accessibilityHint="Opens the exercise suggestion form on fitfo.app"
+              accessibilityRole="button"
+              hitSlop={6}
+              onPress={() => {
+                posthog.capture("exercise_suggestion_opened");
+                void Linking.openURL("https://fitfo.app/exercise-suggestions");
+              }}
+              style={({ pressed }) => [
+                styles.helpSecondaryCta,
+                pressed ? styles.helpSecondaryCtaPressed : null,
+              ]}
+            >
+              <Text style={styles.helpSecondaryCtaText}>Suggest a exercise</Text>
+            </Pressable>
           </View>
         </Pressable>
 
@@ -200,6 +226,25 @@ export function SettingsScreen({
             </View>
             <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
           </Pressable>
+
+          {accessToken ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setIsSignInMethodsOpen(true)}
+              style={styles.infoCard}
+            >
+              <View style={styles.infoIcon}>
+                <Ionicons color={theme.colors.primary} name="key-outline" size={18} />
+              </View>
+              <View style={styles.infoCopy}>
+                <Text style={styles.infoTitle}>Sign-in methods</Text>
+                <Text style={styles.infoBody}>
+                  Link your phone number, Apple, or Google to this account.
+                </Text>
+              </View>
+              <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
+            </Pressable>
+          ) : null}
 
           {onEditOnboarding ? (
             <Pressable onPress={onEditOnboarding} style={styles.infoCard}>
@@ -405,6 +450,16 @@ export function SettingsScreen({
           visible={isUsernameModalOpen}
         />
       ) : null}
+
+      {accessToken ? (
+        <SignInMethodsModal
+          accessToken={accessToken}
+          onClose={() => setIsSignInMethodsOpen(false)}
+          onProfileUpdated={onProfileUpdated}
+          themeMode={themeMode}
+          visible={isSignInMethodsOpen}
+        />
+      ) : null}
     </>
   );
 }
@@ -514,6 +569,37 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       letterSpacing: 0.1,
+    },
+    helpCtaRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
+    helpSecondaryCta: {
+      alignSelf: "flex-start",
+      minHeight: 32,
+      justifyContent: "center",
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 999,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.08)"
+          : "rgba(20, 32, 85, 0.06)",
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.14)"
+          : "rgba(20, 32, 85, 0.12)",
+    },
+    helpSecondaryCtaPressed: {
+      opacity: 0.7,
+    },
+    helpSecondaryCtaText: {
+      color: theme.colors.textSecondary,
+      fontSize: 12.5,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
     },
     infoList: {
       gap: 12,

@@ -196,6 +196,47 @@ class GoogleSignInResponse(BaseModel):
     message: str
 
 
+class AuthMethodsResponse(BaseModel):
+    """Which sign-in methods are attached to the calling account."""
+
+    ok: bool
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    apple_linked: bool
+    google_linked: bool
+
+
+class LinkGoogleRequest(BaseModel):
+    id_token: str = Field(..., min_length=1)
+
+
+class LinkAppleRequest(BaseModel):
+    identity_token: str = Field(..., min_length=1)
+    raw_nonce: Optional[str] = None
+
+
+class LinkPhoneSendRequest(BaseModel):
+    phone: str = Field(..., min_length=4, max_length=32)
+
+
+class LinkPhoneSendResponse(BaseModel):
+    ok: bool
+    status: str
+    normalized_phone: str
+    message: str
+
+
+class LinkPhoneVerifyRequest(BaseModel):
+    phone: str = Field(..., min_length=4, max_length=32)
+    code: str = Field(..., min_length=4, max_length=10)
+
+
+class LinkMethodResponse(BaseModel):
+    ok: bool
+    profile: UserProfileResponse
+    message: str
+
+
 class SaveOnboardingRequest(BaseModel):
     goals: List[OnboardingGoal] = Field(..., min_length=1, max_length=6)
     sex: OnboardingSex

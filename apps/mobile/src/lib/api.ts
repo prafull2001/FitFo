@@ -5,6 +5,9 @@ import type {
   AppleSignInResponse,
   GoogleSignInRequest,
   GoogleSignInResponse,
+  AuthMethodsResponse,
+  LinkMethodResponse,
+  LinkPhoneSendResponse,
   BodyWeightEntryCreateRequest,
   BodyWeightEntryRecord,
   UserCustomExerciseCreateRequest,
@@ -786,6 +789,63 @@ export async function googleSignIn(
   return request<GoogleSignInResponse>("/auth/google", {
     method: "POST",
     body: JSON.stringify(body),
+  });
+}
+
+// ── linked sign-in methods (settings) ────────────────────────────────────────
+
+export async function getAuthMethods(
+  accessToken: string,
+): Promise<AuthMethodsResponse> {
+  return request<AuthMethodsResponse>("/auth/methods", {
+    method: "GET",
+    accessToken,
+  });
+}
+
+export async function linkGoogleAccount(
+  accessToken: string,
+  idToken: string,
+): Promise<LinkMethodResponse> {
+  return request<LinkMethodResponse>("/auth/link/google", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify({ id_token: idToken }),
+  });
+}
+
+export async function linkAppleAccount(
+  accessToken: string,
+  identityToken: string,
+  rawNonce?: string,
+): Promise<LinkMethodResponse> {
+  return request<LinkMethodResponse>("/auth/link/apple", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify({ identity_token: identityToken, raw_nonce: rawNonce }),
+  });
+}
+
+export async function linkPhoneSend(
+  accessToken: string,
+  phone: string,
+): Promise<LinkPhoneSendResponse> {
+  return request<LinkPhoneSendResponse>("/auth/link/phone/send", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify({ phone }),
+  });
+}
+
+export async function linkPhoneVerify(
+  accessToken: string,
+  phone: string,
+  code: string,
+): Promise<LinkMethodResponse> {
+  return request<LinkMethodResponse>("/auth/link/phone/verify", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify({ phone, code }),
   });
 }
 
