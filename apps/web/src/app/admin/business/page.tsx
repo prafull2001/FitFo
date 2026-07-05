@@ -135,11 +135,16 @@ interface BusinessStripeMetrics {
   mode: string | null;
   active_subscriptions: number | null;
   mrr_cents: number | null;
-  volume_30d_cents: number | null;
-  fees_30d_cents: number | null;
+  arr_cents: number | null;
+  gross_volume_7d_cents: number | null;
+  net_volume_7d_cents: number | null;
+  fees_7d_cents: number | null;
+  new_customers_7d: number | null;
+  next_payout_cents: number | null;
   balance_available_cents: number | null;
   balance_pending_cents: number | null;
   currency: string;
+  source?: string | null;
   error?: string;
 }
 
@@ -224,7 +229,13 @@ function stripeHint(metrics: BusinessStripeMetrics | undefined): string {
     return metrics.error ? `Stripe error · ${metrics.error}` : "Could not load Stripe";
   }
   const mode = metrics.mode ? `${metrics.mode} mode` : "Stripe";
-  return `${mode} · live from Stripe API`;
+  const source =
+    metrics.source === "stripe_analytics"
+      ? "Stripe analytics"
+      : metrics.source === "subscription_fallback"
+        ? "subscription fallback"
+        : "Stripe API";
+  return `${mode} · ${source}`;
 }
 
 function coachIdsForCreator(creator: BusinessCreator): string[] {
@@ -500,7 +511,7 @@ export default function AdminBusinessPage() {
           <OverviewPanel>
             <MetricGroup title="Stripe" hint={stripeHint(stripeMetrics)}>
               <MetricStat
-                label="Stripe MRR"
+                label="MRR"
                 value={
                   stripeMetrics?.available && stripeMetrics.mrr_cents != null
                     ? money(stripeMetrics.mrr_cents)
@@ -510,20 +521,37 @@ export default function AdminBusinessPage() {
                 }
                 sub={
                   stripeMetrics?.available
-                    ? `${metricOrDash(stripeMetrics.active_subscriptions)} active subscriptions`
+                    ? `${metricOrDash(stripeMetrics.active_subscriptions)} active + past-due subs`
                     : undefined
                 }
               />
               <MetricStat
-                label="30-day volume"
+                label="ARR"
                 value={
-                  stripeMetrics?.available && stripeMetrics.volume_30d_cents != null
-                    ? money(stripeMetrics.volume_30d_cents)
+                  stripeMetrics?.available && stripeMetrics.arr_cents != null
+                    ? money(stripeMetrics.arr_cents)
+                    : stripeMetrics?.configured
+                      ? "—"
+                      : "Off"
+                }
+                sub={
+                  stripeMetrics?.available
+                    ? stripeMetrics.source === "stripe_analytics"
+                      ? "Stripe billing analytics"
+                      : `${money(stripeMetrics.mrr_cents ?? 0)} MRR × 12`
+                    : undefined
+                }
+              />
+              <MetricStat
+                label="Gross volume (7d)"
+                value={
+                  stripeMetrics?.available && stripeMetrics.gross_volume_7d_cents != null
+                    ? money(stripeMetrics.gross_volume_7d_cents)
                     : "—"
                 }
                 sub={
-                  stripeMetrics?.available && stripeMetrics.fees_30d_cents != null
-                    ? `${money(stripeMetrics.fees_30d_cents)} Stripe fees`
+                  stripeMetrics?.available && stripeMetrics.net_volume_7d_cents != null
+                    ? `Net ${money(stripeMetrics.net_volume_7d_cents)}`
                     : undefined
                 }
               />
@@ -535,13 +563,26 @@ export default function AdminBusinessPage() {
                     : "—"
                 }
                 sub={
-                  stripeMetrics?.available && stripeMetrics.balance_pending_cents != null
-                    ? `${money(stripeMetrics.balance_pending_cents)} pending`
+                  stripeMetrics?.available && stripeMetrics.next_payout_cents != null
+                    ? `${money(stripeMetrics.next_payout_cents)} next payout`
                     : undefined
                 }
               />
               <MetricStat
-                label="Collected (DB)"
+                label="New customers (7d)"
+                value={
+                  stripeMetrics?.available && stripeMetrics.new_customers_7d != null
+                    ? String(stripeMetrics.new_customers_7d)
+                    : "—"
+                }
+                sub={
+                  stripeMetrics?.available && stripeMetrics.balance_pending_cents != null
+                    ? `${money(stripeMetrics.balance_pending_cents)} pending balance`
+                    : undefined
+                }
+              />
+              <MetricStat
+                label="Coaching GMV (DB)"
                 value={money(totals.gmv_cents)}
                 sub={`${totals.transactions} txns · net ${money(totals.net_cents)}`}
               />
