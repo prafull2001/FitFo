@@ -74,6 +74,14 @@ PIPELINE_STATUSES = (
     "wired",
     "passed",
 )
+_STATUS_RANK = {status: index for index, status in enumerate(PIPELINE_STATUSES)}
+_INTERNAL_REPLY_SENDERS = frozenset(
+    {
+        DEFAULT_REPLY_TO.lower(),
+        "nirv@fitfo.app",
+        "noreply@fitfo.app",
+    }
+)
 
 # Brand-name funds, matched as whole-word phrases against the fund name (so
 # "nea" can't match inside another word) plus exact website domains.
@@ -420,6 +428,74 @@ def _mark_contacted(emails: list[str]) -> None:
         changed = True
     if changed:
         _DATA_PATH.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+
+
+def _parse_from_address(raw: str) -> Optional[str]:
+    """Extract an email from `Name <user@firm.com>` or bare addresses."""
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    match = re.search(r"<([^>]+@[^>]+)>", text)
+    if match:
+        return _sanitize_email(match.group(1))
+    return _sanitize_email(text)
+
+
+def _touch_date(value: Optional[str] = None) -> str:
+    if value:
+        clean = str(value).strip()
+        if len(clean) >= 10:
+            return clean[:10]
+    return time.strftime("%Y-%m-%d")
+
+
+def record_inbound_reply(
+    *,
+    from_address: str,
+    subject: str = "",
+    received_at: Optional[str] = None,
+) -> Optional[dict[str, Any]]:
+    """Mark a pipeline contact as replied when Resend receives their email."""
+    sender = _parse_from_address(from_address)
+    if not sender:
+        return None
+    if sender in _INTERNAL_REPLY_SENDERS or sender.startswith("mailer-daemon@"):
+        return None
+
+    raw = _load_raw_contacts()
+    target: Optional[dict[str, Any]] = None
+    for row in raw:
+        if _sanitize_email(str(row.get("email") or "")) == sender:
+            target = row
+            break
+    if target is None:
+        return None
+
+    sent = _load_sent_log()
+    current = _normalize_status(target.get("status")) or "not_contacted"
+    if current == "not_contacted" and sender not in sent:
+        return None
+    if current == "passed":
+        return None
+
+    touch = _touch_date(received_at)
+    target["last_touch"] = touch
+    if _STATUS_RANK.get(current, 0) < _STATUS_RANK["replied"]:
+        target["status"] = "replied"
+
+    subject_clean = str(subject or "").strip()
+    if subject_clean:
+        note = f"Reply ({touch}): {subject_clean[:160]}"
+        existing = str(target.get("notes") or "").strip()
+        if note not in existing:
+            target["notes"] = f"{note}\n{existing}".strip() if existing else note
+
+    _DATA_PATH.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+    return target
+
+
+def reply_webhook_configured() -> bool:
+    return bool((os.environ.get("RESEND_WEBHOOK_SECRET") or "").strip())
 
 
 def _load_raw_contacts() -> list[dict[str, str]]:
@@ -881,6 +957,7 @@ def get_outreach_status() -> dict[str, Any]:
         "segments": segments,
         "pipeline": pipeline,
         "resend_configured": email_send.email_configured(),
+        "reply_webhook_configured": reply_webhook_configured(),
         "apollo_configured": apollo_investors.apollo_configured(),
         "template_version": TEMPLATE_VERSION,
         "defaults": {

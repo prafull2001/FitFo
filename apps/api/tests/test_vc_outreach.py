@@ -422,5 +422,85 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(status["pipeline"]["not_contacted"], 1)
 
 
+class ReplyTrackingTests(unittest.TestCase):
+    def setUp(self):
+        self._tmpdir = tempfile.TemporaryDirectory()
+        data_path = Path(self._tmpdir.name) / "vc_investor_list.json"
+        sent_path = Path(self._tmpdir.name) / "vc_outreach_sent.json"
+        data_path.write_text(
+            json.dumps(
+                [
+                    {
+                        "email": "alex@accel.com",
+                        "first_name": "Alex",
+                        "status": "contacted",
+                    },
+                    {
+                        "email": "kai@seedvc.com",
+                        "first_name": "Kai",
+                        "status": "call_booked",
+                    },
+                    {
+                        "email": "stranger@unknown.com",
+                        "first_name": "Stranger",
+                        "status": "not_contacted",
+                    },
+                ]
+            ),
+            encoding="utf-8",
+        )
+        sent_path.write_text(json.dumps(["alex@accel.com"]), encoding="utf-8")
+        self._patches = [
+            unittest.mock.patch.object(vo, "_DATA_PATH", data_path),
+            unittest.mock.patch.object(vo, "_SENT_LOG_PATH", sent_path),
+        ]
+        for patch in self._patches:
+            patch.start()
+
+    def tearDown(self):
+        for patch in self._patches:
+            patch.stop()
+        self._tmpdir.cleanup()
+
+    def test_parse_from_address_with_display_name(self):
+        self.assertEqual(
+            vo._parse_from_address("Alex Zubillaga <alex@accel.com>"),
+            "alex@accel.com",
+        )
+
+    def test_record_inbound_reply_marks_contacted_as_replied(self):
+        updated = vo.record_inbound_reply(
+            from_address="Alex Zubillaga <alex@accel.com>",
+            subject="Re: FitFo intro",
+            received_at="2026-07-05T12:00:00Z",
+        )
+        self.assertIsNotNone(updated)
+        rows = {c["email"]: c for c in vo.load_contacts()}
+        alex = rows["alex@accel.com"]
+        self.assertEqual(alex["status"], "replied")
+        self.assertEqual(alex["last_touch"], "2026-07-05")
+        self.assertIn("Reply (2026-07-05): Re: FitFo intro", alex["notes"])
+
+    def test_record_inbound_reply_keeps_advanced_status(self):
+        updated = vo.record_inbound_reply(
+            from_address="kai@seedvc.com",
+            subject="See you Tuesday",
+        )
+        self.assertIsNotNone(updated)
+        kai = {c["email"]: c for c in vo.load_contacts()}["kai@seedvc.com"]
+        self.assertEqual(kai["status"], "call_booked")
+        self.assertTrue(kai["last_touch"])
+
+    def test_record_inbound_reply_ignores_unknown_contacts(self):
+        self.assertIsNone(
+            vo.record_inbound_reply(from_address="stranger@unknown.com", subject="Hello")
+        )
+
+    def test_record_inbound_reply_ignores_internal_sender(self):
+        self.assertIsNone(
+            vo.record_inbound_reply(from_address="arjun@fitfo.app", subject="Fwd")
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

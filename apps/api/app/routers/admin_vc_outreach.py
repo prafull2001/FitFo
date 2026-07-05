@@ -14,10 +14,8 @@ from app.routers.admin_auth import require_admin_users_access
 from app.services import email_send
 from app.services.apollo_investors import (
     ApolloNotConfiguredError,
-    import_fitfo_priority_targets,
-    import_foundersuite_saas_funds,
-    import_investors_from_apollo,
-    import_named_targets,
+    apollo_configured,
+    run_apollo_import,
 )
 from app.services.vc_outreach import (
     DEFAULT_REPLY_TO,
@@ -125,40 +123,85 @@ def vc_outreach_test(body: VcOutreachTestRequest) -> dict[str, Any]:
 
 
 @router.post("/apollo", dependencies=[Depends(require_admin_users_access)])
-def vc_outreach_apollo(body: VcOutreachApolloRequest) -> dict[str, Any]:
-    try:
-        if body.mode == "named":
-            if not (body.targets or "").strip():
-                raise HTTPException(status_code=400, detail="targets_required")
-            result = import_named_targets(
-                targets_text=body.targets or "",
-                dry_run=body.dry_run,
+def vc_outreach_apollo(
+    body: VcOutreachApolloRequest,
+    background_tasks: BackgroundTasks,
+) -> dict[str, Any]:
+    if body.dry_run:
+        try:
+            result = run_apollo_import(
                 limit=body.limit,
-            )
-        elif body.mode == "priority":
-            result = import_fitfo_priority_targets(
-                limit=body.limit,
-                dry_run=body.dry_run,
-            )
-        elif body.mode == "saas_funds":
-            result = import_foundersuite_saas_funds(
-                limit=body.limit,
-                dry_run=body.dry_run,
-            )
-        else:
-            result = import_investors_from_apollo(
-                limit=body.limit,
-                dry_run=body.dry_run,
+                dry_run=True,
+                mode=body.mode,
                 segment=body.segment,
+                targets=body.targets,
             )
-    except ApolloNotConfiguredError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except httpx.HTTPStatusError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=f"Apollo API error: {exc.response.status_code}",
-        ) from exc
-    return result.to_dict()
+        except ApolloNotConfiguredError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except httpx.HTTPStatusError as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Apollo API error: {exc.response.status_code}",
+            ) from exc
+        return result.to_dict()
+
+    if not apollo_configured():
+        raise HTTPException(status_code=503, detail="Set APOLLO_API_KEY to import from Apollo.")
+    if body.mode == "named" and not (body.targets or "").strip():
+        raise HTTPException(status_code=400, detail="targets_required")
+
+    background_tasks.add_task(
+        _run_apollo_import_task,
+        limit=body.limit,
+        mode=body.mode,
+        segment=body.segment,
+        targets=body.targets,
+    )
+    return {
+        "queued": True,
+        "dry_run": False,
+        "mode": body.mode,
+        "segment": body.segment,
+        "limit": body.limit,
+        "searched": 0,
+        "enriched": 0,
+        "added": 0,
+        "skipped_existing": 0,
+        "skipped_no_email": 0,
+        "skipped_invalid": 0,
+        "failed_enrich": 0,
+        "start_page": 0,
+        "end_page": 0,
+        "next_page": 0,
+    }
+
+
+def _run_apollo_import_task(
+    *,
+    limit: int,
+    mode: str,
+    segment: str,
+    targets: Optional[str],
+) -> None:
+    try:
+        result = run_apollo_import(
+            limit=limit,
+            dry_run=False,
+            mode=mode,
+            segment=segment,
+            targets=targets,
+        )
+        _LOG.info(
+            "Apollo import finished mode=%s segment=%s added=%s searched=%s",
+            mode,
+            segment,
+            result.added,
+            result.searched,
+        )
+    except Exception:
+        _LOG.exception("Apollo background import failed mode=%s segment=%s", mode, segment)
 
 
 @router.get("/contacts", dependencies=[Depends(require_admin_users_access)])

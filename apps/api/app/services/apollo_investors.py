@@ -40,6 +40,7 @@ _CURSOR_PATH = _DATA_DIR / "apollo_lead_cursor.json"
 # full raw API payload so we never pay to enrich the same person twice.
 _SEEN_PATH = _DATA_DIR / "apollo_seen_leads.json"
 _MAX_PAGES_PER_RUN = 20
+_MAX_PAGES_PREVIEW = 6
 _MAX_PAGES_PER_PRIORITY_JOB = 2
 
 DEFAULT_PERSON_TITLES = [
@@ -122,6 +123,7 @@ class ApolloImportResult:
     failed_enrich: int = 0
     cached: int = 0
     dry_run: bool = True
+    queued: bool = False
     segment: str = DEFAULT_SEGMENT
     mode: str = "general"
     jobs_scanned: int = 0
@@ -144,6 +146,7 @@ class ApolloImportResult:
             "failed_enrich": self.failed_enrich,
             "cached": self.cached,
             "dry_run": self.dry_run,
+            "queued": self.queued,
             "segment": self.segment,
             "mode": self.mode,
             "jobs_scanned": self.jobs_scanned,
@@ -772,6 +775,34 @@ def _process_people_page(
     return seen_dirty, page_finished
 
 
+def run_apollo_import(
+    *,
+    limit: int,
+    dry_run: bool,
+    mode: str,
+    segment: str,
+    targets: Optional[str] = None,
+) -> ApolloImportResult:
+    """Run one Apollo import job (used synchronously for preview and in background)."""
+    if mode == "named":
+        if not (targets or "").strip():
+            raise ValueError("targets_required")
+        return import_named_targets(
+            targets_text=targets or "",
+            dry_run=dry_run,
+            limit=limit,
+        )
+    if mode == "priority":
+        return import_fitfo_priority_targets(limit=limit, dry_run=dry_run)
+    if mode == "saas_funds":
+        return import_foundersuite_saas_funds(limit=limit, dry_run=dry_run)
+    return import_investors_from_apollo(
+        limit=limit,
+        dry_run=dry_run,
+        segment=segment,
+    )
+
+
 def import_investors_from_apollo(
     *,
     limit: int = 100,
@@ -795,10 +826,12 @@ def import_investors_from_apollo(
     last_page = page
     saw_people = False
     last_page_finished = True
+    max_pages = _MAX_PAGES_PREVIEW if dry_run else _MAX_PAGES_PER_RUN
+    effective_delay = 0.15 if dry_run else delay_sec
 
     search_kwargs = _search_kwargs_from_config(search_config)
 
-    while len(collected) < limit and pages_scanned < _MAX_PAGES_PER_RUN:
+    while len(collected) < limit and pages_scanned < max_pages:
         data = search_people(page=page, per_page=per_page, **search_kwargs)
         people = data.get("people") or []
         if not people:
@@ -815,7 +848,7 @@ def import_investors_from_apollo(
             seen=seen,
             seen_dirty=seen_dirty,
             limit=limit,
-            delay_sec=delay_sec,
+            delay_sec=effective_delay,
             default_segment=segment,
         )
 

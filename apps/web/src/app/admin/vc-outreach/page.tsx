@@ -67,6 +67,7 @@ interface OutreachStatus {
   segments?: Record<string, { total: number; pending: number; target: number }>;
   pipeline?: Record<string, number>;
   resend_configured: boolean;
+  reply_webhook_configured?: boolean;
   apollo_configured?: boolean;
   template_version?: number;
   defaults: {
@@ -115,8 +116,10 @@ interface ApolloImportResult {
   failed_enrich: number;
   cached?: number;
   dry_run: boolean;
+  queued?: boolean;
   mode?: string;
   segment?: string;
+  limit?: number;
   jobs_scanned?: number;
   targets_requested?: number;
   targets_matched?: number;
@@ -277,10 +280,12 @@ export default function AdminVcOutreachPage() {
     async (
       dryRun: boolean,
       mode: "general" | "priority" | "named" | "saas_funds" = "general",
+      segmentOverride?: string,
     ) => {
       setApolloBusy(true);
       setError(null);
       setApolloResult(null);
+      const segment = segmentOverride || apolloSegment;
       try {
         const res = await fetch(`${API}?action=apollo`, {
           method: "POST",
@@ -292,16 +297,38 @@ export default function AdminVcOutreachPage() {
                 : Number(apolloLimit) || 100,
             dry_run: dryRun,
             mode,
-            ...(mode === "general" ? { segment: apolloSegment } : {}),
+            ...(mode === "general" ? { segment } : {}),
             ...(mode === "named" ? { targets: namedTargets } : {}),
           }),
         });
-        const json = (await res.json()) as ApolloImportResult & { detail?: string };
+        const raw = await res.text();
+        let json: ApolloImportResult & { detail?: string };
+        try {
+          json = JSON.parse(raw) as ApolloImportResult & { detail?: string };
+        } catch {
+          if (res.status === 504 || raw.trimStart().startsWith("<")) {
+            throw new Error(
+              dryRun
+                ? "Preview timed out. Try a lower lead limit or use a curated scrape below."
+                : "Request timed out before the server could respond. Redeploy the API, then try again.",
+            );
+          }
+          throw new Error(`Apollo import failed (${res.status}).`);
+        }
         if (!res.ok) {
           throw new Error(json.detail || `Apollo import failed (${res.status}).`);
         }
         setApolloResult(json);
-        if (!dryRun) {
+        if (json.queued) {
+          window.setTimeout(() => {
+            void load();
+            bumpPipeline();
+          }, 20_000);
+          window.setTimeout(() => {
+            void load();
+            bumpPipeline();
+          }, 60_000);
+        } else if (!dryRun) {
           void load();
           bumpPipeline();
         }
@@ -312,6 +339,19 @@ export default function AdminVcOutreachPage() {
       }
     },
     [apolloLimit, apolloSegment, bumpPipeline, load, namedTargets],
+  );
+
+  const confirmApolloAdd = useCallback(
+    (segment?: string) => {
+      const label = segment ? SEGMENT_LABELS[segment] ?? segment : "Apollo";
+      setConfirm({
+        title: segment ? `Add ${label} leads?` : "Add Apollo leads?",
+        body: `Add up to ${apolloLimit || 100} new ${segment ? label.toLowerCase() : ""} leads from Apollo? The import runs in the background so this page won't freeze.`,
+        confirmLabel: "Add leads",
+        action: () => void runApollo(false, "general", segment),
+      });
+    },
+    [apolloLimit, runApollo],
   );
 
   return (
@@ -377,6 +417,21 @@ export default function AdminVcOutreachPage() {
               : null}
           </div>
 
+          {!status.reply_webhook_configured ? (
+            <p className="mt-4 rounded-xl border border-border-soft bg-surface-elevated/40 px-4 py-3 text-sm text-text-muted">
+              Replies are manual unless Resend inbound is wired: enable receiving on{" "}
+              <code className="text-xs">fitfo.app</code>, add webhook{" "}
+              <code className="text-xs">/webhooks/resend</code> (event{" "}
+              <code className="text-xs">email.received</code>), and set{" "}
+              <code className="text-xs">RESEND_WEBHOOK_SECRET</code> on the API.
+            </p>
+          ) : (
+            <p className="mt-4 rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-4 py-3 text-sm text-emerald-200/90">
+              Reply tracking is on — when an investor emails your Resend inbox, their pipeline
+              row moves to <strong>Replied</strong> automatically.
+            </p>
+          )}
+
           {!status.apollo_configured ? (
             <p className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
               Set <code className="text-xs">APOLLO_API_KEY</code> on the API to fetch leads.
@@ -432,16 +487,37 @@ export default function AdminVcOutreachPage() {
                   type="button"
                   disabled={apolloBusy || !status.apollo_configured}
                   className="h-10 shrink-0 rounded-lg bg-primary px-4 text-sm font-semibold text-black disabled:opacity-40"
-                  onClick={() => {
-                    setConfirm({
-                      title: "Add Apollo leads?",
-                      body: `Add up to ${apolloLimit || 100} new leads from Apollo to the list?`,
-                      confirmLabel: "Add leads",
-                      action: () => void runApollo(false),
-                    });
-                  }}
+                  onClick={() => confirmApolloAdd()}
                 >
                   Add leads
+                </button>
+              </div>
+
+              <div className="mt-3 flex flex-wrap gap-2">
+                {(["creator_consumer", "micro_fund", "warm", "brand_name"] as const).map(
+                  (seg) => (
+                    <button
+                      key={seg}
+                      type="button"
+                      disabled={apolloBusy || !status.apollo_configured}
+                      className={`rounded-full border px-3 py-1.5 text-xs font-medium transition disabled:opacity-40 ${
+                        apolloSegment === seg
+                          ? "border-primary/50 bg-primary/10 text-primary"
+                          : "border-border-soft text-text-secondary hover:border-primary/30 hover:text-primary"
+                      }`}
+                      onClick={() => setApolloSegment(seg)}
+                    >
+                      {SEGMENT_LABELS[seg]}
+                    </button>
+                  ),
+                )}
+                <button
+                  type="button"
+                  disabled={apolloBusy || !status.apollo_configured}
+                  className="rounded-full border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary disabled:opacity-40"
+                  onClick={() => confirmApolloAdd(apolloSegment)}
+                >
+                  Add {SEGMENT_LABELS[apolloSegment]} leads
                 </button>
               </div>
 
@@ -839,6 +915,18 @@ function FlowStep({
 }
 
 function ApolloResultSummary({ result }: { result: ApolloImportResult }) {
+  if (result.queued) {
+    const segmentLabel = result.segment ? SEGMENT_LABELS[result.segment] ?? result.segment : null;
+    return (
+      <div className="mt-4 rounded-lg border border-primary/30 bg-primary/10 px-3 py-3 text-sm text-primary">
+        Apollo import queued
+        {segmentLabel ? ` for ${segmentLabel}` : ""}
+        {result.limit ? ` (up to ${result.limit} leads)` : ""}. It runs in the background; refresh
+        the page in about a minute to see new leads.
+      </div>
+    );
+  }
+
   return (
     <div className="mt-4 space-y-2 rounded-lg bg-surface-elevated/50 px-3 py-3 text-sm text-text-secondary">
       <p>
@@ -866,8 +954,8 @@ function ApolloResultSummary({ result }: { result: ApolloImportResult }) {
             Apollo pages {result.start_page}
             {result.end_page !== result.start_page ? `–${result.end_page}` : ""}
             {result.dry_run
-              ? ` — next import starts at page ${result.next_page}`
-              : ` — next run starts at page ${result.next_page}`}
+              ? ` · next import starts at page ${result.next_page}`
+              : ` · next run starts at page ${result.next_page}`}
             .
           </>
         )}

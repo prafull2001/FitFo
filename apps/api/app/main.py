@@ -46,6 +46,7 @@ from app.routers import (
     lift_history,
     referrals,
     revenuecat,
+    resend_webhooks,
     saved_workouts,
     scheduled_workouts,
     sendblue_webhooks,
@@ -152,6 +153,7 @@ app.include_router(admin_notifications.router)
 app.include_router(admin_vc_outreach.router)
 app.include_router(chat.router)
 app.include_router(webhooks.router)
+app.include_router(resend_webhooks.router)
 app.include_router(sendblue_webhooks.router)
 app.include_router(revenuecat.router)
 # Whop webhook receiver, exposed at both /webhooks/whop (existing convention)
