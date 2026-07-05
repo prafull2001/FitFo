@@ -8,6 +8,8 @@ from __future__ import annotations
 import html as html_lib
 import json
 import logging
+import os
+import random
 import re
 import time
 from dataclasses import dataclass
@@ -20,6 +22,13 @@ _LOG = logging.getLogger(__name__)
 
 _DATA_PATH = Path(__file__).resolve().parents[2] / "data" / "vc_investor_list.json"
 _SENT_LOG_PATH = Path(__file__).resolve().parents[2] / "data" / "vc_outreach_sent.json"
+_SEND_STATE_PATH = Path(__file__).resolve().parents[2] / "data" / "vc_outreach_send_state.json"
+
+# Deliverability-first send pacing (override via env on the API).
+DEFAULT_DAILY_CAP = 40
+DEFAULT_BATCH_CAP = 25
+DEFAULT_MIN_DELAY_SEC = 45.0
+DEFAULT_MAX_DELAY_SEC = 90.0
 
 DEFAULT_ARR_USD = 106_000
 DEFAULT_ACCOUNTS = 15_000
@@ -46,6 +55,13 @@ SEGMENT_TARGETS = {
     SEGMENT_CREATOR: 50,
     SEGMENT_BRAND: 50,
 }
+# Warm → micro → creator → brand when sending across all segments.
+SEGMENT_SEND_ORDER = (
+    SEGMENT_WARM,
+    SEGMENT_MICRO,
+    SEGMENT_CREATOR,
+    SEGMENT_BRAND,
+)
 
 PIPELINE_STATUSES = (
     "not_contacted",
@@ -181,6 +197,13 @@ class OutreachBlastResult:
     skipped: int = 0
     dry_run: bool = True
     queued: bool = False
+    planned: int = 0
+    deferred: int = 0
+    pending_total: int = 0
+    daily_cap: int = DEFAULT_DAILY_CAP
+    sent_today: int = 0
+    remaining_today: int = 0
+    estimated_minutes: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -190,6 +213,13 @@ class OutreachBlastResult:
             "skipped": self.skipped,
             "dry_run": self.dry_run,
             "queued": self.queued,
+            "planned": self.planned,
+            "deferred": self.deferred,
+            "pending_total": self.pending_total,
+            "daily_cap": self.daily_cap,
+            "sent_today": self.sent_today,
+            "remaining_today": self.remaining_today,
+            "estimated_minutes": round(self.estimated_minutes, 1),
         }
 
 
@@ -402,6 +432,182 @@ def _append_sent(emails: list[str]) -> None:
         json.dumps(sorted(existing), indent=2),
         encoding="utf-8",
     )
+
+
+def _send_config() -> dict[str, float | int]:
+    def _int_env(name: str, default: int) -> int:
+        raw = (os.environ.get(name) or "").strip()
+        if not raw:
+            return default
+        try:
+            return max(1, int(raw))
+        except ValueError:
+            return default
+
+    def _float_env(name: str, default: float) -> float:
+        raw = (os.environ.get(name) or "").strip()
+        if not raw:
+            return default
+        try:
+            return max(1.0, float(raw))
+        except ValueError:
+            return default
+
+    daily_cap = _int_env("VC_OUTREACH_DAILY_CAP", DEFAULT_DAILY_CAP)
+    batch_cap = _int_env("VC_OUTREACH_BATCH_CAP", DEFAULT_BATCH_CAP)
+    min_delay = _float_env("VC_OUTREACH_MIN_DELAY_SEC", DEFAULT_MIN_DELAY_SEC)
+    max_delay = _float_env("VC_OUTREACH_MAX_DELAY_SEC", DEFAULT_MAX_DELAY_SEC)
+    if max_delay < min_delay:
+        max_delay = min_delay
+    return {
+        "daily_cap": daily_cap,
+        "batch_cap": batch_cap,
+        "min_delay_sec": min_delay,
+        "max_delay_sec": max_delay,
+    }
+
+
+def _today_key() -> str:
+    return time.strftime("%Y-%m-%d")
+
+
+def _load_send_state() -> dict[str, Any]:
+    if not _SEND_STATE_PATH.is_file():
+        return {"date": _today_key(), "sent_today": 0}
+    try:
+        data = json.loads(_SEND_STATE_PATH.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return {"date": _today_key(), "sent_today": 0}
+        if str(data.get("date") or "") != _today_key():
+            return {"date": _today_key(), "sent_today": 0}
+        return {
+            "date": _today_key(),
+            "sent_today": max(0, int(data.get("sent_today") or 0)),
+        }
+    except (json.JSONDecodeError, OSError, TypeError, ValueError):
+        return {"date": _today_key(), "sent_today": 0}
+
+
+def _record_send_success(count: int = 1) -> None:
+    state = _load_send_state()
+    state["sent_today"] = int(state.get("sent_today") or 0) + count
+    state["date"] = _today_key()
+    _SEND_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    _SEND_STATE_PATH.write_text(json.dumps(state, indent=2), encoding="utf-8")
+
+
+def get_send_plan_status() -> dict[str, Any]:
+    cfg = _send_config()
+    state = _load_send_state()
+    sent_today = int(state.get("sent_today") or 0)
+    daily_cap = int(cfg["daily_cap"])
+    remaining = max(0, daily_cap - sent_today)
+    return {
+        **cfg,
+        "sent_today": sent_today,
+        "remaining_today": remaining,
+    }
+
+
+def _email_domain(email: str) -> str:
+    return str(email or "").strip().lower().split("@")[-1]
+
+
+def _spread_by_domain(contacts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Round-robin across recipient domains so the same firm isn't hit back-to-back."""
+    buckets: dict[str, list[dict[str, Any]]] = {}
+    for contact in contacts:
+        domain = _email_domain(str(contact.get("email") or ""))
+        buckets.setdefault(domain, []).append(contact)
+    for bucket in buckets.values():
+        random.shuffle(bucket)
+    domains = list(buckets.keys())
+    random.shuffle(domains)
+    ordered: list[dict[str, Any]] = []
+    while domains:
+        next_domains: list[str] = []
+        for domain in domains:
+            bucket = buckets[domain]
+            if bucket:
+                ordered.append(bucket.pop(0))
+            if bucket:
+                next_domains.append(domain)
+        domains = next_domains
+    return ordered
+
+
+def _order_send_queue(
+    contacts: list[dict[str, Any]],
+    *,
+    segment: Optional[str],
+) -> list[dict[str, Any]]:
+    seg = _normalize_segment(segment)
+    if seg:
+        return _spread_by_domain([c for c in contacts if c["segment"] == seg])
+    ordered: list[dict[str, Any]] = []
+    for bucket in SEGMENT_SEND_ORDER:
+        seg_contacts = [c for c in contacts if c["segment"] == bucket]
+        ordered.extend(_spread_by_domain(seg_contacts))
+    return ordered
+
+
+def plan_outreach_send(
+    *,
+    limit: Optional[int] = None,
+    skip_already_sent: bool = True,
+    segment: Optional[str] = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Pick today's optimally ordered send batch respecting daily + batch caps."""
+    cfg = _send_config()
+    state = _load_send_state()
+    sent_today = int(state.get("sent_today") or 0)
+    daily_cap = int(cfg["daily_cap"])
+    batch_cap = int(cfg["batch_cap"])
+    remaining_today = max(0, daily_cap - sent_today)
+
+    contacts = load_contacts()
+    seg = _normalize_segment(segment)
+    if seg:
+        contacts = [c for c in contacts if c["segment"] == seg]
+
+    sent_log = _load_sent_log() if skip_already_sent else set()
+    pending = [c for c in contacts if c["email"] not in sent_log]
+    pending_total = len(pending)
+    ordered = _order_send_queue(pending, segment=segment)
+
+    if remaining_today <= 0:
+        selected: list[dict[str, Any]] = []
+    elif limit is None:
+        run_cap = min(batch_cap, remaining_today)
+        selected = ordered[:run_cap]
+    else:
+        run_cap = max(1, min(int(limit), batch_cap, remaining_today))
+        selected = ordered[:run_cap]
+
+    deferred = max(0, pending_total - len(selected))
+    avg_delay = (float(cfg["min_delay_sec"]) + float(cfg["max_delay_sec"])) / 2.0
+    estimated_minutes = (max(0, len(selected) - 1) * avg_delay) / 60.0
+
+    meta = {
+        "pending_total": pending_total,
+        "planned": len(selected),
+        "deferred": deferred,
+        "daily_cap": daily_cap,
+        "batch_cap": batch_cap,
+        "sent_today": sent_today,
+        "remaining_today": remaining_today,
+        "estimated_minutes": round(estimated_minutes, 1),
+        "min_delay_sec": cfg["min_delay_sec"],
+        "max_delay_sec": cfg["max_delay_sec"],
+    }
+    return selected, meta
+
+
+def _sleep_between_sends(min_delay: float, max_delay: float) -> None:
+    if max_delay <= 0:
+        return
+    delay = random.uniform(min_delay, max_delay)
+    time.sleep(delay)
 
 
 def _format_usd(amount: int) -> str:
@@ -633,6 +839,7 @@ def get_outreach_status() -> dict[str, Any]:
             "cc": DEFAULT_CC,
         },
         "preview": preview_email(),
+        "send_plan": get_send_plan_status(),
     }
 
 
@@ -658,28 +865,37 @@ def run_outreach_blast(
     limit: Optional[int] = None,
     skip_already_sent: bool = True,
     segment: Optional[str] = None,
-    delay_sec: float = 0.6,
+    delay_sec: Optional[float] = None,
 ) -> OutreachBlastResult:
-    contacts = load_contacts()
-    seg = _normalize_segment(segment)
-    if seg:
-        contacts = [c for c in contacts if c["segment"] == seg]
-    sent_log = _load_sent_log() if skip_already_sent else set()
-    targets = [c for c in contacts if c["email"] not in sent_log]
-    if limit is not None:
-        targets = targets[: max(0, limit)]
+    """Send (or preview) today's batch using deliverability-first pacing."""
+    targets, meta = plan_outreach_send(
+        limit=limit,
+        skip_already_sent=skip_already_sent,
+        segment=segment,
+    )
+    cfg = _send_config()
+    min_delay = float(cfg["min_delay_sec"])
+    max_delay = float(cfg["max_delay_sec"])
 
     result = OutreachBlastResult(
         candidates=len(targets),
+        planned=len(targets),
+        deferred=int(meta["deferred"]),
+        pending_total=int(meta["pending_total"]),
+        daily_cap=int(meta["daily_cap"]),
+        sent_today=int(meta["sent_today"]),
+        remaining_today=int(meta["remaining_today"]),
+        estimated_minutes=float(meta["estimated_minutes"]),
         dry_run=dry_run,
     )
-    if dry_run:
+    if dry_run or not targets:
+        result.skipped = result.deferred
         return result
 
     subject = build_subject(metrics)
     newly_sent: list[str] = []
 
-    for contact in targets:
+    for index, contact in enumerate(targets):
         try:
             _send_outreach_email(
                 to=contact["email"],
@@ -700,15 +916,19 @@ def run_outreach_blast(
             )
             result.sent += 1
             newly_sent.append(contact["email"])
+            _record_send_success(1)
         except Exception:
             _LOG.exception("VC outreach failed for %s", contact["email"])
             result.failed += 1
-        if delay_sec > 0:
-            time.sleep(delay_sec)
+        if index < len(targets) - 1:
+            if delay_sec is not None and delay_sec > 0:
+                time.sleep(delay_sec)
+            else:
+                _sleep_between_sends(min_delay, max_delay)
 
     if newly_sent:
         _append_sent(newly_sent)
         _mark_contacted(newly_sent)
 
-    result.skipped = len(contacts) - len(targets) - result.sent - result.failed
+    result.skipped = result.deferred
     return result

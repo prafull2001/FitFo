@@ -181,3 +181,137 @@ def angel_search_jobs() -> list[dict[str, Any]]:
 
 def all_priority_search_jobs() -> list[dict[str, Any]]:
     return fund_search_jobs() + angel_search_jobs()
+
+
+# Foundersuite "enterprise, SaaS" search (Jul 2026) — scrape everyone at each firm.
+FOUNDERSUITE_SAAS_FUND_TARGETS: tuple[FundTarget, ...] = (
+    FundTarget(
+        "Sound Bioventures",
+        ("soundbioventures.com",),
+        3,
+        "Clinical biotech; Foundersuite enterprise/SaaS filter match.",
+    ),
+    FundTarget(
+        "AZ-VC",
+        ("azvc.com", "copperskycapital.com"),
+        3,
+        "Rebranded Copper Sky Capital; seed/Series A software.",
+    ),
+    FundTarget(
+        "HC9 Ventures",
+        ("hc9.vc", "hc9ventures.com"),
+        3,
+        "Finance-focused early-stage VC.",
+    ),
+    FundTarget(
+        "Inception Capital",
+        ("inception.capital",),
+        3,
+        "Early-stage fintech / digital assets.",
+    ),
+    FundTarget(
+        "Nava Ventures",
+        ("nava.vc",),
+        3,
+        "San Francisco early-stage VC.",
+    ),
+    FundTarget(
+        "Provenance",
+        ("provenanceconsumer.com",),
+        3,
+        "Growth equity for DTC / omnichannel brands.",
+    ),
+    FundTarget(
+        "RBF Ventures",
+        ("rbf.vc",),
+        3,
+        "Cross-border early-stage VC.",
+    ),
+    FundTarget(
+        "Pendulum Holdings",
+        ("pendulumholdings.com",),
+        3,
+        "Strategic growth opportunities.",
+    ),
+    FundTarget(
+        "Tercera",
+        ("tercera.com",),
+        3,
+        "Growth consulting + investing.",
+    ),
+    FundTarget(
+        "Ncubate Capital Partners",
+        ("ncubate.com",),
+        3,
+        "India / Singapore early-stage.",
+    ),
+    FundTarget(
+        "GreyBird Ventures",
+        ("greybirdventures.com", "greybird.vc"),
+        3,
+        "Medtech / precision medicine.",
+    ),
+    FundTarget(
+        "Jurassic Capital",
+        ("jurassiccapital.com",),
+        3,
+        "Growth equity in B2B SaaS.",
+    ),
+    FundTarget(
+        "Upekkha AI SaaS Fund",
+        ("upekkha.io", "upekkha.in"),
+        3,
+        "B2B enterprise SaaS + AI accelerator.",
+    ),
+    FundTarget(
+        "Xontogeny",
+        ("xontogeny.com",),
+        3,
+        "Biotech / IT accelerator.",
+    ),
+    FundTarget(
+        "Ego Death Capital",
+        ("egodeath.capital",),
+        3,
+        "Early-stage sector-agnostic.",
+    ),
+    FundTarget(
+        "Lobby Capital",
+        ("lobby.vc",),
+        3,
+        "Series A fintech / enterprise SaaS (ex-August Capital).",
+    ),
+    FundTarget(
+        "Valor Capital Ventures",
+        ("valorcapital.hu",),
+        3,
+        "Hungary-based IT / green energy early-stage.",
+    ),
+)
+
+
+def _fund_targets_to_jobs(
+    targets: tuple[FundTarget, ...],
+    *,
+    global_search: bool = False,
+) -> list[dict[str, Any]]:
+    jobs: list[dict[str, Any]] = []
+    for target in targets:
+        jobs.append(
+            {
+                "kind": "fund",
+                "label": target.name,
+                "tier": target.tier,
+                "domains": list(target.domains),
+                "organization_names": [target.name],
+                "person_titles": FUND_PERSON_TITLES,
+                "person_seniorities": FUND_PERSON_SENIORITIES,
+                "global_search": global_search,
+            }
+        )
+    return jobs
+
+
+def foundersuite_saas_fund_search_jobs() -> list[dict[str, Any]]:
+    """One Apollo org-domain search per Foundersuite SaaS/enterprise fund."""
+    return _fund_targets_to_jobs(FOUNDERSUITE_SAAS_FUND_TARGETS, global_search=True)

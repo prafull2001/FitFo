@@ -328,6 +328,47 @@ class ApolloInvestorsTests(unittest.TestCase):
         self.assertEqual(sample[0]["fitfo_target_tier"], 1)
         self.assertIn("nightventures.com", jobs_seen[0])
 
+    def test_foundersuite_saas_fund_import(self):
+        from app.services import fitfo_investor_targets as targets
+
+        self.assertEqual(len(targets.FOUNDERSUITE_SAAS_FUND_TARGETS), 17)
+        jobs = targets.foundersuite_saas_fund_search_jobs()
+        self.assertTrue(all(job.get("global_search") for job in jobs))
+
+        def fake_search(**kwargs):
+            domains = kwargs.get("organization_domains") or []
+            if "jurassiccapital.com" in domains:
+                return {
+                    "people": [{"id": "jc1", "has_email": True}],
+                    "pagination": {"total_pages": 1},
+                }
+            return {"people": [], "pagination": {"total_pages": 1}}
+
+        def fake_enrich(apollo_id: str):
+            return {
+                "email": "joe@jurassiccapital.com",
+                "first_name": "Joe",
+                "investor_name": "Joe Colopy",
+                "fund_name": "Jurassic Capital",
+                "fund_website": "https://jurassiccapital.com",
+            }
+
+        with unittest.mock.patch("app.services.apollo_investors.search_people", side_effect=fake_search):
+            with unittest.mock.patch("app.services.apollo_investors.enrich_person", side_effect=fake_enrich):
+                with unittest.mock.patch("app.services.apollo_investors.load_contacts", return_value=[]):
+                    with unittest.mock.patch("app.services.apollo_investors.time.sleep"):
+                        with unittest.mock.patch(
+                            "app.services.apollo_investors.merge_contacts",
+                            return_value={"added": 1, "skipped": 0, "total": 1},
+                        ) as merge:
+                            result = apollo.import_foundersuite_saas_funds(limit=1, dry_run=True)
+
+        self.assertEqual(result.mode, "saas_funds")
+        self.assertGreater(result.jobs_scanned, 0)
+        self.assertEqual(result.added, 1)
+        sample = merge.call_args.args[0]
+        self.assertEqual(sample[0]["fitfo_target_label"], "Jurassic Capital")
+
     def test_parse_named_targets(self):
         targets = apollo.parse_named_targets(
             "Megan Lightcap | Slow Creator\n"

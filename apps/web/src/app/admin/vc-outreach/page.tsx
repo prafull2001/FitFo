@@ -73,6 +73,7 @@ interface OutreachStatus {
     reply_to: string;
     cc: string;
   };
+  send_plan?: SendPlanStatus;
 }
 
 interface BlastResult {
@@ -82,6 +83,22 @@ interface BlastResult {
   skipped: number;
   dry_run: boolean;
   queued?: boolean;
+  planned?: number;
+  deferred?: number;
+  pending_total?: number;
+  daily_cap?: number;
+  sent_today?: number;
+  remaining_today?: number;
+  estimated_minutes?: number;
+}
+
+interface SendPlanStatus {
+  daily_cap: number;
+  batch_cap: number;
+  min_delay_sec: number;
+  max_delay_sec: number;
+  sent_today: number;
+  remaining_today: number;
 }
 
 interface ApolloImportResult {
@@ -159,6 +176,16 @@ export default function AdminVcOutreachPage() {
   );
 
   const preview = useMemo(() => buildOutreachPreview(metrics), [metrics]);
+
+  const sendPlan = status?.send_plan;
+  const plannedBatchSize = useMemo(() => {
+    if (!sendPlan) return 0;
+    const manual = limit.trim() ? Number(limit) : null;
+    const cap = manual
+      ? Math.min(manual, sendPlan.batch_cap, sendPlan.remaining_today)
+      : Math.min(sendPlan.batch_cap, sendPlan.remaining_today);
+    return Math.max(0, cap || 0);
+  }, [limit, sendPlan]);
 
   const apiTemplateStale =
     status != null && status.template_version !== VC_OUTREACH_TEMPLATE_VERSION;
@@ -245,7 +272,7 @@ export default function AdminVcOutreachPage() {
   const runApollo = useCallback(
     async (
       dryRun: boolean,
-      mode: "general" | "priority" | "named" = "general",
+      mode: "general" | "priority" | "named" | "saas_funds" = "general",
     ) => {
       setApolloBusy(true);
       setError(null);
@@ -444,6 +471,38 @@ export default function AdminVcOutreachPage() {
                 </button>
               </div>
 
+              <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+                <p className="text-xs text-text-muted sm:mr-auto sm:max-w-lg">
+                  Foundersuite SaaS list: Sound Bioventures, AZ-VC, HC9, Inception, Nava,
+                  Provenance, RBF, Pendulum, Tercera, Ncubate, GreyBird, Jurassic, Upekkha,
+                  Xontogeny, Ego Death, Lobby, Valor — partners through principals at each
+                  firm.
+                </p>
+                <button
+                  type="button"
+                  disabled={apolloBusy || !status.apollo_configured}
+                  className="h-10 shrink-0 rounded-lg border border-emerald-500/40 px-4 text-sm font-medium text-emerald-300 disabled:opacity-40"
+                  onClick={() => void runApollo(true, "saas_funds")}
+                >
+                  Preview SaaS funds
+                </button>
+                <button
+                  type="button"
+                  disabled={apolloBusy || !status.apollo_configured}
+                  className="h-10 shrink-0 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 text-sm font-semibold text-emerald-300 disabled:opacity-40"
+                  onClick={() => {
+                    setConfirm({
+                      title: "Scrape Foundersuite SaaS funds?",
+                      body: `Search Apollo for everyone at the 17 enterprise/SaaS funds from your Foundersuite search, adding up to ${apolloLimit || 100} new leads?`,
+                      confirmLabel: "Scrape & add",
+                      action: () => void runApollo(false, "saas_funds"),
+                    });
+                  }}
+                >
+                  Scrape SaaS funds
+                </button>
+              </div>
+
               <div className="mt-6 rounded-xl border border-border-soft bg-surface-elevated/30 p-4">
                 <h3 className="text-sm font-semibold text-text-primary">Search by name</h3>
                 <p className="mt-1 text-xs text-text-muted">
@@ -576,17 +635,6 @@ export default function AdminVcOutreachPage() {
                     onChange={(e) => setReplyTo(e.target.value)}
                   />
                 </Field>
-                <Field label="Send limit (optional)">
-                  <input
-                    className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
-                    type="number"
-                    min={1}
-                    max={500}
-                    placeholder="All pending"
-                    value={limit}
-                    onChange={(e) => setLimit(e.target.value)}
-                  />
-                </Field>
               </div>
 
               <p className="mt-4 text-sm font-medium text-text-secondary">
@@ -605,8 +653,24 @@ export default function AdminVcOutreachPage() {
             <FlowStep
               step={3}
               title="Send"
-              description="Test to yourself first, then blast pending contacts in a segment or all at once."
+              description="Deliverability-first batching: warm leads first, spread across firms, 45–90s between sends, daily cap so you don't burn the domain."
             >
+              {sendPlan ? (
+                <div className="rounded-xl border border-border-soft bg-surface-elevated/40 px-4 py-3 text-sm text-text-secondary">
+                  <p className="font-medium text-text-primary">Today&apos;s send quota</p>
+                  <p className="mt-1">
+                    {sendPlan.sent_today} / {sendPlan.daily_cap} sent today ·{" "}
+                    <span className="text-primary">{sendPlan.remaining_today} remaining</span>
+                  </p>
+                  <p className="mt-2 text-xs text-text-muted">
+                    Next batch: up to {plannedBatchSize} emails (~
+                    {Math.round(((sendPlan.min_delay_sec + sendPlan.max_delay_sec) / 2) * Math.max(0, plannedBatchSize - 1) / 60)}{" "}
+                    min in background). Order: warm → micro → creator → brand; never
+                    back-to-back at the same firm.
+                  </p>
+                </div>
+              ) : null}
+
               <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
                 <Field label="Test inbox">
                   <input
@@ -628,6 +692,17 @@ export default function AdminVcOutreachPage() {
               </div>
 
               <div className="mt-5 flex flex-wrap items-end gap-3">
+                <Field label="Batch size (optional)">
+                  <input
+                    className="h-10 w-full min-w-[120px] rounded-xl border border-border bg-surface px-3 text-sm text-text-primary outline-none focus:border-primary/50"
+                    type="number"
+                    min={1}
+                    max={sendPlan?.batch_cap ?? 25}
+                    placeholder={`Default ${sendPlan?.batch_cap ?? 25}`}
+                    value={limit}
+                    onChange={(e) => setLimit(e.target.value)}
+                  />
+                </Field>
                 <Field label="Send to segment">
                   <select
                     className="h-10 min-w-[200px] rounded-xl border border-border bg-surface px-3 text-sm text-text-primary outline-none focus:border-primary/50"
@@ -655,6 +730,7 @@ export default function AdminVcOutreachPage() {
                   disabled={
                     busy ||
                     !status.resend_configured ||
+                    plannedBatchSize === 0 ||
                     status.pending_count === 0 ||
                     apiTemplateStale
                   }
@@ -662,27 +738,46 @@ export default function AdminVcOutreachPage() {
                   onClick={() => {
                     const segLabel = sendSegment
                       ? `the ${SEGMENT_LABELS[sendSegment] ?? sendSegment} segment`
-                      : "all segments";
+                      : "all segments (warm → brand order)";
                     setConfirm({
-                      title: "Send investor emails?",
-                      body: `Send investor email to ${limit.trim() || "all"} pending contacts in ${segLabel}? This uses Resend and cannot be undone.`,
-                      confirmLabel: "Send",
+                      title: "Send today's batch?",
+                      body: `Send ${plannedBatchSize} investor emails in ${segLabel}? Sends run in the background with 45–90s spacing (~${Math.round(((sendPlan?.min_delay_sec ?? 45) + (sendPlan?.max_delay_sec ?? 90)) / 2 * Math.max(0, plannedBatchSize - 1) / 60)} min total). Daily cap: ${sendPlan?.daily_cap ?? 40}/day.`,
+                      confirmLabel: `Send ${plannedBatchSize}`,
                       variant: "danger",
                       action: () => void post("send", false),
                     });
                   }}
                 >
-                  {sendSegment ? `Send to ${SEGMENT_LABELS[sendSegment]}` : "Send to all pending"}
+                  {plannedBatchSize > 0
+                    ? `Send batch (${plannedBatchSize})`
+                    : "Daily cap reached"}
                 </button>
               </div>
 
               {result ? (
                 <p className="mt-4 rounded-lg bg-surface-elevated/50 px-3 py-2 text-sm text-text-secondary">
-                  {result.queued
-                    ? `Queued ${result.candidates} emails — sending in background via Resend.`
-                    : result.dry_run
-                      ? `Dry run: would send to ${result.candidates} contacts.`
-                      : `Sent ${result.sent}, failed ${result.failed}.`}
+                  {result.queued ? (
+                    <>
+                      Queued {result.planned ?? result.candidates} emails — sending in background
+                      {result.estimated_minutes
+                        ? ` (~${result.estimated_minutes} min with pacing)`
+                        : ""}
+                      .
+                    </>
+                  ) : result.dry_run ? (
+                    <>
+                      Preview: would send {result.planned ?? result.candidates} now
+                      {result.deferred
+                        ? ` · ${result.deferred} deferred (daily cap / already sent)`
+                        : ""}
+                      .
+                    </>
+                  ) : (
+                    <>
+                      Sent {result.sent}, failed {result.failed}
+                      {result.deferred ? ` · ${result.deferred} still queued for later` : ""}.
+                    </>
+                  )}
                 </p>
               ) : null}
             </FlowStep>
@@ -773,10 +868,11 @@ function ApolloResultSummary({ result }: { result: ApolloImportResult }) {
             {" "}
             Matched {result.targets_matched ?? 0} of {result.targets_requested ?? 0} names.
           </>
-        ) : result.mode === "priority" ? (
+        ) : result.mode === "priority" || result.mode === "saas_funds" ? (
           <>
             {" "}
-            Scanned {result.jobs_scanned ?? 0} priority target
+            Scanned {result.jobs_scanned ?? 0}{" "}
+            {result.mode === "saas_funds" ? "SaaS fund" : "priority target"}
             {(result.jobs_scanned ?? 0) === 1 ? "" : "s"}.
           </>
         ) : (

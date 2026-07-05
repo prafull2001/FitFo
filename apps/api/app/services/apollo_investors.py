@@ -13,7 +13,10 @@ from typing import Any, Optional
 import httpx
 from dotenv import load_dotenv
 
-from app.services.fitfo_investor_targets import all_priority_search_jobs
+from app.services.fitfo_investor_targets import (
+    all_priority_search_jobs,
+    foundersuite_saas_fund_search_jobs,
+)
 from app.services.vc_outreach import (
     SEGMENT_BRAND,
     SEGMENT_CREATOR,
@@ -183,6 +186,16 @@ _COMPANY_DOMAIN_HINTS: dict[str, list[str]] = {
     "lerer hippeau": ["lererhippeau.com"],
     "creatorled": ["creatorled.vc"],
     "creator ventures": ["creator.ventures", "creatorventures.com"],
+    "jurassic capital": ["jurassiccapital.com"],
+    "upekkha": ["upekkha.io", "upekkha.in"],
+    "upekkha ai saas fund": ["upekkha.io", "upekkha.in"],
+    "lobby capital": ["lobby.vc"],
+    "nava ventures": ["nava.vc"],
+    "az-vc": ["azvc.com", "copperskycapital.com"],
+    "copper sky capital": ["azvc.com", "copperskycapital.com"],
+    "inception capital": ["inception.capital"],
+    "provenance": ["provenanceconsumer.com"],
+    "valor capital": ["valorcapital.hu"],
 }
 
 
@@ -354,16 +367,27 @@ def search_people(
     organization_keywords: Optional[list[str]] = None,
     person_locations: Optional[list[str]] = None,
     organization_domains: Optional[list[str]] = None,
+    organization_names: Optional[list[str]] = None,
+    global_search: bool = False,
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "person_titles": person_titles or DEFAULT_PERSON_TITLES,
         "person_seniorities": person_seniorities or DEFAULT_PERSON_SENIORITIES,
-        "person_locations": person_locations or DEFAULT_PERSON_LOCATIONS,
         "page": max(1, page),
         "per_page": min(max(1, per_page), 100),
     }
+    if global_search:
+        pass  # omit person_locations for international funds
+    elif person_locations is not None:
+        payload["person_locations"] = person_locations
+    else:
+        payload["person_locations"] = DEFAULT_PERSON_LOCATIONS
     if organization_domains:
         payload["q_organization_domains_list"] = organization_domains
+    elif organization_names:
+        payload["organization_names"] = [
+            name.strip() for name in organization_names if name.strip()
+        ]
     else:
         payload["q_organization_keyword_tags"] = (
             organization_keywords or DEFAULT_ORG_KEYWORDS
@@ -822,19 +846,21 @@ def import_investors_from_apollo(
     return result
 
 
-def import_fitfo_priority_targets(
+def _import_fund_search_jobs(
     *,
-    limit: int = 100,
-    dry_run: bool = True,
+    jobs: list[dict[str, Any]],
+    limit: int,
+    dry_run: bool,
+    mode: str,
+    segment: str,
     delay_sec: float = 0.35,
 ) -> ApolloImportResult:
-    """Scrape tier-1/2 funds and strategic operator angels for FitFo."""
-    result = ApolloImportResult(dry_run=dry_run, mode="priority", segment="priority")
+    """Search Apollo by org domain/name for each fund job and merge leads."""
+    result = ApolloImportResult(dry_run=dry_run, mode=mode, segment=segment)
     collected: list[dict[str, Any]] = []
     existing_emails = {row["email"] for row in load_contacts()}
     seen = load_seen_leads()
     seen_dirty = False
-    jobs = all_priority_search_jobs()
 
     for job in jobs:
         if len(collected) >= limit:
@@ -846,16 +872,34 @@ def import_fitfo_priority_targets(
             "fitfo_target_kind": job["kind"],
             "segment": SEGMENT_BRAND if job["kind"] == "fund" else SEGMENT_WARM,
         }
+        domains = job.get("domains") or []
+        org_names = job.get("organization_names") or []
+        global_search = bool(job.get("global_search"))
         page = 1
         while len(collected) < limit and page <= _MAX_PAGES_PER_PRIORITY_JOB:
-            data = search_people(
-                page=page,
-                per_page=25,
-                person_titles=job["person_titles"],
-                person_seniorities=job["person_seniorities"],
-                organization_domains=job["domains"],
-            )
+            search_kwargs: dict[str, Any] = {
+                "page": page,
+                "per_page": 25,
+                "person_titles": job["person_titles"],
+                "person_seniorities": job["person_seniorities"],
+                "global_search": global_search,
+            }
+            if domains:
+                search_kwargs["organization_domains"] = domains
+            elif org_names:
+                search_kwargs["organization_names"] = org_names
+            data = search_people(**search_kwargs)
             people = data.get("people") or []
+            if not people and domains and org_names:
+                data = search_people(
+                    page=page,
+                    per_page=25,
+                    person_titles=job["person_titles"],
+                    person_seniorities=job["person_seniorities"],
+                    organization_names=org_names,
+                    global_search=global_search,
+                )
+                people = data.get("people") or []
             if not people:
                 break
             seen_dirty, page_finished = _process_people_page(
@@ -893,3 +937,37 @@ def import_fitfo_priority_targets(
 
     result.added = int(merge_stats.get("added") or 0)
     return result
+
+
+def import_fitfo_priority_targets(
+    *,
+    limit: int = 100,
+    dry_run: bool = True,
+    delay_sec: float = 0.35,
+) -> ApolloImportResult:
+    """Scrape tier-1/2 funds and strategic operator angels for FitFo."""
+    return _import_fund_search_jobs(
+        jobs=all_priority_search_jobs(),
+        limit=limit,
+        dry_run=dry_run,
+        mode="priority",
+        segment="priority",
+        delay_sec=delay_sec,
+    )
+
+
+def import_foundersuite_saas_funds(
+    *,
+    limit: int = 100,
+    dry_run: bool = True,
+    delay_sec: float = 0.35,
+) -> ApolloImportResult:
+    """Scrape everyone at Foundersuite enterprise/SaaS fund matches (17 firms)."""
+    return _import_fund_search_jobs(
+        jobs=foundersuite_saas_fund_search_jobs(),
+        limit=limit,
+        dry_run=dry_run,
+        mode="saas_funds",
+        segment="saas_funds",
+        delay_sec=delay_sec,
+    )

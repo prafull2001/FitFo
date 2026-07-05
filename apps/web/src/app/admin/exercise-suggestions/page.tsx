@@ -87,7 +87,7 @@ export default function ExerciseSuggestionsPage() {
   return (
     <main className={ADMIN_PAGE_MAIN_CLASS.replace("max-w-[1600px]", "max-w-5xl")}>
       <AdminPageHeader
-        title="Exercise suggestions"
+        title="Suggestions"
         description="Community submissions from fitfo.app/exercise-suggestion. Review only — nothing is added to the exercise catalog automatically."
         actions={
           <button

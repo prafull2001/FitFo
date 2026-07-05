@@ -15,6 +15,7 @@ from app.services import email_send
 from app.services.apollo_investors import (
     ApolloNotConfiguredError,
     import_fitfo_priority_targets,
+    import_foundersuite_saas_funds,
     import_investors_from_apollo,
     import_named_targets,
 )
@@ -68,7 +69,7 @@ class VcOutreachTestRequest(BaseModel):
 class VcOutreachApolloRequest(BaseModel):
     limit: int = Field(default=100, ge=1, le=500)
     dry_run: bool = Field(default=True)
-    mode: str = Field(default="general", pattern="^(general|priority|named)$")
+    mode: str = Field(default="general", pattern="^(general|priority|named|saas_funds)$")
     segment: str = Field(default=SEGMENT_MICRO, max_length=32)
     targets: Optional[str] = Field(default=None, max_length=50_000)
 
@@ -126,6 +127,11 @@ def vc_outreach_apollo(body: VcOutreachApolloRequest) -> dict[str, Any]:
             )
         elif body.mode == "priority":
             result = import_fitfo_priority_targets(
+                limit=body.limit,
+                dry_run=body.dry_run,
+            )
+        elif body.mode == "saas_funds":
+            result = import_foundersuite_saas_funds(
                 limit=body.limit,
                 dry_run=body.dry_run,
             )
@@ -213,7 +219,7 @@ def vc_outreach_send(
         limit=body.limit,
         skip_already_sent=body.skip_already_sent,
         segment=body.segment,
-    ).candidates
+    )
     background_tasks.add_task(
         _run_blast_task,
         metrics=metrics,
@@ -221,11 +227,6 @@ def vc_outreach_send(
         skip_already_sent=body.skip_already_sent,
         segment=body.segment,
     )
-    return {
-        "candidates": candidates,
-        "sent": 0,
-        "failed": 0,
-        "skipped": 0,
-        "dry_run": False,
-        "queued": True,
-    }
+    out = candidates.to_dict()
+    out["queued"] = True
+    return out

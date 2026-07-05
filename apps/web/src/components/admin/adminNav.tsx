@@ -70,7 +70,7 @@ export const ADMIN_NAV: AdminNavItem[] = [
     description: "Investor lead list + email outreach via Resend.",
   },
   {
-    label: "Exercise suggestions",
+    label: "Suggestions",
     href: "/admin/exercise-suggestions",
     icon: Lightbulb,
     description:

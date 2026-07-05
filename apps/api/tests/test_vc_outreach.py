@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 import unittest
 import unittest.mock
@@ -203,11 +204,78 @@ class SegmentEmailTests(unittest.TestCase):
         self.assertIn("first check", text)
 
 
+class SendPlanTests(unittest.TestCase):
+    def setUp(self):
+        self._tmpdir = tempfile.TemporaryDirectory()
+        data_path = Path(self._tmpdir.name) / "vc_investor_list.json"
+        sent_path = Path(self._tmpdir.name) / "vc_outreach_sent.json"
+        state_path = Path(self._tmpdir.name) / "vc_outreach_send_state.json"
+        rows = []
+        for i in range(5):
+            rows.append(
+                {
+                    "email": f"person{i}@firm{i % 2}.com",
+                    "first_name": f"P{i}",
+                    "fund_name": f"Fund {i}",
+                    "segment": vo.SEGMENT_WARM if i < 2 else vo.SEGMENT_MICRO,
+                }
+            )
+        data_path.write_text(json.dumps(rows), encoding="utf-8")
+        sent_path.write_text("[]", encoding="utf-8")
+        self._patches = [
+            unittest.mock.patch.object(vo, "_DATA_PATH", data_path),
+            unittest.mock.patch.object(vo, "_SENT_LOG_PATH", sent_path),
+            unittest.mock.patch.object(vo, "_SEND_STATE_PATH", state_path),
+            unittest.mock.patch.dict(
+                os.environ,
+                {
+                    "VC_OUTREACH_DAILY_CAP": "40",
+                    "VC_OUTREACH_BATCH_CAP": "3",
+                    "VC_OUTREACH_MIN_DELAY_SEC": "1",
+                    "VC_OUTREACH_MAX_DELAY_SEC": "1",
+                },
+                clear=False,
+            ),
+        ]
+        for p in self._patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self._patches:
+            p.stop()
+        self._tmpdir.cleanup()
+
+    def test_plan_respects_batch_and_daily_caps(self):
+        selected, meta = vo.plan_outreach_send()
+        self.assertEqual(len(selected), 3)
+        self.assertEqual(meta["planned"], 3)
+        self.assertEqual(meta["deferred"], 2)
+
+    def test_spread_by_domain_avoids_consecutive_same_domain(self):
+        contacts = [
+            {"email": "a@same.com"},
+            {"email": "b@same.com"},
+            {"email": "c@other.com"},
+        ]
+        ordered = vo._spread_by_domain(contacts)
+        domains = [vo._email_domain(c["email"]) for c in ordered]
+        for i in range(len(domains) - 1):
+            if domains[i] == domains[i + 1]:
+                self.fail("same domain sent back-to-back")
+
+    def test_daily_cap_blocks_when_exhausted(self):
+        vo._record_send_success(40)
+        selected, meta = vo.plan_outreach_send()
+        self.assertEqual(selected, [])
+        self.assertEqual(meta["remaining_today"], 0)
+
+
 class PipelineTests(unittest.TestCase):
     def setUp(self):
         self._tmpdir = tempfile.TemporaryDirectory()
         data_path = Path(self._tmpdir.name) / "vc_investor_list.json"
         sent_path = Path(self._tmpdir.name) / "vc_outreach_sent.json"
+        state_path = Path(self._tmpdir.name) / "vc_outreach_send_state.json"
         data_path.write_text(
             json.dumps(
                 [
@@ -221,6 +289,17 @@ class PipelineTests(unittest.TestCase):
         self._patches = [
             unittest.mock.patch.object(vo, "_DATA_PATH", data_path),
             unittest.mock.patch.object(vo, "_SENT_LOG_PATH", sent_path),
+            unittest.mock.patch.object(vo, "_SEND_STATE_PATH", state_path),
+            unittest.mock.patch.dict(
+                os.environ,
+                {
+                    "VC_OUTREACH_BATCH_CAP": "50",
+                    "VC_OUTREACH_DAILY_CAP": "50",
+                    "VC_OUTREACH_MIN_DELAY_SEC": "0",
+                    "VC_OUTREACH_MAX_DELAY_SEC": "0",
+                },
+                clear=False,
+            ),
         ]
         for p in self._patches:
             p.start()
