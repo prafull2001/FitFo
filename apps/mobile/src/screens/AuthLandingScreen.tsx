@@ -44,6 +44,7 @@ import { isGoogleSignInAvailable } from "../lib/googleAuth";
 import { checkUsernameAvailability, fetchAppCommunityStats } from "../lib/api";
 import { isAppleSignInAvailable } from "../lib/appleAuth";
 import { F } from "../lib/fonts";
+import { useHardwareBackHandler } from "../hooks/useHardwareBackHandler";
 import {
   countryByCode,
   parseInitialPhone,
@@ -970,6 +971,14 @@ export function AuthLandingScreen({
     }
     goTo(activeIndex - 1);
   };
+
+  useHardwareBackHandler(() => {
+    if (activeIndex <= 0) {
+      return false;
+    }
+    back();
+    return true;
+  });
 
   const handleGetStarted = () => {
     onBeginSignupOnboarding?.();

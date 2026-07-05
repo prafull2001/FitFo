@@ -820,7 +820,7 @@ export function CustomProgramBuilderModal({
       animationType="slide"
       visible={visible}
       presentationStyle={Platform.OS === "ios" ? "pageSheet" : "fullScreen"}
-      onRequestClose={onClose}
+      onRequestClose={goBack}
     >
       <View style={styles.container}>
         <View style={styles.header}>
