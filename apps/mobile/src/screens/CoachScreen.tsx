@@ -16,6 +16,7 @@ import CoachChatView from "../components/CoachChatView";
 import { DeleteChatConfirmModal } from "../components/DeleteChatConfirmModal";
 import { ProLock } from "../components/ProLock";
 import { useEntitlements } from "../context/EntitlementsContext";
+import { useHardwareBackHandler } from "../hooks/useHardwareBackHandler";
 import { getProPitch } from "../lib/fitfoProContent";
 import {
   generateConversationTitle,
@@ -110,6 +111,18 @@ export function CoachScreen({
     deleteConversation(pendingDelete);
     setPendingDelete(null);
   }, [deleteConversation, pendingDelete]);
+
+  useHardwareBackHandler(() => {
+    if (detail && isPro) {
+      setDetail(null);
+      return true;
+    }
+    if (onBack) {
+      onBack();
+      return true;
+    }
+    return false;
+  });
 
   const handleNewChat = useCallback(() => {
     if (!isPro) {

@@ -58,6 +58,7 @@ import {
   qualifiesForStoreReviewPrompt,
 } from "./src/lib/storeReviewPrompt";
 import { applyDefaultFont } from "./src/lib/fonts";
+import { useHardwareBackHandler } from "./src/hooks/useHardwareBackHandler";
 import { AddWorkoutModal } from "./src/components/AddWorkoutModal";
 import { CustomProgramBuilderModal } from "./src/components/CustomProgramBuilderModal";
 import {
@@ -7865,6 +7866,199 @@ export default function App() {
 
   const hubQuickAccessBaseVisible =
     activeTab === "saved" && !hubQuickAccessBlocked && hasAppAccess;
+
+  const handleHardwareBackPress = useCallback((): boolean => {
+    if (isManageProPlansVisible) {
+      setIsManageProPlansVisible(false);
+      return true;
+    }
+    if (isUpgradePaywallVisible) {
+      setIsUpgradePaywallVisible(false);
+      return true;
+    }
+    if (scheduledConfirmation) {
+      setScheduledConfirmation(null);
+      return true;
+    }
+    if (workoutCelebration) {
+      setWorkoutCelebration(null);
+      return true;
+    }
+    if (showPublicLives) {
+      closePublicLives();
+      return true;
+    }
+    if (accessToken && viewingWorkoutLogsSessionId) {
+      setViewingWorkoutLogsSessionId(null);
+      return true;
+    }
+    if (hubQuickAccessBaseVisible && isSavedLibraryVisible) {
+      setIsSavedLibraryVisible(false);
+      if (hubTourStep === "library_demo") {
+        setHubTourStep("saved_card");
+        setHubTourCoachRect(null);
+      }
+      return true;
+    }
+    if (hubQuickAccessBaseVisible && isCustomProgramVisible) {
+      setIsCustomProgramVisible(false);
+      return true;
+    }
+    if (hubQuickAccessBaseVisible && hubSubpage) {
+      setHubSubpage(null);
+      return true;
+    }
+
+    if (!currentUser) {
+      if (coachAuthVisible) {
+        setCoachAuthVisible(false);
+        return true;
+      }
+      if (authMode === "otp" && pendingOtpChallenge) {
+        handleBackFromOtp();
+        return true;
+      }
+      return false;
+    }
+
+    if (isOnboardingReviewVisible || needsV2Migration || needsUsername) {
+      return false;
+    }
+
+    if (authMode === "otp" && pendingOtpChallenge) {
+      handleBackFromOtp();
+      return true;
+    }
+
+    if (pendingInstagramOnboarding) {
+      handleBackFromInstagramOnboarding();
+      return true;
+    }
+
+    if (!hasAppAccess && hasSeenTrialExplainer) {
+      handleContinueFree();
+      return true;
+    }
+
+    if (activeSession && isActiveWorkoutVisible) {
+      return false;
+    }
+
+    if (workoutPreviewRoutine) {
+      setWorkoutPreviewRoutine(null);
+      setWorkoutPreviewReplayRecord(null);
+      if (hubTourStep === "start_session") {
+        setHubTourStep("library_demo");
+        setHubTourCoachRect(null);
+      }
+      return true;
+    }
+
+    if (selectedCompletedWorkout) {
+      setSelectedCompletedWorkout(null);
+      return true;
+    }
+
+    if (selectedSavedRoutine) {
+      setSelectedSavedRoutine(null);
+      setOpenManualExercisePicker(false);
+      if (hubTourStep === "start_session") {
+        setHubTourStep("library_demo");
+        setHubTourCoachRect(null);
+      }
+      return true;
+    }
+
+    if (isCoachHubVisible) {
+      setIsCoachHubVisible(false);
+      return true;
+    }
+
+    if (isFitnessProfileVisible) {
+      setIsFitnessProfileVisible(false);
+      return true;
+    }
+
+    if (isSettingsVisible) {
+      setIsSettingsVisible(false);
+      return true;
+    }
+
+    if (isReferralsVisible) {
+      setIsReferralsVisible(false);
+      return true;
+    }
+
+    if (isNotificationsVisible) {
+      setIsNotificationsVisible(false);
+      return true;
+    }
+
+    if (selectedCreator) {
+      setSelectedCreator(null);
+      return true;
+    }
+
+    if (activeTab === "saved" && isCreatorWorkoutsVisible) {
+      setIsCreatorWorkoutsVisible(false);
+      return true;
+    }
+
+    if (activeTab === "coaching" && isCoachingDiscoveryVisible) {
+      setIsCoachingDiscoveryVisible(false);
+      return true;
+    }
+
+    if (activeTab === "logs" || activeTab === "coach") {
+      setActiveTab("saved");
+      return true;
+    }
+
+    return false;
+  }, [
+    accessToken,
+    activeSession,
+    activeTab,
+    authMode,
+    closePublicLives,
+    coachAuthVisible,
+    handleBackFromInstagramOnboarding,
+    handleBackFromOtp,
+    handleContinueFree,
+    hasAppAccess,
+    hasSeenTrialExplainer,
+    hubQuickAccessBaseVisible,
+    hubSubpage,
+    hubTourStep,
+    isActiveWorkoutVisible,
+    isCoachHubVisible,
+    isCoachingDiscoveryVisible,
+    isCreatorWorkoutsVisible,
+    isCustomProgramVisible,
+    isFitnessProfileVisible,
+    isManageProPlansVisible,
+    isNotificationsVisible,
+    isOnboardingReviewVisible,
+    isReferralsVisible,
+    isSavedLibraryVisible,
+    isSettingsVisible,
+    isUpgradePaywallVisible,
+    needsUsername,
+    needsV2Migration,
+    pendingInstagramOnboarding,
+    pendingOtpChallenge,
+    scheduledConfirmation,
+    selectedCompletedWorkout,
+    selectedCreator,
+    selectedSavedRoutine,
+    showPublicLives,
+    viewingWorkoutLogsSessionId,
+    workoutCelebration,
+    workoutPreviewRoutine,
+    currentUser,
+  ]);
+
+  useHardwareBackHandler(handleHardwareBackPress);
 
   // Switch to one of the three primary bottom-nav tabs, clearing any open
   // subpage/modal state.

@@ -22,6 +22,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Text } from "../components/LocalizedText";
 
 import CoachSheet from "../components/CoachSheet";
+import { useHardwareBackHandler } from "../hooks/useHardwareBackHandler";
 import type { CoachChatMessage } from "../types";
 import { ExercisePickerSheet } from "../components/ExercisePickerSheet";
 import { F } from "../lib/fonts";
@@ -728,6 +729,8 @@ export function ActiveWorkoutScreen({
       return applySetNavigation(prev, target);
     });
   }, [exercises, onBack]);
+
+  useHardwareBackHandler(handleWorkoutBack);
 
   const handleSelectExercise = useCallback(
     (exerciseIndex: number) => {

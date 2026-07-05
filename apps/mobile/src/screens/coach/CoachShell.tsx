@@ -13,6 +13,7 @@ import * as Clipboard from "expo-clipboard";
 import * as Notifications from "expo-notifications";
 
 import { getTheme, type ThemeMode } from "../../theme";
+import { useHardwareBackHandler } from "../../hooks/useHardwareBackHandler";
 import { findRosterClientMatch } from "../../lib/coachWelcome";
 import {
   clearCoachSession,
@@ -104,6 +105,23 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
   const [chatRoom, setChatRoom] = useState<CoachChatRoom | null>(null);
   const [programWizardActive, setProgramWizardActive] = useState(false);
   const [pendingReviewClientId, setPendingReviewClientId] = useState<string | null>(null);
+
+  useHardwareBackHandler(() => {
+    if (client) {
+      setClient(null);
+      setClientInitialTab("intake");
+      return true;
+    }
+    if (chatClient) {
+      setChatClient(null);
+      return true;
+    }
+    if (chatRoom) {
+      setChatRoom(null);
+      return true;
+    }
+    return false;
+  });
 
   const openClientById = useCallback(
     async (clientId: string, initialTab: ClientTab = "intake") => {
