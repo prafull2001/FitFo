@@ -24,11 +24,7 @@ _SENT_LOG_PATH = Path(__file__).resolve().parents[2] / "data" / "vc_outreach_sen
 DEFAULT_ARR_USD = 100_000
 DEFAULT_ACCOUNTS = 15_000
 DEFAULT_WEEKS_LIVE = 6
-DEFAULT_MEETING_URL = "mailto:arjun@fitfo.app?subject=FitFo%20%E2%80%94%2020%20min%20intro"
 DEFAULT_REPLY_TO = "arjun@fitfo.app"
-
-# Back-compat alias for router imports.
-DEFAULT_DECK_URL = DEFAULT_MEETING_URL
 
 
 @dataclass(frozen=True)
@@ -36,7 +32,6 @@ class OutreachMetrics:
     arr_usd: int = DEFAULT_ARR_USD
     accounts: int = DEFAULT_ACCOUNTS
     weeks_live: int = DEFAULT_WEEKS_LIVE
-    meeting_url: str = DEFAULT_MEETING_URL
     reply_to: str = DEFAULT_REPLY_TO
 
 
@@ -147,7 +142,7 @@ def _fund_label(fund_name: str) -> str:
 
 def build_subject(metrics: OutreachMetrics) -> str:
     return (
-        f"FitFo pre-seed — {_format_usd(metrics.arr_usd)} ARR, 0 CAC "
+        f"FitFo: {_format_usd(metrics.arr_usd)} ARR, 0 CAC "
         f"(20 min this week?)"
     )
 
@@ -163,7 +158,6 @@ def build_investor_email_html(
     arr_label = html_lib.escape(_format_usd(metrics.arr_usd))
     accounts_label = html_lib.escape(f"{metrics.accounts:,}+")
     weeks = metrics.weeks_live
-    meeting_url = html_lib.escape(metrics.meeting_url.strip() or DEFAULT_MEETING_URL, quote=True)
     reply_to = html_lib.escape(metrics.reply_to.strip() or DEFAULT_REPLY_TO)
 
     return f"""<!DOCTYPE html>
@@ -180,19 +174,13 @@ def build_investor_email_html(
       We launched {weeks} weeks ago and hit <strong>{arr_label} ARR</strong> with
       <strong>{accounts_label} accounts</strong>, driven by creator-led distribution
       with <strong>$0 CAC</strong> and <strong>$0 marketing spend</strong>.
-      We're now opening a pre-seed to scale creator acquisition, retention, and engineering.
+      We're now opening a raise to scale creator acquisition, retention, and engineering.
     </p>
     <p style="margin:0 0 16px;">
       I thought {fund} could be a strong fit given your focus on consumer, marketplaces,
       and creator monetization.
     </p>
-    <p style="margin:0 0 20px;">Would you be open to a 20-minute call this week?</p>
-    <p style="margin:0 0 24px;">
-      <a href="{meeting_url}"
-         style="display:inline-block;background:#ff6f22;color:#1a0a02;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:15px;font-weight:700;text-decoration:none;padding:12px 22px;border-radius:999px;">
-        Schedule 20 minutes
-      </a>
-    </p>
+    <p style="margin:0 0 20px;">Would you be open to a 20-minute call this week? Just reply to this email.</p>
     <p style="margin:0 0 4px;">Best,</p>
     <p style="margin:0;">Arjun</p>
     <p style="margin:16px 0 0;font-size:14px;color:#666666;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
@@ -214,7 +202,6 @@ def build_investor_email_text(
     arr_label = _format_usd(metrics.arr_usd)
     accounts_label = f"{metrics.accounts:,}+"
     weeks = metrics.weeks_live
-    meeting_url = metrics.meeting_url.strip() or DEFAULT_MEETING_URL
 
     return (
         f"Hey {name},\n\n"
@@ -223,11 +210,10 @@ def build_investor_email_text(
         f"coaching/programs and fans get personalized AI-generated training inside the app.\n\n"
         f"We launched {weeks} weeks ago and hit {arr_label} ARR with {accounts_label} accounts, "
         f"driven by creator-led distribution with $0 CAC and $0 marketing spend. "
-        f"We're now opening a pre-seed to scale creator acquisition, retention, and engineering.\n\n"
+        f"We're now opening a raise to scale creator acquisition, retention, and engineering.\n\n"
         f"I thought {fund} could be a strong fit given your focus on consumer, marketplaces, "
         f"and creator monetization.\n\n"
-        f"Would you be open to a 20-minute call this week?\n\n"
-        f"Schedule here: {meeting_url}\n\n"
+        f"Would you be open to a 20-minute call this week? Just reply to this email.\n\n"
         f"Best,\n"
         f"Arjun\n"
         f"{metrics.reply_to}\n"
@@ -261,7 +247,6 @@ def get_outreach_status() -> dict[str, Any]:
             "arr_usd": DEFAULT_ARR_USD,
             "accounts": DEFAULT_ACCOUNTS,
             "weeks_live": DEFAULT_WEEKS_LIVE,
-            "meeting_url": DEFAULT_MEETING_URL,
             "reply_to": DEFAULT_REPLY_TO,
         },
         "preview": preview_email(),

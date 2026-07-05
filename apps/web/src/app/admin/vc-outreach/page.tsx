@@ -15,7 +15,6 @@ interface OutreachStatus {
     arr_usd: number;
     accounts: number;
     weeks_live: number;
-    meeting_url: string;
     reply_to: string;
   };
   preview: {
@@ -45,7 +44,6 @@ export default function AdminVcOutreachPage() {
   const [arrUsd, setArrUsd] = useState(100_000);
   const [accounts, setAccounts] = useState(15_000);
   const [weeksLive, setWeeksLive] = useState(6);
-  const [meetingUrl, setMeetingUrl] = useState("mailto:arjun@fitfo.app?subject=FitFo%20%E2%80%94%2020%20min%20intro");
   const [replyTo, setReplyTo] = useState("arjun@fitfo.app");
   const [testEmail, setTestEmail] = useState("");
   const [limit, setLimit] = useState("");
@@ -65,7 +63,6 @@ export default function AdminVcOutreachPage() {
             arr_usd: String(arrUsd),
             accounts: String(accounts),
             weeks_live: String(weeksLive),
-            meeting_url: meetingUrl.trim(),
             reply_to: replyTo.trim(),
           }).toString()}`
         : "";
@@ -81,7 +78,6 @@ export default function AdminVcOutreachPage() {
         setArrUsd(json.defaults.arr_usd);
         setAccounts(json.defaults.accounts);
         setWeeksLive(json.defaults.weeks_live);
-        setMeetingUrl(json.defaults.meeting_url);
         setReplyTo(json.defaults.reply_to);
       }
     } catch (err) {
@@ -91,7 +87,7 @@ export default function AdminVcOutreachPage() {
         setLoading(false);
       }
     }
-  }, [accounts, arrUsd, meetingUrl, replyTo, weeksLive]);
+  }, [accounts, arrUsd, replyTo, weeksLive]);
 
   useEffect(() => {
     void load(false);
@@ -103,12 +99,11 @@ export default function AdminVcOutreachPage() {
       arr_usd: arrUsd,
       accounts,
       weeks_live: weeksLive,
-      meeting_url: meetingUrl.trim(),
       reply_to: replyTo.trim(),
       limit: limit.trim() ? Number(limit) : null,
       skip_already_sent: true,
     }),
-    [accounts, arrUsd, limit, meetingUrl, replyTo, weeksLive],
+    [accounts, arrUsd, limit, replyTo, weeksLive],
   );
 
   const post = useCallback(
@@ -144,11 +139,11 @@ export default function AdminVcOutreachPage() {
     [load, payload, testEmail],
   );
 
-  const subjectPreview = `FitFo pre-seed — ${formatUsd(arrUsd)} ARR, 0 CAC (20 min this week?)`;
+  const subjectPreview = `FitFo: ${formatUsd(arrUsd)} ARR, 0 CAC (20 min this week?)`;
 
   return (
     <main className={`${ADMIN_PAGE_MAIN_CLASS} flex min-h-dvh flex-col`}>
-      <AdminPageHeader title="VC outreach" />
+      <AdminPageHeader title="Outreach" />
 
       {loading ? (
         <p className="mt-6 text-sm text-text-muted">Loading investor list…</p>
@@ -176,10 +171,10 @@ export default function AdminVcOutreachPage() {
           ) : null}
 
           <section className="mt-6 rounded-2xl border border-border bg-surface p-4 sm:p-5">
-            <h2 className="font-display text-lg font-bold text-text-primary">Meeting request template</h2>
+            <h2 className="font-display text-lg font-bold text-text-primary">Intro email</h2>
             <p className="mt-1 text-sm text-text-muted">
-              Plain intro email to book 20-minute calls. Each investor gets their first name;
-              fund name is used when available in the list (otherwise &quot;your fund&quot;).
+              Plain intro to book 20-minute calls via reply. Each investor gets their first name;
+              fund name is used when available (otherwise &quot;your fund&quot;).
             </p>
 
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -208,14 +203,6 @@ export default function AdminVcOutreachPage() {
                   min={1}
                   value={weeksLive}
                   onChange={(e) => setWeeksLive(Number(e.target.value) || 1)}
-                />
-              </Field>
-              <Field label="Scheduling link (Calendly, Cal.com, or mailto)">
-                <input
-                  className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
-                  type="text"
-                  value={meetingUrl}
-                  onChange={(e) => setMeetingUrl(e.target.value)}
                 />
               </Field>
               <Field label="Reply-to">

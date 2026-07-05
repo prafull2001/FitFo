@@ -11,7 +11,6 @@ from pydantic import BaseModel, Field
 from app.routers.admin_auth import require_admin_users_access
 from app.services import email_send
 from app.services.vc_outreach import (
-    DEFAULT_MEETING_URL,
     DEFAULT_REPLY_TO,
     OutreachMetrics,
     get_outreach_status,
@@ -31,7 +30,6 @@ class VcOutreachSendRequest(BaseModel):
     arr_usd: int = Field(default=100_000, ge=0, le=100_000_000)
     accounts: int = Field(default=15_000, ge=0, le=100_000_000)
     weeks_live: int = Field(default=6, ge=1, le=520)
-    meeting_url: str = Field(default=DEFAULT_MEETING_URL, max_length=500)
     reply_to: str = Field(default="arjun@fitfo.app", max_length=200)
 
 
@@ -40,7 +38,6 @@ class VcOutreachTestRequest(BaseModel):
     arr_usd: int = Field(default=100_000, ge=0, le=100_000_000)
     accounts: int = Field(default=15_000, ge=0, le=100_000_000)
     weeks_live: int = Field(default=6, ge=1, le=520)
-    meeting_url: str = Field(default=DEFAULT_MEETING_URL, max_length=500)
     reply_to: str = Field(default="arjun@fitfo.app", max_length=200)
 
 
@@ -49,7 +46,6 @@ def _metrics(body: VcOutreachSendRequest | VcOutreachTestRequest) -> OutreachMet
         arr_usd=body.arr_usd,
         accounts=body.accounts,
         weeks_live=body.weeks_live,
-        meeting_url=body.meeting_url.strip(),
         reply_to=body.reply_to.strip(),
     )
 
@@ -59,14 +55,12 @@ def vc_outreach_status(
     arr_usd: int = 100_000,
     accounts: int = 15_000,
     weeks_live: int = 6,
-    meeting_url: str = DEFAULT_MEETING_URL,
     reply_to: str = "arjun@fitfo.app",
 ) -> dict[str, Any]:
     metrics = OutreachMetrics(
         arr_usd=max(0, arr_usd),
         accounts=max(0, accounts),
         weeks_live=max(1, weeks_live),
-        meeting_url=meeting_url.strip() or DEFAULT_MEETING_URL,
         reply_to=reply_to.strip() or DEFAULT_REPLY_TO,
     )
     status = get_outreach_status()
@@ -79,7 +73,7 @@ def vc_outreach_test(body: VcOutreachTestRequest) -> dict[str, Any]:
     if not email_send.email_configured():
         raise HTTPException(
             status_code=503,
-            detail="RESEND_API_KEY is not configured — emails cannot send.",
+            detail="RESEND_API_KEY is not configured. Emails cannot send.",
         )
     ok = send_test_email(to=body.to.strip(), metrics=_metrics(body))
     if not ok:
@@ -122,7 +116,7 @@ def vc_outreach_send(
     if not email_send.email_configured():
         raise HTTPException(
             status_code=503,
-            detail="RESEND_API_KEY is not configured — emails cannot send.",
+            detail="RESEND_API_KEY is not configured. Emails cannot send.",
         )
 
     candidates = run_outreach_blast(

@@ -26,8 +26,18 @@ class VcOutreachTests(unittest.TestCase):
         self.assertIn("cofounder/CTO of FitFo", text)
         self.assertIn("$0 CAC", text)
         self.assertIn("$0 marketing spend", text)
+        self.assertIn("opening a raise", text)
+        self.assertNotIn("pre-seed", text.lower())
+        self.assertNotIn("Schedule here", text)
+        self.assertIn("Just reply to this email", text)
         self.assertIn("I thought Accel could be a strong fit", text)
         self.assertIn("20-minute call this week", text)
+
+    def test_subject_has_no_em_dash_or_preseed(self):
+        subject = vo.build_subject(vo.OutreachMetrics())
+        self.assertNotIn("\u2014", subject)
+        self.assertNotIn("pre-seed", subject.lower())
+        self.assertIn("FitFo:", subject)
 
     def test_load_contacts_from_json(self):
         contacts = vo.load_contacts()

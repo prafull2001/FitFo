@@ -56,7 +56,7 @@ export const ADMIN_NAV: AdminNavItem[] = [
     description: "Send and schedule push broadcasts.",
   },
   {
-    label: "VC outreach",
+    label: "Outreach",
     href: "/admin/vc-outreach",
     icon: Mail,
     description: "Investor email blasts via Resend (Ramp VC list).",
