@@ -51,6 +51,8 @@ const COACHING_API_ERROR_MESSAGES: Record<string, string> = {
   coaching_price_unavailable: "Coaching isn't available for purchase right now.",
   presale_full: "This coaching group is full.",
   unauthorized: "That access code isn't right.",
+  upstream_timeout:
+    "This is taking longer than usual. Give it another try — complex program edits can take up to a minute.",
 };
 
 /** Turn FastAPI `detail` codes into copy buyers can act on. */
@@ -148,6 +150,8 @@ interface RequestOptions extends Omit<RequestInit, "body"> {
 }
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
+/** LLM program generate/edit can take 30–90s; match backend OpenAI timeout budget. */
+const AI_REQUEST_TIMEOUT_MS = 120_000;
 
 async function fetchWithTimeout(
   url: string,
@@ -2334,6 +2338,7 @@ export function generateProgram(input: ProgramGenerateInput): Promise<GeneratedP
     auth: "coach",
     method: "POST",
     body: input,
+    timeoutMs: AI_REQUEST_TIMEOUT_MS,
   });
 }
 
@@ -2382,6 +2387,7 @@ export function previewProgramAiEdit(input: ProgramAiEditInput): Promise<Program
     auth: "coach",
     method: "POST",
     body: input,
+    timeoutMs: AI_REQUEST_TIMEOUT_MS,
   });
 }
 
@@ -2494,7 +2500,7 @@ export function regeneratePlanReview(
   overrides?: Record<string, unknown>,
 ): Promise<PlanReviewDetail> {
   return request<PlanReviewDetail>(`/me/plan-reviews/${encodeURIComponent(jobId)}/regenerate`, {
-    auth: "coach", method: "POST", body: { overrides },
+    auth: "coach", method: "POST", body: { overrides }, timeoutMs: AI_REQUEST_TIMEOUT_MS,
   });
 }
 

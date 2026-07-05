@@ -1085,6 +1085,83 @@ def autofill_exercise_suggestion_sql_by_path(suggestion_id: str) -> dict[str, An
     return _autofill_exercise_suggestion_by_id(suggestion_id)
 
 
+_MODERATOR_APPLICATION_SELECT = (
+    "id, full_name, email, phone, city, country, timezone, fitfo_username, "
+    "instagram, tiktok, linkedin, discord, portfolio_url, why_moderate, "
+    "fitness_background, moderation_experience, communities_involved, "
+    "hours_per_week, preferred_hours, reference_name, reference_contact, "
+    "reference_relationship, scenario_spam, scenario_conflict, scenario_harassment, "
+    "anything_else, read_community_rules, agree_guidelines, status, admin_notes, "
+    "reviewed_at, reviewed_by, user_agent, created_at"
+)
+_MODERATOR_STATUSES = ("new", "reviewing", "approved", "rejected")
+
+
+class ModeratorApplicationReviewRequest(BaseModel):
+    status: Literal["new", "reviewing", "approved", "rejected"]
+    admin_notes: Optional[str] = Field(None, max_length=4000)
+    reviewed_by: Optional[str] = Field(None, max_length=200)
+
+
+@router.get(
+    "/moderator-applications",
+    dependencies=[Depends(require_admin_users_access)],
+)
+def list_moderator_applications(
+    limit: int = Query(200, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+    status: Optional[Literal["new", "reviewing", "approved", "rejected"]] = Query(
+        None
+    ),
+) -> dict[str, Any]:
+    """Community moderator applications from the public /community-moderator form."""
+    supa = get_supabase()
+    base = supa.table("community_moderator_applications").select(
+        _MODERATOR_APPLICATION_SELECT
+    )
+    if status:
+        base = base.eq("status", status)
+    rows = _safe_rows(
+        base.order("created_at", desc=True).range(offset, offset + limit - 1)
+    )
+    return {
+        "applications": rows,
+        "total": len(rows),
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+@router.patch(
+    "/moderator-applications/{application_id}",
+    dependencies=[Depends(require_admin_users_access)],
+)
+def review_moderator_application(
+    application_id: str,
+    body: ModeratorApplicationReviewRequest,
+) -> dict[str, Any]:
+    """Update review status and admin notes for one moderator application."""
+    if body.status not in _MODERATOR_STATUSES:
+        raise HTTPException(status_code=422, detail="Invalid status")
+
+    patch: dict[str, Any] = {
+        "status": body.status,
+        "admin_notes": (body.admin_notes or "").strip() or None,
+        "reviewed_at": datetime.now(timezone.utc).isoformat(),
+        "reviewed_by": (body.reviewed_by or "").strip() or None,
+    }
+    rows = _safe_rows(
+        get_supabase()
+        .table("community_moderator_applications")
+        .update(patch)
+        .eq("id", application_id.strip())
+        .select(_MODERATOR_APPLICATION_SELECT)
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="Application not found")
+    return {"application": rows[0]}
+
+
 @router.get("/{user_id}", dependencies=[Depends(require_admin_users_access)])
 def get_user_detail(user_id: str) -> dict[str, Any]:
     supa = get_supabase()
