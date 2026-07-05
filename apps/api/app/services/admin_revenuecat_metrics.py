@@ -22,11 +22,14 @@ _ACTIVE_SUB_IDS = frozenset(
 )
 _ACTIVE_TRIAL_IDS = frozenset({"active_trials", "trials"})
 
+# FitFo Pro list price used for admin MRR/ARR (paying subs only; trials excluded).
+FITFO_SUBSCRIPTION_MRR_CENTS = 600  # $6/mo
+
 _PRODUCT_MRR_CENTS: Dict[str, int] = {
-    "fitfo_premium_monthly": 599,
-    "fitfo_premium_annual": 333,
+    "fitfo_premium_monthly": FITFO_SUBSCRIPTION_MRR_CENTS,
+    "fitfo_premium_annual": 333,  # $39.99/yr normalized to monthly
 }
-_DEFAULT_MONTHLY_MRR_CENTS = 599
+_DEFAULT_MONTHLY_MRR_CENTS = FITFO_SUBSCRIPTION_MRR_CENTS
 
 
 def _v2_secret_api_key() -> str:
@@ -178,6 +181,19 @@ def _pick_metric(metric_map: Mapping[str, Any], ids: frozenset[str]) -> Any:
     return None
 
 
+def _apply_fitfo_list_price_mrr(
+    *,
+    active_subscriptions: Optional[int],
+    mrr_cents: Optional[int],
+    arr_cents: Optional[int],
+) -> tuple[Optional[int], Optional[int]]:
+    """Admin dashboard MRR = paying active subs × $6/mo (trials excluded upstream)."""
+    if active_subscriptions is not None and active_subscriptions > 0:
+        derived_mrr = active_subscriptions * FITFO_SUBSCRIPTION_MRR_CENTS
+        return derived_mrr, derived_mrr * 12
+    return mrr_cents, arr_cents
+
+
 def _fetch_overview(secret: str, project_id: str) -> tuple[Optional[Dict[str, Any]], Optional[str]]:
     url = f"{RC_V2_API_BASE}/projects/{quote(project_id, safe='')}/metrics/overview"
     try:
@@ -292,7 +308,11 @@ def _fetch_db_mirror_metrics() -> Optional[Dict[str, Any]]:
     if active_subscriptions == 0 and active_trials == 0:
         return None
 
-    arr_cents = mrr_cents * 12 if mrr_cents else None
+    mrr_cents, arr_cents = _apply_fitfo_list_price_mrr(
+        active_subscriptions=active_subscriptions,
+        mrr_cents=mrr_cents or None,
+        arr_cents=None,
+    )
     return {
         "available": True,
         "configured": True,
@@ -326,6 +346,12 @@ def get_revenuecat_business_metrics() -> Dict[str, Any]:
                     _pick_metric(metric_map, _ACTIVE_SUB_IDS)
                 )
                 active_trials = _count_metric(_pick_metric(metric_map, _ACTIVE_TRIAL_IDS))
+
+                mrr_cents, arr_cents = _apply_fitfo_list_price_mrr(
+                    active_subscriptions=active_subscriptions,
+                    mrr_cents=mrr_cents,
+                    arr_cents=arr_cents,
+                )
 
                 end = date.today()
                 start = end - timedelta(days=6)

@@ -210,7 +210,7 @@ const JN_FALLBACK_MEMBERS: BusinessCreatorMember[] = [
 
 const STAGE_META: Record<string, { label: string }> = {
   needs_help: { label: "Needs help" },
-  new: { label: "New, close me" },
+  new: { label: "New lead" },
   notified: { label: "Texted" },
   card_saved: { label: "Card down" },
   texted_in: { label: "Texted in" },
@@ -262,10 +262,10 @@ function revenuecatHint(metrics: BusinessRevenueCatMetrics | undefined): string 
     return "Webhook mirror empty — set REVENUECAT_V2_SECRET_API_KEY (V2, charts_metrics:overview:read) on the API";
   }
   if (metrics.source === "revenuecat_charts_v2") {
-    return "RevenueCat Charts API · proceeds (7d)";
+    return "RevenueCat Charts API · MRR = active subs × $6/mo";
   }
   if (metrics.source === "revenuecat_db_mirror") {
-    return "Supabase webhook mirror · estimated MRR from list prices · add V2 Charts key for live proceeds";
+    return "Supabase webhook mirror · MRR = active subs × $6/mo";
   }
   return "RevenueCat";
 }
