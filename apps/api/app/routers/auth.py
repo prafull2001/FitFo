@@ -24,6 +24,11 @@ from app.schemas.auth import (
     LinkPhoneSendRequest,
     LinkPhoneSendResponse,
     LinkPhoneVerifyRequest,
+    MergeAccountRequest,
+    MergeAccountResponse,
+    MergeAccountSummary,
+    MergePhoneSendRequest,
+    MergePhoneSendResponse,
     DeleteAccountResponse,
     MeResponse,
     PatchProfileRequest,
@@ -48,6 +53,7 @@ from app.schemas.auth import (
     VerifyOtpResponse,
 )
 from app.services import (
+    account_merge,
     apple_auth,
     coaching_client,
     google_auth,
@@ -751,6 +757,101 @@ def _require_own_profile(profile_id: str) -> Dict[str, Any]:
     return profile
 
 
+def _identity_conflict(method: str, message: str) -> HTTPException:
+    return HTTPException(
+        status_code=409,
+        detail={
+            "message": message,
+            "code": "identity_conflict",
+            "method": method,
+        },
+    )
+
+
+def _merge_summary_from_raw(raw: Dict[str, Any]) -> MergeAccountSummary:
+    return MergeAccountSummary(
+        completed_workouts=int(raw.get("completed_workouts") or 0),
+        saved_workouts=int(raw.get("saved_workouts") or 0),
+        scheduled_workouts=int(raw.get("scheduled_workouts") or 0),
+        body_weight_entries=int(raw.get("body_weight_entries") or 0),
+        lift_set_logs=int(raw.get("lift_set_logs") or 0),
+        workout_posts=int(raw.get("workout_posts") or 0),
+        user_custom_exercises=int(raw.get("user_custom_exercises") or 0),
+        workouts=int(raw.get("workouts") or 0),
+        ingestion_jobs=int(raw.get("ingestion_jobs") or 0),
+    )
+
+
+def _resolve_merge_source_profile(body: MergeAccountRequest) -> Dict[str, Any]:
+    method = (body.method or "").strip().lower()
+    if method == "apple":
+        if not body.identity_token:
+            raise HTTPException(status_code=400, detail="Apple identity token is required.")
+        try:
+            payload = apple_auth.verify_identity_token(
+                body.identity_token,
+                raw_nonce=body.raw_nonce,
+            )
+        except apple_auth.AppleAuthConfigError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except apple_auth.AppleAuthError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        apple_user_id = str(payload.get("sub") or "").strip()
+        if not apple_user_id:
+            raise HTTPException(
+                status_code=400, detail="Apple identity token is missing a subject."
+            )
+        profile = supabase_db.get_profile_by_apple_user_id(apple_user_id)
+        if profile is None:
+            raise HTTPException(
+                status_code=404,
+                detail="No account found for that Apple ID.",
+            )
+        return profile
+
+    if method == "google":
+        if not body.id_token:
+            raise HTTPException(status_code=400, detail="Google ID token is required.")
+        try:
+            payload = google_auth.verify_identity_token(body.id_token)
+        except google_auth.GoogleAuthConfigError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except google_auth.GoogleAuthError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        google_user_id = str(payload.get("sub") or "").strip()
+        if not google_user_id:
+            raise HTTPException(
+                status_code=400, detail="Google identity token is missing a subject."
+            )
+        profile = supabase_db.get_profile_by_google_user_id(google_user_id)
+        if profile is None:
+            raise HTTPException(
+                status_code=404,
+                detail="No account found for that Google account.",
+            )
+        return profile
+
+    if method == "phone":
+        normalized_phone, profile = _normalize_and_lookup(body.phone or "")
+        verification_check = twilio_verify.check_sms_otp(
+            normalized_phone, body.code or ""
+        )
+        is_valid = bool(getattr(verification_check, "valid", False))
+        status_value = str(getattr(verification_check, "status", "") or "")
+        if not is_valid and status_value.lower() != "approved":
+            raise HTTPException(
+                status_code=400, detail="That code is incorrect or expired."
+            )
+        if profile is None:
+            raise HTTPException(
+                status_code=404,
+                detail="No account found for that phone number.",
+            )
+        return profile
+
+    raise HTTPException(status_code=400, detail="Unsupported merge method.")
+
+
 @router.get("/methods", response_model=AuthMethodsResponse)
 def list_auth_methods(
     profile_id: str = Depends(require_profile_id),
@@ -799,9 +900,9 @@ def link_google(
         _require_own_profile(profile_id)
         owner = supabase_db.get_profile_by_google_user_id(google_user_id)
         if owner is not None and str(owner["id"]) != profile_id:
-            raise HTTPException(
-                status_code=409,
-                detail="This Google account is already linked to another FitFo account.",
+            raise _identity_conflict(
+                "google",
+                "This Google account is already linked to another FitFo account.",
             )
         if owner is not None:
             profile = owner
@@ -853,9 +954,9 @@ def link_apple(
         _require_own_profile(profile_id)
         owner = supabase_db.get_profile_by_apple_user_id(apple_user_id)
         if owner is not None and str(owner["id"]) != profile_id:
-            raise HTTPException(
-                status_code=409,
-                detail="This Apple ID is already linked to another FitFo account.",
+            raise _identity_conflict(
+                "apple",
+                "This Apple ID is already linked to another FitFo account.",
             )
         if owner is not None:
             profile = owner
@@ -891,9 +992,9 @@ def link_phone_send(
         _require_own_profile(profile_id)
         normalized_phone, existing = _normalize_and_lookup(body.phone)
         if existing is not None and str(existing["id"]) != profile_id:
-            raise HTTPException(
-                status_code=409,
-                detail="That phone number is already linked to another FitFo account.",
+            raise _identity_conflict(
+                "phone",
+                "That phone number is already linked to another FitFo account.",
             )
         verification = twilio_verify.send_sms_otp(normalized_phone)
         twilio_status = str(getattr(verification, "status", "pending"))
@@ -930,9 +1031,9 @@ def link_phone_verify(
         _require_own_profile(profile_id)
         normalized_phone, existing = _normalize_and_lookup(body.phone)
         if existing is not None and str(existing["id"]) != profile_id:
-            raise HTTPException(
-                status_code=409,
-                detail="That phone number is already linked to another FitFo account.",
+            raise _identity_conflict(
+                "phone",
+                "That phone number is already linked to another FitFo account.",
             )
 
         verification_check = twilio_verify.check_sms_otp(normalized_phone, body.code)
@@ -969,6 +1070,102 @@ def link_phone_verify(
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Failed to link the phone number: {exc}"
+        ) from exc
+
+
+@router.post("/merge/phone/send", response_model=MergePhoneSendResponse)
+def merge_phone_send(
+    body: MergePhoneSendRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> MergePhoneSendResponse:
+    """Send an OTP to a phone number on another account so the user can prove
+    ownership before merging."""
+    try:
+        _require_own_profile(profile_id)
+        normalized_phone, existing = _normalize_and_lookup(body.phone)
+        if existing is None:
+            raise HTTPException(
+                status_code=404,
+                detail="No account found for that phone number.",
+            )
+        if str(existing["id"]) == profile_id:
+            raise HTTPException(
+                status_code=400,
+                detail="That phone number is already on this account.",
+            )
+        verification = twilio_verify.send_sms_otp(normalized_phone)
+        twilio_status = str(getattr(verification, "status", "pending"))
+        return MergePhoneSendResponse(
+            ok=True,
+            status=twilio_status,
+            normalized_phone=normalized_phone,
+            message=f"We sent a 6-digit code to {normalized_phone}.",
+        )
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except (
+        supabase_db.SupabaseNotConfiguredError,
+        twilio_verify.TwilioNotConfiguredError,
+    ) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except TwilioRestException as exc:
+        raise HTTPException(status_code=400, detail=str(exc.msg or exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to send the verification code: {exc}"
+        ) from exc
+
+
+@router.post("/merge", response_model=MergeAccountResponse)
+def merge_account(
+    body: MergeAccountRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> MergeAccountResponse:
+    """
+    Merge a secondary account (verified via Apple, Google, or phone OTP) into
+    the authenticated account. The caller's profile settings are kept; workout
+    history and logs from the other account are imported, then that account is
+    permanently deleted.
+    """
+    try:
+        _require_own_profile(profile_id)
+        source_profile = _resolve_merge_source_profile(body)
+        source_id = str(source_profile["id"])
+        if source_id == profile_id:
+            raise HTTPException(
+                status_code=400, detail="Cannot merge an account into itself."
+            )
+        result = account_merge.merge_profiles(profile_id, source_id)
+        summary = _merge_summary_from_raw(result.get("summary") or {})
+        return MergeAccountResponse(
+            ok=True,
+            profile=embed_fitfo_pro_bypass(result["profile"]),
+            message=(
+                "Accounts merged. Your current profile was kept and workout "
+                "history from the other account was imported."
+            ),
+            summary=summary,
+        )
+    except HTTPException:
+        raise
+    except account_merge.AccountMergeSameAccountError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except account_merge.AccountMergeNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except (
+        supabase_db.SupabaseNotConfiguredError,
+        twilio_verify.TwilioNotConfiguredError,
+    ) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except TwilioRestException as exc:
+        raise HTTPException(status_code=400, detail=str(exc.msg or exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to merge accounts: {exc}"
         ) from exc
 
 

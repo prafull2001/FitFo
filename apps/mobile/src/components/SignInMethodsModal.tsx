@@ -10,12 +10,17 @@ import {
 import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
+import { AccountMergeConfirmModal } from "./AccountMergeConfirmModal";
 import {
   getAuthMethods,
+  isIdentityConflictError,
   linkAppleAccount,
   linkGoogleAccount,
   linkPhoneSend,
   linkPhoneVerify,
+  mergeAccounts,
+  mergePhoneSend,
+  type MergeAccountMethod,
 } from "../lib/api";
 import { isAppleSignInAvailable, signInWithApple } from "../lib/appleAuth";
 import {
@@ -33,7 +38,30 @@ import { useDeviceInsets } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
 import type { AuthMethodsResponse, UserProfile } from "../types";
 
-type LinkBusy = "phone-send" | "phone-verify" | "apple" | "google" | null;
+type LinkBusy =
+  | "phone-send"
+  | "phone-verify"
+  | "apple"
+  | "google"
+  | "merge"
+  | "merge-phone-send"
+  | null;
+
+type PendingMerge =
+  | {
+      method: "apple";
+      identityToken: string;
+      rawNonce: string;
+    }
+  | {
+      method: "google";
+      idToken: string;
+    }
+  | {
+      method: "phone";
+      phone: string;
+      code?: string;
+    };
 
 interface SignInMethodsModalProps {
   visible: boolean;
@@ -70,6 +98,8 @@ export function SignInMethodsModal({
   const [busy, setBusy] = useState<LinkBusy>(null);
   const [flowError, setFlowError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [pendingMerge, setPendingMerge] = useState<PendingMerge | null>(null);
+  const [isMergeConfirmOpen, setIsMergeConfirmOpen] = useState(false);
 
   const [appleAvailable, setAppleAvailable] = useState(false);
   const googleAvailable = isGoogleSignInAvailable();
@@ -85,6 +115,8 @@ export function SignInMethodsModal({
     setBusy(null);
     setFlowError(null);
     setNotice(null);
+    setPendingMerge(null);
+    setIsMergeConfirmOpen(false);
     setIsPhoneFormOpen(false);
     setPhoneCountryCode(getDefaultPhoneCountryCode());
     setPhoneInput("");
@@ -115,21 +147,76 @@ export function SignInMethodsModal({
     void isAppleSignInAvailable().then(setAppleAvailable);
   }, [visible, loadMethods, resetFlows]);
 
+  const handleMergeSuccess = useCallback(
+    async (profile: UserProfile, message: string) => {
+      setPendingMerge(null);
+      setIsMergeConfirmOpen(false);
+      setFlowError(null);
+      setNotice(message);
+      onProfileUpdated?.(profile);
+      await loadMethods();
+    },
+    [loadMethods, onProfileUpdated],
+  );
+
+  const executeMerge = useCallback(async () => {
+    if (!pendingMerge) {
+      return;
+    }
+
+    setBusy("merge");
+    setFlowError(null);
+    try {
+      if (pendingMerge.method === "phone" && !pendingMerge.code) {
+        setBusy("merge-phone-send");
+        const response = await mergePhoneSend(accessToken, pendingMerge.phone);
+        setPendingMerge({ method: "phone", phone: response.normalized_phone });
+        setOtpPhone(response.normalized_phone);
+        setNotice(response.message);
+        setIsMergeConfirmOpen(false);
+        return;
+      }
+
+      const response = await mergeAccounts(accessToken, {
+        method: pendingMerge.method,
+        identity_token:
+          pendingMerge.method === "apple" ? pendingMerge.identityToken : undefined,
+        raw_nonce: pendingMerge.method === "apple" ? pendingMerge.rawNonce : undefined,
+        id_token: pendingMerge.method === "google" ? pendingMerge.idToken : undefined,
+        phone: pendingMerge.method === "phone" ? pendingMerge.phone : undefined,
+        code: pendingMerge.method === "phone" ? pendingMerge.code : undefined,
+      });
+      await handleMergeSuccess(response.profile, response.message);
+    } catch (error) {
+      setFlowError(errorMessage(error, "Couldn't merge accounts. Try again."));
+      setIsMergeConfirmOpen(false);
+    } finally {
+      setBusy(null);
+    }
+  }, [accessToken, handleMergeSuccess, pendingMerge]);
+
   const handleLinkGoogle = useCallback(async () => {
     setBusy("google");
     setFlowError(null);
     setNotice(null);
+    setPendingMerge(null);
+    let credential: Awaited<ReturnType<typeof signInWithGoogle>> = null;
     try {
-      const credential = await signInWithGoogle();
+      credential = await signInWithGoogle();
       if (!credential) {
-        return; // user cancelled
+        return;
       }
       const response = await linkGoogleAccount(accessToken, credential.idToken);
       setNotice(response.message);
       onProfileUpdated?.(response.profile);
       await loadMethods();
     } catch (error) {
-      setFlowError(errorMessage(error, GOOGLE_SIGN_IN_UNAVAILABLE_MESSAGE));
+      if (isIdentityConflictError(error) && credential) {
+        setPendingMerge({ method: "google", idToken: credential.idToken });
+        setFlowError(error.message);
+      } else {
+        setFlowError(errorMessage(error, GOOGLE_SIGN_IN_UNAVAILABLE_MESSAGE));
+      }
     } finally {
       setBusy(null);
     }
@@ -139,10 +226,12 @@ export function SignInMethodsModal({
     setBusy("apple");
     setFlowError(null);
     setNotice(null);
+    setPendingMerge(null);
+    let credential: Awaited<ReturnType<typeof signInWithApple>> = null;
     try {
-      const credential = await signInWithApple();
+      credential = await signInWithApple();
       if (!credential) {
-        return; // user cancelled
+        return;
       }
       const response = await linkAppleAccount(
         accessToken,
@@ -153,7 +242,16 @@ export function SignInMethodsModal({
       onProfileUpdated?.(response.profile);
       await loadMethods();
     } catch (error) {
-      setFlowError(errorMessage(error, "Couldn't link your Apple ID. Try again."));
+      if (isIdentityConflictError(error) && credential) {
+        setPendingMerge({
+          method: "apple",
+          identityToken: credential.identityToken,
+          rawNonce: credential.rawNonce,
+        });
+        setFlowError(error.message);
+      } else {
+        setFlowError(errorMessage(error, "Couldn't link your Apple ID. Try again."));
+      }
     } finally {
       setBusy(null);
     }
@@ -170,14 +268,20 @@ export function SignInMethodsModal({
     setBusy("phone-send");
     setFlowError(null);
     setNotice(null);
+    setPendingMerge(null);
     try {
       const response = await linkPhoneSend(accessToken, phone);
       setOtpPhone(response.normalized_phone);
       setNotice(response.message);
     } catch (error) {
-      setFlowError(
-        errorMessage(error, "Couldn't send the verification code. Try again."),
-      );
+      if (isIdentityConflictError(error)) {
+        setPendingMerge({ method: "phone", phone });
+        setFlowError(error.message);
+      } else {
+        setFlowError(
+          errorMessage(error, "Couldn't send the verification code. Try again."),
+        );
+      }
     } finally {
       setBusy(null);
     }
@@ -199,13 +303,32 @@ export function SignInMethodsModal({
       setPhoneInput("");
       setCodeInput("");
       setOtpPhone(null);
+      setPendingMerge(null);
       await loadMethods();
     } catch (error) {
-      setFlowError(errorMessage(error, "That code didn't work. Try again."));
+      if (isIdentityConflictError(error)) {
+        setPendingMerge({ method: "phone", phone: otpPhone, code });
+        setFlowError(error.message);
+      } else {
+        setFlowError(errorMessage(error, "That code didn't work. Try again."));
+      }
     } finally {
       setBusy(null);
     }
   }, [accessToken, codeInput, loadMethods, onProfileUpdated, otpPhone]);
+
+  const handlePreparePhoneMerge = useCallback(async () => {
+    if (!pendingMerge || pendingMerge.method !== "phone") {
+      return;
+    }
+    const code = codeInput.trim();
+    if (otpPhone && code) {
+      setPendingMerge({ method: "phone", phone: otpPhone, code });
+      setIsMergeConfirmOpen(true);
+      return;
+    }
+    setIsMergeConfirmOpen(true);
+  }, [codeInput, otpPhone, pendingMerge]);
 
   const renderStatusPill = (linked: boolean) => (
     <View style={[styles.statusPill, linked ? styles.statusPillLinked : null]}>
@@ -215,212 +338,297 @@ export function SignInMethodsModal({
     </View>
   );
 
-  return (
-    <Modal
-      animationType="slide"
-      onRequestClose={onClose}
-      transparent
-      visible={visible}
-    >
-      <View style={styles.outer}>
-        <Pressable onPress={onClose} style={styles.backdrop} />
-        <View
-          style={[styles.sheet, { paddingBottom: 20 + insets.bottom }]}
-        >
-          <View style={styles.sheetHeader}>
-            <Text style={styles.sheetTitle}>Sign-in methods</Text>
-            <Pressable
-              accessibilityLabel="Close"
-              accessibilityRole="button"
-              hitSlop={10}
-              onPress={onClose}
-              style={styles.closeButton}
-            >
-              <Ionicons color={theme.colors.textMuted} name="close" size={20} />
-            </Pressable>
-          </View>
-          <Text style={styles.sheetCaption}>
-            Link more ways to sign in. Any linked method opens this same account.
-          </Text>
+  const mergeMethod: MergeAccountMethod | null = pendingMerge?.method ?? null;
 
-          {isLoading && !methods ? (
-            <View style={styles.loadingWrap}>
-              <ActivityIndicator color={theme.colors.primary} />
-            </View>
-          ) : loadError ? (
-            <View style={styles.loadingWrap}>
-              <Text style={styles.errorText}>{loadError}</Text>
-              <Pressable onPress={() => void loadMethods()} style={styles.retryButton}>
-                <Text style={styles.retryButtonText}>Try again</Text>
+  return (
+    <>
+      <Modal
+        animationType="slide"
+        onRequestClose={onClose}
+        transparent
+        visible={visible}
+      >
+        <View style={styles.outer}>
+          <Pressable onPress={onClose} style={styles.backdrop} />
+          <View
+            style={[styles.sheet, { paddingBottom: 20 + insets.bottom }]}
+          >
+            <View style={styles.sheetHeader}>
+              <Text style={styles.sheetTitle}>Sign-in methods</Text>
+              <Pressable
+                accessibilityLabel="Close"
+                accessibilityRole="button"
+                hitSlop={10}
+                onPress={onClose}
+                style={styles.closeButton}
+              >
+                <Ionicons color={theme.colors.textMuted} name="close" size={20} />
               </Pressable>
             </View>
-          ) : methods ? (
-            <View style={styles.methodList}>
-              {/* Phone */}
-              <View style={styles.methodCard}>
-                <View style={styles.methodRow}>
-                  <View style={styles.methodIcon}>
-                    <Ionicons
-                      color={theme.colors.primary}
-                      name="call-outline"
-                      size={18}
-                    />
+            <Text style={styles.sheetCaption}>
+              Link more ways to sign in. Any linked method opens this same account.
+            </Text>
+
+            {isLoading && !methods ? (
+              <View style={styles.loadingWrap}>
+                <ActivityIndicator color={theme.colors.primary} />
+              </View>
+            ) : loadError ? (
+              <View style={styles.loadingWrap}>
+                <Text style={styles.errorText}>{loadError}</Text>
+                <Pressable onPress={() => void loadMethods()} style={styles.retryButton}>
+                  <Text style={styles.retryButtonText}>Try again</Text>
+                </Pressable>
+              </View>
+            ) : methods ? (
+              <View style={styles.methodList}>
+                {/* Phone */}
+                <View style={styles.methodCard}>
+                  <View style={styles.methodRow}>
+                    <View style={styles.methodIcon}>
+                      <Ionicons
+                        color={theme.colors.primary}
+                        name="call-outline"
+                        size={18}
+                      />
+                    </View>
+                    <View style={styles.methodCopy}>
+                      <Text style={styles.methodTitle}>Phone number</Text>
+                      <Text translate={false} style={styles.methodBody}>
+                        {methods.phone ?? "Log in with an SMS code"}
+                      </Text>
+                    </View>
+                    {methods.phone ? (
+                      renderStatusPill(true)
+                    ) : (
+                      <Pressable
+                        disabled={busy !== null}
+                        onPress={() => {
+                          setIsPhoneFormOpen((open) => !open);
+                          setFlowError(null);
+                          setNotice(null);
+                          setPendingMerge(null);
+                        }}
+                        style={styles.linkButton}
+                      >
+                        <Text style={styles.linkButtonText}>Link</Text>
+                      </Pressable>
+                    )}
                   </View>
-                  <View style={styles.methodCopy}>
-                    <Text style={styles.methodTitle}>Phone number</Text>
-                    <Text translate={false} style={styles.methodBody}>
-                      {methods.phone ?? "Log in with an SMS code"}
+
+                  {isPhoneFormOpen && !methods.phone ? (
+                    <View style={styles.phoneForm}>
+                      {otpPhone === null ? (
+                        <>
+                          <PhoneNumberField
+                            label="Mobile number"
+                            countryCode={phoneCountryCode}
+                            onCountryCodeChange={setPhoneCountryCode}
+                            onChangeText={setPhoneInput}
+                            themeMode={themeMode}
+                            value={phoneInput}
+                          />
+                          <Pressable
+                            disabled={busy !== null}
+                            onPress={() => void handleSendPhoneCode()}
+                            style={styles.primaryButton}
+                          >
+                            {busy === "phone-send" ? (
+                              <ActivityIndicator color={theme.colors.surface} size="small" />
+                            ) : (
+                              <Text style={styles.primaryButtonText}>Send code</Text>
+                            )}
+                          </Pressable>
+                        </>
+                      ) : (
+                        <>
+                          <TextInput
+                            autoComplete="one-time-code"
+                            autoFocus
+                            editable={busy === null}
+                            keyboardType="number-pad"
+                            maxLength={8}
+                            onChangeText={setCodeInput}
+                            placeholder="6-digit code"
+                            placeholderTextColor={theme.colors.textMuted}
+                            style={styles.input}
+                            value={codeInput}
+                          />
+                          <Pressable
+                            disabled={busy !== null}
+                            onPress={() => void handleVerifyPhoneCode()}
+                            style={styles.primaryButton}
+                          >
+                            {busy === "phone-verify" ? (
+                              <ActivityIndicator color={theme.colors.surface} size="small" />
+                            ) : (
+                              <Text style={styles.primaryButtonText}>Verify & link</Text>
+                            )}
+                          </Pressable>
+                        </>
+                      )}
+                    </View>
+                  ) : null}
+                </View>
+
+                {/* Apple — the sheet only runs on iOS */}
+                {appleAvailable || methods.apple_linked ? (
+                  <View style={styles.methodCard}>
+                    <View style={styles.methodRow}>
+                      <View style={styles.methodIcon}>
+                        <Ionicons
+                          color={theme.colors.primary}
+                          name="logo-apple"
+                          size={18}
+                        />
+                      </View>
+                      <View style={styles.methodCopy}>
+                        <Text style={styles.methodTitle}>Apple</Text>
+                        <Text style={styles.methodBody}>Sign in with Apple</Text>
+                      </View>
+                      {methods.apple_linked ? (
+                        renderStatusPill(true)
+                      ) : (
+                        <Pressable
+                          disabled={busy !== null}
+                          onPress={() => void handleLinkApple()}
+                          style={styles.linkButton}
+                        >
+                          {busy === "apple" ? (
+                            <ActivityIndicator color={theme.colors.primary} size="small" />
+                          ) : (
+                            <Text style={styles.linkButtonText}>Link</Text>
+                          )}
+                        </Pressable>
+                      )}
+                    </View>
+                  </View>
+                ) : null}
+
+                {/* Google */}
+                {googleAvailable || methods.google_linked ? (
+                  <View style={styles.methodCard}>
+                    <View style={styles.methodRow}>
+                      <View style={styles.methodIcon}>
+                        <Ionicons
+                          color={theme.colors.primary}
+                          name="logo-google"
+                          size={18}
+                        />
+                      </View>
+                      <View style={styles.methodCopy}>
+                        <Text style={styles.methodTitle}>Google</Text>
+                        <Text style={styles.methodBody}>Sign in with Google</Text>
+                      </View>
+                      {methods.google_linked ? (
+                        renderStatusPill(true)
+                      ) : (
+                        <Pressable
+                          disabled={busy !== null}
+                          onPress={() => void handleLinkGoogle()}
+                          style={styles.linkButton}
+                        >
+                          {busy === "google" ? (
+                            <ActivityIndicator color={theme.colors.primary} size="small" />
+                          ) : (
+                            <Text style={styles.linkButtonText}>Link</Text>
+                          )}
+                        </Pressable>
+                      )}
+                    </View>
+                  </View>
+                ) : null}
+
+                {flowError ? <Text style={styles.errorText}>{flowError}</Text> : null}
+
+                {pendingMerge ? (
+                  <View style={styles.mergeCard}>
+                    <Text style={styles.mergeTitle}>Own both accounts?</Text>
+                    <Text style={styles.mergeBody}>
+                      You can merge the other account into this one. This account keeps
+                      your username and settings; only workout history is imported.
                     </Text>
-                  </View>
-                  {methods.phone ? (
-                    renderStatusPill(true)
-                  ) : (
+                    {pendingMerge.method === "phone" && !pendingMerge.code ? (
+                      <>
+                        {!otpPhone ? (
+                          <Pressable
+                            disabled={busy !== null}
+                            onPress={() => void executeMerge()}
+                            style={styles.primaryButton}
+                          >
+                            {busy === "merge-phone-send" ? (
+                              <ActivityIndicator color={theme.colors.surface} size="small" />
+                            ) : (
+                              <Text style={styles.primaryButtonText}>
+                                Send verification code
+                              </Text>
+                            )}
+                          </Pressable>
+                        ) : (
+                          <>
+                            <TextInput
+                              autoComplete="one-time-code"
+                              editable={busy === null}
+                              keyboardType="number-pad"
+                              maxLength={8}
+                              onChangeText={setCodeInput}
+                              placeholder="6-digit code"
+                              placeholderTextColor={theme.colors.textMuted}
+                              style={styles.input}
+                              value={codeInput}
+                            />
+                            <Pressable
+                              disabled={busy !== null || !codeInput.trim()}
+                              onPress={() => void handlePreparePhoneMerge()}
+                              style={styles.mergeButton}
+                            >
+                              <Text style={styles.mergeButtonText}>Merge accounts</Text>
+                            </Pressable>
+                          </>
+                        )}
+                      </>
+                    ) : (
+                      <Pressable
+                        disabled={busy !== null}
+                        onPress={() => setIsMergeConfirmOpen(true)}
+                        style={styles.mergeButton}
+                      >
+                        <Text style={styles.mergeButtonText}>Merge accounts</Text>
+                      </Pressable>
+                    )}
                     <Pressable
                       disabled={busy !== null}
                       onPress={() => {
-                        setIsPhoneFormOpen((open) => !open);
+                        setPendingMerge(null);
                         setFlowError(null);
-                        setNotice(null);
                       }}
-                      style={styles.linkButton}
+                      style={styles.dismissMergeButton}
                     >
-                      <Text style={styles.linkButtonText}>Link</Text>
+                      <Text style={styles.dismissMergeButtonText}>Keep accounts separate</Text>
                     </Pressable>
-                  )}
-                </View>
-
-                {isPhoneFormOpen && !methods.phone ? (
-                  <View style={styles.phoneForm}>
-                    {otpPhone === null ? (
-                      <>
-                        <PhoneNumberField
-                          label="Mobile number"
-                          countryCode={phoneCountryCode}
-                          onCountryCodeChange={setPhoneCountryCode}
-                          onChangeText={setPhoneInput}
-                          themeMode={themeMode}
-                          value={phoneInput}
-                        />
-                        <Pressable
-                          disabled={busy !== null}
-                          onPress={() => void handleSendPhoneCode()}
-                          style={styles.primaryButton}
-                        >
-                          {busy === "phone-send" ? (
-                            <ActivityIndicator color={theme.colors.surface} size="small" />
-                          ) : (
-                            <Text style={styles.primaryButtonText}>Send code</Text>
-                          )}
-                        </Pressable>
-                      </>
-                    ) : (
-                      <>
-                        <TextInput
-                          autoComplete="one-time-code"
-                          autoFocus
-                          editable={busy === null}
-                          keyboardType="number-pad"
-                          maxLength={8}
-                          onChangeText={setCodeInput}
-                          placeholder="6-digit code"
-                          placeholderTextColor={theme.colors.textMuted}
-                          style={styles.input}
-                          value={codeInput}
-                        />
-                        <Pressable
-                          disabled={busy !== null}
-                          onPress={() => void handleVerifyPhoneCode()}
-                          style={styles.primaryButton}
-                        >
-                          {busy === "phone-verify" ? (
-                            <ActivityIndicator color={theme.colors.surface} size="small" />
-                          ) : (
-                            <Text style={styles.primaryButtonText}>Verify & link</Text>
-                          )}
-                        </Pressable>
-                      </>
-                    )}
                   </View>
                 ) : null}
+
+                {notice && !flowError ? (
+                  <Text style={styles.noticeText}>{notice}</Text>
+                ) : null}
               </View>
-
-              {/* Apple — the sheet only runs on iOS */}
-              {appleAvailable || methods.apple_linked ? (
-                <View style={styles.methodCard}>
-                  <View style={styles.methodRow}>
-                    <View style={styles.methodIcon}>
-                      <Ionicons
-                        color={theme.colors.primary}
-                        name="logo-apple"
-                        size={18}
-                      />
-                    </View>
-                    <View style={styles.methodCopy}>
-                      <Text style={styles.methodTitle}>Apple</Text>
-                      <Text style={styles.methodBody}>Sign in with Apple</Text>
-                    </View>
-                    {methods.apple_linked ? (
-                      renderStatusPill(true)
-                    ) : (
-                      <Pressable
-                        disabled={busy !== null}
-                        onPress={() => void handleLinkApple()}
-                        style={styles.linkButton}
-                      >
-                        {busy === "apple" ? (
-                          <ActivityIndicator color={theme.colors.primary} size="small" />
-                        ) : (
-                          <Text style={styles.linkButtonText}>Link</Text>
-                        )}
-                      </Pressable>
-                    )}
-                  </View>
-                </View>
-              ) : null}
-
-              {/* Google */}
-              {googleAvailable || methods.google_linked ? (
-                <View style={styles.methodCard}>
-                  <View style={styles.methodRow}>
-                    <View style={styles.methodIcon}>
-                      <Ionicons
-                        color={theme.colors.primary}
-                        name="logo-google"
-                        size={18}
-                      />
-                    </View>
-                    <View style={styles.methodCopy}>
-                      <Text style={styles.methodTitle}>Google</Text>
-                      <Text style={styles.methodBody}>Sign in with Google</Text>
-                    </View>
-                    {methods.google_linked ? (
-                      renderStatusPill(true)
-                    ) : (
-                      <Pressable
-                        disabled={busy !== null}
-                        onPress={() => void handleLinkGoogle()}
-                        style={styles.linkButton}
-                      >
-                        {busy === "google" ? (
-                          <ActivityIndicator color={theme.colors.primary} size="small" />
-                        ) : (
-                          <Text style={styles.linkButtonText}>Link</Text>
-                        )}
-                      </Pressable>
-                    )}
-                  </View>
-                </View>
-              ) : null}
-
-              {flowError ? <Text style={styles.errorText}>{flowError}</Text> : null}
-              {notice && !flowError ? (
-                <Text style={styles.noticeText}>{notice}</Text>
-              ) : null}
-            </View>
-          ) : null}
+            ) : null}
+          </View>
         </View>
-      </View>
-    </Modal>
+      </Modal>
+
+      {mergeMethod ? (
+        <AccountMergeConfirmModal
+          isMerging={busy === "merge"}
+          method={mergeMethod}
+          onCancel={() => setIsMergeConfirmOpen(false)}
+          onConfirm={() => void executeMerge()}
+          themeMode={themeMode}
+          visible={isMergeConfirmOpen}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -577,6 +785,53 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 14,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
+    },
+    mergeCard: {
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: theme.colors.primary,
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 111, 34, 0.08)" : "rgba(71, 88, 240, 0.06)",
+      padding: 14,
+      gap: 10,
+    },
+    mergeTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 15,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    mergeBody: {
+      color: theme.colors.textSecondary,
+      fontSize: 13,
+      lineHeight: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+    mergeButton: {
+      borderRadius: 12,
+      borderWidth: 1.5,
+      borderColor: theme.colors.primary,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: 11,
+      backgroundColor: theme.colors.surface,
+    },
+    mergeButtonText: {
+      color: theme.colors.primary,
+      fontSize: 14,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    dismissMergeButton: {
+      alignItems: "center",
+      paddingVertical: 4,
+    },
+    dismissMergeButtonText: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
     },
     errorText: {
       color: theme.colors.error,

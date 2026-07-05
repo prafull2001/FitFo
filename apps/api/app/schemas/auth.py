@@ -258,6 +258,47 @@ class LinkMethodResponse(BaseModel):
     message: str
 
 
+class MergeAccountRequest(BaseModel):
+    """Verify ownership of the secondary account, then merge it into the caller."""
+
+    method: str = Field(..., pattern=r"^(apple|google|phone)$")
+    identity_token: Optional[str] = None
+    raw_nonce: Optional[str] = None
+    id_token: Optional[str] = None
+    phone: Optional[str] = Field(default=None, min_length=4, max_length=32)
+    code: Optional[str] = Field(default=None, min_length=4, max_length=10)
+
+
+class MergePhoneSendRequest(BaseModel):
+    phone: str = Field(..., min_length=4, max_length=32)
+
+
+class MergePhoneSendResponse(BaseModel):
+    ok: bool
+    status: str
+    normalized_phone: str
+    message: str
+
+
+class MergeAccountSummary(BaseModel):
+    completed_workouts: int = 0
+    saved_workouts: int = 0
+    scheduled_workouts: int = 0
+    body_weight_entries: int = 0
+    lift_set_logs: int = 0
+    workout_posts: int = 0
+    user_custom_exercises: int = 0
+    workouts: int = 0
+    ingestion_jobs: int = 0
+
+
+class MergeAccountResponse(BaseModel):
+    ok: bool
+    profile: UserProfileResponse
+    message: str
+    summary: MergeAccountSummary
+
+
 class SaveOnboardingRequest(BaseModel):
     goals: List[OnboardingGoal] = Field(..., min_length=1, max_length=6)
     sex: OnboardingSex

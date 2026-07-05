@@ -400,6 +400,32 @@ export interface LinkMethodResponse {
   message: string;
 }
 
+export interface MergePhoneSendResponse {
+  ok: boolean;
+  status: string;
+  normalized_phone: string;
+  message: string;
+}
+
+export interface MergeAccountSummary {
+  completed_workouts: number;
+  saved_workouts: number;
+  scheduled_workouts: number;
+  body_weight_entries: number;
+  lift_set_logs: number;
+  workout_posts: number;
+  user_custom_exercises: number;
+  workouts: number;
+  ingestion_jobs: number;
+}
+
+export interface MergeAccountResponse {
+  ok: boolean;
+  profile: UserProfile;
+  message: string;
+  summary: MergeAccountSummary;
+}
+
 export interface MeResponse {
   ok: boolean;
   profile: UserProfile;

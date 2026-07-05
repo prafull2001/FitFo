@@ -2117,6 +2117,109 @@ def _unlink_coaching_profile_references(profile_id: str) -> None:
         pass
 
 
+def _reassign_user_rows(table: str, source_user_id: str, target_user_id: str) -> int:
+    """Move rows keyed by user_id from source to target. Returns rows moved."""
+    try:
+        supa = get_supabase()
+        result = (
+            supa.table(table)
+            .update({"user_id": target_user_id})
+            .eq("user_id", source_user_id)
+            .execute()
+        )
+        return len(result.data or [])
+    except Exception:
+        return 0
+
+
+def _reassign_profile_id_rows(
+    table: str, source_profile_id: str, target_profile_id: str
+) -> int:
+    """Move rows keyed by profile_id from source to target. Returns rows moved."""
+    try:
+        supa = get_supabase()
+        result = (
+            supa.table(table)
+            .update({"profile_id": target_profile_id})
+            .eq("profile_id", source_profile_id)
+            .execute()
+        )
+        return len(result.data or [])
+    except Exception:
+        return 0
+
+
+def reassign_profile_owned_data(
+    source_profile_id: str, target_profile_id: str
+) -> Dict[str, int]:
+    """
+    Reassign workout history and related rows from source to target before the
+    source account is deleted. Target profile metadata is untouched.
+    """
+    summary: Dict[str, int] = {}
+    for table in _USER_SCOPED_TABLES:
+        if table == "subscription_state":
+            continue
+        moved = _reassign_user_rows(table, source_profile_id, target_profile_id)
+        if moved:
+            summary[table] = moved
+
+    for table in ("workouts", "ingestion_jobs"):
+        moved = _reassign_user_rows(table, source_profile_id, target_profile_id)
+        if moved:
+            summary[table] = moved
+
+    for table in _PROFILE_SCOPED_TABLES:
+        moved = _reassign_profile_id_rows(
+            table, source_profile_id, target_profile_id
+        )
+        if moved:
+            summary[table] = moved
+
+    try:
+        supa = get_supabase()
+        target_sub = (
+            supa.table("subscription_state")
+            .select("user_id")
+            .eq("user_id", target_profile_id)
+            .limit(1)
+            .execute()
+        )
+        if not (target_sub.data or []):
+            moved = _reassign_user_rows(
+                "subscription_state", source_profile_id, target_profile_id
+            )
+            if moved:
+                summary["subscription_state"] = moved
+    except Exception:
+        pass
+
+    return summary
+
+
+def apply_profile_auth_transfer(
+    profile_id: str, auth_fields: Dict[str, Any]
+) -> Optional[Dict[str, Any]]:
+    """Attach sign-in identifiers freed by deleting the merged-away account."""
+    clean = {
+        key: value
+        for key, value in auth_fields.items()
+        if value is not None and str(value).strip()
+    }
+    if not clean:
+        return None
+    supa = get_supabase()
+    result = (
+        supa.table("profiles")
+        .update(clean)
+        .eq("id", profile_id)
+        .execute()
+    )
+    if not result.data:
+        return None
+    return _attach_profile_onboarding(result.data[0])
+
+
 def delete_profile(profile_id: str) -> Dict[str, Any]:
     """
     Hard-delete a user account and every row it owns.

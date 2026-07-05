@@ -11,6 +11,8 @@ import type {
   AuthMethodsResponse,
   LinkMethodResponse,
   LinkPhoneSendResponse,
+  MergeAccountResponse,
+  MergePhoneSendResponse,
   BodyWeightEntryCreateRequest,
   BodyWeightEntryRecord,
   UserCustomExerciseCreateRequest,
@@ -251,11 +253,19 @@ export async function translateAppStrings(
 
 export class ApiError extends Error {
   status: number;
+  code?: string;
+  mergeMethod?: "apple" | "google" | "phone";
 
-  constructor(status: number, message: string) {
+  constructor(
+    status: number,
+    message: string,
+    options?: { code?: string; mergeMethod?: "apple" | "google" | "phone" },
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = options?.code;
+    this.mergeMethod = options?.mergeMethod;
   }
 }
 
@@ -476,6 +486,8 @@ async function performFetch(
 async function errorFromResponse(response: Response): Promise<ApiError> {
   const body = await response.text().catch(() => "");
   let message = defaultMessageForStatus(response.status);
+  let code: string | undefined;
+  let mergeMethod: "apple" | "google" | "phone" | undefined;
 
   try {
     const parsed = JSON.parse(body) as { detail?: unknown; error?: unknown };
@@ -483,6 +495,26 @@ async function errorFromResponse(response: Response): Promise<ApiError> {
     const validationMessage = messageFromValidationDetail(detail);
     if (validationMessage) {
       message = validationMessage;
+    } else if (
+      detail &&
+      typeof detail === "object" &&
+      !Array.isArray(detail) &&
+      typeof (detail as { message?: unknown }).message === "string"
+    ) {
+      const structured = detail as {
+        message?: string;
+        code?: string;
+        method?: string;
+      };
+      message = structured.message?.trim() || message;
+      code = structured.code?.trim() || undefined;
+      if (
+        structured.method === "apple" ||
+        structured.method === "google" ||
+        structured.method === "phone"
+      ) {
+        mergeMethod = structured.method;
+      }
     } else if (typeof detail === "string" && detail.trim()) {
       message = looksLikeHtmlPayload(detail)
         ? defaultMessageForStatus(response.status)
@@ -492,7 +524,10 @@ async function errorFromResponse(response: Response): Promise<ApiError> {
     message = humanizeErrorPayload(response.status, body);
   }
 
-  return new ApiError(response.status, normalizeApiErrorMessage(message));
+  return new ApiError(response.status, normalizeApiErrorMessage(message), {
+    code,
+    mergeMethod,
+  });
 }
 
 async function request<T>(path: string, init?: RequestOptions): Promise<T> {
@@ -876,6 +911,52 @@ export async function linkPhoneVerify(
     accessToken,
     body: JSON.stringify({ phone, code }),
   });
+}
+
+export type MergeAccountMethod = "apple" | "google" | "phone";
+
+export interface MergeAccountRequestBody {
+  method: MergeAccountMethod;
+  identity_token?: string;
+  raw_nonce?: string;
+  id_token?: string;
+  phone?: string;
+  code?: string;
+}
+
+export async function mergePhoneSend(
+  accessToken: string,
+  phone: string,
+): Promise<MergePhoneSendResponse> {
+  return request<MergePhoneSendResponse>("/auth/merge/phone/send", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify({ phone }),
+  });
+}
+
+export async function mergeAccounts(
+  accessToken: string,
+  body: MergeAccountRequestBody,
+): Promise<MergeAccountResponse> {
+  return request<MergeAccountResponse>("/auth/merge", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify(body),
+  });
+}
+
+export function isIdentityConflictError(
+  error: unknown,
+): error is ApiError & { mergeMethod: MergeAccountMethod } {
+  return (
+    error instanceof ApiError &&
+    error.status === 409 &&
+    error.code === "identity_conflict" &&
+    (error.mergeMethod === "apple" ||
+      error.mergeMethod === "google" ||
+      error.mergeMethod === "phone")
+  );
 }
 
 export async function getCurrentUser(
