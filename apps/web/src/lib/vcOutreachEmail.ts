@@ -1,5 +1,5 @@
 /** Keep in sync with apps/api/app/services/vc_outreach.py (TEMPLATE_VERSION). */
-export const VC_OUTREACH_TEMPLATE_VERSION = 6;
+export const VC_OUTREACH_TEMPLATE_VERSION = 9;
 export const VC_OUTREACH_SITE_URL = "https://fitfo.app";
 
 export const VC_OUTREACH_FROM_EMAIL = "Arjun Kulkarni <arjun@fitfo.app>";
@@ -44,7 +44,7 @@ function fundLabel(fundName: string): string {
 }
 
 export function buildOutreachSubject(metrics: OutreachMetrics): string {
-  return `FitFo: ${formatUsd(metrics.arr_usd)}+ ARR, 0 CAC (20 min this week?)`;
+  return `FitFo: ${formatUsd(metrics.arr_usd)}+ ARR, 0 CAC (opening pre-seed)`;
 }
 
 export function buildOutreachEmailHtml(
@@ -69,7 +69,7 @@ export function buildOutreachEmailHtml(
       </a>
     </p>
     <p style="margin:0 0 16px;">Hey ${name},</p>
-    <p style="margin:0 0 16px;">I'm Arjun, cofounder/CTO of fitfo.app.</p>
+    <p style="margin:0 0 16px;">I'm Arjun, cofounder/CTO of FitFo.</p>
     <p style="margin:0 0 16px;">
       We're building the creator marketplace where creators launch paid coaching/programs,
       and fans get personalized AI-generated training and content inside the app.
@@ -89,6 +89,9 @@ export function buildOutreachEmailHtml(
     <p style="margin:0 0 20px;">Would you be open to a 20-minute call this week?</p>
     <p style="margin:0 0 4px;">Best,</p>
     <p style="margin:0;">Arjun</p>
+    <p style="margin:16px 0 0;font-size:14px;color:#666666;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+      <a href="${VC_OUTREACH_SITE_URL}" style="color:#ff6f22;text-decoration:none;">fitfo.app</a>
+    </p>
   </div>
 </body>
 </html>`;

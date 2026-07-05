@@ -29,7 +29,7 @@ DEFAULT_FROM_EMAIL = "Arjun Kulkarni <arjun@fitfo.app>"
 DEFAULT_CC = "nirv@fitfo.app"
 _LOGO_URL = "https://www.fitfo.app/assets/Fitfo-VectorTrace-1024.png"
 _SITE_URL = "https://fitfo.app"
-TEMPLATE_VERSION = 6
+TEMPLATE_VERSION = 9
 
 
 @dataclass(frozen=True)
@@ -148,7 +148,7 @@ def _fund_label(fund_name: str) -> str:
 def build_subject(metrics: OutreachMetrics) -> str:
     return (
         f"FitFo: {_format_usd(metrics.arr_usd)}+ ARR, 0 CAC "
-        f"(20 min this week?)"
+        f"(opening pre-seed)"
     )
 
 
@@ -194,7 +194,7 @@ def build_investor_email_html(
       </a>
     </p>
     <p style="margin:0 0 16px;">Hey {name},</p>
-    <p style="margin:0 0 16px;">I'm Arjun, cofounder/CTO of fitfo.app.</p>
+    <p style="margin:0 0 16px;">I'm Arjun, cofounder/CTO of FitFo.</p>
     <p style="margin:0 0 16px;">
       We're building the creator marketplace where creators launch paid coaching/programs,
       and fans get personalized AI-generated training and content inside the app.
@@ -214,6 +214,9 @@ def build_investor_email_html(
     <p style="margin:0 0 20px;">Would you be open to a 20-minute call this week?</p>
     <p style="margin:0 0 4px;">Best,</p>
     <p style="margin:0;">Arjun</p>
+    <p style="margin:16px 0 0;font-size:14px;color:#666666;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+      <a href="{_SITE_URL}" style="color:#ff6f22;text-decoration:none;">fitfo.app</a>
+    </p>
   </div>
 </body>
 </html>"""
@@ -233,7 +236,7 @@ def build_investor_email_text(
 
     return (
         f"Hey {name},\n\n"
-        f"I'm Arjun, cofounder/CTO of fitfo.app.\n\n"
+        f"I'm Arjun, cofounder/CTO of FitFo.\n\n"
         f"We're building the creator marketplace where creators launch paid coaching/programs, "
         f"and fans get personalized AI-generated training and content inside the app.\n\n"
         f"We make unstructured content into structured content for creators to sell at scale.\n\n"
@@ -244,6 +247,7 @@ def build_investor_email_text(
         f"Would you be open to a 20-minute call this week?\n\n"
         f"Best,\n"
         f"Arjun\n"
+        f"fitfo.app\n"
     )
 
 

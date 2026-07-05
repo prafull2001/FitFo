@@ -17,7 +17,8 @@ class VcOutreachTests(unittest.TestCase):
         subject = vo.build_subject(vo.OutreachMetrics(arr_usd=106_000))
         self.assertIn("$106K+", subject)
         self.assertIn("0 CAC", subject)
-        self.assertIn("20 min", subject)
+        self.assertIn("opening pre-seed", subject)
+        self.assertNotIn("20 min", subject)
 
     def test_email_html_has_no_schedule_button(self):
         html = vo.build_investor_email_html(
@@ -38,7 +39,7 @@ class VcOutreachTests(unittest.TestCase):
             metrics=vo.OutreachMetrics(),
         )
         self.assertIn("Hey Alex,", text)
-        self.assertIn("cofounder/CTO of fitfo.app", text)
+        self.assertIn("cofounder/CTO of FitFo", text)
         self.assertIn("creator marketplace", text)
         self.assertIn("structured content for creators to sell at scale", text)
         self.assertIn("We launched 6 weeks ago", text)
@@ -49,6 +50,7 @@ class VcOutreachTests(unittest.TestCase):
         self.assertIn("thought Accel could be a strong fit", text)
         self.assertIn("consumer marketplaces", text)
         self.assertIn("20-minute call this week", text)
+        self.assertIn("fitfo.app\n", text)
         self.assertNotIn("Just reply to this email", text)
 
     def test_subject_has_no_em_dash(self):
