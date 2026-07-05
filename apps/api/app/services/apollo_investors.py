@@ -13,7 +13,7 @@ from typing import Any, Optional
 import httpx
 from dotenv import load_dotenv
 
-from app.services.vc_outreach import load_contacts, merge_contacts
+from app.services.vc_outreach import _sanitize_email, load_contacts, merge_contacts
 
 _LOG = logging.getLogger(__name__)
 
@@ -47,6 +47,7 @@ class ApolloImportResult:
     added: int = 0
     skipped_existing: int = 0
     skipped_no_email: int = 0
+    skipped_invalid: int = 0
     failed_enrich: int = 0
     dry_run: bool = True
     start_page: int = 1
@@ -61,6 +62,7 @@ class ApolloImportResult:
             "added": self.added,
             "skipped_existing": self.skipped_existing,
             "skipped_no_email": self.skipped_no_email,
+            "skipped_invalid": self.skipped_invalid,
             "failed_enrich": self.failed_enrich,
             "dry_run": self.dry_run,
             "start_page": self.start_page,
@@ -175,6 +177,20 @@ def enrich_person(apollo_id: str) -> Optional[dict[str, str]]:
     }
 
 
+def _accept_lead_row(
+    row: dict[str, str],
+    *,
+    existing_emails: set[str],
+) -> tuple[Optional[dict[str, str]], str]:
+    """Return (row, status) where status is new|existing|invalid."""
+    clean = _sanitize_email(row.get("email", ""))
+    if not clean:
+        return None, "invalid"
+    if clean in existing_emails:
+        return None, "existing"
+    return {**row, "email": clean}, "new"
+
+
 def import_investors_from_apollo(
     *,
     limit: int = 100,
@@ -221,10 +237,14 @@ def import_investors_from_apollo(
                 result.failed_enrich += 1
                 continue
             result.enriched += 1
-            if row["email"] in existing_emails:
+            accepted, status = _accept_lead_row(row, existing_emails=existing_emails)
+            if status == "existing":
                 result.skipped_existing += 1
                 continue
-            collected.append(row)
+            if status == "invalid":
+                result.skipped_invalid += 1
+                continue
+            collected.append(accepted)
             page_new += 1
 
         last_page = page
@@ -250,10 +270,9 @@ def import_investors_from_apollo(
         merge_stats = merge_contacts(collected, persist=False)
     else:
         merge_stats = merge_contacts(collected, persist=True)
-        save_search_cursor(result.next_page)
+
+    # Always advance past pages we scanned so preview/import don't re-fetch the same people.
+    save_search_cursor(result.next_page)
 
     result.added = int(merge_stats.get("added") or 0)
-    # merge_contacts also counts skipped; keep our pre-filter count when higher fidelity.
-    if result.skipped_existing == 0:
-        result.skipped_existing = int(merge_stats.get("skipped") or 0)
     return result

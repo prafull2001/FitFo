@@ -45,6 +45,7 @@ interface ApolloImportResult {
   added: number;
   skipped_existing: number;
   skipped_no_email: number;
+  skipped_invalid: number;
   failed_enrich: number;
   dry_run: boolean;
   start_page: number;
@@ -279,7 +280,11 @@ export default function AdminVcOutreachPage() {
                   {apolloResult.dry_run ? "Preview" : "Added"}:{" "}
                   {apolloResult.dry_run ? "would add" : "added"} {apolloResult.added} leads (
                   {apolloResult.enriched} with email, {apolloResult.skipped_existing} already in
-                  list). Apollo pages {apolloResult.start_page}
+                  list
+                  {apolloResult.skipped_invalid
+                    ? `, ${apolloResult.skipped_invalid} invalid`
+                    : ""}
+                  ). Apollo pages {apolloResult.start_page}
                   {apolloResult.end_page !== apolloResult.start_page
                     ? `–${apolloResult.end_page}`
                     : ""}

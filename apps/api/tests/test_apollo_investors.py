@@ -69,7 +69,55 @@ class ApolloInvestorsTests(unittest.TestCase):
         self.assertEqual(result.skipped_no_email, 1)
         self.assertEqual(result.added, 1)
         self.assertTrue(result.dry_run)
-        self.assertFalse(self.cursor_path.exists())
+        saved = json.loads(self.cursor_path.read_text(encoding="utf-8"))
+        self.assertEqual(saved["next_page"], 2)
+
+    def test_invalid_emails_do_not_block_page_advance(self):
+        page_calls: list[int] = []
+
+        def fake_search(**kwargs):
+            page_calls.append(kwargs["page"])
+            if kwargs["page"] == 1:
+                return {
+                    "people": [{"id": "p1", "has_email": True}],
+                    "pagination": {"total_pages": 3},
+                }
+            return {
+                "people": [{"id": "p2", "has_email": True}],
+                "pagination": {"total_pages": 3},
+            }
+
+        def fake_enrich(apollo_id: str):
+            if apollo_id == "p1":
+                return {
+                    "email": "hpowell@linkedin.com",
+                    "first_name": "Hobson",
+                    "investor_name": "Hobson",
+                    "fund_name": "MOVE Venture Capital",
+                }
+            return {
+                "email": "fresh@seedvc.com",
+                "first_name": "Taylor",
+                "investor_name": "Taylor Lee",
+                "fund_name": "Seed VC",
+            }
+
+        with unittest.mock.patch("app.services.apollo_investors.search_people", side_effect=fake_search):
+            with unittest.mock.patch("app.services.apollo_investors.enrich_person", side_effect=fake_enrich):
+                with unittest.mock.patch("app.services.apollo_investors.load_contacts", return_value=[]):
+                    with unittest.mock.patch(
+                        "app.services.apollo_investors.merge_contacts",
+                        return_value={"added": 1, "skipped": 0, "total": 1},
+                    ):
+                        result = apollo.import_investors_from_apollo(limit=1, dry_run=True)
+
+        self.assertEqual(page_calls, [1, 2])
+        self.assertEqual(result.start_page, 1)
+        self.assertEqual(result.end_page, 2)
+        self.assertEqual(result.added, 1)
+        self.assertEqual(result.skipped_invalid, 1)
+        saved = json.loads(self.cursor_path.read_text(encoding="utf-8"))
+        self.assertEqual(saved["next_page"], 3)
 
     def test_import_advances_cursor_after_persist(self):
         search_payload = {
