@@ -232,3 +232,70 @@ class CoachingAdminAuthTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SubscriberCapabilitiesTests(unittest.TestCase):
+    """Feature-detection endpoint the web panel probes before rendering."""
+
+    def setUp(self):
+        self.client = TestClient(app)
+        app.dependency_overrides[require_admin_users_access] = lambda: None
+
+    def tearDown(self):
+        app.dependency_overrides.pop(require_admin_users_access, None)
+
+    def test_capabilities_reports_messaging_config(self):
+        with (
+            patch("app.routers.coaching_admin.twilio_sms.sms_configured", return_value=True),
+            patch("app.routers.coaching_admin.email_send.email_configured", return_value=False),
+        ):
+            resp = self.client.get("/admin/coaching/subscribers/capabilities")
+        self.assertEqual(resp.status_code, 200)
+        feats = resp.json()["features"]
+        self.assertTrue(feats["list"])
+        self.assertTrue(feats["grant"])
+        self.assertTrue(feats["message_sms"])
+        self.assertFalse(feats["message_email"])
+
+
+class SubscriberActionTests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app)
+        app.dependency_overrides[require_admin_users_access] = lambda: None
+        self.store: dict = {}
+        self._patch = patch(
+            "app.routers.coaching_admin.get_coaching_supabase",
+            return_value=_Supabase(self.store),
+        )
+        self._patch.start()
+
+    def tearDown(self):
+        self._patch.stop()
+        app.dependency_overrides.pop(require_admin_users_access, None)
+
+    def test_deactivate_sets_access_false(self):
+        # update() populates _result echoing the patch, so the row "exists".
+        resp = self.client.post(
+            "/admin/coaching/subscribers/ent-1/access", json={"active": False}
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(resp.json()["access_active"])
+        self.assertEqual(self.store["last_update"]["access_active"], False)
+        self.assertEqual(self.store["last_update"]["status"], "canceled")
+
+    def test_message_sms_requires_configuration(self):
+        with patch(
+            "app.routers.coaching_admin.twilio_sms.sms_configured", return_value=False
+        ):
+            resp = self.client.post(
+                "/admin/coaching/subscribers/message",
+                json={"entitlement_ids": ["e1"], "channel": "sms", "body": "hi"},
+            )
+        self.assertEqual(resp.status_code, 503)
+
+    def test_message_rejects_bad_channel(self):
+        resp = self.client.post(
+            "/admin/coaching/subscribers/message",
+            json={"entitlement_ids": ["e1"], "channel": "carrier-pigeon", "body": "hi"},
+        )
+        self.assertEqual(resp.status_code, 422)

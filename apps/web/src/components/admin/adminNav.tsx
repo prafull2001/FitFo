@@ -7,6 +7,7 @@ import {
   Lightbulb,
   Mail,
   Receipt,
+  UserCheck,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -43,6 +44,13 @@ export const ADMIN_NAV: AdminNavItem[] = [
     href: "/admin/coaching",
     icon: Dumbbell,
     description: "Manage coaches and dashboard passwords.",
+  },
+  {
+    label: "Subscribers",
+    href: "/admin/coaching/subscribers",
+    icon: UserCheck,
+    description:
+      "Everyone paying for a coach — codes, activity, access control, and messaging.",
   },
   {
     label: "Creators",

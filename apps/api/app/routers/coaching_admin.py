@@ -828,3 +828,394 @@ def _run_coach_presale_email_blast_task(
         )
     except Exception:
         _LOG.exception("coach presale email blast failed coach=%s", coach_id)
+
+
+# ── Coaching subscribers panel ───────────────────────────────────────────────
+#
+# One place to see everyone paying for a coach: their code status, activity,
+# which coach/offer they're on, with the ability to activate/deactivate, grant
+# access to any FitFo user, and text/email them. The web UI feature-detects
+# these endpoints (see /subscribers/capabilities) so buttons only appear once
+# this build is deployed and the relevant channel (SMS/email) is configured.
+
+_ENT_SELECT = (
+    "id, coach_id, offer_id, client_id, profile_id, access_active, status, "
+    "email, stripe_subscription_id, current_period_end, cancel_at_period_end, "
+    "granted_at, claimed_at, claim_code, created_at"
+)
+
+
+class SubscriberAccessRequest(BaseModel):
+    active: bool
+
+
+class SubscriberGrantRequest(BaseModel):
+    coach_id: str = Field(..., min_length=1, max_length=64)
+    profile_id: str = Field(..., min_length=1, max_length=64)
+    offer_id: Optional[str] = Field(default=None, max_length=64)
+
+
+class SubscriberMessageRequest(BaseModel):
+    entitlement_ids: List[str] = Field(..., min_length=1, max_length=500)
+    channel: str = Field(..., pattern="^(sms|email)$")
+    body: str = Field(..., min_length=1, max_length=5000)
+    subject: Optional[str] = Field(default=None, max_length=200)
+
+
+def _now_iso() -> str:
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).isoformat()
+
+
+@router.get("/subscribers/capabilities")
+def subscriber_capabilities() -> Dict[str, Any]:
+    """Feature-detection probe. The web panel calls this first: a 200 means the
+    backend build is deployed; the flags tell the UI which action buttons to
+    show (messaging depends on Twilio/Resend being configured)."""
+    return {
+        "ok": True,
+        "features": {
+            "list": True,
+            "toggle_access": True,
+            "grant": True,
+            "message_sms": twilio_sms.sms_configured(),
+            "message_email": email_send.email_configured(),
+        },
+    }
+
+
+def _activity_for_profiles(
+    supa: Any, profile_ids: List[str]
+) -> Dict[str, Dict[str, Any]]:
+    """last_workout_at + 30-day workout count per profile, best-effort."""
+    ids = [p for p in {str(x) for x in profile_ids if x}]
+    if not ids:
+        return {}
+    from datetime import datetime, timedelta, timezone
+
+    since = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+    out: Dict[str, Dict[str, Any]] = {pid: {"last_workout_at": None, "workouts_30d": 0} for pid in ids}
+    try:
+        rows = (
+            supa.table("completed_workouts")
+            .select("user_id, completed_at")
+            .in_("user_id", ids)
+            .gte("completed_at", since)
+            .order("completed_at", desc=True)
+            .limit(5000)
+            .execute()
+            .data
+            or []
+        )
+        for r in rows:
+            pid = str(r.get("user_id") or "")
+            if pid not in out:
+                continue
+            out[pid]["workouts_30d"] += 1
+            ts = r.get("completed_at")
+            if ts and (out[pid]["last_workout_at"] is None or ts > out[pid]["last_workout_at"]):
+                out[pid]["last_workout_at"] = ts
+    except Exception:  # noqa: BLE001 - activity is decoration, never fail the list
+        _LOG.exception("subscriber activity lookup failed")
+    return out
+
+
+@router.get("/subscribers")
+def list_subscribers(
+    coach_id: str = "",
+    status_filter: str = "",
+    search: str = "",
+    limit: int = 200,
+    offset: int = 0,
+) -> Dict[str, Any]:
+    """All coaching entitlements enriched with coach, offer, profile, and
+    activity. Optional filters: coach_id, status_filter (active|inactive),
+    and a free-text search over name/username/email/phone/claim_code."""
+    limit = max(1, min(limit, 500))
+    offset = max(0, offset)
+    supa = get_coaching_supabase()
+
+    query = supa.table("coaching_entitlements").select(_ENT_SELECT)
+    if coach_id:
+        query = query.eq("coach_id", coach_id)
+    if status_filter == "active":
+        query = query.eq("access_active", True)
+    elif status_filter == "inactive":
+        query = query.eq("access_active", False)
+    ents = (
+        query.order("created_at", desc=True)
+        .range(offset, offset + limit - 1)
+        .execute()
+        .data
+        or []
+    )
+
+    coach_ids = [e["coach_id"] for e in ents if e.get("coach_id")]
+    coaches = _coach_name_map(supa, coach_ids)
+
+    offer_ids = [e["offer_id"] for e in ents if e.get("offer_id")]
+    offers: Dict[str, Dict[str, Any]] = {}
+    if offer_ids:
+        orows = (
+            supa.table("coaching_offers")
+            .select("id, name")
+            .in_("id", list(set(offer_ids)))
+            .execute()
+            .data
+            or []
+        )
+        offers = {o["id"]: o for o in orows}
+
+    profile_ids = [e["profile_id"] for e in ents if e.get("profile_id")]
+    profiles: Dict[str, Dict[str, Any]] = {}
+    if profile_ids:
+        prows = (
+            supa.table("profiles")
+            .select("id, full_name, username, phone, email, avatar_url, created_at")
+            .in_("id", list(set(profile_ids)))
+            .execute()
+            .data
+            or []
+        )
+        profiles = {p["id"]: p for p in prows}
+    activity = _activity_for_profiles(supa, profile_ids)
+
+    needle = (search or "").strip().lower()
+    out: List[Dict[str, Any]] = []
+    for e in ents:
+        prof = profiles.get(e.get("profile_id") or "") or {}
+        coach = coaches.get(e.get("coach_id") or "") or {}
+        act = activity.get(e.get("profile_id") or "") or {}
+        row = {
+            "entitlement_id": e["id"],
+            "access_active": bool(e.get("access_active")),
+            "status": e.get("status"),
+            "has_code": bool(e.get("claim_code")),
+            "code_claimed": bool(e.get("claimed_at")),
+            "claim_code": e.get("claim_code"),
+            "current_period_end": e.get("current_period_end"),
+            "cancel_at_period_end": bool(e.get("cancel_at_period_end")),
+            "granted_at": e.get("granted_at"),
+            "created_at": e.get("created_at"),
+            "is_linked": bool(e.get("profile_id")),
+            "coach": {
+                "id": e.get("coach_id"),
+                "name": coach.get("brand_name") or coach.get("name") or "—",
+                "handle": coach.get("handle"),
+            },
+            "offer": (offers.get(e.get("offer_id") or "") or {}).get("name"),
+            "profile": {
+                "id": prof.get("id"),
+                "full_name": prof.get("full_name"),
+                "username": prof.get("username"),
+                "phone": prof.get("phone"),
+                "email": prof.get("email") or e.get("email"),
+                "avatar_url": prof.get("avatar_url"),
+            }
+            if prof
+            else {"email": e.get("email")},
+            "activity": {
+                "last_workout_at": act.get("last_workout_at"),
+                "workouts_30d": act.get("workouts_30d", 0),
+            },
+        }
+        if needle:
+            hay = " ".join(
+                str(v or "").lower()
+                for v in [
+                    row["profile"].get("full_name"),
+                    row["profile"].get("username"),
+                    row["profile"].get("email"),
+                    row["profile"].get("phone"),
+                    row.get("claim_code"),
+                    row["coach"].get("name"),
+                ]
+            )
+            if needle not in hay:
+                continue
+        out.append(row)
+
+    return {"subscribers": out, "count": len(out), "limit": limit, "offset": offset}
+
+
+@router.post("/subscribers/{entitlement_id}/access")
+def set_subscriber_access(
+    entitlement_id: str, body: SubscriberAccessRequest
+) -> Dict[str, Any]:
+    """Activate or deactivate a subscriber's coaching access."""
+    supa = get_coaching_supabase()
+    patch = {
+        "access_active": body.active,
+        "status": "active" if body.active else "canceled",
+        "updated_at": _now_iso(),
+    }
+    updated = (
+        supa.table("coaching_entitlements")
+        .update(patch)
+        .eq("id", entitlement_id)
+        .execute()
+        .data
+        or []
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="Subscriber not found.")
+    return {"ok": True, "entitlement_id": entitlement_id, "access_active": body.active}
+
+
+@router.post("/subscribers/grant", status_code=status.HTTP_201_CREATED)
+def grant_subscriber(body: SubscriberGrantRequest) -> Dict[str, Any]:
+    """Give an existing FitFo user active access to a coach (admin comp/manual
+    grant). Reactivates an existing entitlement for that coach+user if present,
+    otherwise creates a fresh one — no Stripe, no claim code needed."""
+    supa = get_coaching_supabase()
+
+    prof = (
+        supa.table("profiles")
+        .select("id, email")
+        .eq("id", body.profile_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not prof:
+        raise HTTPException(status_code=404, detail="User not found.")
+    coach = (
+        supa.table("coaching_coaches")
+        .select("id")
+        .eq("id", body.coach_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not coach:
+        raise HTTPException(status_code=404, detail="Coach not found.")
+
+    now = _now_iso()
+    existing = (
+        supa.table("coaching_entitlements")
+        .select("id")
+        .eq("coach_id", body.coach_id)
+        .eq("profile_id", body.profile_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if existing:
+        ent_id = existing[0]["id"]
+        supa.table("coaching_entitlements").update(
+            {
+                "access_active": True,
+                "status": "active",
+                "offer_id": body.offer_id,
+                "updated_at": now,
+            }
+        ).eq("id", ent_id).execute()
+        return {"ok": True, "entitlement_id": ent_id, "reactivated": True}
+
+    payload = {
+        "coach_id": body.coach_id,
+        "profile_id": body.profile_id,
+        "offer_id": body.offer_id,
+        "email": (prof[0].get("email") or None),
+        "access_active": True,
+        "status": "active",
+        "granted_at": now,
+        "claimed_at": now,
+        "created_at": now,
+        "updated_at": now,
+    }
+    inserted = (
+        supa.table("coaching_entitlements").insert(payload).execute().data or []
+    )
+    if not inserted:
+        raise HTTPException(status_code=500, detail="Could not grant access.")
+    return {"ok": True, "entitlement_id": inserted[0]["id"], "reactivated": False}
+
+
+@router.get("/subscribers/user-search")
+def subscriber_user_search(q: str = "", limit: int = 20) -> Dict[str, Any]:
+    """Search all FitFo users to pick from when granting access."""
+    needle = (q or "").strip()
+    if len(needle) < 2:
+        return {"users": []}
+    limit = max(1, min(limit, 50))
+    supa = get_coaching_supabase()
+    like = f"%{needle}%"
+    rows = (
+        supa.table("profiles")
+        .select("id, full_name, username, phone, email, avatar_url")
+        .or_(
+            f"full_name.ilike.{like},username.ilike.{like},"
+            f"email.ilike.{like},phone.ilike.{like}"
+        )
+        .limit(limit)
+        .execute()
+        .data
+        or []
+    )
+    return {"users": rows}
+
+
+@router.post("/subscribers/message")
+def message_subscribers(body: SubscriberMessageRequest) -> Dict[str, Any]:
+    """Text or email selected subscribers. Reuses the same Twilio/Resend
+    services as OTP and presale blasts — no new credentials."""
+    if body.channel == "sms" and not twilio_sms.sms_configured():
+        raise HTTPException(status_code=503, detail="SMS is not configured.")
+    if body.channel == "email" and not email_send.email_configured():
+        raise HTTPException(status_code=503, detail="Email is not configured.")
+
+    supa = get_coaching_supabase()
+    ents = (
+        supa.table("coaching_entitlements")
+        .select("id, profile_id, email")
+        .in_("id", body.entitlement_ids)
+        .execute()
+        .data
+        or []
+    )
+    profile_ids = [e["profile_id"] for e in ents if e.get("profile_id")]
+    profiles: Dict[str, Dict[str, Any]] = {}
+    if profile_ids:
+        prows = (
+            supa.table("profiles")
+            .select("id, full_name, phone, email")
+            .in_("id", list(set(profile_ids)))
+            .execute()
+            .data
+            or []
+        )
+        profiles = {p["id"]: p for p in prows}
+
+    sent = 0
+    skipped = 0
+    for e in ents:
+        prof = profiles.get(e.get("profile_id") or "") or {}
+        try:
+            if body.channel == "sms":
+                phone = (prof.get("phone") or "").strip()
+                if not phone:
+                    skipped += 1
+                    continue
+                twilio_sms.send_sms(to=phone, body=body.body)
+            else:
+                to = (prof.get("email") or e.get("email") or "").strip()
+                if not to:
+                    skipped += 1
+                    continue
+                email_send.send_email(
+                    to=to,
+                    subject=(body.subject or "A message from your Fitfo coach"),
+                    html=f"<p>{body.body}</p>",
+                    text=body.body,
+                )
+            sent += 1
+        except Exception:  # noqa: BLE001 - one bad recipient must not abort the blast
+            _LOG.exception("subscriber message failed ent=%s", e.get("id"))
+            skipped += 1
+
+    return {"ok": True, "sent": sent, "skipped": skipped, "channel": body.channel}
