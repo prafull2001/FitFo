@@ -139,6 +139,15 @@ interface ApolloImportResult {
   }>;
 }
 
+interface OpenvcImportResult {
+  queued?: boolean;
+  funds_in_csv?: number;
+  added?: number;
+  funds_scanned?: number;
+  dry_run?: boolean;
+  limit?: number;
+}
+
 type PendingConfirm = {
   title: string;
   body: ReactNode;
@@ -168,12 +177,7 @@ export default function AdminVcOutreachPage() {
   const [openvcFile, setOpenvcFile] = useState<File | null>(null);
   const [openvcLimit, setOpenvcLimit] = useState("2545");
   const [openvcBusy, setOpenvcBusy] = useState(false);
-  const [openvcResult, setOpenvcResult] = useState<{
-    queued?: boolean;
-    funds_in_csv?: number;
-    added?: number;
-    funds_scanned?: number;
-  } | null>(null);
+  const [openvcResult, setOpenvcResult] = useState<OpenvcImportResult | null>(null);
   const [confirm, setConfirm] = useState<PendingConfirm | null>(null);
   const [pipelineRefreshKey, setPipelineRefreshKey] = useState(0);
 
@@ -382,9 +386,9 @@ export default function AdminVcOutreachPage() {
           body: form,
         });
         const raw = await res.text();
-        let json: Record<string, unknown> & { detail?: string };
+        let json: OpenvcImportResult & { detail?: string };
         try {
-          json = JSON.parse(raw) as typeof json;
+          json = JSON.parse(raw) as OpenvcImportResult & { detail?: string };
         } catch {
           throw new Error(
             res.status === 504

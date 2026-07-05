@@ -29,6 +29,7 @@ class EmailSignupTests(unittest.TestCase):
                 "app.services.jwt_auth.create_access_token",
                 return_value="token-123",
             ),
+            patch("app.routers.auth._maybe_send_signup_confirmation_email") as send_mail,
         ):
             res = email_signup(
                 EmailSignupRequest(
@@ -42,6 +43,7 @@ class EmailSignupTests(unittest.TestCase):
             email="alex@example.com",
             password="secret123",
         )
+        send_mail.assert_called_once_with(PROFILE)
         self.assertTrue(res.ok)
         self.assertEqual(res.message, "Account created.")
         self.assertEqual(res.access_token, "token-123")

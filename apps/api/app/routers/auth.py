@@ -207,6 +207,17 @@ def _password_auth_response(
     )
 
 
+def _maybe_send_signup_confirmation_email(profile: Dict[str, Any]) -> None:
+    """Best-effort welcome email when a new athlete account has a real email."""
+    from app.services import athlete_emails
+
+    athlete_emails.send_signup_confirmation(
+        to_email=str(profile.get("email") or ""),
+        full_name=str(profile.get("full_name") or ""),
+        username=profile.get("username"),
+    )
+
+
 def _clean_email(email: str) -> str:
     clean = (email or "").strip().lower()
     if not EMAIL_RE.fullmatch(clean) or supabase_db.is_placeholder_profile_email(clean):
@@ -519,6 +530,7 @@ def verify_otp(body: VerifyOtpRequest) -> VerifyOtpResponse:
                     phone=normalized_phone,
                 )
                 message = "Account created."
+                _maybe_send_signup_confirmation_email(profile)
 
         access_token = jwt_auth.create_access_token(
             subject=str(profile["id"]),
@@ -605,6 +617,7 @@ def apple_sign_in(body: AppleSignInRequest) -> AppleSignInResponse:
                 email=email,
             )
             message = "Account created."
+            _maybe_send_signup_confirmation_email(profile)
 
         access_token = jwt_auth.create_access_token(
             subject=str(profile["id"]),
@@ -682,6 +695,7 @@ def google_sign_in(body: GoogleSignInRequest) -> GoogleSignInResponse:
                     email=email if email_verified else None,
                 )
                 message = "Account created."
+                _maybe_send_signup_confirmation_email(profile)
 
         access_token = jwt_auth.create_access_token(
             subject=str(profile["id"]),
@@ -720,6 +734,7 @@ def email_signup(body: EmailSignupRequest) -> PasswordAuthResponse:
             email=clean_email,
             password=clean_password,
         )
+        _maybe_send_signup_confirmation_email(profile)
         return _password_auth_response(profile, message="Account created.")
     except supabase_db.EmailInUseError as exc:
         raise HTTPException(

@@ -144,6 +144,8 @@ import {
   googleSignIn,
   emailLogin,
   emailSignup,
+  passwordLogin,
+  passwordSignup,
   checkAccountStatus,
   isAuthInfrastructureError,
   completeCoachingWorkout,
@@ -605,6 +607,7 @@ type AuthSubmitMode =
   | "apple"
   | "google"
   | "email"
+  | "username"
   | "bootstrap";
 
 interface ScheduledConfirmationState {
@@ -6082,6 +6085,77 @@ export default function App() {
     [finalizeAuthSession],
   );
 
+  const handleUsernameSignup = useCallback(
+    async (fullName: string, username: string, password: string) => {
+      setAuthSubmittingMode("username");
+      setAuthError(null);
+      setAuthNotice(null);
+      setAuthPrefillFullName(fullName);
+
+      try {
+        const response = await passwordSignup({
+          full_name: fullName,
+          username,
+          password,
+        });
+        const profile = await finalizeAuthSession(
+          response.profile,
+          response.access_token,
+          "signup",
+        );
+        posthog.identify(profile.id, {
+          $set: { name: profile.full_name, username: profile.username },
+          $set_once: {
+            first_sign_in_date: new Date().toISOString(),
+            signed_up_at: profile.created_at ?? new Date().toISOString(),
+          },
+        });
+        posthog.capture("username_sign_up_completed", { user_id: profile.id });
+      } catch (error) {
+        reportAuthError(
+          error,
+          "Unable to create your account right now.",
+          setAuthError,
+          () => setIsServerUnavailableModalVisible(true),
+        );
+      } finally {
+        setAuthSubmittingMode(null);
+      }
+    },
+    [finalizeAuthSession],
+  );
+
+  const handleUsernameLogin = useCallback(
+    async (username: string, password: string) => {
+      setAuthSubmittingMode("username");
+      setAuthError(null);
+      setAuthNotice(null);
+
+      try {
+        const response = await passwordLogin({ username, password });
+        const profile = await finalizeAuthSession(
+          response.profile,
+          response.access_token,
+          "login",
+        );
+        posthog.identify(profile.id, {
+          $set: { name: profile.full_name, username: profile.username },
+        });
+        posthog.capture("username_sign_in_completed", { user_id: profile.id });
+      } catch (error) {
+        reportAuthError(
+          error,
+          "Invalid username or password.",
+          setAuthError,
+          () => setIsServerUnavailableModalVisible(true),
+        );
+      } finally {
+        setAuthSubmittingMode(null);
+      }
+    },
+    [finalizeAuthSession],
+  );
+
   const handleLogin = useCallback(
     async (phone: string) => {
       setAuthSubmittingMode("login");
@@ -7802,6 +7876,7 @@ export default function App() {
               isAppleSubmitting={authSubmittingMode === "apple"}
               isGoogleSubmitting={authSubmittingMode === "google"}
               isEmailSubmitting={authSubmittingMode === "email"}
+              isUsernameSubmitting={authSubmittingMode === "username"}
               isSubmitting={
                 authMode === "signup"
                   ? authSubmittingMode === "signup"
@@ -7816,6 +7891,8 @@ export default function App() {
               onLogin={handleLogin}
               onEmailLogin={handleEmailLogin}
               onEmailSignup={handleEmailSignup}
+              onUsernameLogin={handleUsernameLogin}
+              onUsernameSignup={handleUsernameSignup}
               onOnboardingPayloadChange={setAuthLandingOnboardingPayload}
               onProposedUsernameChange={setProposedUsername}
               onSelectMode={handleSelectModeFromOnboardingReview}
@@ -8037,6 +8114,7 @@ export default function App() {
             isAppleSubmitting={authSubmittingMode === "apple"}
             isGoogleSubmitting={authSubmittingMode === "google"}
             isEmailSubmitting={authSubmittingMode === "email"}
+            isUsernameSubmitting={authSubmittingMode === "username"}
             isSubmitting={
               authMode === "signup"
                 ? authSubmittingMode === "signup"
@@ -8050,6 +8128,8 @@ export default function App() {
             onLogin={handleLogin}
             onEmailLogin={handleEmailLogin}
             onEmailSignup={handleEmailSignup}
+            onUsernameLogin={handleUsernameLogin}
+            onUsernameSignup={handleUsernameSignup}
             onOnboardingPayloadChange={setAuthLandingOnboardingPayload}
             onProposedUsernameChange={setProposedUsername}
             onUnitSystemChange={handleUnitSystemChange}
