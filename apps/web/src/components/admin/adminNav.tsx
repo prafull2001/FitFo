@@ -59,6 +59,6 @@ export const ADMIN_NAV: AdminNavItem[] = [
     label: "Outreach",
     href: "/admin/vc-outreach",
     icon: Mail,
-    description: "Investor email blasts via Resend (Ramp VC list).",
+    description: "Investor lead list + email outreach via Resend.",
   },
 ];

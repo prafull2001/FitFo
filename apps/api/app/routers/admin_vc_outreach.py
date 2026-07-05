@@ -8,8 +8,11 @@ from typing import Any, Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+import httpx
+
 from app.routers.admin_auth import require_admin_users_access
 from app.services import email_send
+from app.services.apollo_investors import ApolloNotConfiguredError, import_investors_from_apollo
 from app.services.vc_outreach import (
     DEFAULT_REPLY_TO,
     OutreachMetrics,
@@ -39,6 +42,11 @@ class VcOutreachTestRequest(BaseModel):
     accounts: int = Field(default=15_000, ge=0, le=100_000_000)
     weeks_live: int = Field(default=6, ge=1, le=520)
     reply_to: str = Field(default="arjun@fitfo.app", max_length=200)
+
+
+class VcOutreachApolloRequest(BaseModel):
+    limit: int = Field(default=50, ge=1, le=500)
+    dry_run: bool = Field(default=True)
 
 
 def _metrics(body: VcOutreachSendRequest | VcOutreachTestRequest) -> OutreachMetrics:
@@ -79,6 +87,23 @@ def vc_outreach_test(body: VcOutreachTestRequest) -> dict[str, Any]:
     if not ok:
         raise HTTPException(status_code=400, detail="invalid_email")
     return {"ok": True, "to": body.to.strip()}
+
+
+@router.post("/apollo", dependencies=[Depends(require_admin_users_access)])
+def vc_outreach_apollo(body: VcOutreachApolloRequest) -> dict[str, Any]:
+    try:
+        result = import_investors_from_apollo(
+            limit=body.limit,
+            dry_run=body.dry_run,
+        )
+    except ApolloNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Apollo API error: {exc.response.status_code}",
+        ) from exc
+    return result.to_dict()
 
 
 def _run_blast_task(

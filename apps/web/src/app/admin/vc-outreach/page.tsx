@@ -18,6 +18,7 @@ interface OutreachStatus {
   sent_count: number;
   pending_count: number;
   resend_configured: boolean;
+  apollo_configured?: boolean;
   template_version?: number;
   defaults: {
     arr_usd: number;
@@ -38,6 +39,17 @@ interface BlastResult {
   queued?: boolean;
 }
 
+interface ApolloImportResult {
+  searched: number;
+  enriched: number;
+  added: number;
+  skipped_existing: number;
+  skipped_no_email: number;
+  failed_enrich: number;
+  dry_run: boolean;
+  sample?: Array<{ email: string; first_name: string; fund_name: string }>;
+}
+
 export default function AdminVcOutreachPage() {
   const [status, setStatus] = useState<OutreachStatus | null>(null);
   const [arrUsd, setArrUsd] = useState(106_000);
@@ -46,10 +58,13 @@ export default function AdminVcOutreachPage() {
   const [replyTo, setReplyTo] = useState("arjun@fitfo.app");
   const [testEmail, setTestEmail] = useState("");
   const [limit, setLimit] = useState("");
+  const [apolloLimit, setApolloLimit] = useState("50");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [apolloBusy, setApolloBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<BlastResult | null>(null);
+  const [apolloResult, setApolloResult] = useState<ApolloImportResult | null>(null);
 
   const metrics = useMemo<OutreachMetrics>(
     () => ({
@@ -143,6 +158,37 @@ export default function AdminVcOutreachPage() {
     [apiTemplateStale, load, payload, testEmail],
   );
 
+  const runApollo = useCallback(
+    async (dryRun: boolean) => {
+      setApolloBusy(true);
+      setError(null);
+      setApolloResult(null);
+      try {
+        const res = await fetch(`${API}?action=apollo`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            limit: Number(apolloLimit) || 50,
+            dry_run: dryRun,
+          }),
+        });
+        const json = (await res.json()) as ApolloImportResult & { detail?: string };
+        if (!res.ok) {
+          throw new Error(json.detail || `Apollo import failed (${res.status}).`);
+        }
+        setApolloResult(json);
+        if (!dryRun) {
+          void load();
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Apollo import failed.");
+      } finally {
+        setApolloBusy(false);
+      }
+    },
+    [apolloLimit, load],
+  );
+
   return (
     <main className={`${ADMIN_PAGE_MAIN_CLASS} flex min-h-dvh flex-col`}>
       <AdminPageHeader title="Outreach" />
@@ -168,9 +214,81 @@ export default function AdminVcOutreachPage() {
       {status ? (
         <>
           <section className="mt-6 grid gap-3 sm:grid-cols-3">
-            <StatCard label="Investors in list" value={String(status.total_contacts)} />
+            <StatCard label="Leads in list" value={String(status.total_contacts)} />
             <StatCard label="Already emailed" value={String(status.sent_count)} />
             <StatCard label="Pending send" value={String(status.pending_count)} />
+          </section>
+
+          <section className="mt-6 rounded-2xl border border-border bg-surface p-4 sm:p-5">
+            <h2 className="font-display text-lg font-bold text-text-primary">Lead list</h2>
+            <p className="mt-1 text-sm text-text-muted">
+              Apollo is only used to find VC leads and add them to the list. Sending happens
+              below via Resend.
+            </p>
+
+            {!status.apollo_configured ? (
+              <p className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+                Set <code className="text-xs">APOLLO_API_KEY</code> on the API to fetch leads.
+              </p>
+            ) : null}
+
+            <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+              <Field label="Leads to fetch">
+                <input
+                  className="w-full min-w-[160px] rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
+                  type="number"
+                  min={1}
+                  max={500}
+                  value={apolloLimit}
+                  onChange={(e) => setApolloLimit(e.target.value)}
+                />
+              </Field>
+              <button
+                type="button"
+                disabled={apolloBusy || !status.apollo_configured}
+                className="h-10 shrink-0 rounded-lg border border-border-soft px-4 text-sm font-medium text-text-secondary disabled:opacity-40"
+                onClick={() => void runApollo(true)}
+              >
+                Preview
+              </button>
+              <button
+                type="button"
+                disabled={apolloBusy || !status.apollo_configured}
+                className="h-10 shrink-0 rounded-lg bg-primary px-4 text-sm font-semibold text-black disabled:opacity-40"
+                onClick={() => {
+                  if (
+                    !window.confirm(
+                      `Add up to ${apolloLimit || 50} new leads from Apollo to the list?`,
+                    )
+                  ) {
+                    return;
+                  }
+                  void runApollo(false);
+                }}
+              >
+                Add leads
+              </button>
+            </div>
+
+            {apolloResult ? (
+              <div className="mt-4 space-y-2 text-sm text-text-secondary">
+                <p>
+                  {apolloResult.dry_run ? "Preview" : "Added"}:{" "}
+                  {apolloResult.dry_run ? "would add" : "added"} {apolloResult.added} leads (
+                  {apolloResult.enriched} with email, {apolloResult.skipped_existing} already in
+                  list).
+                </p>
+                {apolloResult.sample?.length ? (
+                  <ul className="list-inside list-disc text-text-muted">
+                    {apolloResult.sample.slice(0, 5).map((row) => (
+                      <li key={row.email}>
+                        {row.first_name} · {row.fund_name || "Unknown fund"} · {row.email}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            ) : null}
           </section>
 
           {!status.resend_configured ? (

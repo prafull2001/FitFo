@@ -108,7 +108,48 @@ def load_contacts() -> list[dict[str, str]]:
     return out
 
 
-def _load_sent_log() -> set[str]:
+def _load_raw_contacts() -> list[dict[str, str]]:
+    if not _DATA_PATH.is_file():
+        return []
+    raw = json.loads(_DATA_PATH.read_text(encoding="utf-8"))
+    if not isinstance(raw, list):
+        return []
+    return [row for row in raw if isinstance(row, dict)]
+
+
+def merge_contacts(
+    new_rows: list[dict[str, str]],
+    *,
+    persist: bool = True,
+) -> dict[str, int]:
+    """Merge sanitized contacts into vc_investor_list.json."""
+    raw = _load_raw_contacts()
+    seen = {
+        str(row.get("email") or "").strip().lower()
+        for row in raw
+        if str(row.get("email") or "").strip()
+    }
+    added = 0
+    skipped = 0
+    for row in new_rows:
+        clean = _sanitize_email(str(row.get("email") or ""))
+        if not clean or clean in seen:
+            skipped += 1
+            continue
+        seen.add(clean)
+        raw.append(
+            {
+                "email": clean,
+                "first_name": str(row.get("first_name") or "there").strip() or "there",
+                "investor_name": str(row.get("investor_name") or "").strip(),
+                "fund_name": str(row.get("fund_name") or "").strip(),
+            }
+        )
+        added += 1
+    if persist and added > 0:
+        _DATA_PATH.parent.mkdir(parents=True, exist_ok=True)
+        _DATA_PATH.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+    return {"added": added, "skipped": skipped, "total": len(raw)}
     if not _SENT_LOG_PATH.is_file():
         return set()
     try:
@@ -266,6 +307,8 @@ def preview_email(
 
 
 def get_outreach_status() -> dict[str, Any]:
+    from app.services import apollo_investors
+
     contacts = load_contacts()
     sent = _load_sent_log()
     pending = [c for c in contacts if c["email"] not in sent]
@@ -274,6 +317,7 @@ def get_outreach_status() -> dict[str, Any]:
         "sent_count": len(sent),
         "pending_count": len(pending),
         "resend_configured": email_send.email_configured(),
+        "apollo_configured": apollo_investors.apollo_configured(),
         "template_version": TEMPLATE_VERSION,
         "defaults": {
             "arr_usd": DEFAULT_ARR_USD,

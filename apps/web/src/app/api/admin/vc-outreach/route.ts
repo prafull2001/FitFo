@@ -23,6 +23,10 @@ export async function POST(request: Request) {
   const url = new URL(request.url);
   const action = url.searchParams.get("action");
   const path =
-    action === "test" ? "/admin/vc-outreach/test" : "/admin/vc-outreach/send";
+    action === "test"
+      ? "/admin/vc-outreach/test"
+      : action === "apollo"
+        ? "/admin/vc-outreach/apollo"
+        : "/admin/vc-outreach/send";
   return proxyAdminApi(path, { method: "POST", body });
 }
