@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   buildExerciseInsertSql,
   deriveSqlFormFields,
+  INCLINE_DUMBBELL_PRESS_EXAMPLE,
   SQL_FIELD_DEFS,
   validateSqlFormFields,
   type ExerciseSuggestionRow,
@@ -126,18 +127,54 @@ export function ExerciseSqlQueryModal({
         </header>
 
         <div className="overflow-y-auto px-5 py-4">
-          <div className="rounded-xl border border-border-soft bg-surface-muted p-4 text-xs text-text-secondary">
-            <p className="font-medium text-text-primary">How to fill it out</p>
-            <p className="mt-2">
-              Replace each value with valid catalog data. Use{" "}
-              <span className="font-mono text-text-primary">NONE</span> for
-              optional about / movement pattern / primary muscle group when you
-              want to skip them. Exercise id must be unique and lowercase.
+          <details className="rounded-xl border border-border-soft bg-surface-muted p-4 text-xs text-text-secondary">
+            <summary className="cursor-pointer font-medium text-text-primary">
+              Example: Incline Dumbbell Press
+            </summary>
+            <p className="mt-3 text-text-secondary">
+              Use this as a reference — your suggestion may differ, but the
+              shape of each field should look like this.
             </p>
+            <dl className="mt-3 grid gap-2 sm:grid-cols-2">
+              {SQL_FIELD_DEFS.map(({ key, label }) => (
+                <div key={key} className="min-w-0">
+                  <dt className="font-medium text-text-primary">{label}</dt>
+                  <dd className="mt-0.5 break-words font-mono text-[11px] text-text-secondary">
+                    {INCLINE_DUMBBELL_PRESS_EXAMPLE[key]}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+
+          <div className="mt-3 rounded-xl border border-border-soft bg-surface-muted p-4 text-xs text-text-secondary">
+            <p className="font-medium text-text-primary">Quick glossary</p>
+            <ul className="mt-2 list-disc space-y-1.5 pl-4">
+              <li>
+                <strong className="text-text-primary">Coarse group</strong> — one
+                library bucket: chest, back, shoulders, arms, legs, core, cardio,
+                mobility.
+              </li>
+              <li>
+                <strong className="text-text-primary">Primary / secondary muscles</strong>{" "}
+                — free-text muscle names (comma-separated). Primary = main
+                movers; secondary = helpers.
+              </li>
+              <li>
+                <strong className="text-text-primary">Primary muscle group</strong>{" "}
+                — optional finer tag (chest, lats, quads…). Use{" "}
+                <span className="font-mono">NONE</span> if unsure.
+              </li>
+              <li>
+                <strong className="text-text-primary">Movement pattern</strong> —
+                optional biomechanics tag (horizontal_push, squat, hinge…). Use{" "}
+                <span className="font-mono">NONE</span> if unsure.
+              </li>
+            </ul>
           </div>
 
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            {SQL_FIELD_DEFS.map(({ key, label, hint, mono }) => (
+            {SQL_FIELD_DEFS.map(({ key, label, hint, example, mono }) => (
               <label key={key} className="block">
                 <span className="text-xs font-medium text-text-primary">
                   {label}
@@ -145,6 +182,12 @@ export function ExerciseSqlQueryModal({
                 {hint ? (
                   <span className="mt-0.5 block text-[11px] text-text-muted">
                     {hint}
+                  </span>
+                ) : null}
+                {example ? (
+                  <span className="mt-0.5 block text-[11px] text-text-muted">
+                    Example:{" "}
+                    <span className="font-mono text-text-secondary">{example}</span>
                   </span>
                 ) : null}
                 <input

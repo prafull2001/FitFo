@@ -554,77 +554,130 @@ export const SQL_FIELD_DEFS: {
   key: keyof SqlFormFields;
   label: string;
   hint?: string;
+  example?: string;
   mono?: boolean;
 }[] = [
-  { key: "exerciseId", label: "Exercise ID", hint: "e.g. incline_dumbbell_press" },
-  { key: "exerciseName", label: "Exercise name", hint: "e.g. Incline Dumbbell Press" },
+  {
+    key: "exerciseId",
+    label: "Exercise ID",
+    hint: "Unique slug — lowercase, numbers, underscores only.",
+    example: "incline_dumbbell_press",
+  },
+  {
+    key: "exerciseName",
+    label: "Exercise name",
+    hint: "Display name shown in the app.",
+    example: "Incline Dumbbell Press",
+  },
   {
     key: "coarseGroup",
     label: "Coarse group",
-    hint: COARSE_GROUPS.join(", "),
+    hint: "One bucket — where the exercise lives in the library.",
+    example: "chest",
   },
   {
     key: "primaryMuscles",
     label: "Primary muscles",
-    hint: "Comma-separated, at least one",
+    hint: "Main muscles worked. Comma-separated free text.",
+    example: "chest, shoulders",
   },
   {
     key: "secondaryMuscles",
     label: "Secondary muscles",
-    hint: "Comma-separated, or leave empty",
+    hint: "Helper muscles. Leave empty if none.",
+    example: "triceps",
   },
   {
     key: "equipment",
     label: "Equipment",
-    hint: EQUIPMENT.join(", "),
+    hint: `Pick from: ${EQUIPMENT.join(", ")}`,
+    example: "dumbbell, bench",
   },
   {
     key: "movement",
-    label: "Movement",
-    hint: MOVEMENTS.join(", "),
+    label: "Movement type",
+    hint: "compound = multi-joint, isolation = single muscle focus.",
+    example: "compound",
   },
-  { key: "defaultSets", label: "Default sets", hint: "Positive whole number" },
-  { key: "defaultReps", label: "Default reps", hint: "Positive whole number" },
+  { key: "defaultSets", label: "Default sets", hint: "Typical starting sets.", example: "3" },
+  { key: "defaultReps", label: "Default reps", hint: "Typical reps per set.", example: "10" },
   {
     key: "defaultRestSec",
     label: "Default rest (sec)",
-    hint: "0 or greater",
+    hint: "Rest between sets in seconds.",
+    example: "90",
   },
   {
     key: "defaultDurationSec",
     label: "Default duration (sec)",
-    hint: 'Use "null" unless timed',
+    hint: "Only for timed moves (plank, cardio). Otherwise null.",
+    example: "null",
   },
-  { key: "unilateral", label: "Unilateral", hint: "true or false" },
+  {
+    key: "unilateral",
+    label: "Unilateral",
+    hint: "One side at a time?",
+    example: "false",
+  },
   {
     key: "benefits",
     label: "Benefits",
-    hint: "Comma-separated, or leave empty",
+    hint: "Short phrases, comma-separated. Leave empty to skip.",
+    example: "Targets upper chest, Allows independent arm loading",
   },
   {
     key: "commonMistakes",
     label: "Common mistakes",
-    hint: "Comma-separated, or leave empty",
+    hint: "Short phrases, comma-separated. Leave empty to skip.",
+    example: "Flaring elbows too wide, Bench angle too steep",
   },
   {
     key: "about",
     label: "About",
-    hint: 'Real text or "NONE" to skip',
+    hint: "One paragraph of context, or NONE to skip.",
+    example: "NONE",
   },
   {
     key: "stepInstructionsJson",
     label: "Step instructions JSON",
-    hint: '[{"step":1,"text":"Set up..."}]',
+    hint: "Numbered steps as JSON. At least one step required.",
+    example:
+      '[{"step":1,"text":"Set an incline bench to 30–45°."},{"step":2,"text":"Press dumbbells up until arms are extended."},{"step":3,"text":"Lower with control to chest level."}]',
     mono: true,
   },
   {
     key: "movementPattern",
     label: "Movement pattern",
-    hint: 'NONE or a valid pattern',
+    hint: `Biomechanics tag. Use NONE if unsure. e.g. ${MOVEMENT_PATTERNS.slice(0, 4).join(", ")}…`,
+    example: "horizontal_push",
   },
   {
     key: "primaryMuscleGroup",
     label: "Primary muscle group",
-    hint: 'NONE or a valid group',
+    hint: `Finer taxonomy than coarse group. Use NONE if unsure. e.g. ${PRIMARY_MUSCLE_GROUPS.slice(0, 6).join(", ")}…`,
+    example: "chest",
   },
 ];
+
+/** Reference values for admin docs / the SQL modal example panel. */
+export const INCLINE_DUMBBELL_PRESS_EXAMPLE: SqlFormFields = {
+  exerciseId: "incline_dumbbell_press",
+  exerciseName: "Incline Dumbbell Press",
+  coarseGroup: "chest",
+  primaryMuscles: "chest, shoulders",
+  secondaryMuscles: "triceps",
+  equipment: "dumbbell, bench",
+  movement: "compound",
+  defaultSets: "3",
+  defaultReps: "10",
+  defaultRestSec: "90",
+  defaultDurationSec: "null",
+  unilateral: "false",
+  benefits: "Targets upper chest, Allows independent arm loading",
+  commonMistakes: "Flaring elbows too wide, Bench angle too steep",
+  about: "NONE",
+  stepInstructionsJson:
+    '[{"step":1,"text":"Set an incline bench to 30–45° and sit with a dumbbell in each hand."},{"step":2,"text":"Press the dumbbells up until your arms are extended."},{"step":3,"text":"Lower with control until dumbbells reach chest level, then repeat."}]',
+  movementPattern: "horizontal_push",
+  primaryMuscleGroup: "chest",
+};

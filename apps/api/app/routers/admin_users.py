@@ -848,7 +848,7 @@ _EXERCISE_SUGGESTION_SELECT = (
     "id, name, muscle_groups, equipment, movement, unilateral, "
     "default_sets, default_reps, default_rest_sec, step_instructions, "
     "benefits, common_mistakes, about, media_url, submitter_email, "
-    "status, created_at"
+    "status, created_at, completed_at"
 )
 _ADDED_SUGGESTIONS_KEEP = 20
 _EXERCISE_ID_RE = re.compile(r"^[a-z0-9_]+$")
@@ -858,9 +858,13 @@ def _prune_old_added_exercise_suggestions(supa: Any) -> int:
     """Keep only the newest ``_ADDED_SUGGESTIONS_KEEP`` rows with status added."""
     rows = _safe_rows(
         supa.table("exercise_suggestions")
-        .select("id")
+        .select("id, completed_at, created_at")
         .eq("status", "added")
-        .order("created_at", desc=True)
+        .order("completed_at", desc=True)
+    )
+    rows.sort(
+        key=lambda row: row.get("completed_at") or row.get("created_at") or "",
+        reverse=True,
     )
     stale_ids = [row["id"] for row in rows[_ADDED_SUGGESTIONS_KEEP:] if row.get("id")]
     if not stale_ids:
@@ -917,6 +921,12 @@ def list_exercise_suggestions(
     rows = _safe_rows(
         base.order("created_at", desc=True).range(offset, offset + limit - 1)
     )
+    if queue == "added":
+        rows.sort(
+            key=lambda row: row.get("completed_at") or row.get("created_at") or "",
+            reverse=True,
+        )
+        rows = rows[:limit]
     return {"suggestions": rows, "total": len(rows), "limit": limit, "offset": offset}
 
 
@@ -941,9 +951,10 @@ def complete_exercise_suggestion(suggestion_id: str) -> dict[str, Any]:
     row = rows[0]
     already_complete = row.get("status") == "added"
     if not already_complete:
-        supa.table("exercise_suggestions").update({"status": "added"}).eq(
-            "id", suggestion_id
-        ).execute()
+        completed_at = datetime.now(timezone.utc).isoformat()
+        supa.table("exercise_suggestions").update(
+            {"status": "added", "completed_at": completed_at}
+        ).eq("id", suggestion_id).execute()
 
     email_sent = False
     submitter = (row.get("submitter_email") or "").strip()

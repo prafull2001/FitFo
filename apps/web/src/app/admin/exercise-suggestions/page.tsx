@@ -26,6 +26,7 @@ interface ExerciseSuggestion {
   submitter_email: string | null;
   status: string;
   created_at: string;
+  completed_at: string | null;
 }
 
 function fmtDate(iso: string): string {
@@ -43,9 +44,11 @@ const LONG_FIELDS: { key: keyof ExerciseSuggestion; label: string }[] = [
 function SuggestionCard({
   suggestion,
   actions,
+  completedAt,
 }: {
   suggestion: ExerciseSuggestion;
   actions?: ReactNode;
+  completedAt?: string | null;
 }) {
   return (
     <article className="rounded-2xl border border-border bg-surface p-5">
@@ -74,7 +77,9 @@ function SuggestionCard({
               {suggestion.status}
             </span>
             <p className="mt-1 text-xs text-text-muted">
-              {fmtDate(suggestion.created_at)}
+              {completedAt
+                ? `Marked complete ${fmtDate(completedAt)}`
+                : `Submitted ${fmtDate(suggestion.created_at)}`}
             </p>
           </div>
         </div>
@@ -218,9 +223,22 @@ export default function ExerciseSuggestionsPage() {
         throw new Error(body || `HTTP ${res.status}`);
       }
       const data = await res.json();
+      const completed = (data.suggestion ?? {
+        ...suggestion,
+        status: "added",
+        completed_at: new Date().toISOString(),
+      }) as ExerciseSuggestion;
       setItems((prev) => prev.filter((item) => item.id !== suggestion.id));
       setAddedItems((prev) => {
-        const next = [data.suggestion ?? suggestion, ...prev.filter((item) => item.id !== suggestion.id)];
+        const next = [
+          completed,
+          ...prev.filter((item) => item.id !== suggestion.id),
+        ];
+        next.sort((a, b) => {
+          const aTime = a.completed_at || a.created_at;
+          const bTime = b.completed_at || b.created_at;
+          return bTime.localeCompare(aTime);
+        });
         return next.slice(0, 20);
       });
     } catch (exc) {
@@ -246,7 +264,7 @@ export default function ExerciseSuggestionsPage() {
     <main className={ADMIN_PAGE_MAIN_CLASS.replace("max-w-[1600px]", "max-w-5xl")}>
       <AdminPageHeader
         title="Suggestions"
-        description="Community submissions from fitfo.app/exercise-suggestion. Use Get SQL Query to build the Supabase insert, then Mark complete to notify the submitter."
+        description="Pending submissions stay in the review list. Mark complete after adding to Supabase — they move to Added workouts (20 most recent kept) and the submitter gets an email."
         actions={
           <button
             onClick={() => void load()}
@@ -293,12 +311,17 @@ export default function ExerciseSuggestionsPage() {
       )}
 
       <section className="mt-6 space-y-4">
-        <h2 className="text-sm font-semibold uppercase tracking-[0.16em] text-text-secondary">
-          Review queue
-        </h2>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold uppercase tracking-[0.16em] text-text-secondary">
+            Pending suggestions
+          </h2>
+          <span className="text-xs text-text-muted">
+            Not yet marked complete
+          </span>
+        </div>
         {!loading && items.length === 0 ? (
           <div className="rounded-2xl border border-border bg-surface p-8 text-center text-text-secondary">
-            No exercise suggestions to review.
+            No pending exercise suggestions.
           </div>
         ) : (
           items.map((s) => (
@@ -332,19 +355,22 @@ export default function ExerciseSuggestionsPage() {
       <section className="mt-10 space-y-4">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-sm font-semibold uppercase tracking-[0.16em] text-text-secondary">
-            Added exercises
+            Added workouts
           </h2>
-          <span className="text-xs text-text-muted">Most recent 20 kept</span>
+          <span className="text-xs text-text-muted">
+            20 most recently marked complete
+          </span>
         </div>
         {!loading && addedItems.length === 0 ? (
           <div className="rounded-2xl border border-border bg-surface p-6 text-center text-sm text-text-secondary">
-            Completed suggestions will appear here.
+            Mark a suggestion complete and it will appear here.
           </div>
         ) : (
           addedItems.map((s) => (
             <SuggestionCard
               key={s.id}
               suggestion={s}
+              completedAt={s.completed_at}
               actions={
                 <button
                   type="button"
