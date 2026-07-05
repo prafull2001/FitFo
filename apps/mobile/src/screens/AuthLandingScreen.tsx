@@ -93,6 +93,7 @@ function normalizeUsernameInput(value: string): string {
 }
 
 type AuthCredentialMethod = "phone" | "email" | "username";
+type EmailAuthStep = "signin" | "forgot" | "reset";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** Async availability check is debounced to avoid hammering the API. */
 const USERNAME_AVAILABILITY_DEBOUNCE_MS = 350;
@@ -187,6 +188,11 @@ interface AuthLandingScreenProps {
   onLogin: (phone: string) => void;
   onEmailSignup?: (fullName: string, email: string, password: string) => void;
   onEmailLogin?: (email: string, password: string) => void;
+  onRequestPasswordReset?: (email: string) => void;
+  onResetPassword?: (token: string, password: string) => void;
+  passwordResetToken?: string | null;
+  onClearPasswordResetToken?: () => void;
+  isPasswordResetSubmitting?: boolean;
   onUsernameSignup?: (fullName: string, username: string, password: string) => void;
   onUsernameLogin?: (username: string, password: string) => void;
   onOnboardingPayloadChange?: (payload: SaveOnboardingRequest | null) => void;
@@ -363,6 +369,11 @@ export function AuthLandingScreen({
   onLogin,
   onEmailSignup,
   onEmailLogin,
+  onRequestPasswordReset,
+  onResetPassword,
+  passwordResetToken = null,
+  onClearPasswordResetToken,
+  isPasswordResetSubmitting = false,
   onUsernameSignup,
   onUsernameLogin,
   onOnboardingPayloadChange,
@@ -384,7 +395,6 @@ export function AuthLandingScreen({
   const scrollRef = useRef<ScrollView>(null);
   const authScrollRef = useRef<ScrollView>(null);
   const previousIndexRef = useRef(activeIndex);
-  const [authKeyboardHeight, setAuthKeyboardHeight] = useState(0);
   const themePromptCompletedRef = useRef(false);
   const isReviewMode = Boolean(onCompleteReview);
   const initialBirthDateParts = getBirthDatePartsFromPayload(
@@ -402,9 +412,12 @@ export function AuthLandingScreen({
   const [phoneCountryCode, setPhoneCountryCode] = useState(initialPhone.countryCode);
   const [phoneNumber, setPhoneNumber] = useState(initialPhone.localNumber);
   const [credentialMethod, setCredentialMethod] = useState<AuthCredentialMethod>("phone");
+  const [emailAuthStep, setEmailAuthStep] = useState<EmailAuthStep>("signin");
   const [authEmail, setAuthEmail] = useState("");
   const [authUsername, setAuthUsername] = useState("");
   const [authPassword, setAuthPassword] = useState("");
+  const [resetPassword, setResetPassword] = useState("");
+  const [resetPasswordConfirm, setResetPasswordConfirm] = useState("");
   const [isAppleAvailable, setIsAppleAvailable] = useState(false);
   const suggestedBirthYear = String(new Date().getFullYear() - SUGGESTED_BIRTH_AGE);
   const [birthMonth, setBirthMonth] = useState(initialBirthDateParts.month);
@@ -532,23 +545,6 @@ export function AuthLandingScreen({
     }, 0);
     return () => clearTimeout(id);
   }, [activeIndex, width]);
-
-  useEffect(() => {
-    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
-    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
-
-    const showSub = Keyboard.addListener(showEvent, (event) => {
-      setAuthKeyboardHeight(event.endCoordinates.height);
-    });
-    const hideSub = Keyboard.addListener(hideEvent, () => {
-      setAuthKeyboardHeight(0);
-    });
-
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, []);
 
   const parsedBirthMonth = Number.parseInt(birthMonth, 10);
   const parsedBirthDay = Number.parseInt(birthDay, 10);
@@ -702,10 +698,34 @@ export function AuthLandingScreen({
 
   const isPasswordSubmitting = isEmailSubmitting || isUsernameSubmitting;
   const cleanAuthUsername = normalizeUsernameInput(authUsername);
+  const showEmailForgot = credentialMethod === "email" && emailAuthStep === "forgot";
+  const showEmailReset = credentialMethod === "email" && emailAuthStep === "reset";
+  const hideStandardAuthChrome =
+    !(isReviewMode && !isReviewAuthSlide) && (showEmailForgot || showEmailReset);
+
+  useEffect(() => {
+    if (!passwordResetToken) {
+      return;
+    }
+    setCredentialMethod("email");
+    setEmailAuthStep("reset");
+    setAuthPassword("");
+    onChangeIndex(AUTH_SLIDE_INDEX);
+  }, [onChangeIndex, passwordResetToken]);
 
   const canSubmit = isReviewMode && !isReviewAuthSlide
     ? !isSubmitting
-    : credentialMethod === "email"
+    : showEmailForgot
+      ? Boolean(EMAIL_RE.test(authEmail.trim().toLowerCase())) &&
+        !isSubmitting &&
+        !isPasswordResetSubmitting
+      : showEmailReset
+        ? Boolean(
+            passwordResetToken &&
+              resetPassword.length >= 8 &&
+              resetPassword === resetPasswordConfirm,
+          ) && !isPasswordResetSubmitting
+        : credentialMethod === "email"
       ? authMode === "signup"
         ? Boolean(
             fullName.trim() &&
@@ -1007,6 +1027,14 @@ export function AuthLandingScreen({
       onCompleteReview();
       return;
     }
+    if (showEmailForgot) {
+      onRequestPasswordReset?.(authEmail.trim().toLowerCase());
+      return;
+    }
+    if (showEmailReset && passwordResetToken) {
+      onResetPassword?.(passwordResetToken, resetPassword);
+      return;
+    }
     if (credentialMethod === "email") {
       const email = authEmail.trim().toLowerCase();
       const password = authPassword;
@@ -1049,19 +1077,16 @@ export function AuthLandingScreen({
     "Intermediate";
   const primaryGoalLabel =
     goals.find((goal) => goal.value === primaryGoalValue)?.label ?? "your goals";
-  const isAuthSlideActive = activeIndex === AUTH_SLIDE_INDEX;
-  const isAuthKeyboardVisible = isAuthSlideActive && authKeyboardHeight > 0;
 
   return (
     <AuthThemeContext.Provider value={authTheme}>
       <KeyboardAvoidingView
         behavior={
-          isAuthSlideActive
-            ? undefined
-            : Platform.OS === "ios"
-              ? "padding"
-              : undefined
+          Platform.OS === "ios" && activeIndex !== AUTH_SLIDE_INDEX
+            ? "padding"
+            : undefined
         }
+        keyboardVerticalOffset={insets.top}
         style={[
           styles.root,
           {
@@ -1536,16 +1561,18 @@ export function AuthLandingScreen({
         </StepSlide>
 
         <View style={[styles.slide, { width }]}>
-          <View style={styles.authSlideKeyboardRoot}>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
+            keyboardVerticalOffset={0}
+            style={styles.authSlideKeyboardRoot}
+          >
           <ScrollView
             ref={authScrollRef}
-            automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             style={styles.authSlideScroll}
             contentContainerStyle={[
               styles.authSlideScrollContent,
-              isAuthKeyboardVisible ? styles.authSlideScrollContentKeyboard : null,
               {
                 paddingBottom: Math.max(insets.bottom, 16) + 16,
               },
@@ -1559,28 +1586,33 @@ export function AuthLandingScreen({
                   !(isReviewMode && !isReviewAuthSlide)
                     ? styles.authTitleLogin
                     : null,
-                  isAuthKeyboardVisible ? styles.authTitleKeyboard : null,
                 ]}
               >
                 {isReviewMode && !isReviewAuthSlide
                   ? "Review\nYour Setup"
-                  : authMode === "login"
-                    ? "Welcome Back"
-                    : "Save Your Setup"}
+                  : showEmailReset
+                    ? "Choose a Password"
+                    : showEmailForgot
+                      ? "Reset Password"
+                      : authMode === "login"
+                        ? "Welcome Back"
+                        : "Save Your Setup"}
                 <Text style={styles.authDot}>.</Text>
               </Text>
-              {isAuthKeyboardVisible ? null : (
-                <Text style={styles.authSub}>
-                  {isReviewMode && !isReviewAuthSlide
-                    ? "Make any changes you want, then continue to Instagram."
-                    : authMode === "login"
-                    ? "Log in to pick up where you left off."
-                    : "Create an account so your progress syncs."}
-                </Text>
-              )}
+              <Text style={styles.authSub}>
+                {isReviewMode && !isReviewAuthSlide
+                  ? "Make any changes you want, then continue to Instagram."
+                  : showEmailReset
+                    ? "Enter a new password for your account."
+                    : showEmailForgot
+                      ? "We'll email you a link to choose a new password."
+                      : authMode === "login"
+                        ? "Log in to pick up where you left off."
+                        : "Create an account so your progress syncs."}
+              </Text>
 
-              {isReviewMode && !isReviewAuthSlide ? null : (
-                <View style={[styles.tabs, isAuthKeyboardVisible ? styles.tabsKeyboard : null]}>
+              {isReviewMode && !isReviewAuthSlide || hideStandardAuthChrome ? null : (
+                <View style={styles.tabs}>
                   <Pressable onPress={() => onSelectMode("signup")} style={[styles.tab, authMode === "signup" && styles.tabActive]}>
                     <Text style={[styles.tabText, authMode === "signup" && styles.tabTextActive]}>Sign Up</Text>
                   </Pressable>
@@ -1592,6 +1624,7 @@ export function AuthLandingScreen({
 
               <View style={styles.authCard}>
                 {!(isReviewMode && !isReviewAuthSlide) &&
+                !hideStandardAuthChrome &&
                 (isAppleAvailable ||
                   (isGoogleSignInAvailable() && Boolean(onGoogleSignIn))) ? (
                   <>
@@ -1619,7 +1652,7 @@ export function AuthLandingScreen({
                   </>
                 ) : null}
 
-                {authMode === "signup" ? (
+                {authMode === "signup" && !showEmailForgot && !showEmailReset ? (
                   <Field
                     icon="person-outline"
                     label="Full Name"
@@ -1630,30 +1663,86 @@ export function AuthLandingScreen({
                 ) : null}
 
                 {credentialMethod === "email" ? (
-                  <>
-                    <Field
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      icon="mail-outline"
-                      keyboardType="email-address"
-                      label="Email"
-                      onChangeText={(value) => setAuthEmail(value.trim())}
-                      placeholder="you@example.com"
-                      textContentType="emailAddress"
-                      value={authEmail}
-                    />
-                    <Field
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      icon="lock-closed-outline"
-                      label="Password"
-                      onChangeText={setAuthPassword}
-                      placeholder={authMode === "signup" ? "At least 8 characters" : "Your password"}
-                      secureTextEntry
-                      textContentType={authMode === "signup" ? "newPassword" : "password"}
-                      value={authPassword}
-                    />
-                  </>
+                  showEmailReset ? (
+                    <>
+                      <Field
+                        autoCapitalize="none"
+                        autoComplete="password-new"
+                        autoCorrect={false}
+                        icon="lock-closed-outline"
+                        keyboardAppearance={colors.isDark ? "dark" : "light"}
+                        label="New Password"
+                        onChangeText={setResetPassword}
+                        passwordRules="minlength: 8;"
+                        placeholder="At least 8 characters"
+                        secureTextEntry
+                        translatePlaceholder={false}
+                        value={resetPassword}
+                      />
+                      <Field
+                        autoCapitalize="none"
+                        autoComplete="password-new"
+                        autoCorrect={false}
+                        icon="lock-closed-outline"
+                        keyboardAppearance={colors.isDark ? "dark" : "light"}
+                        label="Confirm Password"
+                        onChangeText={setResetPasswordConfirm}
+                        passwordRules="minlength: 8;"
+                        placeholder="Repeat your password"
+                        secureTextEntry
+                        translatePlaceholder={false}
+                        value={resetPasswordConfirm}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <Field
+                        autoCapitalize="none"
+                        autoComplete="email"
+                        autoCorrect={false}
+                        icon="mail-outline"
+                        keyboardAppearance={colors.isDark ? "dark" : "light"}
+                        keyboardType="email-address"
+                        label="Email"
+                        onChangeText={(value) => setAuthEmail(value.trim())}
+                        placeholder="you@example.com"
+                        translatePlaceholder={false}
+                        value={authEmail}
+                      />
+                      {!showEmailForgot ? (
+                        <Field
+                          autoCapitalize="none"
+                          autoComplete={authMode === "signup" ? "password-new" : "password"}
+                          autoCorrect={false}
+                          icon="lock-closed-outline"
+                          keyboardAppearance={colors.isDark ? "dark" : "light"}
+                          label="Password"
+                          onChangeText={setAuthPassword}
+                          passwordRules={authMode === "signup" ? "minlength: 8;" : undefined}
+                          placeholder={
+                            authMode === "signup" ? "At least 8 characters" : "Your password"
+                          }
+                          secureTextEntry
+                          translatePlaceholder={false}
+                          value={authPassword}
+                        />
+                      ) : null}
+                      {authMode === "login" &&
+                      !showEmailForgot &&
+                      onRequestPasswordReset ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => setEmailAuthStep("forgot")}
+                          style={({ pressed }) => [
+                            styles.forgotPasswordBtn,
+                            pressed && styles.pressed,
+                          ]}
+                        >
+                          <Text style={styles.forgotPasswordText}>Forgot password?</Text>
+                        </Pressable>
+                      ) : null}
+                    </>
+                  )
                 ) : credentialMethod === "username" ? (
                   <>
                     <Field
@@ -1667,13 +1756,16 @@ export function AuthLandingScreen({
                     />
                     <Field
                       autoCapitalize="none"
+                      autoComplete={authMode === "signup" ? "password-new" : "password"}
                       autoCorrect={false}
                       icon="lock-closed-outline"
+                      keyboardAppearance={colors.isDark ? "dark" : "light"}
                       label="Password"
                       onChangeText={setAuthPassword}
+                      passwordRules={authMode === "signup" ? "minlength: 8;" : undefined}
                       placeholder={authMode === "signup" ? "At least 8 characters" : "Your password"}
                       secureTextEntry
-                      textContentType={authMode === "signup" ? "newPassword" : "password"}
+                      translatePlaceholder={false}
                       value={authPassword}
                     />
                   </>
@@ -1699,6 +1791,24 @@ export function AuthLandingScreen({
                   </View>
                 ) : null}
 
+                {hideStandardAuthChrome ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setEmailAuthStep("signin");
+                      setResetPassword("");
+                      setResetPasswordConfirm("");
+                      onClearPasswordResetToken?.();
+                    }}
+                    style={({ pressed }) => [
+                      styles.backToSignInBtn,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text style={styles.backToSignInText}>Back to sign in</Text>
+                  </Pressable>
+                ) : null}
+
                 <Pressable
                   disabled={!canSubmit}
                   onPress={handleSubmit}
@@ -1708,29 +1818,37 @@ export function AuthLandingScreen({
                     pressed && styles.pressed,
                   ]}
                 >
-                  {isSubmitting || isPasswordSubmitting ? (
+                  {isSubmitting || isPasswordSubmitting || isPasswordResetSubmitting ? (
                     <>
                       <ActivityIndicator color={colors.buttonText} size="small" />
                       <Text style={styles.submitBtnText}>
-                        {isReviewMode && !isReviewAuthSlide
-                          ? "Continuing"
-                          : credentialMethod !== "phone"
-                            ? authMode === "signup"
-                              ? "Creating Account"
-                              : "Signing In"
-                            : "Sending Code"}
+                        {showEmailReset
+                          ? "Updating Password"
+                          : showEmailForgot
+                            ? "Sending Link"
+                            : isReviewMode && !isReviewAuthSlide
+                              ? "Continuing"
+                              : credentialMethod !== "phone"
+                                ? authMode === "signup"
+                                  ? "Creating Account"
+                                  : "Signing In"
+                                : "Sending Code"}
                       </Text>
                     </>
                   ) : (
                     <>
                       <Text style={styles.submitBtnText}>
-                        {isReviewMode && !isReviewAuthSlide
-                          ? "Continue"
-                          : credentialMethod !== "phone"
-                            ? authMode === "signup"
-                              ? "Create Account"
-                              : "Sign In"
-                            : "Send Code"}
+                        {showEmailReset
+                          ? "Update Password"
+                          : showEmailForgot
+                            ? "Send Reset Link"
+                            : isReviewMode && !isReviewAuthSlide
+                              ? "Continue"
+                              : credentialMethod !== "phone"
+                                ? authMode === "signup"
+                                  ? "Create Account"
+                                  : "Sign In"
+                                : "Send Code"}
                       </Text>
                       <Ionicons color={colors.buttonText} name="arrow-forward" size={18} />
                     </>
@@ -1738,6 +1856,7 @@ export function AuthLandingScreen({
                 </Pressable>
 
                 {!(isReviewMode && !isReviewAuthSlide) &&
+                !hideStandardAuthChrome &&
                 (onEmailSignup ||
                   onEmailLogin ||
                   onUsernameSignup ||
@@ -1777,7 +1896,13 @@ export function AuthLandingScreen({
                         key={option.key}
                         accessibilityLabel={`Use ${option.label.toLowerCase()} instead`}
                         accessibilityRole="button"
-                        onPress={() => setCredentialMethod(option.key)}
+                        onPress={() => {
+                          setCredentialMethod(option.key);
+                          if (option.key !== "email") {
+                            setEmailAuthStep("signin");
+                            onClearPasswordResetToken?.();
+                          }
+                        }}
                         style={({ pressed }) => [
                           styles.credentialSwitchBtn,
                           pressed && styles.pressed,
@@ -1809,7 +1934,7 @@ export function AuthLandingScreen({
               </Text>
             </Text>
           </ScrollView>
-          </View>
+          </KeyboardAvoidingView>
         </View>
       </ScrollView>
       </KeyboardAvoidingView>
@@ -2933,27 +3058,33 @@ function StatInput({
 
 function Field({
   autoCapitalize = "none",
+  autoComplete,
   autoCorrect = true,
   icon,
+  keyboardAppearance,
   keyboardType,
   label,
   onChangeText,
   onFocus,
+  passwordRules,
   placeholder,
   secureTextEntry = false,
-  textContentType,
+  translatePlaceholder = false,
   value,
 }: {
   autoCapitalize?: "none" | "words" | "sentences" | "characters";
+  autoComplete?: "email" | "password" | "password-new" | "username";
   autoCorrect?: boolean;
   icon: keyof typeof Ionicons.glyphMap;
+  keyboardAppearance?: "default" | "light" | "dark";
   keyboardType?: "phone-pad" | "email-address";
   label: string;
   onChangeText: (value: string) => void;
   onFocus?: () => void;
+  passwordRules?: string;
   placeholder: string;
   secureTextEntry?: boolean;
-  textContentType?: "emailAddress" | "password" | "newPassword";
+  translatePlaceholder?: boolean;
   value: string;
 }) {
   const { colors, styles } = useAuthTheme();
@@ -2964,15 +3095,18 @@ function Field({
         <Ionicons color={colors.accent} name={icon} size={18} />
         <TextInput
           autoCapitalize={label === "Full Name" ? "words" : autoCapitalize}
+          autoComplete={autoComplete}
           autoCorrect={autoCorrect}
+          keyboardAppearance={keyboardAppearance}
           keyboardType={keyboardType}
           onChangeText={onChangeText}
           onFocus={onFocus}
+          passwordRules={passwordRules}
           placeholder={placeholder}
           placeholderTextColor={colors.inputPlaceholder}
           secureTextEntry={secureTextEntry}
           style={styles.fieldInput}
-          textContentType={textContentType}
+          translatePlaceholder={translatePlaceholder}
           value={value}
         />
       </View>
@@ -5310,10 +5444,6 @@ function createAuthStyles(colors: AuthColors) {
     paddingHorizontal: 28,
     paddingTop: Platform.OS === "ios" ? 20 : 16,
   },
-  authSlideScrollContentKeyboard: {
-    justifyContent: "flex-end",
-    paddingTop: 20,
-  },
   authSlideMain: {
     flexShrink: 0,
   },
@@ -5329,11 +5459,6 @@ function createAuthStyles(colors: AuthColors) {
     letterSpacing: -1.1,
     lineHeight: 38,
   },
-  authTitleKeyboard: {
-    fontSize: 32,
-    letterSpacing: -0.9,
-    lineHeight: 36,
-  },
   authDot: {
     color: colors.accent,
     fontFamily: F.display,
@@ -5345,15 +5470,33 @@ function createAuthStyles(colors: AuthColors) {
     lineHeight: 22,
     marginTop: 6,
   },
+  forgotPasswordBtn: {
+    alignSelf: "flex-end",
+    marginBottom: 4,
+    marginTop: -4,
+    paddingVertical: 4,
+  },
+  forgotPasswordText: {
+    color: colors.accent,
+    fontFamily: F.semiBold,
+    fontSize: 13,
+  },
+  backToSignInBtn: {
+    alignItems: "center",
+    marginBottom: 12,
+    paddingVertical: 4,
+  },
+  backToSignInText: {
+    color: colors.textSecondary,
+    fontFamily: F.semiBold,
+    fontSize: 14,
+  },
   tabs: {
     backgroundColor: colors.surfaceMuted,
     borderRadius: 4,
     flexDirection: "row",
     marginTop: 20,
     padding: 4,
-  },
-  tabsKeyboard: {
-    marginTop: 16,
   },
   tab: {
     alignItems: "center",

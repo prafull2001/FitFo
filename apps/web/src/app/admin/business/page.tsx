@@ -148,10 +148,26 @@ interface BusinessStripeMetrics {
   error?: string;
 }
 
+interface BusinessRevenueCatMetrics {
+  available: boolean;
+  configured: boolean;
+  project_id?: string | null;
+  dashboard_url?: string | null;
+  active_subscriptions: number | null;
+  active_trials: number | null;
+  mrr_cents: number | null;
+  arr_cents: number | null;
+  revenue_7d_cents: number | null;
+  currency: string;
+  source?: string | null;
+  error?: string;
+}
+
 interface BusinessOverview {
   lead_mrr_cents: number;
   app_metrics?: BusinessAppMetrics;
   stripe_metrics?: BusinessStripeMetrics;
+  revenuecat_metrics?: BusinessRevenueCatMetrics;
   totals: BusinessTotals;
   creators: BusinessCreator[];
   transactions: BusinessTransaction[];
@@ -236,6 +252,64 @@ function stripeHint(metrics: BusinessStripeMetrics | undefined): string {
         ? "subscription fallback"
         : "Stripe API";
   return `${mode} · ${source}`;
+}
+
+function revenuecatHint(metrics: BusinessRevenueCatMetrics | undefined): string {
+  if (!metrics?.configured) {
+    return "Set REVENUECAT_V2_SECRET_API_KEY + REVENUECAT_PROJECT_ID on the API";
+  }
+  if (!metrics.available) {
+    return metrics.error ? `RevenueCat error · ${metrics.error}` : "Could not load RevenueCat";
+  }
+  return metrics.source === "revenuecat_charts_v2"
+    ? "RevenueCat Charts API · proceeds (7d)"
+    : "RevenueCat";
+}
+
+function sumRecurringTotals(
+  stripeMetrics: BusinessStripeMetrics | undefined,
+  revenuecatMetrics: BusinessRevenueCatMetrics | undefined,
+) {
+  const stripeArr =
+    stripeMetrics?.available && stripeMetrics.arr_cents != null ? stripeMetrics.arr_cents : null;
+  const rcArr =
+    revenuecatMetrics?.available && revenuecatMetrics.arr_cents != null
+      ? revenuecatMetrics.arr_cents
+      : null;
+  const stripeMrr =
+    stripeMetrics?.available && stripeMetrics.mrr_cents != null ? stripeMetrics.mrr_cents : null;
+  const rcMrr =
+    revenuecatMetrics?.available && revenuecatMetrics.mrr_cents != null
+      ? revenuecatMetrics.mrr_cents
+      : null;
+
+  const arrParts: string[] = [];
+  let totalArr = 0;
+  if (stripeArr != null) {
+    totalArr += stripeArr;
+    arrParts.push(`Stripe ${money(stripeArr)}`);
+  }
+  if (rcArr != null) {
+    totalArr += rcArr;
+    arrParts.push(`RevenueCat ${money(rcArr)}`);
+  }
+
+  let totalMrr = 0;
+  let mrrParts = 0;
+  if (stripeMrr != null) {
+    totalMrr += stripeMrr;
+    mrrParts++;
+  }
+  if (rcMrr != null) {
+    totalMrr += rcMrr;
+    mrrParts++;
+  }
+
+  return {
+    totalArrCents: arrParts.length > 0 ? totalArr : null,
+    totalMrrCents: mrrParts > 0 ? totalMrr : null,
+    breakdown: arrParts.join(" + "),
+  };
 }
 
 function coachIdsForCreator(creator: BusinessCreator): string[] {
@@ -394,6 +468,12 @@ export default function AdminBusinessPage() {
   const totals = data?.totals;
   const appMetrics = data?.app_metrics;
   const stripeMetrics = data?.stripe_metrics;
+  const revenuecatMetrics = data?.revenuecat_metrics;
+
+  const recurringTotals = useMemo(
+    () => sumRecurringTotals(stripeMetrics, revenuecatMetrics),
+    [stripeMetrics, revenuecatMetrics],
+  );
 
   const wauSub = useMemo(() => {
     if (!appMetrics?.available) {
@@ -506,6 +586,29 @@ export default function AdminBusinessPage() {
 
       {totals ? (
         <>
+          <section className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <BusinessStatCard
+              label="Total ARR"
+              value={
+                recurringTotals.totalArrCents != null
+                  ? money(recurringTotals.totalArrCents)
+                  : "—"
+              }
+              hint={
+                recurringTotals.totalArrCents != null
+                  ? [
+                      recurringTotals.totalMrrCents != null
+                        ? `${money(recurringTotals.totalMrrCents)} MRR`
+                        : null,
+                      recurringTotals.breakdown,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : "Coaching (Stripe) + FitFo app (RevenueCat)"
+              }
+            />
+          </section>
+
           <BusinessSectionNav />
 
           <OverviewPanel>
@@ -585,6 +688,64 @@ export default function AdminBusinessPage() {
                 label="Coaching GMV (DB)"
                 value={money(totals.gmv_cents)}
                 sub={`${totals.transactions} txns · net ${money(totals.net_cents)}`}
+              />
+            </MetricGroup>
+
+            <MetricGroup
+              title="FitFo app (RevenueCat)"
+              hint={revenuecatHint(revenuecatMetrics)}
+            >
+              <MetricStat
+                label="MRR"
+                value={
+                  revenuecatMetrics?.available && revenuecatMetrics.mrr_cents != null
+                    ? money(revenuecatMetrics.mrr_cents)
+                    : "—"
+                }
+                sub={
+                  revenuecatMetrics?.available && revenuecatMetrics.arr_cents != null
+                    ? `${money(revenuecatMetrics.arr_cents)} ARR`
+                    : undefined
+                }
+              />
+              <MetricStat
+                label="Active subscriptions"
+                value={
+                  revenuecatMetrics?.available && revenuecatMetrics.active_subscriptions != null
+                    ? String(revenuecatMetrics.active_subscriptions)
+                    : "—"
+                }
+                sub={
+                  revenuecatMetrics?.available && revenuecatMetrics.active_trials != null
+                    ? `${revenuecatMetrics.active_trials} active trials`
+                    : undefined
+                }
+              />
+              <MetricStat
+                label="Proceeds (7d)"
+                value={
+                  revenuecatMetrics?.available && revenuecatMetrics.revenue_7d_cents != null
+                    ? money(revenuecatMetrics.revenue_7d_cents)
+                    : "—"
+                }
+                sub="App Store / Play proceeds"
+              />
+              <MetricStat
+                label="Dashboard"
+                value={
+                  revenuecatMetrics?.dashboard_url ? (
+                    <a
+                      href={revenuecatMetrics.dashboard_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-sm font-medium text-blue-600 hover:underline"
+                    >
+                      Open RevenueCat
+                    </a>
+                  ) : (
+                    "—"
+                  )
+                }
               />
             </MetricGroup>
 
@@ -1225,6 +1386,26 @@ function DuoCreatorModal({
           </button>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+function BusinessStatCard({
+  label,
+  value,
+  hint,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+}) {
+  return (
+    <div className="rounded-xl border border-border bg-surface px-4 py-3 sm:col-span-2 lg:col-span-1">
+      <p className="text-xs uppercase tracking-wide text-text-muted">{label}</p>
+      <p className="mt-1 font-display text-3xl font-bold tabular-nums tracking-tight text-text-primary">
+        {value}
+      </p>
+      {hint ? <p className="mt-1 text-xs leading-relaxed text-text-muted">{hint}</p> : null}
     </div>
   );
 }

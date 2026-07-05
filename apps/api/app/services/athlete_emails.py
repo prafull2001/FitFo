@@ -113,3 +113,87 @@ def send_signup_confirmation(
     except Exception as exc:  # noqa: BLE001
         _LOG.warning("signup confirmation email failed (%s): %s", clean_email, exc)
         return False
+
+
+def _password_reset_url(token: str) -> str:
+    import os
+    from urllib.parse import quote
+
+    base = (
+        os.environ.get("ATHLETE_PASSWORD_RESET_URL")
+        or "https://www.fitfo.app/app/reset-password"
+    ).strip().rstrip("/")
+    return f"{base}?token={quote(token, safe='')}"
+
+
+def password_reset_plain_text(*, reset_url: str, full_name: Optional[str] = None) -> str:
+    first = _first_name(full_name)
+    greeting = f"Hey {first},\n\n" if first else "Hey,\n\n"
+    return "\n".join(
+        [
+            greeting.rstrip(),
+            "",
+            "We received a request to reset your FitFo password.",
+            "",
+            f"Reset your password: {reset_url}",
+            "",
+            "This link expires in 60 minutes. If you didn't request this, you can ignore this email.",
+            "",
+            "Questions? Email support@fitfo.app",
+            "",
+            "— FitFo",
+        ]
+    )
+
+
+def send_password_reset_email(
+    *,
+    to_email: str,
+    reset_token: str,
+    full_name: Optional[str] = None,
+) -> bool:
+    """Email a password reset link. Best-effort; returns False on skip/failure."""
+    clean_email = (to_email or "").strip().lower()
+    if not clean_email or "@" not in clean_email:
+        return False
+    if is_placeholder_profile_email(clean_email):
+        return False
+    if not email_send.email_configured():
+        _LOG.info("password reset skipped: RESEND_API_KEY not configured")
+        return False
+
+    reset_url = _password_reset_url(reset_token)
+    first = _html.escape(_first_name(full_name))
+    greeting = f"Hey {first}," if first else "Hey,"
+
+    html = _fitfo_email_shell(
+        eyebrow="Password reset",
+        title="Reset your password.",
+        body_html=(
+            _fitfo_body_paragraph(
+                f"{greeting} we received a request to reset your FitFo password. "
+                "Tap the button below to choose a new one."
+            )
+            + _fitfo_body_paragraph(
+                "This link expires in <strong style=\"color:#fff8f5;\">60 minutes</strong>. "
+                "If you didn't request a reset, you can safely ignore this email."
+            )
+        ),
+        cta_href=reset_url,
+        cta_label="Reset password",
+        footer="FitFo · Train smarter.",
+    )
+
+    try:
+        email_send.send_email(
+            to=clean_email,
+            subject="Reset your FitFo password",
+            html=html,
+            text=password_reset_plain_text(reset_url=reset_url, full_name=full_name),
+            reply_to="support@fitfo.app",
+        )
+        _LOG.info("password reset email sent to %s", clean_email)
+        return True
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning("password reset email failed (%s): %s", clean_email, exc)
+        return False

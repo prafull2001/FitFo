@@ -218,6 +218,20 @@ class EmailLoginRequest(BaseModel):
     password: str = Field(..., min_length=1, max_length=128)
 
 
+class RequestPasswordResetRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=320)
+
+
+class RequestPasswordResetResponse(BaseModel):
+    ok: bool
+    message: str
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(..., min_length=16, max_length=4096)
+    password: str = Field(..., min_length=8, max_length=128)
+
+
 class PasswordAuthResponse(BaseModel):
     ok: bool
     verified: bool

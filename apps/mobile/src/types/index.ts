@@ -369,6 +369,20 @@ export interface EmailLoginRequest {
   password: string;
 }
 
+export interface RequestPasswordResetRequest {
+  email: string;
+}
+
+export interface RequestPasswordResetResponse {
+  ok: boolean;
+  message: string;
+}
+
+export interface ResetPasswordRequest {
+  token: string;
+  password: string;
+}
+
 export interface PasswordSignupRequest {
   full_name: string;
   username: string;

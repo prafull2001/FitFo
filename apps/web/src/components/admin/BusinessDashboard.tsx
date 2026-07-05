@@ -53,7 +53,7 @@ export function MetricStat({
   sub,
 }: {
   label: string;
-  value: string;
+  value: ReactNode;
   sub?: string;
 }) {
   return (

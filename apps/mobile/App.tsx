@@ -139,6 +139,10 @@ import {
 import type { MeasurementUnitSystem } from "./src/lib/measurementUnits";
 import { weightUnitForSystem } from "./src/lib/measurementUnits";
 import {
+  isPasswordResetUrl,
+  parsePasswordResetToken,
+} from "./src/lib/passwordResetLink";
+import {
   ApiError,
   appleSignIn,
   googleSignIn,
@@ -146,6 +150,8 @@ import {
   emailSignup,
   passwordLogin,
   passwordSignup,
+  requestPasswordReset,
+  resetPassword,
   checkAccountStatus,
   isAuthInfrastructureError,
   completeCoachingWorkout,
@@ -608,6 +614,8 @@ type AuthSubmitMode =
   | "google"
   | "email"
   | "username"
+  | "password_reset"
+  | "password_reset_request"
   | "bootstrap";
 
 interface ScheduledConfirmationState {
@@ -828,6 +836,7 @@ export default function App() {
   const [isServerUnavailableModalVisible, setIsServerUnavailableModalVisible] =
     useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [passwordResetToken, setPasswordResetToken] = useState<string | null>(null);
   const [authSubmittingMode, setAuthSubmittingMode] =
     useState<AuthSubmitMode | null>(null);
   const [authPrefillPhone, setAuthPrefillPhone] = useState("");
@@ -5776,6 +5785,30 @@ export default function App() {
   }, [accessToken, completeSignupOnboardingAfterInstagram, currentUser]);
 
   useEffect(() => {
+    const openPasswordResetFromUrl = (url: string | null) => {
+      if (!url || !isPasswordResetUrl(url)) {
+        return;
+      }
+      const token = parsePasswordResetToken(url);
+      if (!token) {
+        return;
+      }
+      setPasswordResetToken(token);
+      setAuthMode("login");
+      setAuthLandingIndex(AUTH_LANDING_AUTH_INDEX);
+      setAuthError(null);
+      setAuthNotice(null);
+      setPendingOtpChallenge(null);
+    };
+
+    void Linking.getInitialURL().then(openPasswordResetFromUrl);
+    const subscription = Linking.addEventListener("url", ({ url }) => {
+      openPasswordResetFromUrl(url);
+    });
+    return () => subscription.remove();
+  }, []);
+
+  useEffect(() => {
     let isMounted = true;
 
     const bootstrapAuth = async () => {
@@ -6075,6 +6108,58 @@ export default function App() {
         reportAuthError(
           error,
           "Invalid email or password.",
+          setAuthError,
+          () => setIsServerUnavailableModalVisible(true),
+        );
+      } finally {
+        setAuthSubmittingMode(null);
+      }
+    },
+    [finalizeAuthSession],
+  );
+
+  const handleRequestPasswordReset = useCallback(async (email: string) => {
+    setAuthSubmittingMode("password_reset_request");
+    setAuthError(null);
+    setAuthNotice(null);
+
+    try {
+      const response = await requestPasswordReset({ email });
+      setAuthNotice(response.message);
+    } catch (error) {
+      reportAuthError(
+        error,
+        "Unable to send a reset email right now.",
+        setAuthError,
+        () => setIsServerUnavailableModalVisible(true),
+      );
+    } finally {
+      setAuthSubmittingMode(null);
+    }
+  }, []);
+
+  const handleResetPassword = useCallback(
+    async (token: string, password: string) => {
+      setAuthSubmittingMode("password_reset");
+      setAuthError(null);
+      setAuthNotice(null);
+
+      try {
+        const response = await resetPassword({ token, password });
+        setPasswordResetToken(null);
+        const profile = await finalizeAuthSession(
+          response.profile,
+          response.access_token,
+          "login",
+        );
+        posthog.identify(profile.id, {
+          $set: { name: profile.full_name, email: profile.email },
+        });
+        posthog.capture("password_reset_completed", { user_id: profile.id });
+      } catch (error) {
+        reportAuthError(
+          error,
+          "Unable to reset your password. Request a new link and try again.",
           setAuthError,
           () => setIsServerUnavailableModalVisible(true),
         );
@@ -7891,6 +7976,14 @@ export default function App() {
               onLogin={handleLogin}
               onEmailLogin={handleEmailLogin}
               onEmailSignup={handleEmailSignup}
+              onRequestPasswordReset={handleRequestPasswordReset}
+              onResetPassword={handleResetPassword}
+              passwordResetToken={passwordResetToken}
+              onClearPasswordResetToken={() => setPasswordResetToken(null)}
+              isPasswordResetSubmitting={
+                authSubmittingMode === "password_reset" ||
+                authSubmittingMode === "password_reset_request"
+              }
               onUsernameLogin={handleUsernameLogin}
               onUsernameSignup={handleUsernameSignup}
               onOnboardingPayloadChange={setAuthLandingOnboardingPayload}
@@ -8128,6 +8221,14 @@ export default function App() {
             onLogin={handleLogin}
             onEmailLogin={handleEmailLogin}
             onEmailSignup={handleEmailSignup}
+            onRequestPasswordReset={handleRequestPasswordReset}
+            onResetPassword={handleResetPassword}
+            passwordResetToken={passwordResetToken}
+            onClearPasswordResetToken={() => setPasswordResetToken(null)}
+            isPasswordResetSubmitting={
+              authSubmittingMode === "password_reset" ||
+              authSubmittingMode === "password_reset_request"
+            }
             onUsernameLogin={handleUsernameLogin}
             onUsernameSignup={handleUsernameSignup}
             onOnboardingPayloadChange={setAuthLandingOnboardingPayload}
