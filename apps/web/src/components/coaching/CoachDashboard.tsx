@@ -493,6 +493,15 @@ export function CoachDashboard() {
     [markClientMessageRead],
   );
 
+  const openClientProgramEdit = useCallback((clientId: string) => {
+    const id = clientId.trim();
+    if (!id) return;
+    setProgramClientId(id);
+    setSelected(null);
+    setSelectedLead(null);
+    setView("programs");
+  }, []);
+
   useEffect(() => {
     if (!profileMenuOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -929,6 +938,7 @@ export function CoachDashboard() {
                 initialClientId={programClientId}
                 initialReviewClientId={programReviewClientId}
                 onInitialReviewHandled={() => setProgramReviewClientId(null)}
+                onInitialClientHandled={() => setProgramClientId(null)}
               />
             ) : view === "messages" ? (
               <CoachMessagesPanel
@@ -937,6 +947,7 @@ export function CoachDashboard() {
                 initialClientId={messageClientId}
                 onInitialClientHandled={() => setMessageClientId(null)}
                 onClientUnreadCleared={markClientMessageRead}
+                onOpenClientProgram={openClientProgramEdit}
               />
             ) : view === "calls" ? (
               <CoachCallsPanel coachId={overview.coach.id} />

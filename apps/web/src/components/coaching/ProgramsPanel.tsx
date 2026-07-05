@@ -29,6 +29,7 @@ import {
   regeneratePlanReview,
   removeCoachClient,
   savePlanReview,
+  updateProgram,
   type BulkAssignResult,
   type ClientDeepDive,
   type CoachProgram,
@@ -134,6 +135,22 @@ function countTotals(d: Draft) {
     for (const day of w.workouts) exercises += day.exercises.filter((e) => e.name.trim()).length;
   }
   return { weeks: d.weeks.length, workouts, exercises };
+}
+
+function loadExistingProgramDraft(
+  deep: ClientDeepDive,
+  client: CohortClient,
+): Draft | null {
+  const program = deep.program;
+  if (!program?.id || !program.weeks?.length) {
+    return null;
+  }
+  return {
+    id: String(program.id),
+    name: String(program.name || `${clientDisplayName(client)} program`),
+    description: String(program.description ?? ""),
+    weeks: programToWeeks({ weeks: program.weeks as ProgramWeek[] }),
+  };
 }
 
 function clampNum(value: number, min: number, max: number): number {
@@ -313,11 +330,13 @@ export function ProgramsPanel({
   initialClientId,
   initialReviewClientId = null,
   onInitialReviewHandled,
+  onInitialClientHandled,
 }: {
   clients: CohortClient[];
   initialClientId?: string | null;
   initialReviewClientId?: string | null;
   onInitialReviewHandled?: () => void;
+  onInitialClientHandled?: () => void;
 }) {
   const [step, setStep] = useState<Step>("start");
   const [brief, setBrief] = useState<Brief>(emptyBrief);
@@ -328,6 +347,9 @@ export function ProgramsPanel({
   const [generating, setGenerating] = useState(false);
 
   const [bulkResult, setBulkResult] = useState<BulkAssignResult | null>(null);
+  const [lastSaveMode, setLastSaveMode] = useState<"update" | "assign" | "library" | null>(
+    null,
+  );
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -411,6 +433,15 @@ export function ProgramsPanel({
       const deep = await fetchClientDeepDive(client.id);
       setClientDeep(deep);
       setBrief((b) => prefillBriefFromIntake({ ...b, audience: buildAudienceFromDeepDive(deep, client) }, deep));
+      const existingDraft = loadExistingProgramDraft(deep, client);
+      if (existingDraft) {
+        setDraft(existingDraft);
+        setGenWarnings([]);
+        setReviewingJobId(null);
+        setActiveWeek(0);
+        setStep("build");
+        setShowScratch(true);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't load client profile.");
     } finally {
@@ -427,12 +458,20 @@ export function ProgramsPanel({
   };
 
   useEffect(() => {
-    const id = initialClientId ?? (clients.length === 1 ? clients[0]?.id : null);
-    if (!id || lastLoadedClientRef.current === id) return;
-    const client = clients.find((c) => c.id === id);
+    const id = initialClientId?.trim();
+    if (id) {
+      const client = clients.find((c) => c.id === id);
+      if (!client) return;
+      lastLoadedClientRef.current = null;
+      void selectClient(client).finally(() => onInitialClientHandled?.());
+      return;
+    }
+    const autoId = clients.length === 1 ? clients[0]?.id : null;
+    if (!autoId || lastLoadedClientRef.current === autoId) return;
+    const client = clients.find((c) => c.id === autoId);
     if (!client) return;
     void selectClient(client);
-  }, [initialClientId, clients]);
+  }, [initialClientId, clients, onInitialClientHandled]);
 
   const mutate = (fn: (d: Draft) => void) => {
     setDraft((prev) => {
@@ -640,6 +679,33 @@ export function ProgramsPanel({
     }
   };
 
+  const saveExistingProgram = async () => {
+    if (saving || !draft.id) return;
+    if (!draft.name.trim()) {
+      setError("Give the program a name.");
+      setStep("build");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await updateProgram(draft.id, {
+        name: draft.name.trim(),
+        description: draft.description.trim(),
+        weeks: draftToWeeks(draft),
+        status: "active",
+      });
+      setBulkResult(null);
+      setLastSaveMode("update");
+      setStep("done");
+      void loadLibrary();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't save the program.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   // Approve the reviewed draft. With a roster, broadcast it to the community;
   // with zero clients (the from-scratch creator), save it to the library so it's
   // ready to launch (presale / invite wiring comes next).
@@ -654,7 +720,16 @@ export function ProgramsPanel({
     setError(null);
     try {
       const weeks = draftToWeeks(draft);
-      if (selectedClientId) {
+      if (draft.id && selectedClientId) {
+        await updateProgram(draft.id, {
+          name: draft.name.trim(),
+          description: draft.description.trim(),
+          weeks,
+          status: "active",
+        });
+        setBulkResult(null);
+        setLastSaveMode("update");
+      } else if (selectedClientId) {
         const res = await assignTemplateBulk({
           name: draft.name.trim(),
           description: draft.description.trim(),
@@ -662,6 +737,7 @@ export function ProgramsPanel({
           client_ids: [selectedClientId],
         });
         setBulkResult(res);
+        setLastSaveMode("assign");
       } else if (communitySize > 0) {
         const res = await assignTemplateBulk({
           name: draft.name.trim(),
@@ -669,6 +745,7 @@ export function ProgramsPanel({
           weeks,
         });
         setBulkResult(res);
+        setLastSaveMode("assign");
       } else {
         const created = await createProgram({
           name: draft.name.trim(),
@@ -678,6 +755,7 @@ export function ProgramsPanel({
         });
         setDraft((d) => ({ ...d, id: created.id }));
         setBulkResult(null);
+        setLastSaveMode("library");
       }
       setStep("done");
       void loadLibrary();
@@ -695,6 +773,7 @@ export function ProgramsPanel({
     setDraft({ id: null, name: "", description: "", weeks: [] });
     setGenWarnings([]);
     setBulkResult(null);
+    setLastSaveMode(null);
     setStep("start");
     setError(null);
     setClientDeep(null);
@@ -711,11 +790,13 @@ export function ProgramsPanel({
   };
 
   const publishLabel =
-    programTarget === "client" && selectedClient && communitySize > 0
-      ? `Approve & send to ${clientDisplayName(selectedClient)}`
-      : communitySize > 0
-        ? `Approve & send to all ${communitySize}`
-        : "Approve & save";
+    draft.id && selectedClient
+      ? `Save changes for ${clientDisplayName(selectedClient)}`
+      : programTarget === "client" && selectedClient && communitySize > 0
+        ? `Approve & send to ${clientDisplayName(selectedClient)}`
+        : communitySize > 0
+          ? `Approve & send to all ${communitySize}`
+          : "Approve & save";
 
   const totals = useMemo(() => countTotals(draft), [draft]);
 
@@ -796,6 +877,8 @@ export function ProgramsPanel({
             }
             setStep("start");
           }}
+          onSaveExisting={draft.id ? () => void saveExistingProgram() : undefined}
+          saving={saving}
           onReview={() => {
             if (!draft.name.trim()) {
               setError("Give the program a name.");
@@ -824,6 +907,7 @@ export function ProgramsPanel({
           clientName={selectedClient ? clientDisplayName(selectedClient) : null}
           name={draft.name}
           bulkResult={bulkResult}
+          saveMode={lastSaveMode}
           onDone={resetFlow}
         />
       )}
@@ -1989,6 +2073,8 @@ function BuildStep(props: {
   onApplyAiWeeks: (weeks: ProgramWeek[]) => void;
   onBack: () => void;
   onReview: () => void;
+  onSaveExisting?: () => void;
+  saving?: boolean;
 }) {
   const {
     draft,
@@ -2005,10 +2091,13 @@ function BuildStep(props: {
     onApplyAiWeeks,
     onBack,
     onReview,
+    onSaveExisting,
+    saving = false,
   } = props;
   const wi = Math.min(activeWeek, Math.max(0, draft.weeks.length - 1));
   const week = draft.weeks[wi];
   const hasClientContext = clientDeepLoading || Boolean(clientDeep);
+  const isExistingProgram = Boolean(draft.id && onSaveExisting);
   // Exercise currently being dragged by its grip handle (reordered live on dragover).
   const exerciseDragRef = useRef<{ wi: number; di: number; ei: number } | null>(null);
 
@@ -2037,7 +2126,9 @@ function BuildStep(props: {
       </div>
 
       <div className="rounded-[14px] border border-primary/25 bg-primary/10 px-4 py-2.5 text-[13.5px] text-text-secondary">
-        FitFo drafted this from your brief. Review and edit anything, then approve it.
+        {isExistingProgram
+          ? "Describe changes in plain English above, or edit exercises directly. Save when you're ready — they'll see the update in their app."
+          : "FitFo drafted this from your brief. Review and edit anything, then approve it."}
       </div>
 
       {warnings.length ? (
@@ -2315,11 +2406,28 @@ function BuildStep(props: {
 
       <div className="flex items-center justify-between gap-3 pt-2">
         <button type="button" onClick={onBack} className={ghostBtn}>
-          <ArrowLeft size={16} /> Back to brief
+          <ArrowLeft size={16} /> {isExistingProgram ? "Back" : "Back to brief"}
         </button>
-        <button type="button" onClick={onReview} className={primaryBtn}>
-          Review <ArrowRight size={18} strokeWidth={2.2} />
-        </button>
+        {isExistingProgram ? (
+          <button
+            type="button"
+            disabled={saving}
+            onClick={onSaveExisting}
+            className={primaryBtn}
+          >
+            {saving ? (
+              <>
+                <Loader2 size={18} className="animate-spin" /> Saving…
+              </>
+            ) : (
+              <>Save changes</>
+            )}
+          </button>
+        ) : (
+          <button type="button" onClick={onReview} className={primaryBtn}>
+            Review <ArrowRight size={18} strokeWidth={2.2} />
+          </button>
+        )}
       </div>
     </div>
   );
@@ -2445,12 +2553,14 @@ function DoneStep(props: {
   clientName: string | null;
   name: string;
   bulkResult: BulkAssignResult | null;
+  saveMode: "update" | "assign" | "library" | null;
   onDone: () => void;
 }) {
-  const { communitySize, clientName, name, bulkResult, onDone } = props;
+  const { communitySize, clientName, name, bulkResult, saveMode, onDone } = props;
   const broadcasted = communitySize > 0;
   const sentCount = bulkResult?.assigned_count ?? 0;
   const failedCount = bulkResult?.failed_count ?? 0;
+  const updatedExisting = saveMode === "update";
 
   return (
     <div className="flex min-h-[56vh] flex-col items-center justify-center px-4 py-10 text-center">
@@ -2461,18 +2571,24 @@ function DoneStep(props: {
         className="max-w-lg text-[30px] font-semibold tracking-[-0.5px] text-text-primary"
         style={{ fontFamily: "var(--font-display)" }}
       >
-        {broadcasted
+        {updatedExisting
           ? clientName
-            ? `“${name}” sent to ${clientName}.`
-            : `“${name}” sent to ${sentCount} client${sentCount === 1 ? "" : "s"}.`
-          : `“${name}” is ready to launch.`}
+            ? `“${name}” updated for ${clientName}.`
+            : `“${name}” has been updated.`
+          : broadcasted
+            ? clientName
+              ? `“${name}” sent to ${clientName}.`
+              : `“${name}” sent to ${sentCount} client${sentCount === 1 ? "" : "s"}.`
+            : `“${name}” is ready to launch.`}
       </h2>
       <p className="mt-2.5 max-w-md text-[15px] leading-relaxed text-text-secondary">
-        {broadcasted
-          ? `It's live in their apps now and replaced each one's previous active program.${
-              failedCount ? ` ${failedCount} couldn't be sent. Try again.` : ""
-            }`
-          : "Saved to your program library. Next up: create your presale page and invite your founding members."}
+        {updatedExisting
+          ? "Their program is live in the app now. You both see the same updated workouts."
+          : broadcasted
+            ? `It's live in their apps now and replaced each one's previous active program.${
+                failedCount ? ` ${failedCount} couldn't be sent. Try again.` : ""
+              }`
+            : "Saved to your program library. Next up: create your presale page and invite your founding members."}
       </p>
       <div className="mt-8 flex justify-center">
         <button type="button" onClick={onDone} className={primaryBtn}>

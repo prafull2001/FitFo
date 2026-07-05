@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
+  BackHandler,
   InteractionManager,
   Linking,
   Platform,
@@ -8083,6 +8084,259 @@ export default function App() {
     setCoachingHubImmersive(false);
     setActiveTab(tab);
   }, []);
+
+  const handleAndroidBackPress = useCallback((): boolean => {
+    if (!currentUser || appVersionGate === "blocked") {
+      return false;
+    }
+
+    if (scheduleAgainTarget != null && !isSchedulingAgain) {
+      handleCloseScheduleAgain();
+      return true;
+    }
+    if (hasAppAccess && isAddWorkoutVisible) {
+      handleCloseAddWorkout();
+      return true;
+    }
+    if (voiceWorkoutCreatedWarnings != null) {
+      setVoiceWorkoutCreatedWarnings(null);
+      return true;
+    }
+    if (scheduledConfirmation != null) {
+      setScheduledConfirmation(null);
+      return true;
+    }
+    if (isUpgradePaywallVisible) {
+      setIsUpgradePaywallVisible(false);
+      posthog.capture("upgrade_prompt_dismissed", {
+        reason: upgradePromptKey,
+      });
+      return true;
+    }
+    if (coachProUnlock != null) {
+      setCoachProUnlock(null);
+      return true;
+    }
+    if (isServerUnavailableModalVisible) {
+      setIsServerUnavailableModalVisible(false);
+      return true;
+    }
+    if (isWelcomeBackVisible) {
+      handleDismissWelcomeBack();
+      return true;
+    }
+    if (isPostPaywallWelcomeVisible) {
+      void handleDismissPostPaywallWelcome();
+      return true;
+    }
+    if (isPostPaywallInviteVisible) {
+      void handleContinuePostPaywallInvite();
+      return true;
+    }
+    if (
+      POST_SIGNUP_HUB_GUIDANCE_ENABLED &&
+      isFirstHubTipVisible &&
+      hasAppAccess
+    ) {
+      void handleDismissFirstHubTip();
+      return true;
+    }
+    if (unscheduleWorkoutConfirm != null && !isUnschedulingWorkout) {
+      setUnscheduleWorkoutConfirm(null);
+      return true;
+    }
+    if (removeSavedWorkoutConfirm != null && !isRemovingSavedWorkout) {
+      setRemoveSavedWorkoutConfirm(null);
+      return true;
+    }
+    if (hubSubpage != null) {
+      setHubSubpage(null);
+      return true;
+    }
+    if (hubQuickAccessBaseVisible && isCustomProgramVisible) {
+      setIsCustomProgramVisible(false);
+      return true;
+    }
+    if (hubQuickAccessBaseVisible && isSavedLibraryVisible) {
+      setIsSavedLibraryVisible(false);
+      return true;
+    }
+    if (isCustomProgramBuilderVisible) {
+      setIsCustomProgramBuilderVisible(false);
+      return true;
+    }
+    if (isManageProPlansVisible) {
+      setIsManageProPlansVisible(false);
+      return true;
+    }
+    if (isCancelRetentionVisible) {
+      handleCancelRetentionClose();
+      return true;
+    }
+    if (intakeReviewPromptVisible) {
+      handleDismissIntakeReview();
+      return true;
+    }
+    if (isCancellationFeedbackVisible) {
+      handleCancellationFeedbackClose();
+      return true;
+    }
+    if (isManageProCreatorCodeVisible) {
+      setIsManageProCreatorCodeVisible(false);
+      return true;
+    }
+    if (isManageProMenuVisible) {
+      setIsManageProMenuVisible(false);
+      return true;
+    }
+    if (viewingWorkoutLogsSessionId != null) {
+      setViewingWorkoutLogsSessionId(null);
+      return true;
+    }
+    if (activeSession && isActiveWorkoutVisible) {
+      setIsActiveWorkoutVisible(false);
+      setActiveTab("logs");
+      return true;
+    }
+    if (workoutCelebration) {
+      setWorkoutCelebration(null);
+      return true;
+    }
+    if (showPublicLives) {
+      setShowPublicLives(false);
+      return true;
+    }
+    if (workoutPreviewRoutine) {
+      setWorkoutPreviewRoutine(null);
+      setWorkoutPreviewReplayRecord(null);
+      return true;
+    }
+    if (selectedCompletedWorkout) {
+      setSelectedCompletedWorkout(null);
+      return true;
+    }
+    if (selectedSavedRoutine) {
+      setSelectedSavedRoutine(null);
+      setOpenManualExercisePicker(false);
+      return true;
+    }
+    if (isCoachHubVisible) {
+      setIsCoachHubVisible(false);
+      return true;
+    }
+    if (isFitnessProfileVisible) {
+      setIsFitnessProfileVisible(false);
+      return true;
+    }
+    if (isSettingsVisible) {
+      setIsSettingsVisible(false);
+      return true;
+    }
+    if (isReferralsVisible) {
+      setIsReferralsVisible(false);
+      return true;
+    }
+    if (isNotificationsVisible) {
+      setIsNotificationsVisible(false);
+      return true;
+    }
+    if (coachingHubImmersive) {
+      setCoachingHubImmersive(false);
+      return true;
+    }
+    if (isCoachingDiscoveryVisible) {
+      setIsCoachingDiscoveryVisible(false);
+      return true;
+    }
+    if (selectedCreator) {
+      setSelectedCreator(null);
+      return true;
+    }
+    if (isCreatorWorkoutsVisible) {
+      setIsCreatorWorkoutsVisible(false);
+      return true;
+    }
+    if (activeTab !== "saved") {
+      setActiveTab("saved");
+      return true;
+    }
+
+    return false;
+  }, [
+    activeSession,
+    activeTab,
+    appVersionGate,
+    coachProUnlock,
+    coachingHubImmersive,
+    currentUser,
+    handleCancelRetentionClose,
+    handleCancellationFeedbackClose,
+    handleCloseAddWorkout,
+    handleCloseScheduleAgain,
+    handleContinuePostPaywallInvite,
+    handleDismissFirstHubTip,
+    handleDismissIntakeReview,
+    handleDismissPostPaywallWelcome,
+    handleDismissWelcomeBack,
+    hasAppAccess,
+    hubQuickAccessBaseVisible,
+    hubSubpage,
+    intakeReviewPromptVisible,
+    isActiveWorkoutVisible,
+    isAddWorkoutVisible,
+    isCancelRetentionVisible,
+    isCancellationFeedbackVisible,
+    isCoachHubVisible,
+    isCoachingDiscoveryVisible,
+    isCreatorWorkoutsVisible,
+    isCustomProgramBuilderVisible,
+    isCustomProgramVisible,
+    isFirstHubTipVisible,
+    isFitnessProfileVisible,
+    isManageProCreatorCodeVisible,
+    isManageProMenuVisible,
+    isManageProPlansVisible,
+    isNotificationsVisible,
+    isPostPaywallInviteVisible,
+    isPostPaywallWelcomeVisible,
+    isReferralsVisible,
+    isRemovingSavedWorkout,
+    isSavedLibraryVisible,
+    isSchedulingAgain,
+    isServerUnavailableModalVisible,
+    isSettingsVisible,
+    isUnschedulingWorkout,
+    isUpgradePaywallVisible,
+    isWelcomeBackVisible,
+    posthog,
+    removeSavedWorkoutConfirm,
+    scheduleAgainTarget,
+    scheduledConfirmation,
+    selectedCompletedWorkout,
+    selectedCreator,
+    selectedSavedRoutine,
+    setCoachingHubImmersive,
+    showPublicLives,
+    unscheduleWorkoutConfirm,
+    upgradePromptKey,
+    viewingWorkoutLogsSessionId,
+    voiceWorkoutCreatedWarnings,
+    workoutCelebration,
+    workoutPreviewRoutine,
+  ]);
+
+  useEffect(() => {
+    if (Platform.OS !== "android") {
+      return;
+    }
+
+    const subscription = BackHandler.addEventListener(
+      "hardwareBackPress",
+      handleAndroidBackPress,
+    );
+
+    return () => subscription.remove();
+  }, [handleAndroidBackPress]);
 
   // Bottom nav is only available on the primary tab screens — not during a
   // workout, modal, or subpage.

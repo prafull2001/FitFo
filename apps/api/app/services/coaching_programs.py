@@ -533,4 +533,15 @@ def update_program(program_id: str, patch: Dict[str, Any]) -> Optional[Dict[str,
         .execute()
     )
     rows = res.data or []
-    return rows[0] if rows else None
+    updated = rows[0] if rows else None
+    if (
+        updated
+        and "weeks" in patch
+        and updated.get("client_id")
+        and not updated.get("is_template")
+        and updated.get("status") == "active"
+    ):
+        from app.services.coaching_program_schedule import sync_calendar_for_client_program
+
+        sync_calendar_for_client_program(str(updated["client_id"]), updated)
+    return updated
