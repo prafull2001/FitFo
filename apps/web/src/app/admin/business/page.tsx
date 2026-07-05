@@ -255,15 +255,19 @@ function stripeHint(metrics: BusinessStripeMetrics | undefined): string {
 }
 
 function revenuecatHint(metrics: BusinessRevenueCatMetrics | undefined): string {
-  if (!metrics?.configured) {
-    return "Set REVENUECAT_V2_SECRET_API_KEY + REVENUECAT_PROJECT_ID on the API";
+  if (!metrics?.available) {
+    if (metrics?.configured && metrics.error) {
+      return `RevenueCat error · ${metrics.error}`;
+    }
+    return "Webhook mirror empty — set REVENUECAT_V2_SECRET_API_KEY (V2, charts_metrics:overview:read) on the API";
   }
-  if (!metrics.available) {
-    return metrics.error ? `RevenueCat error · ${metrics.error}` : "Could not load RevenueCat";
+  if (metrics.source === "revenuecat_charts_v2") {
+    return "RevenueCat Charts API · proceeds (7d)";
   }
-  return metrics.source === "revenuecat_charts_v2"
-    ? "RevenueCat Charts API · proceeds (7d)"
-    : "RevenueCat";
+  if (metrics.source === "revenuecat_db_mirror") {
+    return "Supabase webhook mirror · estimated MRR from list prices · add V2 Charts key for live proceeds";
+  }
+  return "RevenueCat";
 }
 
 function sumRecurringTotals(

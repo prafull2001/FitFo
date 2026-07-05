@@ -8,7 +8,13 @@ from app.services import admin_revenuecat_metrics as metrics
 
 class RevenueCatMetricsTests(unittest.TestCase):
     def test_not_configured_without_env(self) -> None:
-        with patch.dict("os.environ", {}, clear=True):
+        with (
+            patch.dict("os.environ", {}, clear=True),
+            patch(
+                "app.services.admin_revenuecat_metrics._fetch_db_mirror_metrics",
+                return_value=None,
+            ),
+        ):
             out = metrics.get_revenuecat_business_metrics()
         self.assertFalse(out["configured"])
         self.assertFalse(out["available"])
@@ -72,6 +78,59 @@ class RevenueCatMetricsTests(unittest.TestCase):
         self.assertEqual(out["active_trials"], 7)
         self.assertEqual(out["revenue_7d_cents"], 123_456)
         self.assertEqual(out["source"], "revenuecat_charts_v2")
+
+    def test_db_mirror_fallback(self) -> None:
+        rows = [
+            {
+                "subscription_status": "active",
+                "product_id": "fitfo_premium_monthly",
+                "expires_at": "2099-01-01T00:00:00+00:00",
+            },
+            {
+                "subscription_status": "trialing",
+                "product_id": "fitfo_premium_annual",
+                "expires_at": "2099-01-01T00:00:00+00:00",
+            },
+        ]
+
+        class FakeResult:
+            data = rows
+
+        class FakeTable:
+            def select(self, *_args, **_kwargs):
+                return self
+
+            def execute(self):
+                return FakeResult()
+
+        class FakeSupa:
+            def table(self, _name):
+                return FakeTable()
+
+        with (
+            patch.dict("os.environ", {}, clear=True),
+            patch(
+                "app.services.admin_revenuecat_metrics.get_supabase",
+                FakeSupa,
+                create=True,
+            ),
+            patch(
+                "app.services.supabase_db.get_supabase",
+                FakeSupa,
+            ),
+            patch(
+                "app.services.supabase_db._revenuecat_row_is_active_subscriber",
+                return_value=True,
+            ),
+        ):
+            out = metrics.get_revenuecat_business_metrics()
+
+        self.assertTrue(out["available"])
+        self.assertEqual(out["source"], "revenuecat_db_mirror")
+        self.assertEqual(out["active_subscriptions"], 1)
+        self.assertEqual(out["active_trials"], 1)
+        self.assertEqual(out["mrr_cents"], 599)
+        self.assertEqual(out["arr_cents"], 599 * 12)
 
 
 if __name__ == "__main__":
