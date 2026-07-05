@@ -37,6 +37,9 @@ from app.schemas.auth import (
     PasswordAuthResponse,
     PasswordLoginRequest,
     PasswordSignupRequest,
+    RequestPasswordResetRequest,
+    RequestPasswordResetResponse,
+    ResetPasswordRequest,
     RegisterExpoPushTokenRequest,
     RegisterExpoPushTokenResponse,
     SaveInstagramHandleRequest,
@@ -788,6 +791,99 @@ def email_login(body: EmailLoginRequest) -> PasswordAuthResponse:
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Failed to sign in: {exc}"
+        ) from exc
+
+
+@router.post("/email/request-password-reset", response_model=RequestPasswordResetResponse)
+def email_request_password_reset(
+    body: RequestPasswordResetRequest,
+) -> RequestPasswordResetResponse:
+    """Send a password reset email if an account exists for this address."""
+    from app.services import athlete_emails
+
+    message = (
+        "If an account exists for that email, we sent a link to reset your password."
+    )
+    try:
+        clean_email = _clean_email(body.email)
+    except HTTPException:
+        # Do not leak whether the address format is invalid vs missing account.
+        return RequestPasswordResetResponse(ok=True, message=message)
+
+    try:
+        profile = supabase_db.get_profile_by_email(clean_email)
+        if profile is None:
+            return RequestPasswordResetResponse(ok=True, message=message)
+
+        profile_id = str(profile["id"])
+        supabase_db.stamp_profile_password_reset(profile_id)
+        reset_token = jwt_auth.create_password_reset_token(
+            subject=profile_id,
+            email=clean_email,
+        )
+        athlete_emails.send_password_reset_email(
+            to_email=clean_email,
+            reset_token=reset_token,
+            full_name=str(profile.get("full_name") or ""),
+        )
+        return RequestPasswordResetResponse(ok=True, message=message)
+    except (
+        supabase_db.SupabaseNotConfiguredError,
+        jwt_auth.JwtNotConfiguredError,
+    ) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("password reset request failed for %s", clean_email)
+        raise HTTPException(
+            status_code=500, detail=f"Failed to send reset email: {exc}"
+        ) from exc
+
+
+@router.post("/email/reset-password", response_model=PasswordAuthResponse)
+def email_reset_password(body: ResetPasswordRequest) -> PasswordAuthResponse:
+    """Set a new password using a reset link token and sign the user in."""
+    clean_password = _clean_password(body.password)
+    try:
+        payload = jwt_auth.decode_password_reset_token(body.token.strip())
+    except jwt_auth.InvalidAccessTokenError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    profile_id = str(payload["sub"])
+    token_email = str(payload["email"]).strip().lower()
+
+    try:
+        if not supabase_db.profile_password_reset_is_active(profile_id):
+            raise HTTPException(
+                status_code=400,
+                detail="This reset link has expired. Request a new one.",
+            )
+
+        profile = supabase_db.get_profile_by_id(profile_id)
+        if profile is None:
+            raise HTTPException(status_code=400, detail="Invalid or expired reset link.")
+        profile_email = str(profile.get("email") or "").strip().lower()
+        if profile_email != token_email:
+            raise HTTPException(status_code=400, detail="Invalid or expired reset link.")
+
+        updated = supabase_db.set_profile_password(profile_id, clean_password)
+        return _password_auth_response(updated, message="Password updated.")
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        if str(exc) == "password_too_short":
+            raise HTTPException(
+                status_code=400,
+                detail="Password must be at least 8 characters.",
+            ) from exc
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except (
+        supabase_db.SupabaseNotConfiguredError,
+        jwt_auth.JwtNotConfiguredError,
+    ) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to reset password: {exc}"
         ) from exc
 
 

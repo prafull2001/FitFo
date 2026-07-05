@@ -8,6 +8,9 @@ import type {
   PasswordAuthResponse,
   PasswordLoginRequest,
   EmailLoginRequest,
+  RequestPasswordResetRequest,
+  RequestPasswordResetResponse,
+  ResetPasswordRequest,
   EmailSignupRequest,
   PasswordSignupRequest,
   AuthMethodsResponse,
@@ -854,6 +857,24 @@ export async function emailLogin(
   body: EmailLoginRequest,
 ): Promise<PasswordAuthResponse> {
   return request<PasswordAuthResponse>("/auth/email/login", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function requestPasswordReset(
+  body: RequestPasswordResetRequest,
+): Promise<RequestPasswordResetResponse> {
+  return request<RequestPasswordResetResponse>("/auth/email/request-password-reset", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function resetPassword(
+  body: ResetPasswordRequest,
+): Promise<PasswordAuthResponse> {
+  return request<PasswordAuthResponse>("/auth/email/reset-password", {
     method: "POST",
     body: JSON.stringify(body),
   });

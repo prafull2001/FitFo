@@ -2055,6 +2055,74 @@ def authenticate_profile_by_username(
     return _attach_profile_onboarding(row)
 
 
+def stamp_profile_password_reset(profile_id: str) -> None:
+    """Mark that a password reset email was sent for this profile."""
+    now = datetime.now(timezone.utc).isoformat()
+    supa = get_supabase()
+    result = (
+        supa.table("profiles")
+        .update({"password_reset_at": now})
+        .eq("id", profile_id)
+        .execute()
+    )
+    if not result.data:
+        raise ProfileNotFoundError(f"Profile {profile_id} not found")
+
+
+def profile_password_reset_is_active(
+    profile_id: str,
+    *,
+    max_age_minutes: int = 60,
+) -> bool:
+    supa = get_supabase()
+    result = (
+        supa.table("profiles")
+        .select("password_reset_at")
+        .eq("id", profile_id)
+        .limit(1)
+        .execute()
+    )
+    if not result.data:
+        return False
+    raw = result.data[0].get("password_reset_at")
+    if not raw:
+        return False
+    try:
+        stamped = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if stamped.tzinfo is None:
+        stamped = stamped.replace(tzinfo=timezone.utc)
+    age = datetime.now(timezone.utc) - stamped.astimezone(timezone.utc)
+    return age <= timedelta(minutes=max_age_minutes)
+
+
+def set_profile_password(profile_id: str, password: str) -> Dict[str, Any]:
+    """Set or replace an athlete password and clear any active reset stamp."""
+    from app.services.coaching_auth import hash_password
+
+    clean_password = (password or "").strip()
+    if len(clean_password) < 8:
+        raise ValueError("password_too_short")
+    now = datetime.now(timezone.utc).isoformat()
+    supa = get_supabase()
+    result = (
+        supa.table("profiles")
+        .update(
+            {
+                "password_hash": hash_password(clean_password),
+                "password_set_at": now,
+                "password_reset_at": None,
+            }
+        )
+        .eq("id", profile_id)
+        .execute()
+    )
+    if not result.data:
+        raise ProfileNotFoundError(f"Profile {profile_id} not found")
+    return _attach_profile_onboarding(result.data[0])
+
+
 def update_profile_full_name(profile_id: str, *, full_name: str) -> Dict[str, Any]:
     """Set the user's display name. Raises ValueError if the name is empty after trim."""
     clean = (full_name or "").strip()

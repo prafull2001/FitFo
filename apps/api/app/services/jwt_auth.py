@@ -75,3 +75,35 @@ def decode_access_token(token: str) -> dict[str, Any]:
     if not isinstance(subject, str) or not subject.strip():
         raise InvalidAccessTokenError("Invalid access token payload.")
     return payload
+
+
+_PASSWORD_RESET_TTL_SECONDS = 60 * 60
+
+
+def create_password_reset_token(*, subject: str, email: str) -> str:
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": subject,
+        "email": email,
+        "purpose": "password_reset",
+        "iat": now,
+        "exp": now + timedelta(seconds=_PASSWORD_RESET_TTL_SECONDS),
+    }
+    return jwt.encode(payload, _jwt_secret(), algorithm="HS256")
+
+
+def decode_password_reset_token(token: str) -> dict[str, Any]:
+    try:
+        payload = jwt.decode(token, _jwt_secret(), algorithms=["HS256"])
+    except InvalidTokenError as exc:
+        raise InvalidAccessTokenError("Invalid or expired reset link.") from exc
+
+    if payload.get("purpose") != "password_reset":
+        raise InvalidAccessTokenError("Invalid reset link.")
+    subject = payload.get("sub")
+    email = payload.get("email")
+    if not isinstance(subject, str) or not subject.strip():
+        raise InvalidAccessTokenError("Invalid reset link.")
+    if not isinstance(email, str) or not email.strip():
+        raise InvalidAccessTokenError("Invalid reset link.")
+    return payload
