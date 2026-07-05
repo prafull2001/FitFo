@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
+import { getSuggestionsClient } from "@/lib/supabaseSuggestions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,9 +34,9 @@ function int(value: unknown, min: number, max: number): number | null {
   return Number.isFinite(n) && n >= min && n <= max ? Math.round(n) : null;
 }
 
-/** Public exercise-suggestion submit — writes one review-queue row to
- * Supabase directly (no FastAPI hop). Suggestions never auto-enter the
- * exercises catalog. */
+/** Public exercise-suggestion submit — inserts one review-queue row through
+ * the anon key + an insert-only RLS policy (no service key, no env vars).
+ * Suggestions never auto-enter the exercises catalog. */
 export async function POST(request: Request) {
   let body: Record<string, unknown>;
   try {
@@ -86,13 +86,13 @@ export async function POST(request: Request) {
   };
 
   try {
-    const { data, error } = await getSupabaseAdmin()
+    // No .select() — the anon role has no SELECT policy, so an insert with
+    // RETURNING would be rejected. Insert-only is exactly the point.
+    const { error } = await getSuggestionsClient()
       .from("exercise_suggestions")
-      .insert(payload)
-      .select("id")
-      .single();
+      .insert(payload);
     if (error) throw error;
-    return NextResponse.json({ ok: true, id: data?.id ?? null });
+    return NextResponse.json({ ok: true });
   } catch (exc) {
     console.error("exercise suggestion insert failed", exc);
     return NextResponse.json(

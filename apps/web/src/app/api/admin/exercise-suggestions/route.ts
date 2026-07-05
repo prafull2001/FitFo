@@ -4,13 +4,17 @@ import {
   adminUnauthorizedResponse,
   isAdminAuthenticated,
 } from "@/lib/adminSession";
-import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
+import {
+  ADMIN_RPC_SECRET,
+  getSuggestionsClient,
+} from "@/lib/supabaseSuggestions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** Admin list of community exercise suggestions — reads Supabase directly
- * (no FastAPI hop), newest first. */
+/** Admin list of community exercise suggestions. Double-gated: the admin
+ * session cookie here, plus the shared secret checked inside the
+ * admin_list_exercise_suggestions() SECURITY DEFINER function. */
 export async function GET(request: Request) {
   if (!(await isAdminAuthenticated())) {
     return adminUnauthorizedResponse();
@@ -27,21 +31,15 @@ export async function GET(request: Request) {
   );
 
   try {
-    const { data, error, count } = await getSupabaseAdmin()
-      .from("exercise_suggestions")
-      .select(
-        "id, name, muscle_groups, equipment, movement, unilateral, " +
-          "default_sets, default_reps, default_rest_sec, step_instructions, " +
-          "benefits, common_mistakes, about, media_url, submitter_email, " +
-          "status, created_at",
-        { count: "exact" },
-      )
-      .order("created_at", { ascending: false })
-      .range(offset, offset + limit - 1);
+    const { data, error } = await getSuggestionsClient().rpc(
+      "admin_list_exercise_suggestions",
+      { p_secret: ADMIN_RPC_SECRET, p_limit: limit, p_offset: offset },
+    );
     if (error) throw error;
+    const rows = Array.isArray(data) ? data : [];
     return NextResponse.json({
-      suggestions: data ?? [],
-      total: count ?? data?.length ?? 0,
+      suggestions: rows,
+      total: rows.length,
       limit,
       offset,
     });
