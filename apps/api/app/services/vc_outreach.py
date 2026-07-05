@@ -325,6 +325,20 @@ def update_contact(email: str, updates: dict[str, Any]) -> Optional[dict[str, An
             break
     if target is None:
         return None
+
+    new_email_raw = updates.pop("new_email", None)
+    if new_email_raw is not None:
+        new_clean = _sanitize_email(str(new_email_raw))
+        if not new_clean:
+            return None
+        if new_clean != clean:
+            for row in raw:
+                if row is target:
+                    continue
+                if _sanitize_email(str(row.get("email") or "")) == new_clean:
+                    return None
+            target["email"] = new_clean
+
     for key, value in updates.items():
         if key not in _EDITABLE_CONTACT_FIELDS or value is None:
             continue
@@ -343,6 +357,49 @@ def update_contact(email: str, updates: dict[str, Any]) -> Optional[dict[str, An
     _DATA_PATH.parent.mkdir(parents=True, exist_ok=True)
     _DATA_PATH.write_text(json.dumps(raw, indent=2), encoding="utf-8")
     return target
+
+
+def create_contact(fields: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """Add a new pipeline contact. None if email missing or duplicate."""
+    clean = _sanitize_email(str(fields.get("email") or ""))
+    if not clean:
+        return None
+    raw = _load_raw_contacts()
+    for row in raw:
+        if _sanitize_email(str(row.get("email") or "")) == clean:
+            return None
+    contact: dict[str, Any] = {
+        "email": clean,
+        "first_name": str(fields.get("first_name") or fields.get("investor_name") or "there").strip()
+        or "there",
+        "investor_name": str(fields.get("investor_name") or fields.get("first_name") or "").strip(),
+        "fund_name": str(fields.get("fund_name") or "").strip(),
+        "title": str(fields.get("title") or "").strip(),
+        "segment": _normalize_segment(fields.get("segment")) or SEGMENT_MICRO,
+        "status": _normalize_status(fields.get("status")) or "not_contacted",
+        "last_touch": str(fields.get("last_touch") or "").strip(),
+        "next_follow_up": str(fields.get("next_follow_up") or "").strip(),
+        "notes": str(fields.get("notes") or "").strip(),
+        "commitment_usd": _safe_int(fields.get("commitment_usd")),
+    }
+    raw.append(contact)
+    _DATA_PATH.parent.mkdir(parents=True, exist_ok=True)
+    _DATA_PATH.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+    return contact
+
+
+def delete_contact(email: str) -> bool:
+    """Remove one contact from the pipeline."""
+    clean = _sanitize_email(email)
+    if not clean:
+        return False
+    raw = _load_raw_contacts()
+    kept = [row for row in raw if _sanitize_email(str(row.get("email") or "")) != clean]
+    if len(kept) == len(raw):
+        return False
+    _DATA_PATH.parent.mkdir(parents=True, exist_ok=True)
+    _DATA_PATH.write_text(json.dumps(kept, indent=2), encoding="utf-8")
+    return True
 
 
 def _mark_contacted(emails: list[str]) -> None:

@@ -772,7 +772,35 @@ export default function AdminVcOutreachPage() {
 }
 
 const INPUT_SM =
-  "rounded-lg border border-border bg-surface px-2 py-1.5 text-xs text-text-primary outline-none focus:border-primary/50";
+  "w-full rounded-lg border border-border bg-surface px-2 py-1.5 text-xs text-text-primary outline-none focus:border-primary/50";
+
+type ContactSavePayload = Partial<PipelineContact> & { new_email?: string; create?: boolean };
+
+function EditableTextCell({
+  value,
+  placeholder,
+  className = "",
+  onSave,
+}: {
+  value: string;
+  placeholder?: string;
+  className?: string;
+  onSave: (value: string) => void | Promise<void>;
+}) {
+  return (
+    <input
+      className={`${INPUT_SM} ${className}`}
+      defaultValue={value}
+      placeholder={placeholder}
+      onBlur={(e) => {
+        const next = e.target.value.trim();
+        if (next !== (value || "").trim()) {
+          void onSave(next);
+        }
+      }}
+    />
+  );
+}
 
 function FlowStep({
   step,
@@ -895,11 +923,16 @@ function PipelineSection({ refreshKey }: { refreshKey: number }) {
   }, [loadContacts, refreshKey]);
 
   const saveContact = useCallback(
-    async (email: string, updates: Partial<PipelineContact>) => {
+    async (email: string, updates: ContactSavePayload) => {
       setContacts((prev) =>
-        prev.map((c) => (c.email === email ? { ...c, ...updates } : c)),
+        prev.map((c) => {
+          if (c.email !== email) return c;
+          const next = { ...c, ...updates };
+          if (updates.new_email) next.email = updates.new_email;
+          return next;
+        }),
       );
-      setSavingEmail(email);
+      setSavingEmail(updates.new_email || email);
       try {
         const res = await fetch(`${API}?action=contacts`, {
           method: "POST",
@@ -910,6 +943,15 @@ function PipelineSection({ refreshKey }: { refreshKey: number }) {
           const json = (await res.json()) as { detail?: string };
           throw new Error(json.detail || `Save failed (${res.status}).`);
         }
+        const json = (await res.json()) as { contact?: PipelineContact };
+        if (json.contact) {
+          setContacts((prev) => {
+            const withoutOld = prev.filter(
+              (c) => c.email !== email && c.email !== json.contact?.email,
+            );
+            return [...withoutOld, json.contact as PipelineContact];
+          });
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : "Save failed.");
         void loadContacts();
@@ -919,6 +961,43 @@ function PipelineSection({ refreshKey }: { refreshKey: number }) {
     },
     [loadContacts],
   );
+
+  const deleteContactRow = useCallback(
+    async (email: string) => {
+      if (!window.confirm(`Remove ${email} from the pipeline?`)) return;
+      setSavingEmail(email);
+      try {
+        const res = await fetch(
+          `${API}?action=contacts&email=${encodeURIComponent(email)}`,
+          { method: "DELETE" },
+        );
+        if (!res.ok) {
+          const json = (await res.json()) as { detail?: string };
+          throw new Error(json.detail || `Delete failed (${res.status}).`);
+        }
+        setContacts((prev) => prev.filter((c) => c.email !== email));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Delete failed.");
+      } finally {
+        setSavingEmail(null);
+      }
+    },
+    [],
+  );
+
+  const addContactRow = useCallback(async () => {
+    const email = window.prompt("Email address for the new investor?");
+    if (!email?.trim()) return;
+    const firstName = window.prompt("First name (optional)?")?.trim() || "there";
+    await saveContact(email.trim(), {
+      create: true,
+      first_name: firstName,
+      investor_name: firstName,
+      fund_name: "",
+      segment: "micro_fund",
+      status: "not_contacted",
+    });
+  }, [saveContact]);
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -961,6 +1040,14 @@ function PipelineSection({ refreshKey }: { refreshKey: number }) {
           onClick={() => void loadContacts()}
         >
           Refresh
+        </button>
+        <button
+          type="button"
+          disabled={loading}
+          className="h-9 rounded-lg border border-primary/40 bg-primary/10 px-3 text-xs font-medium text-primary disabled:opacity-40"
+          onClick={() => void addContactRow()}
+        >
+          Add investor
         </button>
       </div>
 
@@ -1007,7 +1094,7 @@ function PipelineSection({ refreshKey }: { refreshKey: number }) {
         <p className="mt-4 text-sm text-text-muted">Loading leads…</p>
       ) : (
         <div className="mt-4 overflow-x-auto rounded-xl border border-border">
-          <table className="w-full min-w-[1100px] border-collapse text-left text-xs">
+          <table className="w-full min-w-[1200px] border-collapse text-left text-xs">
             <thead className="sticky top-0 bg-surface">
               <tr className="border-b border-border text-[11px] uppercase tracking-wide text-text-muted">
                 <th className="px-3 py-2">Investor</th>
@@ -1019,10 +1106,13 @@ function PipelineSection({ refreshKey }: { refreshKey: number }) {
                 <th className="px-3 py-2">Next follow-up</th>
                 <th className="px-3 py-2">Commitment</th>
                 <th className="px-3 py-2">Notes</th>
+                <th className="px-3 py-2 w-10" />
               </tr>
             </thead>
             <tbody>
-              {visible.map((c) => (
+              {visible.map((c) => {
+                const displayName = c.investor_name || c.first_name || "";
+                return (
                 <tr
                   key={c.email}
                   className={`border-b border-border/60 align-top ${
@@ -1030,15 +1120,41 @@ function PipelineSection({ refreshKey }: { refreshKey: number }) {
                   }`}
                 >
                   <td className="px-3 py-2">
-                    <p className="font-medium text-text-primary">
-                      {c.investor_name || c.first_name}
-                    </p>
-                    {c.title ? <p className="text-text-muted">{c.title}</p> : null}
+                    <EditableTextCell
+                      value={displayName}
+                      placeholder="Name"
+                      onSave={(value) =>
+                        saveContact(c.email, {
+                          first_name: value || "there",
+                          investor_name: value,
+                        })
+                      }
+                    />
+                    <EditableTextCell
+                      value={c.title || ""}
+                      placeholder="Title"
+                      className="mt-1 text-text-muted"
+                      onSave={(value) => saveContact(c.email, { title: value })}
+                    />
                   </td>
-                  <td className="px-3 py-2 text-text-secondary">
-                    {c.fund_name || "—"}
+                  <td className="px-3 py-2">
+                    <EditableTextCell
+                      value={c.fund_name || ""}
+                      placeholder="Fund"
+                      onSave={(value) => saveContact(c.email, { fund_name: value })}
+                    />
                   </td>
-                  <td className="px-3 py-2 text-text-secondary">{c.email}</td>
+                  <td className="px-3 py-2">
+                    <EditableTextCell
+                      value={c.email}
+                      placeholder="email@fund.com"
+                      onSave={(value) => {
+                        const next = value.trim().toLowerCase();
+                        if (!next || next === c.email) return;
+                        void saveContact(c.email, { new_email: next });
+                      }}
+                    />
+                  </td>
                   <td className="px-3 py-2">
                     <select
                       className={INPUT_SM}
@@ -1065,7 +1181,16 @@ function PipelineSection({ refreshKey }: { refreshKey: number }) {
                       ))}
                     </select>
                   </td>
-                  <td className="px-3 py-2 text-text-muted">{c.last_touch || "—"}</td>
+                  <td className="px-3 py-2">
+                    <input
+                      type="date"
+                      className={INPUT_SM}
+                      value={c.last_touch || ""}
+                      onChange={(e) =>
+                        void saveContact(c.email, { last_touch: e.target.value })
+                      }
+                    />
+                  </td>
                   <td className="px-3 py-2">
                     <input
                       type="date"
@@ -1104,11 +1229,21 @@ function PipelineSection({ refreshKey }: { refreshKey: number }) {
                       }}
                     />
                   </td>
+                  <td className="px-3 py-2">
+                    <button
+                      type="button"
+                      className="rounded px-1.5 py-1 text-text-muted hover:bg-red-500/10 hover:text-red-300"
+                      title="Remove investor"
+                      onClick={() => void deleteContactRow(c.email)}
+                    >
+                      ×
+                    </button>
+                  </td>
                 </tr>
-              ))}
+              )})}
               {visible.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-3 py-6 text-center text-text-muted">
+                  <td colSpan={10} className="px-3 py-6 text-center text-text-muted">
                     No investors match the current filters.
                   </td>
                 </tr>

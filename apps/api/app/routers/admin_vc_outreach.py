@@ -25,7 +25,11 @@ from app.services.vc_outreach import (
     PIPELINE_STATUSES,
     SEGMENT_MICRO,
     SEGMENTS,
+    _sanitize_email,
+    create_contact,
+    delete_contact,
     get_outreach_status,
+    load_contacts,
     list_pipeline,
     preview_email,
     run_outreach_blast,
@@ -50,6 +54,12 @@ class VcOutreachSendRequest(BaseModel):
 
 class VcOutreachContactUpdate(BaseModel):
     email: str = Field(..., min_length=5, max_length=200)
+    create: bool = Field(default=False)
+    new_email: Optional[str] = Field(default=None, max_length=200)
+    first_name: Optional[str] = Field(default=None, max_length=200)
+    investor_name: Optional[str] = Field(default=None, max_length=200)
+    fund_name: Optional[str] = Field(default=None, max_length=500)
+    title: Optional[str] = Field(default=None, max_length=500)
     segment: Optional[str] = Field(default=None, max_length=32)
     status: Optional[str] = Field(default=None, max_length=32)
     last_touch: Optional[str] = Field(default=None, max_length=32)
@@ -162,14 +172,30 @@ def vc_outreach_contacts() -> dict[str, Any]:
 
 @router.post("/contacts", dependencies=[Depends(require_admin_users_access)])
 def vc_outreach_update_contact(body: VcOutreachContactUpdate) -> dict[str, Any]:
-    updates = body.model_dump(exclude_none=True)
+    if body.create:
+        created = create_contact(body.model_dump(exclude={"create", "new_email"}))
+        if created is None:
+            raise HTTPException(status_code=409, detail="duplicate_or_invalid_email")
+        return {"ok": True, "contact": created}
+
+    updates = body.model_dump(exclude_none=True, exclude={"create"})
     updates.pop("email", None)
     if not updates:
         raise HTTPException(status_code=400, detail="no_updates")
     updated = update_contact(body.email, updates)
     if updated is None:
-        raise HTTPException(status_code=404, detail="contact_not_found")
+        original = _sanitize_email(body.email)
+        if not original or not any(c["email"] == original for c in load_contacts()):
+            raise HTTPException(status_code=404, detail="contact_not_found")
+        raise HTTPException(status_code=409, detail="duplicate_email")
     return {"ok": True, "contact": updated}
+
+
+@router.delete("/contacts", dependencies=[Depends(require_admin_users_access)])
+def vc_outreach_delete_contact(email: str) -> dict[str, Any]:
+    if not delete_contact(email):
+        raise HTTPException(status_code=404, detail="contact_not_found")
+    return {"ok": True}
 
 
 def _run_blast_task(

@@ -338,6 +338,48 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(kai["commitment_usd"], 25_000)
         self.assertNotIn("bogus_field", kai)
 
+    def test_update_contact_edits_identity_fields(self):
+        updated = vo.update_contact(
+            "kai@seedvc.com",
+            {
+                "first_name": "Kai",
+                "investor_name": "Kai Tan",
+                "fund_name": "Seed Ventures",
+                "title": "Partner",
+                "last_touch": "2026-07-01",
+            },
+        )
+        self.assertIsNotNone(updated)
+        kai = {c["email"]: c for c in vo.load_contacts()}["kai@seedvc.com"]
+        self.assertEqual(kai["investor_name"], "Kai Tan")
+        self.assertEqual(kai["fund_name"], "Seed Ventures")
+        self.assertEqual(kai["title"], "Partner")
+        self.assertEqual(kai["last_touch"], "2026-07-01")
+
+    def test_update_contact_renames_email(self):
+        updated = vo.update_contact("alex@a16z.com", {"new_email": "alex.new@a16z.com"})
+        self.assertIsNotNone(updated)
+        rows = {c["email"]: c for c in vo.load_contacts()}
+        self.assertIn("alex.new@a16z.com", rows)
+        self.assertNotIn("alex@a16z.com", rows)
+
+    def test_update_contact_rejects_duplicate_email(self):
+        self.assertIsNone(
+            vo.update_contact("alex@a16z.com", {"new_email": "kai@seedvc.com"}),
+        )
+
+    def test_create_and_delete_contact(self):
+        created = vo.create_contact(
+            {
+                "email": "new@fund.com",
+                "first_name": "Sam",
+                "fund_name": "New Fund",
+            }
+        )
+        self.assertIsNotNone(created)
+        self.assertTrue(vo.delete_contact("new@fund.com"))
+        self.assertNotIn("new@fund.com", {c["email"] for c in vo.load_contacts()})
+
     def test_update_contact_rejects_invalid_status(self):
         vo.update_contact("kai@seedvc.com", {"status": "ghosted"})
         rows = {c["email"]: c for c in vo.list_pipeline()}

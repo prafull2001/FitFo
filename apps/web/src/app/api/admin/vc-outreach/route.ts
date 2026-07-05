@@ -35,3 +35,21 @@ export async function POST(request: Request) {
           : "/admin/vc-outreach/send";
   return proxyAdminApi(path, { method: "POST", body });
 }
+
+export async function DELETE(request: Request) {
+  if (!(await isAdminAuthenticated())) {
+    return adminUnauthorizedResponse();
+  }
+  const url = new URL(request.url);
+  if (url.searchParams.get("action") !== "contacts") {
+    return new Response("Not found", { status: 404 });
+  }
+  const email = url.searchParams.get("email");
+  if (!email) {
+    return new Response("email required", { status: 400 });
+  }
+  return proxyAdminApi(
+    `/admin/vc-outreach/contacts?email=${encodeURIComponent(email)}`,
+    { method: "DELETE" },
+  );
+}
