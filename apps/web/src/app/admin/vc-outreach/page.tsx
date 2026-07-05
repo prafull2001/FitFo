@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { AdminConfirmModal } from "@/components/admin/AdminConfirmModal";
-import { AdminPageHeader, ADMIN_PAGE_MAIN_CLASS } from "@/components/admin/AdminPageHeader";
+import { AdminPageHeader, ADMIN_PAGE_MAIN_WIDE_CLASS } from "@/components/admin/AdminPageHeader";
 import {
   buildOutreachPreview,
   VC_OUTREACH_CC,
@@ -142,6 +142,11 @@ export default function AdminVcOutreachPage() {
   const [result, setResult] = useState<BlastResult | null>(null);
   const [apolloResult, setApolloResult] = useState<ApolloImportResult | null>(null);
   const [confirm, setConfirm] = useState<PendingConfirm | null>(null);
+  const [pipelineRefreshKey, setPipelineRefreshKey] = useState(0);
+
+  const bumpPipeline = useCallback(() => {
+    setPipelineRefreshKey((k) => k + 1);
+  }, []);
 
   const metrics = useMemo<OutreachMetrics>(
     () => ({
@@ -226,6 +231,7 @@ export default function AdminVcOutreachPage() {
         if (action === "send") {
           setResult(json);
           void load();
+          bumpPipeline();
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : "Request failed.");
@@ -233,7 +239,7 @@ export default function AdminVcOutreachPage() {
         setBusy(false);
       }
     },
-    [apiTemplateStale, load, payload, testEmail],
+    [apiTemplateStale, bumpPipeline, load, payload, testEmail],
   );
 
   const runApollo = useCallback(
@@ -266,6 +272,7 @@ export default function AdminVcOutreachPage() {
         setApolloResult(json);
         if (!dryRun) {
           void load();
+          bumpPipeline();
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : "Apollo import failed.");
@@ -273,12 +280,15 @@ export default function AdminVcOutreachPage() {
         setApolloBusy(false);
       }
     },
-    [apolloLimit, apolloSegment, load, namedTargets],
+    [apolloLimit, apolloSegment, bumpPipeline, load, namedTargets],
   );
 
   return (
-    <main className={`${ADMIN_PAGE_MAIN_CLASS} flex min-h-dvh flex-col`}>
-      <AdminPageHeader title="Outreach" />
+    <main className={`${ADMIN_PAGE_MAIN_WIDE_CLASS} flex min-h-dvh flex-col pb-16`}>
+      <AdminPageHeader
+        title="VC outreach"
+        description="One flow: pull leads from Apollo, preview the intro email, send via Resend, then track everyone in the list below."
+      />
 
       {loading ? (
         <p className="mt-6 text-sm text-text-muted">Loading investor list…</p>
@@ -300,468 +310,392 @@ export default function AdminVcOutreachPage() {
 
       {status ? (
         <>
-          <section className="mt-6 grid gap-3 sm:grid-cols-3">
+          <div className="mt-6 flex flex-wrap items-stretch gap-3">
             <StatCard label="Leads in list" value={String(status.total_contacts)} />
             <StatCard label="Already emailed" value={String(status.sent_count)} />
             <StatCard label="Pending send" value={String(status.pending_count)} />
-          </section>
-
-          {status.segments ? (
-            <section className="mt-3 grid gap-3 sm:grid-cols-4">
-              {SEGMENT_OPTIONS.map((seg) => {
-                const info = status.segments?.[seg];
-                if (!info) return null;
-                const pct = Math.min(100, Math.round((info.total / info.target) * 100));
-                return (
-                  <div key={seg} className="rounded-xl border border-border bg-surface px-4 py-3">
-                    <p className="text-xs uppercase tracking-wide text-text-muted">
-                      {SEGMENT_LABELS[seg]}
-                    </p>
-                    <p className="mt-1 font-display text-lg font-bold text-text-primary">
-                      {info.total}
-                      <span className="text-sm font-normal text-text-muted"> / {info.target}</span>
-                    </p>
-                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-border">
-                      <div
-                        className="h-full rounded-full bg-primary"
-                        style={{ width: `${pct}%` }}
-                      />
+            {status.segments
+              ? SEGMENT_OPTIONS.map((seg) => {
+                  const info = status.segments?.[seg];
+                  if (!info) return null;
+                  const pct = Math.min(100, Math.round((info.total / info.target) * 100));
+                  return (
+                    <div
+                      key={seg}
+                      className="min-w-[140px] flex-1 rounded-xl border border-border bg-surface px-4 py-3"
+                    >
+                      <p className="text-[11px] uppercase tracking-wide text-text-muted">
+                        {SEGMENT_LABELS[seg]}
+                      </p>
+                      <p className="mt-1 font-display text-lg font-bold text-text-primary">
+                        {info.total}
+                        <span className="text-sm font-normal text-text-muted">
+                          {" "}
+                          / {info.target}
+                        </span>
+                      </p>
+                      <div className="mt-2 h-1 overflow-hidden rounded-full bg-border">
+                        <div
+                          className="h-full rounded-full bg-primary"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </section>
-          ) : null}
+                  );
+                })
+              : null}
+          </div>
 
-          <section className="mt-6 rounded-2xl border border-border bg-surface p-4 sm:p-5">
-            <h2 className="font-display text-lg font-bold text-text-primary">Lead list</h2>
-            <p className="mt-1 text-sm text-text-muted">
-              Apollo is only used to find VC leads and add them to the list. Sending happens
-              below via Resend. Use priority scrape for tier-1/2 funds (Night, Slow, SignalFire,
-              776, Forerunner, etc.) and strategic operator angels (Patreon, Strava, Whoop,
-              Peloton, etc.).
+          {!status.apollo_configured ? (
+            <p className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+              Set <code className="text-xs">APOLLO_API_KEY</code> on the API to fetch leads.
             </p>
-
-            {!status.apollo_configured ? (
-              <p className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
-                Set <code className="text-xs">APOLLO_API_KEY</code> on the API to fetch leads.
-              </p>
-            ) : null}
-
-            <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
-              <Field label="Segment">
-                <select
-                  className="h-10 w-full min-w-[180px] rounded-xl border border-border bg-surface px-3 text-sm text-text-primary outline-none focus:border-primary/50"
-                  value={apolloSegment}
-                  onChange={(e) => setApolloSegment(e.target.value)}
-                >
-                  {SEGMENT_OPTIONS.map((seg) => (
-                    <option key={seg} value={seg}>
-                      {SEGMENT_LABELS[seg]}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Leads to fetch">
-                <input
-                  className="w-full min-w-[160px] rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
-                  type="number"
-                  min={1}
-                  max={500}
-                  value={apolloLimit}
-                  onChange={(e) => setApolloLimit(e.target.value)}
-                />
-              </Field>
-              <button
-                type="button"
-                disabled={apolloBusy || !status.apollo_configured}
-                className="h-10 shrink-0 rounded-lg border border-border-soft px-4 text-sm font-medium text-text-secondary disabled:opacity-40"
-                onClick={() => void runApollo(true)}
-              >
-                Preview
-              </button>
-              <button
-                type="button"
-                disabled={apolloBusy || !status.apollo_configured}
-                className="h-10 shrink-0 rounded-lg bg-primary px-4 text-sm font-semibold text-black disabled:opacity-40"
-                onClick={() => {
-                  setConfirm({
-                    title: "Add Apollo leads?",
-                    body: `Add up to ${apolloLimit || 100} new leads from Apollo to the list?`,
-                    confirmLabel: "Add leads",
-                    action: () => void runApollo(false),
-                  });
-                }}
-              >
-                Add leads
-              </button>
-            </div>
-
-            <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">
-              <p className="text-xs text-text-muted sm:mr-auto sm:max-w-md">
-                Priority targets: Night Ventures, Slow/Creator Fund, CreatorLed, SignalFire, 776,
-                Forerunner, Lerer Hippeau, Creator Ventures + operators at Patreon, Kajabi,
-                Strava, Whoop, Peloton, and similar.
-              </p>
-              <button
-                type="button"
-                disabled={apolloBusy || !status.apollo_configured}
-                className="h-10 shrink-0 rounded-lg border border-primary/40 px-4 text-sm font-medium text-primary disabled:opacity-40"
-                onClick={() => void runApollo(true, "priority")}
-              >
-                Preview priority
-              </button>
-              <button
-                type="button"
-                disabled={apolloBusy || !status.apollo_configured}
-                className="h-10 shrink-0 rounded-lg border border-primary/40 bg-primary/10 px-4 text-sm font-semibold text-primary disabled:opacity-40"
-                onClick={() => {
-                  setConfirm({
-                    title: "Scrape priority targets?",
-                    body: `Search Apollo for tier-1/2 funds and strategic operator angels, adding up to ${apolloLimit || 100} new leads?`,
-                    confirmLabel: "Scrape & add",
-                    action: () => void runApollo(false, "priority"),
-                  });
-                }}
-              >
-                Scrape priority
-              </button>
-            </div>
-
-            <div className="mt-6 rounded-xl border border-border-soft bg-surface-elevated/40 p-4">
-              <h3 className="text-sm font-semibold text-text-primary">Search by name</h3>
-              <p className="mt-1 text-xs text-text-muted">
-                Paste one person per line:{" "}
-                <code className="text-[11px]">Name | Company | Title</code>. Company and title
-                are optional. Commas and tabs also work.
-              </p>
-              <textarea
-                className="mt-3 min-h-[180px] w-full rounded-xl border border-border bg-surface px-3 py-2.5 font-mono text-xs text-text-primary outline-none focus:border-primary/50"
-                value={namedTargets}
-                onChange={(e) => setNamedTargets(e.target.value)}
-                placeholder={"Sam Lessin | Slow Ventures\nChris Farmer | SignalFire | Partner"}
-                spellCheck={false}
-              />
-              <div className="mt-2 flex flex-wrap gap-2">
-                {NAMED_TARGET_PRESETS.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    className="rounded-full border border-border-soft px-2.5 py-1 text-[11px] font-medium text-text-secondary hover:border-primary/40 hover:text-primary"
-                    onClick={() => setNamedTargets(preset.lines)}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  className="rounded-full border border-border-soft px-2.5 py-1 text-[11px] font-medium text-text-muted hover:text-text-secondary"
-                  onClick={() =>
-                    setNamedTargets((current) =>
-                      mergeNamedTargetLines(
-                        current,
-                        NAMED_TARGET_PRESETS.find((p) => p.id === "signalfire_full")!.lines,
-                      ),
-                    )
-                  }
-                >
-                  + SignalFire full team
-                </button>
-                <button
-                  type="button"
-                  className="rounded-full border border-border-soft px-2.5 py-1 text-[11px] font-medium text-text-muted hover:text-text-secondary"
-                  onClick={() =>
-                    setNamedTargets((current) =>
-                      mergeNamedTargetLines(
-                        current,
-                        NAMED_TARGET_PRESETS.find((p) => p.id === "776_full")!.lines,
-                      ),
-                    )
-                  }
-                >
-                  + 776 full team
-                </button>
-                <button
-                  type="button"
-                  className="rounded-full border border-border-soft px-2.5 py-1 text-[11px] font-medium text-text-muted hover:text-text-secondary"
-                  onClick={() =>
-                    setNamedTargets((current) =>
-                      mergeNamedTargetLines(
-                        current,
-                        NAMED_TARGET_PRESETS.find((p) => p.id === "forerunner_full")!.lines,
-                      ),
-                    )
-                  }
-                >
-                  + Forerunner full team
-                </button>
-                <button
-                  type="button"
-                  className="rounded-full border border-border-soft px-2.5 py-1 text-[11px] font-medium text-text-muted hover:text-text-secondary"
-                  onClick={() =>
-                    setNamedTargets((current) =>
-                      mergeNamedTargetLines(
-                        current,
-                        NAMED_TARGET_PRESETS.find((p) => p.id === "lerer_full")!.lines,
-                      ),
-                    )
-                  }
-                >
-                  + Lerer Hippeau full team
-                </button>
-              </div>
-              <p className="mt-2 text-[11px] text-text-muted">
-                {countNamedTargetLines(namedTargets)} people in list · click a preset to replace, or
-                use + to append
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  disabled={apolloBusy || !status.apollo_configured || !namedTargets.trim()}
-                  className="h-9 rounded-lg border border-border-soft px-3 text-sm font-medium text-text-secondary disabled:opacity-40"
-                  onClick={() => void runApollo(true, "named")}
-                >
-                  Preview names
-                </button>
-                <button
-                  type="button"
-                  disabled={apolloBusy || !status.apollo_configured || !namedTargets.trim()}
-                  className="h-9 rounded-lg bg-primary px-3 text-sm font-semibold text-black disabled:opacity-40"
-                  onClick={() => {
-                    const lines = countNamedTargetLines(namedTargets);
-                    setConfirm({
-                      title: "Add named leads?",
-                      body: `Look up ${lines} people on Apollo and add any new matches to the list?`,
-                      confirmLabel: "Add to list",
-                      action: () => void runApollo(false, "named"),
-                    });
-                  }}
-                >
-                  Add to list
-                </button>
-              </div>
-            </div>
-
-            {apolloResult ? (
-              <div className="mt-4 space-y-2 text-sm text-text-secondary">
-                <p>
-                  {apolloResult.dry_run ? "Preview" : "Added"}:{" "}
-                  {apolloResult.dry_run ? "would add" : "added"} {apolloResult.added} leads (
-                  {apolloResult.enriched} with email, {apolloResult.skipped_existing} already in
-                  list
-                  {apolloResult.skipped_invalid
-                    ? `, ${apolloResult.skipped_invalid} invalid`
-                    : ""}
-                  {apolloResult.cached ? `, ${apolloResult.cached} from cache` : ""}
-                  ).
-                  {apolloResult.mode === "named" ? (
-                    <>
-                      {" "}
-                      Matched {apolloResult.targets_matched ?? 0} of{" "}
-                      {apolloResult.targets_requested ?? 0} names.
-                    </>
-                  ) : apolloResult.mode === "priority" ? (
-                    <>
-                      {" "}
-                      Scanned {apolloResult.jobs_scanned ?? 0} priority target
-                      {(apolloResult.jobs_scanned ?? 0) === 1 ? "" : "s"} (tier funds + strategic
-                      angels).
-                    </>
-                  ) : (
-                    <>
-                      {" "}
-                      Apollo pages {apolloResult.start_page}
-                      {apolloResult.end_page !== apolloResult.start_page
-                        ? `–${apolloResult.end_page}`
-                        : ""}
-                      {apolloResult.dry_run
-                        ? ` — next import starts at page ${apolloResult.next_page}`
-                        : ` — next run starts at page ${apolloResult.next_page}`}
-                      .
-                    </>
-                  )}
-                </p>
-                {apolloResult.unmatched_targets?.length ? (
-                  <p className="text-amber-300">
-                    No match: {apolloResult.unmatched_targets.join("; ")}
-                  </p>
-                ) : null}
-                {apolloResult.sample?.length ? (
-                  <ul className="list-inside list-disc text-text-muted">
-                    {apolloResult.sample.slice(0, 10).map((row) => (
-                      <li key={`${row.email}-${row.search_target ?? row.fund_name}`}>
-                        {row.first_name}
-                        {row.title ? ` (${row.title})` : ""} ·{" "}
-                        {row.search_query ? `${row.search_query} · ` : ""}
-                        {row.fitfo_target_label
-                          ? `${row.fitfo_target_label}${row.fitfo_target_tier ? ` (T${row.fitfo_target_tier})` : ""} · `
-                          : ""}
-                        {row.fund_name || "Unknown fund"} · {row.email}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-              </div>
-            ) : null}
-          </section>
+          ) : null}
 
           {!status.resend_configured ? (
             <p className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
-              Resend is not configured on the API — set <code className="text-xs">RESEND_API_KEY</code>{" "}
-              before sending.
+              Resend is not configured — set <code className="text-xs">RESEND_API_KEY</code> on
+              the API before sending.
             </p>
           ) : null}
 
-          <section className="mt-6 rounded-2xl border border-border bg-surface p-4 sm:p-5">
-            <h2 className="font-display text-lg font-bold text-text-primary">Intro email</h2>
-            <p className="mt-1 text-sm text-text-muted">
-              Plain intro to book 20-minute calls via reply. Sent from{" "}
-              <code className="text-xs">{VC_OUTREACH_FROM_EMAIL}</code> with{" "}
-              <code className="text-xs">{VC_OUTREACH_CC}</code> CC&apos;d.
-            </p>
-
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              <Field label="ARR (USD)">
-                <input
-                  className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
-                  type="number"
-                  min={0}
-                  value={arrUsd}
-                  onChange={(e) => setArrUsd(Number(e.target.value) || 0)}
-                />
-              </Field>
-              <Field label="Accounts">
-                <input
-                  className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
-                  type="number"
-                  min={0}
-                  value={accounts}
-                  onChange={(e) => setAccounts(Number(e.target.value) || 0)}
-                />
-              </Field>
-              <Field label="Weeks">
-                <input
-                  className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
-                  type="number"
-                  min={1}
-                  value={weeksLive}
-                  onChange={(e) => setWeeksLive(Number(e.target.value) || 1)}
-                />
-              </Field>
-              <Field label="Reply-to">
-                <input
-                  className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
-                  type="email"
-                  value={replyTo}
-                  onChange={(e) => setReplyTo(e.target.value)}
-                />
-              </Field>
-              <Field label="Send limit (optional)">
-                <input
-                  className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
-                  type="number"
-                  min={1}
-                  max={500}
-                  placeholder="All pending"
-                  value={limit}
-                  onChange={(e) => setLimit(e.target.value)}
-                />
-              </Field>
-            </div>
-
-            <p className="mt-4 text-sm font-medium text-text-secondary">
-              Subject: <span className="text-text-primary">{preview.subject}</span>
-            </p>
-
-            <div className="mt-4 overflow-hidden rounded-xl border border-border bg-[#0a0a0a]">
-              <iframe
-                title="Email preview"
-                className="h-[480px] w-full border-0 bg-white"
-                srcDoc={preview.html}
-              />
-            </div>
-          </section>
-
-          <section className="mt-6 rounded-2xl border border-border bg-surface p-4 sm:p-5">
-            <h2 className="font-display text-lg font-bold text-text-primary">Send</h2>
-            <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
-              <Field label="Test inbox">
-                <input
-                  className="w-full min-w-[240px] rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
-                  type="email"
-                  placeholder="you@fitfo.app"
-                  value={testEmail}
-                  onChange={(e) => setTestEmail(e.target.value)}
-                />
-              </Field>
-              <button
-                type="button"
-                disabled={busy || !testEmail.trim() || !status.resend_configured || apiTemplateStale}
-                className="h-10 shrink-0 rounded-lg border border-border-soft px-4 text-sm font-medium text-text-secondary disabled:opacity-40"
-                onClick={() => void post("test")}
-              >
-                Send test
-              </button>
-            </div>
-
-            <div className="mt-6 flex flex-wrap items-end gap-3">
-              <Field label="Send to segment">
-                <select
-                  className="h-10 min-w-[200px] rounded-xl border border-border bg-surface px-3 text-sm text-text-primary outline-none focus:border-primary/50"
-                  value={sendSegment}
-                  onChange={(e) => setSendSegment(e.target.value)}
+          <div className="mt-6 overflow-hidden rounded-2xl border border-border bg-surface">
+            <FlowStep
+              step={1}
+              title="Find leads"
+              description="Apollo adds investors to your list. Sending happens in step 3 via Resend."
+            >
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                <Field label="Segment">
+                  <select
+                    className="h-10 w-full min-w-[180px] rounded-xl border border-border bg-surface px-3 text-sm text-text-primary outline-none focus:border-primary/50"
+                    value={apolloSegment}
+                    onChange={(e) => setApolloSegment(e.target.value)}
+                  >
+                    {SEGMENT_OPTIONS.map((seg) => (
+                      <option key={seg} value={seg}>
+                        {SEGMENT_LABELS[seg]}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Leads to fetch">
+                  <input
+                    className="w-full min-w-[160px] rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
+                    type="number"
+                    min={1}
+                    max={500}
+                    value={apolloLimit}
+                    onChange={(e) => setApolloLimit(e.target.value)}
+                  />
+                </Field>
+                <button
+                  type="button"
+                  disabled={apolloBusy || !status.apollo_configured}
+                  className="h-10 shrink-0 rounded-lg border border-border-soft px-4 text-sm font-medium text-text-secondary disabled:opacity-40"
+                  onClick={() => void runApollo(true)}
                 >
-                  <option value="">All segments</option>
-                  {SEGMENT_OPTIONS.map((seg) => (
-                    <option key={seg} value={seg}>
-                      {SEGMENT_LABELS[seg]}
-                    </option>
+                  Preview
+                </button>
+                <button
+                  type="button"
+                  disabled={apolloBusy || !status.apollo_configured}
+                  className="h-10 shrink-0 rounded-lg bg-primary px-4 text-sm font-semibold text-black disabled:opacity-40"
+                  onClick={() => {
+                    setConfirm({
+                      title: "Add Apollo leads?",
+                      body: `Add up to ${apolloLimit || 100} new leads from Apollo to the list?`,
+                      confirmLabel: "Add leads",
+                      action: () => void runApollo(false),
+                    });
+                  }}
+                >
+                  Add leads
+                </button>
+              </div>
+
+              <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+                <p className="text-xs text-text-muted sm:mr-auto sm:max-w-lg">
+                  Priority scrape: Night, Slow, SignalFire, 776, Forerunner, Lerer Hippeau +
+                  operators at Patreon, Strava, Whoop, Peloton, etc.
+                </p>
+                <button
+                  type="button"
+                  disabled={apolloBusy || !status.apollo_configured}
+                  className="h-10 shrink-0 rounded-lg border border-primary/40 px-4 text-sm font-medium text-primary disabled:opacity-40"
+                  onClick={() => void runApollo(true, "priority")}
+                >
+                  Preview priority
+                </button>
+                <button
+                  type="button"
+                  disabled={apolloBusy || !status.apollo_configured}
+                  className="h-10 shrink-0 rounded-lg border border-primary/40 bg-primary/10 px-4 text-sm font-semibold text-primary disabled:opacity-40"
+                  onClick={() => {
+                    setConfirm({
+                      title: "Scrape priority targets?",
+                      body: `Search Apollo for tier-1/2 funds and strategic operator angels, adding up to ${apolloLimit || 100} new leads?`,
+                      confirmLabel: "Scrape & add",
+                      action: () => void runApollo(false, "priority"),
+                    });
+                  }}
+                >
+                  Scrape priority
+                </button>
+              </div>
+
+              <div className="mt-6 rounded-xl border border-border-soft bg-surface-elevated/30 p-4">
+                <h3 className="text-sm font-semibold text-text-primary">Search by name</h3>
+                <p className="mt-1 text-xs text-text-muted">
+                  One person per line:{" "}
+                  <code className="text-[11px]">Name | Company | Title</code>
+                </p>
+                <textarea
+                  className="mt-3 min-h-[160px] w-full rounded-xl border border-border bg-surface px-3 py-2.5 font-mono text-xs text-text-primary outline-none focus:border-primary/50"
+                  value={namedTargets}
+                  onChange={(e) => setNamedTargets(e.target.value)}
+                  placeholder={"Sam Lessin | Slow Ventures\nChris Farmer | SignalFire | Partner"}
+                  spellCheck={false}
+                />
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {NAMED_TARGET_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      className="rounded-full border border-border-soft px-2.5 py-1 text-[11px] font-medium text-text-secondary hover:border-primary/40 hover:text-primary"
+                      onClick={() => setNamedTargets(preset.lines)}
+                    >
+                      {preset.label}
+                    </button>
                   ))}
-                </select>
-              </Field>
-              <button
-                type="button"
-                disabled={busy || apiTemplateStale}
-                className="h-10 rounded-lg border border-border-soft px-4 text-sm font-medium text-text-secondary disabled:opacity-40"
-                onClick={() => void post("send", true)}
-              >
-                Preview count (dry run)
-              </button>
-              <button
-                type="button"
-                disabled={
-                  busy || !status.resend_configured || status.pending_count === 0 || apiTemplateStale
-                }
-                className="h-10 rounded-lg bg-primary px-5 text-sm font-semibold text-black disabled:opacity-40"
-                onClick={() => {
-                  const segLabel = sendSegment
-                    ? `the ${SEGMENT_LABELS[sendSegment] ?? sendSegment} segment`
-                    : "all segments";
-                  setConfirm({
-                    title: "Send investor emails?",
-                    body: `Send investor email to ${limit.trim() || "all"} pending contacts in ${segLabel}? This uses Resend and cannot be undone.`,
-                    confirmLabel: "Send",
-                    variant: "danger",
-                    action: () => void post("send", false),
-                  });
-                }}
-              >
-                {sendSegment ? `Send to ${SEGMENT_LABELS[sendSegment]}` : "Send to all pending"}
-              </button>
-            </div>
+                  {(
+                    [
+                      ["signalfire_full", "+ SignalFire full team"],
+                      ["776_full", "+ 776 full team"],
+                      ["forerunner_full", "+ Forerunner full team"],
+                      ["lerer_full", "+ Lerer Hippeau full team"],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className="rounded-full border border-border-soft px-2.5 py-1 text-[11px] font-medium text-text-muted hover:text-text-secondary"
+                      onClick={() =>
+                        setNamedTargets((current) =>
+                          mergeNamedTargetLines(
+                            current,
+                            NAMED_TARGET_PRESETS.find((p) => p.id === id)!.lines,
+                          ),
+                        )
+                      }
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-2 text-[11px] text-text-muted">
+                  {countNamedTargetLines(namedTargets)} people · preset replaces list, + appends
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={apolloBusy || !status.apollo_configured || !namedTargets.trim()}
+                    className="h-9 rounded-lg border border-border-soft px-3 text-sm font-medium text-text-secondary disabled:opacity-40"
+                    onClick={() => void runApollo(true, "named")}
+                  >
+                    Preview names
+                  </button>
+                  <button
+                    type="button"
+                    disabled={apolloBusy || !status.apollo_configured || !namedTargets.trim()}
+                    className="h-9 rounded-lg bg-primary px-3 text-sm font-semibold text-black disabled:opacity-40"
+                    onClick={() => {
+                      const lines = countNamedTargetLines(namedTargets);
+                      setConfirm({
+                        title: "Add named leads?",
+                        body: `Look up ${lines} people on Apollo and add any new matches to the list?`,
+                        confirmLabel: "Add to list",
+                        action: () => void runApollo(false, "named"),
+                      });
+                    }}
+                  >
+                    Add to list
+                  </button>
+                </div>
+              </div>
 
-            {result ? (
-              <p className="mt-4 text-sm text-text-secondary">
-                {result.queued
-                  ? `Queued ${result.candidates} emails — sending in background via Resend.`
-                  : result.dry_run
-                    ? `Dry run: would send to ${result.candidates} contacts.`
-                    : `Sent ${result.sent}, failed ${result.failed}.`}
+              {apolloResult ? (
+                <ApolloResultSummary result={apolloResult} />
+              ) : null}
+            </FlowStep>
+
+            <FlowStep
+              step={2}
+              title="Compose intro"
+              description={
+                <>
+                  Plain intro to book 20-min calls. From{" "}
+                  <code className="text-xs">{VC_OUTREACH_FROM_EMAIL}</code>, CC{" "}
+                  <code className="text-xs">{VC_OUTREACH_CC}</code>.
+                </>
+              }
+            >
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <Field label="ARR (USD)">
+                  <input
+                    className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
+                    type="number"
+                    min={0}
+                    value={arrUsd}
+                    onChange={(e) => setArrUsd(Number(e.target.value) || 0)}
+                  />
+                </Field>
+                <Field label="Accounts">
+                  <input
+                    className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
+                    type="number"
+                    min={0}
+                    value={accounts}
+                    onChange={(e) => setAccounts(Number(e.target.value) || 0)}
+                  />
+                </Field>
+                <Field label="Weeks live">
+                  <input
+                    className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
+                    type="number"
+                    min={1}
+                    value={weeksLive}
+                    onChange={(e) => setWeeksLive(Number(e.target.value) || 1)}
+                  />
+                </Field>
+                <Field label="Reply-to">
+                  <input
+                    className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
+                    type="email"
+                    value={replyTo}
+                    onChange={(e) => setReplyTo(e.target.value)}
+                  />
+                </Field>
+                <Field label="Send limit (optional)">
+                  <input
+                    className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
+                    type="number"
+                    min={1}
+                    max={500}
+                    placeholder="All pending"
+                    value={limit}
+                    onChange={(e) => setLimit(e.target.value)}
+                  />
+                </Field>
+              </div>
+
+              <p className="mt-4 text-sm font-medium text-text-secondary">
+                Subject: <span className="text-text-primary">{preview.subject}</span>
               </p>
-            ) : null}
-          </section>
 
-          <PipelineSection />
+              <div className="mt-4 overflow-hidden rounded-xl border border-border bg-[#0a0a0a]">
+                <iframe
+                  title="Email preview"
+                  className="h-[420px] w-full border-0 bg-white"
+                  srcDoc={preview.html}
+                />
+              </div>
+            </FlowStep>
+
+            <FlowStep
+              step={3}
+              title="Send"
+              description="Test to yourself first, then blast pending contacts in a segment or all at once."
+            >
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                <Field label="Test inbox">
+                  <input
+                    className="w-full min-w-[240px] rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
+                    type="email"
+                    placeholder="you@fitfo.app"
+                    value={testEmail}
+                    onChange={(e) => setTestEmail(e.target.value)}
+                  />
+                </Field>
+                <button
+                  type="button"
+                  disabled={busy || !testEmail.trim() || !status.resend_configured || apiTemplateStale}
+                  className="h-10 shrink-0 rounded-lg border border-border-soft px-4 text-sm font-medium text-text-secondary disabled:opacity-40"
+                  onClick={() => void post("test")}
+                >
+                  Send test
+                </button>
+              </div>
+
+              <div className="mt-5 flex flex-wrap items-end gap-3">
+                <Field label="Send to segment">
+                  <select
+                    className="h-10 min-w-[200px] rounded-xl border border-border bg-surface px-3 text-sm text-text-primary outline-none focus:border-primary/50"
+                    value={sendSegment}
+                    onChange={(e) => setSendSegment(e.target.value)}
+                  >
+                    <option value="">All segments</option>
+                    {SEGMENT_OPTIONS.map((seg) => (
+                      <option key={seg} value={seg}>
+                        {SEGMENT_LABELS[seg]}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <button
+                  type="button"
+                  disabled={busy || apiTemplateStale}
+                  className="h-10 rounded-lg border border-border-soft px-4 text-sm font-medium text-text-secondary disabled:opacity-40"
+                  onClick={() => void post("send", true)}
+                >
+                  Preview count
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    busy ||
+                    !status.resend_configured ||
+                    status.pending_count === 0 ||
+                    apiTemplateStale
+                  }
+                  className="h-10 rounded-lg bg-primary px-5 text-sm font-semibold text-black disabled:opacity-40"
+                  onClick={() => {
+                    const segLabel = sendSegment
+                      ? `the ${SEGMENT_LABELS[sendSegment] ?? sendSegment} segment`
+                      : "all segments";
+                    setConfirm({
+                      title: "Send investor emails?",
+                      body: `Send investor email to ${limit.trim() || "all"} pending contacts in ${segLabel}? This uses Resend and cannot be undone.`,
+                      confirmLabel: "Send",
+                      variant: "danger",
+                      action: () => void post("send", false),
+                    });
+                  }}
+                >
+                  {sendSegment ? `Send to ${SEGMENT_LABELS[sendSegment]}` : "Send to all pending"}
+                </button>
+              </div>
+
+              {result ? (
+                <p className="mt-4 rounded-lg bg-surface-elevated/50 px-3 py-2 text-sm text-text-secondary">
+                  {result.queued
+                    ? `Queued ${result.candidates} emails — sending in background via Resend.`
+                    : result.dry_run
+                      ? `Dry run: would send to ${result.candidates} contacts.`
+                      : `Sent ${result.sent}, failed ${result.failed}.`}
+                </p>
+              ) : null}
+            </FlowStep>
+
+            <FlowStep
+              step={4}
+              title="All leads"
+              description="Your full investor list — update status, follow-ups, and notes as replies come in."
+              last
+            >
+              <PipelineSection refreshKey={pipelineRefreshKey} />
+            </FlowStep>
+          </div>
         </>
       ) : null}
 
@@ -788,7 +722,98 @@ export default function AdminVcOutreachPage() {
 const INPUT_SM =
   "rounded-lg border border-border bg-surface px-2 py-1.5 text-xs text-text-primary outline-none focus:border-primary/50";
 
-function PipelineSection() {
+function FlowStep({
+  step,
+  title,
+  description,
+  children,
+  last = false,
+}: {
+  step: number;
+  title: string;
+  description: ReactNode;
+  children: ReactNode;
+  last?: boolean;
+}) {
+  return (
+    <section
+      className={`px-4 py-6 sm:px-6 sm:py-7 ${last ? "" : "border-b border-border-soft"}`}
+    >
+      <div className="flex gap-4">
+        <div className="flex shrink-0 flex-col items-center pt-0.5">
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/15 font-display text-sm font-bold text-primary">
+            {step}
+          </span>
+          {!last ? (
+            <span className="mt-2 hidden w-px flex-1 bg-border-soft sm:block" aria-hidden />
+          ) : null}
+        </div>
+        <div className="min-w-0 flex-1">
+          <h2 className="font-display text-lg font-bold text-text-primary">{title}</h2>
+          <p className="mt-1 text-sm text-text-muted">{description}</p>
+          <div className="mt-5">{children}</div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function ApolloResultSummary({ result }: { result: ApolloImportResult }) {
+  return (
+    <div className="mt-4 space-y-2 rounded-lg bg-surface-elevated/50 px-3 py-3 text-sm text-text-secondary">
+      <p>
+        {result.dry_run ? "Preview" : "Added"}: {result.dry_run ? "would add" : "added"}{" "}
+        {result.added} leads ({result.enriched} with email, {result.skipped_existing} already in
+        list
+        {result.skipped_invalid ? `, ${result.skipped_invalid} invalid` : ""}
+        {result.cached ? `, ${result.cached} from cache` : ""}
+        ).
+        {result.mode === "named" ? (
+          <>
+            {" "}
+            Matched {result.targets_matched ?? 0} of {result.targets_requested ?? 0} names.
+          </>
+        ) : result.mode === "priority" ? (
+          <>
+            {" "}
+            Scanned {result.jobs_scanned ?? 0} priority target
+            {(result.jobs_scanned ?? 0) === 1 ? "" : "s"}.
+          </>
+        ) : (
+          <>
+            {" "}
+            Apollo pages {result.start_page}
+            {result.end_page !== result.start_page ? `–${result.end_page}` : ""}
+            {result.dry_run
+              ? ` — next import starts at page ${result.next_page}`
+              : ` — next run starts at page ${result.next_page}`}
+            .
+          </>
+        )}
+      </p>
+      {result.unmatched_targets?.length ? (
+        <p className="text-amber-300">No match: {result.unmatched_targets.join("; ")}</p>
+      ) : null}
+      {result.sample?.length ? (
+        <ul className="list-inside list-disc text-text-muted">
+          {result.sample.slice(0, 10).map((row) => (
+            <li key={`${row.email}-${row.search_target ?? row.fund_name}`}>
+              {row.first_name}
+              {row.title ? ` (${row.title})` : ""} ·{" "}
+              {row.search_query ? `${row.search_query} · ` : ""}
+              {row.fitfo_target_label
+                ? `${row.fitfo_target_label}${row.fitfo_target_tier ? ` (T${row.fitfo_target_tier})` : ""} · `
+                : ""}
+              {row.fund_name || "Unknown fund"} · {row.email}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function PipelineSection({ refreshKey }: { refreshKey: number }) {
   const [contacts, setContacts] = useState<PipelineContact[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -814,7 +839,7 @@ function PipelineSection() {
 
   useEffect(() => {
     void loadContacts();
-  }, [loadContacts]);
+  }, [loadContacts, refreshKey]);
 
   const saveContact = useCallback(
     async (email: string, updates: Partial<PipelineContact>) => {
@@ -868,17 +893,14 @@ function PipelineSection() {
   );
 
   return (
-    <section className="mt-6 rounded-2xl border border-border bg-surface p-4 sm:p-5">
+    <>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="font-display text-lg font-bold text-text-primary">Pipeline</h2>
-          <p className="mt-1 text-sm text-text-muted">
-            {visible.length} of {contacts.length} investors
-            {committedUsd > 0
-              ? ` · $${committedUsd.toLocaleString("en-US")} committed/wired`
-              : ""}
-          </p>
-        </div>
+        <p className="text-sm text-text-muted">
+          {visible.length} of {contacts.length} investors
+          {committedUsd > 0
+            ? ` · $${committedUsd.toLocaleString("en-US")} committed/wired`
+            : ""}
+        </p>
         <button
           type="button"
           disabled={loading}
@@ -929,9 +951,9 @@ function PipelineSection() {
       </div>
 
       {loading ? (
-        <p className="mt-4 text-sm text-text-muted">Loading pipeline…</p>
+        <p className="mt-4 text-sm text-text-muted">Loading leads…</p>
       ) : (
-        <div className="mt-4 max-h-[560px] overflow-auto rounded-xl border border-border">
+        <div className="mt-4 overflow-x-auto rounded-xl border border-border">
           <table className="w-full min-w-[1100px] border-collapse text-left text-xs">
             <thead className="sticky top-0 bg-surface">
               <tr className="border-b border-border text-[11px] uppercase tracking-wide text-text-muted">
@@ -1042,7 +1064,7 @@ function PipelineSection() {
           </table>
         </div>
       )}
-    </section>
+    </>
   );
 }
 
