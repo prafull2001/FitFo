@@ -171,7 +171,7 @@ def build_investor_email_html(
       coaching/programs and fans get personalized AI-generated training inside the app.
     </p>
     <p style="margin:0 0 16px;">
-      We launched {weeks} weeks ago and hit <strong>{arr_label} ARR</strong> with
+      We did it in {weeks} weeks: <strong>{arr_label} ARR</strong> with
       <strong>{accounts_label} accounts</strong>, driven by creator-led distribution
       with <strong>$0 CAC</strong> and <strong>$0 marketing spend</strong>.
       We're now opening a raise to scale creator acquisition, retention, and engineering.
@@ -208,7 +208,7 @@ def build_investor_email_text(
         f"I'm Arjun, cofounder/CTO of FitFo.\n\n"
         f"We're building the fitness creator marketplace where creators can launch paid "
         f"coaching/programs and fans get personalized AI-generated training inside the app.\n\n"
-        f"We launched {weeks} weeks ago and hit {arr_label} ARR with {accounts_label} accounts, "
+        f"We did it in {weeks} weeks: {arr_label} ARR with {accounts_label} accounts, "
         f"driven by creator-led distribution with $0 CAC and $0 marketing spend. "
         f"We're now opening a raise to scale creator acquisition, retention, and engineering.\n\n"
         f"I thought {fund} could be a strong fit given your focus on consumer, marketplaces, "

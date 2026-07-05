@@ -16,6 +16,16 @@ class VcOutreachTests(unittest.TestCase):
         self.assertIn("0 CAC", subject)
         self.assertIn("20 min", subject)
 
+    def test_email_html_has_no_schedule_button(self):
+        html = vo.build_investor_email_html(
+            first_name="Alex",
+            fund_name="Accel",
+            metrics=vo.OutreachMetrics(),
+        )
+        self.assertNotIn("Schedule 20 minutes", html)
+        self.assertNotIn("Schedule here", html)
+        self.assertIn("Just reply to this email", html)
+
     def test_email_text_matches_meeting_copy(self):
         text = vo.build_investor_email_text(
             first_name="Alex",
@@ -26,6 +36,7 @@ class VcOutreachTests(unittest.TestCase):
         self.assertIn("cofounder/CTO of FitFo", text)
         self.assertIn("$0 CAC", text)
         self.assertIn("$0 marketing spend", text)
+        self.assertIn("We did it in 6 weeks", text)
         self.assertIn("opening a raise", text)
         self.assertNotIn("pre-seed", text.lower())
         self.assertNotIn("Schedule here", text)

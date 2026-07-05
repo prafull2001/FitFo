@@ -7,11 +7,12 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: Request) {
   if (!(await isAdminAuthenticated())) {
     return adminUnauthorizedResponse();
   }
-  return proxyAdminApi("/admin/vc-outreach");
+  const url = new URL(request.url);
+  return proxyAdminApi(`/admin/vc-outreach${url.search}`);
 }
 
 export async function POST(request: Request) {
