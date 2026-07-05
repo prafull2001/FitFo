@@ -24,15 +24,12 @@ import { getBrandAccent } from "./WorkoutCard";
 import {
   buildQuickStartScheduleTarget,
   buildTemplateScheduleTargets,
-  countScheduleChoicesByCategory,
   filterScheduleChoices,
   formatScheduleChoiceMeta,
   getScheduleOptionCategory,
   mergeScheduleChoices,
   QUICK_START_SCHEDULE_ID,
-  SCHEDULE_WORKOUT_FILTERS,
   scheduleTargetsMatch,
-  type ScheduleWorkoutCategory,
   type ScheduleWorkoutTarget,
 } from "../lib/scheduleWorkoutPicker";
 import {
@@ -215,7 +212,6 @@ export function ScheduleWorkoutModal({
     defaultScheduleTimeMinutes,
   );
   const [searchQuery, setSearchQuery] = useState("");
-  const [activeFilter, setActiveFilter] = useState<ScheduleWorkoutCategory>("all");
 
   const savedWorkoutOptions = useMemo(
     () => workoutOptions.filter((option) => !isPlaceholderTarget(option)),
@@ -247,37 +243,21 @@ export function ScheduleWorkoutModal({
     templateOptions,
   ]);
 
-  const categoryCounts = useMemo(
-    () => countScheduleChoicesByCategory(scheduleChoices, pastWorkoutOptions),
-    [pastWorkoutOptions, scheduleChoices],
-  );
-
-  const visibleFilters = useMemo(
-    () =>
-      SCHEDULE_WORKOUT_FILTERS.filter(
-        (filter) =>
-          filter.id === "all" ||
-          categoryCounts[filter.id as Exclude<ScheduleWorkoutCategory, "all">] > 0,
-      ),
-    [categoryCounts],
-  );
-
   const filteredChoices = useMemo(
     () =>
       filterScheduleChoices({
         choices: scheduleChoices,
         pastOptions: pastWorkoutOptions,
         query: searchQuery,
-        category: activeFilter,
+        category: "all",
       }),
-    [activeFilter, pastWorkoutOptions, scheduleChoices, searchQuery],
+    [pastWorkoutOptions, scheduleChoices, searchQuery],
   );
 
   useEffect(() => {
     if (visible && !wasVisibleRef.current) {
       setStep(initialStep);
       setSearchQuery("");
-      setActiveFilter("all");
     }
     if (visible && !wasVisibleRef.current && initialTarget) {
       setSelectedTarget(
@@ -643,41 +623,6 @@ export function ScheduleWorkoutModal({
                   ) : null}
                 </View>
 
-                {visibleFilters.length > 1 ? (
-                  <ScrollView
-                    horizontal
-                    nestedScrollEnabled
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.filterRow}
-                    style={styles.filterScroll}
-                  >
-                    {visibleFilters.map((filter) => {
-                      const isActive = activeFilter === filter.id;
-                      return (
-                        <Pressable
-                          key={filter.id}
-                          accessibilityRole="button"
-                          accessibilityState={{ selected: isActive }}
-                          onPress={() => setActiveFilter(filter.id)}
-                          style={[
-                            styles.filterPill,
-                            isActive ? styles.filterPillActive : null,
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.filterPillText,
-                              isActive ? styles.filterPillTextActive : null,
-                            ]}
-                          >
-                            {filter.label}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </ScrollView>
-                ) : null}
-
                 <ScrollView
                   nestedScrollEnabled
                   showsVerticalScrollIndicator={false}
@@ -862,11 +807,14 @@ export function ScheduleWorkoutModal({
   );
 }
 
-const createStyles = (theme: ReturnType<typeof getTheme>) =>
-  StyleSheet.create({
+const createStyles = (theme: ReturnType<typeof getTheme>) => {
+  const modalSurface =
+    theme.mode === "dark" ? "#1A1A1A" : theme.colors.surface;
+
+  return StyleSheet.create({
     pageRoot: {
       flex: 1,
-      backgroundColor: theme.mode === "dark" ? "#0B0B0B" : theme.colors.background,
+      backgroundColor: modalSurface,
     },
     pageSafeArea: {
       flex: 1,
@@ -991,12 +939,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     workoutPickerShell: {
       flex: 1,
-      borderRadius: 18,
-      backgroundColor:
-        theme.mode === "dark" ? "#1A1A1A" : theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      padding: 12,
       gap: 10,
     },
     searchBar: {
@@ -1030,45 +972,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     searchClearButtonPressed: {
       opacity: 0.75,
-    },
-    filterScroll: {
-      flexGrow: 0,
-      flexShrink: 0,
-      maxHeight: 36,
-    },
-    filterRow: {
-      alignItems: "center",
-      flexDirection: "row",
-      gap: 8,
-      paddingBottom: 2,
-    },
-    filterPill: {
-      alignSelf: "flex-start",
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.05)"
-          : theme.colors.surfaceMuted,
-      borderColor: theme.colors.borderSoft,
-      borderRadius: 999,
-      borderWidth: 1,
-      paddingHorizontal: 12,
-      paddingVertical: 7,
-    },
-    filterPillActive: {
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.16)"
-          : "rgba(71, 88, 240, 0.1)",
-      borderColor: theme.colors.primary,
-    },
-    filterPillText: {
-      color: theme.colors.textMuted,
-      fontFamily: "Satoshi-Bold",
-      fontSize: 12,
-      fontWeight: "700",
-    },
-    filterPillTextActive: {
-      color: theme.colors.primary,
     },
     workoutListScroll: {
       flex: 1,
@@ -1179,7 +1082,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 10,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: theme.colors.borderSoft,
-      backgroundColor: theme.mode === "dark" ? "#0B0B0B" : theme.colors.background,
+      backgroundColor: modalSurface,
     },
     primaryButton: {
       alignItems: "center",
@@ -1229,3 +1132,4 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textMuted,
     },
   });
+};

@@ -72,6 +72,7 @@ import {
   type ManageProMenuAction,
 } from "./src/components/ManageProMenuModal";
 import { RemoveWorkoutConfirmModal } from "./src/components/RemoveWorkoutConfirmModal";
+import { UnscheduleWorkoutConfirmModal } from "./src/components/UnscheduleWorkoutConfirmModal";
 import { FirstHubTipModal } from "./src/components/FirstHubTipModal";
 import { PostPaywallWelcomeModal } from "./src/components/PostPaywallWelcomeModal";
 import { CoachProUnlockedModal } from "./src/components/CoachProUnlockedModal";
@@ -1108,6 +1109,12 @@ export default function App() {
     afterConfirm?: () => void;
   } | null>(null);
   const [isRemovingSavedWorkout, setIsRemovingSavedWorkout] = useState(false);
+  const [unscheduleWorkoutConfirm, setUnscheduleWorkoutConfirm] = useState<{
+    scheduledWorkoutId: string;
+    workoutTitle?: string;
+    afterConfirm?: () => void;
+  } | null>(null);
+  const [isUnschedulingWorkout, setIsUnschedulingWorkout] = useState(false);
   const [isUpgradePaywallVisible, setIsUpgradePaywallVisible] = useState(false);
   // Which soft gate opened the upgrade sheet, so the paywall can lead with
   // context ("You've hit your free limit") instead of a generic pitch.
@@ -4115,44 +4122,63 @@ export default function App() {
         return;
       }
 
-      Alert.alert(
-        "Unschedule this workout?",
-        "It will be removed from your calendar. Saved copies stay in your library.",
-        [
-          { text: "Cancel", style: "cancel" },
-          {
-            text: "Unschedule",
-            style: "destructive",
-            onPress: () => {
-              options?.afterConfirm?.();
+      dismissHubQuickAccessSheets();
 
-              let previous: ScheduledWorkoutRecord[] = [];
-              setScheduledWorkouts((current) => {
-                previous = current;
-                return current.filter((item) => item.id !== scheduledWorkoutId);
-              });
-              setScheduledWorkoutsError(null);
-              void cancelWorkoutReminder(scheduledWorkoutId);
-
-              void deleteScheduledWorkout(accessToken, scheduledWorkoutId)
-                .then(() => {
-                  setScheduledWorkoutsError(null);
-                })
-                .catch((error) => {
-                  setScheduledWorkouts(previous);
-                  setScheduledWorkoutsError(
-                    error instanceof Error
-                      ? error.message
-                      : "Unable to remove that scheduled workout.",
-                  );
-                });
-            },
-          },
-        ],
+      const scheduled = scheduledWorkouts.find((item) => item.id === scheduledWorkoutId);
+      const routine = savedWorkouts.find(
+        (item) =>
+          item.scheduledWorkoutId === scheduledWorkoutId ||
+          item.id === scheduledWorkoutId,
       );
+
+      setUnscheduleWorkoutConfirm({
+        scheduledWorkoutId,
+        workoutTitle: routine?.title ?? scheduled?.title,
+        afterConfirm: options?.afterConfirm,
+      });
     },
-    [accessToken],
+    [
+      accessToken,
+      dismissHubQuickAccessSheets,
+      savedWorkouts,
+      scheduledWorkouts,
+    ],
   );
+
+  const handleConfirmUnscheduleWorkout = useCallback(() => {
+    if (!accessToken || !unscheduleWorkoutConfirm) {
+      return;
+    }
+
+    const { scheduledWorkoutId, afterConfirm } = unscheduleWorkoutConfirm;
+    afterConfirm?.();
+
+    let previous: ScheduledWorkoutRecord[] = [];
+    setScheduledWorkouts((current) => {
+      previous = current;
+      return current.filter((item) => item.id !== scheduledWorkoutId);
+    });
+    setScheduledWorkoutsError(null);
+    setIsUnschedulingWorkout(true);
+    void cancelWorkoutReminder(scheduledWorkoutId);
+
+    void deleteScheduledWorkout(accessToken, scheduledWorkoutId)
+      .then(() => {
+        setScheduledWorkoutsError(null);
+        setUnscheduleWorkoutConfirm(null);
+      })
+      .catch((error) => {
+        setScheduledWorkouts(previous);
+        setScheduledWorkoutsError(
+          error instanceof Error
+            ? error.message
+            : "Unable to remove that scheduled workout.",
+        );
+      })
+      .finally(() => {
+        setIsUnschedulingWorkout(false);
+      });
+  }, [accessToken, unscheduleWorkoutConfirm]);
 
   const handleUpdateSavedRoutine = useCallback(
     (updates: SavedRoutineUpdate) => {
@@ -8502,6 +8528,19 @@ export default function App() {
         themeMode={themeMode}
         visible={removeSavedWorkoutConfirm != null}
         workoutTitle={removeSavedWorkoutConfirm?.workoutTitle}
+      />
+
+      <UnscheduleWorkoutConfirmModal
+        isUnscheduling={isUnschedulingWorkout}
+        onCancel={() => {
+          if (!isUnschedulingWorkout) {
+            setUnscheduleWorkoutConfirm(null);
+          }
+        }}
+        onConfirm={handleConfirmUnscheduleWorkout}
+        themeMode={themeMode}
+        visible={unscheduleWorkoutConfirm != null}
+        workoutTitle={unscheduleWorkoutConfirm?.workoutTitle}
       />
 
       <FirstHubTipModal

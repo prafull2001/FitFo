@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, Mapping, Optional
 from urllib.parse import quote
 
@@ -22,11 +22,21 @@ _ACTIVE_SUB_IDS = frozenset(
 )
 _ACTIVE_TRIAL_IDS = frozenset({"active_trials", "trials"})
 
+# FitFo Pro list price used for admin MRR/ARR (paying subs only; trials excluded).
+FITFO_SUBSCRIPTION_MRR_CENTS = 600  # $6/mo
+
+_PRODUCT_MRR_CENTS: Dict[str, int] = {
+    "fitfo_premium_monthly": FITFO_SUBSCRIPTION_MRR_CENTS,
+    "fitfo_premium_annual": 333,  # $39.99/yr normalized to monthly
+}
+_DEFAULT_MONTHLY_MRR_CENTS = FITFO_SUBSCRIPTION_MRR_CENTS
+
 
 def _v2_secret_api_key() -> str:
     for name in (
         "REVENUECAT_V2_SECRET_API_KEY",
         "REVENUECAT_CHARTS_SECRET_API_KEY",
+        "REVENUECAT_SECRET_API_KEY",
     ):
         value = (os.environ.get(name) or "").strip()
         if value:
@@ -34,20 +44,20 @@ def _v2_secret_api_key() -> str:
     return ""
 
 
-def _project_id() -> str:
+def _project_id_from_env() -> str:
     return (os.environ.get("REVENUECAT_PROJECT_ID") or "").strip()
 
 
 def is_configured() -> bool:
-    return bool(_v2_secret_api_key() and _project_id())
+    return bool(_v2_secret_api_key() or _project_id_from_env())
 
 
 def _empty_metrics(*, configured: bool, error: Optional[str] = None) -> Dict[str, Any]:
     out: Dict[str, Any] = {
         "available": False,
         "configured": configured,
-        "project_id": _project_id() or None,
-        "dashboard_url": _dashboard_url(),
+        "project_id": _project_id_from_env() or None,
+        "dashboard_url": _dashboard_url(None),
         "active_subscriptions": None,
         "active_trials": None,
         "mrr_cents": None,
@@ -61,11 +71,55 @@ def _empty_metrics(*, configured: bool, error: Optional[str] = None) -> Dict[str
     return out
 
 
-def _dashboard_url() -> Optional[str]:
-    project_id = _project_id()
+def _dashboard_url(project_id: Optional[str]) -> Optional[str]:
+    resolved = (project_id or _project_id_from_env() or "").strip()
+    if not resolved:
+        return "https://app.revenuecat.com/overview"
+    return f"https://app.revenuecat.com/projects/{quote(resolved, safe='')}/overview"
+
+
+def _product_mrr_cents(product_id: Optional[str]) -> int:
+    clean = str(product_id or "").strip().lower()
+    if clean in _PRODUCT_MRR_CENTS:
+        return _PRODUCT_MRR_CENTS[clean]
+    if "annual" in clean or "year" in clean:
+        return _PRODUCT_MRR_CENTS["fitfo_premium_annual"]
+    return _DEFAULT_MONTHLY_MRR_CENTS
+
+
+def _resolve_project_id(secret: str) -> tuple[Optional[str], Optional[str]]:
+    explicit = _project_id_from_env()
+    if explicit:
+        return explicit, None
+
+    url = f"{RC_V2_API_BASE}/projects"
+    try:
+        with httpx.Client(timeout=httpx.Timeout(15.0, connect=5.0)) as client:
+            response = client.get(url, headers=_auth_headers(secret))
+            response.raise_for_status()
+            body = response.json()
+    except httpx.HTTPStatusError as exc:
+        detail = exc.response.text.strip()[:200] if exc.response is not None else ""
+        message = f"projects HTTP {exc.response.status_code}"
+        if detail:
+            message = f"{message}: {detail}"
+        return None, message
+    except Exception as exc:
+        return None, str(exc)[:200]
+
+    items = body.get("items") if isinstance(body, dict) else None
+    if not isinstance(items, list) or not items:
+        return None, "No RevenueCat projects found for this API key"
+
+    project_id = str(items[0].get("id") or "").strip()
     if not project_id:
-        return None
-    return f"https://app.revenuecat.com/projects/{quote(project_id, safe='')}/overview"
+        return None, "RevenueCat projects response missing id"
+    if len(items) > 1:
+        _LOG.info(
+            "Multiple RevenueCat projects found; using %s (set REVENUECAT_PROJECT_ID to override)",
+            project_id,
+        )
+    return project_id, None
 
 
 def _auth_headers(secret: str) -> Dict[str, str]:
@@ -125,6 +179,19 @@ def _pick_metric(metric_map: Mapping[str, Any], ids: frozenset[str]) -> Any:
         if metric_id in metric_map:
             return metric_map[metric_id]
     return None
+
+
+def _apply_fitfo_list_price_mrr(
+    *,
+    active_subscriptions: Optional[int],
+    mrr_cents: Optional[int],
+    arr_cents: Optional[int],
+) -> tuple[Optional[int], Optional[int]]:
+    """Admin dashboard MRR = paying active subs × $6/mo (trials excluded upstream)."""
+    if active_subscriptions is not None and active_subscriptions > 0:
+        derived_mrr = active_subscriptions * FITFO_SUBSCRIPTION_MRR_CENTS
+        return derived_mrr, derived_mrr * 12
+    return mrr_cents, arr_cents
 
 
 def _fetch_overview(secret: str, project_id: str) -> tuple[Optional[Dict[str, Any]], Optional[str]]:
@@ -195,49 +262,142 @@ def _fetch_revenue_total(
     return cents, None
 
 
-def get_revenuecat_business_metrics() -> Dict[str, Any]:
-    """Pull FitFo app subscription metrics from RevenueCat Charts API v2."""
-    project_id = _project_id()
-    secret = _v2_secret_api_key()
-    if not secret or not project_id:
-        return _empty_metrics(configured=False)
-
-    overview_body, overview_error = _fetch_overview(secret, project_id)
-    if overview_error or overview_body is None:
-        return _empty_metrics(configured=True, error=overview_error or "overview failed")
-
-    metric_map = _metric_map(overview_body.get("metrics") or [])
-    mrr_cents = _money_metric_to_cents(_pick_metric(metric_map, _MRR_IDS))
-    arr_cents = _money_metric_to_cents(_pick_metric(metric_map, _ARR_IDS))
-    if arr_cents is None and mrr_cents is not None:
-        arr_cents = mrr_cents * 12
-
-    active_subscriptions = _count_metric(_pick_metric(metric_map, _ACTIVE_SUB_IDS))
-    active_trials = _count_metric(_pick_metric(metric_map, _ACTIVE_TRIAL_IDS))
-
-    end = date.today()
-    start = end - timedelta(days=6)
-    revenue_7d_cents, revenue_error = _fetch_revenue_total(
-        secret,
-        project_id,
-        start=start,
-        end=end,
+def _fetch_db_mirror_metrics() -> Optional[Dict[str, Any]]:
+    """Estimate app subscription metrics from the webhook mirror table."""
+    from app.services.supabase_db import (
+        SupabaseNotConfiguredError,
+        _revenuecat_row_is_active_subscriber,
+        get_supabase,
     )
-    if revenue_error:
-        _LOG.info("RevenueCat 7d revenue skipped: %s", revenue_error)
 
-    currency = str(overview_body.get("currency") or "USD").lower()
+    try:
+        supa = get_supabase()
+        result = (
+            supa.table("revenuecat_users")
+            .select("subscription_status, product_id, expires_at")
+            .execute()
+        )
+    except SupabaseNotConfiguredError:
+        return None
+    except Exception as exc:
+        _LOG.info("RevenueCat DB mirror unavailable: %s", exc)
+        return None
 
+    rows = result.data or []
+    if not rows:
+        return None
+
+    now = datetime.now(timezone.utc)
+    active_subscriptions = 0
+    active_trials = 0
+    mrr_cents = 0
+
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        status = str(row.get("subscription_status") or "").strip().lower()
+        if not _revenuecat_row_is_active_subscriber(row, now=now):
+            continue
+        if status == "trialing":
+            active_trials += 1
+            continue
+        if status in ("active", "cancelled"):
+            active_subscriptions += 1
+            mrr_cents += _product_mrr_cents(str(row.get("product_id") or ""))
+
+    if active_subscriptions == 0 and active_trials == 0:
+        return None
+
+    mrr_cents, arr_cents = _apply_fitfo_list_price_mrr(
+        active_subscriptions=active_subscriptions,
+        mrr_cents=mrr_cents or None,
+        arr_cents=None,
+    )
     return {
         "available": True,
         "configured": True,
-        "project_id": project_id,
-        "dashboard_url": _dashboard_url(),
+        "project_id": _project_id_from_env() or None,
+        "dashboard_url": _dashboard_url(_project_id_from_env() or None),
         "active_subscriptions": active_subscriptions,
         "active_trials": active_trials,
-        "mrr_cents": mrr_cents,
+        "mrr_cents": mrr_cents or None,
         "arr_cents": arr_cents,
-        "revenue_7d_cents": revenue_7d_cents,
-        "currency": currency,
-        "source": "revenuecat_charts_v2",
+        "revenue_7d_cents": None,
+        "currency": "usd",
+        "source": "revenuecat_db_mirror",
     }
+
+
+def get_revenuecat_business_metrics() -> Dict[str, Any]:
+    """Pull FitFo app subscription metrics from RevenueCat Charts API v2."""
+    secret = _v2_secret_api_key()
+    if secret:
+        project_id, project_error = _resolve_project_id(secret)
+        if project_id:
+            overview_body, overview_error = _fetch_overview(secret, project_id)
+            if overview_body is not None:
+                metric_map = _metric_map(overview_body.get("metrics") or [])
+                mrr_cents = _money_metric_to_cents(_pick_metric(metric_map, _MRR_IDS))
+                arr_cents = _money_metric_to_cents(_pick_metric(metric_map, _ARR_IDS))
+                if arr_cents is None and mrr_cents is not None:
+                    arr_cents = mrr_cents * 12
+
+                active_subscriptions = _count_metric(
+                    _pick_metric(metric_map, _ACTIVE_SUB_IDS)
+                )
+                active_trials = _count_metric(_pick_metric(metric_map, _ACTIVE_TRIAL_IDS))
+
+                mrr_cents, arr_cents = _apply_fitfo_list_price_mrr(
+                    active_subscriptions=active_subscriptions,
+                    mrr_cents=mrr_cents,
+                    arr_cents=arr_cents,
+                )
+
+                end = date.today()
+                start = end - timedelta(days=6)
+                revenue_7d_cents, revenue_error = _fetch_revenue_total(
+                    secret,
+                    project_id,
+                    start=start,
+                    end=end,
+                )
+                if revenue_error:
+                    _LOG.info("RevenueCat 7d revenue skipped: %s", revenue_error)
+
+                currency = str(overview_body.get("currency") or "USD").lower()
+
+                return {
+                    "available": True,
+                    "configured": True,
+                    "project_id": project_id,
+                    "dashboard_url": _dashboard_url(project_id),
+                    "active_subscriptions": active_subscriptions,
+                    "active_trials": active_trials,
+                    "mrr_cents": mrr_cents,
+                    "arr_cents": arr_cents,
+                    "revenue_7d_cents": revenue_7d_cents,
+                    "currency": currency,
+                    "source": "revenuecat_charts_v2",
+                }
+
+            _LOG.info(
+                "RevenueCat Charts overview unavailable (%s); trying DB mirror",
+                overview_error,
+            )
+        elif project_error:
+            _LOG.info(
+                "RevenueCat project resolution failed (%s); trying DB mirror",
+                project_error,
+            )
+
+    mirror = _fetch_db_mirror_metrics()
+    if mirror is not None:
+        return mirror
+
+    if secret:
+        return _empty_metrics(
+            configured=True,
+            error="Charts API unavailable — set a V2 secret key with charts_metrics:overview:read",
+        )
+
+    return _empty_metrics(configured=False)

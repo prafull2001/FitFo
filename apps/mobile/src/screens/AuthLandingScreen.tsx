@@ -1861,7 +1861,14 @@ export function AuthLandingScreen({
                   onEmailLogin ||
                   onUsernameSignup ||
                   onUsernameLogin) ? (
-                  <View style={styles.credentialSwitchRow}>
+                  <View style={styles.credentialAltSection}>
+                    <View style={styles.credentialAltLine} />
+                    <Text style={styles.credentialAltLabel}>
+                      {authMode === "login"
+                        ? "Other ways to sign in"
+                        : "Other ways to sign up"}
+                    </Text>
+                    <View style={styles.credentialSwitchRow}>
                     {(
                       [
                         credentialMethod !== "phone"
@@ -1912,6 +1919,7 @@ export function AuthLandingScreen({
                         <Text style={styles.credentialSwitchBtnText}>{option.label}</Text>
                       </Pressable>
                     ))}
+                    </View>
                   </View>
                 ) : null}
               </View>
@@ -5608,6 +5616,22 @@ function createAuthStyles(colors: AuthColors) {
   credentialSwitchRow: {
     flexDirection: "row",
     gap: 8,
+  },
+  credentialAltSection: {
+    gap: 12,
+    marginTop: 4,
+    width: "100%",
+  },
+  credentialAltLine: {
+    backgroundColor: colors.border,
+    height: 1,
+    width: "100%",
+  },
+  credentialAltLabel: {
+    color: colors.textMuted,
+    fontFamily: F.medium,
+    fontSize: 12,
+    textAlign: "center",
   },
   credentialSwitchBtn: {
     alignItems: "center",

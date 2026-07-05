@@ -86,7 +86,7 @@ export function OtpVerificationScreen({
   }, [sentAt]);
 
   const trimmedCode = code.replace(/\D/g, "").slice(0, 6);
-  const title = intent === "signup" ? "Verify\nYour\nNumber" : "Enter\nYour\nCode";
+  const title = intent === "signup" ? "Verify Your Number" : "Enter Your Code";
 
   return (
     <KeyboardAvoidingView
@@ -116,8 +116,7 @@ export function OtpVerificationScreen({
             {title}
             <Text style={styles.titleDot}>.</Text>
           </Text>
-          <Text style={styles.wordmark}>Fitfo</Text>
-          <Text style={styles.heroCopy}>
+          <Text adjustsFontSizeToFit minimumFontScale={0.85} numberOfLines={1} style={styles.heroCopy}>
             Code sent to <Text style={styles.phoneText}>{phone}</Text>. Check your messages.
           </Text>
         </View>
@@ -284,18 +283,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     titleDot: {
       color: theme.colors.heroDot,
     },
-    wordmark: {
-      color: theme.colors.textMuted,
-      fontSize: 20,
-      fontFamily: "ClashDisplay-Bold",
-      fontWeight: "900",
-      letterSpacing: 0,
-    },
     heroCopy: {
       color: theme.colors.textSecondary,
       fontSize: 15,
       lineHeight: 22,
-      maxWidth: 340,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
     },
     phoneText: {
       color: theme.colors.textPrimary,

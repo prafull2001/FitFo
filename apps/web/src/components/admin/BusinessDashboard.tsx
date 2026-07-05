@@ -112,5 +112,5 @@ export function pillClass(active: boolean): string {
 }
 
 export function stageBadgeClass(): string {
-  return "inline-flex rounded-md border border-border-soft px-2 py-0.5 text-[11px] font-medium text-text-secondary";
+  return "inline-flex whitespace-nowrap rounded-md border border-border-soft px-2 py-0.5 text-[11px] font-medium leading-none text-text-secondary";
 }
