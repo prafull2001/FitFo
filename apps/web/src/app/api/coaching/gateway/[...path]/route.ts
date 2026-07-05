@@ -10,6 +10,22 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const DEFAULT_GATEWAY_TIMEOUT_MS = 20_000;
+const AI_GATEWAY_TIMEOUT_MS = 120_000;
+
+function gatewayTimeoutMs(pathname: string): number {
+  const path = pathname.toLowerCase();
+  if (
+    path.includes("ai-edit") ||
+    path.includes("/programs/generate") ||
+    path.includes("/plan-reviews/") && path.endsWith("/regenerate") ||
+    path.endsWith("/transcribe")
+  ) {
+    return AI_GATEWAY_TIMEOUT_MS;
+  }
+  return DEFAULT_GATEWAY_TIMEOUT_MS;
+}
+
 async function proxy(request: NextRequest, path: string[]): Promise<NextResponse> {
   const pathname = path.map((segment) => encodeURIComponent(segment)).join("/");
   const target = `${coachingApiBaseUrl()}/coaching/${pathname}${request.nextUrl.search}`;
@@ -38,7 +54,7 @@ async function proxy(request: NextRequest, path: string[]): Promise<NextResponse
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20_000);
+  const timer = setTimeout(() => controller.abort(), gatewayTimeoutMs(pathname));
   let upstream: Response;
   try {
     upstream = await fetch(target, { ...init, signal: controller.signal });

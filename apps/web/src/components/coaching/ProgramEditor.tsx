@@ -432,6 +432,7 @@ export function AiProgramEditBox({
           <h3 className="text-[15px] font-semibold text-text-primary">Edit with FitFo</h3>
           <p className="text-[12px] text-text-muted">
             Describe the change in plain English — it only touches what you ask for.
+            {loading ? " This can take up to a minute." : ""}
           </p>
         </div>
       </div>

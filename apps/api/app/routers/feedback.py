@@ -293,3 +293,124 @@ async def submit_exercise_suggestion(
 
     row = (result.data or [{}])[0] if result.data else {}
     return {"ok": True, "id": row.get("id")}
+
+
+class CommunityModeratorApplicationRequest(BaseModel):
+    """Public community moderator application — vetting form for FitFo admins."""
+
+    full_name: str = Field(..., min_length=1, max_length=200)
+    email: str = Field(..., min_length=3, max_length=320)
+    phone: str = Field(..., min_length=5, max_length=60)
+    city: Optional[str] = Field(None, max_length=120)
+    country: Optional[str] = Field(None, max_length=120)
+    timezone: Optional[str] = Field(None, max_length=120)
+    fitfo_username: Optional[str] = Field(None, max_length=80)
+    instagram: Optional[str] = Field(None, max_length=200)
+    tiktok: Optional[str] = Field(None, max_length=200)
+    linkedin: Optional[str] = Field(None, max_length=500)
+    discord: Optional[str] = Field(None, max_length=120)
+    portfolio_url: Optional[str] = Field(None, max_length=1000)
+    why_moderate: str = Field(..., min_length=20, max_length=4000)
+    fitness_background: str = Field(..., min_length=10, max_length=4000)
+    moderation_experience: str = Field(..., min_length=5, max_length=4000)
+    communities_involved: Optional[str] = Field(None, max_length=2000)
+    hours_per_week: str = Field(..., min_length=1, max_length=120)
+    preferred_hours: Optional[str] = Field(None, max_length=500)
+    reference_name: Optional[str] = Field(None, max_length=200)
+    reference_contact: Optional[str] = Field(None, max_length=320)
+    reference_relationship: Optional[str] = Field(None, max_length=200)
+    scenario_spam: str = Field(..., min_length=20, max_length=4000)
+    scenario_conflict: str = Field(..., min_length=20, max_length=4000)
+    scenario_harassment: str = Field(..., min_length=20, max_length=4000)
+    anything_else: Optional[str] = Field(None, max_length=4000)
+    read_community_rules: bool = Field(...)
+    agree_guidelines: bool = Field(...)
+
+
+def _find_recent_moderator_application(email: str) -> Optional[dict[str, Any]]:
+    clean = email.strip().lower()
+    if not clean:
+        return None
+    try:
+        rows = (
+            get_supabase()
+            .table("community_moderator_applications")
+            .select("id, status, created_at")
+            .ilike("email", clean)
+            .in_("status", ["new", "reviewing"])
+            .order("created_at", desc=True)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        _log.exception("moderator application duplicate check failed")
+        return None
+    return rows[0] if rows else None
+
+
+@router.post("/community-moderator-application")
+async def submit_community_moderator_application(
+    body: CommunityModeratorApplicationRequest, request: Request
+) -> dict[str, Any]:
+    """Store one community moderator application for FitFo admin review."""
+    if not body.read_community_rules or not body.agree_guidelines:
+        raise HTTPException(
+            status_code=422,
+            detail="You must read the community rules and agree to the moderation guidelines.",
+        )
+
+    email = body.email.strip().lower()
+    duplicate = _find_recent_moderator_application(email)
+    if duplicate:
+        raise HTTPException(
+            status_code=409,
+            detail="We already have your application on file. Our team will reach out if it's a fit.",
+        )
+
+    payload = {
+        "full_name": body.full_name.strip(),
+        "email": email,
+        "phone": body.phone.strip(),
+        "city": (body.city or "").strip() or None,
+        "country": (body.country or "").strip() or None,
+        "timezone": (body.timezone or "").strip() or None,
+        "fitfo_username": (body.fitfo_username or "").strip() or None,
+        "instagram": (body.instagram or "").strip() or None,
+        "tiktok": (body.tiktok or "").strip() or None,
+        "linkedin": (body.linkedin or "").strip() or None,
+        "discord": (body.discord or "").strip() or None,
+        "portfolio_url": (body.portfolio_url or "").strip() or None,
+        "why_moderate": body.why_moderate.strip(),
+        "fitness_background": body.fitness_background.strip(),
+        "moderation_experience": body.moderation_experience.strip(),
+        "communities_involved": (body.communities_involved or "").strip() or None,
+        "hours_per_week": body.hours_per_week.strip(),
+        "preferred_hours": (body.preferred_hours or "").strip() or None,
+        "reference_name": (body.reference_name or "").strip() or None,
+        "reference_contact": (body.reference_contact or "").strip() or None,
+        "reference_relationship": (body.reference_relationship or "").strip() or None,
+        "scenario_spam": body.scenario_spam.strip(),
+        "scenario_conflict": body.scenario_conflict.strip(),
+        "scenario_harassment": body.scenario_harassment.strip(),
+        "anything_else": (body.anything_else or "").strip() or None,
+        "read_community_rules": body.read_community_rules,
+        "agree_guidelines": body.agree_guidelines,
+        "user_agent": (request.headers.get("user-agent") or "")[:500] or None,
+    }
+    try:
+        result = (
+            get_supabase()
+            .table("community_moderator_applications")
+            .insert(payload)
+            .execute()
+        )
+    except Exception as exc:  # noqa: BLE001
+        _log.exception("community moderator application insert failed")
+        raise HTTPException(
+            status_code=500, detail="Could not submit right now. Please try again."
+        ) from exc
+
+    row = (result.data or [{}])[0] if result.data else {}
+    return {"ok": True, "id": row.get("id")}

@@ -7,6 +7,7 @@ import {
   Lightbulb,
   Mail,
   Receipt,
+  Shield,
   UserCheck,
   Users,
   type LucideIcon,
@@ -83,5 +84,12 @@ export const ADMIN_NAV: AdminNavItem[] = [
     icon: Lightbulb,
     description:
       "Community exercise submissions — review and decide what enters the catalog.",
+  },
+  {
+    label: "Moderators",
+    href: "/admin/moderator-applications",
+    icon: Shield,
+    description:
+      "Community moderator applications — vet applicants before granting access.",
   },
 ];
