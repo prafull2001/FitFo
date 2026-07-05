@@ -14,8 +14,8 @@ class VcOutreachTests(unittest.TestCase):
         )
 
     def test_build_subject_is_meeting_focused(self):
-        subject = vo.build_subject(vo.OutreachMetrics(arr_usd=100_000))
-        self.assertIn("$100K", subject)
+        subject = vo.build_subject(vo.OutreachMetrics(arr_usd=106_000))
+        self.assertIn("$106K+", subject)
         self.assertIn("0 CAC", subject)
         self.assertIn("20 min", subject)
 
@@ -27,8 +27,9 @@ class VcOutreachTests(unittest.TestCase):
         )
         self.assertNotIn("Schedule 20 minutes", html)
         self.assertNotIn("Schedule here", html)
-        self.assertIn("Just reply to this email", html)
         self.assertIn(_LOGO_URL, html)
+        self.assertIn("https://fitfo.app", html)
+        self.assertIn("structured content", html)
 
     def test_email_text_matches_meeting_copy(self):
         text = vo.build_investor_email_text(
@@ -37,21 +38,22 @@ class VcOutreachTests(unittest.TestCase):
             metrics=vo.OutreachMetrics(),
         )
         self.assertIn("Hey Alex,", text)
-        self.assertIn("cofounder/CTO of FitFo", text)
+        self.assertIn("cofounder/CTO of fitfo.app", text)
+        self.assertIn("creator marketplace", text)
+        self.assertIn("structured content for creators to sell at scale", text)
+        self.assertIn("We launched 6 weeks ago", text)
+        self.assertIn("$106K+ ARR", text)
         self.assertIn("$0 CAC", text)
         self.assertIn("$0 marketing spend", text)
-        self.assertIn("We did it in 6 weeks", text)
-        self.assertIn("opening a raise", text)
-        self.assertNotIn("pre-seed", text.lower())
-        self.assertNotIn("Schedule here", text)
-        self.assertIn("Just reply to this email", text)
-        self.assertIn("I thought Accel could be a strong fit", text)
+        self.assertIn("opening our pre-seed now", text)
+        self.assertIn("thought Accel could be a strong fit", text)
+        self.assertIn("consumer marketplaces", text)
         self.assertIn("20-minute call this week", text)
+        self.assertNotIn("Just reply to this email", text)
 
-    def test_subject_has_no_em_dash_or_preseed(self):
+    def test_subject_has_no_em_dash(self):
         subject = vo.build_subject(vo.OutreachMetrics())
         self.assertNotIn("\u2014", subject)
-        self.assertNotIn("pre-seed", subject.lower())
         self.assertIn("FitFo:", subject)
 
     def test_send_outreach_email_uses_arjun_from_and_nirv_cc(self):

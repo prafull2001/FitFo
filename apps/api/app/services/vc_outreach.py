@@ -21,14 +21,15 @@ _LOG = logging.getLogger(__name__)
 _DATA_PATH = Path(__file__).resolve().parents[2] / "data" / "vc_investor_list.json"
 _SENT_LOG_PATH = Path(__file__).resolve().parents[2] / "data" / "vc_outreach_sent.json"
 
-DEFAULT_ARR_USD = 100_000
+DEFAULT_ARR_USD = 106_000
 DEFAULT_ACCOUNTS = 15_000
 DEFAULT_WEEKS_LIVE = 6
 DEFAULT_REPLY_TO = "arjun@fitfo.app"
 DEFAULT_FROM_EMAIL = "Arjun Kulkarni <arjun@fitfo.app>"
 DEFAULT_CC = "nirv@fitfo.app"
 _LOGO_URL = "https://www.fitfo.app/assets/Fitfo-VectorTrace-1024.png"
-TEMPLATE_VERSION = 3
+_SITE_URL = "https://fitfo.app"
+TEMPLATE_VERSION = 6
 
 
 @dataclass(frozen=True)
@@ -146,7 +147,7 @@ def _fund_label(fund_name: str) -> str:
 
 def build_subject(metrics: OutreachMetrics) -> str:
     return (
-        f"FitFo: {_format_usd(metrics.arr_usd)} ARR, 0 CAC "
+        f"FitFo: {_format_usd(metrics.arr_usd)}+ ARR, 0 CAC "
         f"(20 min this week?)"
     )
 
@@ -181,38 +182,38 @@ def build_investor_email_html(
     arr_label = html_lib.escape(_format_usd(metrics.arr_usd))
     accounts_label = html_lib.escape(f"{metrics.accounts:,}+")
     weeks = metrics.weeks_live
-    reply_to = html_lib.escape(metrics.reply_to.strip() or DEFAULT_REPLY_TO)
 
     return f"""<!DOCTYPE html>
 <html>
 <body style="margin:0;padding:24px 16px;background:#ffffff;font-family:Georgia,'Times New Roman',serif;color:#111111;">
   <div style="max-width:560px;margin:0 auto;font-size:16px;line-height:1.65;">
     <p style="margin:0 0 28px;text-align:center;">
-      <img src="{_LOGO_URL}" width="72" alt="FitFo"
-           style="display:block;margin:0 auto;border:0;outline:none;height:auto;width:72px;" />
+      <a href="{_SITE_URL}" style="display:inline-block;text-decoration:none;border:0;">
+        <img src="{_LOGO_URL}" width="72" alt="fitfo.app"
+             style="display:block;margin:0 auto;border:0;outline:none;height:auto;width:72px;" />
+      </a>
     </p>
     <p style="margin:0 0 16px;">Hey {name},</p>
-    <p style="margin:0 0 16px;">I'm Arjun, cofounder/CTO of FitFo.</p>
+    <p style="margin:0 0 16px;">I'm Arjun, cofounder/CTO of fitfo.app.</p>
     <p style="margin:0 0 16px;">
-      We're building the fitness creator marketplace where creators can launch paid
-      coaching/programs and fans get personalized AI-generated training inside the app.
+      We're building the creator marketplace where creators launch paid coaching/programs,
+      and fans get personalized AI-generated training and content inside the app.
     </p>
     <p style="margin:0 0 16px;">
-      We did it in {weeks} weeks: <strong>{arr_label} ARR</strong> with
-      <strong>{accounts_label} accounts</strong>, driven by creator-led distribution
-      with <strong>$0 CAC</strong> and <strong>$0 marketing spend</strong>.
-      We're now opening a raise to scale creator acquisition, retention, and engineering.
+      We make unstructured content into structured content for creators to sell at scale.
     </p>
     <p style="margin:0 0 16px;">
-      I thought {fund} could be a strong fit given your focus on consumer, marketplaces,
-      and creator monetization.
+      We launched {weeks} weeks ago and hit <strong>{arr_label}+ ARR</strong> with
+      <strong>{accounts_label} accounts</strong>, <strong>$0 CAC</strong>, and
+      <strong>$0 marketing spend</strong>.
     </p>
-    <p style="margin:0 0 20px;">Would you be open to a 20-minute call this week? Just reply to this email.</p>
+    <p style="margin:0 0 16px;">
+      We're opening our pre-seed now and thought {fund} could be a strong fit given your
+      focus on consumer marketplaces.
+    </p>
+    <p style="margin:0 0 20px;">Would you be open to a 20-minute call this week?</p>
     <p style="margin:0 0 4px;">Best,</p>
     <p style="margin:0;">Arjun</p>
-    <p style="margin:16px 0 0;font-size:14px;color:#666666;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
-      <a href="mailto:{reply_to}" style="color:#ff6f22;">{reply_to}</a>
-    </p>
   </div>
 </body>
 </html>"""
@@ -232,18 +233,17 @@ def build_investor_email_text(
 
     return (
         f"Hey {name},\n\n"
-        f"I'm Arjun, cofounder/CTO of FitFo.\n\n"
-        f"We're building the fitness creator marketplace where creators can launch paid "
-        f"coaching/programs and fans get personalized AI-generated training inside the app.\n\n"
-        f"We did it in {weeks} weeks: {arr_label} ARR with {accounts_label} accounts, "
-        f"driven by creator-led distribution with $0 CAC and $0 marketing spend. "
-        f"We're now opening a raise to scale creator acquisition, retention, and engineering.\n\n"
-        f"I thought {fund} could be a strong fit given your focus on consumer, marketplaces, "
-        f"and creator monetization.\n\n"
-        f"Would you be open to a 20-minute call this week? Just reply to this email.\n\n"
+        f"I'm Arjun, cofounder/CTO of fitfo.app.\n\n"
+        f"We're building the creator marketplace where creators launch paid coaching/programs, "
+        f"and fans get personalized AI-generated training and content inside the app.\n\n"
+        f"We make unstructured content into structured content for creators to sell at scale.\n\n"
+        f"We launched {weeks} weeks ago and hit {arr_label}+ ARR with {accounts_label} accounts, "
+        f"$0 CAC, and $0 marketing spend.\n\n"
+        f"We're opening our pre-seed now and thought {fund} could be a strong fit given your "
+        f"focus on consumer marketplaces.\n\n"
+        f"Would you be open to a 20-minute call this week?\n\n"
         f"Best,\n"
         f"Arjun\n"
-        f"{metrics.reply_to}\n"
     )
 
 

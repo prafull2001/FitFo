@@ -1,5 +1,6 @@
 /** Keep in sync with apps/api/app/services/vc_outreach.py (TEMPLATE_VERSION). */
-export const VC_OUTREACH_TEMPLATE_VERSION = 3;
+export const VC_OUTREACH_TEMPLATE_VERSION = 6;
+export const VC_OUTREACH_SITE_URL = "https://fitfo.app";
 
 export const VC_OUTREACH_FROM_EMAIL = "Arjun Kulkarni <arjun@fitfo.app>";
 export const VC_OUTREACH_CC = "nirv@fitfo.app";
@@ -43,7 +44,7 @@ function fundLabel(fundName: string): string {
 }
 
 export function buildOutreachSubject(metrics: OutreachMetrics): string {
-  return `FitFo: ${formatUsd(metrics.arr_usd)} ARR, 0 CAC (20 min this week?)`;
+  return `FitFo: ${formatUsd(metrics.arr_usd)}+ ARR, 0 CAC (20 min this week?)`;
 }
 
 export function buildOutreachEmailHtml(
@@ -56,38 +57,38 @@ export function buildOutreachEmailHtml(
   const arrLabel = escapeHtml(formatUsd(metrics.arr_usd));
   const accountsLabel = escapeHtml(`${metrics.accounts.toLocaleString("en-US")}+`);
   const weeks = metrics.weeks_live;
-  const replyTo = escapeHtml(metrics.reply_to.trim() || "arjun@fitfo.app");
 
   return `<!DOCTYPE html>
 <html>
 <body style="margin:0;padding:24px 16px;background:#ffffff;font-family:Georgia,'Times New Roman',serif;color:#111111;">
   <div style="max-width:560px;margin:0 auto;font-size:16px;line-height:1.65;">
     <p style="margin:0 0 28px;text-align:center;">
-      <img src="${VC_OUTREACH_LOGO_URL}" width="72" alt="FitFo"
-           style="display:block;margin:0 auto;border:0;outline:none;height:auto;width:72px;" />
+      <a href="${VC_OUTREACH_SITE_URL}" style="display:inline-block;text-decoration:none;border:0;">
+        <img src="${VC_OUTREACH_LOGO_URL}" width="72" alt="fitfo.app"
+             style="display:block;margin:0 auto;border:0;outline:none;height:auto;width:72px;" />
+      </a>
     </p>
     <p style="margin:0 0 16px;">Hey ${name},</p>
-    <p style="margin:0 0 16px;">I'm Arjun, cofounder/CTO of FitFo.</p>
+    <p style="margin:0 0 16px;">I'm Arjun, cofounder/CTO of fitfo.app.</p>
     <p style="margin:0 0 16px;">
-      We're building the fitness creator marketplace where creators can launch paid
-      coaching/programs and fans get personalized AI-generated training inside the app.
+      We're building the creator marketplace where creators launch paid coaching/programs,
+      and fans get personalized AI-generated training and content inside the app.
     </p>
     <p style="margin:0 0 16px;">
-      We did it in ${weeks} weeks: <strong>${arrLabel} ARR</strong> with
-      <strong>${accountsLabel} accounts</strong>, driven by creator-led distribution
-      with <strong>$0 CAC</strong> and <strong>$0 marketing spend</strong>.
-      We're now opening a raise to scale creator acquisition, retention, and engineering.
+      We make unstructured content into structured content for creators to sell at scale.
     </p>
     <p style="margin:0 0 16px;">
-      I thought ${fund} could be a strong fit given your focus on consumer, marketplaces,
-      and creator monetization.
+      We launched ${weeks} weeks ago and hit <strong>${arrLabel}+ ARR</strong> with
+      <strong>${accountsLabel} accounts</strong>, <strong>$0 CAC</strong>, and
+      <strong>$0 marketing spend</strong>.
     </p>
-    <p style="margin:0 0 20px;">Would you be open to a 20-minute call this week? Just reply to this email.</p>
+    <p style="margin:0 0 16px;">
+      We're opening our pre-seed now and thought ${fund} could be a strong fit given your
+      focus on consumer marketplaces.
+    </p>
+    <p style="margin:0 0 20px;">Would you be open to a 20-minute call this week?</p>
     <p style="margin:0 0 4px;">Best,</p>
     <p style="margin:0;">Arjun</p>
-    <p style="margin:16px 0 0;font-size:14px;color:#666666;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
-      <a href="mailto:${replyTo}" style="color:#ff6f22;">${replyTo}</a>
-    </p>
   </div>
 </body>
 </html>`;

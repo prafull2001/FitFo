@@ -40,7 +40,7 @@ interface BlastResult {
 
 export default function AdminVcOutreachPage() {
   const [status, setStatus] = useState<OutreachStatus | null>(null);
-  const [arrUsd, setArrUsd] = useState(100_000);
+  const [arrUsd, setArrUsd] = useState(106_000);
   const [accounts, setAccounts] = useState(15_000);
   const [weeksLive, setWeeksLive] = useState(6);
   const [replyTo, setReplyTo] = useState("arjun@fitfo.app");
