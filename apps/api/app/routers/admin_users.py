@@ -845,9 +845,10 @@ def list_cancellations(
 
 
 _EXERCISE_SUGGESTION_SELECT = (
-    "id, name, muscle_groups, equipment, movement, unilateral, "
-    "default_sets, default_reps, default_rest_sec, step_instructions, "
-    "benefits, common_mistakes, about, media_url, submitter_email, "
+    "id, name, coarse_group, primary_muscles, secondary_muscles, muscle_groups, "
+    "equipment, movement, unilateral, default_sets, default_reps, default_rest_sec, "
+    "default_duration_sec, step_instructions, benefits, common_mistakes, about, "
+    "movement_pattern, primary_muscle_group, media_url, submitter_email, "
     "status, created_at, completed_at"
 )
 _ADDED_SUGGESTIONS_KEEP = 20
@@ -928,6 +929,27 @@ def list_exercise_suggestions(
         )
         rows = rows[:limit]
     return {"suggestions": rows, "total": len(rows), "limit": limit, "offset": offset}
+
+
+@router.post(
+    "/exercise-suggestions/{suggestion_id}/sql-autofill",
+    dependencies=[Depends(require_admin_users_access)],
+)
+def autofill_exercise_suggestion_sql(suggestion_id: str) -> dict[str, Any]:
+    """Use OpenAI to draft catalog SQL insert fields for admin review."""
+    from app.services import exercise_suggestion_sql_ai
+
+    supa = get_supabase()
+    rows = _execute_rows(
+        supa.table("exercise_suggestions")
+        .select(_EXERCISE_SUGGESTION_SELECT)
+        .eq("id", suggestion_id)
+        .limit(1)
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="Suggestion not found")
+
+    return exercise_suggestion_sql_ai.autofill_sql_fields_sync(rows[0])
 
 
 @router.post(

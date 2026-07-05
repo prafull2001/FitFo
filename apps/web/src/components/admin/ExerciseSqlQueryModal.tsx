@@ -13,11 +13,43 @@ import {
 } from "@/lib/exerciseSuggestionSql";
 
 const ID_CHECK_API = "/api/admin/exercise-suggestions/exercise-id-available";
+const MIN_AI_LOADING_MS = 900;
 
 interface ExerciseSqlQueryModalProps {
   suggestion: ExerciseSuggestionRow;
   open: boolean;
   onClose: () => void;
+}
+
+interface AutofillResponse {
+  fields?: SqlFormFields;
+  ai_used?: boolean;
+  error?: string | null;
+}
+
+function isSqlFormFields(value: unknown): value is SqlFormFields {
+  if (!value || typeof value !== "object") return false;
+  const keys: (keyof SqlFormFields)[] = [
+    "exerciseId",
+    "exerciseName",
+    "coarseGroup",
+    "primaryMuscles",
+    "secondaryMuscles",
+    "equipment",
+    "movement",
+    "defaultSets",
+    "defaultReps",
+    "defaultRestSec",
+    "defaultDurationSec",
+    "unilateral",
+    "benefits",
+    "commonMistakes",
+    "about",
+    "stepInstructionsJson",
+    "movementPattern",
+    "primaryMuscleGroup",
+  ];
+  return keys.every((key) => key in value);
 }
 
 export function ExerciseSqlQueryModal({
@@ -32,15 +64,77 @@ export function ExerciseSqlQueryModal({
     null,
   );
   const [copied, setCopied] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiUsed, setAiUsed] = useState(false);
+  const [aiNotice, setAiNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    setFields(deriveSqlFormFields(suggestion));
+    if (!suggestion.id) {
+      setFields(deriveSqlFormFields(suggestion));
+      setAiLoading(false);
+      setAiNotice("AI autofill unavailable for this row — using submission defaults.");
+      return;
+    }
+
+    let cancelled = false;
+    setAiLoading(true);
+    setAiUsed(false);
+    setAiNotice(null);
     setCopied(false);
-  }, [open, suggestion]);
+    setFields(deriveSqlFormFields(suggestion));
+
+    const minDelay = new Promise<void>((resolve) => {
+      window.setTimeout(resolve, MIN_AI_LOADING_MS);
+    });
+
+    void (async () => {
+      try {
+        const [res] = await Promise.all([
+          fetch(`/api/admin/exercise-suggestions/${suggestion.id}/sql-autofill`, {
+            method: "POST",
+            cache: "no-store",
+          }),
+          minDelay,
+        ]);
+        if (cancelled) return;
+
+        if (res.status === 401) {
+          setAiNotice("Admin session expired — refresh and try again.");
+          return;
+        }
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+
+        const data = (await res.json()) as AutofillResponse;
+        if (isSqlFormFields(data.fields)) {
+          setFields(data.fields);
+        }
+        setAiUsed(Boolean(data.ai_used));
+        if (data.error) {
+          setAiNotice(data.error);
+        } else if (data.ai_used) {
+          setAiNotice("AI filled these fields — verify everything before copying.");
+        }
+      } catch {
+        if (!cancelled) {
+          setAiNotice(
+            "AI autofill unavailable — using submission defaults. Please review all fields.",
+          );
+        }
+      } finally {
+        if (!cancelled) setAiLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, suggestion.id]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || aiLoading) return;
     const exerciseId = fields.exerciseId.trim().toLowerCase();
     if (!exerciseId || !/^[a-z0-9_]+$/.test(exerciseId)) {
       setExerciseIdAvailable(null);
@@ -69,7 +163,7 @@ export function ExerciseSqlQueryModal({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [fields.exerciseId, open]);
+  }, [fields.exerciseId, open, aiLoading]);
 
   const validation = useMemo(
     () => validateSqlFormFields(fields, exerciseIdAvailable),
@@ -100,7 +194,7 @@ export function ExerciseSqlQueryModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="sql-query-title"
-        className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl"
+        className="relative flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl"
       >
         <header className="flex items-start justify-between gap-4 border-b border-border-soft px-5 py-4">
           <div>
@@ -114,7 +208,9 @@ export function ExerciseSqlQueryModal({
               {suggestion.name}
             </h2>
             <p className="mt-1 text-sm text-text-secondary">
-              Fill every field below. Copy unlocks when validation passes.
+              {aiLoading
+                ? "Running AI autofill from the submission…"
+                : "Review the fields below, tweak anything, then copy SQL."}
             </p>
           </div>
           <button
@@ -126,7 +222,19 @@ export function ExerciseSqlQueryModal({
           </button>
         </header>
 
-        <div className="overflow-y-auto px-5 py-4">
+        <div className="relative overflow-y-auto px-5 py-4">
+          {aiNotice && !aiLoading ? (
+            <div
+              className={`mb-4 rounded-xl border px-4 py-3 text-sm ${
+                aiUsed
+                  ? "border-primary/30 bg-primary/10 text-text-primary"
+                  : "border-amber-700/40 bg-amber-950/30 text-amber-100"
+              }`}
+            >
+              {aiNotice}
+            </div>
+          ) : null}
+
           <details className="rounded-xl border border-border-soft bg-surface-muted p-4 text-xs text-text-secondary">
             <summary className="cursor-pointer font-medium text-text-primary">
               Example: Incline Dumbbell Press
@@ -173,7 +281,11 @@ export function ExerciseSqlQueryModal({
             </ul>
           </div>
 
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div
+            className={`relative mt-4 grid gap-3 sm:grid-cols-2 ${
+              aiLoading ? "pointer-events-none opacity-40" : ""
+            }`}
+          >
             {SQL_FIELD_DEFS.map(({ key, label, hint, example, mono }) => (
               <label key={key} className="block">
                 <span className="text-xs font-medium text-text-primary">
@@ -193,13 +305,14 @@ export function ExerciseSqlQueryModal({
                 <input
                   value={fields[key]}
                   onChange={(e) => setField(key, e.target.value)}
-                  className={`mt-1.5 h-10 w-full rounded-lg border bg-surface px-3 text-sm text-text-primary outline-none focus:border-primary-bright ${
+                  disabled={aiLoading}
+                  className={`mt-1.5 h-10 w-full rounded-lg border bg-surface px-3 text-sm text-text-primary outline-none focus:border-primary-bright disabled:cursor-wait ${
                     validation.errors[key]
                       ? "border-red-700/60"
                       : "border-border"
                   } ${mono ? "font-mono text-[12px]" : ""}`}
                 />
-                {validation.errors[key] ? (
+                {!aiLoading && validation.errors[key] ? (
                   <span className="mt-1 block text-[11px] text-red-300">
                     {validation.errors[key]}
                   </span>
@@ -208,15 +321,15 @@ export function ExerciseSqlQueryModal({
             ))}
           </div>
 
-          <div className="mt-5">
+          <div className={`mt-5 ${aiLoading ? "pointer-events-none opacity-40" : ""}`}>
             <div className="flex items-center justify-between gap-3">
               <p className="text-sm font-medium text-text-primary">SQL preview</p>
               <button
                 type="button"
                 onClick={() => void copySql()}
-                disabled={!validation.valid}
+                disabled={!validation.valid || aiLoading}
                 className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
-                  validation.valid
+                  validation.valid && !aiLoading
                     ? "bg-primary text-white hover:bg-primary-bright"
                     : "cursor-not-allowed bg-surface-muted text-text-muted"
                 }`}
@@ -228,13 +341,29 @@ export function ExerciseSqlQueryModal({
               readOnly
               value={sql}
               placeholder={
-                validation.valid
-                  ? ""
-                  : "Complete and fix all fields above to generate SQL."
+                aiLoading
+                  ? "Generating SQL…"
+                  : validation.valid
+                    ? ""
+                    : "Fix any highlighted fields above to generate SQL."
               }
               className="mt-2 h-56 w-full resize-y rounded-xl border border-border bg-[#0d0d0f] px-3 py-3 font-mono text-[11px] leading-relaxed text-text-secondary outline-none"
             />
           </div>
+
+          {aiLoading ? (
+            <div className="absolute inset-0 flex items-center justify-center bg-surface/80 backdrop-blur-[1px]">
+              <div className="mx-4 max-w-sm rounded-2xl border border-border bg-surface px-6 py-5 text-center shadow-2xl">
+                <div className="mx-auto h-10 w-10 animate-spin rounded-full border-2 border-primary/20 border-t-primary" />
+                <p className="mt-4 text-sm font-semibold text-text-primary">
+                  AI autofill running
+                </p>
+                <p className="mt-1 text-xs text-text-secondary">
+                  Drafting catalog fields from the submission…
+                </p>
+              </div>
+            </div>
+          ) : null}
         </div>
       </div>
     </div>

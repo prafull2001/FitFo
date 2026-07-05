@@ -1,6 +1,9 @@
 export interface ExerciseSuggestionRow {
-  id: string;
+  id?: string;
   name: string;
+  coarse_group?: string | null;
+  primary_muscles?: string[] | null;
+  secondary_muscles?: string[] | null;
   muscle_groups: string[] | null;
   equipment: string[] | null;
   movement: string | null;
@@ -8,10 +11,13 @@ export interface ExerciseSuggestionRow {
   default_sets: number | null;
   default_reps: number | null;
   default_rest_sec: number | null;
+  default_duration_sec?: number | null;
   step_instructions: string | null;
   benefits: string | null;
   common_mistakes: string | null;
   about: string | null;
+  movement_pattern?: string | null;
+  primary_muscle_group?: string | null;
 }
 
 export interface SqlFormFields {
@@ -173,16 +179,24 @@ function textToStepInstructionsJson(text: string | null | undefined): string {
 }
 
 export function deriveSqlFormFields(suggestion: ExerciseSuggestionRow): SqlFormFields {
-  const coarseGroup = (suggestion.muscle_groups ?? []).find((group) =>
-    (COARSE_GROUPS as readonly string[]).includes(group),
-  );
-  const primaryMuscles = (suggestion.muscle_groups ?? []).join(", ");
+  const coarseGroup =
+    suggestion.coarse_group ??
+    (suggestion.muscle_groups ?? []).find((group) =>
+      (COARSE_GROUPS as readonly string[]).includes(group),
+    ) ??
+    "";
+  const primaryMuscles =
+    (suggestion.primary_muscles ?? []).join(", ") ||
+    (suggestion.muscle_groups ?? [])
+      .filter((group) => group !== coarseGroup)
+      .join(", ");
+  const secondaryMuscles = (suggestion.secondary_muscles ?? []).join(", ");
   return {
     exerciseId: slugifyExerciseId(suggestion.name || ""),
     exerciseName: suggestion.name || "",
-    coarseGroup: coarseGroup ?? (suggestion.muscle_groups?.[0] ?? ""),
+    coarseGroup,
     primaryMuscles,
-    secondaryMuscles: "",
+    secondaryMuscles,
     equipment: mapEquipmentList(suggestion.equipment),
     movement: suggestion.movement ?? "",
     defaultSets:
@@ -193,15 +207,18 @@ export function deriveSqlFormFields(suggestion: ExerciseSuggestionRow): SqlFormF
       suggestion.default_rest_sec != null
         ? String(suggestion.default_rest_sec)
         : "",
-    defaultDurationSec: "null",
+    defaultDurationSec:
+      suggestion.default_duration_sec != null
+        ? String(suggestion.default_duration_sec)
+        : "null",
     unilateral:
       suggestion.unilateral == null ? "" : suggestion.unilateral ? "true" : "false",
     benefits: suggestion.benefits ?? "",
     commonMistakes: suggestion.common_mistakes ?? "",
     about: suggestion.about?.trim() ? suggestion.about.trim() : "NONE",
     stepInstructionsJson: textToStepInstructionsJson(suggestion.step_instructions),
-    movementPattern: "NONE",
-    primaryMuscleGroup: "NONE",
+    movementPattern: suggestion.movement_pattern?.trim() || "NONE",
+    primaryMuscleGroup: suggestion.primary_muscle_group?.trim() || "NONE",
   };
 }
 

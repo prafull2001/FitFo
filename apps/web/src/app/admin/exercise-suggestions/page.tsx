@@ -11,6 +11,9 @@ const API = "/api/admin/exercise-suggestions";
 interface ExerciseSuggestion {
   id: string;
   name: string;
+  coarse_group: string | null;
+  primary_muscles: string[] | null;
+  secondary_muscles: string[] | null;
   muscle_groups: string[] | null;
   equipment: string[] | null;
   movement: string | null;
@@ -18,10 +21,13 @@ interface ExerciseSuggestion {
   default_sets: number | null;
   default_reps: number | null;
   default_rest_sec: number | null;
+  default_duration_sec: number | null;
   step_instructions: string | null;
   benefits: string | null;
   common_mistakes: string | null;
   about: string | null;
+  movement_pattern: string | null;
+  primary_muscle_group: string | null;
   media_url: string | null;
   submitter_email: string | null;
   status: string;
@@ -86,12 +92,31 @@ function SuggestionCard({
       </header>
 
       <div className="mt-3 flex flex-wrap gap-1.5">
-        {(suggestion.muscle_groups ?? []).map((g) => (
+        {suggestion.coarse_group ? (
+          <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs capitalize text-primary">
+            {suggestion.coarse_group} (category)
+          </span>
+        ) : null}
+        {(
+          suggestion.primary_muscles?.length
+            ? suggestion.primary_muscles
+            : (suggestion.muscle_groups ?? []).filter(
+                (g) => g !== suggestion.coarse_group,
+              )
+        ).map((g) => (
           <span
-            key={g}
+            key={`primary-${g}`}
             className="rounded-full bg-primary/15 px-2 py-0.5 text-xs capitalize text-primary"
           >
             {g}
+          </span>
+        ))}
+        {(suggestion.secondary_muscles ?? []).map((g) => (
+          <span
+            key={`secondary-${g}`}
+            className="rounded-full border border-border bg-surface-muted px-2 py-0.5 text-xs capitalize text-text-secondary"
+          >
+            {g} (secondary)
           </span>
         ))}
         {(suggestion.equipment ?? []).map((e) => (
@@ -116,13 +141,32 @@ function SuggestionCard({
 
       {(suggestion.default_sets ||
         suggestion.default_reps ||
-        suggestion.default_rest_sec) && (
+        suggestion.default_rest_sec ||
+        suggestion.default_duration_sec) && (
         <p className="mt-3 text-sm text-text-secondary">
           {[
             suggestion.default_sets ? `${suggestion.default_sets} sets` : null,
             suggestion.default_reps ? `${suggestion.default_reps} reps` : null,
             suggestion.default_rest_sec
               ? `${suggestion.default_rest_sec}s rest`
+              : null,
+            suggestion.default_duration_sec
+              ? `${suggestion.default_duration_sec}s duration`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      )}
+
+      {(suggestion.movement_pattern || suggestion.primary_muscle_group) && (
+        <p className="mt-2 text-xs text-text-muted">
+          {[
+            suggestion.movement_pattern
+              ? `Pattern: ${suggestion.movement_pattern.replace(/_/g, " ")}`
+              : null,
+            suggestion.primary_muscle_group
+              ? `Muscle group: ${suggestion.primary_muscle_group.replace(/_/g, " ")}`
               : null,
           ]
             .filter(Boolean)
@@ -251,9 +295,8 @@ export default function ExerciseSuggestionsPage() {
   const groupTally = useMemo(() => {
     const counts = new Map<string, number>();
     for (const s of items) {
-      for (const g of s.muscle_groups ?? []) {
-        counts.set(g, (counts.get(g) ?? 0) + 1);
-      }
+      const key = s.coarse_group ?? s.muscle_groups?.[0];
+      if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
     }
     return [...counts.entries()].sort((a, b) => b[1] - a[1]);
   }, [items]);
