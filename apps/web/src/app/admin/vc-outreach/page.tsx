@@ -3,6 +3,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { AdminPageHeader, ADMIN_PAGE_MAIN_CLASS } from "@/components/admin/AdminPageHeader";
+import {
+  buildOutreachPreview,
+  VC_OUTREACH_CC,
+  VC_OUTREACH_FROM_EMAIL,
+  VC_OUTREACH_TEMPLATE_VERSION,
+  type OutreachMetrics,
+} from "@/lib/vcOutreachEmail";
 
 const API = "/api/admin/vc-outreach";
 
@@ -11,6 +18,7 @@ interface OutreachStatus {
   sent_count: number;
   pending_count: number;
   resend_configured: boolean;
+  template_version?: number;
   defaults: {
     arr_usd: number;
     accounts: number;
@@ -18,11 +26,6 @@ interface OutreachStatus {
     from_email: string;
     reply_to: string;
     cc: string;
-  };
-  preview: {
-    subject: string;
-    html: string;
-    text: string;
   };
 }
 
@@ -34,7 +37,6 @@ interface BlastResult {
   dry_run: boolean;
   queued?: boolean;
 }
-
 
 export default function AdminVcOutreachPage() {
   const [status, setStatus] = useState<OutreachStatus | null>(null);
@@ -49,47 +51,45 @@ export default function AdminVcOutreachPage() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<BlastResult | null>(null);
 
-  const load = useCallback(async (withPreviewMetrics = false) => {
-    if (!withPreviewMetrics) {
-      setLoading(true);
-    }
+  const metrics = useMemo<OutreachMetrics>(
+    () => ({
+      arr_usd: arrUsd,
+      accounts,
+      weeks_live: weeksLive,
+      reply_to: replyTo.trim() || "arjun@fitfo.app",
+    }),
+    [accounts, arrUsd, replyTo, weeksLive],
+  );
+
+  const preview = useMemo(() => buildOutreachPreview(metrics), [metrics]);
+
+  const apiTemplateStale =
+    status != null && status.template_version !== VC_OUTREACH_TEMPLATE_VERSION;
+
+  const load = useCallback(async () => {
+    setLoading(true);
     setError(null);
     try {
-      const qs = withPreviewMetrics
-        ? `?${new URLSearchParams({
-            arr_usd: String(arrUsd),
-            accounts: String(accounts),
-            weeks_live: String(weeksLive),
-            reply_to: replyTo.trim(),
-          }).toString()}`
-        : "";
-      const res = await fetch(`${API}${qs}`, { cache: "no-store" });
+      const res = await fetch(API, { cache: "no-store" });
       if (!res.ok) {
         throw new Error(res.status === 401 ? "Admin login required." : `Load failed (${res.status})`);
       }
       const json = (await res.json()) as OutreachStatus;
-      if (withPreviewMetrics) {
-        setStatus((prev) => (prev ? { ...prev, preview: json.preview } : json));
-      } else {
-        setStatus(json);
-        setArrUsd(json.defaults.arr_usd);
-        setAccounts(json.defaults.accounts);
-        setWeeksLive(json.defaults.weeks_live);
-        setReplyTo(json.defaults.reply_to);
-      }
+      setStatus(json);
+      setArrUsd(json.defaults.arr_usd);
+      setAccounts(json.defaults.accounts);
+      setWeeksLive(json.defaults.weeks_live);
+      setReplyTo(json.defaults.reply_to);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load.");
     } finally {
-      if (!withPreviewMetrics) {
-        setLoading(false);
-      }
+      setLoading(false);
     }
-  }, [accounts, arrUsd, replyTo, weeksLive]);
+  }, []);
 
   useEffect(() => {
-    void load(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- load stats once on mount
-  }, []);
+    void load();
+  }, [load]);
 
   const payload = useMemo(
     () => ({
@@ -105,6 +105,13 @@ export default function AdminVcOutreachPage() {
 
   const post = useCallback(
     async (action: "send" | "test", dryRun?: boolean) => {
+      if (apiTemplateStale) {
+        setError(
+          "The API is still on an old email template. Redeploy the API before sending, or test emails will use outdated copy.",
+        );
+        return;
+      }
+
       setBusy(true);
       setError(null);
       setResult(null);
@@ -125,7 +132,7 @@ export default function AdminVcOutreachPage() {
         }
         if (action === "send") {
           setResult(json);
-          void load(false);
+          void load();
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : "Request failed.");
@@ -133,7 +140,7 @@ export default function AdminVcOutreachPage() {
         setBusy(false);
       }
     },
-    [load, payload, testEmail],
+    [apiTemplateStale, load, payload, testEmail],
   );
 
   return (
@@ -150,6 +157,14 @@ export default function AdminVcOutreachPage() {
         </div>
       ) : null}
 
+      {apiTemplateStale ? (
+        <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+          Preview below is current, but the API is still on an older template (v
+          {status?.template_version ?? "?"}). Redeploy the API before sending test
+          emails or blasting investors.
+        </div>
+      ) : null}
+
       {status ? (
         <>
           <section className="mt-6 grid gap-3 sm:grid-cols-3">
@@ -161,7 +176,7 @@ export default function AdminVcOutreachPage() {
           {!status.resend_configured ? (
             <p className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
               Resend is not configured on the API — set <code className="text-xs">RESEND_API_KEY</code>{" "}
-              (and optionally <code className="text-xs">RESEND_FROM</code>) before sending.
+              before sending.
             </p>
           ) : null}
 
@@ -169,8 +184,8 @@ export default function AdminVcOutreachPage() {
             <h2 className="font-display text-lg font-bold text-text-primary">Intro email</h2>
             <p className="mt-1 text-sm text-text-muted">
               Plain intro to book 20-minute calls via reply. Sent from{" "}
-              <code className="text-xs">arjun@fitfo.app</code> with{" "}
-              <code className="text-xs">nirv@fitfo.app</code> CC&apos;d.
+              <code className="text-xs">{VC_OUTREACH_FROM_EMAIL}</code> with{" "}
+              <code className="text-xs">{VC_OUTREACH_CC}</code> CC&apos;d.
             </p>
 
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -192,7 +207,7 @@ export default function AdminVcOutreachPage() {
                   onChange={(e) => setAccounts(Number(e.target.value) || 0)}
                 />
               </Field>
-              <Field label="Weeks since launch">
+              <Field label="Weeks">
                 <input
                   className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
                   type="number"
@@ -222,27 +237,15 @@ export default function AdminVcOutreachPage() {
               </Field>
             </div>
 
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm font-medium text-text-secondary">
-                Subject:{" "}
-                <span className="text-text-primary">
-                  {status.preview.subject}
-                </span>
-              </p>
-              <button
-                type="button"
-                className="rounded-lg border border-border-soft px-3 py-1.5 text-xs font-medium text-text-secondary"
-                onClick={() => void load(true)}
-              >
-                Refresh preview
-              </button>
-            </div>
+            <p className="mt-4 text-sm font-medium text-text-secondary">
+              Subject: <span className="text-text-primary">{preview.subject}</span>
+            </p>
 
             <div className="mt-4 overflow-hidden rounded-xl border border-border bg-[#0a0a0a]">
               <iframe
                 title="Email preview"
-                className="h-[420px] w-full border-0 bg-white"
-                srcDoc={status.preview.html}
+                className="h-[480px] w-full border-0 bg-white"
+                srcDoc={preview.html}
               />
             </div>
           </section>
@@ -261,7 +264,7 @@ export default function AdminVcOutreachPage() {
               </Field>
               <button
                 type="button"
-                disabled={busy || !testEmail.trim() || !status.resend_configured}
+                disabled={busy || !testEmail.trim() || !status.resend_configured || apiTemplateStale}
                 className="h-10 shrink-0 rounded-lg border border-border-soft px-4 text-sm font-medium text-text-secondary disabled:opacity-40"
                 onClick={() => void post("test")}
               >
@@ -272,7 +275,7 @@ export default function AdminVcOutreachPage() {
             <div className="mt-6 flex flex-wrap gap-3">
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || apiTemplateStale}
                 className="rounded-lg border border-border-soft px-4 py-2 text-sm font-medium text-text-secondary disabled:opacity-40"
                 onClick={() => void post("send", true)}
               >
@@ -280,7 +283,9 @@ export default function AdminVcOutreachPage() {
               </button>
               <button
                 type="button"
-                disabled={busy || !status.resend_configured || status.pending_count === 0}
+                disabled={
+                  busy || !status.resend_configured || status.pending_count === 0 || apiTemplateStale
+                }
                 className="rounded-lg bg-primary px-5 py-2 text-sm font-semibold text-black disabled:opacity-40"
                 onClick={() => {
                   if (

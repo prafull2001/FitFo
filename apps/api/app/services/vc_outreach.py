@@ -28,6 +28,7 @@ DEFAULT_REPLY_TO = "arjun@fitfo.app"
 DEFAULT_FROM_EMAIL = "Arjun Kulkarni <arjun@fitfo.app>"
 DEFAULT_CC = "nirv@fitfo.app"
 _LOGO_URL = "https://www.fitfo.app/assets/Fitfo-VectorTrace-1024.png"
+TEMPLATE_VERSION = 3
 
 
 @dataclass(frozen=True)
@@ -269,6 +270,7 @@ def get_outreach_status() -> dict[str, Any]:
         "sent_count": len(sent),
         "pending_count": len(pending),
         "resend_configured": email_send.email_configured(),
+        "template_version": TEMPLATE_VERSION,
         "defaults": {
             "arr_usd": DEFAULT_ARR_USD,
             "accounts": DEFAULT_ACCOUNTS,
