@@ -152,7 +152,7 @@ export default function RefundPolicyPage() {
               </p>
               <p>
                 If you have questions about a hold, contact your bank or email{" "}
-                <a href="mailto:nirv@fitfo.app">nirv@fitfo.app</a>.
+                <a href="mailto:support@fitfo.app">support@fitfo.app</a>.
               </p>
 
               <H3>B3. Automatic renewal (coaching)</H3>
@@ -169,7 +169,7 @@ export default function RefundPolicyPage() {
                   fitfo.app/coaching/dashboard
                 </Link>
                 , or by emailing{" "}
-                <a href="mailto:nirv@fitfo.app">nirv@fitfo.app</a>. Cancellation
+                <a href="mailto:support@fitfo.app">support@fitfo.app</a>. Cancellation
                 takes effect at the end of the current billing period. You
                 retain access to the coaching program until that date.
               </p>
@@ -182,7 +182,7 @@ export default function RefundPolicyPage() {
               <ul>
                 <li>
                   Contact us at{" "}
-                  <a href="mailto:nirv@fitfo.app">nirv@fitfo.app</a> within 7
+                  <a href="mailto:support@fitfo.app">support@fitfo.app</a> within 7
                   days of the charge you are disputing.
                 </li>
                 <li>
@@ -212,7 +212,7 @@ export default function RefundPolicyPage() {
               <H3>B6. Disputes and chargebacks</H3>
               <p>
                 If you believe a charge was made in error, please contact us at{" "}
-                <a href="mailto:nirv@fitfo.app">nirv@fitfo.app</a> before
+                <a href="mailto:support@fitfo.app">support@fitfo.app</a> before
                 initiating a chargeback with your bank. We can often resolve
                 billing errors faster than the chargeback process. Fraudulent or
                 unwarranted chargebacks may result in suspension of your Fitfo
@@ -222,7 +222,7 @@ export default function RefundPolicyPage() {
               <H2>Contact</H2>
               <p>
                 Questions about billing or refunds? Email{" "}
-                <a href="mailto:nirv@fitfo.app">nirv@fitfo.app</a>. We respond
+                <a href="mailto:support@fitfo.app">support@fitfo.app</a>. We respond
                 within one business day. See also our{" "}
                 <Link
                   href="/terms"

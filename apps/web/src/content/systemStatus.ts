@@ -121,5 +121,5 @@ export const STATUS_INCIDENTS: StatusIncident[] = [
 
 export const STATUS_PAGE_META = {
   lastReviewedAt: "2026-06-12T22:00:00.000Z",
-  supportEmail: "nirv@fitfo.app",
+  supportEmail: "support@fitfo.app",
 } as const;

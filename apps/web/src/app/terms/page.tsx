@@ -64,7 +64,7 @@ export default function TermsPage() {
                 and meet the minimum age required by the App Store in your
                 region. You are responsible for your account credentials and
                 for all activity under your account. Notify us at{" "}
-                <a href="mailto:nirv@fitfo.app">nirv@fitfo.app</a> if you
+                <a href="mailto:support@fitfo.app">support@fitfo.app</a> if you
                 suspect unauthorized access.
               </p>
 
@@ -241,7 +241,7 @@ export default function TermsPage() {
                   fitfo.app/coaching/dashboard
                 </Link>{" "}
                 or by emailing{" "}
-                <a href="mailto:nirv@fitfo.app">nirv@fitfo.app</a>. Cancellation
+                <a href="mailto:support@fitfo.app">support@fitfo.app</a>. Cancellation
                 takes effect at the end of the current billing period. You
                 retain access to the program until the period ends.
               </p>
@@ -250,7 +250,7 @@ export default function TermsPage() {
                 <strong>7.5 Refunds (coaching).</strong> Coaching subscription
                 refunds are handled on a case-by-case basis by Vaayu Athletics
                 LLC. If you are dissatisfied with a coaching program, contact us
-                at <a href="mailto:nirv@fitfo.app">nirv@fitfo.app</a> within 7
+                at <a href="mailto:support@fitfo.app">support@fitfo.app</a> within 7
                 days of a charge and we will review your request. We do not
                 guarantee refunds but will work in good faith to resolve
                 legitimate concerns. Refunds for coaching subscriptions, if
@@ -383,7 +383,7 @@ export default function TermsPage() {
               <H2>16. Contact</H2>
               <p>
                 Questions? Email{" "}
-                <a href="mailto:nirv@fitfo.app">nirv@fitfo.app</a>. For privacy
+                <a href="mailto:support@fitfo.app">support@fitfo.app</a>. For privacy
                 matters, see our{" "}
                 <Link
                   href="/privacy"

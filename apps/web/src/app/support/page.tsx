@@ -30,10 +30,10 @@ const ACCOUNT_FAQS: { q: string; a: ReactNode }[] = [
           <li>
             Still nothing? Email us at{" "}
             <a
-              href="mailto:nirv@fitfo.app"
+              href="mailto:support@fitfo.app"
               className="text-[var(--primary-bright)] underline underline-offset-2"
             >
-              nirv@fitfo.app
+              support@fitfo.app
             </a>{" "}
             with the number you tried and we&apos;ll fix it.
           </li>
@@ -82,10 +82,10 @@ const ACCOUNT_FAQS: { q: string; a: ReactNode }[] = [
         <p className="mt-3">
           Can&apos;t sign in to delete? Email{" "}
           <a
-            href="mailto:nirv@fitfo.app"
+            href="mailto:support@fitfo.app"
             className="text-[var(--primary-bright)] underline underline-offset-2"
           >
-            nirv@fitfo.app
+            support@fitfo.app
           </a>{" "}
           from the email associated with your account and we&apos;ll action it
           within 72 hours.
@@ -126,10 +126,10 @@ const ACCOUNT_FAQS: { q: string; a: ReactNode }[] = [
           Instagram&rdquo; button on every imported workout. If you&apos;re a
           creator and want your content removed, email{" "}
           <a
-            href="mailto:nirv@fitfo.app"
+            href="mailto:support@fitfo.app"
             className="text-[var(--primary-bright)] underline underline-offset-2"
           >
-            nirv@fitfo.app
+            support@fitfo.app
           </a>{" "}
           with the URL and we&apos;ll remove it from our systems.
         </p>
@@ -212,10 +212,10 @@ export default function SupportPage() {
               content removed? This page has the most common fixes. For
               anything else we respond fast at{" "}
               <a
-                href="mailto:nirv@fitfo.app"
+                href="mailto:support@fitfo.app"
                 className="text-[var(--primary-bright)] underline underline-offset-2"
               >
-                nirv@fitfo.app
+                support@fitfo.app
               </a>
               .
             </p>
@@ -224,8 +224,8 @@ export default function SupportPage() {
               <ContactCard
                 title="Email support"
                 body="Best for account issues, takedowns, and anything that needs a reply."
-                cta="nirv@fitfo.app"
-                href="mailto:nirv@fitfo.app"
+                cta="support@fitfo.app"
+                href="mailto:support@fitfo.app"
               />
               <ContactCard
                 title="System status"
@@ -275,10 +275,10 @@ export default function SupportPage() {
             <p className="mt-10 text-sm text-[var(--text-muted)]">
               Didn&apos;t find what you needed? Email us at{" "}
               <a
-                href="mailto:nirv@fitfo.app"
+                href="mailto:support@fitfo.app"
                 className="text-[var(--primary-bright)] underline underline-offset-2"
               >
-                nirv@fitfo.app
+                support@fitfo.app
               </a>{" "}
               and we&apos;ll get back to you within a business day.
             </p>

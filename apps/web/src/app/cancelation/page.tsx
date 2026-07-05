@@ -44,10 +44,10 @@ export default function CancelationPage() {
           <p className="mt-10 text-sm text-[var(--text-muted)]">
             Prefer email? Reach us directly at{" "}
             <a
-              href="mailto:nirv@fitfo.app"
+              href="mailto:support@fitfo.app"
               className="text-[var(--primary-bright)] underline underline-offset-2"
             >
-              nirv@fitfo.app
+              support@fitfo.app
             </a>{" "}
             and we&apos;ll handle it within a business day.
           </p>

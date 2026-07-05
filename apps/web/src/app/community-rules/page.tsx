@@ -156,7 +156,7 @@ export default function CommunityRulesPage() {
                 </li>
                 <li>
                   If you believe your content is being misused on Fitfo, contact{" "}
-                  <a href="mailto:nirv@fitfo.app">nirv@fitfo.app</a> with the
+                  <a href="mailto:support@fitfo.app">support@fitfo.app</a> with the
                   relevant URL.
                 </li>
               </ul>
@@ -204,13 +204,13 @@ export default function CommunityRulesPage() {
               <p>
                 We reserve the right to act on violations at our discretion. If
                 you believe an enforcement action was made in error, contact{" "}
-                <a href="mailto:nirv@fitfo.app">nirv@fitfo.app</a>.
+                <a href="mailto:support@fitfo.app">support@fitfo.app</a>.
               </p>
 
               <H2>9. Reporting</H2>
               <p>
                 If you encounter content or behavior that violates these rules,
-                email <a href="mailto:nirv@fitfo.app">nirv@fitfo.app</a> with a
+                email <a href="mailto:support@fitfo.app">support@fitfo.app</a> with a
                 description and any relevant links or screenshots. We review all
                 reports and respond within two business days.
               </p>
@@ -224,7 +224,7 @@ export default function CommunityRulesPage() {
 
               <p className="!mt-10">
                 Questions?{" "}
-                <a href="mailto:nirv@fitfo.app">nirv@fitfo.app</a>. See also our{" "}
+                <a href="mailto:support@fitfo.app">support@fitfo.app</a>. See also our{" "}
                 <Link
                   href="/terms"
                   className="text-[var(--primary-bright)] underline underline-offset-2"

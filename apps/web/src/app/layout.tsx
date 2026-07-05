@@ -160,7 +160,7 @@ const structuredData = {
       sameAs: [APP_STORE_URL],
       contactPoint: {
         "@type": "ContactPoint",
-        email: "nirv@fitfo.app",
+        email: "support@fitfo.app",
         contactType: "customer support",
       },
     },

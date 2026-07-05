@@ -363,7 +363,7 @@ function LandingFooter() {
             { label: "Help center", href: "/support" },
             { label: "System status", href: "/status" },
             { label: "FAQ", href: "/support#faq" },
-            { label: "Contact", href: "mailto:nirv@fitfo.app" },
+            { label: "Contact", href: "mailto:support@fitfo.app" },
           ]}
         />
         <FooterCol
@@ -383,8 +383,8 @@ function LandingFooter() {
         <span>© 2026 Vaayu Athletics LLC. All rights reserved.</span>
         <span>
           Questions?{" "}
-          <a href="mailto:nirv@fitfo.app" className="text-[#ff5a1f] no-underline">
-            nirv@fitfo.app
+          <a href="mailto:support@fitfo.app" className="text-[#ff5a1f] no-underline">
+            support@fitfo.app
           </a>
         </span>
       </div>

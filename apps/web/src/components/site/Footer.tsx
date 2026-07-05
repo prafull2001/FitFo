@@ -41,7 +41,7 @@ export function Footer() {
                 { label: "Help center", href: "/support" },
                 { label: "System status", href: "/status" },
                 { label: "FAQ", href: "/support#faq" },
-                { label: "Contact", href: "mailto:nirv@fitfo.app" },
+                { label: "Contact", href: "mailto:support@fitfo.app" },
               ]}
             />
             <FooterCol
@@ -62,10 +62,10 @@ export function Footer() {
           <p>
             Questions?{" "}
             <a
-              href="mailto:nirv@fitfo.app"
+              href="mailto:support@fitfo.app"
               className="text-[var(--primary-bright)] transition hover:underline"
             >
-              nirv@fitfo.app
+              support@fitfo.app
             </a>
           </p>
         </div>

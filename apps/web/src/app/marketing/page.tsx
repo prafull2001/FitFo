@@ -48,10 +48,10 @@ export default function MarketingPage() {
               a human to talk to. For interviews, feature requests, or creator
               partnerships, reach us at{" "}
               <a
-                href="mailto:nirv@fitfo.app"
+                href="mailto:support@fitfo.app"
                 className="text-[var(--primary-bright)] underline underline-offset-2"
               >
-                nirv@fitfo.app
+                support@fitfo.app
               </a>
               .
             </p>
@@ -144,10 +144,10 @@ export default function MarketingPage() {
             <p className="mt-10 text-sm text-[var(--text-muted)]">
               Need full-resolution assets or a logo zip? Email{" "}
               <a
-                href="mailto:nirv@fitfo.app"
+                href="mailto:support@fitfo.app"
                 className="text-[var(--primary-bright)] underline underline-offset-2"
               >
-                nirv@fitfo.app
+                support@fitfo.app
               </a>{" "}
               and we&apos;ll send them over.
             </p>
@@ -186,10 +186,10 @@ export default function MarketingPage() {
                 term="Press contact"
                 value={
                   <a
-                    href="mailto:nirv@fitfo.app"
+                    href="mailto:support@fitfo.app"
                     className="text-[var(--primary-bright)] underline underline-offset-2"
                   >
-                    nirv@fitfo.app
+                    support@fitfo.app
                   </a>
                 }
               />
@@ -197,10 +197,10 @@ export default function MarketingPage() {
                 term="Support"
                 value={
                   <a
-                    href="mailto:nirv@fitfo.app"
+                    href="mailto:support@fitfo.app"
                     className="text-[var(--primary-bright)] underline underline-offset-2"
                   >
-                    nirv@fitfo.app
+                    support@fitfo.app
                   </a>
                 }
               />
@@ -238,10 +238,10 @@ export default function MarketingPage() {
                 back to the original post. Creator takedown requests should go
                 to{" "}
                 <a
-                  href="mailto:nirv@fitfo.app"
+                  href="mailto:support@fitfo.app"
                   className="text-[var(--primary-bright)] underline underline-offset-2"
                 >
-                  nirv@fitfo.app
+                  support@fitfo.app
                 </a>{" "}
                 with the URL.
               </p>

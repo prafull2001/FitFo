@@ -133,7 +133,7 @@ export default function CoachingDisclaimerPage() {
               <p>
                 If you have questions about this disclaimer or the nature of a
                 specific coaching program, email{" "}
-                <a href="mailto:nirv@fitfo.app">nirv@fitfo.app</a> before
+                <a href="mailto:support@fitfo.app">support@fitfo.app</a> before
                 enrolling. See also our{" "}
                 <Link
                   href="/terms"

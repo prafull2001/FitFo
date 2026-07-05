@@ -1,6 +1,6 @@
 import { Alert, Linking } from "react-native";
 
-export const FITFO_HELP_EMAILS = ["nirv@fitfo.app", "arjun@fitfo.app"] as const;
+export const FITFO_HELP_EMAILS = ["support@fitfo.app"] as const;
 
 type HelpEmailProfile = {
   email?: string | null;

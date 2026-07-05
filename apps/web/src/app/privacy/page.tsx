@@ -66,7 +66,7 @@ export default function PrivacyPage() {
                 </li>
                 <li>
                   Questions? Email{" "}
-                  <a href="mailto:nirv@fitfo.app">nirv@fitfo.app</a>.
+                  <a href="mailto:support@fitfo.app">support@fitfo.app</a>.
                 </li>
               </ul>
 
@@ -77,7 +77,7 @@ export default function PrivacyPage() {
                 a US-based company that operates the Fitfo mobile app, the
                 website at fitfo.app, and the Fitfo coaching platform at
                 fitfo.app/coaching. You can reach us at{" "}
-                <a href="mailto:nirv@fitfo.app">nirv@fitfo.app</a>.
+                <a href="mailto:support@fitfo.app">support@fitfo.app</a>.
               </p>
 
               <H2>3. What we collect</H2>
@@ -364,7 +364,7 @@ export default function PrivacyPage() {
                   Fitfo coaching dashboard at{" "}
                   <a href="/coaching/dashboard">fitfo.app/coaching/dashboard</a>{" "}
                   or by emailing{" "}
-                  <a href="mailto:nirv@fitfo.app">nirv@fitfo.app</a>.
+                  <a href="mailto:support@fitfo.app">support@fitfo.app</a>.
                 </li>
               </ul>
               <p>
@@ -409,7 +409,7 @@ export default function PrivacyPage() {
                 extract factual exercise information. We always link back to the
                 original post inside the app. Creators who want their content
                 excluded from the service can email{" "}
-                <a href="mailto:nirv@fitfo.app">nirv@fitfo.app</a> with the URL
+                <a href="mailto:support@fitfo.app">support@fitfo.app</a> with the URL
                 and we will remove it.
               </p>
 
@@ -433,7 +433,7 @@ export default function PrivacyPage() {
               <H2>16. Contact</H2>
               <p>
                 Questions, requests, or concerns? Email{" "}
-                <a href="mailto:nirv@fitfo.app">nirv@fitfo.app</a>. We respond
+                <a href="mailto:support@fitfo.app">support@fitfo.app</a>. We respond
                 within one business day.
               </p>
             </Prose>
