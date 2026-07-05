@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import time
@@ -12,13 +13,15 @@ from typing import Any, Optional
 import httpx
 from dotenv import load_dotenv
 
-from app.services.vc_outreach import merge_contacts
+from app.services.vc_outreach import load_contacts, merge_contacts
 
 _LOG = logging.getLogger(__name__)
 
 _APOLLO_BASE = "https://api.apollo.io/api/v1"
 _SEARCH_PATH = "/mixed_people/api_search"
 _MATCH_PATH = "/people/match"
+_CURSOR_PATH = Path(__file__).resolve().parents[2] / "data" / "apollo_lead_cursor.json"
+_MAX_PAGES_PER_RUN = 20
 
 DEFAULT_PERSON_TITLES = [
     "Partner",
@@ -46,6 +49,9 @@ class ApolloImportResult:
     skipped_no_email: int = 0
     failed_enrich: int = 0
     dry_run: bool = True
+    start_page: int = 1
+    end_page: int = 1
+    next_page: int = 1
     sample: list[dict[str, str]] | None = None
 
     def to_dict(self) -> dict[str, Any]:
@@ -57,6 +63,9 @@ class ApolloImportResult:
             "skipped_no_email": self.skipped_no_email,
             "failed_enrich": self.failed_enrich,
             "dry_run": self.dry_run,
+            "start_page": self.start_page,
+            "end_page": self.end_page,
+            "next_page": self.next_page,
         }
         if self.sample is not None:
             out["sample"] = self.sample
@@ -84,6 +93,27 @@ def apollo_configured() -> bool:
         return True
     except ApolloNotConfiguredError:
         return False
+
+
+def load_search_cursor() -> int:
+    if not _CURSOR_PATH.is_file():
+        return 1
+    try:
+        data = json.loads(_CURSOR_PATH.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            page = int(data.get("next_page") or 1)
+            return max(1, page)
+    except (json.JSONDecodeError, OSError, TypeError, ValueError):
+        pass
+    return 1
+
+
+def save_search_cursor(next_page: int) -> None:
+    _CURSOR_PATH.parent.mkdir(parents=True, exist_ok=True)
+    _CURSOR_PATH.write_text(
+        json.dumps({"next_page": max(1, next_page)}, indent=2),
+        encoding="utf-8",
+    )
 
 
 def _headers() -> dict[str, str]:
@@ -154,15 +184,20 @@ def import_investors_from_apollo(
     """Search Apollo for VC leads and append emails to the lead list."""
     result = ApolloImportResult(dry_run=dry_run)
     collected: list[dict[str, str]] = []
-    page = 1
+    existing_emails = {row["email"] for row in load_contacts()}
+    page = load_search_cursor()
+    result.start_page = page
     per_page = min(100, max(limit, 25))
+    pages_scanned = 0
+    last_page = page
 
-    while len(collected) < limit:
+    while len(collected) < limit and pages_scanned < _MAX_PAGES_PER_RUN:
         data = search_people(page=page, per_page=per_page)
         people = data.get("people") or []
         if not people:
             break
 
+        page_new = 0
         for person in people:
             if len(collected) >= limit:
                 break
@@ -186,20 +221,39 @@ def import_investors_from_apollo(
                 result.failed_enrich += 1
                 continue
             result.enriched += 1
+            if row["email"] in existing_emails:
+                result.skipped_existing += 1
+                continue
             collected.append(row)
+            page_new += 1
+
+        last_page = page
+        pages_scanned += 1
 
         pagination = data.get("pagination") or {}
         total_pages = int(pagination.get("total_pages") or 1)
+        if len(collected) >= limit:
+            break
+        # Skip duplicate-only pages and keep searching for fresh leads.
+        if page_new == 0 and page < total_pages:
+            page += 1
+            continue
         if page >= total_pages:
             break
         page += 1
+
+    result.end_page = last_page
+    result.next_page = last_page + 1
 
     if dry_run:
         result.sample = collected[:10]
         merge_stats = merge_contacts(collected, persist=False)
     else:
         merge_stats = merge_contacts(collected, persist=True)
+        save_search_cursor(result.next_page)
 
     result.added = int(merge_stats.get("added") or 0)
-    result.skipped_existing = int(merge_stats.get("skipped") or 0)
+    # merge_contacts also counts skipped; keep our pre-filter count when higher fidelity.
+    if result.skipped_existing == 0:
+        result.skipped_existing = int(merge_stats.get("skipped") or 0)
     return result

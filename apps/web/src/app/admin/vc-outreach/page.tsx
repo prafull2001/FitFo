@@ -47,6 +47,9 @@ interface ApolloImportResult {
   skipped_no_email: number;
   failed_enrich: number;
   dry_run: boolean;
+  start_page: number;
+  end_page: number;
+  next_page: number;
   sample?: Array<{ email: string; first_name: string; fund_name: string }>;
 }
 
@@ -276,7 +279,14 @@ export default function AdminVcOutreachPage() {
                   {apolloResult.dry_run ? "Preview" : "Added"}:{" "}
                   {apolloResult.dry_run ? "would add" : "added"} {apolloResult.added} leads (
                   {apolloResult.enriched} with email, {apolloResult.skipped_existing} already in
-                  list).
+                  list). Apollo pages {apolloResult.start_page}
+                  {apolloResult.end_page !== apolloResult.start_page
+                    ? `–${apolloResult.end_page}`
+                    : ""}
+                  {apolloResult.dry_run
+                    ? ` — next import starts at page ${apolloResult.next_page}`
+                    : ` — next run starts at page ${apolloResult.next_page}`}
+                  .
                 </p>
                 {apolloResult.sample?.length ? (
                   <ul className="list-inside list-disc text-text-muted">

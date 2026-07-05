@@ -150,6 +150,9 @@ def merge_contacts(
         _DATA_PATH.parent.mkdir(parents=True, exist_ok=True)
         _DATA_PATH.write_text(json.dumps(raw, indent=2), encoding="utf-8")
     return {"added": added, "skipped": skipped, "total": len(raw)}
+
+
+def _load_sent_log() -> set[str]:
     if not _SENT_LOG_PATH.is_file():
         return set()
     try:
