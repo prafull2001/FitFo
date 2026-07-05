@@ -9,7 +9,6 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
-  BackHandler,
   InteractionManager,
   Linking,
   Platform,
@@ -90,6 +89,7 @@ import {
 import { FitfoLoadingAnimation } from "./src/components/FitfoLoadingAnimation";
 import { RootErrorBoundary } from "./src/components/RootErrorBoundary";
 import { BottomNav } from "./src/components/BottomNav";
+import { MainTabPager } from "./src/components/MainTabPager";
 import {
   ScheduleWorkoutModal,
   HUB_SCHEDULE_PLACEHOLDER_ID,
@@ -125,11 +125,13 @@ import {
   getStoredAuthSession,
   storeAuthSession,
 } from "./src/lib/authStorage";
+import { resolveHubEntitlements } from "./src/lib/coachHub";
 import {
   clearCachedCoachingMe,
   readCachedCoachingMe,
   writeCachedCoachingMe,
 } from "./src/lib/coachingMeStorage";
+import { clearCachedCoachingHub } from "./src/lib/coachingHubStorage";
 import {
   clearPendingIngestJob,
   readPendingIngestJob,
@@ -1153,9 +1155,17 @@ export default function App() {
   const [coachingMeHydrated, setCoachingMeHydrated] = useState(false);
   const [coachingError, setCoachingError] = useState<string | null>(null);
   const [coachingHubImmersive, setCoachingHubImmersive] = useState(false);
-  const { hub: coachingHubPayload, refetchAsync: refetchCoachingHubAsync } =
-    useCoachingHub(accessToken);
-  const hasCoachingHub = (coachingHubPayload?.activeEntitlements?.length ?? 0) > 0;
+  const {
+    hub: coachingHubPayload,
+    loading: coachingHubLoading,
+    refetch: refetchCoachingHub,
+    refetchAsync: refetchCoachingHubAsync,
+  } = useCoachingHub(accessToken, currentUser?.id ?? null);
+  const resolvedCoachingHubEntitlements = useMemo(
+    () => resolveHubEntitlements(coachingHubPayload),
+    [coachingHubPayload],
+  );
+  const hasCoachingHub = resolvedCoachingHubEntitlements.length > 0;
   const hasMemberCommunity = (coachingHubPayload?.communities?.length ?? 0) > 0;
   const needsCoachingIntake = Boolean(
     coachingMe?.client?.id && !coachingMe.client.intake_completed_at,
@@ -1164,7 +1174,7 @@ export default function App() {
   const isCreatorCommunityMember = useCallback(
     (creator: CreatorWorkoutCatalog) => {
       const handle = creator.handle.replace(/^@/, "").toLowerCase();
-      const inHub = (coachingHubPayload?.activeEntitlements ?? []).some((ent) => {
+      const inHub = resolvedCoachingHubEntitlements.some((ent) => {
         if (ent.coach.id === creator.id) return true;
         const entHandle = ent.coach.handle?.replace(/^@/, "").toLowerCase();
         return Boolean(handle) && entHandle === handle;
@@ -1175,7 +1185,7 @@ export default function App() {
       const meHandle = coachingMe.coach.handle?.replace(/^@/, "").toLowerCase();
       return Boolean(handle) && meHandle === handle;
     },
-    [coachingHubPayload, coachingMe],
+    [coachingMe, resolvedCoachingHubEntitlements],
   );
 
   const openCoachingHub = useCallback(() => {
@@ -2637,10 +2647,9 @@ export default function App() {
 
     if (!coachingMeRef.current && userId) {
       const cached = await readCachedCoachingMe(userId);
-      if (cached?.linked) {
+      if (cached) {
         coachingMeRef.current = cached;
         setCoachingMe(cached);
-        setCoachingMeHydrated(true);
       }
     }
 
@@ -3084,6 +3093,7 @@ export default function App() {
       setCoachingError(null);
       if (coachingCacheUserIdRef.current) {
         void clearCachedCoachingMe(coachingCacheUserIdRef.current);
+        void clearCachedCoachingHub(coachingCacheUserIdRef.current);
       }
       void cancelCoachingLogReminder();
       setLatestLiftSnapshots([]);
@@ -3138,14 +3148,36 @@ export default function App() {
     void loadCompletedWorkouts(accessToken);
   }, [activeTab, accessToken, currentUser, loadCompletedWorkouts]);
 
+  // Warm coaching membership as soon as auth is ready so the Coaching tab does
+  // not flash the claim-code / discover empty states while data resolves.
+  useEffect(() => {
+    if (!isAuthReady || !accessToken || !currentUser || coachingMeHydrated) {
+      return;
+    }
+    void loadCoachingMe(accessToken);
+  }, [
+    accessToken,
+    coachingMeHydrated,
+    currentUser,
+    isAuthReady,
+    loadCoachingMe,
+  ]);
+
   // Keep coaching membership fresh whenever the Coaches tab opens.
   useEffect(() => {
     if (activeTab !== "coaching" || !accessToken || !currentUser) {
       return;
     }
     void loadCoachingMe(accessToken);
+    void refetchCoachingHubAsync();
     void refetchCoachingCoaches();
-  }, [activeTab, accessToken, currentUser, loadCoachingMe]);
+  }, [
+    activeTab,
+    accessToken,
+    currentUser,
+    loadCoachingMe,
+    refetchCoachingHubAsync,
+  ]);
 
   // Warm the public coach catalog as soon as the user is signed in so Discover
   // is ready when they open the Coaching tab.
@@ -7237,77 +7269,8 @@ export default function App() {
       );
     }
 
-    if (isFitnessProfileVisible && currentUser) {
-      return (
-        <FitnessProfileScreen
-          accessToken={accessToken}
-          onBack={() => setIsFitnessProfileVisible(false)}
-          onSave={handleUpdateFitnessProfile}
-          onSaveInstagram={handleUpdateFitnessProfileInstagram}
-          onUnitSystemChange={handleUnitSystemChange}
-          profile={currentUser}
-          themeMode={themeMode}
-          unitSystem={unitSystem}
-        />
-      );
-    }
-
-    if (isSettingsVisible && currentUser) {
-      return (
-        <SettingsScreen
-          onClose={() => setIsSettingsVisible(false)}
-          onLogout={handleLogout}
-          onDeleteAccount={handleDeleteAccount}
-          onManageSubscription={handleManageSubscription}
-          onEditOnboarding={() => setIsFitnessProfileVisible(true)}
-          onUpdateUsername={handleUpdateUsername}
-          usernameChangedAt={usernameChangedAt}
-          isDeletingAccount={isDeletingAccount}
-          profile={currentUser}
-          themeMode={themeMode}
-          accessToken={accessToken}
-          onProfileUpdated={setCurrentUser}
-          onWorkoutsImported={() => {
-            if (accessToken) {
-              void loadSavedWorkouts(accessToken);
-            }
-          }}
-        />
-      );
-    }
-
-    if (isReferralsVisible) {
-      if (!accessToken) {
-        return (
-          <View style={styles.loadingScreen}>
-            <ActivityIndicator color={theme.colors.primary} size="large" />
-          </View>
-        );
-      }
-      return (
-        <ReferralScreen
-          accessToken={accessToken}
-          onBack={() => setIsReferralsVisible(false)}
-          themeMode={themeMode}
-        />
-      );
-    }
-
-    if (isNotificationsVisible) {
-      return (
-        <NotificationsScreen
-          notifications={inboxNotifications}
-          onBack={() => setIsNotificationsVisible(false)}
-          onMarkAllRead={() => {
-            void handleMarkAllInboxRead();
-          }}
-          onOpenNotification={(notification) => {
-            void handleOpenInboxNotification(notification);
-          }}
-          themeMode={themeMode}
-        />
-      );
-    }
+    // Settings, notifications, referrals, and fitness profile render as shell
+    // overlays in the main return so the tab pager stays mounted for instant back.
     }
 
     if (tab === "saved") {
@@ -7409,7 +7372,7 @@ export default function App() {
       );
     }
 
-    if (tab === "logs") {
+    if (tab === "logs" && !mainTabPagerMounted) {
       return (
         <LogsScreen
           activeWorkout={activeSession}
@@ -7438,7 +7401,7 @@ export default function App() {
       );
     }
 
-    if (tab === "coach") {
+    if (tab === "coach" && !mainTabPagerMounted) {
       return (
         <RecoveryMapScreen
           completedWorkouts={completedWorkouts}
@@ -7501,7 +7464,27 @@ export default function App() {
 
       const isCoachingMember =
         Boolean(coachingMe?.linked) || hasCoachingHub || hasMemberCommunity;
-      const hubEntitlement = coachingHubPayload?.activeEntitlements?.[0];
+      const coachingTabDataReady =
+        coachingMeHydrated &&
+        !coachingHubLoading &&
+        coachingHubPayload !== null;
+
+      if (!coachingTabDataReady || (coachingLoading && !isCoachingMember)) {
+        return (
+          <View style={styles.coachingTabLoading}>
+            <ActivityIndicator color={theme.colors.primary} size="large" />
+          </View>
+        );
+      }
+
+      if (isPagerSidePage && !isCoachingMember) {
+        return (
+          <View style={styles.coachingTabLoading}>
+            <ActivityIndicator color={theme.colors.primary} size="large" />
+          </View>
+        );
+      }
+      const hubEntitlement = resolvedCoachingHubEntitlements[0];
       const coachingTabMe: CoachingClientMe = coachingMe?.linked
         ? coachingMe
         : {
@@ -7548,6 +7531,9 @@ export default function App() {
             pendingCoachingChat={pendingCoachingChat}
             onPendingCoachingChatHandled={() => setPendingCoachingChat(null)}
             onOpenPublicLives={openPublicLives}
+            hub={coachingHubPayload}
+            hubLoading={coachingHubLoading}
+            onRefetchHub={refetchCoachingHub}
           />
         );
       }
@@ -7867,46 +7853,34 @@ export default function App() {
   const hubQuickAccessBaseVisible =
     activeTab === "saved" && !hubQuickAccessBlocked && hasAppAccess;
 
-  const handleHardwareBackPress = useCallback((): boolean => {
-    if (isManageProPlansVisible) {
-      setIsManageProPlansVisible(false);
-      return true;
-    }
-    if (isUpgradePaywallVisible) {
-      setIsUpgradePaywallVisible(false);
-      return true;
-    }
-    if (scheduledConfirmation) {
-      setScheduledConfirmation(null);
-      return true;
-    }
-    if (workoutCelebration) {
-      setWorkoutCelebration(null);
-      return true;
-    }
-    if (showPublicLives) {
-      closePublicLives();
-      return true;
-    }
-    if (accessToken && viewingWorkoutLogsSessionId) {
-      setViewingWorkoutLogsSessionId(null);
-      return true;
-    }
-    if (hubQuickAccessBaseVisible && isSavedLibraryVisible) {
-      setIsSavedLibraryVisible(false);
-      if (hubTourStep === "library_demo") {
-        setHubTourStep("saved_card");
-        setHubTourCoachRect(null);
-      }
-      return true;
-    }
-    if (hubQuickAccessBaseVisible && isCustomProgramVisible) {
-      setIsCustomProgramVisible(false);
-      return true;
-    }
-    if (hubQuickAccessBaseVisible && hubSubpage) {
-      setHubSubpage(null);
-      return true;
+  // Switch to one of the three primary bottom-nav tabs, clearing any open
+  // subpage/modal state.
+  const handleSelectMainTab = useCallback((tab: AppTab) => {
+    setIsActiveWorkoutVisible(false);
+    setSelectedCompletedWorkout(null);
+    setWorkoutCelebration(null);
+    setWorkoutPreviewRoutine(null);
+    setWorkoutPreviewReplayRecord(null);
+    setIsFitnessProfileVisible(false);
+    setIsSettingsVisible(false);
+    setIsNotificationsVisible(false);
+    setIsProfileVisible(false);
+    setIsCustomProgramVisible(false);
+    setIsCustomProgramBuilderVisible(false);
+    setIsSavedLibraryVisible(false);
+    setHubSubpage(null);
+    setIsCoachingConnectionVisible(false);
+    setIsCoachHubVisible(false);
+    setSelectedCreator(null);
+    setIsCreatorWorkoutsVisible(false);
+    setIsCoachingDiscoveryVisible(false);
+    setCoachingHubImmersive(false);
+    setActiveTab(tab);
+  }, []);
+
+  const handleAndroidBackPress = useCallback((): boolean => {
+    if (appVersionGate === "blocked") {
+      return false;
     }
 
     if (!currentUser) {
@@ -7938,156 +7912,6 @@ export default function App() {
     if (!hasAppAccess && hasSeenTrialExplainer) {
       handleContinueFree();
       return true;
-    }
-
-    if (activeSession && isActiveWorkoutVisible) {
-      return false;
-    }
-
-    if (workoutPreviewRoutine) {
-      setWorkoutPreviewRoutine(null);
-      setWorkoutPreviewReplayRecord(null);
-      if (hubTourStep === "start_session") {
-        setHubTourStep("library_demo");
-        setHubTourCoachRect(null);
-      }
-      return true;
-    }
-
-    if (selectedCompletedWorkout) {
-      setSelectedCompletedWorkout(null);
-      return true;
-    }
-
-    if (selectedSavedRoutine) {
-      setSelectedSavedRoutine(null);
-      setOpenManualExercisePicker(false);
-      if (hubTourStep === "start_session") {
-        setHubTourStep("library_demo");
-        setHubTourCoachRect(null);
-      }
-      return true;
-    }
-
-    if (isCoachHubVisible) {
-      setIsCoachHubVisible(false);
-      return true;
-    }
-
-    if (isFitnessProfileVisible) {
-      setIsFitnessProfileVisible(false);
-      return true;
-    }
-
-    if (isSettingsVisible) {
-      setIsSettingsVisible(false);
-      return true;
-    }
-
-    if (isReferralsVisible) {
-      setIsReferralsVisible(false);
-      return true;
-    }
-
-    if (isNotificationsVisible) {
-      setIsNotificationsVisible(false);
-      return true;
-    }
-
-    if (selectedCreator) {
-      setSelectedCreator(null);
-      return true;
-    }
-
-    if (activeTab === "saved" && isCreatorWorkoutsVisible) {
-      setIsCreatorWorkoutsVisible(false);
-      return true;
-    }
-
-    if (activeTab === "coaching" && isCoachingDiscoveryVisible) {
-      setIsCoachingDiscoveryVisible(false);
-      return true;
-    }
-
-    if (activeTab === "logs" || activeTab === "coach") {
-      setActiveTab("saved");
-      return true;
-    }
-
-    return false;
-  }, [
-    accessToken,
-    activeSession,
-    activeTab,
-    authMode,
-    closePublicLives,
-    coachAuthVisible,
-    handleBackFromInstagramOnboarding,
-    handleBackFromOtp,
-    handleContinueFree,
-    hasAppAccess,
-    hasSeenTrialExplainer,
-    hubQuickAccessBaseVisible,
-    hubSubpage,
-    hubTourStep,
-    isActiveWorkoutVisible,
-    isCoachHubVisible,
-    isCoachingDiscoveryVisible,
-    isCreatorWorkoutsVisible,
-    isCustomProgramVisible,
-    isFitnessProfileVisible,
-    isManageProPlansVisible,
-    isNotificationsVisible,
-    isOnboardingReviewVisible,
-    isReferralsVisible,
-    isSavedLibraryVisible,
-    isSettingsVisible,
-    isUpgradePaywallVisible,
-    needsUsername,
-    needsV2Migration,
-    pendingInstagramOnboarding,
-    pendingOtpChallenge,
-    scheduledConfirmation,
-    selectedCompletedWorkout,
-    selectedCreator,
-    selectedSavedRoutine,
-    showPublicLives,
-    viewingWorkoutLogsSessionId,
-    workoutCelebration,
-    workoutPreviewRoutine,
-    currentUser,
-  ]);
-
-  useHardwareBackHandler(handleHardwareBackPress);
-
-  // Switch to one of the three primary bottom-nav tabs, clearing any open
-  // subpage/modal state.
-  const handleSelectMainTab = useCallback((tab: AppTab) => {
-    setIsActiveWorkoutVisible(false);
-    setSelectedCompletedWorkout(null);
-    setWorkoutCelebration(null);
-    setWorkoutPreviewRoutine(null);
-    setWorkoutPreviewReplayRecord(null);
-    setIsFitnessProfileVisible(false);
-    setIsSettingsVisible(false);
-    setIsNotificationsVisible(false);
-    setIsProfileVisible(false);
-    setIsCustomProgramVisible(false);
-    setIsCustomProgramBuilderVisible(false);
-    setIsSavedLibraryVisible(false);
-    setHubSubpage(null);
-    setIsCoachingConnectionVisible(false);
-    setIsCoachHubVisible(false);
-    setSelectedCreator(null);
-    setIsCreatorWorkoutsVisible(false);
-    setIsCoachingDiscoveryVisible(false);
-    setCoachingHubImmersive(false);
-    setActiveTab(tab);
-  }, []);
-
-  const handleAndroidBackPress = useCallback((): boolean => {
-    if (!currentUser || appVersionGate === "blocked") {
-      return false;
     }
 
     if (scheduleAgainTarget != null && !isSchedulingAgain) {
@@ -8159,6 +7983,10 @@ export default function App() {
     }
     if (hubQuickAccessBaseVisible && isSavedLibraryVisible) {
       setIsSavedLibraryVisible(false);
+      if (hubTourStep === "library_demo") {
+        setHubTourStep("saved_card");
+        setHubTourCoachRect(null);
+      }
       return true;
     }
     if (isCustomProgramBuilderVisible) {
@@ -8194,21 +8022,23 @@ export default function App() {
       return true;
     }
     if (activeSession && isActiveWorkoutVisible) {
-      setIsActiveWorkoutVisible(false);
-      setActiveTab("logs");
-      return true;
+      return false;
     }
     if (workoutCelebration) {
       setWorkoutCelebration(null);
       return true;
     }
     if (showPublicLives) {
-      setShowPublicLives(false);
+      closePublicLives();
       return true;
     }
     if (workoutPreviewRoutine) {
       setWorkoutPreviewRoutine(null);
       setWorkoutPreviewReplayRecord(null);
+      if (hubTourStep === "start_session") {
+        setHubTourStep("library_demo");
+        setHubTourCoachRect(null);
+      }
       return true;
     }
     if (selectedCompletedWorkout) {
@@ -8218,6 +8048,10 @@ export default function App() {
     if (selectedSavedRoutine) {
       setSelectedSavedRoutine(null);
       setOpenManualExercisePicker(false);
+      if (hubTourStep === "start_session") {
+        setHubTourStep("library_demo");
+        setHubTourCoachRect(null);
+      }
       return true;
     }
     if (isCoachHubVisible) {
@@ -8266,21 +8100,29 @@ export default function App() {
     activeSession,
     activeTab,
     appVersionGate,
+    authMode,
+    closePublicLives,
+    coachAuthVisible,
     coachProUnlock,
     coachingHubImmersive,
     currentUser,
+    handleBackFromInstagramOnboarding,
+    handleBackFromOtp,
     handleCancelRetentionClose,
     handleCancellationFeedbackClose,
     handleCloseAddWorkout,
     handleCloseScheduleAgain,
+    handleContinueFree,
     handleContinuePostPaywallInvite,
     handleDismissFirstHubTip,
     handleDismissIntakeReview,
     handleDismissPostPaywallWelcome,
     handleDismissWelcomeBack,
     hasAppAccess,
+    hasSeenTrialExplainer,
     hubQuickAccessBaseVisible,
     hubSubpage,
+    hubTourStep,
     intakeReviewPromptVisible,
     isActiveWorkoutVisible,
     isAddWorkoutVisible,
@@ -8297,6 +8139,7 @@ export default function App() {
     isManageProMenuVisible,
     isManageProPlansVisible,
     isNotificationsVisible,
+    isOnboardingReviewVisible,
     isPostPaywallInviteVisible,
     isPostPaywallWelcomeVisible,
     isReferralsVisible,
@@ -8308,6 +8151,10 @@ export default function App() {
     isUnschedulingWorkout,
     isUpgradePaywallVisible,
     isWelcomeBackVisible,
+    needsUsername,
+    needsV2Migration,
+    pendingInstagramOnboarding,
+    pendingOtpChallenge,
     posthog,
     removeSavedWorkoutConfirm,
     scheduleAgainTarget,
@@ -8325,18 +8172,7 @@ export default function App() {
     workoutPreviewRoutine,
   ]);
 
-  useEffect(() => {
-    if (Platform.OS !== "android") {
-      return;
-    }
-
-    const subscription = BackHandler.addEventListener(
-      "hardwareBackPress",
-      handleAndroidBackPress,
-    );
-
-    return () => subscription.remove();
-  }, [handleAndroidBackPress]);
+  useHardwareBackHandler(handleAndroidBackPress);
 
   // Bottom nav is only available on the primary tab screens — not during a
   // workout, modal, or subpage.
@@ -8358,7 +8194,42 @@ export default function App() {
     !showPublicLives &&
     !isCoachHubVisible;
 
-  const mainTabScreen = renderAuthenticatedScreen();
+  const tabSwipeEnabled =
+    isBottomNavVisible &&
+    !selectedCreator &&
+    !isCreatorWorkoutsVisible &&
+    !isCoachingDiscoveryVisible &&
+    !isCoachingConnectionVisible &&
+    !selectedSavedRoutine &&
+    !selectedCompletedWorkout &&
+    (["saved", "coaching", "profile"] as AppTab[]).includes(activeTab);
+
+  // Keep the pager mounted for shell overlays (settings, logs, etc.) so back
+  // navigation is instant instead of remounting three tab pages.
+  const mainTabPagerMounted =
+    hasAppAccess &&
+    (["saved", "coaching", "profile", "logs", "coach"] as AppTab[]).includes(
+      activeTab,
+    ) &&
+    !(activeSession && isActiveWorkoutVisible) &&
+    !workoutPreviewRoutine &&
+    !isCoachHubVisible &&
+    !coachingHubImmersive &&
+    !showPublicLives;
+
+  const pagerActiveTab: AppTab =
+    activeTab === "logs" || activeTab === "coach" ? "saved" : activeTab;
+
+  const mainTabScreen = mainTabPagerMounted ? (
+    <MainTabPager
+      activeTab={pagerActiveTab}
+      scrollEnabled={tabSwipeEnabled}
+      onTabChange={handleSelectMainTab}
+      renderPage={(tab) => renderAuthenticatedScreen(tab)}
+    />
+  ) : (
+    renderAuthenticatedScreen()
+  );
 
   return (
     <RootErrorBoundary>
@@ -8579,6 +8450,113 @@ export default function App() {
             <>
               <View style={styles.screenArea}>
                 {mainTabScreen}
+                {isSettingsVisible && currentUser ? (
+                  <View style={styles.fullScreenOverlay}>
+                    <SettingsScreen
+                      onClose={() => setIsSettingsVisible(false)}
+                      onLogout={handleLogout}
+                      onDeleteAccount={handleDeleteAccount}
+                      onManageSubscription={handleManageSubscription}
+                      onEditOnboarding={() => setIsFitnessProfileVisible(true)}
+                      onUpdateUsername={handleUpdateUsername}
+                      usernameChangedAt={usernameChangedAt}
+                      isDeletingAccount={isDeletingAccount}
+                      profile={currentUser}
+                      themeMode={themeMode}
+                      accessToken={accessToken}
+                      onProfileUpdated={setCurrentUser}
+                      onWorkoutsImported={() => {
+                        if (accessToken) {
+                          void loadSavedWorkouts(accessToken);
+                        }
+                      }}
+                    />
+                  </View>
+                ) : null}
+                {isFitnessProfileVisible && currentUser ? (
+                  <View style={styles.fullScreenOverlay}>
+                    <FitnessProfileScreen
+                      accessToken={accessToken}
+                      onBack={() => setIsFitnessProfileVisible(false)}
+                      onSave={handleUpdateFitnessProfile}
+                      onSaveInstagram={handleUpdateFitnessProfileInstagram}
+                      onUnitSystemChange={handleUnitSystemChange}
+                      profile={currentUser}
+                      themeMode={themeMode}
+                      unitSystem={unitSystem}
+                    />
+                  </View>
+                ) : null}
+                {isNotificationsVisible ? (
+                  <View style={styles.fullScreenOverlay}>
+                    <NotificationsScreen
+                      notifications={inboxNotifications}
+                      onBack={() => setIsNotificationsVisible(false)}
+                      onMarkAllRead={() => {
+                        void handleMarkAllInboxRead();
+                      }}
+                      onOpenNotification={(notification) => {
+                        void handleOpenInboxNotification(notification);
+                      }}
+                      themeMode={themeMode}
+                    />
+                  </View>
+                ) : null}
+                {isReferralsVisible ? (
+                  <View style={styles.fullScreenOverlay}>
+                    {!accessToken ? (
+                      <View style={styles.loadingScreen}>
+                        <ActivityIndicator color={theme.colors.primary} size="large" />
+                      </View>
+                    ) : (
+                      <ReferralScreen
+                        accessToken={accessToken}
+                        onBack={() => setIsReferralsVisible(false)}
+                        themeMode={themeMode}
+                      />
+                    )}
+                  </View>
+                ) : null}
+                {activeTab === "logs" && mainTabPagerMounted ? (
+                  <View style={styles.fullScreenOverlay}>
+                    <LogsScreen
+                      activeWorkout={activeSession}
+                      deletingCompletedWorkoutId={deletingCompletedWorkoutId}
+                      error={completedWorkoutsError}
+                      isLoading={completedWorkoutsLoading}
+                      onBack={() => setActiveTab("saved")}
+                      onDeleteCompletedSession={handleDeleteCompletedWorkoutRecord}
+                      onOpenCoach={handleOpenCoachChat}
+                      onOpenWorkout={handleOpenCompletedWorkout}
+                      onResumeWorkout={handleResumeActiveWorkout}
+                      onRetry={() => {
+                        if (accessToken) {
+                          void loadCompletedWorkouts(accessToken);
+                        }
+                      }}
+                      onScheduleAgain={handleRequestScheduleAgainForCompleted}
+                      onStartFromCompleted={handleReplayCompletedWorkoutWithPreview}
+                      onStartWorkout={handleOpenAddWorkout}
+                      schedulingWorkoutId={
+                        isSchedulingAgain ? scheduleAgainTarget?.id ?? null : null
+                      }
+                      workouts={completedWorkouts}
+                      themeMode={themeMode}
+                    />
+                  </View>
+                ) : null}
+                {activeTab === "coach" && mainTabPagerMounted && currentUser ? (
+                  <View style={styles.fullScreenOverlay}>
+                    <RecoveryMapScreen
+                      completedWorkouts={completedWorkouts}
+                      onBack={() => setActiveTab("saved")}
+                      onOpenWorkouts={() => setActiveTab("saved")}
+                      onStartWorkout={handleOpenAddWorkout}
+                      profile={currentUser}
+                      themeMode={themeMode}
+                    />
+                  </View>
+                ) : null}
                 {showPublicLives && accessToken ? (
                   <View style={styles.publicLivesOverlay}>
                     <PublicLivesScreen
@@ -9167,6 +9145,17 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     publicLivesOverlay: {
       ...StyleSheet.absoluteFillObject,
       zIndex: 50,
+    },
+    fullScreenOverlay: {
+      ...StyleSheet.absoluteFillObject,
+      zIndex: 45,
+      backgroundColor: theme.colors.background,
+    },
+    coachingTabLoading: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.background,
     },
     loadingScreen: {
       flex: 1,

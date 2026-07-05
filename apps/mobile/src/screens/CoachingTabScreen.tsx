@@ -15,9 +15,8 @@ import { CoachingPageHeader } from "../components/coaching/CoachingPageHeader";
 import { COACHING_PAGE } from "../components/coaching/coachingTabStyles";
 import { F } from "../lib/fonts";
 import { getCoachingIntake } from "../lib/api";
-import type { CoachingChatKind } from "../lib/api";
+import type { CoachingChatKind, CoachingHubResponse } from "../lib/api";
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
-import { useCoachingHub } from "../hooks/useCoachingHub";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import {
   resolveCoachProfileFromHub,
@@ -67,6 +66,10 @@ interface CoachingTabScreenProps {
   onPendingCoachingChatHandled?: () => void;
   /** Opens the app-level public lives viewer (free streams, no entitlement). */
   onOpenPublicLives?: () => void;
+  hub: CoachingHubResponse | null;
+  hubLoading?: boolean;
+  hubError?: string | null;
+  onRefetchHub?: () => void;
 }
 
 export function CoachingTabScreen({
@@ -96,11 +99,14 @@ export function CoachingTabScreen({
   pendingCoachingChat = null,
   onPendingCoachingChatHandled,
   onOpenPublicLives,
+  hub,
+  hubLoading = false,
+  hubError = null,
+  onRefetchHub,
 }: CoachingTabScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const tabBarScrollPad = useTabBarScrollPadding();
-  const { hub, loading: hubLoading, error: hubError, refetch: refetchHub } = useCoachingHub(accessToken);
   const { catalog: coachingCoaches } = useCoachingCoaches();
   const [hubImmersive, setHubImmersive] = useState(false);
 
@@ -132,7 +138,7 @@ export function CoachingTabScreen({
 
   const refreshAllRef = useRef<() => void>(() => {});
   refreshAllRef.current = () => {
-    refetchHub();
+    onRefetchHub?.();
     onRefresh();
   };
 
