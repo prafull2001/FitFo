@@ -91,8 +91,10 @@ export function ExerciseSqlQueryModal({
     void (async () => {
       try {
         const [res] = await Promise.all([
-          fetch(`/api/admin/exercise-suggestions/${suggestion.id}/sql-autofill`, {
+          fetch(`/api/admin/exercise-suggestions/sql-autofill`, {
             method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ suggestion_id: suggestion.id }),
             cache: "no-store",
           }),
           minDelay,

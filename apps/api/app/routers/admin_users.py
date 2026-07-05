@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 
 from app.routers.admin_auth import require_admin_users_access
 from app.services.cancellation_feedback import dedupe_cancellation_rows
@@ -851,8 +852,121 @@ _EXERCISE_SUGGESTION_SELECT = (
     "movement_pattern, primary_muscle_group, media_url, submitter_email, "
     "status, created_at, completed_at"
 )
+_EXERCISE_SUGGESTION_SELECT_LEGACY = (
+    "id, name, muscle_groups, equipment, movement, unilateral, "
+    "default_sets, default_reps, default_rest_sec, step_instructions, "
+    "benefits, common_mistakes, about, media_url, submitter_email, "
+    "status, created_at"
+)
 _ADDED_SUGGESTIONS_KEEP = 20
 _EXERCISE_ID_RE = re.compile(r"^[a-z0-9_]+$")
+
+
+class ExerciseSuggestionActionRequest(BaseModel):
+    suggestion_id: str = Field(..., min_length=1, max_length=80)
+
+
+def _exercise_suggestion_table(supa: Any):
+    return supa.table("exercise_suggestions")
+
+
+def _fetch_exercise_suggestion_rows(
+    supa: Any,
+    *,
+    select: str = _EXERCISE_SUGGESTION_SELECT,
+    suggestion_id: Optional[str] = None,
+    limit: Optional[int] = None,
+) -> list[dict[str, Any]]:
+    query = _exercise_suggestion_table(supa).select(select)
+    if suggestion_id:
+        query = query.eq("id", suggestion_id).limit(1)
+    if limit is not None:
+        query = query.limit(limit)
+    try:
+        return _execute_rows(query)
+    except Exception as exc:
+        if select == _EXERCISE_SUGGESTION_SELECT:
+            logger.warning(
+                "exercise suggestion select failed (retrying legacy columns): %s",
+                exc,
+            )
+            return _fetch_exercise_suggestion_rows(
+                supa,
+                select=_EXERCISE_SUGGESTION_SELECT_LEGACY,
+                suggestion_id=suggestion_id,
+                limit=limit,
+            )
+        raise
+
+
+def _mark_exercise_suggestion_added(
+    supa: Any,
+    *,
+    suggestion_id: str,
+    already_complete: bool,
+) -> None:
+    if already_complete:
+        return
+    completed_at = datetime.now(timezone.utc).isoformat()
+    try:
+        _exercise_suggestion_table(supa).update(
+            {"status": "added", "completed_at": completed_at}
+        ).eq("id", suggestion_id).execute()
+    except Exception as exc:
+        logger.warning(
+            "exercise suggestion complete update with completed_at failed: %s",
+            exc,
+        )
+        _exercise_suggestion_table(supa).update({"status": "added"}).eq(
+            "id", suggestion_id
+        ).execute()
+
+
+def _complete_exercise_suggestion_by_id(suggestion_id: str) -> dict[str, Any]:
+    """Mark a suggestion as added, notify the submitter, and prune old rows."""
+    from app.services import exercise_suggestion_emails
+
+    supa = get_supabase()
+    rows = _fetch_exercise_suggestion_rows(supa, suggestion_id=suggestion_id)
+    if not rows:
+        raise HTTPException(status_code=404, detail="Suggestion not found")
+
+    row = rows[0]
+    already_complete = row.get("status") == "added"
+    _mark_exercise_suggestion_added(
+        supa,
+        suggestion_id=suggestion_id,
+        already_complete=already_complete,
+    )
+
+    email_sent = False
+    submitter = (row.get("submitter_email") or "").strip()
+    if submitter and not already_complete:
+        email_sent = exercise_suggestion_emails.send_added_confirmation(
+            to_email=submitter,
+            exercise_name=(row.get("name") or "your exercise"),
+        )
+
+    pruned = _prune_old_added_exercise_suggestions(supa)
+
+    updated_rows = _fetch_exercise_suggestion_rows(supa, suggestion_id=suggestion_id)
+    return {
+        "ok": True,
+        "already_complete": already_complete,
+        "email_sent": email_sent,
+        "pruned": pruned,
+        "suggestion": updated_rows[0] if updated_rows else row,
+    }
+
+
+def _autofill_exercise_suggestion_by_id(suggestion_id: str) -> dict[str, Any]:
+    from app.services import exercise_suggestion_sql_ai
+
+    supa = get_supabase()
+    rows = _fetch_exercise_suggestion_rows(supa, suggestion_id=suggestion_id)
+    if not rows:
+        raise HTTPException(status_code=404, detail="Suggestion not found")
+    return exercise_suggestion_sql_ai.autofill_sql_fields_sync(rows[0])
 
 
 def _prune_old_added_exercise_suggestions(supa: Any) -> int:
@@ -932,75 +1046,43 @@ def list_exercise_suggestions(
 
 
 @router.post(
-    "/exercise-suggestions/{suggestion_id}/sql-autofill",
+    "/exercise-suggestions/complete",
     dependencies=[Depends(require_admin_users_access)],
 )
-def autofill_exercise_suggestion_sql(suggestion_id: str) -> dict[str, Any]:
-    """Use OpenAI to draft catalog SQL insert fields for admin review."""
-    from app.services import exercise_suggestion_sql_ai
+def complete_exercise_suggestion(
+    body: ExerciseSuggestionActionRequest,
+) -> dict[str, Any]:
+    """Mark a suggestion complete (flat route — avoids path-param proxy issues)."""
+    return _complete_exercise_suggestion_by_id(body.suggestion_id.strip())
 
-    supa = get_supabase()
-    rows = _execute_rows(
-        supa.table("exercise_suggestions")
-        .select(_EXERCISE_SUGGESTION_SELECT)
-        .eq("id", suggestion_id)
-        .limit(1)
-    )
-    if not rows:
-        raise HTTPException(status_code=404, detail="Suggestion not found")
 
-    return exercise_suggestion_sql_ai.autofill_sql_fields_sync(rows[0])
+@router.post(
+    "/exercise-suggestions/sql-autofill",
+    dependencies=[Depends(require_admin_users_access)],
+)
+def autofill_exercise_suggestion_sql_body(
+    body: ExerciseSuggestionActionRequest,
+) -> dict[str, Any]:
+    """AI autofill for catalog SQL fields (flat route)."""
+    return _autofill_exercise_suggestion_by_id(body.suggestion_id.strip())
 
 
 @router.post(
     "/exercise-suggestions/{suggestion_id}/complete",
     dependencies=[Depends(require_admin_users_access)],
 )
-def complete_exercise_suggestion(suggestion_id: str) -> dict[str, Any]:
-    """Mark a suggestion as added, notify the submitter, and prune old rows."""
-    from app.services import exercise_suggestion_emails
+def complete_exercise_suggestion_by_path(suggestion_id: str) -> dict[str, Any]:
+    """Mark a suggestion complete (legacy path-param route)."""
+    return _complete_exercise_suggestion_by_id(suggestion_id)
 
-    supa = get_supabase()
-    rows = _execute_rows(
-        supa.table("exercise_suggestions")
-        .select(_EXERCISE_SUGGESTION_SELECT)
-        .eq("id", suggestion_id)
-        .limit(1)
-    )
-    if not rows:
-        raise HTTPException(status_code=404, detail="Suggestion not found")
 
-    row = rows[0]
-    already_complete = row.get("status") == "added"
-    if not already_complete:
-        completed_at = datetime.now(timezone.utc).isoformat()
-        supa.table("exercise_suggestions").update(
-            {"status": "added", "completed_at": completed_at}
-        ).eq("id", suggestion_id).execute()
-
-    email_sent = False
-    submitter = (row.get("submitter_email") or "").strip()
-    if submitter and not already_complete:
-        email_sent = exercise_suggestion_emails.send_added_confirmation(
-            to_email=submitter,
-            exercise_name=(row.get("name") or "your exercise"),
-        )
-
-    pruned = _prune_old_added_exercise_suggestions(supa)
-
-    updated_rows = _execute_rows(
-        supa.table("exercise_suggestions")
-        .select(_EXERCISE_SUGGESTION_SELECT)
-        .eq("id", suggestion_id)
-        .limit(1)
-    )
-    return {
-        "ok": True,
-        "already_complete": already_complete,
-        "email_sent": email_sent,
-        "pruned": pruned,
-        "suggestion": updated_rows[0] if updated_rows else row,
-    }
+@router.post(
+    "/exercise-suggestions/{suggestion_id}/sql-autofill",
+    dependencies=[Depends(require_admin_users_access)],
+)
+def autofill_exercise_suggestion_sql_by_path(suggestion_id: str) -> dict[str, Any]:
+    """AI autofill (legacy path-param route)."""
+    return _autofill_exercise_suggestion_by_id(suggestion_id)
 
 
 @router.get("/{user_id}", dependencies=[Depends(require_admin_users_access)])
