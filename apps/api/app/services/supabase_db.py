@@ -1809,6 +1809,43 @@ def attach_google_user_id(
     return _attach_profile_onboarding(result.data[0])
 
 
+def attach_apple_user_id(
+    profile_id: str,
+    *,
+    apple_user_id: str,
+) -> Optional[Dict[str, Any]]:
+    """Stamp apple_user_id onto an existing profile (account linking). Leaves
+    the user's existing name/email untouched."""
+    supa = get_supabase()
+    result = (
+        supa.table("profiles")
+        .update({"apple_user_id": apple_user_id.strip()})
+        .eq("id", profile_id)
+        .execute()
+    )
+    if not result.data:
+        return None
+    return _attach_profile_onboarding(result.data[0])
+
+
+def attach_phone(
+    profile_id: str,
+    *,
+    phone: str,
+) -> Optional[Dict[str, Any]]:
+    """Set the (OTP-verified) phone on an existing profile (account linking)."""
+    supa = get_supabase()
+    result = (
+        supa.table("profiles")
+        .update({"phone": phone.strip()})
+        .eq("id", profile_id)
+        .execute()
+    )
+    if not result.data:
+        return None
+    return _attach_profile_onboarding(result.data[0])
+
+
 def create_profile_with_apple(
     *,
     apple_user_id: str,

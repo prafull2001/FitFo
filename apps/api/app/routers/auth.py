@@ -17,6 +17,13 @@ from app.schemas.auth import (
     AppleSignInResponse,
     GoogleSignInRequest,
     GoogleSignInResponse,
+    AuthMethodsResponse,
+    LinkAppleRequest,
+    LinkGoogleRequest,
+    LinkMethodResponse,
+    LinkPhoneSendRequest,
+    LinkPhoneSendResponse,
+    LinkPhoneVerifyRequest,
     DeleteAccountResponse,
     MeResponse,
     PatchProfileRequest,
@@ -629,6 +636,240 @@ def google_sign_in(body: GoogleSignInRequest) -> GoogleSignInResponse:
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Failed to sign in with Google: {exc}"
+        ) from exc
+
+
+# ── linked sign-in methods (settings) ────────────────────────────────────────
+#
+# One profiles row can hold phone + apple_user_id + google_user_id at once, so
+# "linking" a method just stamps the verified identifier onto the calling
+# account — after checking it isn't already claimed by a different profile.
+
+
+def _require_own_profile(profile_id: str) -> Dict[str, Any]:
+    profile = supabase_db.get_profile_by_id(profile_id)
+    if profile is None:
+        raise HTTPException(status_code=404, detail="Profile not found.")
+    return profile
+
+
+@router.get("/methods", response_model=AuthMethodsResponse)
+def list_auth_methods(
+    profile_id: str = Depends(require_profile_id),
+) -> AuthMethodsResponse:
+    """Which sign-in methods are attached to the calling account."""
+    try:
+        profile = _require_own_profile(profile_id)
+        return AuthMethodsResponse(
+            ok=True,
+            phone=(profile.get("phone") or None),
+            email=(profile.get("email") or None),
+            apple_linked=bool(profile.get("apple_user_id")),
+            google_linked=bool(profile.get("google_user_id")),
+        )
+    except HTTPException:
+        raise
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to load sign-in methods: {exc}"
+        ) from exc
+
+
+@router.post("/link/google", response_model=LinkMethodResponse)
+def link_google(
+    body: LinkGoogleRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> LinkMethodResponse:
+    """Attach a verified Google account to the calling profile."""
+    try:
+        payload = google_auth.verify_identity_token(body.id_token)
+    except google_auth.GoogleAuthConfigError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except google_auth.GoogleAuthError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    google_user_id = str(payload.get("sub") or "").strip()
+    if not google_user_id:
+        raise HTTPException(
+            status_code=400, detail="Google identity token is missing a subject."
+        )
+
+    try:
+        _require_own_profile(profile_id)
+        owner = supabase_db.get_profile_by_google_user_id(google_user_id)
+        if owner is not None and str(owner["id"]) != profile_id:
+            raise HTTPException(
+                status_code=409,
+                detail="This Google account is already linked to another FitFo account.",
+            )
+        if owner is not None:
+            profile = owner
+            message = "Google account already linked."
+        else:
+            updated = supabase_db.attach_google_user_id(
+                profile_id, google_user_id=google_user_id
+            )
+            if updated is None:
+                raise HTTPException(status_code=404, detail="Profile not found.")
+            profile = updated
+            message = "Google account linked."
+        return LinkMethodResponse(
+            ok=True, profile=embed_fitfo_pro_bypass(profile), message=message
+        )
+    except HTTPException:
+        raise
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to link Google account: {exc}"
+        ) from exc
+
+
+@router.post("/link/apple", response_model=LinkMethodResponse)
+def link_apple(
+    body: LinkAppleRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> LinkMethodResponse:
+    """Attach a verified Apple ID to the calling profile."""
+    try:
+        payload = apple_auth.verify_identity_token(
+            body.identity_token,
+            raw_nonce=body.raw_nonce,
+        )
+    except apple_auth.AppleAuthConfigError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except apple_auth.AppleAuthError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    apple_user_id = str(payload.get("sub") or "").strip()
+    if not apple_user_id:
+        raise HTTPException(
+            status_code=400, detail="Apple identity token is missing a subject."
+        )
+
+    try:
+        _require_own_profile(profile_id)
+        owner = supabase_db.get_profile_by_apple_user_id(apple_user_id)
+        if owner is not None and str(owner["id"]) != profile_id:
+            raise HTTPException(
+                status_code=409,
+                detail="This Apple ID is already linked to another FitFo account.",
+            )
+        if owner is not None:
+            profile = owner
+            message = "Apple ID already linked."
+        else:
+            updated = supabase_db.attach_apple_user_id(
+                profile_id, apple_user_id=apple_user_id
+            )
+            if updated is None:
+                raise HTTPException(status_code=404, detail="Profile not found.")
+            profile = updated
+            message = "Apple ID linked."
+        return LinkMethodResponse(
+            ok=True, profile=embed_fitfo_pro_bypass(profile), message=message
+        )
+    except HTTPException:
+        raise
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to link Apple ID: {exc}"
+        ) from exc
+
+
+@router.post("/link/phone/send", response_model=LinkPhoneSendResponse)
+def link_phone_send(
+    body: LinkPhoneSendRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> LinkPhoneSendResponse:
+    """Start OTP verification for attaching a phone number to this account."""
+    try:
+        _require_own_profile(profile_id)
+        normalized_phone, existing = _normalize_and_lookup(body.phone)
+        if existing is not None and str(existing["id"]) != profile_id:
+            raise HTTPException(
+                status_code=409,
+                detail="That phone number is already linked to another FitFo account.",
+            )
+        verification = twilio_verify.send_sms_otp(normalized_phone)
+        twilio_status = str(getattr(verification, "status", "pending"))
+        return LinkPhoneSendResponse(
+            ok=True,
+            status=twilio_status,
+            normalized_phone=normalized_phone,
+            message=f"We sent a 6-digit code to {normalized_phone}.",
+        )
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except (
+        supabase_db.SupabaseNotConfiguredError,
+        twilio_verify.TwilioNotConfiguredError,
+    ) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except TwilioRestException as exc:
+        raise HTTPException(status_code=400, detail=str(exc.msg or exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to send the verification code: {exc}"
+        ) from exc
+
+
+@router.post("/link/phone/verify", response_model=LinkMethodResponse)
+def link_phone_verify(
+    body: LinkPhoneVerifyRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> LinkMethodResponse:
+    """Verify the OTP and attach the phone number to the calling profile."""
+    try:
+        _require_own_profile(profile_id)
+        normalized_phone, existing = _normalize_and_lookup(body.phone)
+        if existing is not None and str(existing["id"]) != profile_id:
+            raise HTTPException(
+                status_code=409,
+                detail="That phone number is already linked to another FitFo account.",
+            )
+
+        verification_check = twilio_verify.check_sms_otp(normalized_phone, body.code)
+        is_valid = bool(getattr(verification_check, "valid", False))
+        status_value = str(getattr(verification_check, "status", "") or "")
+        if not is_valid and status_value.lower() != "approved":
+            raise HTTPException(
+                status_code=400, detail="That code is incorrect or expired."
+            )
+
+        if existing is not None:
+            profile = existing
+            message = "Phone number already linked."
+        else:
+            updated = supabase_db.attach_phone(profile_id, phone=normalized_phone)
+            if updated is None:
+                raise HTTPException(status_code=404, detail="Profile not found.")
+            profile = updated
+            message = "Phone number linked."
+        return LinkMethodResponse(
+            ok=True, profile=embed_fitfo_pro_bypass(profile), message=message
+        )
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except (
+        supabase_db.SupabaseNotConfiguredError,
+        twilio_verify.TwilioNotConfiguredError,
+    ) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except TwilioRestException as exc:
+        raise HTTPException(status_code=400, detail=str(exc.msg or exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to link the phone number: {exc}"
         ) from exc
 
 

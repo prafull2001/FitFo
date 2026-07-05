@@ -4,6 +4,7 @@ import {
   Clapperboard,
   DollarSign,
   Dumbbell,
+  Lightbulb,
   Mail,
   Users,
   type LucideIcon,
@@ -60,5 +61,12 @@ export const ADMIN_NAV: AdminNavItem[] = [
     href: "/admin/vc-outreach",
     icon: Mail,
     description: "Investor lead list + email outreach via Resend.",
+  },
+  {
+    label: "Exercise suggestions",
+    href: "/admin/exercise-suggestions",
+    icon: Lightbulb,
+    description:
+      "Community exercise submissions — review and decide what enters the catalog.",
   },
 ];

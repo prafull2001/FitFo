@@ -1,0 +1,601 @@
+import { useCallback, useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  StyleSheet,
+  TextInput,
+  View,
+} from "react-native";
+import { Text } from "./LocalizedText";
+import { Ionicons } from "@expo/vector-icons";
+
+import {
+  getAuthMethods,
+  linkAppleAccount,
+  linkGoogleAccount,
+  linkPhoneSend,
+  linkPhoneVerify,
+} from "../lib/api";
+import { isAppleSignInAvailable, signInWithApple } from "../lib/appleAuth";
+import {
+  GOOGLE_SIGN_IN_UNAVAILABLE_MESSAGE,
+  isGoogleSignInAvailable,
+  signInWithGoogle,
+} from "../lib/googleAuth";
+import { useDeviceInsets } from "../lib/appInsets";
+import { getTheme, type ThemeMode } from "../theme";
+import type { AuthMethodsResponse, UserProfile } from "../types";
+
+type LinkBusy = "phone-send" | "phone-verify" | "apple" | "google" | null;
+
+interface SignInMethodsModalProps {
+  visible: boolean;
+  onClose: () => void;
+  accessToken: string;
+  themeMode?: ThemeMode;
+  /** Receives the refreshed profile after a successful link. */
+  onProfileUpdated?: (profile: UserProfile) => void;
+}
+
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message ? error.message : fallback;
+}
+
+/**
+ * Settings sheet listing the sign-in methods attached to this account —
+ * phone (OTP-verified), Apple, and Google — with inline flows to link each
+ * one, so any of them can log into the same FitFo account.
+ */
+export function SignInMethodsModal({
+  visible,
+  onClose,
+  accessToken,
+  themeMode = "dark",
+  onProfileUpdated,
+}: SignInMethodsModalProps) {
+  const insets = useDeviceInsets();
+  const theme = getTheme(themeMode);
+  const styles = createStyles(theme);
+
+  const [methods, setMethods] = useState<AuthMethodsResponse | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<LinkBusy>(null);
+  const [flowError, setFlowError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [appleAvailable, setAppleAvailable] = useState(false);
+  const googleAvailable = isGoogleSignInAvailable();
+
+  // Phone linking mini-flow.
+  const [isPhoneFormOpen, setIsPhoneFormOpen] = useState(false);
+  const [phoneInput, setPhoneInput] = useState("");
+  const [codeInput, setCodeInput] = useState("");
+  const [otpPhone, setOtpPhone] = useState<string | null>(null);
+
+  const resetFlows = useCallback(() => {
+    setBusy(null);
+    setFlowError(null);
+    setNotice(null);
+    setIsPhoneFormOpen(false);
+    setPhoneInput("");
+    setCodeInput("");
+    setOtpPhone(null);
+  }, []);
+
+  const loadMethods = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      setMethods(await getAuthMethods(accessToken));
+    } catch (error) {
+      setLoadError(
+        errorMessage(error, "Couldn't load your sign-in methods. Try again."),
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  }, [accessToken]);
+
+  useEffect(() => {
+    if (!visible) {
+      return;
+    }
+    resetFlows();
+    void loadMethods();
+    void isAppleSignInAvailable().then(setAppleAvailable);
+  }, [visible, loadMethods, resetFlows]);
+
+  const handleLinkGoogle = useCallback(async () => {
+    setBusy("google");
+    setFlowError(null);
+    setNotice(null);
+    try {
+      const credential = await signInWithGoogle();
+      if (!credential) {
+        return; // user cancelled
+      }
+      const response = await linkGoogleAccount(accessToken, credential.idToken);
+      setNotice(response.message);
+      onProfileUpdated?.(response.profile);
+      await loadMethods();
+    } catch (error) {
+      setFlowError(errorMessage(error, GOOGLE_SIGN_IN_UNAVAILABLE_MESSAGE));
+    } finally {
+      setBusy(null);
+    }
+  }, [accessToken, loadMethods, onProfileUpdated]);
+
+  const handleLinkApple = useCallback(async () => {
+    setBusy("apple");
+    setFlowError(null);
+    setNotice(null);
+    try {
+      const credential = await signInWithApple();
+      if (!credential) {
+        return; // user cancelled
+      }
+      const response = await linkAppleAccount(
+        accessToken,
+        credential.identityToken,
+        credential.rawNonce,
+      );
+      setNotice(response.message);
+      onProfileUpdated?.(response.profile);
+      await loadMethods();
+    } catch (error) {
+      setFlowError(errorMessage(error, "Couldn't link your Apple ID. Try again."));
+    } finally {
+      setBusy(null);
+    }
+  }, [accessToken, loadMethods, onProfileUpdated]);
+
+  const handleSendPhoneCode = useCallback(async () => {
+    const phone = phoneInput.trim();
+    if (!phone) {
+      setFlowError("Enter your phone number first.");
+      return;
+    }
+    setBusy("phone-send");
+    setFlowError(null);
+    setNotice(null);
+    try {
+      const response = await linkPhoneSend(accessToken, phone);
+      setOtpPhone(response.normalized_phone);
+      setNotice(response.message);
+    } catch (error) {
+      setFlowError(
+        errorMessage(error, "Couldn't send the verification code. Try again."),
+      );
+    } finally {
+      setBusy(null);
+    }
+  }, [accessToken, phoneInput]);
+
+  const handleVerifyPhoneCode = useCallback(async () => {
+    const code = codeInput.trim();
+    if (!otpPhone || !code) {
+      setFlowError("Enter the 6-digit code we texted you.");
+      return;
+    }
+    setBusy("phone-verify");
+    setFlowError(null);
+    try {
+      const response = await linkPhoneVerify(accessToken, otpPhone, code);
+      setNotice(response.message);
+      onProfileUpdated?.(response.profile);
+      setIsPhoneFormOpen(false);
+      setPhoneInput("");
+      setCodeInput("");
+      setOtpPhone(null);
+      await loadMethods();
+    } catch (error) {
+      setFlowError(errorMessage(error, "That code didn't work. Try again."));
+    } finally {
+      setBusy(null);
+    }
+  }, [accessToken, codeInput, loadMethods, onProfileUpdated, otpPhone]);
+
+  const renderStatusPill = (linked: boolean) => (
+    <View style={[styles.statusPill, linked ? styles.statusPillLinked : null]}>
+      <Text style={[styles.statusPillText, linked ? styles.statusPillTextLinked : null]}>
+        {linked ? "Linked" : "Not linked"}
+      </Text>
+    </View>
+  );
+
+  return (
+    <Modal
+      animationType="slide"
+      onRequestClose={onClose}
+      transparent
+      visible={visible}
+    >
+      <View style={styles.outer}>
+        <Pressable onPress={onClose} style={styles.backdrop} />
+        <View
+          style={[styles.sheet, { paddingBottom: 20 + insets.bottom }]}
+        >
+          <View style={styles.sheetHeader}>
+            <Text style={styles.sheetTitle}>Sign-in methods</Text>
+            <Pressable
+              accessibilityLabel="Close"
+              accessibilityRole="button"
+              hitSlop={10}
+              onPress={onClose}
+              style={styles.closeButton}
+            >
+              <Ionicons color={theme.colors.textMuted} name="close" size={20} />
+            </Pressable>
+          </View>
+          <Text style={styles.sheetCaption}>
+            Link more ways to sign in. Any linked method opens this same account.
+          </Text>
+
+          {isLoading && !methods ? (
+            <View style={styles.loadingWrap}>
+              <ActivityIndicator color={theme.colors.primary} />
+            </View>
+          ) : loadError ? (
+            <View style={styles.loadingWrap}>
+              <Text style={styles.errorText}>{loadError}</Text>
+              <Pressable onPress={() => void loadMethods()} style={styles.retryButton}>
+                <Text style={styles.retryButtonText}>Try again</Text>
+              </Pressable>
+            </View>
+          ) : methods ? (
+            <View style={styles.methodList}>
+              {/* Phone */}
+              <View style={styles.methodCard}>
+                <View style={styles.methodRow}>
+                  <View style={styles.methodIcon}>
+                    <Ionicons
+                      color={theme.colors.primary}
+                      name="call-outline"
+                      size={18}
+                    />
+                  </View>
+                  <View style={styles.methodCopy}>
+                    <Text style={styles.methodTitle}>Phone number</Text>
+                    <Text translate={false} style={styles.methodBody}>
+                      {methods.phone ?? "Log in with an SMS code"}
+                    </Text>
+                  </View>
+                  {methods.phone ? (
+                    renderStatusPill(true)
+                  ) : (
+                    <Pressable
+                      disabled={busy !== null}
+                      onPress={() => {
+                        setIsPhoneFormOpen((open) => !open);
+                        setFlowError(null);
+                        setNotice(null);
+                      }}
+                      style={styles.linkButton}
+                    >
+                      <Text style={styles.linkButtonText}>Link</Text>
+                    </Pressable>
+                  )}
+                </View>
+
+                {isPhoneFormOpen && !methods.phone ? (
+                  <View style={styles.phoneForm}>
+                    {otpPhone === null ? (
+                      <>
+                        <TextInput
+                          autoComplete="tel"
+                          autoFocus
+                          editable={busy === null}
+                          keyboardType="phone-pad"
+                          onChangeText={setPhoneInput}
+                          placeholder="+1 555 555 5555"
+                          placeholderTextColor={theme.colors.textMuted}
+                          style={styles.input}
+                          value={phoneInput}
+                        />
+                        <Pressable
+                          disabled={busy !== null}
+                          onPress={() => void handleSendPhoneCode()}
+                          style={styles.primaryButton}
+                        >
+                          {busy === "phone-send" ? (
+                            <ActivityIndicator color={theme.colors.surface} size="small" />
+                          ) : (
+                            <Text style={styles.primaryButtonText}>Send code</Text>
+                          )}
+                        </Pressable>
+                      </>
+                    ) : (
+                      <>
+                        <TextInput
+                          autoComplete="one-time-code"
+                          autoFocus
+                          editable={busy === null}
+                          keyboardType="number-pad"
+                          maxLength={8}
+                          onChangeText={setCodeInput}
+                          placeholder="6-digit code"
+                          placeholderTextColor={theme.colors.textMuted}
+                          style={styles.input}
+                          value={codeInput}
+                        />
+                        <Pressable
+                          disabled={busy !== null}
+                          onPress={() => void handleVerifyPhoneCode()}
+                          style={styles.primaryButton}
+                        >
+                          {busy === "phone-verify" ? (
+                            <ActivityIndicator color={theme.colors.surface} size="small" />
+                          ) : (
+                            <Text style={styles.primaryButtonText}>Verify & link</Text>
+                          )}
+                        </Pressable>
+                      </>
+                    )}
+                  </View>
+                ) : null}
+              </View>
+
+              {/* Apple — the sheet only runs on iOS */}
+              {appleAvailable || methods.apple_linked ? (
+                <View style={styles.methodCard}>
+                  <View style={styles.methodRow}>
+                    <View style={styles.methodIcon}>
+                      <Ionicons
+                        color={theme.colors.primary}
+                        name="logo-apple"
+                        size={18}
+                      />
+                    </View>
+                    <View style={styles.methodCopy}>
+                      <Text style={styles.methodTitle}>Apple</Text>
+                      <Text style={styles.methodBody}>Sign in with Apple</Text>
+                    </View>
+                    {methods.apple_linked ? (
+                      renderStatusPill(true)
+                    ) : (
+                      <Pressable
+                        disabled={busy !== null}
+                        onPress={() => void handleLinkApple()}
+                        style={styles.linkButton}
+                      >
+                        {busy === "apple" ? (
+                          <ActivityIndicator color={theme.colors.primary} size="small" />
+                        ) : (
+                          <Text style={styles.linkButtonText}>Link</Text>
+                        )}
+                      </Pressable>
+                    )}
+                  </View>
+                </View>
+              ) : null}
+
+              {/* Google */}
+              {googleAvailable || methods.google_linked ? (
+                <View style={styles.methodCard}>
+                  <View style={styles.methodRow}>
+                    <View style={styles.methodIcon}>
+                      <Ionicons
+                        color={theme.colors.primary}
+                        name="logo-google"
+                        size={18}
+                      />
+                    </View>
+                    <View style={styles.methodCopy}>
+                      <Text style={styles.methodTitle}>Google</Text>
+                      <Text style={styles.methodBody}>Sign in with Google</Text>
+                    </View>
+                    {methods.google_linked ? (
+                      renderStatusPill(true)
+                    ) : (
+                      <Pressable
+                        disabled={busy !== null}
+                        onPress={() => void handleLinkGoogle()}
+                        style={styles.linkButton}
+                      >
+                        {busy === "google" ? (
+                          <ActivityIndicator color={theme.colors.primary} size="small" />
+                        ) : (
+                          <Text style={styles.linkButtonText}>Link</Text>
+                        )}
+                      </Pressable>
+                    )}
+                  </View>
+                </View>
+              ) : null}
+
+              {flowError ? <Text style={styles.errorText}>{flowError}</Text> : null}
+              {notice && !flowError ? (
+                <Text style={styles.noticeText}>{notice}</Text>
+              ) : null}
+            </View>
+          ) : null}
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const createStyles = (theme: ReturnType<typeof getTheme>) =>
+  StyleSheet.create({
+    outer: {
+      flex: 1,
+      justifyContent: "flex-end",
+    },
+    backdrop: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: "rgba(0,0,0,0.5)",
+    },
+    sheet: {
+      backgroundColor: theme.colors.background,
+      borderTopLeftRadius: 22,
+      borderTopRightRadius: 22,
+      paddingHorizontal: 18,
+      paddingTop: 16,
+      gap: 10,
+    },
+    sheetHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+    },
+    sheetTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 19,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.3,
+    },
+    closeButton: {
+      width: 32,
+      height: 32,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    sheetCaption: {
+      color: theme.colors.textSecondary,
+      fontSize: 13,
+      lineHeight: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+    loadingWrap: {
+      paddingVertical: 28,
+      alignItems: "center",
+      gap: 10,
+    },
+    methodList: {
+      gap: 10,
+      paddingTop: 4,
+    },
+    methodCard: {
+      borderRadius: 14,
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      padding: 12,
+      gap: 10,
+    },
+    methodRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+    },
+    methodIcon: {
+      width: 38,
+      height: 38,
+      borderRadius: 12,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.12)"
+          : "rgba(71, 88, 240, 0.08)",
+    },
+    methodCopy: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2,
+    },
+    methodTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 15,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+    },
+    methodBody: {
+      color: theme.colors.textMuted,
+      fontSize: 12.5,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+    statusPill: {
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 999,
+      backgroundColor: theme.colors.surfaceMuted,
+    },
+    statusPillLinked: {
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(72, 199, 116, 0.16)" : "rgba(46, 160, 90, 0.12)",
+    },
+    statusPillText: {
+      color: theme.colors.textMuted,
+      fontSize: 12,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+    },
+    statusPillTextLinked: {
+      color: theme.mode === "dark" ? "#48C774" : "#2EA05A",
+    },
+    linkButton: {
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      borderRadius: 999,
+      borderWidth: 1.5,
+      borderColor: theme.colors.primary,
+      minWidth: 62,
+      alignItems: "center",
+    },
+    linkButtonText: {
+      color: theme.colors.primary,
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+    },
+    phoneForm: {
+      gap: 8,
+    },
+    input: {
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      backgroundColor: theme.colors.surfaceMuted,
+      color: theme.colors.textPrimary,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      fontSize: 15,
+      fontFamily: "Satoshi-Medium",
+    },
+    primaryButton: {
+      borderRadius: 12,
+      backgroundColor: theme.colors.primary,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: 11,
+    },
+    primaryButtonText: {
+      color: theme.colors.surface,
+      fontSize: 14,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+    },
+    errorText: {
+      color: theme.colors.error,
+      fontSize: 13,
+      lineHeight: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+    noticeText: {
+      color: theme.mode === "dark" ? "#48C774" : "#2EA05A",
+      fontSize: 13,
+      lineHeight: 18,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+    retryButton: {
+      paddingHorizontal: 16,
+      paddingVertical: 8,
+      borderRadius: 999,
+      borderWidth: 1.5,
+      borderColor: theme.colors.primary,
+    },
+    retryButtonText: {
+      color: theme.colors.primary,
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+    },
+  });

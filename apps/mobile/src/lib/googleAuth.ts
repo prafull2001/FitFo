@@ -2,12 +2,26 @@ import Constants, { ExecutionEnvironment } from "expo-constants";
 import { NativeModules, Platform } from "react-native";
 
 /**
- * Flip to `true` once the backend `POST /auth/google` endpoint is live AND a
- * fresh native build (with the google-signin module linked) is installed.
- * While `false`, the "Continue with Google" button is hidden so the flow can't
- * half-work. Mirrors the Apple sign-in plumbing in `appleAuth.ts`.
+ * Flip to `false` to hide "Continue with Google" everywhere (kill switch).
+ * Requires the backend `POST /auth/google` endpoint AND a native build with
+ * the google-signin module linked. Mirrors the Apple plumbing in appleAuth.ts.
  */
-export const GOOGLE_SIGN_IN_ENABLED = false;
+export const GOOGLE_SIGN_IN_ENABLED = true;
+
+/** Shown whenever the Google flow fails for any reason other than the user cancelling. */
+export const GOOGLE_SIGN_IN_UNAVAILABLE_MESSAGE =
+  "Google sign-in is temporarily unavailable. Please try again later or use a different sign-in method.";
+
+/** Raised for every non-cancellation failure so callers can show one friendly message. */
+export class GoogleSignInUnavailableError extends Error {
+  constructor(cause?: unknown) {
+    super(GOOGLE_SIGN_IN_UNAVAILABLE_MESSAGE);
+    this.name = "GoogleSignInUnavailableError";
+    if (cause !== undefined) {
+      (this as { cause?: unknown }).cause = cause;
+    }
+  }
+}
 
 type GoogleSignInModule = typeof import("@react-native-google-signin/google-signin");
 
@@ -22,6 +36,26 @@ export interface GoogleCredentialPayload {
   idToken: string;
 }
 
+/**
+ * True when this binary was compiled with the google-signin config plugin, so
+ * the iOS URL scheme is present in Info.plist. Starting the native flow
+ * without it raises an uncatchable NSException (hard crash) — never call
+ * signIn on a binary whose embedded config predates the plugin.
+ */
+function binaryHasGoogleSignInConfig(): boolean {
+  if (Platform.OS !== "ios") {
+    return true;
+  }
+  const plugins = Constants.expoConfig?.plugins;
+  if (!Array.isArray(plugins)) {
+    return false;
+  }
+  return plugins.some((plugin) => {
+    const name = Array.isArray(plugin) ? plugin[0] : plugin;
+    return name === "@react-native-google-signin/google-signin";
+  });
+}
+
 /** True when the native RNGoogleSignin module is linked in this binary. */
 export function isGoogleSignInAvailable(): boolean {
   if (!GOOGLE_SIGN_IN_ENABLED) {
@@ -33,7 +67,11 @@ export function isGoogleSignInAvailable(): boolean {
   if (Platform.OS !== "ios" && Platform.OS !== "android") {
     return false;
   }
-  return Boolean(NativeModules.RNGoogleSignin);
+  try {
+    return Boolean(NativeModules.RNGoogleSignin) && binaryHasGoogleSignInConfig();
+  } catch {
+    return false;
+  }
 }
 
 let googleSignInModule: GoogleSignInModule | null | undefined;
@@ -56,7 +94,7 @@ async function loadGoogleSignIn(): Promise<GoogleSignInModule | null> {
   }
 }
 
-async function ensureConfigured(mod: GoogleSignInModule) {
+function ensureConfigured(mod: GoogleSignInModule) {
   if (configured) {
     return;
   }
@@ -69,20 +107,22 @@ async function ensureConfigured(mod: GoogleSignInModule) {
 
 /**
  * Trigger the native Google sign-in flow. Returns the ID token if the user
- * completes sign-in, or null if they cancel. Throws on real errors.
+ * completes sign-in, or null if they cancel. Every other failure — module
+ * missing, Play Services unavailable, config errors, SDK throws — surfaces as
+ * GoogleSignInUnavailableError so the UI shows one friendly message instead
+ * of crashing or leaking raw SDK errors.
  */
 export async function signInWithGoogle(): Promise<GoogleCredentialPayload | null> {
   const mod = await loadGoogleSignIn();
   if (!mod) {
-    throw new Error(
-      "Google Sign-In is not available in this build. Update the app from TestFlight.",
-    );
+    throw new GoogleSignInUnavailableError();
   }
 
   const { GoogleSignin, isErrorWithCode, isSuccessResponse, statusCodes } = mod;
-  await ensureConfigured(mod);
 
   try {
+    ensureConfigured(mod);
+
     // Android-only; skip on iOS so we never call Play Services APIs there.
     if (Constants.platform?.android) {
       await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
@@ -106,6 +146,7 @@ export async function signInWithGoogle(): Promise<GoogleCredentialPayload | null
     ) {
       return null;
     }
-    throw error;
+    console.warn("[googleAuth] sign-in failed", error);
+    throw new GoogleSignInUnavailableError(error);
   }
 }

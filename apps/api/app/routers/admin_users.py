@@ -843,6 +843,29 @@ def list_cancellations(
     return {"cancellations": rows, "total": total, "limit": limit, "offset": offset}
 
 
+@router.get(
+    "/exercise-suggestions", dependencies=[Depends(require_admin_users_access)]
+)
+def list_exercise_suggestions(
+    limit: int = Query(200, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+) -> dict[str, Any]:
+    """Community exercise suggestions (from the public /exercise-suggestion
+    form), newest first. Review queue only — rows never auto-enter the
+    exercises catalog."""
+    supa = get_supabase()
+    base = supa.table("exercise_suggestions").select(
+        "id, name, muscle_groups, equipment, movement, unilateral, "
+        "default_sets, default_reps, default_rest_sec, step_instructions, "
+        "benefits, common_mistakes, about, media_url, submitter_email, "
+        "status, created_at"
+    )
+    rows = _safe_rows(
+        base.order("created_at", desc=True).range(offset, offset + limit - 1)
+    )
+    return {"suggestions": rows, "total": len(rows), "limit": limit, "offset": offset}
+
+
 @router.get("/{user_id}", dependencies=[Depends(require_admin_users_access)])
 def get_user_detail(user_id: str) -> dict[str, Any]:
     supa = get_supabase()

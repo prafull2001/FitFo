@@ -358,6 +358,27 @@ export interface GoogleSignInResponse {
   message: string;
 }
 
+export interface AuthMethodsResponse {
+  ok: boolean;
+  phone: string | null;
+  email: string | null;
+  apple_linked: boolean;
+  google_linked: boolean;
+}
+
+export interface LinkPhoneSendResponse {
+  ok: boolean;
+  status: string;
+  normalized_phone: string;
+  message: string;
+}
+
+export interface LinkMethodResponse {
+  ok: boolean;
+  profile: UserProfile;
+  message: string;
+}
+
 export interface MeResponse {
   ok: boolean;
   profile: UserProfile;

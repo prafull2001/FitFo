@@ -1,0 +1,225 @@
+"""Account linking: /auth/methods and /auth/link/* attach extra sign-in
+methods to one profile, refusing identifiers already claimed elsewhere."""
+
+import unittest
+from unittest.mock import patch
+
+from fastapi import HTTPException
+
+from app.routers.auth import (
+    link_apple,
+    link_google,
+    link_phone_send,
+    link_phone_verify,
+    list_auth_methods,
+)
+from app.schemas.auth import (
+    LinkAppleRequest,
+    LinkGoogleRequest,
+    LinkPhoneSendRequest,
+    LinkPhoneVerifyRequest,
+)
+
+PROFILE = {
+    "id": "prof-1",
+    "phone": "+15551230000",
+    "email": "me@example.com",
+    "apple_user_id": None,
+    "google_user_id": None,
+    "full_name": "Test User",
+}
+
+OTHER_PROFILE = {**PROFILE, "id": "prof-2"}
+
+
+class _Verification:
+    def __init__(self, valid: bool = True, status: str = "approved") -> None:
+        self.valid = valid
+        self.status = status
+
+
+class AuthMethodsTests(unittest.TestCase):
+    def test_lists_linked_methods(self) -> None:
+        profile = {**PROFILE, "google_user_id": "g-sub"}
+        with patch(
+            "app.services.supabase_db.get_profile_by_id", return_value=profile
+        ):
+            res = list_auth_methods(profile_id="prof-1")
+        self.assertEqual(res.phone, "+15551230000")
+        self.assertTrue(res.google_linked)
+        self.assertFalse(res.apple_linked)
+
+
+class LinkGoogleTests(unittest.TestCase):
+    def test_links_google_to_caller(self) -> None:
+        with (
+            patch(
+                "app.services.google_auth.verify_identity_token",
+                return_value={"sub": "g-sub"},
+            ),
+            patch(
+                "app.services.supabase_db.get_profile_by_id", return_value=PROFILE
+            ),
+            patch(
+                "app.services.supabase_db.get_profile_by_google_user_id",
+                return_value=None,
+            ),
+            patch(
+                "app.services.supabase_db.attach_google_user_id",
+                return_value={**PROFILE, "google_user_id": "g-sub"},
+            ) as attach,
+        ):
+            res = link_google(LinkGoogleRequest(id_token="tok"), profile_id="prof-1")
+        attach.assert_called_once_with("prof-1", google_user_id="g-sub")
+        self.assertEqual(res.message, "Google account linked.")
+
+    def test_conflict_when_google_owned_by_other_account(self) -> None:
+        with (
+            patch(
+                "app.services.google_auth.verify_identity_token",
+                return_value={"sub": "g-sub"},
+            ),
+            patch(
+                "app.services.supabase_db.get_profile_by_id", return_value=PROFILE
+            ),
+            patch(
+                "app.services.supabase_db.get_profile_by_google_user_id",
+                return_value=OTHER_PROFILE,
+            ),
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                link_google(LinkGoogleRequest(id_token="tok"), profile_id="prof-1")
+        self.assertEqual(raised.exception.status_code, 409)
+
+    def test_idempotent_when_already_linked_to_caller(self) -> None:
+        mine = {**PROFILE, "google_user_id": "g-sub"}
+        with (
+            patch(
+                "app.services.google_auth.verify_identity_token",
+                return_value={"sub": "g-sub"},
+            ),
+            patch("app.services.supabase_db.get_profile_by_id", return_value=mine),
+            patch(
+                "app.services.supabase_db.get_profile_by_google_user_id",
+                return_value=mine,
+            ),
+            patch("app.services.supabase_db.attach_google_user_id") as attach,
+        ):
+            res = link_google(LinkGoogleRequest(id_token="tok"), profile_id="prof-1")
+        attach.assert_not_called()
+        self.assertEqual(res.message, "Google account already linked.")
+
+
+class LinkAppleTests(unittest.TestCase):
+    def test_conflict_when_apple_owned_by_other_account(self) -> None:
+        with (
+            patch(
+                "app.services.apple_auth.verify_identity_token",
+                return_value={"sub": "a-sub"},
+            ),
+            patch(
+                "app.services.supabase_db.get_profile_by_id", return_value=PROFILE
+            ),
+            patch(
+                "app.services.supabase_db.get_profile_by_apple_user_id",
+                return_value=OTHER_PROFILE,
+            ),
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                link_apple(
+                    LinkAppleRequest(identity_token="tok"), profile_id="prof-1"
+                )
+        self.assertEqual(raised.exception.status_code, 409)
+
+    def test_links_apple_to_caller(self) -> None:
+        with (
+            patch(
+                "app.services.apple_auth.verify_identity_token",
+                return_value={"sub": "a-sub"},
+            ),
+            patch(
+                "app.services.supabase_db.get_profile_by_id", return_value=PROFILE
+            ),
+            patch(
+                "app.services.supabase_db.get_profile_by_apple_user_id",
+                return_value=None,
+            ),
+            patch(
+                "app.services.supabase_db.attach_apple_user_id",
+                return_value={**PROFILE, "apple_user_id": "a-sub"},
+            ) as attach,
+        ):
+            res = link_apple(
+                LinkAppleRequest(identity_token="tok"), profile_id="prof-1"
+            )
+        attach.assert_called_once_with("prof-1", apple_user_id="a-sub")
+        self.assertEqual(res.message, "Apple ID linked.")
+
+
+class LinkPhoneTests(unittest.TestCase):
+    def test_send_rejects_phone_owned_by_other_account(self) -> None:
+        with (
+            patch(
+                "app.services.supabase_db.get_profile_by_id", return_value=PROFILE
+            ),
+            patch(
+                "app.routers.auth._normalize_and_lookup",
+                return_value=("+15559990000", OTHER_PROFILE),
+            ),
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                link_phone_send(
+                    LinkPhoneSendRequest(phone="+15559990000"), profile_id="prof-1"
+                )
+        self.assertEqual(raised.exception.status_code, 409)
+
+    def test_verify_attaches_phone_after_valid_otp(self) -> None:
+        no_phone = {**PROFILE, "phone": None}
+        with (
+            patch(
+                "app.services.supabase_db.get_profile_by_id", return_value=no_phone
+            ),
+            patch(
+                "app.routers.auth._normalize_and_lookup",
+                return_value=("+15559990000", None),
+            ),
+            patch(
+                "app.services.twilio_verify.check_sms_otp",
+                return_value=_Verification(),
+            ),
+            patch(
+                "app.services.supabase_db.attach_phone",
+                return_value={**no_phone, "phone": "+15559990000"},
+            ) as attach,
+        ):
+            res = link_phone_verify(
+                LinkPhoneVerifyRequest(phone="+15559990000", code="123456"),
+                profile_id="prof-1",
+            )
+        attach.assert_called_once_with("prof-1", phone="+15559990000")
+        self.assertEqual(res.message, "Phone number linked.")
+
+    def test_verify_rejects_bad_code(self) -> None:
+        with (
+            patch(
+                "app.services.supabase_db.get_profile_by_id", return_value=PROFILE
+            ),
+            patch(
+                "app.routers.auth._normalize_and_lookup",
+                return_value=("+15559990000", None),
+            ),
+            patch(
+                "app.services.twilio_verify.check_sms_otp",
+                return_value=_Verification(valid=False, status="pending"),
+            ),
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                link_phone_verify(
+                    LinkPhoneVerifyRequest(phone="+15559990000", code="000000"),
+                    profile_id="prof-1",
+                )
+        self.assertEqual(raised.exception.status_code, 400)
+
+
+if __name__ == "__main__":
+    unittest.main()
