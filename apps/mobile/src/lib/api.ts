@@ -1522,6 +1522,28 @@ export async function submitCoachingIntake(
   }
 }
 
+export async function reportDislikedExercise(
+  accessToken: string,
+  exerciseName: string,
+): Promise<{ ok: boolean; disliked_exercises?: string[] }> {
+  try {
+    return await request<{ ok: boolean; disliked_exercises?: string[] }>(
+      "/coaching/client/exercise-preferences/dislike",
+      {
+        method: "POST",
+        accessToken,
+        body: JSON.stringify({ exercise_name: exerciseName.trim() }),
+      },
+    );
+  } catch (error) {
+    // Coaching clients without the endpoint deployed still keep local dislikes.
+    if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
+      return { ok: false };
+    }
+    throw error;
+  }
+}
+
 export async function requestCoachingPlanChanges(
   accessToken: string,
   requestNote: string,

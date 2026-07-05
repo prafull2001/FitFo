@@ -120,6 +120,20 @@ class ClientApiTests(unittest.TestCase):
         self.assertEqual(submit.call_args.args[0], "prof-1")
         self.assertEqual(submit.call_args.args[1]["primary_goal"], "muscle")
 
+    def test_dislike_exercise_endpoint(self):
+        with patch(
+            "app.routers.coaching_client.coaching_client.add_disliked_exercise",
+            return_value={"ok": True, "disliked_exercises": ["Leg Press"], "stored": "intake"},
+        ) as dislike:
+            resp = self.client.post(
+                "/coaching/client/exercise-preferences/dislike",
+                json={"exercise_name": "Leg Press"},
+            )
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.json()["ok"])
+        self.assertEqual(dislike.call_args.args[0], "prof-1")
+        self.assertEqual(dislike.call_args.args[1], "Leg Press")
+
     def test_plan_change_request_queues_a_revision(self):
         with patch(
             "app.routers.coaching_client.coaching_plan_delivery.request_plan_change",

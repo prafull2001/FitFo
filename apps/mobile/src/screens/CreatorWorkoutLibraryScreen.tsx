@@ -278,12 +278,7 @@ export function CreatorWorkoutLibraryScreen({
             onPress={handlePrimaryPress}
             style={({ pressed }) => [
               styles.heroActionWrap,
-              isDuoCommunity
-                ? {
-                    backgroundColor: "rgba(255, 111, 34, 0.16)",
-                    borderTopColor: "rgba(255, 130, 56, 0.32)",
-                  }
-                : null,
+              isDuoCommunity ? styles.heroActionWrapDuo : null,
               pressed ? styles.pressed : null,
             ]}
           >
@@ -452,11 +447,16 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       alignSelf: "stretch",
       width: "100%",
       backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.18)"
-          : "rgba(71, 88, 240, 0.10)",
+        theme.mode === "dark" ? "#120E0C" : theme.colors.surface,
       borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: "rgba(255,255,255,0.18)",
+      borderTopColor:
+        theme.mode === "dark"
+          ? "rgba(255, 130, 56, 0.28)"
+          : "rgba(71, 88, 240, 0.18)",
+    },
+    heroActionWrapDuo: {
+      backgroundColor: "#120E0C",
+      borderTopColor: "rgba(255, 130, 56, 0.35)",
     },
     primaryCtaText: {
       fontSize: 16,

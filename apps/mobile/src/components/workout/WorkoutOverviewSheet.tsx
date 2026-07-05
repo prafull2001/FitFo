@@ -38,6 +38,7 @@ interface WorkoutOverviewSheetProps {
   onClose: () => void;
   onEditExercise: (id: string) => void;
   onSwapExercise?: (id: string) => void;
+  onDislikeExercise?: (id: string) => void;
   onRemoveExercise: (id: string) => void;
   onAddExercise: (name: string) => void;
   /** Opens the catalog picker; preferred over the inline name field when set. */
@@ -54,6 +55,7 @@ export default function WorkoutOverviewSheet({
   onClose,
   onEditExercise,
   onSwapExercise,
+  onDislikeExercise,
   onRemoveExercise,
   onAddExercise,
   onBrowseExercises,
@@ -214,6 +216,17 @@ export default function WorkoutOverviewSheet({
                   <Ionicons color={C.primaryBright} name="swap-horizontal" size={16} />
                 </Pressable>
               ) : null}
+              {onDislikeExercise ? (
+                <Pressable
+                  onPress={() => onDislikeExercise(ex.id)}
+                  style={styles.dislikeBtn}
+                  hitSlop={4}
+                  accessibilityRole="button"
+                  accessibilityLabel="Don't use this exercise again"
+                >
+                  <Ionicons color={C.textMuted} name="thumbs-down-outline" size={16} />
+                </Pressable>
+              ) : null}
               <Pressable
                 onPress={() => onEditExercise(ex.id)}
                 style={styles.editBtn}
@@ -250,7 +263,7 @@ export default function WorkoutOverviewSheet({
         </View>
       );
     },
-    [confirmRemoveId, onEditExercise, onRemoveExercise, onSwapExercise],
+    [confirmRemoveId, onDislikeExercise, onEditExercise, onRemoveExercise, onSwapExercise],
   );
 
   const renderFooter = () =>
@@ -642,6 +655,17 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "rgba(255, 111, 34, 0.35)",
     backgroundColor: "rgba(255, 111, 34, 0.1)",
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  dislikeBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: C.borderSoft,
+    backgroundColor: C.surfaceStrong,
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,

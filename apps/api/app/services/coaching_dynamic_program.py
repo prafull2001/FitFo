@@ -1287,10 +1287,9 @@ def apply_goal_overlay(
     nutrition = dict(NUTRITION_BY_OVERLAY.get(overlay, NUTRITION_BY_OVERLAY["muscle_gain"]))
     nutrition["note"] = _NUTRITION_DISCLAIMER
 
-    if profile.cardio_preference == "no_cardio":
-        cardio["note"] = "Client declined structured cardio; daily steps still recommended."
-    elif profile.current_steps == "under_3k":
-        cardio["steps_per_day"] = "start 6000-8000 and build up"
+    from app.services import coaching_cardio_preference as cardio_pref
+
+    cardio = cardio_pref.apply_cardio_preference(cardio, profile)
     if profile.nutrition_phase == "maintenance":
         nutrition["phase"] = "maintenance"
     elif profile.nutrition_phase in {"cut", "fat_loss_deficit"}:

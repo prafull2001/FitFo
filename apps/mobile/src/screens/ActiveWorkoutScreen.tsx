@@ -7,13 +7,15 @@ import {
   type Dispatch,
   type SetStateAction,
   } from "react";
-import { Keyboard,
+import {
+  Keyboard,
   AppState,
   Linking,
   Platform,
   View,
   StyleSheet,
   Pressable,
+  Alert,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -82,6 +84,11 @@ import WorkoutEditSheet from "../components/workout/WorkoutEditSheet";
 import WorkoutOverviewSheet from "../components/workout/WorkoutOverviewSheet";
 import WorkoutSwapSheet from "../components/workout/WorkoutSwapSheet";
 import WorkoutFinishModal from "../components/workout/WorkoutFinishModal";
+import {
+  addDislikedExercise,
+  loadDislikedExercises,
+} from "../lib/dislikedExercisesStorage";
+import { reportDislikedExercise } from "../lib/api";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -276,6 +283,7 @@ export function ActiveWorkoutScreen({
   const [showOverview, setShowOverview] = useState(false);
   const [isExercisePickerVisible, setIsExercisePickerVisible] = useState(false);
   const [showFinish, setShowFinish] = useState(false);
+  const [dislikedExercises, setDislikedExercises] = useState<string[]>([]);
   const didAutoOpenExercisePickerRef = useRef(false);
   const [coachOpen, setCoachOpen] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -312,6 +320,18 @@ export function ActiveWorkoutScreen({
     setPausedAtWallMs(session.workoutPausedAtWallMs ?? null);
     setPausedAccumulatorMs(session.workoutPausedAccumulatorMs ?? 0);
   }, [session.startedAt]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadDislikedExercises(userId).then((items) => {
+      if (!cancelled) {
+        setDislikedExercises(items);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
   // Keep local set logs when the parent restores progress after backgrounding.
   useEffect(() => {
@@ -760,15 +780,49 @@ export function ActiveWorkoutScreen({
       workoutType: session.workoutPlan?.workout_type ?? null,
       muscleGroups: session.workoutPlan?.muscle_groups ?? null,
       equipment: session.workoutPlan?.equipment ?? null,
-      excludeNames: exercises.map((exercise) => exercise.name),
+      excludeNames: [
+        ...dislikedExercises,
+        ...exercises.map((exercise) => exercise.name),
+      ],
     }),
-    [exercises, session.workoutPlan],
+    [dislikedExercises, exercises, session.workoutPlan],
   );
 
   const openSwapSheet = useCallback((exerciseId: string) => {
     setEditingExerciseId(null);
     setSwappingExerciseId(exerciseId);
   }, []);
+
+  const handleDislikeExercise = useCallback(
+    (exerciseId: string) => {
+      const exercise = exercises.find((item) => item.id === exerciseId);
+      if (!exercise) {
+        return;
+      }
+      Alert.alert(
+        "Don't use this again?",
+        `We'll avoid "${exercise.name}" in future workouts and help you swap it now.`,
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Don't use again",
+            style: "destructive",
+            onPress: () => {
+              void (async () => {
+                const next = await addDislikedExercise(userId, exercise.name);
+                setDislikedExercises(next);
+                if (accessToken) {
+                  void reportDislikedExercise(accessToken, exercise.name).catch(() => {});
+                }
+                openSwapSheet(exerciseId);
+              })();
+            },
+          },
+        ],
+      );
+    },
+    [accessToken, exercises, openSwapSheet, userId],
+  );
 
   const handleSwapExercise = useCallback((exerciseId: string, nextName: string) => {
     setExercises((prev) => applyExerciseSwap(prev, exerciseId, nextName));
@@ -977,6 +1031,7 @@ export function ActiveWorkoutScreen({
           swapContext={swapContext}
           onClose={() => setSwappingExerciseId(null)}
           onSwap={handleSwapExercise}
+          onDislike={handleDislikeExercise}
           onEdit={(id) => {
             setSwappingExerciseId(null);
             setEditingExerciseId(id);
@@ -1022,6 +1077,10 @@ export function ActiveWorkoutScreen({
           onSwapExercise={(id) => {
             setShowOverview(false);
             openSwapSheet(id);
+          }}
+          onDislikeExercise={(id) => {
+            setShowOverview(false);
+            handleDislikeExercise(id);
           }}
           onRemoveExercise={(id) => {
             setExercises((prev) => prev.filter((e) => e.id !== id));

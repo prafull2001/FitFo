@@ -1,0 +1,27 @@
+import {
+  adminUnauthorizedResponse,
+  isAdminAuthenticated,
+  proxyAdminApi,
+} from "@/lib/adminSession";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  if (!(await isAdminAuthenticated())) {
+    return adminUnauthorizedResponse();
+  }
+  return proxyAdminApi("/admin/vc-outreach");
+}
+
+export async function POST(request: Request) {
+  if (!(await isAdminAuthenticated())) {
+    return adminUnauthorizedResponse();
+  }
+  const body = await request.text();
+  const url = new URL(request.url);
+  const action = url.searchParams.get("action");
+  const path =
+    action === "test" ? "/admin/vc-outreach/test" : "/admin/vc-outreach/send";
+  return proxyAdminApi(path, { method: "POST", body });
+}

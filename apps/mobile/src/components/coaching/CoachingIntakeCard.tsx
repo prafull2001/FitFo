@@ -202,7 +202,7 @@ const WEAK_POINTS: Choice[] = [
 ];
 
 const CARDIO_PREFERENCE: Choice[] = [
-  { label: "10k steps only", value: "ten_k_steps_only" },
+  { label: "10k steps as cardio", value: "ten_k_steps_only" },
   { label: "Incline treadmill after lifting", value: "incline_treadmill_after_lifting" },
   { label: "Zone 2 cardio", value: "zone_2_cardio" },
   { label: "Short conditioning finishers", value: "short_conditioning_finishers" },
@@ -660,6 +660,11 @@ export function CoachingIntakeCard({
       );
       if (missingSeverity.length > 0) {
         return "Rate how serious each pain issue is so your program handles it correctly.";
+      }
+    }
+    if (index === 5) {
+      if (!form.cardioPreference) {
+        return "Choose how you want to handle cardio.";
       }
     }
     return null;

@@ -1,0 +1,41 @@
+import unittest
+
+from app.services import vc_outreach as vo
+
+
+class VcOutreachTests(unittest.TestCase):
+    def test_sanitize_email_fixes_doubled_local(self):
+        self.assertEqual(
+            vo._sanitize_email("danielledanielle@1517fund.com"),
+            "danielle@1517fund.com",
+        )
+
+    def test_build_subject_is_meeting_focused(self):
+        subject = vo.build_subject(vo.OutreachMetrics(arr_usd=100_000))
+        self.assertIn("$100K", subject)
+        self.assertIn("0 CAC", subject)
+        self.assertIn("20 min", subject)
+
+    def test_email_text_matches_meeting_copy(self):
+        text = vo.build_investor_email_text(
+            first_name="Alex",
+            fund_name="Accel",
+            metrics=vo.OutreachMetrics(),
+        )
+        self.assertIn("Hey Alex,", text)
+        self.assertIn("cofounder/CTO of FitFo", text)
+        self.assertIn("$0 CAC", text)
+        self.assertIn("$0 marketing spend", text)
+        self.assertIn("I thought Accel could be a strong fit", text)
+        self.assertIn("20-minute call this week", text)
+
+    def test_load_contacts_from_json(self):
+        contacts = vo.load_contacts()
+        self.assertGreater(len(contacts), 100)
+        self.assertTrue(all("@" in c["email"] for c in contacts))
+        alex = next(c for c in contacts if c["email"] == "alex.zubillaga@wmg.com")
+        self.assertEqual(alex["first_name"], "Alex")
+
+
+if __name__ == "__main__":
+    unittest.main()

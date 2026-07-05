@@ -4,6 +4,7 @@ import {
   Clapperboard,
   DollarSign,
   Dumbbell,
+  Mail,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -53,5 +54,11 @@ export const ADMIN_NAV: AdminNavItem[] = [
     href: "/admin/notifications",
     icon: Bell,
     description: "Send and schedule push broadcasts.",
+  },
+  {
+    label: "VC outreach",
+    href: "/admin/vc-outreach",
+    icon: Mail,
+    description: "Investor email blasts via Resend (Ramp VC list).",
   },
 ];

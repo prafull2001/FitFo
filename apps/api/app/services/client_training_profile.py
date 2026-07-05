@@ -418,6 +418,22 @@ def build_client_program_context(snapshot: Mapping[str, Any]) -> ClientProgramCo
     intake_answers["extra"] = {k: extra.get(k) for k in PROFILE_EXTRA_KEYS if extra.get(k) is not None}
 
     schedule = constraints.get("schedule") if isinstance(constraints.get("schedule"), dict) else {}
+    baseline = constraints.get("baseline") if isinstance(constraints.get("baseline"), dict) else {}
+
+    def _merge_disliked() -> tuple[str, ...]:
+        from_intake = _list("disliked_exercises")
+        prefs = baseline.get("exercise_preferences")
+        if not isinstance(prefs, dict):
+            return from_intake
+        raw = prefs.get("disliked_exercises")
+        if not isinstance(raw, (list, tuple)):
+            return from_intake
+        merged: list[str] = list(from_intake)
+        for item in raw:
+            token = str(item).strip()
+            if token and token not in merged:
+                merged.append(token)
+        return tuple(merged)
 
     return ClientProgramContext(
         profile=profile,
@@ -426,7 +442,7 @@ def build_client_program_context(snapshot: Mapping[str, Any]) -> ClientProgramCo
         motivation=motivation,
         coach_notes=tuple(coach_notes),
         preferred_exercises=_list("preferred_exercises"),
-        disliked_exercises=_list("disliked_exercises"),
+        disliked_exercises=_merge_disliked(),
         body_focus_areas=_list("body_focus_areas") or profile.weak_points,
         schedule_constraints=dict(schedule),
         intake_answers=intake_answers,

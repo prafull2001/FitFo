@@ -109,6 +109,10 @@ class PlanChangeRequest(BaseModel):
     request: str = Field(..., min_length=3, max_length=2000)
 
 
+class DislikedExerciseRequest(BaseModel):
+    exercise_name: str = Field(..., min_length=2, max_length=200)
+
+
 class CancelSubscriptionRequest(BaseModel):
     # Optional selectors — required only when the caller has more than one
     # active coaching subscription. With exactly one, both can be omitted.
@@ -338,6 +342,30 @@ def submit_intake(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not save intake: {exc}") from exc
+
+
+@router.post("/exercise-preferences/dislike")
+def dislike_exercise(
+    body: DislikedExerciseRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Record an exercise the client dislikes so future plans avoid it."""
+    try:
+        return coaching_client.add_disliked_exercise(
+            profile_id,
+            body.exercise_name.strip(),
+        )
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="not_linked")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="invalid_exercise_name")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Could not save exercise preference: {exc}",
+        ) from exc
 
 
 @router.post("/plan/change-request")

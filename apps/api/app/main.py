@@ -17,6 +17,7 @@ from app.routers import (
     admin_library,
     admin_notifications,
     admin_pipeline,
+    admin_vc_outreach,
     coaching_admin,
     coaching_billing,
     coaching_chat,
@@ -146,6 +147,7 @@ app.include_router(admin_library.router)
 app.include_router(admin_users.router)
 app.include_router(admin_business.router)
 app.include_router(admin_notifications.router)
+app.include_router(admin_vc_outreach.router)
 app.include_router(chat.router)
 app.include_router(webhooks.router)
 app.include_router(sendblue_webhooks.router)

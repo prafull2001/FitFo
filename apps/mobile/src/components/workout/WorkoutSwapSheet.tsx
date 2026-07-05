@@ -27,6 +27,7 @@ interface WorkoutSwapSheetProps {
   swapContext: SwapContext;
   onClose: () => void;
   onSwap: (exerciseId: string, nextName: string) => void;
+  onDislike?: (exerciseId: string) => void;
   onEdit?: (exerciseId: string) => void;
 }
 
@@ -35,6 +36,7 @@ export default function WorkoutSwapSheet({
   swapContext,
   onClose,
   onSwap,
+  onDislike,
   onEdit,
 }: WorkoutSwapSheetProps) {
   const insets = useDeviceInsets();
@@ -107,6 +109,21 @@ export default function WorkoutSwapSheet({
                 <Text style={styles.closeBtnText}>✕</Text>
               </Pressable>
             </View>
+
+            {onDislike ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Don't use this exercise again"
+                onPress={() => {
+                  onDislike(exercise.id);
+                  onClose();
+                }}
+                style={styles.dislikeRow}
+              >
+                <Ionicons color={C.error} name="thumbs-down-outline" size={16} />
+                <Text style={styles.dislikeRowText}>Don't use this again</Text>
+              </Pressable>
+            ) : null}
 
             <View style={styles.searchRow}>
               <Ionicons color={C.textMuted} name="search" size={16} />
@@ -257,6 +274,23 @@ const styles = StyleSheet.create({
   closeBtnText: {
     fontSize: 14,
     color: C.textMuted,
+  },
+  dislikeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "rgba(232, 152, 144, 0.35)",
+    backgroundColor: "rgba(232, 152, 144, 0.08)",
+  },
+  dislikeRowText: {
+    fontFamily: F.medium,
+    fontSize: 14,
+    color: C.error,
   },
   searchRow: {
     flexDirection: "row",

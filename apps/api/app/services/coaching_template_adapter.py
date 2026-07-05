@@ -370,11 +370,9 @@ def _matches_weak_point(ex: dict, wp: set[str]) -> bool:
 
 
 def _cardio_for(profile: ClientTrainingProfile, template: lib.Template) -> dict:
-    rules = dict(template.cardio_rules)
-    if profile.current_steps == "under_3k":
-        rules["steps_per_day"] = "start 6000-8000, ramp up"
-    if profile.cardio_preference == "no_cardio":
-        rules["note"] = "Client declined cardio; still recommend daily steps."
+    from app.services import coaching_cardio_preference as cardio_pref
+
+    rules = cardio_pref.apply_cardio_preference(dict(template.cardio_rules), profile)
     return rules
 
 

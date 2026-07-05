@@ -992,6 +992,68 @@ def get_intake(profile_id: str) -> Optional[Dict[str, Any]]:
     return _latest_intake_for_profile(profile_id)
 
 
+def _normalize_exercise_token(value: str) -> str:
+    return " ".join(str(value or "").strip().lower().split())
+
+
+def add_disliked_exercise(profile_id: str, exercise_name: str) -> Dict[str, Any]:
+    """Persist a disliked exercise so future program generations avoid it."""
+    client = ensure_client_for_profile(profile_id)
+    if not client:
+        raise PermissionError("not_linked")
+
+    name = str(exercise_name or "").strip()[:200]
+    if len(name) < 2:
+        raise ValueError("invalid_exercise_name")
+
+    client_id = str(client["id"])
+    supa = get_coaching_supabase()
+    rows = (
+        supa.table("coaching_intake_responses")
+        .select("id, extra")
+        .eq("client_id", client_id)
+        .order("completed_at", desc=True)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+
+    target_norm = _normalize_exercise_token(name)
+
+    if rows:
+        row = rows[0]
+        extra = dict(row.get("extra") or {})
+        disliked = [
+            str(item).strip()
+            for item in (extra.get("disliked_exercises") or [])
+            if str(item).strip()
+        ]
+        if not any(_normalize_exercise_token(item) == target_norm for item in disliked):
+            disliked.append(name)
+        extra["disliked_exercises"] = disliked[:50]
+        supa.table("coaching_intake_responses").update({"extra": extra}).eq(
+            "id", row["id"]
+        ).execute()
+        return {"ok": True, "disliked_exercises": disliked, "stored": "intake"}
+
+    baseline = dict(client.get("baseline") or {})
+    prefs = dict(baseline.get("exercise_preferences") or {})
+    disliked = [
+        str(item).strip()
+        for item in (prefs.get("disliked_exercises") or [])
+        if str(item).strip()
+    ]
+    if not any(_normalize_exercise_token(item) == target_norm for item in disliked):
+        disliked.append(name)
+    prefs["disliked_exercises"] = disliked[:50]
+    baseline["exercise_preferences"] = prefs
+    supa.table("coaching_clients").update({"baseline": baseline}).eq(
+        "id", client_id
+    ).execute()
+    return {"ok": True, "disliked_exercises": disliked, "stored": "baseline"}
+
+
 def submit_intake(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
     """Persist a client's training brief and queue their first program when needed."""
     client = ensure_client_for_profile(profile_id)

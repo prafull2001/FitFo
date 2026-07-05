@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Optional
 
+from app.services import coaching_cardio_preference as cardio_pref
 from app.services import coaching_goal_prescriptions as rx
 from app.services import coaching_template_library as lib
 from app.services.client_training_profile import ClientTrainingProfile
@@ -100,8 +101,7 @@ def apply_goal_overlay(
         nutrition.update(_GLUTE_LOWER)
         notes.append("Glute/lower focus: hip hinge and glute slots prioritized.")
 
-    if profile.cardio_preference == "no_cardio":
-        cardio["note"] = "Client declined structured cardio; daily steps still recommended."
+    cardio = cardio_pref.apply_cardio_preference(cardio, profile)
     if profile.nutrition_phase == "maintenance":
         nutrition["phase"] = "maintenance"
     elif profile.nutrition_phase == "cut":
