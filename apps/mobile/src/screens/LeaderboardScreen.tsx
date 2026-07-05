@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
@@ -7,6 +7,7 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
+  Share,
   StyleSheet,
   View,
   type TextStyle,
@@ -17,6 +18,7 @@ import { Text } from "../components/LocalizedText";
 import { useBottomSheetDrag } from "../components/HubQuickAccessModal";
 import { getBrandAccent } from "../components/WorkoutCard";
 import { useLeaderboard, refreshStreakLeaderboard } from "../hooks/useLeaderboard";
+import { fetchReferralSummary, type ReferralSummary } from "../lib/api";
 import { formatElapsedDuration } from "../lib/activeWorkoutPresence";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
@@ -37,6 +39,7 @@ interface LeaderboardScreenProps {
 const MEDAL_COLORS = ["#E8B923", "#B8BFC8", "#C4884A"] as const;
 const FLAME_COLOR = "#FF6F22";
 const LIVE_COLOR = "#22C55E";
+const INVITE_BUTTON_INK = "#1A0A02";
 const LEADERBOARD_TOP_TIER_SIZE = 1_000;
 const LEADERBOARD_COMMUNITY_SIZE = 20_000;
 const TOTAL_USERS_POLL_MS = 15_000;
@@ -1060,6 +1063,8 @@ export function LeaderboardScreen({
   const [selectedEntry, setSelectedEntry] = useState<LeaderboardEntry | null>(null);
   const [selectedLiveEntry, setSelectedLiveEntry] =
     useState<LiveWorkoutLeaderboardEntry | null>(null);
+  const [referralSummary, setReferralSummary] = useState<ReferralSummary | null>(null);
+  const [isSharingInvite, setIsSharingInvite] = useState(false);
   const sheetDrag = useBottomSheetDrag();
 
   const streakData =
@@ -1096,6 +1101,46 @@ export function LeaderboardScreen({
     () => (showPodium ? [podium[1], podium[0], podium[2]] : []),
     [podium, showPodium],
   );
+
+  useEffect(() => {
+    if (!accessToken) {
+      setReferralSummary(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const summary = await fetchReferralSummary(accessToken);
+        if (!cancelled) {
+          setReferralSummary(summary);
+        }
+      } catch {
+        // Share still works with a generic message.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken]);
+
+  const onInviteFriends = useCallback(async () => {
+    if (isSharingInvite) {
+      return;
+    }
+    setIsSharingInvite(true);
+    const message = referralSummary
+      ? `Think you can beat my streak? Join me on the Fitfo leaderboard — use my code ${referralSummary.code} and we both get a free month of Pro. ${referralSummary.link}`
+      : "Join me on the Fitfo leaderboard and compete on workout streaks. https://fitfo.app";
+    try {
+      await Share.share(
+        referralSummary?.link ? { message, url: referralSummary.link } : { message },
+      );
+    } catch {
+      // User dismissed the share sheet.
+    } finally {
+      setIsSharingInvite(false);
+    }
+  }, [isSharingInvite, referralSummary]);
 
   useEffect(() => {
     const intervalId = setInterval(() => {
@@ -1160,6 +1205,30 @@ export function LeaderboardScreen({
           </View>
         </View>
       </View>
+
+      {accessToken ? (
+        <Pressable
+          accessibilityLabel="Invite friends to compete"
+          accessibilityRole="button"
+          disabled={isSharingInvite}
+          onPress={() => {
+            void onInviteFriends();
+          }}
+          style={({ pressed }) => [
+            styles.inviteButton,
+            pressed ? styles.pressed : null,
+            isSharingInvite ? styles.inviteButtonDisabled : null,
+          ]}
+        >
+          {isSharingInvite ? (
+            <ActivityIndicator color={INVITE_BUTTON_INK} size="small" />
+          ) : (
+            <Ionicons color={INVITE_BUTTON_INK} name="person-add-outline" size={18} />
+          )}
+          <Text style={styles.inviteButtonLabel}>Invite friends to compete</Text>
+          <Ionicons color={INVITE_BUTTON_INK} name="share-outline" size={16} />
+        </Pressable>
+      ) : null}
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
@@ -1418,6 +1487,29 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       color: theme.colors.textPrimary,
       fontFamily: F.bold,
       fontSize: 18,
+    },
+    inviteButton: {
+      alignItems: "center",
+      backgroundColor: "#FFFFFF",
+      borderRadius: theme.radii.large,
+      flexDirection: "row",
+      gap: 8,
+      justifyContent: "center",
+      marginBottom: 12,
+      marginHorizontal: 20,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      ...theme.shadows.softCard,
+    },
+    inviteButtonDisabled: {
+      opacity: 0.7,
+    },
+    inviteButtonLabel: {
+      color: INVITE_BUTTON_INK,
+      flex: 1,
+      fontFamily: F.bold,
+      fontSize: 14,
+      textAlign: "center",
     },
     filterRow: {
       flexDirection: "row",
