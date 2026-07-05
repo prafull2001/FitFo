@@ -6,6 +6,7 @@ import {
   Dumbbell,
   Lightbulb,
   Mail,
+  Receipt,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -30,6 +31,12 @@ export const ADMIN_NAV: AdminNavItem[] = [
     href: "/admin/business",
     icon: Briefcase,
     description: "GMV, ARR pipeline, and every lead to close across creators.",
+  },
+  {
+    label: "Costs",
+    href: "/admin/costs",
+    icon: Receipt,
+    description: "Track company spend, burn rate, and operating costs.",
   },
   {
     label: "Coaching",

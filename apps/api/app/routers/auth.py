@@ -27,6 +27,9 @@ from app.schemas.auth import (
     DeleteAccountResponse,
     MeResponse,
     PatchProfileRequest,
+    PasswordAuthResponse,
+    PasswordLoginRequest,
+    PasswordSignupRequest,
     RegisterExpoPushTokenRequest,
     RegisterExpoPushTokenResponse,
     SaveInstagramHandleRequest,
@@ -127,6 +130,40 @@ def _clean_username(username: str) -> str:
             ),
         )
     return clean
+
+
+def _clean_password(password: str) -> str:
+    clean = (password or "").strip()
+    if len(clean) < 8:
+        raise HTTPException(
+            status_code=400,
+            detail="Password must be at least 8 characters.",
+        )
+    if len(clean) > 128:
+        raise HTTPException(
+            status_code=400,
+            detail="Password must be at most 128 characters.",
+        )
+    return clean
+
+
+def _password_auth_response(
+    profile: Dict[str, Any],
+    *,
+    message: str,
+) -> PasswordAuthResponse:
+    access_token = jwt_auth.create_access_token(
+        subject=str(profile["id"]),
+        phone=str(profile.get("phone") or ""),
+    )
+    return PasswordAuthResponse(
+        ok=True,
+        verified=True,
+        access_token=access_token,
+        token_type="bearer",
+        profile=embed_fitfo_pro_bypass(profile),
+        message=message,
+    )
 
 
 def _clean_email(email: str) -> str:
@@ -639,6 +676,67 @@ def google_sign_in(body: GoogleSignInRequest) -> GoogleSignInResponse:
         ) from exc
 
 
+@router.post("/password/signup", response_model=PasswordAuthResponse)
+def password_signup(body: PasswordSignupRequest) -> PasswordAuthResponse:
+    """Create an athlete account with a self-chosen username and password."""
+    clean_username = _clean_username(body.username)
+    clean_password = _clean_password(body.password)
+    clean_name = _clean_signup_name(body.full_name)
+    try:
+        profile = supabase_db.create_profile_with_password(
+            full_name=clean_name,
+            username=clean_username,
+            password=clean_password,
+        )
+        return _password_auth_response(profile, message="Account created.")
+    except supabase_db.UsernameTakenError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except HTTPException:
+        raise
+    except (
+        supabase_db.SupabaseNotConfiguredError,
+        jwt_auth.JwtNotConfiguredError,
+    ) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to create account: {exc}"
+        ) from exc
+
+
+@router.post("/password/login", response_model=PasswordAuthResponse)
+def password_login(body: PasswordLoginRequest) -> PasswordAuthResponse:
+    """Sign in with a username and password."""
+    clean_username = _clean_username(body.username)
+    clean_password = (body.password or "").strip()
+    if not clean_password:
+        raise HTTPException(status_code=400, detail="Password is required.")
+    try:
+        profile = supabase_db.authenticate_profile_by_username(
+            clean_username,
+            clean_password,
+        )
+        if profile is None:
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid username or password.",
+            )
+        return _password_auth_response(profile, message="Welcome back.")
+    except HTTPException:
+        raise
+    except (
+        supabase_db.SupabaseNotConfiguredError,
+        jwt_auth.JwtNotConfiguredError,
+    ) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to sign in: {exc}"
+        ) from exc
+
+
 # ── linked sign-in methods (settings) ────────────────────────────────────────
 #
 # One profiles row can hold phone + apple_user_id + google_user_id at once, so
@@ -666,6 +764,7 @@ def list_auth_methods(
             email=(profile.get("email") or None),
             apple_linked=bool(profile.get("apple_user_id")),
             google_linked=bool(profile.get("google_user_id")),
+            password_linked=bool(profile.get("password_set_at")),
         )
     except HTTPException:
         raise

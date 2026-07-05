@@ -113,8 +113,17 @@ interface BusinessLead {
   collected_mrr_cents: number;
 }
 
+interface BusinessAppMetrics {
+  weekly_active_users: number | null;
+  prior_weekly_active_users: number | null;
+  total_users: number | null;
+  available: boolean;
+  source?: string;
+}
+
 interface BusinessOverview {
   lead_mrr_cents: number;
+  app_metrics?: BusinessAppMetrics;
   totals: BusinessTotals;
   creators: BusinessCreator[];
   transactions: BusinessTransaction[];
@@ -335,6 +344,29 @@ export default function AdminBusinessPage() {
   }, [data, search, stageFilter, leadKindFilter]);
 
   const totals = data?.totals;
+  const appMetrics = data?.app_metrics;
+
+  const wauSub = useMemo(() => {
+    if (!appMetrics?.available) {
+      return "Run sql/094_admin_app_usage_metrics.sql on Supabase · PostHog undercounts (SDK not on all installs)";
+    }
+    const total = appMetrics.total_users;
+    const prior = appMetrics.prior_weekly_active_users;
+    const wau = appMetrics.weekly_active_users ?? 0;
+    const parts = [
+      `App activity · last 7 days · ${total?.toLocaleString() ?? "?"} accounts`,
+    ];
+    if (prior != null) {
+      const delta = wau - prior;
+      if (delta === 0) {
+        parts.push("Flat vs prior week");
+      } else {
+        const sign = delta > 0 ? "+" : "";
+        parts.push(`${sign}${delta} vs prior week`);
+      }
+    }
+    return parts.join(" · ");
+  }, [appMetrics]);
 
   const visibleCreators = useMemo(() => {
     if (!data) return [];
@@ -435,6 +467,19 @@ export default function AdminBusinessPage() {
             <MetricCard label="Collected MRR" value={money(totals.collected_mrr_cents)} sub={`${totals.paid_leads} paid × ${money(data?.lead_mrr_cents ?? 10_000)}/mo`} accent />
             <MetricCard label="Pipeline MRR" value={money(totals.pipeline_mrr_cents)} sub={`${totals.open_leads} open leads to close`} highlight />
             <MetricCard label="Projected ARR" value={money(totals.projected_arr_cents)} sub={`If all ${totals.total_leads} leads convert`} />
+          </section>
+
+          <section className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <MetricCard
+              label="Weekly active users"
+              value={
+                appMetrics?.available && appMetrics.weekly_active_users != null
+                  ? String(appMetrics.weekly_active_users)
+                  : "—"
+              }
+              sub={wauSub}
+              accent
+            />
           </section>
 
           <section className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-6">

@@ -11,6 +11,7 @@ T = TypeVar("T")
 
 # Cache-Control profiles tuned for Cloudflare in front of api.fitfo.app.
 CACHE_VERSION = "public, max-age=300, s-maxage=300, stale-while-revalidate=600"
+CACHE_COMMUNITY_STATS = "public, max-age=300, s-maxage=300, stale-while-revalidate=600"
 CACHE_COACHES = "public, max-age=120, s-maxage=120, stale-while-revalidate=300"
 CACHE_CREATOR_WORKOUTS = (
     "public, max-age=300, s-maxage=300, stale-while-revalidate=600"

@@ -404,10 +404,6 @@ export function ScheduleTimePicker({
       </View>
 
       <View
-        onMoveShouldSetResponder={(_, gestureState) =>
-          Math.abs(gestureState.dy) > Math.abs(gestureState.dx)
-        }
-        onStartShouldSetResponder={() => true}
         style={[styles.wheelCard, embedded ? styles.wheelCardEmbedded : null]}
       >
         <View style={styles.wheelRow}>

@@ -267,10 +267,6 @@ const createStyles = (
     },
     focusPill: {
       borderRadius: isCompact ? 10 : 999,
-      borderWidth: 1,
-      borderColor: isHero
-        ? "rgba(255, 255, 255, 0.1)"
-        : theme.colors.borderSoft,
       backgroundColor: isHero
         ? "rgba(255, 255, 255, 0.05)"
         : theme.mode === "dark"
@@ -281,7 +277,6 @@ const createStyles = (
     },
     focusPillActive: {
       backgroundColor: theme.colors.primary,
-      borderColor: theme.colors.primary,
     },
     focusPillText: {
       color: theme.colors.textPrimary,
@@ -339,11 +334,7 @@ const createStyles = (
         : theme.mode === "dark"
           ? "rgba(255, 255, 255, 0.04)"
           : theme.colors.surfaceMuted,
-      borderColor: isHero
-        ? "rgba(255, 255, 255, 0.1)"
-        : theme.colors.borderSoft,
       borderRadius: 10,
-      borderWidth: 1,
       height: 36,
       justifyContent: "center",
       width: 36,

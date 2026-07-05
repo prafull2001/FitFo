@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.services.http_cache import (
+    CACHE_COMMUNITY_STATS,
     CACHE_COACHES,
     CACHE_CREATOR_WORKOUTS,
     CACHE_PUBLIC_LIVE,
@@ -51,6 +52,16 @@ class PublicCacheHeaderTests(unittest.TestCase):
         resp = self.client.get("/app/version")
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.headers.get("cache-control"), CACHE_VERSION)
+
+    @patch(
+        "app.routers.app_config.supabase_db.fetch_total_user_count",
+        return_value=15_432,
+    )
+    def test_app_community_stats_sets_cache_control(self, _count) -> None:
+        resp = self.client.get("/app/community-stats")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers.get("cache-control"), CACHE_COMMUNITY_STATS)
+        self.assertEqual(resp.json()["total_users"], 15_432)
 
     @patch(
         "app.services.coaching_public.list_public_coaches",

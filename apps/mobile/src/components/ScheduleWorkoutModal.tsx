@@ -767,6 +767,7 @@ export function ScheduleWorkoutModal({
                 currentScheduledTimeMinutes={
                   isReschedule ? baselineTimeMinutes : null
                 }
+                embedded
                 hideSectionLabels
                 mode="date"
                 selectedDayVariant="circle"
@@ -784,6 +785,7 @@ export function ScheduleWorkoutModal({
                 currentScheduledTimeMinutes={
                   isReschedule ? baselineTimeMinutes : null
                 }
+                embedded
                 mode="time"
                 onDateChange={setSelectedDate}
                 onTimeChange={setScheduledTimeMinutes}

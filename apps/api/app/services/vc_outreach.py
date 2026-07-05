@@ -29,7 +29,140 @@ DEFAULT_FROM_EMAIL = "Arjun Kulkarni <arjun@fitfo.app>"
 DEFAULT_CC = "nirv@fitfo.app"
 _LOGO_URL = "https://www.fitfo.app/assets/Fitfo-VectorTrace-1024.png"
 _SITE_URL = "https://fitfo.app"
-TEMPLATE_VERSION = 9
+TEMPLATE_VERSION = 12
+
+# ---------------------------------------------------------------------------
+# Segments: every contact belongs to one bucket. Targets mirror the raise plan
+# (200-300 investors total).
+# ---------------------------------------------------------------------------
+SEGMENT_WARM = "warm"
+SEGMENT_MICRO = "micro_fund"
+SEGMENT_CREATOR = "creator_consumer"
+SEGMENT_BRAND = "brand_name"
+SEGMENTS = (SEGMENT_WARM, SEGMENT_MICRO, SEGMENT_CREATOR, SEGMENT_BRAND)
+SEGMENT_TARGETS = {
+    SEGMENT_WARM: 50,
+    SEGMENT_MICRO: 100,
+    SEGMENT_CREATOR: 50,
+    SEGMENT_BRAND: 50,
+}
+
+PIPELINE_STATUSES = (
+    "not_contacted",
+    "contacted",
+    "replied",
+    "call_booked",
+    "interested",
+    "diligence",
+    "committed",
+    "wired",
+    "passed",
+)
+
+# Brand-name funds, matched as whole-word phrases against the fund name (so
+# "nea" can't match inside another word) plus exact website domains.
+_BRAND_FUND_NAMES = (
+    "sequoia", "andreessen horowitz", "a16z", "accel", "benchmark",
+    "lightspeed", "founders fund", "kleiner perkins", "greylock", "bessemer",
+    "index ventures", "general catalyst", "khosla", "nea",
+    "new enterprise associates", "insight partners", "tiger global", "coatue",
+    "google ventures", "gv", "crv", "battery ventures", "redpoint",
+    "menlo ventures", "first round", "initialized", "craft ventures",
+    "thrive capital", "ivp", "felicis", "spark capital",
+    "union square ventures", "usv", "founder collective", "lerer hippeau",
+    "forerunner", "y combinator", "500 global", "canaan", "matrix partners",
+    "norwest",
+    # FitFo tier-1 / tier-2 strategic funds
+    "night ventures", "slow ventures", "creatorled", "signal fire", "signalfire",
+    "seven seven six", "776", "creator ventures",
+)
+_BRAND_FUND_DOMAINS = {
+    "sequoiacap.com", "a16z.com", "accel.com", "benchmark.com", "lsvp.com",
+    "foundersfund.com", "kleinerperkins.com", "greylock.com", "bvp.com",
+    "indexventures.com", "generalcatalyst.com", "khoslaventures.com",
+    "nea.com", "insightpartners.com", "tigerglobal.com", "coatue.com",
+    "gv.com", "crv.com", "battery.com", "redpoint.com", "menlovc.com",
+    "firstround.com", "initialized.com", "craftventures.com", "thrivecap.com",
+    "ivp.com", "felicis.com", "sparkcapital.com", "usv.com",
+    "foundercollective.com", "lererhippeau.com", "forerunnerventures.com",
+    "ycombinator.com", "500.co", "canaan.com", "matrix.vc", "nvp.com",
+    "nightventures.com", "slow.co", "slowventures.com", "creatorled.vc",
+    "signalfire.com", "sevensevensix.com", "776.vc",
+    "creator.ventures", "creatorventures.com",
+}
+_MICRO_TERMS = (
+    "pre-seed", "pre seed", "preseed", "micro vc", "micro fund", "micro-fund",
+    "seed fund", "seed stage", "seed-stage", "first check", "first cheque",
+    "day one", "angel fund", "emerging manager", "solo gp",
+)
+_CREATOR_TERMS = (
+    "creator", "consumer", "marketplace", "b2c", "d2c", "social commerce",
+    "commerce", "fitness", "wellness", "sports", "passion economy",
+)
+_WARM_TITLE_RE = re.compile(r"\b(angel|founder|co-founder|cofounder|operator|creator)\b")
+
+
+def classify_segment(row: dict[str, Any]) -> Optional[str]:
+    """Best-effort bucket from Apollo data; None when there is no signal."""
+    fund = str(row.get("fund_name") or "").strip().lower()
+    website = str(row.get("fund_website") or "").strip().lower()
+    domain = re.sub(r"^https?://(www\.)?", "", website).split("/")[0]
+    if domain in _BRAND_FUND_DOMAINS:
+        return SEGMENT_BRAND
+    if fund and any(
+        re.search(rf"\b{re.escape(name)}\b", fund) for name in _BRAND_FUND_NAMES
+    ):
+        return SEGMENT_BRAND
+    title = str(row.get("title") or "").strip().lower()
+    if _WARM_TITLE_RE.search(title) or (title and not fund):
+        return SEGMENT_WARM
+    keywords = row.get("fund_keywords") or []
+    if not isinstance(keywords, list):
+        keywords = []
+    haystack = " ".join(
+        [str(k) for k in keywords]
+        + [str(row.get("fund_industry") or ""), fund, str(row.get("headline") or "")]
+    ).lower()
+    if any(term in haystack for term in _MICRO_TERMS):
+        return SEGMENT_MICRO
+    try:
+        if row.get("fund_size") is not None and int(row["fund_size"]) <= 10:
+            return SEGMENT_MICRO
+    except (TypeError, ValueError):
+        pass
+    if any(term in haystack for term in _CREATOR_TERMS):
+        return SEGMENT_CREATOR
+    return None
+
+
+def _normalize_segment(value: Any) -> str:
+    seg = str(value or "").strip().lower()
+    return seg if seg in SEGMENTS else ""
+
+
+def _normalize_status(value: Any) -> str:
+    status = str(value or "").strip().lower()
+    return status if status in PIPELINE_STATUSES else ""
+
+# Apollo fund keywords that overlap with what FitFo is; used to write the
+# "why you" line. Order = preference when a fund matches several.
+_FOCUS_TERMS = (
+    "creator economy",
+    "consumer marketplace",
+    "marketplace",
+    "fitness",
+    "health and wellness",
+    "wellness",
+    "health",
+    "consumer",
+    "creator",
+    "sports",
+    "b2c",
+    "mobile",
+    "pre-seed",
+    "seed",
+    "early stage",
+)
 
 
 @dataclass(frozen=True)
@@ -83,13 +216,13 @@ def _sanitize_email(raw: str) -> Optional[str]:
     return f"{local}@{domain}"
 
 
-def load_contacts() -> list[dict[str, str]]:
+def load_contacts() -> list[dict[str, Any]]:
     if not _DATA_PATH.is_file():
         return []
     raw = json.loads(_DATA_PATH.read_text(encoding="utf-8"))
     if not isinstance(raw, list):
         return []
-    out: list[dict[str, str]] = []
+    out: list[dict[str, Any]] = []
     seen: set[str] = set()
     for row in raw:
         if not isinstance(row, dict):
@@ -100,12 +233,106 @@ def load_contacts() -> list[dict[str, str]]:
         seen.add(clean)
         out.append(
             {
+                **row,
                 "email": clean,
                 "first_name": str(row.get("first_name") or "there").strip() or "there",
                 "fund_name": str(row.get("fund_name") or "").strip(),
+                # Stored segment wins; otherwise classify from Apollo data.
+                "segment": _normalize_segment(row.get("segment"))
+                or classify_segment(row)
+                or SEGMENT_MICRO,
+                "status": _normalize_status(row.get("status")) or "not_contacted",
+                "last_touch": str(row.get("last_touch") or ""),
+                "next_follow_up": str(row.get("next_follow_up") or ""),
+                "notes": str(row.get("notes") or ""),
+                "commitment_usd": _safe_int(row.get("commitment_usd")),
             }
         )
     return out
+
+
+def _safe_int(value: Any) -> int:
+    try:
+        return max(0, int(value or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def list_pipeline() -> list[dict[str, Any]]:
+    """Contacts with effective pipeline status (sent log implies contacted)."""
+    contacts = load_contacts()
+    sent = _load_sent_log()
+    for contact in contacts:
+        if contact["status"] == "not_contacted" and contact["email"] in sent:
+            contact["status"] = "contacted"
+    return contacts
+
+
+_EDITABLE_CONTACT_FIELDS = {
+    "segment",
+    "status",
+    "last_touch",
+    "next_follow_up",
+    "notes",
+    "commitment_usd",
+    "first_name",
+    "investor_name",
+    "fund_name",
+    "title",
+}
+
+
+def update_contact(email: str, updates: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """Apply whitelisted pipeline edits to one contact; None if not found."""
+    clean = _sanitize_email(email)
+    if not clean:
+        return None
+    raw = _load_raw_contacts()
+    target: Optional[dict[str, Any]] = None
+    for row in raw:
+        if _sanitize_email(str(row.get("email") or "")) == clean:
+            target = row
+            break
+    if target is None:
+        return None
+    for key, value in updates.items():
+        if key not in _EDITABLE_CONTACT_FIELDS or value is None:
+            continue
+        if key == "segment":
+            seg = _normalize_segment(value)
+            if seg:
+                target[key] = seg
+        elif key == "status":
+            status = _normalize_status(value)
+            if status:
+                target[key] = status
+        elif key == "commitment_usd":
+            target[key] = _safe_int(value)
+        else:
+            target[key] = str(value).strip()
+    _DATA_PATH.parent.mkdir(parents=True, exist_ok=True)
+    _DATA_PATH.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+    return target
+
+
+def _mark_contacted(emails: list[str]) -> None:
+    """Set status=contacted + last_touch for freshly emailed contacts."""
+    if not emails:
+        return
+    wanted = {e.lower() for e in emails}
+    today = time.strftime("%Y-%m-%d")
+    raw = _load_raw_contacts()
+    changed = False
+    for row in raw:
+        clean = _sanitize_email(str(row.get("email") or ""))
+        if not clean or clean not in wanted:
+            continue
+        if not _normalize_status(row.get("status")) or row.get("status") == "not_contacted":
+            row["status"] = "contacted"
+        row["last_touch"] = today
+        changed = True
+    if changed:
+        _DATA_PATH.write_text(json.dumps(raw, indent=2), encoding="utf-8")
 
 
 def _load_raw_contacts() -> list[dict[str, str]]:
@@ -139,6 +366,9 @@ def merge_contacts(
         seen.add(clean)
         raw.append(
             {
+                # Carry every enriched field through (title, linkedin, fund
+                # details, keywords, ...) so the email can personalize on them.
+                **{k: v for k, v in row.items() if k != "_raw"},
                 "email": clean,
                 "first_name": str(row.get("first_name") or "there").strip() or "there",
                 "investor_name": str(row.get("investor_name") or "").strip(),
@@ -189,10 +419,60 @@ def _fund_label(fund_name: str) -> str:
     return clean if clean else "your fund"
 
 
+def _fund_focus(contact: Optional[dict[str, Any]]) -> str:
+    """Best-matching focus areas from the fund's Apollo keywords, or ''."""
+    if not contact:
+        return ""
+    keywords = contact.get("fund_keywords") or []
+    if not isinstance(keywords, list):
+        return ""
+    lowered = [str(k).strip().lower() for k in keywords if str(k).strip()]
+    hits: list[str] = []
+    for term in _FOCUS_TERMS:
+        match = next((kw for kw in lowered if term in kw and kw not in hits), None)
+        if match:
+            hits.append(match)
+        if len(hits) == 2:
+            break
+    return " and ".join(hits)
+
+
+def _fit_line(contact: Optional[dict[str, Any]], fund: str) -> str:
+    focus = _fund_focus(contact)
+    segment = _normalize_segment((contact or {}).get("segment"))
+    if segment == SEGMENT_WARM:
+        return (
+            "We're keeping room on the pre-seed for angels and operators who can "
+            "help hands-on, and I'd love to get you in early."
+        )
+    if segment == SEGMENT_BRAND:
+        if focus:
+            return (
+                f"This is likely earlier than {fund} usually goes in, but given your "
+                f"work in {focus} I wanted to be on your radar before our seed."
+            )
+        return (
+            f"This is likely earlier than {fund} usually goes in, but I wanted to "
+            f"be on your radar before our seed."
+        )
+    if segment == SEGMENT_MICRO:
+        if focus:
+            return (
+                f"We thought {fund} could be a strong fit for a first check given "
+                f"your focus on {focus}."
+            )
+        return f"We thought {fund} could be a strong fit for a first check at this stage."
+    if focus:
+        return f"We thought {fund} could be a strong fit given your focus on {focus}."
+    return (
+        f"We thought {fund} could be a strong fit given your focus on consumer marketplaces."
+    )
+
+
 def build_subject(metrics: OutreachMetrics) -> str:
     return (
-        f"FitFo: {_format_usd(metrics.arr_usd)}+ ARR, 0 CAC "
-        f"(opening pre-seed)"
+        f"FitFo: {_format_usd(metrics.arr_usd)}+ ARR in {metrics.weeks_live} weeks, "
+        f"pre-seed open now (0 CAC)"
     )
 
 
@@ -219,10 +499,12 @@ def build_investor_email_html(
     *,
     first_name: str,
     fund_name: str = "",
+    contact: Optional[dict[str, Any]] = None,
     metrics: OutreachMetrics,
 ) -> str:
     name = html_lib.escape(first_name.strip() or "there")
-    fund = html_lib.escape(_fund_label(fund_name))
+    fund = _fund_label(fund_name)
+    fit = html_lib.escape(_fit_line(contact, fund))
     arr_label = html_lib.escape(_format_usd(metrics.arr_usd))
     accounts_label = html_lib.escape(f"{metrics.accounts:,}+")
     weeks = metrics.weeks_live
@@ -249,13 +531,13 @@ def build_investor_email_html(
     <p style="margin:0 0 16px;">
       We launched {weeks} weeks ago and hit <strong>{arr_label}+ ARR</strong> with
       <strong>{accounts_label} accounts</strong>, <strong>$0 CAC</strong>, and
-      <strong>$0 marketing spend</strong>.
+      <strong>$0 marketing spend</strong>. We're opening our pre-seed now and speaking
+      with angels and early-stage funds over the <strong>next two weeks</strong>.
     </p>
     <p style="margin:0 0 16px;">
-      We're opening our pre-seed now and thought {fund} could be a strong fit given your
-      focus on consumer marketplaces.
+      {fit}
     </p>
-    <p style="margin:0 0 20px;">Would you be open to a 20-minute call this week?</p>
+    <p style="margin:0 0 20px;">Would you be open to a 20-minute call in the next two weeks?</p>
     <p style="margin:0 0 4px;">Best,</p>
     <p style="margin:0;">Arjun</p>
     <p style="margin:16px 0 0;font-size:14px;color:#666666;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
@@ -270,10 +552,12 @@ def build_investor_email_text(
     *,
     first_name: str,
     fund_name: str = "",
+    contact: Optional[dict[str, Any]] = None,
     metrics: OutreachMetrics,
 ) -> str:
     name = first_name.strip() or "there"
     fund = _fund_label(fund_name)
+    fit = _fit_line(contact, fund)
     arr_label = _format_usd(metrics.arr_usd)
     accounts_label = f"{metrics.accounts:,}+"
     weeks = metrics.weeks_live
@@ -285,10 +569,10 @@ def build_investor_email_text(
         f"and fans get personalized AI-generated training and content inside the app.\n\n"
         f"We make unstructured content into structured content for creators to sell at scale.\n\n"
         f"We launched {weeks} weeks ago and hit {arr_label}+ ARR with {accounts_label} accounts, "
-        f"$0 CAC, and $0 marketing spend.\n\n"
-        f"We're opening our pre-seed now and thought {fund} could be a strong fit given your "
-        f"focus on consumer marketplaces.\n\n"
-        f"Would you be open to a 20-minute call this week?\n\n"
+        f"$0 CAC, and $0 marketing spend. We're opening our pre-seed now and speaking with "
+        f"angels and early-stage funds over the next two weeks.\n\n"
+        f"{fit}\n\n"
+        f"Would you be open to a 20-minute call in the next two weeks?\n\n"
         f"Best,\n"
         f"Arjun\n"
         f"fitfo.app\n"
@@ -299,26 +583,44 @@ def preview_email(
     *,
     first_name: str = "Alex",
     fund_name: str = "Accel",
+    contact: Optional[dict[str, Any]] = None,
     metrics: Optional[OutreachMetrics] = None,
 ) -> dict[str, str]:
     m = metrics or OutreachMetrics()
     return {
         "subject": build_subject(m),
-        "html": build_investor_email_html(first_name=first_name, fund_name=fund_name, metrics=m),
-        "text": build_investor_email_text(first_name=first_name, fund_name=fund_name, metrics=m),
+        "html": build_investor_email_html(
+            first_name=first_name, fund_name=fund_name, contact=contact, metrics=m
+        ),
+        "text": build_investor_email_text(
+            first_name=first_name, fund_name=fund_name, contact=contact, metrics=m
+        ),
     }
 
 
 def get_outreach_status() -> dict[str, Any]:
     from app.services import apollo_investors
 
-    contacts = load_contacts()
+    contacts = list_pipeline()
     sent = _load_sent_log()
     pending = [c for c in contacts if c["email"] not in sent]
+    segments: dict[str, dict[str, int]] = {}
+    for seg in SEGMENTS:
+        seg_contacts = [c for c in contacts if c["segment"] == seg]
+        segments[seg] = {
+            "total": len(seg_contacts),
+            "pending": sum(1 for c in seg_contacts if c["email"] not in sent),
+            "target": SEGMENT_TARGETS[seg],
+        }
+    pipeline = {status: 0 for status in PIPELINE_STATUSES}
+    for contact in contacts:
+        pipeline[contact["status"]] += 1
     return {
         "total_contacts": len(contacts),
         "sent_count": len(sent),
         "pending_count": len(pending),
+        "segments": segments,
+        "pipeline": pipeline,
         "resend_configured": email_send.email_configured(),
         "apollo_configured": apollo_investors.apollo_configured(),
         "template_version": TEMPLATE_VERSION,
@@ -355,9 +657,13 @@ def run_outreach_blast(
     dry_run: bool = True,
     limit: Optional[int] = None,
     skip_already_sent: bool = True,
+    segment: Optional[str] = None,
     delay_sec: float = 0.6,
 ) -> OutreachBlastResult:
     contacts = load_contacts()
+    seg = _normalize_segment(segment)
+    if seg:
+        contacts = [c for c in contacts if c["segment"] == seg]
     sent_log = _load_sent_log() if skip_already_sent else set()
     targets = [c for c in contacts if c["email"] not in sent_log]
     if limit is not None:
@@ -381,11 +687,13 @@ def run_outreach_blast(
                 html=build_investor_email_html(
                     first_name=contact["first_name"],
                     fund_name=contact.get("fund_name", ""),
+                    contact=contact,
                     metrics=metrics,
                 ),
                 text=build_investor_email_text(
                     first_name=contact["first_name"],
                     fund_name=contact.get("fund_name", ""),
+                    contact=contact,
                     metrics=metrics,
                 ),
                 reply_to=metrics.reply_to,
@@ -400,6 +708,7 @@ def run_outreach_blast(
 
     if newly_sent:
         _append_sent(newly_sent)
+        _mark_contacted(newly_sent)
 
     result.skipped = len(contacts) - len(targets) - result.sent - result.failed
     return result

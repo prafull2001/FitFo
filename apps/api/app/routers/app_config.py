@@ -3,17 +3,48 @@ from __future__ import annotations
 from typing import Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app.services import app_version as app_version_service
+from app.services import supabase_db
 from app.services import translations as translation_service
+from app.services.http_cache import (
+    CACHE_COMMUNITY_STATS,
+    CACHE_VERSION,
+    TtlCache,
+    cached_json_response,
+)
 
 router = APIRouter(prefix="/app", tags=["app"])
+
+_community_stats_cache: TtlCache[dict[str, int]] = TtlCache(300.0)
 
 
 class AppVersionRequirementsResponse(BaseModel):
     minimum_supported_version: str
     update_required: bool
+
+
+class AppCommunityStatsResponse(BaseModel):
+    total_users: int
+
+
+def _load_community_stats() -> dict[str, int]:
+    try:
+        total_users = supabase_db.fetch_total_user_count()
+    except Exception:
+        total_users = 0
+    return {"total_users": max(0, int(total_users))}
+
+
+@router.get("/community-stats", response_model=AppCommunityStatsResponse)
+def get_community_stats() -> JSONResponse:
+    payload = _community_stats_cache.get_or_load(_load_community_stats)
+    return cached_json_response(
+        payload,
+        cache_control=CACHE_COMMUNITY_STATS,
+    )
 
 
 class TranslationBatchRequest(BaseModel):

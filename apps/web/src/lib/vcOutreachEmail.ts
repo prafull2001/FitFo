@@ -1,5 +1,5 @@
 /** Keep in sync with apps/api/app/services/vc_outreach.py (TEMPLATE_VERSION). */
-export const VC_OUTREACH_TEMPLATE_VERSION = 9;
+export const VC_OUTREACH_TEMPLATE_VERSION = 12;
 export const VC_OUTREACH_SITE_URL = "https://fitfo.app";
 
 export const VC_OUTREACH_FROM_EMAIL = "Arjun Kulkarni <arjun@fitfo.app>";
@@ -44,7 +44,7 @@ function fundLabel(fundName: string): string {
 }
 
 export function buildOutreachSubject(metrics: OutreachMetrics): string {
-  return `FitFo: ${formatUsd(metrics.arr_usd)}+ ARR, 0 CAC (opening pre-seed)`;
+  return `FitFo: ${formatUsd(metrics.arr_usd)}+ ARR in ${metrics.weeks_live} weeks, pre-seed open now (0 CAC)`;
 }
 
 export function buildOutreachEmailHtml(
@@ -80,13 +80,13 @@ export function buildOutreachEmailHtml(
     <p style="margin:0 0 16px;">
       We launched ${weeks} weeks ago and hit <strong>${arrLabel}+ ARR</strong> with
       <strong>${accountsLabel} accounts</strong>, <strong>$0 CAC</strong>, and
-      <strong>$0 marketing spend</strong>.
+      <strong>$0 marketing spend</strong>. We're opening our pre-seed now and speaking
+      with angels and early-stage funds over the <strong>next two weeks</strong>.
     </p>
     <p style="margin:0 0 16px;">
-      We're opening our pre-seed now and thought ${fund} could be a strong fit given your
-      focus on consumer marketplaces.
+      We thought ${fund} could be a strong fit given your focus on consumer marketplaces.
     </p>
-    <p style="margin:0 0 20px;">Would you be open to a 20-minute call this week?</p>
+    <p style="margin:0 0 20px;">Would you be open to a 20-minute call in the next two weeks?</p>
     <p style="margin:0 0 4px;">Best,</p>
     <p style="margin:0;">Arjun</p>
     <p style="margin:16px 0 0;font-size:14px;color:#666666;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">

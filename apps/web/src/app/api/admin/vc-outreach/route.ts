@@ -12,6 +12,9 @@ export async function GET(request: Request) {
     return adminUnauthorizedResponse();
   }
   const url = new URL(request.url);
+  if (url.searchParams.get("action") === "contacts") {
+    return proxyAdminApi("/admin/vc-outreach/contacts");
+  }
   return proxyAdminApi(`/admin/vc-outreach${url.search}`);
 }
 
@@ -27,6 +30,8 @@ export async function POST(request: Request) {
       ? "/admin/vc-outreach/test"
       : action === "apollo"
         ? "/admin/vc-outreach/apollo"
-        : "/admin/vc-outreach/send";
+        : action === "contacts"
+          ? "/admin/vc-outreach/contacts"
+          : "/admin/vc-outreach/send";
   return proxyAdminApi(path, { method: "POST", body });
 }

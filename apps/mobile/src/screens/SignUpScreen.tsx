@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useState } from "react";
 import {
   ActivityIndicator,
@@ -16,6 +17,12 @@ import { Text, TextInput } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
 import { AppleSignInButton } from "../components/AppleSignInButton";
+import { PhoneNumberField } from "../components/PhoneNumberField";
+import {
+  countryByCode,
+  parseInitialPhone,
+  toE164,
+} from "../lib/phoneInput";
 import { getTheme, type ThemeMode } from "../theme";
 
 interface SignUpScreenProps {
@@ -46,8 +53,10 @@ export function SignUpScreen({
   isAppleSubmitting = false,
   themeMode = "light",
 }: SignUpScreenProps) {
+  const initialPhone = parseInitialPhone(initialPhoneNumber);
   const [fullName, setFullName] = useState(initialFullName || "");
-  const [phoneNumber, setPhoneNumber] = useState(initialPhoneNumber || "");
+  const [phoneCountryCode, setPhoneCountryCode] = useState(initialPhone.countryCode);
+  const [phoneNumber, setPhoneNumber] = useState(initialPhone.localNumber);
   const [inviteCode, setInviteCode] = useState(initialInviteCode || "");
   // Auto-expand the invite field when a code arrived via deep link.
   const [inviteOpen, setInviteOpen] = useState(Boolean(initialInviteCode));
@@ -56,14 +65,22 @@ export function SignUpScreen({
   const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
   const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
-  const canSubmit = fullName.trim() && phoneNumber.trim() && agreed && !isSubmitting;
+  const formattedPhone = useMemo(() => {
+    if (!phoneNumber.trim()) {
+      return "";
+    }
+    return toE164(phoneNumber, countryByCode(phoneCountryCode).dial);
+  }, [phoneCountryCode, phoneNumber]);
+  const canSubmit = fullName.trim() && formattedPhone && agreed && !isSubmitting;
 
   useEffect(() => {
     setFullName(initialFullName || "");
   }, [initialFullName]);
 
   useEffect(() => {
-    setPhoneNumber(initialPhoneNumber || "");
+    const parsed = parseInitialPhone(initialPhoneNumber);
+    setPhoneCountryCode(parsed.countryCode);
+    setPhoneNumber(parsed.localNumber);
   }, [initialPhoneNumber]);
 
   useEffect(() => {
@@ -136,20 +153,13 @@ export function SignUpScreen({
             </View>
           </View>
 
-          <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Phone Number</Text>
-            <View style={styles.inputShell}>
-              <Ionicons color={theme.colors.primary} name="call-outline" size={20} />
-              <TextInput
-                keyboardType="phone-pad"
-                onChangeText={setPhoneNumber}
-                placeholder="+1 (555) 000-0000"
-                placeholderTextColor={theme.colors.textMuted}
-                style={styles.input}
-                value={phoneNumber}
-              />
-            </View>
-          </View>
+          <PhoneNumberField
+            countryCode={phoneCountryCode}
+            onChangeText={setPhoneNumber}
+            onCountryCodeChange={setPhoneCountryCode}
+            themeMode={themeMode}
+            value={phoneNumber}
+          />
 
           {inviteOpen ? (
             <View style={styles.fieldGroup}>
@@ -206,7 +216,7 @@ export function SignUpScreen({
             onPress={() =>
               onCreateAccount(
                 fullName.trim(),
-                phoneNumber.trim(),
+                formattedPhone,
                 inviteCode.trim() || undefined,
               )
             }

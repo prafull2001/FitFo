@@ -13,6 +13,19 @@ class ProfilePhoneLookupTests(unittest.TestCase):
         keys = supabase_db._profile_phone_lookup_keys("+15551234567")
         self.assertIn("+15551234567", keys)
 
+    def test_australian_mobile_normalizes_to_e164(self) -> None:
+        normalized = supabase_db.normalize_phone_number("0412345678")
+        self.assertEqual(normalized, "+61412345678")
+
+    def test_australian_lookup_keys_include_e164(self) -> None:
+        keys = supabase_db._profile_phone_lookup_keys("0412345678")
+        self.assertIn("+61412345678", keys)
+        self.assertIn("0412345678", keys)
+
+    def test_libyan_mobile_normalizes_to_e164(self) -> None:
+        normalized = supabase_db.normalize_phone_number("0912345678")
+        self.assertEqual(normalized, "+218912345678")
+
 
 class OnboardingSanitizeTests(unittest.TestCase):
     def test_sanitize_coerces_invalid_legacy_values(self) -> None:

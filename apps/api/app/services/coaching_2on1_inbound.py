@@ -111,6 +111,22 @@ def phone_candidates(raw: str) -> list[str]:
             add(f"+{digits}")
             add(digits[1:])
             add(f"+1{digits[1:]}")
+        # Australian mobile national (04…) ↔ +61 E.164.
+        if len(digits) == 10 and digits.startswith("04"):
+            add(f"+61{digits[1:]}")
+            add(digits)
+        if len(digits) == 11 and digits.startswith("61"):
+            add(f"+{digits}")
+            add(f"+61{digits[2:]}")
+            add(digits[2:])
+        if len(digits) == 9 and digits.startswith("4"):
+            add(f"+61{digits}")
+        if len(digits) == 10 and digits.startswith("09"):
+            add(f"+218{digits[1:]}")
+            add(digits)
+        if len(digits) == 11 and digits.startswith("218"):
+            add(f"+{digits}")
+            add(f"+218{digits[2:]}")
     try:
         from app.services import supabase_db
 

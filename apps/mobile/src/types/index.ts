@@ -358,12 +358,33 @@ export interface GoogleSignInResponse {
   message: string;
 }
 
+export interface PasswordSignupRequest {
+  full_name: string;
+  username: string;
+  password: string;
+}
+
+export interface PasswordLoginRequest {
+  username: string;
+  password: string;
+}
+
+export interface PasswordAuthResponse {
+  ok: boolean;
+  verified: boolean;
+  access_token: string;
+  token_type: "bearer";
+  profile: UserProfile;
+  message: string;
+}
+
 export interface AuthMethodsResponse {
   ok: boolean;
   phone: string | null;
   email: string | null;
   apple_linked: boolean;
   google_linked: boolean;
+  password_linked: boolean;
 }
 
 export interface LinkPhoneSendResponse {

@@ -1355,9 +1355,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     importBentoCell: {
       backgroundColor:
         theme.mode === "dark" ? "rgba(255, 255, 255, 0.04)" : theme.colors.surfaceMuted,
-      borderColor: theme.colors.borderSoft,
       borderRadius: 14,
-      borderWidth: 1,
       flex: 1,
       gap: 8,
       minHeight: 88,

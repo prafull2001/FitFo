@@ -109,6 +109,8 @@ export interface WorkoutSchedulePickerProps {
   hideSectionLabels?: boolean;
   /** Circle chips with white-on-orange selection for the schedule date step. */
   selectedDayVariant?: "pill" | "circle";
+  /** Flatten card chrome when nested in ScheduleWorkoutModal split steps. */
+  embedded?: boolean;
   /** When rescheduling, show the workout's existing slot for context. */
   currentScheduledFor?: string | null;
   currentScheduledTimeMinutes?: number | null;
@@ -123,6 +125,7 @@ export function WorkoutSchedulePicker({
   mode = "both",
   hideSectionLabels = false,
   selectedDayVariant = "pill",
+  embedded = false,
   currentScheduledFor = null,
   currentScheduledTimeMinutes = null,
   themeMode = "light",
@@ -138,7 +141,7 @@ export function WorkoutSchedulePicker({
   const useCircleDays = selectedDayVariant === "circle";
 
   return (
-    <View style={styles.shell}>
+    <View style={[styles.shell, embedded ? styles.shellEmbedded : null]}>
       {showDate ? (
         <View style={styles.daySection}>
           {hideSectionLabels ? null : <Text style={styles.sectionLabel}>Day</Text>}
@@ -146,7 +149,11 @@ export function WorkoutSchedulePicker({
             horizontal
             nestedScrollEnabled
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.dayStripContent}
+            contentContainerStyle={[
+              styles.dayStripContent,
+              embedded ? styles.dayStripContentEmbedded : null,
+            ]}
+            style={embedded ? styles.dayStripScrollEmbedded : undefined}
           >
             {upcomingDates.map((date) => {
               const iso = toIsoDate(date);
@@ -240,6 +247,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       padding: 12,
       gap: 12,
     },
+    shellEmbedded: {
+      backgroundColor: "transparent",
+      borderWidth: 0,
+      borderRadius: 0,
+      padding: 0,
+      gap: 10,
+    },
     daySection: {
       gap: 10,
     },
@@ -260,12 +274,20 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       paddingVertical: 2,
       paddingRight: 8,
     },
+    dayStripScrollEmbedded: {
+      marginHorizontal: -20,
+    },
+    dayStripContentEmbedded: {
+      paddingHorizontal: 20,
+      paddingRight: 20,
+    },
     dayPill: {
       minWidth: 56,
       borderRadius: 16,
       paddingVertical: 8,
       paddingHorizontal: 8,
       alignItems: "center",
+      flexShrink: 0,
       backgroundColor:
         theme.mode === "dark"
           ? "rgba(255, 255, 255, 0.04)"
@@ -284,6 +306,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       borderRadius: 29,
       paddingHorizontal: 0,
       paddingVertical: 6,
+      flexShrink: 0,
     },
     dayPillCircleSelected: {
       backgroundColor: theme.colors.primary,

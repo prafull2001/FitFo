@@ -23,6 +23,12 @@ import {
   isGoogleSignInAvailable,
   signInWithGoogle,
 } from "../lib/googleAuth";
+import { PhoneNumberField } from "./PhoneNumberField";
+import {
+  countryByCode,
+  getDefaultPhoneCountryCode,
+  toE164,
+} from "../lib/phoneInput";
 import { useDeviceInsets } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
 import type { AuthMethodsResponse, UserProfile } from "../types";
@@ -70,6 +76,7 @@ export function SignInMethodsModal({
 
   // Phone linking mini-flow.
   const [isPhoneFormOpen, setIsPhoneFormOpen] = useState(false);
+  const [phoneCountryCode, setPhoneCountryCode] = useState(getDefaultPhoneCountryCode());
   const [phoneInput, setPhoneInput] = useState("");
   const [codeInput, setCodeInput] = useState("");
   const [otpPhone, setOtpPhone] = useState<string | null>(null);
@@ -79,6 +86,7 @@ export function SignInMethodsModal({
     setFlowError(null);
     setNotice(null);
     setIsPhoneFormOpen(false);
+    setPhoneCountryCode(getDefaultPhoneCountryCode());
     setPhoneInput("");
     setCodeInput("");
     setOtpPhone(null);
@@ -152,7 +160,9 @@ export function SignInMethodsModal({
   }, [accessToken, loadMethods, onProfileUpdated]);
 
   const handleSendPhoneCode = useCallback(async () => {
-    const phone = phoneInput.trim();
+    const phone = phoneInput.trim()
+      ? toE164(phoneInput, countryByCode(phoneCountryCode).dial)
+      : "";
     if (!phone) {
       setFlowError("Enter your phone number first.");
       return;
@@ -171,7 +181,7 @@ export function SignInMethodsModal({
     } finally {
       setBusy(null);
     }
-  }, [accessToken, phoneInput]);
+  }, [accessToken, phoneCountryCode, phoneInput]);
 
   const handleVerifyPhoneCode = useCallback(async () => {
     const code = codeInput.trim();
@@ -283,15 +293,12 @@ export function SignInMethodsModal({
                   <View style={styles.phoneForm}>
                     {otpPhone === null ? (
                       <>
-                        <TextInput
-                          autoComplete="tel"
-                          autoFocus
-                          editable={busy === null}
-                          keyboardType="phone-pad"
+                        <PhoneNumberField
+                          label="Mobile number"
+                          countryCode={phoneCountryCode}
+                          onCountryCodeChange={setPhoneCountryCode}
                           onChangeText={setPhoneInput}
-                          placeholder="+1 555 555 5555"
-                          placeholderTextColor={theme.colors.textMuted}
-                          style={styles.input}
+                          themeMode={themeMode}
                           value={phoneInput}
                         />
                         <Pressable

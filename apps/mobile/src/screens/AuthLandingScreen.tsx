@@ -39,10 +39,16 @@ import { LinearGradient } from "expo-linear-gradient";
 
 import { AppleSignInButton } from "../components/AppleSignInButton";
 import { GoogleSignInButton } from "../components/GoogleSignInButton";
+import { PhoneNumberField } from "../components/PhoneNumberField";
 import { isGoogleSignInAvailable } from "../lib/googleAuth";
-import { checkUsernameAvailability } from "../lib/api";
+import { checkUsernameAvailability, fetchAppCommunityStats } from "../lib/api";
 import { isAppleSignInAvailable } from "../lib/appleAuth";
 import { F } from "../lib/fonts";
+import {
+  countryByCode,
+  parseInitialPhone,
+  toE164,
+} from "../lib/phoneInput";
 import {
   cmToInches,
   computeAgeFromBirthDate,
@@ -86,6 +92,8 @@ const USERNAME_AVAILABILITY_DEBOUNCE_MS = 350;
 const MIN_ONBOARDING_AGE = 1;
 const MAX_ONBOARDING_AGE = 100;
 const SUGGESTED_BIRTH_AGE = 22;
+/** Shown on INSIGHT slide until `/app/community-stats` loads. */
+const COMMUNITY_COUNT_FALLBACK = 15_000;
 /** System monospace — drives the "terminal-sharp" eyebrows/labels. */
 const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
 
@@ -160,6 +168,7 @@ interface AuthLandingScreenProps {
   initialUsernameAvailable?: boolean;
   isAppleSubmitting?: boolean;
   isGoogleSubmitting?: boolean;
+  isPasswordSubmitting?: boolean;
   isSubmitting?: boolean;
   notice?: string | null;
   onAppleSignIn: () => void;
@@ -168,6 +177,8 @@ interface AuthLandingScreenProps {
   onCompleteReview?: () => void;
   onCreateAccount: (fullName: string, phone: string) => void;
   onLogin: (phone: string) => void;
+  onPasswordSignup?: (fullName: string, username: string, password: string) => void;
+  onPasswordLogin?: (username: string, password: string) => void;
   onOnboardingPayloadChange?: (payload: SaveOnboardingRequest | null) => void;
   /**
    * Username chosen during the onboarding carousel. Forwarded to the app
@@ -179,6 +190,8 @@ interface AuthLandingScreenProps {
   /** Coaches sign in through their own flow, separate from athlete onboarding. */
   onSelectCoach?: () => void;
   onSelectMode: (mode: Exclude<AuthMode, "otp">) => void;
+  /** Enter athlete onboarding as a new signup (not returning login). */
+  onBeginSignupOnboarding?: () => void;
   onSignupOnboardingFromLoginChange?: (active: boolean) => void;
   onThemeModeChange?: (mode: ThemeMode) => void;
   signupOnboardingFromLogin?: boolean;
@@ -224,9 +237,10 @@ const dayOptions = [3, 4, 5, 6, 7] as const;
 
 function daysPerWeekSub(days: number): string {
   if (days <= 3) return "A few focused sessions a week.";
-  if (days <= 4) return "A balanced weekly split.";
-  if (days <= 5) return "Serious, steady volume.";
-  return "High frequency, train almost daily.";
+  if (days === 4) return "A balanced weekly split.";
+  if (days === 5) return "Serious, steady volume.";
+  if (days === 6) return "Six days on — one full rest day.";
+  return "Every day. Maximum commitment.";
 }
 
 const goalHelpCopy: Record<OnboardingGoal, { phrase: string; bullets: string[] }> = {
@@ -327,6 +341,7 @@ export function AuthLandingScreen({
   initialUsernameAvailable = false,
   isAppleSubmitting = false,
   isGoogleSubmitting = false,
+  isPasswordSubmitting = false,
   isSubmitting = false,
   notice,
   onAppleSignIn,
@@ -335,10 +350,13 @@ export function AuthLandingScreen({
   onCompleteReview,
   onCreateAccount,
   onLogin,
+  onPasswordSignup,
+  onPasswordLogin,
   onOnboardingPayloadChange,
   onProposedUsernameChange,
   onSelectCoach,
   onSelectMode,
+  onBeginSignupOnboarding,
   onSignupOnboardingFromLoginChange,
   onThemeModeChange,
   onUnitSystemChange,
@@ -366,8 +384,13 @@ export function AuthLandingScreen({
   ).trim().toLowerCase();
   const initialCleanProposedUsernameRef = useRef(initialCleanProposedUsername);
   const isReviewAuthSlide = isReviewMode && activeIndex === AUTH_SLIDE_INDEX;
+  const initialPhone = parseInitialPhone(initialPhoneNumber);
   const [fullName, setFullName] = useState(initialFullName ?? "");
-  const [phoneNumber, setPhoneNumber] = useState(initialPhoneNumber ?? "");
+  const [phoneCountryCode, setPhoneCountryCode] = useState(initialPhone.countryCode);
+  const [phoneNumber, setPhoneNumber] = useState(initialPhone.localNumber);
+  const [usePasswordAuth, setUsePasswordAuth] = useState(false);
+  const [authUsername, setAuthUsername] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
   const [isAppleAvailable, setIsAppleAvailable] = useState(false);
   const suggestedBirthYear = String(new Date().getFullYear() - SUGGESTED_BIRTH_AGE);
   const [birthMonth, setBirthMonth] = useState(initialBirthDateParts.month);
@@ -414,9 +437,39 @@ export function AuthLandingScreen({
       : null,
   );
   const [isThemeModalVisible, setIsThemeModalVisible] = useState(false);
+  const [communityUserCount, setCommunityUserCount] = useState(
+    COMMUNITY_COUNT_FALLBACK,
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchAppCommunityStats()
+      .then((stats) => {
+        if (!cancelled && stats.total_users > 0) {
+          setCommunityUserCount(stats.total_users);
+        }
+      })
+      .catch(() => {
+        // Keep fallback when offline or API unavailable.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => { setFullName(initialFullName ?? ""); }, [initialFullName]);
-  useEffect(() => { setPhoneNumber(initialPhoneNumber ?? ""); }, [initialPhoneNumber]);
+  useEffect(() => {
+    const parsed = parseInitialPhone(initialPhoneNumber);
+    setPhoneCountryCode(parsed.countryCode);
+    setPhoneNumber(parsed.localNumber);
+  }, [initialPhoneNumber]);
+
+  const formattedPhone = useMemo(() => {
+    if (!phoneNumber.trim()) {
+      return initialPhoneNumber?.trim() || "";
+    }
+    return toE164(phoneNumber, countryByCode(phoneCountryCode).dial);
+  }, [initialPhoneNumber, phoneCountryCode, phoneNumber]);
   useEffect(() => {
     if (initialProposedUsername === undefined) {
       return;
@@ -628,9 +681,24 @@ export function AuthLandingScreen({
 
   const canSubmit = isReviewMode && !isReviewAuthSlide
     ? !isSubmitting
-    : authMode === "signup"
-      ? Boolean(fullName.trim() && phoneNumber.trim()) && !isSubmitting
-      : Boolean(phoneNumber.trim()) && !isSubmitting;
+    : usePasswordAuth
+      ? authMode === "signup"
+        ? Boolean(
+            fullName.trim() &&
+              USERNAME_RE.test(authUsername.trim().toLowerCase()) &&
+              authPassword.length >= 8,
+          ) &&
+          !isSubmitting &&
+          !isPasswordSubmitting
+        : Boolean(
+            USERNAME_RE.test(authUsername.trim().toLowerCase()) &&
+              authPassword.length > 0,
+          ) &&
+          !isSubmitting &&
+          !isPasswordSubmitting
+      : authMode === "signup"
+        ? Boolean(fullName.trim() && phoneNumber.trim()) && !isSubmitting
+        : Boolean(phoneNumber.trim()) && !isSubmitting;
 
   const handleMomentumEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (!width) {
@@ -657,6 +725,11 @@ export function AuthLandingScreen({
     if (onCompleteReview && activeIndex >= AUTH_SLIDE_INDEX - 1) {
       Keyboard.dismiss();
       onCompleteReview();
+      return;
+    }
+    if (activeIndex === AUTH_SLIDE_INDEX - 1) {
+      Keyboard.dismiss();
+      onSelectMode("signup");
       return;
     }
     if (
@@ -766,8 +839,9 @@ export function AuthLandingScreen({
       return;
     }
 
-    // Milestones, multi-select, height, frequency, handle — wait for Continue.
+    // Milestones, multi-select, DOB, height, frequency, handle — wait for Continue.
     if (
+      activeIndex === 3 ||
       activeIndex === 4 ||
       activeIndex === 5 ||
       activeIndex === 7 ||
@@ -842,11 +916,13 @@ export function AuthLandingScreen({
   };
 
   const handleGetStarted = () => {
+    onBeginSignupOnboarding?.();
     onSignupOnboardingFromLoginChange?.(false);
     goTo(FIRST_ONBOARDING_SLIDE_INDEX);
   };
 
   const handleSignupIntroContinue = () => {
+    onBeginSignupOnboarding?.();
     goTo(FIRST_ONBOARDING_SLIDE_INDEX);
   };
 
@@ -895,7 +971,17 @@ export function AuthLandingScreen({
       onCompleteReview();
       return;
     }
-    const phone = phoneNumber.trim();
+    if (usePasswordAuth) {
+      const username = authUsername.trim().toLowerCase();
+      const password = authPassword;
+      if (authMode === "signup") {
+        onPasswordSignup?.(fullName.trim(), username, password);
+        return;
+      }
+      onPasswordLogin?.(username, password);
+      return;
+    }
+    const phone = formattedPhone;
     const name = fullName.trim();
     if (authMode === "signup") {
       onCreateAccount(name, phone);
@@ -1088,7 +1174,7 @@ export function AuthLandingScreen({
           back={back}
           isActive={activeIndex === SIGNUP_INTRO_SLIDE_INDEX}
           next={handleSignupIntroContinue}
-          phone={phoneNumber.trim() || initialPhoneNumber?.trim() || undefined}
+          phone={formattedPhone || undefined}
           width={width}
         />
 
@@ -1119,6 +1205,7 @@ export function AuthLandingScreen({
         {/* 02 / DOB */}
         <StepSlide
           back={back}
+          bodyScrollEnabled={false}
           canContinue={hasValidBirthDate}
           code="DOB"
           index={2}
@@ -1200,6 +1287,7 @@ export function AuthLandingScreen({
         {/* 04 / GOAL INSIGHT — validation after goals */}
         <OnboardingMilestoneSlide
           back={back}
+          centerBody
           code="INSIGHT"
           index={4}
           isActive={activeIndex === 5}
@@ -1208,17 +1296,11 @@ export function AuthLandingScreen({
           title="You're in the right place."
           width={width}
         >
-          <Text style={styles.milestoneSummary}>
-            FitFo helps with{" "}
-            <Text style={styles.milestoneSummaryAccent}>{primaryGoalHelp.phrase}</Text>.
-          </Text>
-          <View style={styles.milestoneBulletList}>
-            {primaryGoalHelp.bullets.map((bullet) => (
-              <Text key={bullet} style={styles.milestoneSimpleBullet}>
-                {bullet}
-              </Text>
-            ))}
-          </View>
+          <OnboardingCommunityProofCard
+            count={communityUserCount}
+            goalHelp={primaryGoalHelp}
+            isActive={activeIndex === 5}
+          />
         </OnboardingMilestoneSlide>
 
         {/* 05 / WEIGHT */}
@@ -1501,14 +1583,39 @@ export function AuthLandingScreen({
                   />
                 ) : null}
 
-                <Field
-                  icon="call-outline"
-                  keyboardType="phone-pad"
-                  label="Phone Number"
-                  onChangeText={setPhoneNumber}
-                  placeholder="+1 (555) 000-0000"
-                  value={phoneNumber}
-                />
+                {usePasswordAuth ? (
+                  <>
+                    <Field
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      icon="at-outline"
+                      label="Username"
+                      onChangeText={(value) =>
+                        setAuthUsername(value.replace(/[^a-z0-9_]/gi, "").toLowerCase())
+                      }
+                      placeholder="alexrivera"
+                      value={authUsername}
+                    />
+                    <Field
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      icon="lock-closed-outline"
+                      label="Password"
+                      onChangeText={setAuthPassword}
+                      placeholder={authMode === "signup" ? "At least 8 characters" : "Your password"}
+                      secureTextEntry
+                      value={authPassword}
+                    />
+                  </>
+                ) : (
+                  <PhoneNumberField
+                    countryCode={phoneCountryCode}
+                    onChangeText={setPhoneNumber}
+                    onCountryCodeChange={setPhoneCountryCode}
+                    themeMode={themeMode}
+                    value={phoneNumber}
+                  />
+                )}
 
                 {notice ? (
                   <View style={styles.noticeCard}>
@@ -1530,13 +1637,17 @@ export function AuthLandingScreen({
                     pressed && styles.pressed,
                   ]}
                 >
-                  {isSubmitting ? (
+                  {isSubmitting || isPasswordSubmitting ? (
                     <>
                       <ActivityIndicator color={colors.buttonText} size="small" />
                       <Text style={styles.submitBtnText}>
                         {isReviewMode && !isReviewAuthSlide
                           ? "Continuing"
-                          : "Sending Code"}
+                          : usePasswordAuth
+                            ? authMode === "signup"
+                              ? "Creating Account"
+                              : "Signing In"
+                            : "Sending Code"}
                       </Text>
                     </>
                   ) : (
@@ -1544,12 +1655,33 @@ export function AuthLandingScreen({
                       <Text style={styles.submitBtnText}>
                         {isReviewMode && !isReviewAuthSlide
                           ? "Continue"
-                          : "Send Code"}
+                          : usePasswordAuth
+                            ? authMode === "signup"
+                              ? "Create Account"
+                              : "Sign In"
+                            : "Send Code"}
                       </Text>
                       <Ionicons color={colors.buttonText} name="arrow-forward" size={18} />
                     </>
                   )}
                 </Pressable>
+
+                {!(isReviewMode && !isReviewAuthSlide) &&
+                (onPasswordSignup || onPasswordLogin) ? (
+                  <Pressable
+                    onPress={() => setUsePasswordAuth((current) => !current)}
+                    style={({ pressed }) => [
+                      styles.passwordToggle,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text style={styles.passwordToggleText}>
+                      {usePasswordAuth
+                        ? "Use phone number instead"
+                        : "Use username & password instead"}
+                    </Text>
+                  </Pressable>
+                ) : null}
               </View>
             </View>
             <Text style={styles.legal}>
@@ -1664,8 +1796,99 @@ function ThemePreferenceModal({
   );
 }
 
+function OnboardingCommunityProofCard({
+  count,
+  goalHelp,
+  isActive,
+}: {
+  count: number;
+  goalHelp: { phrase: string; bullets: string[] };
+  isActive: boolean;
+}) {
+  const { styles } = useAuthTheme();
+  const cardOpacity = useRef(new Animated.Value(0)).current;
+  const cardScale = useRef(new Animated.Value(0.96)).current;
+  const cardY = useRef(new Animated.Value(14)).current;
+
+  useEffect(() => {
+    if (!isActive) {
+      cardOpacity.setValue(0);
+      cardScale.setValue(0.96);
+      cardY.setValue(14);
+      return;
+    }
+
+    Animated.parallel([
+      Animated.timing(cardOpacity, {
+        toValue: 1,
+        duration: 420,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.spring(cardScale, {
+        toValue: 1,
+        friction: 7,
+        tension: 90,
+        useNativeDriver: true,
+      }),
+      Animated.timing(cardY, {
+        toValue: 0,
+        duration: 420,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [cardOpacity, cardScale, cardY, isActive]);
+
+  return (
+    <Animated.View
+      style={[
+        styles.communityProofCard,
+        {
+          opacity: cardOpacity,
+          transform: [{ scale: cardScale }, { translateY: cardY }],
+        },
+      ]}
+    >
+      <View style={styles.communityProofBrandRow}>
+        <Image
+          resizeMode="contain"
+          source={require("../../assets/vector-no-bg.png")}
+          style={styles.communityProofLogo}
+        />
+        <Text style={styles.communityProofBrand}>FitFo</Text>
+      </View>
+
+      <Text
+        adjustsFontSizeToFit
+        minimumFontScale={0.65}
+        numberOfLines={1}
+        style={styles.communityProofCount}
+      >
+        {count.toLocaleString()}
+      </Text>
+      <Text style={styles.communityProofCaption}>people FitFo has helped</Text>
+
+      <View style={styles.communityProofDivider} />
+
+      <Text style={styles.communityProofSummary}>
+        FitFo helps with{" "}
+        <Text style={styles.milestoneSummaryAccent}>{goalHelp.phrase}</Text>.
+      </Text>
+      <View style={styles.communityProofBullets}>
+        {goalHelp.bullets.map((bullet) => (
+          <Text key={bullet} style={styles.communityProofBullet}>
+            {bullet}
+          </Text>
+        ))}
+      </View>
+    </Animated.View>
+  );
+}
+
 function OnboardingMilestoneSlide({
   back,
+  centerBody = false,
   children,
   code,
   index,
@@ -1676,6 +1899,7 @@ function OnboardingMilestoneSlide({
   width,
 }: {
   back: () => void;
+  centerBody?: boolean;
   children: ReactNode;
   code?: string;
   index: number;
@@ -1767,7 +1991,11 @@ function OnboardingMilestoneSlide({
         </View>
 
         <ScrollView
-          contentContainerStyle={styles.milestoneBodyScrollContent}
+          contentContainerStyle={[
+            styles.milestoneBodyScrollContent,
+            centerBody ? styles.milestoneBodyScrollContentCentered : null,
+          ]}
+          scrollEnabled={!centerBody}
           showsVerticalScrollIndicator={false}
           style={styles.stepBodyScroll}
         >
@@ -2064,6 +2292,7 @@ function SignupOnboardingIntroSlide({
 
 function StepSlide({
   back,
+  bodyScrollEnabled = true,
   canContinue,
   children,
   code,
@@ -2079,6 +2308,7 @@ function StepSlide({
   width,
 }: {
   back: () => void;
+  bodyScrollEnabled?: boolean;
   canContinue: boolean;
   children: ReactNode;
   code?: string;
@@ -2143,6 +2373,7 @@ function StepSlide({
             compact && styles.stepBodyScrollContentCompact,
           ]}
           keyboardShouldPersistTaps="handled"
+          scrollEnabled={bodyScrollEnabled}
           showsVerticalScrollIndicator={false}
           style={styles.stepBodyScroll}
         >
@@ -2594,20 +2825,26 @@ function StatInput({
 }
 
 function Field({
+  autoCapitalize = "none",
+  autoCorrect = true,
   icon,
   keyboardType,
   label,
   onChangeText,
   onFocus,
   placeholder,
+  secureTextEntry = false,
   value,
 }: {
+  autoCapitalize?: "none" | "words" | "sentences" | "characters";
+  autoCorrect?: boolean;
   icon: keyof typeof Ionicons.glyphMap;
   keyboardType?: "phone-pad";
   label: string;
   onChangeText: (value: string) => void;
   onFocus?: () => void;
   placeholder: string;
+  secureTextEntry?: boolean;
   value: string;
 }) {
   const { colors, styles } = useAuthTheme();
@@ -2617,12 +2854,14 @@ function Field({
       <View style={styles.fieldShell}>
         <Ionicons color={colors.accent} name={icon} size={18} />
         <TextInput
-          autoCapitalize={label === "Full Name" ? "words" : "none"}
+          autoCapitalize={label === "Full Name" ? "words" : autoCapitalize}
+          autoCorrect={autoCorrect}
           keyboardType={keyboardType}
           onChangeText={onChangeText}
           onFocus={onFocus}
           placeholder={placeholder}
           placeholderTextColor={colors.inputPlaceholder}
+          secureTextEntry={secureTextEntry}
           style={styles.fieldInput}
           value={value}
         />
@@ -2969,6 +3208,9 @@ function createAuthStyles(colors: AuthColors) {
     paddingBottom: 8,
     paddingTop: 8,
   },
+  milestoneBodyScrollContentCentered: {
+    justifyContent: "center",
+  },
   milestoneSummary: {
     color: colors.textSecondary,
     fontFamily: F.medium,
@@ -2987,6 +3229,70 @@ function createAuthStyles(colors: AuthColors) {
     fontFamily: F.regular,
     fontSize: 15,
     lineHeight: 22,
+  },
+  communityProofCard: {
+    alignSelf: "stretch",
+    backgroundColor: colors.isDark
+      ? "rgba(255, 255, 255, 0.08)"
+      : colors.surfaceMuted,
+    borderRadius: 22,
+    gap: 10,
+    paddingHorizontal: 22,
+    paddingVertical: 22,
+    width: "100%",
+  },
+  communityProofBrandRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 8,
+  },
+  communityProofLogo: {
+    height: 24,
+    width: 24,
+  },
+  communityProofBrand: {
+    color: colors.textSecondary,
+    fontFamily: F.bold,
+    fontSize: 13,
+    letterSpacing: 0.2,
+  },
+  communityProofCount: {
+    color: colors.text,
+    fontFamily: F.display,
+    fontSize: 46,
+    letterSpacing: -1.4,
+    lineHeight: 50,
+    marginTop: 4,
+    textAlign: "center",
+  },
+  communityProofCaption: {
+    color: colors.textMuted,
+    fontFamily: F.medium,
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: "center",
+  },
+  communityProofDivider: {
+    backgroundColor: colors.isDark
+      ? "rgba(255, 255, 255, 0.08)"
+      : colors.border,
+    height: 1,
+    marginTop: 6,
+  },
+  communityProofSummary: {
+    color: colors.textSecondary,
+    fontFamily: F.medium,
+    fontSize: 15,
+    lineHeight: 22,
+  },
+  communityProofBullets: {
+    gap: 8,
+  },
+  communityProofBullet: {
+    color: colors.textMuted,
+    fontFamily: F.regular,
+    fontSize: 14,
+    lineHeight: 20,
   },
   milestoneFootnote: {
     color: colors.textMuted,
@@ -5040,6 +5346,16 @@ function createAuthStyles(colors: AuthColors) {
     fontFamily: F.black,
     fontSize: 17,
     letterSpacing: 0.3,
+  },
+  passwordToggle: {
+    alignItems: "center",
+    paddingVertical: 4,
+  },
+  passwordToggleText: {
+    color: colors.accent,
+    fontFamily: F.bold,
+    fontSize: 14,
+    textAlign: "center",
   },
   legal: {
     color: colors.textFaint,

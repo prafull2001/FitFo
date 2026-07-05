@@ -197,9 +197,7 @@ def normalize_phone_number(phone: str) -> str:
     if pn is not None:
         from phonenumbers import NumberParseException, PhoneNumberFormat
 
-        region = (os.environ.get("PHONE_DEFAULT_REGION") or "US").strip().upper()
-        if len(region) != 2:
-            region = "US"
+        region = _default_phone_region(raw)
 
         try:
             parsed = pn.parse(raw, None if raw.startswith("+") else region)
@@ -212,6 +210,31 @@ def normalize_phone_number(phone: str) -> str:
         return pn.format_number(parsed, PhoneNumberFormat.E164)
 
     return _legacy_normalize_phone_digits(raw)
+
+
+def _default_phone_region(raw: str) -> str:
+    """Best-effort ISO region when the user omits a + country prefix."""
+    default = (os.environ.get("PHONE_DEFAULT_REGION") or "US").strip().upper()
+    if len(default) != 2:
+        default = "US"
+    if raw.startswith("+"):
+        return default
+
+    digits = re.sub(r"\D", "", raw)
+    # Australian national numbers use a leading 0 (04 mobile, 02/03/07/08 landline).
+    if digits.startswith("0") and len(digits) in (9, 10):
+        if digits.startswith("04"):
+            return "AU"
+        if digits.startswith("09"):
+            return "LY"
+        return "AU"
+    # AU mobile without trunk 0: 4xxxxxxxx (9 digits).
+    if len(digits) == 9 and digits.startswith("4"):
+        return "AU"
+    # UK mobile national format: 07xxxxxxxxx.
+    if digits.startswith("07") and len(digits) == 11:
+        return "GB"
+    return default
 
 
 def _legacy_normalize_phone_digits(phone: str) -> str:
@@ -262,6 +285,23 @@ def _profile_phone_lookup_keys(raw_phone: str) -> List[str]:
         add(f"1{digits}")
         add(digits)
 
+    # Australian mobile national (04…) ↔ +61 E.164.
+    if len(digits) == 10 and digits.startswith("04"):
+        add(f"+61{digits[1:]}")
+        add(digits)
+    if len(digits) == 11 and digits.startswith("61"):
+        add(f"+{digits}")
+        add(f"+61{digits[2:]}")
+        add(digits[2:])
+    if len(digits) == 9 and digits.startswith("4"):
+        add(f"+61{digits}")
+    if len(digits) == 10 and digits.startswith("09"):
+        add(f"+218{digits[1:]}")
+        add(digits)
+    if len(digits) == 11 and digits.startswith("218"):
+        add(f"+{digits}")
+        add(f"+218{digits[3:]}")
+
     for candidate in list(keys):
         add(candidate.lstrip("+"))
 
@@ -282,7 +322,7 @@ PROFILE_SELECT_FIELDS = (
     "avatar_url, free_access_started_at, creator_pass_code, "
     "creator_pass_redeemed_at, creator_code_trial_code, "
     "creator_code_trial_expires_at, referral_code, pro_bonus_expires_at, "
-    "pro_bonus_source, created_at, updated_at"
+    "pro_bonus_source, password_set_at, created_at, updated_at"
 )
 PROFILE_ONBOARDING_SELECT_FIELDS = (
     "user_id, goals, sex, training_split, custom_split_notes, days_per_week, weight_lbs, "
@@ -1865,6 +1905,65 @@ def create_profile_with_apple(
     if not result.data:
         raise RuntimeError("Supabase insert (profiles via apple) returned no data")
     return _attach_profile_onboarding(result.data[0])
+
+
+def create_profile_with_password(
+    *,
+    full_name: str,
+    username: str,
+    password: str,
+) -> Dict[str, Any]:
+    """Create a username+password athlete account (no phone / OAuth required)."""
+    from app.services.coaching_auth import hash_password
+
+    supa = get_supabase()
+    clean_name = (full_name or "").strip()
+    if not clean_name:
+        raise ValueError("Full name is required")
+    clean_username = (username or "").strip().lower()
+    if get_profile_by_username(clean_username) is not None:
+        raise UsernameTakenError("Username is already taken")
+
+    now = datetime.now(timezone.utc).isoformat()
+    payload: Dict[str, Any] = {
+        "full_name": clean_name,
+        "username": clean_username,
+        "password_hash": hash_password(password),
+        "password_set_at": now,
+    }
+    result = supa.table("profiles").insert(payload).execute()
+    if not result.data:
+        raise RuntimeError("Supabase insert (profiles via password) returned no data")
+    return _attach_profile_onboarding(result.data[0])
+
+
+def authenticate_profile_by_username(
+    username: str,
+    password: str,
+) -> Optional[Dict[str, Any]]:
+    """Verify username + password. Returns the profile row or None."""
+    from app.services.coaching_auth import verify_password
+
+    clean_username = (username or "").strip().lower()
+    clean_password = password or ""
+    if not clean_username or not clean_password:
+        return None
+
+    supa = get_supabase()
+    result = (
+        supa.table("profiles")
+        .select(f"{PROFILE_SELECT_FIELDS}, password_hash")
+        .eq("username", clean_username)
+        .limit(1)
+        .execute()
+    )
+    if not result.data:
+        return None
+    row = result.data[0]
+    if not verify_password(clean_password, row.get("password_hash")):
+        return None
+    row.pop("password_hash", None)
+    return _attach_profile_onboarding(row)
 
 
 def update_profile_full_name(profile_id: str, *, full_name: str) -> Dict[str, Any]:

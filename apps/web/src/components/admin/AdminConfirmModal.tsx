@@ -71,7 +71,7 @@ export function AdminConfirmModal({
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-40 ${
               variant === "danger"
                 ? "bg-red-600 text-white"
-                : "bg-indigo-600 text-white"
+                : "bg-primary text-black"
             }`}
           >
             {busy ? "…" : confirmLabel}

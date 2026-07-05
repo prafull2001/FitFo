@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any, Dict, List, Mapping, Optional
 
+from app.services.admin_app_metrics import get_app_usage_metrics
 from app.services.coaching_2on1_blast import list_leads as list_2on1_leads
 from app.services.coaching_db import fetch_all_rows, get_coaching_supabase
 
@@ -532,6 +533,7 @@ def get_business_overview() -> Dict[str, Any]:
 
     return {
         "lead_mrr_cents": LEAD_MRR_CENTS,
+        "app_metrics": get_app_usage_metrics(),
         "totals": {
             "gmv_cents": gmv_cents,
             "platform_fee_cents": platform_fee_cents,

@@ -144,6 +144,8 @@ import {
   ApiError,
   appleSignIn,
   googleSignIn,
+  passwordLogin,
+  passwordSignup,
   checkAccountStatus,
   isAuthInfrastructureError,
   completeCoachingWorkout,
@@ -602,6 +604,7 @@ type AuthSubmitMode =
   | "otp"
   | "apple"
   | "google"
+  | "password"
   | "bootstrap";
 
 interface ScheduledConfirmationState {
@@ -5812,6 +5815,13 @@ export default function App() {
     }
   }, []);
 
+  const handleBeginSignupOnboarding = useCallback(() => {
+    setAuthMode("signup");
+    setSignupOnboardingFromLogin(false);
+    setAuthError(null);
+    setAuthNotice(null);
+  }, []);
+
   const handleShowLogin = useCallback((notice?: string, phone?: string) => {
     setSignupOnboardingFromLogin(false);
     setAuthLandingIndex(AUTH_LANDING_AUTH_INDEX);
@@ -5938,6 +5948,78 @@ export default function App() {
       setAuthSubmittingMode(null);
     }
   }, [finalizeAuthSession]);
+
+  const handlePasswordSignup = useCallback(
+    async (fullName: string, username: string, password: string) => {
+      setAuthSubmittingMode("password");
+      setAuthError(null);
+      setAuthNotice(null);
+      setAuthPrefillFullName(fullName);
+      setProposedUsername(username);
+
+      try {
+        const response = await passwordSignup({
+          full_name: fullName,
+          username,
+          password,
+        });
+        const profile = await finalizeAuthSession(
+          response.profile,
+          response.access_token,
+          "signup",
+        );
+        posthog.identify(profile.id, {
+          $set: { name: profile.full_name, username: profile.username },
+          $set_once: {
+            first_sign_in_date: new Date().toISOString(),
+            signed_up_at: profile.created_at ?? new Date().toISOString(),
+          },
+        });
+        posthog.capture("password_sign_up_completed", { user_id: profile.id });
+      } catch (error) {
+        reportAuthError(
+          error,
+          "Unable to create your account right now.",
+          setAuthError,
+          () => setIsServerUnavailableModalVisible(true),
+        );
+      } finally {
+        setAuthSubmittingMode(null);
+      }
+    },
+    [finalizeAuthSession],
+  );
+
+  const handlePasswordLogin = useCallback(
+    async (username: string, password: string) => {
+      setAuthSubmittingMode("password");
+      setAuthError(null);
+      setAuthNotice(null);
+
+      try {
+        const response = await passwordLogin({ username, password });
+        const profile = await finalizeAuthSession(
+          response.profile,
+          response.access_token,
+          "login",
+        );
+        posthog.identify(profile.id, {
+          $set: { name: profile.full_name, username: profile.username },
+        });
+        posthog.capture("password_sign_in_completed", { user_id: profile.id });
+      } catch (error) {
+        reportAuthError(
+          error,
+          "Invalid username or password.",
+          setAuthError,
+          () => setIsServerUnavailableModalVisible(true),
+        );
+      } finally {
+        setAuthSubmittingMode(null);
+      }
+    },
+    [finalizeAuthSession],
+  );
 
   const handleLogin = useCallback(
     async (phone: string) => {
@@ -6152,7 +6234,7 @@ export default function App() {
     setPendingOtpChallenge(null);
     setAuthLandingIndex(0);
     setSignupOnboardingFromLogin(false);
-    setAuthMode("login");
+    setAuthMode("signup");
     setAuthNotice(null);
     setAuthPrefillPhone("");
     setAuthPrefillFullName("");
@@ -7667,6 +7749,7 @@ export default function App() {
               initialUsernameAvailable={Boolean(onboardingReviewUsername)}
               isAppleSubmitting={authSubmittingMode === "apple"}
               isGoogleSubmitting={authSubmittingMode === "google"}
+              isPasswordSubmitting={authSubmittingMode === "password"}
               isSubmitting={
                 authMode === "signup"
                   ? authSubmittingMode === "signup"
@@ -7679,9 +7762,12 @@ export default function App() {
               onCompleteReview={handleCompleteAuthLandingReview}
               onCreateAccount={handleCreateAccount}
               onLogin={handleLogin}
+              onPasswordLogin={handlePasswordLogin}
+              onPasswordSignup={handlePasswordSignup}
               onOnboardingPayloadChange={setAuthLandingOnboardingPayload}
               onProposedUsernameChange={setProposedUsername}
               onSelectMode={handleSelectModeFromOnboardingReview}
+              onBeginSignupOnboarding={handleBeginSignupOnboarding}
               onSignupOnboardingFromLoginChange={setSignupOnboardingFromLogin}
               onUnitSystemChange={handleUnitSystemChange}
               signupOnboardingFromLogin={signupOnboardingFromLogin}
@@ -7900,6 +7986,7 @@ export default function App() {
             initialPhoneNumber={authPrefillPhone}
             isAppleSubmitting={authSubmittingMode === "apple"}
             isGoogleSubmitting={authSubmittingMode === "google"}
+            isPasswordSubmitting={authSubmittingMode === "password"}
             isSubmitting={
               authMode === "signup"
                 ? authSubmittingMode === "signup"
@@ -7911,6 +7998,8 @@ export default function App() {
             onChangeIndex={setAuthLandingIndex}
             onCreateAccount={handleCreateAccount}
             onLogin={handleLogin}
+            onPasswordLogin={handlePasswordLogin}
+            onPasswordSignup={handlePasswordSignup}
             onOnboardingPayloadChange={setAuthLandingOnboardingPayload}
             onProposedUsernameChange={setProposedUsername}
             onUnitSystemChange={handleUnitSystemChange}
@@ -7930,6 +8019,7 @@ export default function App() {
               }
               setAuthMode(mode);
             }}
+            onBeginSignupOnboarding={handleBeginSignupOnboarding}
             onSignupOnboardingFromLoginChange={setSignupOnboardingFromLogin}
             signupOnboardingFromLogin={signupOnboardingFromLogin}
             authMode={authMode === "signup" ? "signup" : "login"}

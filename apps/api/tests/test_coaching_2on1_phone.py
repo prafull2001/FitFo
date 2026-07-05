@@ -29,6 +29,11 @@ class TestPhoneCandidates(unittest.TestCase):
         self.assertIn("9145225446", c)
         self.assertIn("+19145225446", c)
 
+    def test_australian_mobile_candidates(self) -> None:
+        c = phone_candidates("0412345678")
+        self.assertIn("+61412345678", c)
+        self.assertIn("0412345678", c)
+
 
 class TestPhonesEquivalent(unittest.TestCase):
     def test_ten_vs_e164(self) -> None:

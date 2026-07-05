@@ -5,6 +5,9 @@ import type {
   AppleSignInResponse,
   GoogleSignInRequest,
   GoogleSignInResponse,
+  PasswordAuthResponse,
+  PasswordLoginRequest,
+  PasswordSignupRequest,
   AuthMethodsResponse,
   LinkMethodResponse,
   LinkPhoneSendResponse,
@@ -189,6 +192,14 @@ export async function fetchAppVersionRequirements(params: {
     platform: params.platform,
   });
   return request<AppVersionRequirementsResponse>(`/app/version?${query}`);
+}
+
+export interface AppCommunityStatsResponse {
+  total_users: number;
+}
+
+export async function fetchAppCommunityStats(): Promise<AppCommunityStatsResponse> {
+  return request<AppCommunityStatsResponse>("/app/community-stats");
 }
 
 export async function translateAppStrings(
@@ -787,6 +798,24 @@ export async function googleSignIn(
   body: GoogleSignInRequest,
 ): Promise<GoogleSignInResponse> {
   return request<GoogleSignInResponse>("/auth/google", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function passwordSignup(
+  body: PasswordSignupRequest,
+): Promise<PasswordAuthResponse> {
+  return request<PasswordAuthResponse>("/auth/password/signup", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function passwordLogin(
+  body: PasswordLoginRequest,
+): Promise<PasswordAuthResponse> {
+  return request<PasswordAuthResponse>("/auth/password/login", {
     method: "POST",
     body: JSON.stringify(body),
   });

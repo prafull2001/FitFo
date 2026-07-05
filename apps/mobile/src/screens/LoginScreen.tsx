@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useState } from "react";
 import {
   ActivityIndicator,
@@ -16,6 +17,12 @@ import { Text, TextInput } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
 import { AppleSignInButton } from "../components/AppleSignInButton";
+import { PhoneNumberField } from "../components/PhoneNumberField";
+import {
+  countryByCode,
+  parseInitialPhone,
+  toE164,
+} from "../lib/phoneInput";
 import { getTheme, type ThemeMode } from "../theme";
 
 interface LoginScreenProps {
@@ -41,17 +48,26 @@ export function LoginScreen({
   initialPhoneNumber,
   themeMode = "light",
 }: LoginScreenProps) {
-  const [phoneNumber, setPhoneNumber] = useState(initialPhoneNumber || "");
+  const initialPhone = parseInitialPhone(initialPhoneNumber);
+  const [phoneCountryCode, setPhoneCountryCode] = useState(initialPhone.countryCode);
+  const [phoneNumber, setPhoneNumber] = useState(initialPhone.localNumber);
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
   const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
 
   useEffect(() => {
-    setPhoneNumber(initialPhoneNumber || "");
+    const parsed = parseInitialPhone(initialPhoneNumber);
+    setPhoneCountryCode(parsed.countryCode);
+    setPhoneNumber(parsed.localNumber);
   }, [initialPhoneNumber]);
 
-  const trimmedPhoneNumber = phoneNumber.trim();
+  const formattedPhone = useMemo(() => {
+    if (!phoneNumber.trim()) {
+      return "";
+    }
+    return toE164(phoneNumber, countryByCode(phoneCountryCode).dial);
+  }, [phoneCountryCode, phoneNumber]);
 
   return (
     <KeyboardAvoidingView
@@ -102,20 +118,13 @@ export function LoginScreen({
             <View style={styles.orLine} />
           </View>
 
-          <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Phone Number</Text>
-            <View style={styles.inputShell}>
-              <Ionicons color={theme.colors.primary} name="call-outline" size={20} />
-              <TextInput
-                keyboardType="phone-pad"
-                onChangeText={setPhoneNumber}
-                placeholder="+1 (555) 000-0000"
-                placeholderTextColor={theme.colors.textMuted}
-                style={styles.input}
-                value={phoneNumber}
-              />
-            </View>
-          </View>
+          <PhoneNumberField
+            countryCode={phoneCountryCode}
+            onChangeText={setPhoneNumber}
+            onCountryCodeChange={setPhoneCountryCode}
+            themeMode={themeMode}
+            value={phoneNumber}
+          />
 
           {notice ? (
             <View style={styles.noticeCard}>
@@ -130,11 +139,11 @@ export function LoginScreen({
           ) : null}
 
           <Pressable
-            disabled={!trimmedPhoneNumber || isSubmitting}
-            onPress={() => onLogin(trimmedPhoneNumber)}
+            disabled={!formattedPhone || isSubmitting}
+            onPress={() => onLogin(formattedPhone)}
             style={({ pressed }) => [
               styles.primaryButton,
-              (!trimmedPhoneNumber || isSubmitting) ? styles.primaryButtonDisabled : null,
+              (!formattedPhone || isSubmitting) ? styles.primaryButtonDisabled : null,
               pressed ? styles.primaryButtonPressed : null,
             ]}
           >

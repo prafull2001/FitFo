@@ -1,5 +1,8 @@
+import json
+import tempfile
 import unittest
 import unittest.mock
+from pathlib import Path
 
 from app.services import vc_outreach as vo
 
@@ -17,7 +20,7 @@ class VcOutreachTests(unittest.TestCase):
         subject = vo.build_subject(vo.OutreachMetrics(arr_usd=106_000))
         self.assertIn("$106K+", subject)
         self.assertIn("0 CAC", subject)
-        self.assertIn("opening pre-seed", subject)
+        self.assertIn("pre-seed open now", subject)
         self.assertNotIn("20 min", subject)
 
     def test_email_html_has_no_schedule_button(self):
@@ -47,11 +50,44 @@ class VcOutreachTests(unittest.TestCase):
         self.assertIn("$0 CAC", text)
         self.assertIn("$0 marketing spend", text)
         self.assertIn("opening our pre-seed now", text)
+        self.assertIn("speaking with angels and early-stage funds over the next two weeks", text)
         self.assertIn("thought Accel could be a strong fit", text)
         self.assertIn("consumer marketplaces", text)
-        self.assertIn("20-minute call this week", text)
+        self.assertIn("20-minute call in the next two weeks", text)
         self.assertIn("fitfo.app\n", text)
         self.assertNotIn("Just reply to this email", text)
+
+    def test_email_personalizes_fit_line_from_fund_keywords(self):
+        contact = {
+            "email": "kai@seedvc.com",
+            "first_name": "Kai",
+            "fund_name": "Seed VC",
+            "fund_keywords": ["creator economy", "consumer internet", "fintech"],
+        }
+        text = vo.build_investor_email_text(
+            first_name="Kai",
+            fund_name="Seed VC",
+            contact=contact,
+            metrics=vo.OutreachMetrics(),
+        )
+        self.assertIn("thought Seed VC could be a strong fit", text)
+        self.assertIn("focus on creator economy and consumer", text)
+        self.assertNotIn("consumer marketplaces", text)
+        html = vo.build_investor_email_html(
+            first_name="Kai",
+            fund_name="Seed VC",
+            contact=contact,
+            metrics=vo.OutreachMetrics(),
+        )
+        self.assertIn("focus on creator economy and consumer", html)
+
+    def test_fit_line_falls_back_without_keywords(self):
+        text = vo.build_investor_email_text(
+            first_name="Alex",
+            fund_name="Accel",
+            metrics=vo.OutreachMetrics(),
+        )
+        self.assertIn("focus on consumer marketplaces", text)
 
     def test_subject_has_no_em_dash(self):
         subject = vo.build_subject(vo.OutreachMetrics())
@@ -83,6 +119,184 @@ class VcOutreachTests(unittest.TestCase):
         self.assertTrue(all("@" in c["email"] for c in contacts))
         alex = next(c for c in contacts if c["email"] == "alex.zubillaga@wmg.com")
         self.assertEqual(alex["first_name"], "Alex")
+        # Every contact gets a segment + pipeline defaults.
+        self.assertTrue(all(c["segment"] in vo.SEGMENTS for c in contacts))
+        self.assertTrue(all(c["status"] in vo.PIPELINE_STATUSES for c in contacts))
+
+
+class SegmentClassifierTests(unittest.TestCase):
+    def test_brand_name_by_fund_name(self):
+        self.assertEqual(
+            vo.classify_segment({"fund_name": "Sequoia Capital"}),
+            vo.SEGMENT_BRAND,
+        )
+        self.assertEqual(
+            vo.classify_segment({"fund_website": "https://www.a16z.com/team"}),
+            vo.SEGMENT_BRAND,
+        )
+
+    def test_brand_match_requires_whole_word(self):
+        # "nea" must not match inside another word.
+        self.assertNotEqual(
+            vo.classify_segment({"fund_name": "Neandertal Capital", "fund_keywords": ["fintech"]}),
+            vo.SEGMENT_BRAND,
+        )
+
+    def test_warm_from_angel_title(self):
+        self.assertEqual(
+            vo.classify_segment({"title": "Angel Investor", "fund_name": "Self-employed"}),
+            vo.SEGMENT_WARM,
+        )
+
+    def test_micro_from_keywords_or_size(self):
+        self.assertEqual(
+            vo.classify_segment({"fund_name": "Tiny VC", "fund_keywords": ["pre-seed", "b2b"]}),
+            vo.SEGMENT_MICRO,
+        )
+        self.assertEqual(
+            vo.classify_segment(
+                {"fund_name": "Small Fund", "fund_size": 4, "fund_keywords": ["software"]}
+            ),
+            vo.SEGMENT_MICRO,
+        )
+
+    def test_creator_consumer_from_keywords(self):
+        self.assertEqual(
+            vo.classify_segment(
+                {"fund_name": "Culture Capital", "fund_keywords": ["creator economy"], "fund_size": 40}
+            ),
+            vo.SEGMENT_CREATOR,
+        )
+
+    def test_no_signal_returns_none(self):
+        self.assertIsNone(vo.classify_segment({"fund_name": "", "title": ""}))
+
+
+class SegmentEmailTests(unittest.TestCase):
+    def test_warm_segment_gets_angel_copy(self):
+        text = vo.build_investor_email_text(
+            first_name="Sam",
+            fund_name="",
+            contact={"segment": "warm"},
+            metrics=vo.OutreachMetrics(),
+        )
+        self.assertIn("angels and operators", text)
+        self.assertNotIn("your fund", text)
+
+    def test_brand_segment_gets_radar_copy(self):
+        text = vo.build_investor_email_text(
+            first_name="Alex",
+            fund_name="Sequoia",
+            contact={"segment": "brand_name"},
+            metrics=vo.OutreachMetrics(),
+        )
+        self.assertIn("earlier than Sequoia usually goes in", text)
+        self.assertIn("radar before our seed", text)
+
+    def test_micro_segment_gets_first_check_copy(self):
+        text = vo.build_investor_email_text(
+            first_name="Kai",
+            fund_name="Tiny VC",
+            contact={"segment": "micro_fund"},
+            metrics=vo.OutreachMetrics(),
+        )
+        self.assertIn("first check", text)
+
+
+class PipelineTests(unittest.TestCase):
+    def setUp(self):
+        self._tmpdir = tempfile.TemporaryDirectory()
+        data_path = Path(self._tmpdir.name) / "vc_investor_list.json"
+        sent_path = Path(self._tmpdir.name) / "vc_outreach_sent.json"
+        data_path.write_text(
+            json.dumps(
+                [
+                    {"email": "kai@seedvc.com", "first_name": "Kai", "fund_name": "Seed VC"},
+                    {"email": "alex@a16z.com", "first_name": "Alex", "fund_name": "Andreessen Horowitz"},
+                ]
+            ),
+            encoding="utf-8",
+        )
+        sent_path.write_text(json.dumps(["kai@seedvc.com"]), encoding="utf-8")
+        self._patches = [
+            unittest.mock.patch.object(vo, "_DATA_PATH", data_path),
+            unittest.mock.patch.object(vo, "_SENT_LOG_PATH", sent_path),
+        ]
+        for p in self._patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self._patches:
+            p.stop()
+        self._tmpdir.cleanup()
+
+    def test_list_pipeline_derives_contacted_from_sent_log(self):
+        rows = {c["email"]: c for c in vo.list_pipeline()}
+        self.assertEqual(rows["kai@seedvc.com"]["status"], "contacted")
+        self.assertEqual(rows["alex@a16z.com"]["status"], "not_contacted")
+        self.assertEqual(rows["alex@a16z.com"]["segment"], vo.SEGMENT_BRAND)
+
+    def test_update_contact_persists_pipeline_fields(self):
+        updated = vo.update_contact(
+            "kai@seedvc.com",
+            {
+                "status": "call_booked",
+                "segment": "creator_consumer",
+                "next_follow_up": "2026-07-10",
+                "notes": "Intro via Nirv",
+                "commitment_usd": 25_000,
+                "bogus_field": "ignored",
+                "status_invalid": None,
+            },
+        )
+        self.assertIsNotNone(updated)
+        rows = {c["email"]: c for c in vo.load_contacts()}
+        kai = rows["kai@seedvc.com"]
+        self.assertEqual(kai["status"], "call_booked")
+        self.assertEqual(kai["segment"], "creator_consumer")
+        self.assertEqual(kai["next_follow_up"], "2026-07-10")
+        self.assertEqual(kai["notes"], "Intro via Nirv")
+        self.assertEqual(kai["commitment_usd"], 25_000)
+        self.assertNotIn("bogus_field", kai)
+
+    def test_update_contact_rejects_invalid_status(self):
+        vo.update_contact("kai@seedvc.com", {"status": "ghosted"})
+        rows = {c["email"]: c for c in vo.list_pipeline()}
+        # Invalid status ignored; sent-log still implies contacted.
+        self.assertEqual(rows["kai@seedvc.com"]["status"], "contacted")
+
+    def test_update_contact_unknown_email(self):
+        self.assertIsNone(vo.update_contact("nobody@nowhere.com", {"status": "replied"}))
+
+    def test_blast_filters_by_segment_and_marks_contacted(self):
+        sent: list[str] = []
+
+        def fake_send(**kwargs):
+            sent.append(kwargs["to"])
+
+        with unittest.mock.patch(
+            "app.services.vc_outreach.email_send.send_email", side_effect=fake_send
+        ):
+            with unittest.mock.patch("app.services.vc_outreach.time.sleep"):
+                result = vo.run_outreach_blast(
+                    metrics=vo.OutreachMetrics(),
+                    dry_run=False,
+                    segment=vo.SEGMENT_BRAND,
+                    skip_already_sent=True,
+                )
+
+        self.assertEqual(sent, ["alex@a16z.com"])
+        self.assertEqual(result.sent, 1)
+        rows = {c["email"]: c for c in vo.load_contacts()}
+        self.assertEqual(rows["alex@a16z.com"]["status"], "contacted")
+        self.assertTrue(rows["alex@a16z.com"]["last_touch"])
+
+    def test_status_includes_segment_counts(self):
+        status = vo.get_outreach_status()
+        self.assertEqual(status["segments"][vo.SEGMENT_BRAND]["total"], 1)
+        self.assertEqual(status["segments"][vo.SEGMENT_BRAND]["target"], 50)
+        self.assertEqual(status["pipeline"]["contacted"], 1)
+        self.assertEqual(status["pipeline"]["not_contacted"], 1)
 
 
 if __name__ == "__main__":

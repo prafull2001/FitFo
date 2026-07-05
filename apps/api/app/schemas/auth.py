@@ -196,14 +196,35 @@ class GoogleSignInResponse(BaseModel):
     message: str
 
 
+class PasswordSignupRequest(BaseModel):
+    full_name: str = Field(..., min_length=1, max_length=120)
+    username: str = Field(..., min_length=3, max_length=20)
+    password: str = Field(..., min_length=8, max_length=128)
+
+
+class PasswordLoginRequest(BaseModel):
+    username: str = Field(..., min_length=3, max_length=20)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class PasswordAuthResponse(BaseModel):
+    ok: bool
+    verified: bool
+    access_token: str
+    token_type: str
+    profile: UserProfileResponse
+    message: str
+
+
 class AuthMethodsResponse(BaseModel):
     """Which sign-in methods are attached to the calling account."""
 
     ok: bool
     phone: Optional[str] = None
     email: Optional[str] = None
-    apple_linked: bool
-    google_linked: bool
+    apple_linked: bool = False
+    google_linked: bool = False
+    password_linked: bool = False
 
 
 class LinkGoogleRequest(BaseModel):
