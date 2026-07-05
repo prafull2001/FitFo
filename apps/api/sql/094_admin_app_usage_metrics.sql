@@ -60,7 +60,8 @@ as $$
       where occurred_at >= now() - interval '14 days'
         and occurred_at < now() - interval '7 days'
     )::bigint as prior_weekly_active_users,
-    (select count(*)::bigint from public.profiles) as total_users;
+    (select count(*)::bigint from public.profiles) as total_users
+  from activity;
 $$;
 
 grant execute on function public.admin_app_usage_metrics()

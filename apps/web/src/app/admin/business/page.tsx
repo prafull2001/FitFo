@@ -4,6 +4,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Search, X } from "lucide-react";
 import { CREATOR_AVATAR_FALLBACK } from "@/components/admin/creatorAvatarFallback";
+import {
+  BusinessSectionNav,
+  MetricGroup,
+  MetricStat,
+  OverviewPanel,
+  pillClass,
+  stageBadgeClass,
+} from "@/components/admin/BusinessDashboard";
 import { AdminPageHeader, ADMIN_PAGE_MAIN_WIDE_CLASS } from "@/components/admin/AdminPageHeader";
 import { canLaunchSms, launchSmsHref } from "@/lib/coaching2on1Launch";
 import { resolveLaunchAccessCode } from "@/lib/coachingApi";
@@ -121,9 +129,24 @@ interface BusinessAppMetrics {
   source?: string;
 }
 
+interface BusinessStripeMetrics {
+  available: boolean;
+  configured: boolean;
+  mode: string | null;
+  active_subscriptions: number | null;
+  mrr_cents: number | null;
+  volume_30d_cents: number | null;
+  fees_30d_cents: number | null;
+  balance_available_cents: number | null;
+  balance_pending_cents: number | null;
+  currency: string;
+  error?: string;
+}
+
 interface BusinessOverview {
   lead_mrr_cents: number;
   app_metrics?: BusinessAppMetrics;
+  stripe_metrics?: BusinessStripeMetrics;
   totals: BusinessTotals;
   creators: BusinessCreator[];
   transactions: BusinessTransaction[];
@@ -164,18 +187,18 @@ const JN_FALLBACK_MEMBERS: BusinessCreatorMember[] = [
   },
 ];
 
-const STAGE_META: Record<string, { label: string; className: string }> = {
-  needs_help: { label: "Needs help", className: "bg-amber-500/15 text-amber-300 border-amber-500/30" },
-  new: { label: "New, close me", className: "bg-primary/15 text-primary border-primary/30" },
-  notified: { label: "Texted", className: "bg-sky-500/10 text-sky-300 border-sky-500/20" },
-  card_saved: { label: "Card down", className: "bg-indigo-500/10 text-indigo-300 border-indigo-500/20" },
-  texted_in: { label: "Texted in", className: "bg-sky-500/10 text-sky-300 border-sky-500/20" },
-  sent_link: { label: "Link sent", className: "bg-indigo-500/10 text-indigo-300 border-indigo-500/20" },
-  ready: { label: "Ready", className: "bg-emerald-500/10 text-emerald-300 border-emerald-500/20" },
-  clicked_app: { label: "Clicked app", className: "bg-violet-500/10 text-violet-300 border-violet-500/20" },
-  opened_launch: { label: "Opened launch", className: "bg-violet-500/10 text-violet-300 border-violet-500/20" },
-  redeemed: { label: "Redeemed", className: "bg-emerald-500/10 text-emerald-300 border-emerald-500/20" },
-  paid: { label: "Paid", className: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30" },
+const STAGE_META: Record<string, { label: string }> = {
+  needs_help: { label: "Needs help" },
+  new: { label: "New, close me" },
+  notified: { label: "Texted" },
+  card_saved: { label: "Card down" },
+  texted_in: { label: "Texted in" },
+  sent_link: { label: "Link sent" },
+  ready: { label: "Ready" },
+  clicked_app: { label: "Clicked app" },
+  opened_launch: { label: "Opened launch" },
+  redeemed: { label: "Redeemed" },
+  paid: { label: "Paid" },
 };
 
 type StageFilter = "all" | "open" | "needs_help" | "new" | "paid" | "card_down";
@@ -188,6 +211,20 @@ function money(cents: number, currency = "USD"): string {
     minimumFractionDigits: 0,
     maximumFractionDigits: 2,
   }).format((cents || 0) / 100);
+}
+
+function metricOrDash(value: number | null | undefined): string {
+  if (value == null) return "—";
+  return String(value);
+}
+
+function stripeHint(metrics: BusinessStripeMetrics | undefined): string {
+  if (!metrics?.configured) return "Set COACHING_STRIPE_SECRET_KEY on the API";
+  if (!metrics.available) {
+    return metrics.error ? `Stripe error · ${metrics.error}` : "Could not load Stripe";
+  }
+  const mode = metrics.mode ? `${metrics.mode} mode` : "Stripe";
+  return `${mode} · live from Stripe API`;
 }
 
 function coachIdsForCreator(creator: BusinessCreator): string[] {
@@ -345,24 +382,20 @@ export default function AdminBusinessPage() {
 
   const totals = data?.totals;
   const appMetrics = data?.app_metrics;
+  const stripeMetrics = data?.stripe_metrics;
 
   const wauSub = useMemo(() => {
     if (!appMetrics?.available) {
-      return "Run sql/094_admin_app_usage_metrics.sql on Supabase · PostHog undercounts (SDK not on all installs)";
+      return "Run sql/094 on Supabase if WAU is blank";
     }
     const total = appMetrics.total_users;
     const prior = appMetrics.prior_weekly_active_users;
     const wau = appMetrics.weekly_active_users ?? 0;
-    const parts = [
-      `App activity · last 7 days · ${total?.toLocaleString() ?? "?"} accounts`,
-    ];
+    const parts = [`${total?.toLocaleString() ?? "?"} total accounts`];
     if (prior != null) {
       const delta = wau - prior;
-      if (delta === 0) {
-        parts.push("Flat vs prior week");
-      } else {
-        const sign = delta > 0 ? "+" : "";
-        parts.push(`${sign}${delta} vs prior week`);
+      if (delta !== 0) {
+        parts.push(`${delta > 0 ? "+" : ""}${delta} vs prior week`);
       }
     }
     return parts.join(" · ");
@@ -462,38 +495,119 @@ export default function AdminBusinessPage() {
 
       {totals ? (
         <>
-          <section className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <MetricCard label="GMV collected" value={money(totals.gmv_cents)} sub={`${totals.transactions} transactions · net ${money(totals.net_cents)}`} />
-            <MetricCard label="Collected MRR" value={money(totals.collected_mrr_cents)} sub={`${totals.paid_leads} paid × ${money(data?.lead_mrr_cents ?? 10_000)}/mo`} accent />
-            <MetricCard label="Pipeline MRR" value={money(totals.pipeline_mrr_cents)} sub={`${totals.open_leads} open leads to close`} highlight />
-            <MetricCard label="Projected ARR" value={money(totals.projected_arr_cents)} sub={`If all ${totals.total_leads} leads convert`} />
-          </section>
+          <BusinessSectionNav />
 
-          <section className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <MetricCard
-              label="Weekly active users"
-              value={
-                appMetrics?.available && appMetrics.weekly_active_users != null
-                  ? String(appMetrics.weekly_active_users)
-                  : "—"
-              }
-              sub={wauSub}
-              accent
-            />
-          </section>
+          <OverviewPanel>
+            <MetricGroup title="Stripe" hint={stripeHint(stripeMetrics)}>
+              <MetricStat
+                label="Stripe MRR"
+                value={
+                  stripeMetrics?.available && stripeMetrics.mrr_cents != null
+                    ? money(stripeMetrics.mrr_cents)
+                    : stripeMetrics?.configured
+                      ? "—"
+                      : "Off"
+                }
+                sub={
+                  stripeMetrics?.available
+                    ? `${metricOrDash(stripeMetrics.active_subscriptions)} active subscriptions`
+                    : undefined
+                }
+              />
+              <MetricStat
+                label="30-day volume"
+                value={
+                  stripeMetrics?.available && stripeMetrics.volume_30d_cents != null
+                    ? money(stripeMetrics.volume_30d_cents)
+                    : "—"
+                }
+                sub={
+                  stripeMetrics?.available && stripeMetrics.fees_30d_cents != null
+                    ? `${money(stripeMetrics.fees_30d_cents)} Stripe fees`
+                    : undefined
+                }
+              />
+              <MetricStat
+                label="Available balance"
+                value={
+                  stripeMetrics?.available && stripeMetrics.balance_available_cents != null
+                    ? money(stripeMetrics.balance_available_cents)
+                    : "—"
+                }
+                sub={
+                  stripeMetrics?.available && stripeMetrics.balance_pending_cents != null
+                    ? `${money(stripeMetrics.balance_pending_cents)} pending`
+                    : undefined
+                }
+              />
+              <MetricStat
+                label="Collected (DB)"
+                value={money(totals.gmv_cents)}
+                sub={`${totals.transactions} txns · net ${money(totals.net_cents)}`}
+              />
+            </MetricGroup>
 
-          <section className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
-            <MetricCard label="Total leads" value={String(totals.total_leads)} sub={`${totals.creators} creators · ${totals.active_clients} active clients`} compact />
-            <MetricCard label="Need outreach" value={String(totals.need_outreach)} sub="Never contacted" highlight={totals.need_outreach > 0} compact />
-            <MetricCard label="Card down" value={String(totals.card_down)} sub="Stripe card on file" highlight={totals.card_down > 0} compact />
-            <MetricCard label="Needs help" value={String(totals.needs_help)} sub="Reply waiting" highlight={totals.needs_help > 0} compact />
-            <MetricCard label="In conversation" value={String(totals.in_conversation)} sub="Mid-funnel" compact />
-            <MetricCard label="Collected ARR" value={money(totals.collected_arr_cents)} sub={`Pipeline ARR ${money(totals.pipeline_arr_cents)}`} accent compact />
-          </section>
+            <MetricGroup title="Pipeline" hint="Lead funnel · $100/mo per converted lead">
+              <MetricStat
+                label="Collected MRR"
+                value={money(totals.collected_mrr_cents)}
+                sub={`${totals.paid_leads} paid · ${money(totals.collected_arr_cents)} ARR`}
+              />
+              <MetricStat
+                label="Pipeline MRR"
+                value={money(totals.pipeline_mrr_cents)}
+                sub={`${totals.open_leads} open leads`}
+              />
+              <MetricStat
+                label="Need outreach"
+                value={String(totals.need_outreach)}
+                sub={`${totals.needs_help} need help · ${totals.in_conversation} in conversation`}
+              />
+              <MetricStat
+                label="Card down"
+                value={String(totals.card_down)}
+                sub="Stripe card on file"
+              />
+            </MetricGroup>
 
-          <section className="mt-8 overflow-hidden rounded-2xl border border-border bg-surface/60">
+            <MetricGroup title="Product" hint="App database · last 7 days">
+              <MetricStat
+                label="Weekly active users"
+                value={
+                  appMetrics?.available && appMetrics.weekly_active_users != null
+                    ? String(appMetrics.weekly_active_users)
+                    : "—"
+                }
+                sub={wauSub}
+              />
+              <MetricStat
+                label="Total users"
+                value={
+                  appMetrics?.total_users != null
+                    ? appMetrics.total_users.toLocaleString()
+                    : "—"
+                }
+                sub={`${totals.active_clients} active coaching clients`}
+              />
+              <MetricStat
+                label="Total leads"
+                value={String(totals.total_leads)}
+                sub={`${totals.creators} creators · ${totals.in_conversation} in conversation`}
+              />
+              <MetricStat
+                label="Projected ARR"
+                value={money(totals.projected_arr_cents)}
+                sub={`If all ${totals.total_leads} leads convert`}
+              />
+            </MetricGroup>
+          </OverviewPanel>
+
+          <section
+            id="business-creators"
+            className="scroll-mt-24 mt-10 overflow-hidden rounded-2xl border border-border bg-surface/40"
+          >
             <div className="border-b border-border-soft px-5 py-4">
-              <h2 className="text-lg font-bold text-text-primary">Creators</h2>
+              <h2 className="text-base font-semibold text-text-primary">Creators</h2>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1100px] text-left text-sm">
@@ -552,8 +666,8 @@ export default function AdminBusinessPage() {
                           )}
                         </td>
                         <td className="px-5 py-3">{c.signups}</td>
-                        <td className="px-5 py-3 text-emerald-300">{c.paid}</td>
-                        <td className="px-5 py-3 text-indigo-300">{c.card_down}</td>
+                        <td className="px-5 py-3">{c.paid}</td>
+                        <td className="px-5 py-3">{c.card_down}</td>
                         <td className="px-5 py-3">{c.open}</td>
                         <td className="px-5 py-3">{c.active_clients}</td>
                         <td className="px-5 py-3">{money(c.gross_cents)}</td>
@@ -563,7 +677,7 @@ export default function AdminBusinessPage() {
                               type="button"
                               onClick={() => filterByCreator(c)}
                               className={`font-semibold hover:underline ${
-                                creatorFilter === c.id ? "text-primary" : "text-sky-300"
+                                creatorFilter === c.id ? "text-text-primary" : "text-text-secondary"
                               }`}
                             >
                               {c.transaction_count}
@@ -596,11 +710,11 @@ export default function AdminBusinessPage() {
 
           <section
             id="business-transactions"
-            className="mt-8 overflow-hidden rounded-2xl border border-border bg-surface/60"
+            className="scroll-mt-24 mt-10 overflow-hidden rounded-2xl border border-border bg-surface/40"
           >
             <div className="flex flex-col gap-4 border-b border-border-soft px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
               <div>
-                <h2 className="text-lg font-bold text-text-primary">All transactions</h2>
+                <h2 className="text-base font-semibold text-text-primary">Transactions</h2>
                 <p className="mt-0.5 text-xs text-text-muted">
                   {visibleTransactions.length} shown
                   {filteredCreator ? ` · ${filteredCreator.name}` : " · every coaching payment"}
@@ -611,11 +725,7 @@ export default function AdminBusinessPage() {
                   <button
                     type="button"
                     onClick={() => setCreatorFilter(null)}
-                    className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
-                      !creatorFilter
-                        ? "border-primary/50 bg-primary/15 text-primary"
-                        : "border-border-soft bg-surface-muted text-text-secondary hover:border-primary/30"
-                    }`}
+                    className={`rounded-full border px-3 py-1 text-xs font-medium transition ${pillClass(!creatorFilter)}`}
                   >
                     All creators
                   </button>
@@ -626,11 +736,7 @@ export default function AdminBusinessPage() {
                         key={c.id}
                         type="button"
                         onClick={() => filterByCreator(c)}
-                        className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
-                          creatorFilter === c.id
-                            ? "border-primary/50 bg-primary/15 text-primary"
-                            : "border-border-soft bg-surface-muted text-text-secondary hover:border-primary/30"
-                        }`}
+                        className={`rounded-full border px-3 py-1 text-xs font-medium transition ${pillClass(creatorFilter === c.id)}`}
                       >
                         {c.name || c.handle} ({c.transaction_count})
                       </button>
@@ -716,9 +822,9 @@ export default function AdminBusinessPage() {
                                 Paid out
                               </span>
                             ) : t.status === "paid" ? (
-                              <span className="font-semibold text-amber-300">Owed</span>
+                              <span className="text-text-muted">Owed</span>
                             ) : (
-                              <span className="text-red-400">{t.status}</span>
+                              <span className="text-text-muted">{t.status}</span>
                             )}
                           </td>
                         </tr>
@@ -733,11 +839,11 @@ export default function AdminBusinessPage() {
 
       <section
         id="business-leads"
-        className="mt-8 overflow-hidden rounded-2xl border border-border bg-surface/60"
+        className="scroll-mt-24 mt-10 overflow-hidden rounded-2xl border border-border bg-surface/40"
       >
         <div className="flex flex-col gap-4 border-b border-border-soft px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <h2 className="text-lg font-bold text-text-primary">All leads to close</h2>
+            <h2 className="text-base font-semibold text-text-primary">Leads</h2>
             <p className="mt-0.5 text-xs text-text-muted">
               {visibleLeads.length} shown · sorted by urgency (needs help & new first)
               {leadKindFilter === "2on1" ? " · Jacob & Nuno 2:1 only" : ""}
@@ -749,7 +855,7 @@ export default function AdminBusinessPage() {
                 <button
                   type="button"
                   onClick={() => setLeadKindFilter("all")}
-                  className="rounded-full border border-primary/50 bg-primary/15 px-3 py-1 text-xs font-semibold text-primary"
+                  className="rounded-full border px-3 py-1 text-xs font-medium transition border-border bg-surface-raised text-text-primary"
                 >
                   2:1 only ×
                 </button>
@@ -768,11 +874,7 @@ export default function AdminBusinessPage() {
                   key={id}
                   type="button"
                   onClick={() => setStageFilter(id)}
-                  className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
-                    stageFilter === id
-                      ? "border-primary/50 bg-primary/15 text-primary"
-                      : "border-border-soft bg-surface-muted text-text-secondary hover:border-primary/30"
-                  }`}
+                  className={`rounded-full border px-3 py-1 text-xs font-medium transition ${pillClass(stageFilter === id)}`}
                 >
                   {label}
                 </button>
@@ -821,7 +923,6 @@ export default function AdminBusinessPage() {
                 visibleLeads.map((lead) => {
                   const stage = STAGE_META[lead.close_stage] ?? {
                     label: lead.close_stage,
-                    className: "bg-surface-muted text-text-secondary border-border-soft",
                   };
                   const lastActivity =
                     lead.last_inbound_at ||
@@ -832,13 +933,7 @@ export default function AdminBusinessPage() {
                   return (
                     <tr
                       key={`${lead.kind}-${lead.id}`}
-                      className={`border-b border-border-soft/60 last:border-0 ${
-                        lead.close_stage === "needs_help"
-                          ? "bg-amber-500/5"
-                          : lead.close_stage === "new"
-                            ? "bg-primary/4"
-                            : ""
-                      }`}
+                      className="border-b border-border-soft/60 last:border-0"
                     >
                       <td className="px-5 py-3">
                         <p className="font-medium text-text-primary">{leadLabel(lead)}</p>
@@ -857,11 +952,7 @@ export default function AdminBusinessPage() {
                         <p className="text-[10px] uppercase tracking-wide text-text-muted">{lead.kind}</p>
                       </td>
                       <td className="px-5 py-3">
-                        <span
-                          className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${stage.className}`}
-                        >
-                          {stage.label}
-                        </span>
+                        <span className={stageBadgeClass()}>{stage.label}</span>
                         {lead.last_inbound_intent ? (
                           <p className="mt-1 text-[10px] text-text-muted">{lead.last_inbound_intent}</p>
                         ) : null}
@@ -875,7 +966,9 @@ export default function AdminBusinessPage() {
                       <td className="px-5 py-3 text-xs text-text-secondary">{fmtDate(lastActivity)}</td>
                       <td className="px-5 py-3 text-xs">
                         {lead.is_paid ? (
-                          <span className="font-semibold text-emerald-300">{mrrPerMonth(lead.collected_mrr_cents)}</span>
+                          <span className="font-medium text-text-primary">
+                            {mrrPerMonth(lead.collected_mrr_cents)}
+                          </span>
                         ) : (
                           <span className="text-text-secondary">{mrrPerMonth(lead.pipeline_mrr_cents)}</span>
                         )}
@@ -900,7 +993,7 @@ export default function AdminBusinessPage() {
                                 },
                               );
                             }}
-                            className="inline-flex rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary hover:bg-primary/20"
+                            className="inline-flex rounded-md border border-border-soft px-3 py-1 text-xs font-medium text-text-secondary hover:border-border hover:text-text-primary"
                           >
                             Text
                           </button>
@@ -917,38 +1010,6 @@ export default function AdminBusinessPage() {
         </div>
       </section>
     </main>
-  );
-}
-
-function MetricCard({
-  label,
-  value,
-  sub,
-  accent,
-  highlight,
-  compact,
-}: {
-  label: string;
-  value: string;
-  sub: string;
-  accent?: boolean;
-  highlight?: boolean;
-  compact?: boolean;
-}) {
-  return (
-    <div
-      className={`rounded-2xl border p-4 ${
-        highlight
-          ? "border-amber-500/30 bg-amber-500/5"
-          : accent
-            ? "border-emerald-500/25 bg-emerald-500/5"
-            : "border-border bg-surface/60"
-      } ${compact ? "p-3.5" : ""}`}
-    >
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">{label}</p>
-      <p className={`mt-1 font-bold text-text-primary ${compact ? "text-xl" : "text-2xl"}`}>{value}</p>
-      <p className="mt-1 text-xs text-text-secondary">{sub}</p>
-    </div>
   );
 }
 

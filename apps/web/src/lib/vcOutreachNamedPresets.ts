@@ -116,6 +116,93 @@ ${SEVEN_SEVEN_SIX_INVESTMENT}
 ${FORERUNNER_INVESTMENT}
 ${LERER_HIPPEAU_INVESTMENT}`;
 
+/** Foundersuite enterprise/SaaS fund list (17 firms) — investment team only. */
+const FOUNDERSUITE_SAAS_INVESTMENT = `Johan Kördel | Sound Bioventures | Managing Partner
+Casper Breum | Sound Bioventures | Managing Partner
+Bibhash Mukhopadhyay | Sound Bioventures | Partner
+Jack Selby | Copper Sky Capital | Managing Director
+Jason Pressman | Copper Sky Capital | Managing Director
+Ashok Santhanam | Copper Sky Capital | Managing Director
+Jessica Pacheco | Copper Sky Capital | Managing Director
+Tyler Baldridge | Copper Sky Capital | Principal
+Richard Lungen | HC9 Ventures | General Partner
+Jon Gordon | HC9 Ventures | General Partner
+Charlie Falcone | HC9 Ventures | General Partner
+Helen Ciesielski | HC9 Ventures | Principal
+David Gan | Inception Capital | Founding General Partner
+John Fan | Inception Capital | Investment Partner
+Felix Ke | Inception Capital | Head of Secondaries
+Freddie Martignetti | Nava Ventures | Managing Partner
+Cory Rellas | Nava Ventures | Managing Partner
+Kevin Chenault | Nava Ventures | General Partner
+Anthony Choe | Provenance | Founder & Managing Partner
+Paula Sutter | Provenance | Partner
+Anton Romash | Provenance | Partner
+Bob Flynn | RBF Ventures | General Partner
+Robbie Robinson | Pendulum Holdings | Co-Founder
+D'Rita Robinson | Pendulum Holdings | Co-Founder
+Kosha Shah | Pendulum Holdings | Managing Director
+Chris Barbin | Tercera | CEO & Founder
+Dan Lascell | Tercera | Partner
+Lisa Burton | Tercera | Partner
+Garrett Blank | Tercera | Partner
+Michelle Swan | Tercera | Partner
+Jeremy Lynch | Tercera | Capital Partner
+Sumit Dhanuka | Ncubate Capital Partners | Co-Founder
+Kamakshi Malhotra | Ncubate Capital Partners | Principal
+Harsh Kr Dhanuka | Ncubate Capital Partners | Chief Investment Officer
+Tom Miller | GreyBird Ventures | Founder & Managing Partner
+Michael Devlin | GreyBird Ventures | Founder
+G. Scott Gazelle | GreyBird Ventures | Co-Founder
+Joe Colopy | Jurassic Capital | General Partner
+Kevin Mosley | Jurassic Capital | General Partner
+Chaz Felix | Jurassic Capital | Operating Partner
+Prasanna Krishnamoorthy | Upekkha | Managing Partner
+Shekar Nair | Upekkha | Managing Partner
+Thiyagarajan Maruthavanan | Upekkha | Managing Partner
+Gokul K S | Upekkha | Partner
+Chris Garabedian | Xontogeny | Chairman & CEO
+Fred Callori | Xontogeny | Senior Partner
+Gianna Hoffman-Luca | Xontogeny | Partner
+Jeff Booth | Ego Death Capital | Founding Partner
+Nico Lechuga | Ego Death Capital | Founding Partner
+Andi Pitt | Ego Death Capital | Founding Partner
+Lyn Alden | Ego Death Capital | General Partner
+Preston Pysh | Ego Death Capital | General Partner
+David Hornik | Lobby Capital | General Partner
+Eric Carlborg | Lobby Capital | General Partner
+Buddy Arnheim | Lobby Capital | General Partner
+Collin Wallace | Lobby Capital | General Partner
+Gergely Szűcs | Valor Capital | CEO`;
+
+const FOUNDERSUITE_SAAS_FULL = `${FOUNDERSUITE_SAAS_INVESTMENT}
+Ester Sklarsky | Sound Bioventures | Principal
+Avery Cannon | Copper Sky Capital | Chief Financial Officer
+Tony Wells | Copper Sky Capital | Venture Partner
+Jacob Mullins | Copper Sky Capital | Venture Partner
+Hayley Hovious | HC9 Ventures | Head of Network and Community
+Michael Kaushansky | HC9 Ventures | Head of Growth and Strategy
+Rollins Stallworth III | Nava Ventures | Partner
+Tiantian Fang | Nava Ventures | Principal
+Chris Cross | Nava Ventures | Partner
+Laura Roias | Nava Ventures | Partner
+Mary Claire Bass | Provenance | Vice President
+Shawnt Karakozian | Provenance | Vice President
+Kirsten Prost | Tercera | Vice President
+Philip Gronstedt | Tercera | Vice President
+Atul Jalota | Ncubate Capital Partners | Group CFO
+Vinod Abrol | Ncubate Capital Partners | Head of Private Investment Operations
+Adam Zawati | Jurassic Capital | Analyst
+Tanuka | Upekkha | Head, Program & Community
+Fahad | Upekkha | Head, Investor Relations & Seed Funding
+Bhavya | Upekkha | Manager, Investments
+Takeru Furuya | Xontogeny | Principal
+Adam Gebner | Ego Death Capital | Associate
+Selina Tobaccowala | Lobby Capital | Venture Partner
+Kevin Johnson | Lobby Capital | Venture Partner
+Howard Hartenbaum | Lobby Capital | Venture Partner
+Candice Faktor | Lobby Capital | Venture Partner`;
+
 export const NAMED_TARGET_PRESETS: NamedTargetPreset[] = [
   { id: "slow", label: "Slow team", lines: SLOW_TEAM },
   { id: "signalfire_investment", label: "SignalFire · investment", lines: SIGNALFIRE_INVESTMENT },
@@ -130,6 +217,16 @@ export const NAMED_TARGET_PRESETS: NamedTargetPreset[] = [
     id: "tier1_investment",
     label: "Tier 1 + Forerunner + LH",
     lines: TIER1_INVESTMENT,
+  },
+  {
+    id: "foundersuite_saas_investment",
+    label: "Foundersuite SaaS · investment",
+    lines: FOUNDERSUITE_SAAS_INVESTMENT,
+  },
+  {
+    id: "foundersuite_saas_full",
+    label: "Foundersuite SaaS · full team",
+    lines: FOUNDERSUITE_SAAS_FULL,
   },
 ];
 

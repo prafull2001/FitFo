@@ -25,7 +25,7 @@ _SENT_LOG_PATH = Path(__file__).resolve().parents[2] / "data" / "vc_outreach_sen
 _SEND_STATE_PATH = Path(__file__).resolve().parents[2] / "data" / "vc_outreach_send_state.json"
 
 # Deliverability-first send pacing (override via env on the API).
-DEFAULT_DAILY_CAP = 40
+DEFAULT_DAILY_CAP = 100
 DEFAULT_BATCH_CAP = 25
 DEFAULT_MIN_DELAY_SEC = 45.0
 DEFAULT_MAX_DELAY_SEC = 90.0
@@ -38,7 +38,7 @@ DEFAULT_FROM_EMAIL = "Arjun Kulkarni <arjun@fitfo.app>"
 DEFAULT_CC = "nirv@fitfo.app"
 _LOGO_URL = "https://www.fitfo.app/assets/Fitfo-VectorTrace-1024.png"
 _SITE_URL = "https://fitfo.app"
-TEMPLATE_VERSION = 12
+TEMPLATE_VERSION = 13
 
 # ---------------------------------------------------------------------------
 # Segments: every contact belongs to one bucket. Targets mirror the raise plan
@@ -728,11 +728,10 @@ def build_investor_email_html(
     <p style="margin:0 0 16px;">Hey {name},</p>
     <p style="margin:0 0 16px;">I'm Arjun, cofounder/CTO of FitFo.</p>
     <p style="margin:0 0 16px;">
-      We're building the creator marketplace where creators launch paid coaching/programs,
-      and fans get personalized AI-generated training and content inside the app.
-    </p>
-    <p style="margin:0 0 16px;">
-      We make unstructured content into structured content for creators to sell at scale.
+      We make unstructured content into structured products creators can sell at scale.
+      Creators want to monetize their audience in different ways — coaching, programs,
+      training — and we give them one place to launch it, with fans getting personalized
+      AI-generated content inside the app.
     </p>
     <p style="margin:0 0 16px;">
       We launched {weeks} weeks ago and hit <strong>{arr_label}+ ARR</strong> with
@@ -771,9 +770,10 @@ def build_investor_email_text(
     return (
         f"Hey {name},\n\n"
         f"I'm Arjun, cofounder/CTO of FitFo.\n\n"
-        f"We're building the creator marketplace where creators launch paid coaching/programs, "
-        f"and fans get personalized AI-generated training and content inside the app.\n\n"
-        f"We make unstructured content into structured content for creators to sell at scale.\n\n"
+        f"We make unstructured content into structured products creators can sell at scale. "
+        f"Creators want to monetize their audience in different ways — coaching, programs, "
+        f"training — and we give them one place to launch it, with fans getting personalized "
+        f"AI-generated content inside the app.\n\n"
         f"We launched {weeks} weeks ago and hit {arr_label}+ ARR with {accounts_label} accounts, "
         f"$0 CAC, and $0 marketing spend. We're opening our pre-seed now and speaking with "
         f"angels and early-stage funds over the next two weeks.\n\n"

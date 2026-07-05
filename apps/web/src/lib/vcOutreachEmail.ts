@@ -1,5 +1,5 @@
 /** Keep in sync with apps/api/app/services/vc_outreach.py (TEMPLATE_VERSION). */
-export const VC_OUTREACH_TEMPLATE_VERSION = 12;
+export const VC_OUTREACH_TEMPLATE_VERSION = 13;
 export const VC_OUTREACH_SITE_URL = "https://fitfo.app";
 
 export const VC_OUTREACH_FROM_EMAIL = "Arjun Kulkarni <arjun@fitfo.app>";
@@ -71,11 +71,10 @@ export function buildOutreachEmailHtml(
     <p style="margin:0 0 16px;">Hey ${name},</p>
     <p style="margin:0 0 16px;">I'm Arjun, cofounder/CTO of FitFo.</p>
     <p style="margin:0 0 16px;">
-      We're building the creator marketplace where creators launch paid coaching/programs,
-      and fans get personalized AI-generated training and content inside the app.
-    </p>
-    <p style="margin:0 0 16px;">
-      We make unstructured content into structured content for creators to sell at scale.
+      We make unstructured content into structured products creators can sell at scale.
+      Creators want to monetize their audience in different ways — coaching, programs,
+      training — and we give them one place to launch it, with fans getting personalized
+      AI-generated content inside the app.
     </p>
     <p style="margin:0 0 16px;">
       We launched ${weeks} weeks ago and hit <strong>${arrLabel}+ ARR</strong> with

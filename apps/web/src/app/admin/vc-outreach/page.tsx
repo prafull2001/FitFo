@@ -2,6 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
+import {
+  ApolloScrapePresets,
+  type ScrapePreset,
+} from "@/components/admin/ApolloScrapePresets";
 import { AdminConfirmModal } from "@/components/admin/AdminConfirmModal";
 import { AdminPageHeader, ADMIN_PAGE_MAIN_WIDE_CLASS } from "@/components/admin/AdminPageHeader";
 import {
@@ -441,67 +445,19 @@ export default function AdminVcOutreachPage() {
                 </button>
               </div>
 
-              <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
-                <p className="text-xs text-text-muted sm:mr-auto sm:max-w-lg">
-                  Priority scrape: Night, Slow, SignalFire, 776, Forerunner, Lerer Hippeau +
-                  operators at Patreon, Strava, Whoop, Peloton, etc.
-                </p>
-                <button
-                  type="button"
-                  disabled={apolloBusy || !status.apollo_configured}
-                  className="h-10 shrink-0 rounded-lg border border-primary/40 px-4 text-sm font-medium text-primary disabled:opacity-40"
-                  onClick={() => void runApollo(true, "priority")}
-                >
-                  Preview priority
-                </button>
-                <button
-                  type="button"
-                  disabled={apolloBusy || !status.apollo_configured}
-                  className="h-10 shrink-0 rounded-lg border border-primary/40 bg-primary/10 px-4 text-sm font-semibold text-primary disabled:opacity-40"
-                  onClick={() => {
-                    setConfirm({
-                      title: "Scrape priority targets?",
-                      body: `Search Apollo for tier-1/2 funds and strategic operator angels, adding up to ${apolloLimit || 100} new leads?`,
-                      confirmLabel: "Scrape & add",
-                      action: () => void runApollo(false, "priority"),
-                    });
-                  }}
-                >
-                  Scrape priority
-                </button>
-              </div>
-
-              <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
-                <p className="text-xs text-text-muted sm:mr-auto sm:max-w-lg">
-                  Foundersuite SaaS list: Sound Bioventures, AZ-VC, HC9, Inception, Nava,
-                  Provenance, RBF, Pendulum, Tercera, Ncubate, GreyBird, Jurassic, Upekkha,
-                  Xontogeny, Ego Death, Lobby, Valor — partners through principals at each
-                  firm.
-                </p>
-                <button
-                  type="button"
-                  disabled={apolloBusy || !status.apollo_configured}
-                  className="h-10 shrink-0 rounded-lg border border-emerald-500/40 px-4 text-sm font-medium text-emerald-300 disabled:opacity-40"
-                  onClick={() => void runApollo(true, "saas_funds")}
-                >
-                  Preview SaaS funds
-                </button>
-                <button
-                  type="button"
-                  disabled={apolloBusy || !status.apollo_configured}
-                  className="h-10 shrink-0 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 text-sm font-semibold text-emerald-300 disabled:opacity-40"
-                  onClick={() => {
-                    setConfirm({
-                      title: "Scrape Foundersuite SaaS funds?",
-                      body: `Search Apollo for everyone at the 17 enterprise/SaaS funds from your Foundersuite search, adding up to ${apolloLimit || 100} new leads?`,
-                      confirmLabel: "Scrape & add",
-                      action: () => void runApollo(false, "saas_funds"),
-                    });
-                  }}
-                >
-                  Scrape SaaS funds
-                </button>
-              </div>
+              <ApolloScrapePresets
+                limit={Number(apolloLimit) || 100}
+                disabled={apolloBusy || !status.apollo_configured}
+                onPreview={(mode) => void runApollo(true, mode)}
+                onScrapeRequest={(preset: ScrapePreset) => {
+                  setConfirm({
+                    title: preset.confirmTitle,
+                    body: preset.confirmBody(Number(apolloLimit) || 100),
+                    confirmLabel: "Scrape & add",
+                    action: () => void runApollo(false, preset.id),
+                  });
+                }}
+              />
 
               <div className="mt-6 rounded-xl border border-border-soft bg-surface-elevated/30 p-4">
                 <h3 className="text-sm font-semibold text-text-primary">Search by name</h3>
@@ -529,6 +485,7 @@ export default function AdminVcOutreachPage() {
                   ))}
                   {(
                     [
+                      ["foundersuite_saas_full", "+ Foundersuite full team"],
                       ["signalfire_full", "+ SignalFire full team"],
                       ["776_full", "+ 776 full team"],
                       ["forerunner_full", "+ Forerunner full team"],
@@ -741,7 +698,7 @@ export default function AdminVcOutreachPage() {
                       : "all segments (warm → brand order)";
                     setConfirm({
                       title: "Send today's batch?",
-                      body: `Send ${plannedBatchSize} investor emails in ${segLabel}? Sends run in the background with 45–90s spacing (~${Math.round(((sendPlan?.min_delay_sec ?? 45) + (sendPlan?.max_delay_sec ?? 90)) / 2 * Math.max(0, plannedBatchSize - 1) / 60)} min total). Daily cap: ${sendPlan?.daily_cap ?? 40}/day.`,
+                      body: `Send ${plannedBatchSize} investor emails in ${segLabel}? Sends run in the background with 45–90s spacing (~${Math.round(((sendPlan?.min_delay_sec ?? 45) + (sendPlan?.max_delay_sec ?? 90)) / 2 * Math.max(0, plannedBatchSize - 1) / 60)} min total). Daily cap: ${sendPlan?.daily_cap ?? 100}/day.`,
                       confirmLabel: `Send ${plannedBatchSize}`,
                       variant: "danger",
                       action: () => void post("send", false),

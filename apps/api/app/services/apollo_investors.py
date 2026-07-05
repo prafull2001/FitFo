@@ -196,6 +196,19 @@ _COMPANY_DOMAIN_HINTS: dict[str, list[str]] = {
     "inception capital": ["inception.capital"],
     "provenance": ["provenanceconsumer.com"],
     "valor capital": ["valorcapital.hu"],
+    "sound bioventures": ["soundbioventures.com"],
+    "copper sky capital": ["azvc.com", "copperskycapital.com"],
+    "hc9 ventures": ["hc9.vc", "hc9ventures.com"],
+    "nava ventures": ["nava.vc"],
+    "provenance": ["provenanceconsumer.com"],
+    "rbf ventures": ["rbf.vc"],
+    "pendulum holdings": ["pendulumholdings.com"],
+    "tercera": ["tercera.io", "tercera.com"],
+    "ncubate capital partners": ["ncubate.com", "ncubatecapital.com"],
+    "greybird ventures": ["greybirdventures.com", "greybird.vc"],
+    "xontogeny": ["xontogeny.com"],
+    "ego death capital": ["egodeath.capital"],
+    "valor capital ventures": ["valorcapital.hu"],
 }
 
 

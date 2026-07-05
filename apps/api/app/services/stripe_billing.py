@@ -63,6 +63,11 @@ def is_configured() -> bool:
     return bool(_env("COACHING_STRIPE_SECRET_KEY", "STRIPE_SECRET_KEY"))
 
 
+def stripe_client():
+    """Configured Stripe SDK module (raises StripeNotConfiguredError if missing)."""
+    return _stripe()
+
+
 def secret_key() -> Optional[str]:
     return _env("COACHING_STRIPE_SECRET_KEY", "STRIPE_SECRET_KEY")
 

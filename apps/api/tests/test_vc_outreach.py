@@ -34,7 +34,7 @@ class VcOutreachTests(unittest.TestCase):
         self.assertNotIn("Schedule here", html)
         self.assertIn(_LOGO_URL, html)
         self.assertIn("https://fitfo.app", html)
-        self.assertIn("structured content", html)
+        self.assertIn("structured products", html)
 
     def test_email_text_matches_meeting_copy(self):
         text = vo.build_investor_email_text(
@@ -44,8 +44,8 @@ class VcOutreachTests(unittest.TestCase):
         )
         self.assertIn("Hey Alex,", text)
         self.assertIn("cofounder/CTO of FitFo", text)
-        self.assertIn("creator marketplace", text)
-        self.assertIn("structured content for creators to sell at scale", text)
+        self.assertIn("structured products creators can sell at scale", text)
+        self.assertIn("monetize their audience in different ways", text)
         self.assertIn("We launched 6 weeks ago", text)
         self.assertIn("$106K+ ARR", text)
         self.assertIn("$0 CAC", text)
