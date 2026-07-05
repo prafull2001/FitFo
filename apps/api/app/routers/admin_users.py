@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import time
 from datetime import datetime, timezone
 from typing import Any, Literal, Optional
@@ -843,27 +844,163 @@ def list_cancellations(
     return {"cancellations": rows, "total": total, "limit": limit, "offset": offset}
 
 
+_EXERCISE_SUGGESTION_SELECT = (
+    "id, name, coarse_group, primary_muscles, secondary_muscles, muscle_groups, "
+    "equipment, movement, unilateral, default_sets, default_reps, default_rest_sec, "
+    "default_duration_sec, step_instructions, benefits, common_mistakes, about, "
+    "movement_pattern, primary_muscle_group, media_url, submitter_email, "
+    "status, created_at, completed_at"
+)
+_ADDED_SUGGESTIONS_KEEP = 20
+_EXERCISE_ID_RE = re.compile(r"^[a-z0-9_]+$")
+
+
+def _prune_old_added_exercise_suggestions(supa: Any) -> int:
+    """Keep only the newest ``_ADDED_SUGGESTIONS_KEEP`` rows with status added."""
+    rows = _safe_rows(
+        supa.table("exercise_suggestions")
+        .select("id, completed_at, created_at")
+        .eq("status", "added")
+        .order("completed_at", desc=True)
+    )
+    rows.sort(
+        key=lambda row: row.get("completed_at") or row.get("created_at") or "",
+        reverse=True,
+    )
+    stale_ids = [row["id"] for row in rows[_ADDED_SUGGESTIONS_KEEP:] if row.get("id")]
+    if not stale_ids:
+        return 0
+    try:
+        supa.table("exercise_suggestions").delete().in_("id", stale_ids).execute()
+    except Exception as exc:
+        logger.warning("prune added exercise suggestions failed: %s", exc)
+        return 0
+    return len(stale_ids)
+
+
+@router.get(
+    "/exercise-suggestions/exercise-id-available",
+    dependencies=[Depends(require_admin_users_access)],
+)
+def exercise_suggestion_id_available(
+    exercise_id: str = Query(..., min_length=1, max_length=120),
+) -> dict[str, Any]:
+    """Return whether an exercise id is free to use in the catalog."""
+    clean = exercise_id.strip().lower()
+    if not _EXERCISE_ID_RE.match(clean):
+        return {
+            "available": False,
+            "exercise_id": clean,
+            "reason": "invalid_format",
+        }
+    supa = get_supabase()
+    rows = _safe_rows(
+        supa.table("exercises").select("id").eq("id", clean).limit(1)
+    )
+    return {"available": len(rows) == 0, "exercise_id": clean}
+
+
 @router.get(
     "/exercise-suggestions", dependencies=[Depends(require_admin_users_access)]
 )
 def list_exercise_suggestions(
     limit: int = Query(200, ge=1, le=1000),
     offset: int = Query(0, ge=0),
+    queue: Literal["review", "added"] = Query("review"),
 ) -> dict[str, Any]:
     """Community exercise suggestions (from the public /exercise-suggestion
-    form), newest first. Review queue only — rows never auto-enter the
-    exercises catalog."""
+    form), newest first. ``queue=review`` excludes completed rows;
+    ``queue=added`` returns the recently completed list (max 20)."""
     supa = get_supabase()
-    base = supa.table("exercise_suggestions").select(
-        "id, name, muscle_groups, equipment, movement, unilateral, "
-        "default_sets, default_reps, default_rest_sec, step_instructions, "
-        "benefits, common_mistakes, about, media_url, submitter_email, "
-        "status, created_at"
-    )
+    if queue == "added":
+        limit = min(limit, _ADDED_SUGGESTIONS_KEEP)
+    base = supa.table("exercise_suggestions").select(_EXERCISE_SUGGESTION_SELECT)
+    if queue == "added":
+        base = base.eq("status", "added")
+    else:
+        base = base.neq("status", "added")
     rows = _safe_rows(
         base.order("created_at", desc=True).range(offset, offset + limit - 1)
     )
+    if queue == "added":
+        rows.sort(
+            key=lambda row: row.get("completed_at") or row.get("created_at") or "",
+            reverse=True,
+        )
+        rows = rows[:limit]
     return {"suggestions": rows, "total": len(rows), "limit": limit, "offset": offset}
+
+
+@router.post(
+    "/exercise-suggestions/{suggestion_id}/sql-autofill",
+    dependencies=[Depends(require_admin_users_access)],
+)
+def autofill_exercise_suggestion_sql(suggestion_id: str) -> dict[str, Any]:
+    """Use OpenAI to draft catalog SQL insert fields for admin review."""
+    from app.services import exercise_suggestion_sql_ai
+
+    supa = get_supabase()
+    rows = _execute_rows(
+        supa.table("exercise_suggestions")
+        .select(_EXERCISE_SUGGESTION_SELECT)
+        .eq("id", suggestion_id)
+        .limit(1)
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="Suggestion not found")
+
+    return exercise_suggestion_sql_ai.autofill_sql_fields_sync(rows[0])
+
+
+@router.post(
+    "/exercise-suggestions/{suggestion_id}/complete",
+    dependencies=[Depends(require_admin_users_access)],
+)
+def complete_exercise_suggestion(suggestion_id: str) -> dict[str, Any]:
+    """Mark a suggestion as added, notify the submitter, and prune old rows."""
+    from app.services import exercise_suggestion_emails
+
+    supa = get_supabase()
+    rows = _execute_rows(
+        supa.table("exercise_suggestions")
+        .select(_EXERCISE_SUGGESTION_SELECT)
+        .eq("id", suggestion_id)
+        .limit(1)
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="Suggestion not found")
+
+    row = rows[0]
+    already_complete = row.get("status") == "added"
+    if not already_complete:
+        completed_at = datetime.now(timezone.utc).isoformat()
+        supa.table("exercise_suggestions").update(
+            {"status": "added", "completed_at": completed_at}
+        ).eq("id", suggestion_id).execute()
+
+    email_sent = False
+    submitter = (row.get("submitter_email") or "").strip()
+    if submitter and not already_complete:
+        email_sent = exercise_suggestion_emails.send_added_confirmation(
+            to_email=submitter,
+            exercise_name=(row.get("name") or "your exercise"),
+        )
+
+    pruned = _prune_old_added_exercise_suggestions(supa)
+
+    updated_rows = _execute_rows(
+        supa.table("exercise_suggestions")
+        .select(_EXERCISE_SUGGESTION_SELECT)
+        .eq("id", suggestion_id)
+        .limit(1)
+    )
+    return {
+        "ok": True,
+        "already_complete": already_complete,
+        "email_sent": email_sent,
+        "pruned": pruned,
+        "suggestion": updated_rows[0] if updated_rows else row,
+    }
 
 
 @router.get("/{user_id}", dependencies=[Depends(require_admin_users_access)])
