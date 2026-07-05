@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from "react";
 
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+
 const MUSCLE_GROUPS = [
   { value: "chest", label: "Chest" },
   { value: "back", label: "Back" },
@@ -70,7 +72,7 @@ export function ExerciseSuggestionForm() {
     setError(null);
 
     try {
-      const res = await fetch("/api/exercise-suggestion", {
+      const res = await fetch(`${API_BASE}/feedback/exercise-suggestion`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
