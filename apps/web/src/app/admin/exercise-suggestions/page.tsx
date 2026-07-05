@@ -7,6 +7,56 @@ import { AdminLoginGate } from "@/components/admin/AdminLoginGate";
 import { ExerciseSqlQueryModal } from "@/components/admin/ExerciseSqlQueryModal";
 
 const API = "/api/admin/exercise-suggestions";
+const ADDED_KEEP = 20;
+
+function parseApiError(body: string, status: number): string {
+  try {
+    const parsed = JSON.parse(body) as { detail?: unknown };
+    if (typeof parsed.detail === "string") {
+      if (parsed.detail === "Not Found") {
+        return "Mark complete is unavailable — deploy the latest API, then refresh.";
+      }
+      return parsed.detail;
+    }
+  } catch {
+    /* keep fallback */
+  }
+  return body.trim() || `Request failed (HTTP ${status}).`;
+}
+
+function sortAdded(items: ExerciseSuggestion[]): ExerciseSuggestion[] {
+  return [...items].sort((a, b) => {
+    const aTime = a.completed_at || a.created_at;
+    const bTime = b.completed_at || b.created_at;
+    return bTime.localeCompare(aTime);
+  });
+}
+
+function partitionSuggestions(
+  reviewRows: ExerciseSuggestion[],
+  addedRows: ExerciseSuggestion[],
+): { pending: ExerciseSuggestion[]; added: ExerciseSuggestion[] } {
+  const byId = new Map<string, ExerciseSuggestion>();
+  for (const row of [...reviewRows, ...addedRows]) {
+    if (row?.id) byId.set(row.id, row);
+  }
+
+  const pending: ExerciseSuggestion[] = [];
+  const added: ExerciseSuggestion[] = [];
+  for (const row of byId.values()) {
+    if (row.status === "added") {
+      added.push(row);
+    } else {
+      pending.push(row);
+    }
+  }
+
+  pending.sort((a, b) => b.created_at.localeCompare(a.created_at));
+  return {
+    pending,
+    added: sortAdded(added).slice(0, ADDED_KEEP),
+  };
+}
 
 interface ExerciseSuggestion {
   id: string;
@@ -235,9 +285,13 @@ export default function ExerciseSuggestionsPage() {
       if (!addedRes.ok) throw new Error(`HTTP ${addedRes.status}`);
       const reviewData = await reviewRes.json();
       const addedData = await addedRes.json();
-      setItems(reviewData.suggestions ?? []);
-      setAddedItems(addedData.suggestions ?? []);
-      setTotal(reviewData.total ?? (reviewData.suggestions?.length || 0));
+      const { pending, added } = partitionSuggestions(
+        reviewData.suggestions ?? [],
+        addedData.suggestions ?? [],
+      );
+      setItems(pending);
+      setAddedItems(added);
+      setTotal(pending.length);
       setNeedsLogin(false);
     } catch (exc) {
       setError(exc instanceof Error ? exc.message : String(exc));
@@ -255,8 +309,10 @@ export default function ExerciseSuggestionsPage() {
     setCompletingId(suggestion.id);
     setError(null);
     try {
-      const res = await fetch(`${API}/${suggestion.id}/complete`, {
+      const res = await fetch(`${API}/complete`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ suggestion_id: suggestion.id }),
       });
       if (res.status === 401) {
         setNeedsLogin(true);
@@ -264,27 +320,9 @@ export default function ExerciseSuggestionsPage() {
       }
       if (!res.ok) {
         const body = await res.text().catch(() => "");
-        throw new Error(body || `HTTP ${res.status}`);
+        throw new Error(parseApiError(body, res.status));
       }
-      const data = await res.json();
-      const completed = (data.suggestion ?? {
-        ...suggestion,
-        status: "added",
-        completed_at: new Date().toISOString(),
-      }) as ExerciseSuggestion;
-      setItems((prev) => prev.filter((item) => item.id !== suggestion.id));
-      setAddedItems((prev) => {
-        const next = [
-          completed,
-          ...prev.filter((item) => item.id !== suggestion.id),
-        ];
-        next.sort((a, b) => {
-          const aTime = a.completed_at || a.created_at;
-          const bTime = b.completed_at || b.created_at;
-          return bTime.localeCompare(aTime);
-        });
-        return next.slice(0, 20);
-      });
+      await load();
     } catch (exc) {
       setError(exc instanceof Error ? exc.message : String(exc));
     } finally {
