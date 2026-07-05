@@ -25,9 +25,6 @@ import {
 import { AppShellInsets } from "./src/lib/appInsets";
 import { Ionicons } from "@expo/vector-icons";
 import {
-  Directions,
-  Gesture,
-  GestureDetector,
   GestureHandlerRootView,
 } from "react-native-gesture-handler";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -90,6 +87,7 @@ import {
 import { FitfoLoadingAnimation } from "./src/components/FitfoLoadingAnimation";
 import { RootErrorBoundary } from "./src/components/RootErrorBoundary";
 import { BottomNav } from "./src/components/BottomNav";
+import { MainTabPager } from "./src/components/MainTabPager";
 import {
   ScheduleWorkoutModal,
   HUB_SCHEDULE_PLACEHOLDER_ID,
@@ -6757,7 +6755,11 @@ export default function App() {
     ? (coachMessagesByStartedAt[String(activeSession.startedAt)] ?? null)
     : null;
 
-  const renderAuthenticatedScreen = () => {
+  const renderAuthenticatedScreen = (forcedTab?: AppTab) => {
+    const tab = forcedTab ?? activeTab;
+    const isPagerSidePage = forcedTab != null && forcedTab !== activeTab;
+
+    if (!isPagerSidePage) {
     if (activeSession && isActiveWorkoutVisible) {
       const activeCoachKey = String(activeSession.startedAt);
       return (
@@ -7039,10 +7041,11 @@ export default function App() {
         />
       );
     }
+    }
 
-    if (activeTab === "saved") {
+    if (tab === "saved") {
       const selectedCreatorProfile = selectedCreator;
-      if (selectedCreatorProfile) {
+      if (!isPagerSidePage && selectedCreatorProfile) {
         return (
           <CreatorWorkoutLibraryScreen
             creator={selectedCreatorProfile}
@@ -7056,7 +7059,7 @@ export default function App() {
           />
         );
       }
-      if (isCreatorWorkoutsVisible) {
+      if (!isPagerSidePage && isCreatorWorkoutsVisible) {
         return (
           <CreatorWorkoutsScreen
             onBack={() => setIsCreatorWorkoutsVisible(false)}
@@ -7139,7 +7142,7 @@ export default function App() {
       );
     }
 
-    if (activeTab === "logs") {
+    if (tab === "logs") {
       return (
         <LogsScreen
           activeWorkout={activeSession}
@@ -7168,7 +7171,7 @@ export default function App() {
       );
     }
 
-    if (activeTab === "coach") {
+    if (tab === "coach") {
       return (
         <RecoveryMapScreen
           completedWorkouts={completedWorkouts}
@@ -7181,7 +7184,7 @@ export default function App() {
       );
     }
 
-    if (activeTab === "ai_coach") {
+    if (tab === "ai_coach") {
       return (
         <CoachScreen
           conversations={coachConversations}
@@ -7209,12 +7212,12 @@ export default function App() {
       );
     }
 
-    if (activeTab === "coaching") {
+    if (tab === "coaching") {
       if (!currentUser) {
         return null;
       }
 
-      if (selectedCreator) {
+      if (!isPagerSidePage && selectedCreator) {
         return (
           <CreatorWorkoutLibraryScreen
             creator={selectedCreator}
@@ -7283,8 +7286,9 @@ export default function App() {
       }
 
       const shouldShowCoachingDiscovery =
-        isCoachingDiscoveryVisible ||
-        (!isCoachingConnectionVisible && !coachingMe?.linked);
+        !isPagerSidePage &&
+        (isCoachingDiscoveryVisible ||
+          (!isCoachingConnectionVisible && !coachingMe?.linked));
 
       if (shouldShowCoachingDiscovery) {
         return (
@@ -7355,7 +7359,7 @@ export default function App() {
       );
     }
 
-    if (activeTab === "profile") {
+    if (tab === "profile") {
       if (currentUser) {
         return (
           <ProfileScreen
@@ -7391,7 +7395,7 @@ export default function App() {
       return null;
     }
 
-    if (activeTab === "charts") {
+    if (tab === "charts") {
       return currentUser ? (
         <ProgressChartsScreen
           bodyWeightError={bodyWeightEntriesError}
@@ -7621,19 +7625,6 @@ export default function App() {
     setActiveTab(tab);
   }, []);
 
-  // Left/right swipe moves between the primary tabs in nav order (no wrap).
-  const goToAdjacentTab = useCallback(
-    (dir: 1 | -1) => {
-      const order: AppTab[] = ["saved", "coaching", "profile"];
-      const idx = order.indexOf(activeTab);
-      if (idx === -1) return;
-      const nextIdx = idx + dir;
-      if (nextIdx < 0 || nextIdx >= order.length) return;
-      handleSelectMainTab(order[nextIdx]);
-    },
-    [activeTab, handleSelectMainTab],
-  );
-
   // Bottom nav (and therefore tab-swiping) is only available on the primary
   // tab screens — not during a workout, modal, or subpage.
   const isBottomNavVisible =
@@ -7656,24 +7647,23 @@ export default function App() {
 
   const tabSwipeEnabled =
     isBottomNavVisible &&
-    ["saved", "coaching", "profile"].includes(activeTab);
+    !selectedCreator &&
+    !isCreatorWorkoutsVisible &&
+    !isCoachingDiscoveryVisible &&
+    !isCoachingConnectionVisible &&
+    !selectedSavedRoutine &&
+    !selectedCompletedWorkout &&
+    (["saved", "coaching", "profile"] as AppTab[]).includes(activeTab);
 
-  const tabSwipeGesture = useMemo(() => {
-    // runOnJS(true): callbacks call React setState, which must run on the JS
-    // thread. Without this, gesture-handler runs them on the UI thread (default
-    // when Reanimated is installed) and the app crashes on swipe.
-    const flingLeft = Gesture.Fling()
-      .direction(Directions.LEFT)
-      .enabled(tabSwipeEnabled)
-      .runOnJS(true)
-      .onEnd(() => goToAdjacentTab(1));
-    const flingRight = Gesture.Fling()
-      .direction(Directions.RIGHT)
-      .enabled(tabSwipeEnabled)
-      .runOnJS(true)
-      .onEnd(() => goToAdjacentTab(-1));
-    return Gesture.Race(flingLeft, flingRight);
-  }, [goToAdjacentTab, tabSwipeEnabled]);
+  const mainTabScreen = tabSwipeEnabled ? (
+    <MainTabPager
+      activeTab={activeTab}
+      onTabChange={handleSelectMainTab}
+      renderPage={(tab) => renderAuthenticatedScreen(tab)}
+    />
+  ) : (
+    renderAuthenticatedScreen()
+  );
 
   return (
     <RootErrorBoundary>
@@ -7881,9 +7871,8 @@ export default function App() {
             )
           ) : (
             <>
-              <GestureDetector gesture={tabSwipeGesture}>
               <View style={styles.screenArea}>
-                {renderAuthenticatedScreen()}
+                {mainTabScreen}
                 {showPublicLives && accessToken ? (
                   <View style={styles.publicLivesOverlay}>
                     <PublicLivesScreen
@@ -7926,7 +7915,6 @@ export default function App() {
                   }
                 />
               </View>
-              </GestureDetector>
               {isBottomNavVisible ? (
                 <BottomNav
                   activeTab={activeTab}
