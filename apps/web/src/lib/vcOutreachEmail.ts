@@ -1,5 +1,5 @@
 /** Keep in sync with apps/api/app/services/vc_outreach.py (TEMPLATE_VERSION). */
-export const VC_OUTREACH_TEMPLATE_VERSION = 13;
+export const VC_OUTREACH_TEMPLATE_VERSION = 14;
 export const VC_OUTREACH_SITE_URL = "https://fitfo.app";
 
 export const VC_OUTREACH_FROM_EMAIL = "Arjun Kulkarni <arjun@fitfo.app>";
@@ -60,8 +60,8 @@ export function buildOutreachEmailHtml(
 
   return `<!DOCTYPE html>
 <html>
-<body style="margin:0;padding:24px 16px;background:#ffffff;font-family:Georgia,'Times New Roman',serif;color:#111111;">
-  <div style="max-width:560px;margin:0 auto;font-size:16px;line-height:1.65;">
+<body style="margin:0;padding:24px 16px;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#111111;">
+  <div style="max-width:560px;margin:0 auto;font-size:16px;line-height:1.6;">
     <p style="margin:0 0 28px;text-align:center;">
       <a href="${VC_OUTREACH_SITE_URL}" style="display:inline-block;text-decoration:none;border:0;">
         <img src="${VC_OUTREACH_LOGO_URL}" width="72" alt="fitfo.app"
@@ -71,24 +71,23 @@ export function buildOutreachEmailHtml(
     <p style="margin:0 0 16px;">Hey ${name},</p>
     <p style="margin:0 0 16px;">I'm Arjun, cofounder/CTO of FitFo.</p>
     <p style="margin:0 0 16px;">
-      We make unstructured content into structured products creators can sell at scale.
-      Creators want to monetize their audience in different ways — coaching, programs,
-      training — and we give them one place to launch it, with fans getting personalized
-      AI-generated content inside the app.
+      Creators have great content but nothing structured to sell. We give them one place
+      to launch coaching, programs, and training, and fans get personalized AI content
+      in the app.
     </p>
     <p style="margin:0 0 16px;">
-      We launched ${weeks} weeks ago and hit <strong>${arrLabel}+ ARR</strong> with
-      <strong>${accountsLabel} accounts</strong>, <strong>$0 CAC</strong>, and
-      <strong>$0 marketing spend</strong>. We're opening our pre-seed now and speaking
-      with angels and early-stage funds over the <strong>next two weeks</strong>.
+      We launched ${weeks} weeks ago. <strong>${arrLabel}+ ARR</strong>,
+      <strong>${accountsLabel} accounts</strong>, <strong>$0 CAC</strong>,
+      <strong>$0 marketing spend</strong>. Opening pre-seed now and talking to angels
+      and early-stage funds over the <strong>next two weeks</strong>.
     </p>
     <p style="margin:0 0 16px;">
-      We thought ${fund} could be a strong fit given your focus on consumer marketplaces.
+      ${fund} came to mind given your consumer marketplace work.
     </p>
-    <p style="margin:0 0 20px;">Would you be open to a 20-minute call in the next two weeks?</p>
+    <p style="margin:0 0 20px;">Open to a 20-minute call in the next two weeks?</p>
     <p style="margin:0 0 4px;">Best,</p>
     <p style="margin:0;">Arjun</p>
-    <p style="margin:16px 0 0;font-size:14px;color:#666666;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+    <p style="margin:16px 0 0;font-size:14px;color:#666666;">
       <a href="${VC_OUTREACH_SITE_URL}" style="color:#ff6f22;text-decoration:none;">fitfo.app</a>
     </p>
   </div>

@@ -38,7 +38,7 @@ DEFAULT_FROM_EMAIL = "Arjun Kulkarni <arjun@fitfo.app>"
 DEFAULT_CC = "nirv@fitfo.app"
 _LOGO_URL = "https://www.fitfo.app/assets/Fitfo-VectorTrace-1024.png"
 _SITE_URL = "https://fitfo.app"
-TEMPLATE_VERSION = 13
+TEMPLATE_VERSION = 14
 
 # ---------------------------------------------------------------------------
 # Segments: every contact belongs to one bucket. Targets mirror the raise plan
@@ -726,10 +726,8 @@ def _fit_line(contact: Optional[dict[str, Any]], fund: str) -> str:
             )
         return f"We thought {fund} could be a strong fit for a first check at this stage."
     if focus:
-        return f"We thought {fund} could be a strong fit given your focus on {focus}."
-    return (
-        f"We thought {fund} could be a strong fit given your focus on consumer marketplaces."
-    )
+        return f"{fund} came to mind given your work in {focus}."
+    return f"{fund} came to mind given your consumer marketplace work."
 
 
 def build_subject(metrics: OutreachMetrics) -> str:
@@ -774,8 +772,8 @@ def build_investor_email_html(
 
     return f"""<!DOCTYPE html>
 <html>
-<body style="margin:0;padding:24px 16px;background:#ffffff;font-family:Georgia,'Times New Roman',serif;color:#111111;">
-  <div style="max-width:560px;margin:0 auto;font-size:16px;line-height:1.65;">
+<body style="margin:0;padding:24px 16px;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#111111;">
+  <div style="max-width:560px;margin:0 auto;font-size:16px;line-height:1.6;">
     <p style="margin:0 0 28px;text-align:center;">
       <a href="{_SITE_URL}" style="display:inline-block;text-decoration:none;border:0;">
         <img src="{_LOGO_URL}" width="72" alt="fitfo.app"
@@ -785,24 +783,23 @@ def build_investor_email_html(
     <p style="margin:0 0 16px;">Hey {name},</p>
     <p style="margin:0 0 16px;">I'm Arjun, cofounder/CTO of FitFo.</p>
     <p style="margin:0 0 16px;">
-      We make unstructured content into structured products creators can sell at scale.
-      Creators want to monetize their audience in different ways — coaching, programs,
-      training — and we give them one place to launch it, with fans getting personalized
-      AI-generated content inside the app.
+      Creators have great content but nothing structured to sell. We give them one place
+      to launch coaching, programs, and training, and fans get personalized AI content
+      in the app.
     </p>
     <p style="margin:0 0 16px;">
-      We launched {weeks} weeks ago and hit <strong>{arr_label}+ ARR</strong> with
-      <strong>{accounts_label} accounts</strong>, <strong>$0 CAC</strong>, and
-      <strong>$0 marketing spend</strong>. We're opening our pre-seed now and speaking
-      with angels and early-stage funds over the <strong>next two weeks</strong>.
+      We launched {weeks} weeks ago. <strong>{arr_label}+ ARR</strong>,
+      <strong>{accounts_label} accounts</strong>, <strong>$0 CAC</strong>,
+      <strong>$0 marketing spend</strong>. Opening pre-seed now and talking to angels
+      and early-stage funds over the <strong>next two weeks</strong>.
     </p>
     <p style="margin:0 0 16px;">
       {fit}
     </p>
-    <p style="margin:0 0 20px;">Would you be open to a 20-minute call in the next two weeks?</p>
+    <p style="margin:0 0 20px;">Open to a 20-minute call in the next two weeks?</p>
     <p style="margin:0 0 4px;">Best,</p>
     <p style="margin:0;">Arjun</p>
-    <p style="margin:16px 0 0;font-size:14px;color:#666666;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+    <p style="margin:16px 0 0;font-size:14px;color:#666666;">
       <a href="{_SITE_URL}" style="color:#ff6f22;text-decoration:none;">fitfo.app</a>
     </p>
   </div>
@@ -827,15 +824,14 @@ def build_investor_email_text(
     return (
         f"Hey {name},\n\n"
         f"I'm Arjun, cofounder/CTO of FitFo.\n\n"
-        f"We make unstructured content into structured products creators can sell at scale. "
-        f"Creators want to monetize their audience in different ways — coaching, programs, "
-        f"training — and we give them one place to launch it, with fans getting personalized "
-        f"AI-generated content inside the app.\n\n"
-        f"We launched {weeks} weeks ago and hit {arr_label}+ ARR with {accounts_label} accounts, "
-        f"$0 CAC, and $0 marketing spend. We're opening our pre-seed now and speaking with "
-        f"angels and early-stage funds over the next two weeks.\n\n"
+        f"Creators have great content but nothing structured to sell. We give them one place "
+        f"to launch coaching, programs, and training, and fans get personalized AI content "
+        f"in the app.\n\n"
+        f"We launched {weeks} weeks ago. {arr_label}+ ARR, {accounts_label} accounts, "
+        f"$0 CAC, $0 marketing spend. Opening pre-seed now and talking to angels and "
+        f"early-stage funds over the next two weeks.\n\n"
         f"{fit}\n\n"
-        f"Would you be open to a 20-minute call in the next two weeks?\n\n"
+        f"Open to a 20-minute call in the next two weeks?\n\n"
         f"Best,\n"
         f"Arjun\n"
         f"fitfo.app\n"

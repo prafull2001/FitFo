@@ -34,7 +34,8 @@ class VcOutreachTests(unittest.TestCase):
         self.assertNotIn("Schedule here", html)
         self.assertIn(_LOGO_URL, html)
         self.assertIn("https://fitfo.app", html)
-        self.assertIn("structured products", html)
+        self.assertIn("nothing structured to sell", html)
+        self.assertNotIn("\u2014", html)
 
     def test_email_text_matches_meeting_copy(self):
         text = vo.build_investor_email_text(
@@ -44,19 +45,20 @@ class VcOutreachTests(unittest.TestCase):
         )
         self.assertIn("Hey Alex,", text)
         self.assertIn("cofounder/CTO of FitFo", text)
-        self.assertIn("structured products creators can sell at scale", text)
-        self.assertIn("monetize their audience in different ways", text)
+        self.assertIn("nothing structured to sell", text)
+        self.assertIn("coaching, programs, and training", text)
         self.assertIn("We launched 6 weeks ago", text)
         self.assertIn("$106K+ ARR", text)
         self.assertIn("$0 CAC", text)
         self.assertIn("$0 marketing spend", text)
-        self.assertIn("opening our pre-seed now", text)
-        self.assertIn("speaking with angels and early-stage funds over the next two weeks", text)
-        self.assertIn("thought Accel could be a strong fit", text)
-        self.assertIn("consumer marketplaces", text)
-        self.assertIn("20-minute call in the next two weeks", text)
+        self.assertIn("Opening pre-seed now", text)
+        self.assertIn("talking to angels and early-stage funds over the next two weeks", text)
+        self.assertIn("Accel came to mind", text)
+        self.assertIn("consumer marketplace work", text)
+        self.assertIn("Open to a 20-minute call in the next two weeks", text)
         self.assertIn("fitfo.app\n", text)
         self.assertNotIn("Just reply to this email", text)
+        self.assertNotIn("\u2014", text)
 
     def test_email_personalizes_fit_line_from_fund_keywords(self):
         contact = {
@@ -71,16 +73,16 @@ class VcOutreachTests(unittest.TestCase):
             contact=contact,
             metrics=vo.OutreachMetrics(),
         )
-        self.assertIn("thought Seed VC could be a strong fit", text)
-        self.assertIn("focus on creator economy and consumer", text)
-        self.assertNotIn("consumer marketplaces", text)
+        self.assertIn("Seed VC came to mind", text)
+        self.assertIn("creator economy and consumer", text)
+        self.assertNotIn("consumer marketplace work", text)
         html = vo.build_investor_email_html(
             first_name="Kai",
             fund_name="Seed VC",
             contact=contact,
             metrics=vo.OutreachMetrics(),
         )
-        self.assertIn("focus on creator economy and consumer", html)
+        self.assertIn("creator economy and consumer", html)
 
     def test_fit_line_falls_back_without_keywords(self):
         text = vo.build_investor_email_text(
@@ -88,7 +90,7 @@ class VcOutreachTests(unittest.TestCase):
             fund_name="Accel",
             metrics=vo.OutreachMetrics(),
         )
-        self.assertIn("focus on consumer marketplaces", text)
+        self.assertIn("consumer marketplace work", text)
 
     def test_subject_has_no_em_dash(self):
         subject = vo.build_subject(vo.OutreachMetrics())
