@@ -734,23 +734,6 @@ export default function AdminBusinessPage() {
                 }
                 sub="App Store / Play proceeds"
               />
-              <MetricStat
-                label="Dashboard"
-                value={
-                  revenuecatMetrics?.dashboard_url ? (
-                    <a
-                      href={revenuecatMetrics.dashboard_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-sm font-medium text-blue-600 hover:underline"
-                    >
-                      Open RevenueCat
-                    </a>
-                  ) : (
-                    "—"
-                  )
-                }
-              />
             </MetricGroup>
 
             <MetricGroup title="Pipeline" hint="Lead funnel · $100/mo per converted lead">
