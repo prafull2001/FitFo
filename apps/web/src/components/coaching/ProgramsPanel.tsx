@@ -149,7 +149,7 @@ function loadExistingProgramDraft(
     id: String(program.id),
     name: String(program.name || `${clientDisplayName(client)} program`),
     description: String(program.description ?? ""),
-    weeks: programToWeeks({ weeks: program.weeks as ProgramWeek[] }),
+    weeks: programToWeeks({ weeks: program.weeks as unknown as ProgramWeek[] }),
   };
 }
 
