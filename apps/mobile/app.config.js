@@ -58,7 +58,7 @@ export default {
       edgeToEdgeEnabled: true,
       predictiveBackGestureEnabled: false,
       package: "com.fitfo.mobile",
-      versionCode: 90,
+      versionCode: 91,
       intentFilters: [
         {
           action: "VIEW",
@@ -177,6 +177,7 @@ export default {
       "./plugins/withGoogleSignInPodfile.js",
       "./plugins/withAndroidNodeBinaryPath.js",
       "./plugins/withAndroidReleaseSigning.js",
+      "./plugins/withAndroidForegroundServiceTrim.js",
     ],
     extra: {
       apiUrl: process.env.EXPO_PUBLIC_API_URL?.trim() || "https://api.fitfo.app",
