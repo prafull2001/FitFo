@@ -212,6 +212,7 @@ class PresaleLeadRequest(BaseModel):
     phone: str = Field(..., min_length=7, max_length=32)
     email: Optional[str] = Field(default=None, max_length=320)
     source: Optional[str] = Field(default=None, max_length=80)
+    audience_quiz: Optional[Dict[str, str]] = None
 
 
 @router.post("/presale")
@@ -225,6 +226,7 @@ def join_presale(body: PresaleLeadRequest) -> JSONResponse:
             phone=body.phone,
             email=body.email,
             source=body.source,
+            audience_quiz=body.audience_quiz,
         )
     except ValueError as exc:
         code = str(exc)
@@ -242,6 +244,7 @@ class TwoOnOnePresaleRequest(BaseModel):
     phone: str = Field(..., min_length=7, max_length=32)
     email: Optional[str] = Field(default=None, max_length=320)
     source: Optional[str] = Field(default=None, max_length=80)
+    audience_quiz: Optional[Dict[str, str]] = None
 
 
 class TwoOnOnePresaleCheckoutRequest(BaseModel):
@@ -249,6 +252,7 @@ class TwoOnOnePresaleCheckoutRequest(BaseModel):
     phone: str = Field(..., min_length=7, max_length=32)
     email: str = Field(..., min_length=3, max_length=320)
     source: Optional[str] = Field(default=None, max_length=80)
+    audience_quiz: Optional[Dict[str, str]] = None
 
 
 @router.get("/2on1-presale/stats")
@@ -272,6 +276,7 @@ def start_2on1_presale_checkout(body: TwoOnOnePresaleCheckoutRequest) -> JSONRes
             phone=body.phone,
             name=body.name,
             source=body.source,
+            audience_quiz=body.audience_quiz,
         )
     except ValueError as exc:
         code = str(exc)
@@ -298,6 +303,7 @@ def join_2on1_presale(body: TwoOnOnePresaleRequest) -> JSONResponse:
             phone=body.phone,
             email=body.email,
             source=body.source,
+            audience_quiz=body.audience_quiz,
         )
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)

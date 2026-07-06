@@ -16,6 +16,7 @@ import {
 } from "react";
 
 import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
+import { PresaleAudienceQuiz } from "@/components/coaching/PresaleAudienceQuiz";
 import {
   fetch2on1PresaleStats,
   fetchCheckoutStatus,
@@ -27,7 +28,9 @@ import {
   trackCardHoldPaymentCompleted,
   trackEmailPhoneCaptured,
   trackLandingPageOpened,
+  trackPresaleQuizCompleted,
 } from "@/lib/analytics";
+import type { PresaleQuizQuestionId } from "@/lib/presaleAudienceQuiz";
 import { OPEN_APP_WEB_PATH, SITE_LOGO_SRC } from "@/lib/siteUrls";
 
 const DISPLAY_FONT = "var(--font-clash), var(--font-sans), sans-serif";
@@ -916,7 +919,10 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
   const [countryCode, setCountryCode] = useState("US");
   const [countryOpen, setCountryOpen] = useState(false);
   const [phone, setPhone] = useState("");
-  const [step, setStep] = useState<"contact" | "checkout">("contact");
+  const [step, setStep] = useState<"quiz" | "contact" | "checkout">("quiz");
+  const [audienceQuiz, setAudienceQuiz] = useState<Record<PresaleQuizQuestionId, string> | null>(
+    null,
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [session, setSession] = useState<{
@@ -948,6 +954,7 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
         phone: e164,
         email: trimmedEmail,
         source,
+        audience_quiz: audienceQuiz ?? undefined,
       });
       setSession({
         clientSecret: checkout.client_secret,
@@ -1028,8 +1035,32 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
                 Back
               </button>
             </div>
+          ) : step === "quiz" ? (
+            <div className="text-left">
+              <PresaleAudienceQuiz
+                variant="dark"
+                onComplete={(answers) => {
+                  setAudienceQuiz(answers);
+                  trackPresaleQuizCompleted({
+                    handle: source,
+                    source,
+                    offer: "2on1",
+                    page: "2on1_presale",
+                    ...answers,
+                  });
+                  setStep("contact");
+                }}
+              />
+            </div>
           ) : (
             <form onSubmit={onContactSubmit} className="text-left">
+              <button
+                type="button"
+                onClick={() => setStep("quiz")}
+                className="mb-4 text-[13px] text-[#71717a] underline-offset-2 hover:text-[#a1a1aa] hover:underline"
+              >
+                ← Back to quiz
+              </button>
               <h2
                 className="pr-8 text-[clamp(22px,5vw,26px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
                 style={{ fontFamily: DISPLAY_FONT }}

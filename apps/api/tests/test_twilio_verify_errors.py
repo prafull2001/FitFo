@@ -35,13 +35,28 @@ class TwilioVerifyErrorTests(unittest.TestCase):
     def test_user_facing_error_includes_country_and_alternatives(self) -> None:
         exc = _exc(
             code=60605,
-            msg="ID is blocked for sms channel for all services",
+            msg="PH is blocked for sms channel for all services",
         )
         message = twilio_verify.user_facing_error(exc)
         assert message is not None
-        self.assertIn("ID", message)
-        self.assertIn("Apple or Google", message)
+        self.assertIn("Philippines", message)
+        self.assertIn("Apple, Google, or email", message)
         self.assertIn("support@fitfo.app", message)
+
+    def test_fraud_guard_detected_by_code(self) -> None:
+        exc = _exc(code=60410, msg="Verification delivery attempt blocked")
+        self.assertTrue(twilio_verify.is_fraud_guard_error(exc))
+
+    def test_fraud_guard_user_message_not_accusatory(self) -> None:
+        exc = _exc(
+            code=60410,
+            msg="blocked due to fraudulent activities",
+        )
+        message = twilio_verify.user_facing_error(exc)
+        assert message is not None
+        self.assertNotIn("fraudulent", message.lower())
+        self.assertIn("isn't because of anything you did", message)
+        self.assertIn("Apple, Google, or email", message)
 
     def test_non_geo_error_returns_none(self) -> None:
         exc = _exc(code=20404, msg="The requested resource was not found")

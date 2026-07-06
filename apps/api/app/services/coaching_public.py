@@ -25,6 +25,25 @@ MULTI_TIER_ENABLED = True
 
 _HANDLE_RE = re.compile(r"^[a-z0-9_-]{1,40}$")
 
+_PRESALE_AUDIENCE_QUIZ: Dict[str, frozenset[str]] = {
+    "goal": frozenset({"build_muscle", "lose_fat", "get_stronger", "general_fitness"}),
+    "frequency": frozenset({"0_2", "3_4", "5_plus"}),
+    "experience": frozenset({"beginner", "intermediate", "advanced"}),
+    "blocker": frozenset({"need_plan", "consistency", "nutrition", "not_sure"}),
+}
+
+
+def _normalize_presale_audience_quiz(raw: Any) -> Optional[Dict[str, str]]:
+    """Keep only known quiz keys/values from the presale tap-through."""
+    if not raw or not isinstance(raw, dict):
+        return None
+    out: Dict[str, str] = {}
+    for key, allowed in _PRESALE_AUDIENCE_QUIZ.items():
+        val = raw.get(key)
+        if isinstance(val, str) and val in allowed:
+            out[key] = val
+    return out or None
+
 # Full vs. core column sets, matching the edge function's resilient select: a
 # fresh tenant may not have the per-tier Payment Link columns yet.
 _COACH_FULL_COLS = (
@@ -757,7 +776,10 @@ def fetch_community_presale_leads(coach_id: str) -> list:
     ids = community_member_coach_ids(coach_id)
     rows = (
         supa.table("coaching_presale_leads")
-        .select("id, name, phone, email, source, notified_at, email_notified_at, created_at")
+        .select(
+            "id, name, phone, email, source, notified_at, email_notified_at, "
+            "created_at, audience_quiz"
+        )
         .in_("coach_id", ids)
         .order("created_at", desc=True)
         .execute()
@@ -1144,6 +1166,7 @@ def capture_presale_lead(
     phone: str,
     email: Optional[str] = None,
     source: Optional[str] = None,
+    audience_quiz: Optional[Mapping[str, str]] = None,
 ) -> Dict[str, Any]:
     """Record a pre-launch interest signup (phone-first, no payment).
 
@@ -1180,6 +1203,9 @@ def capture_presale_lead(
         "email": (email or "").strip().lower() or None,
         "source": (source or "").strip() or None,
     }
+    quiz = _normalize_presale_audience_quiz(audience_quiz)
+    if quiz:
+        payload["audience_quiz"] = quiz
     # Upsert on the (coach_id, phone) unique key so refreshes don't duplicate.
     supa.table("coaching_presale_leads").upsert(
         payload, on_conflict="coach_id,phone"
@@ -1290,6 +1316,7 @@ def capture_2on1_presale_lead(
     phone: str,
     email: Optional[str] = None,
     source: Optional[str] = None,
+    audience_quiz: Optional[Mapping[str, str]] = None,
 ) -> Dict[str, Any]:
     """Record a pre-launch interest signup for the platform 2:1 coaching offer.
 
@@ -1326,6 +1353,9 @@ def capture_2on1_presale_lead(
         "email": (email or "").strip().lower() or None,
         "source": (source or "").strip() or "jacob-and-nuno",
     }
+    quiz = _normalize_presale_audience_quiz(audience_quiz)
+    if quiz:
+        payload["audience_quiz"] = quiz
     supa.table("coaching_2on1_presale_leads").upsert(
         payload, on_conflict="phone"
     ).execute()
@@ -1338,6 +1368,7 @@ def start_2on1_presale_checkout(
     phone: str,
     name: Optional[str] = None,
     source: Optional[str] = None,
+    audience_quiz: Optional[Mapping[str, str]] = None,
 ) -> Dict[str, str]:
     """Stripe checkout — $100/mo 2:1 coaching, charged immediately on confirm.
 
@@ -1357,14 +1388,18 @@ def start_2on1_presale_checkout(
     slug = (source or "").strip() or "jacob-and-nuno"
 
     supa = get_coaching_supabase()
+    lead_payload: Dict[str, Any] = {
+        "phone": cleaned_phone,
+        "name": (name or "").strip() or None,
+        "email": cleaned_email,
+        "source": slug,
+    }
+    quiz = _normalize_presale_audience_quiz(audience_quiz)
+    if quiz:
+        lead_payload["audience_quiz"] = quiz
     try:
         supa.table("coaching_2on1_presale_leads").upsert(
-            {
-                "phone": cleaned_phone,
-                "name": (name or "").strip() or None,
-                "email": cleaned_email,
-                "source": slug,
-            },
+            lead_payload,
             on_conflict="phone",
         ).execute()
     except Exception:

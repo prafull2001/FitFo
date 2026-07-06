@@ -243,6 +243,79 @@ class SupersedePlanJobsTests(unittest.TestCase):
         self.assertEqual(len(reviews), 1)
         self.assertEqual(reviews[0]["job_id"], "job-new")
 
+    def test_list_plan_reviews_drops_stale_active_program_jobs(self):
+        """Program already active but job stuck on pending_review (Save changes bug)."""
+        from tests.coaching_fakes import FakeSupabase
+
+        db = FakeSupabase(
+            {
+                "coaching_plan_jobs": [
+                    {
+                        "id": "job-stuck",
+                        "client_id": "client-1",
+                        "coach_id": "coach-1",
+                        "status": "pending_review",
+                        "program_id": "prog-1",
+                        "created_at": "2026-07-05T00:00:00+00:00",
+                        "input_snapshot": {},
+                    },
+                    {
+                        "id": "job-real",
+                        "client_id": "client-2",
+                        "coach_id": "coach-1",
+                        "status": "pending_review",
+                        "program_id": "prog-2",
+                        "created_at": "2026-07-05T00:00:00+00:00",
+                        "input_snapshot": {},
+                    },
+                ],
+                "coaching_programs": [
+                    {
+                        "id": "prog-1",
+                        "coach_id": "coach-1",
+                        "client_id": "client-1",
+                        "status": "active",
+                        "is_template": False,
+                        "name": "Already Live",
+                        "weeks": [{"workouts": [{"exercises": [{"name": "Squat"}]}]}],
+                    },
+                    {
+                        "id": "prog-2",
+                        "coach_id": "coach-1",
+                        "client_id": "client-2",
+                        "status": "draft",
+                        "is_template": False,
+                        "name": "Needs Review",
+                        "weeks": [{"workouts": [{"exercises": [{"name": "Bench"}]}]}],
+                    },
+                ],
+                "coaching_clients": [
+                    {"id": "client-1", "name": "Lucas", "preferred_name": None, "email": "l@x.com"},
+                    {"id": "client-2", "name": "Alex", "preferred_name": None, "email": "a@x.com"},
+                ],
+            }
+        )
+
+        with (
+            mock.patch.object(cpd, "get_coaching_supabase", return_value=db),
+            mock.patch(
+                "app.services.coaching_programs.get_program",
+                side_effect=lambda pid: next(
+                    (p for p in db.tables["coaching_programs"] if p["id"] == pid), None
+                ),
+            ),
+            mock.patch(
+                "app.services.coaching_cohort._jacob_nuno_coach_ids",
+                return_value=frozenset(),
+            ),
+        ):
+            reviews = cpd.list_plan_reviews("coach-1")
+
+        self.assertEqual(len(reviews), 1)
+        self.assertEqual(reviews[0]["job_id"], "job-real")
+        stuck = next(r for r in db.tables["coaching_plan_jobs"] if r["id"] == "job-stuck")
+        self.assertEqual(stuck["status"], "ready")
+
 
 class TwoOnOneApprovalMirrorTests(unittest.TestCase):
     """2:1 coaching (Jacob & Nuno): one coach's approval releases the plan for both."""

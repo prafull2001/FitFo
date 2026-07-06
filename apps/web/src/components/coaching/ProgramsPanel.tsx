@@ -609,6 +609,7 @@ export function ProgramsPanel({
       });
       await approvePlanReview(reviewingJobId);
       setBulkResult(null);
+      setLastSaveMode("assign");
       setStep("done");
       setReviewingJobId(null);
       void loadReviews();
@@ -877,7 +878,17 @@ export function ProgramsPanel({
             }
             setStep("start");
           }}
-          onSaveExisting={draft.id ? () => void saveExistingProgram() : undefined}
+          {/* AI plan reviews must go through approveReview (not update_program),
+              otherwise the program activates but the Pending Review job stays open. */}
+          onSaveExisting={
+            reviewingJobId || !draft.id ? undefined : () => void saveExistingProgram()
+          }
+          sendLabel={
+            reviewingJobId
+              ? `Send Week 1 to ${selectedClient ? clientDisplayName(selectedClient) : "client"}`
+              : null
+          }
+          onSendReview={reviewingJobId ? () => void approveReview() : undefined}
           saving={saving}
           onReview={() => {
             if (!draft.name.trim()) {
@@ -895,7 +906,7 @@ export function ProgramsPanel({
           saving={saving}
           publishLabel={
             reviewingJobId
-              ? `Approve & send to ${selectedClient ? clientDisplayName(selectedClient) : "client"}`
+              ? `Send Week 1 to ${selectedClient ? clientDisplayName(selectedClient) : "client"}`
               : publishLabel
           }
           onBack={() => setStep("build")}
@@ -966,7 +977,7 @@ function PlanReviewQueue({
           )}
         </div>
         <p className="mt-1 text-sm text-text-muted">
-          AI-generated plans for your clients. Review and edit each one before sending.
+          Week 1 is ready for each client. Edit it, then send — later weeks unlock after check-ins.
         </p>
       </div>
 
@@ -996,7 +1007,8 @@ function PlanReviewQueue({
                   ) : null}
                 </p>
                 <p className="mt-0.5 text-[13px] text-text-muted">
-                  {review.program_name} · {review.weeks} weeks · {review.workouts} workouts
+                  {review.program_name} · Week 1 of {Math.max(review.weeks, 1)} ·{" "}
+                  {review.workouts} workouts
                 </p>
                 {review.adaptation_summary.slice(0, 2).map((item, i) => (
                   <p key={`${review.job_id}-${i}`} className="mt-1 text-[12.5px] text-text-secondary">
@@ -1017,7 +1029,7 @@ function PlanReviewQueue({
                   Regenerate
                 </button>
                 <button type="button" onClick={() => onReview(review.job_id)} className={primaryBtn}>
-                  Review & edit
+                  Review & send
                 </button>
               </div>
             </div>
@@ -2074,6 +2086,9 @@ function BuildStep(props: {
   onBack: () => void;
   onReview: () => void;
   onSaveExisting?: () => void;
+  /** Pending-review jobs: primary action is send (approve), not save-in-place. */
+  sendLabel?: string | null;
+  onSendReview?: () => void;
   saving?: boolean;
 }) {
   const {
@@ -2092,12 +2107,15 @@ function BuildStep(props: {
     onBack,
     onReview,
     onSaveExisting,
+    sendLabel,
+    onSendReview,
     saving = false,
   } = props;
   const wi = Math.min(activeWeek, Math.max(0, draft.weeks.length - 1));
   const week = draft.weeks[wi];
   const hasClientContext = clientDeepLoading || Boolean(clientDeep);
-  const isExistingProgram = Boolean(draft.id && onSaveExisting);
+  const isPlanReview = Boolean(reviewingJobId && onSendReview);
+  const isExistingProgram = Boolean(draft.id && onSaveExisting && !isPlanReview);
   // Exercise currently being dragged by its grip handle (reordered live on dragover).
   const exerciseDragRef = useRef<{ wi: number; di: number; ei: number } | null>(null);
 
@@ -2126,9 +2144,11 @@ function BuildStep(props: {
       </div>
 
       <div className="rounded-[14px] border border-primary/25 bg-primary/10 px-4 py-2.5 text-[13.5px] text-text-secondary">
-        {isExistingProgram
-          ? "Describe changes in plain English above, or edit exercises directly. Save when you're ready — they'll see the update in their app."
-          : "FitFo drafted this from your brief. Review and edit anything, then approve it."}
+        {isPlanReview
+          ? "This is Week 1 only. Edit anything you want, then send it live. Later weeks unlock after their check-ins."
+          : isExistingProgram
+            ? "Describe changes in plain English above, or edit exercises directly. Save when you're ready — they'll see the update in their app."
+            : "FitFo drafted this from your brief. Review and edit anything, then approve it."}
       </div>
 
       {warnings.length ? (
@@ -2406,9 +2426,27 @@ function BuildStep(props: {
 
       <div className="flex items-center justify-between gap-3 pt-2">
         <button type="button" onClick={onBack} className={ghostBtn}>
-          <ArrowLeft size={16} /> {isExistingProgram ? "Back" : "Back to brief"}
+          <ArrowLeft size={16} /> {isPlanReview || isExistingProgram ? "Back" : "Back to brief"}
         </button>
-        {isExistingProgram ? (
+        {isPlanReview ? (
+          <button
+            type="button"
+            disabled={saving}
+            onClick={onSendReview}
+            className={primaryBtn}
+          >
+            {saving ? (
+              <>
+                <Loader2 size={18} className="animate-spin" /> Sending…
+              </>
+            ) : (
+              <>
+                {sendLabel || "Send Week 1"}
+                <ArrowRight size={18} strokeWidth={2.2} />
+              </>
+            )}
+          </button>
+        ) : isExistingProgram ? (
           <button
             type="button"
             disabled={saving}
@@ -2540,7 +2578,7 @@ function ReviewStep(props: {
           <ArrowLeft size={16} /> Back
         </button>
         <button type="button" onClick={onPublish} disabled={saving} className={primaryBtn}>
-          {saving ? "Saving…" : publishLabel}
+          {saving ? "Sending…" : publishLabel}
           {!saving ? <ArrowRight size={18} strokeWidth={2.2} /> : null}
         </button>
       </div>
@@ -2585,9 +2623,11 @@ function DoneStep(props: {
         {updatedExisting
           ? "Their program is live in the app now. You both see the same updated workouts."
           : broadcasted
-            ? `It's live in their apps now and replaced each one's previous active program.${
-                failedCount ? ` ${failedCount} couldn't be sent. Try again.` : ""
-              }`
+            ? clientName
+              ? "Week 1 is live in their app. Later weeks unlock after check-ins."
+              : `It's live in their apps now and replaced each one's previous active program.${
+                  failedCount ? ` ${failedCount} couldn't be sent. Try again.` : ""
+                }`
             : "Saved to your program library. Next up: create your presale page and invite your founding members."}
       </p>
       <div className="mt-8 flex justify-center">

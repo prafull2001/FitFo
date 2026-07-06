@@ -6,6 +6,7 @@ import {
   Dumbbell,
   Lightbulb,
   Mail,
+  PieChart,
   Receipt,
   Shield,
   UserCheck,
@@ -27,6 +28,13 @@ export const ADMIN_NAV: AdminNavItem[] = [
     href: "/admin/users",
     icon: Users,
     description: "Search accounts, subscriptions, and activity.",
+  },
+  {
+    label: "Audience",
+    href: "/admin/audience",
+    icon: PieChart,
+    description:
+      "Who our users are and how they train — demographics, engagement, and growth insights.",
   },
   {
     label: "Business",

@@ -6,6 +6,7 @@ import { Loader2 } from "lucide-react";
 import { joinPresale, startCoachingCheckout } from "@/lib/coachingApi";
 import { trackCheckoutStarted } from "@/lib/analytics";
 import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
+import type { PresaleQuizQuestionId } from "@/lib/presaleAudienceQuiz";
 
 function isValidEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
@@ -19,11 +20,15 @@ export function PresaleReserveCheckout({
   handle,
   coachId,
   coachName,
+  audienceQuiz,
+  onBackToQuiz,
 }: {
   handle: string;
   coachId?: string | null;
   /** Coach (or community) name, used to make the reservation copy concrete. */
   coachName?: string | null;
+  audienceQuiz: Record<PresaleQuizQuestionId, string>;
+  onBackToQuiz?: () => void;
 }) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -120,6 +125,7 @@ export function PresaleReserveCheckout({
                 phone: phone.trim(),
                 email: session.buyerEmail,
                 source: "storefront_reserve",
+                audience_quiz: audienceQuiz,
               });
             },
           }}
@@ -138,6 +144,15 @@ export function PresaleReserveCheckout({
         void begin();
       }}
     >
+      {onBackToQuiz ? (
+        <button
+          type="button"
+          onClick={onBackToQuiz}
+          className="text-left text-[13px] text-text-muted underline-offset-2 hover:text-text-secondary hover:underline"
+        >
+          ← Back to quiz
+        </button>
+      ) : null}
       {infoBox}
 
       <input

@@ -979,6 +979,57 @@ def generate_plan_draft(job: Mapping[str, Any], *, now: datetime) -> Dict[str, A
     return finished
 
 
+def release_pending_reviews_for_activated_program(
+    program: Mapping[str, Any], *, now: Optional[datetime] = None
+) -> int:
+    """Clear Needs-review queue entries when a draft is activated outside approve_plan_job.
+
+    Callers like ``update_program(status=active)`` already sync the client calendar, so
+    this only flips this program's pending jobs to ``ready``. Client push and 2:1
+    sibling release stay on the explicit approve path.
+    """
+    program_id = program.get("id")
+    if not program_id or program.get("is_template"):
+        return 0
+    current = _now(now)
+    supa = get_coaching_supabase()
+    jobs = (
+        supa.table("coaching_plan_jobs")
+        .select("id, coach_id, client_id")
+        .eq("program_id", program_id)
+        .eq("status", "pending_review")
+        .execute()
+        .data
+        or []
+    )
+    if not jobs:
+        return 0
+
+    released = 0
+    for job in jobs:
+        coach_id = str(job.get("coach_id") or program.get("coach_id") or "") or None
+        update = {
+            "status": "ready",
+            "delivered_at": current.isoformat(),
+            "reviewed_at": current.isoformat(),
+            "approved_by": coach_id,
+            "error_message": None,
+        }
+        supa.table("coaching_plan_jobs").update(update).eq("id", job["id"]).execute()
+        released += 1
+        client_id = job.get("client_id") or program.get("client_id")
+        if coach_id and client_id:
+            try:
+                from app.services import coaching_notifications
+
+                coaching_notifications.mark_plan_needs_review_read(
+                    coach_id=coach_id, client_id=str(client_id)
+                )
+            except Exception:  # noqa: BLE001
+                pass
+    return released
+
+
 def approve_plan_job(job_id: str, *, coach_id: str, now: Optional[datetime] = None) -> Dict[str, Any]:
     """Coach approval: materialize the calendar from the (edited) draft program,
     activate it, and push the client. Idempotent-guarded on status."""
@@ -1034,6 +1085,9 @@ def approve_plan_job(job_id: str, *, coach_id: str, now: Optional[datetime] = No
     try:
         from app.services import coaching_notifications
 
+        coaching_notifications.mark_plan_needs_review_read(
+            coach_id=str(coach_id), client_id=str(job["client_id"])
+        )
         coaching_notifications.notify_client_plan_ready(
             profile_id=str(job["profile_id"]), client_id=str(job["client_id"])
         )
@@ -1233,10 +1287,21 @@ def list_plan_reviews(coach_id: str) -> List[Dict[str, Any]]:
         client_id = str(job["client_id"])
         if client_id in seen_clients:
             continue
-        seen_clients.add(client_id)
         program = coaching_programs.get_program(str(job["program_id"])) if job.get("program_id") else None
         if not program:
             continue
+        # Heal inconsistent state: program already live but job never left pending_review
+        # (coach used "Save changes" instead of Approve). Drop it from the queue.
+        if (program.get("status") or "").lower() == "active":
+            try:
+                release_pending_reviews_for_activated_program(program)
+            except Exception:  # noqa: BLE001
+                _LOG.exception(
+                    "failed to release stale pending_review for active program=%s",
+                    program.get("id"),
+                )
+            continue
+        seen_clients.add(client_id)
         weeks, workouts, exercises = _program_counts(program)
         match = (job.get("input_snapshot") or {}).get("template_match") or {}
         out.append({

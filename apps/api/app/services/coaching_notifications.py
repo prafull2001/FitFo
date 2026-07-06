@@ -391,3 +391,22 @@ def mark_coach_notifications_read(
         q.execute()
     except Exception as exc:  # noqa: BLE001
         _LOG.info("mark notifications read failed (%s): %s", coach_id, exc)
+
+
+def mark_plan_needs_review_read(*, coach_id: str, client_id: str) -> None:
+    """Clear the coach bell/badge entry once a pending plan is lived or approved."""
+    if not coach_id or not client_id:
+        return
+    try:
+        get_coaching_supabase().table("coaching_notifications").update(
+            {"read_at": "now()"}
+        ).eq("coach_id", coach_id).eq("client_id", client_id).eq(
+            "kind", "plan_needs_review"
+        ).is_("read_at", "null").execute()
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info(
+            "mark plan_needs_review read failed coach=%s client=%s: %s",
+            coach_id,
+            client_id,
+            exc,
+        )

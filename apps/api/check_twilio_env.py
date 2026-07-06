@@ -85,7 +85,10 @@ def main() -> int:
     print(
         "NOTE: International OTP requires Verify Geo Permissions in Twilio Console:\n"
         "  https://console.twilio.com/us1/develop/verify/geopermissions\n"
-        "  Enable SMS for each country FitFo supports (error 60605 = country disabled)."
+        "  Enable SMS for each country FitFo supports (60605 = disabled, "
+        "60410 = Fraud Guard).\n"
+        "  Philippines: set SMS → Allow all traffic. One-off unblock:\n"
+        "  ./venv/bin/python scripts/otp_safelist_phone.py +63XXXXXXXXXX"
     )
     return 0
 
