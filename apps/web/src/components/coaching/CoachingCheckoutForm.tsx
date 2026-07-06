@@ -123,7 +123,13 @@ function isZeroDueToday(amount: string): boolean {
   return /^\$0(\.00)?$/.test(amount.trim());
 }
 
-function payButtonLabel(amount: string, presaleReserve?: boolean): string {
+function payButtonLabel(
+  amount: string,
+  presaleReserve?: { chargeNow?: boolean },
+): string {
+  if (presaleReserve?.chargeNow) {
+    return isZeroDueToday(amount) ? "Join now" : `Join now · ${amount}`;
+  }
   if (presaleReserve) return "Reserve my spot ($0 today)";
   if (isZeroDueToday(amount)) return "Save card ($0 today)";
   return `Pay ${amount}`;
@@ -190,6 +196,7 @@ function PaymentForm({
     name: string;
     phone: string;
     email: string;
+    chargeNow?: boolean;
     onBeforeConfirm?: () => Promise<void>;
   };
   buyerEmail?: string;
@@ -448,7 +455,7 @@ function PaymentForm({
           />
         ) : (
           <span className={presaleReserve ? "relative z-1" : undefined}>
-            {payButtonLabel(amount, Boolean(presaleReserve))}
+            {payButtonLabel(amount, presaleReserve)}
           </span>
         )}
       </button>
@@ -478,6 +485,7 @@ export function CoachingCheckoutForm({
     name: string;
     phone: string;
     email: string;
+    chargeNow?: boolean;
     onBeforeConfirm?: () => Promise<void>;
   };
   buyerEmail?: string;
@@ -499,7 +507,7 @@ export function CoachingCheckoutForm({
     trackCheckoutStarted({
       handle,
       coach_id: coachId,
-      flow: presaleReserve ? "card_hold" : "paid",
+      flow: presaleReserve?.chargeNow ? "paid" : presaleReserve ? "card_hold" : "paid",
     });
   }, [handle, coachId, presaleReserve]);
 

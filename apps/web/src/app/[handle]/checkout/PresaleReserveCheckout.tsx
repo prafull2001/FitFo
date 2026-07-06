@@ -20,6 +20,7 @@ export function PresaleReserveCheckout({
   handle,
   coachId,
   coachName,
+  chargeNow = false,
   audienceQuiz,
   onBackToQuiz,
 }: {
@@ -27,6 +28,7 @@ export function PresaleReserveCheckout({
   coachId?: string | null;
   /** Coach (or community) name, used to make the reservation copy concrete. */
   coachName?: string | null;
+  chargeNow?: boolean;
   audienceQuiz: Record<PresaleQuizQuestionId, string>;
   onBackToQuiz?: () => void;
 }) {
@@ -82,25 +84,43 @@ export function PresaleReserveCheckout({
 
   const infoBox = (
     <div className="rounded-xl border border-primary/25 bg-primary/8 px-4 py-3.5 text-[13px] leading-relaxed text-text-secondary">
-      You&apos;re reserving a spot for{" "}
-      <span className="font-semibold text-text-primary">
-        {reservingFor ? `${reservingFor}'s` : "this"} coaching group
-      </span>
-      . Your FitFo account and onboarding instructions will be sent before
-      launch.
+      {chargeNow ? (
+        <>
+          You&apos;re joining{" "}
+          <span className="font-semibold text-text-primary">
+            {reservingFor ? `${reservingFor}'s` : "this"} coaching group
+          </span>
+          . Charged today — access unlocks right after checkout.
+        </>
+      ) : (
+        <>
+          You&apos;re reserving a spot for{" "}
+          <span className="font-semibold text-text-primary">
+            {reservingFor ? `${reservingFor}'s` : "this"} coaching group
+          </span>
+          . Your FitFo account and onboarding instructions will be sent before
+          launch.
+        </>
+      )}
     </div>
   );
 
   const supportNote = (
     <p className="text-center text-[12px] leading-relaxed text-text-muted">
-      You can cancel anytime before launch by emailing{" "}
-      <a
-        href="mailto:support@fitfo.app"
-        className="font-medium text-text-secondary underline-offset-2 hover:text-primary hover:underline"
-      >
-        support@fitfo.app
-      </a>
-      .
+      {chargeNow ? (
+        <>Cancel anytime from the FitFo app or email support@fitfo.app.</>
+      ) : (
+        <>
+          You can cancel anytime before launch by emailing{" "}
+          <a
+            href="mailto:support@fitfo.app"
+            className="font-medium text-text-secondary underline-offset-2 hover:text-primary hover:underline"
+          >
+            support@fitfo.app
+          </a>
+          .
+        </>
+      )}
     </p>
   );
 
@@ -118,6 +138,7 @@ export function PresaleReserveCheckout({
             name: name.trim(),
             phone: phone.trim(),
             email: session.buyerEmail,
+            chargeNow,
             onBeforeConfirm: async () => {
               await joinPresale({
                 handle,

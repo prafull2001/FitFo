@@ -153,8 +153,9 @@ export default async function CoachStorefrontPage({
           launchAt={launchAt}
           socialLinks={profile.social_links || {}}
           bundledCreators={bundledCreatorsFor(handle)}
-          coachingDuo={coachingDuo}
           cardReserve
+          clientsHelped={profile.clients_helped}
+          coachingDuo={coachingDuo}
         />
       </>
     );

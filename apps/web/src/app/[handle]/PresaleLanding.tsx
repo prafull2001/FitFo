@@ -51,6 +51,8 @@ export type PresaleLandingProps = {
   launchAt?: string | null;
   /** Card-on-file reserve flow — same landing page, checkout opens in a modal. */
   cardReserve?: boolean;
+  /** Shown in hero copy, e.g. "Helping 24+ people right now". */
+  clientsHelped?: number | null;
 };
 
 function formatLaunchDate(iso: string): string | null {
@@ -63,7 +65,27 @@ function formatLaunchDate(iso: string): string | null {
   });
 }
 
-function presaleSteps(launchWhen: string | null, cardReserve = false) {
+function presaleSteps(
+  launchWhen: string | null,
+  cardReserve = false,
+  chargeNow = false,
+) {
+  if (cardReserve && chargeNow) {
+    return [
+      {
+        title: "Join now",
+        body: "Pay today, lock in the founding rate, and get access right away.",
+      },
+      {
+        title: "Set up FitFo",
+        body: "Create your account with the access code we email you.",
+      },
+      {
+        title: "Start training",
+        body: "Your program, check-ins, and coach access are ready in the app.",
+      },
+    ];
+  }
   if (cardReserve && launchWhen) {
     return [
       {
@@ -154,6 +176,7 @@ export function PresaleLanding({
   coachingDuo = null,
   launchAt,
   cardReserve = false,
+  clientsHelped = null,
 }: PresaleLandingProps) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -212,7 +235,18 @@ export function PresaleLanding({
   const followLabel = ig ? `Follow ${ig}` : followHref ? "Follow along" : null;
   const firstName = (displayName || brandName).trim().split(/\s+/)[0] || brandName;
   const launchWhen = launchAt ? formatLaunchDate(launchAt) : null;
-  const steps = presaleSteps(launchWhen, cardReserve);
+  const launchInstant = launchAt ? new Date(launchAt) : null;
+  const chargeNow = Boolean(
+    cardReserve &&
+      (!launchInstant ||
+        Number.isNaN(launchInstant.getTime()) ||
+        launchInstant.getTime() <= Date.now()),
+  );
+  const helpingLine =
+    clientsHelped != null && clientsHelped >= 20
+      ? `Helping ${clientsHelped.toLocaleString()}+ people right now`
+      : "Helping 20+ people right now";
+  const steps = presaleSteps(launchWhen, cardReserve, chargeNow);
   const isDuo = Boolean(coachingDuo && coachingDuo.coaches.length >= 1);
   const duoLayout = coachingDuo?.layout ?? "equal";
   const duoPhotos = isDuo
@@ -309,20 +343,25 @@ export function PresaleLanding({
         ) : (
           <div className="fo-presale-rise">
             <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
-              {launchWhen ? `Opens ${launchWhen}` : "Coming soon"}
+              {chargeNow ? "Open now" : launchWhen ? `Opens ${launchWhen}` : "Coming soon"}
             </p>
             <h2
               className="mt-2 text-[30px] font-bold leading-[1.05] tracking-[-0.02em] text-text-primary sm:text-[34px]"
               style={{ fontFamily: "var(--font-display)" }}
             >
-              Get early access
+              {chargeNow ? "Join now" : "Get early access"}
             </h2>
+            <p className="mt-2 text-[13px] font-semibold text-text-secondary">
+              {helpingLine}
+            </p>
             <p className="mt-3 text-[14.5px] leading-relaxed text-text-secondary">
-              {launchWhen
-                ? cardReserve
-                  ? `${launchSubject} ${launchVerb} launching ${launchWhen}. Read what's included, then lock your spot${founding ? ` at ${founding}` : ""}. $0 until then.`
-                  : `${launchSubject} ${launchVerb} launching ${launchWhen}. Join the waitlist now. It's free today${founding ? `, and founding coaching is ${founding} starting that day` : ""}.`
-                : `${launchSubject} ${launchVerb} launching soon. Read what's included, then leave your number and we'll text you the second it opens.`}
+              {chargeNow
+                ? `${launchSubject} ${launchVerb} live. Read what's included, then join${founding ? ` at ${founding}` : ""} — charged today.`
+                : launchWhen
+                  ? cardReserve
+                    ? `${launchSubject} ${launchVerb} launching ${launchWhen}. Read what's included, then lock your spot${founding ? ` at ${founding}` : ""}. $0 until then.`
+                    : `${launchSubject} ${launchVerb} launching ${launchWhen}. Join the waitlist now. It's free today${founding ? `, and founding coaching is ${founding} starting that day` : ""}.`
+                  : `${launchSubject} ${launchVerb} launching soon. Read what's included, then leave your number and we'll text you the second it opens.`}
             </p>
 
             {/* Bonus: bundled creator access */}
@@ -381,9 +420,11 @@ export function PresaleLanding({
                 </div>
                 <p className="mt-2.5 flex items-center gap-1.5 text-[12px] text-text-muted">
                   <Lock size={12} />{" "}
-                  {launchWhen
-                    ? `Lock in this rate for life · first charge ${launchWhen}`
-                    : "Lock in this rate for life."}
+                  {chargeNow
+                    ? `Founding rate · ${founding} billed today`
+                    : launchWhen
+                      ? `Lock in this rate for life · first charge ${launchWhen}`
+                      : "Lock in this rate for life."}
                 </p>
               </div>
             ) : null}
@@ -444,12 +485,18 @@ export function PresaleLanding({
                 className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40"
               />
               <span className="relative z-1 flex items-center gap-2">
-                Get early access
+                {chargeNow ? "Join now" : "Get early access"}
                 <ArrowRight size={18} />
               </span>
             </button>
             <p className="text-center text-[12px] leading-relaxed text-text-muted">
-              {cardReserve && launchWhen ? (
+              {chargeNow && founding ? (
+                <>
+                  <span className="font-semibold text-text-secondary">
+                    {founding} charged today.
+                  </span>
+                </>
+              ) : cardReserve && launchWhen ? (
                 <>
                   $0 today.{" "}
                   <span className="font-semibold text-text-secondary">
@@ -485,8 +532,9 @@ export function PresaleLanding({
             handle={handle}
             coachId={coachId}
             coachName={launchSubject}
-            launchWhen={launchWhen}
+            chargeNow={chargeNow}
             founding={founding}
+            launchWhen={launchWhen}
             onClose={closeModal}
           />
         ) : (
@@ -517,6 +565,7 @@ function PresaleReserveModal({
   handle,
   coachId,
   coachName,
+  chargeNow,
   launchWhen,
   founding,
   onClose,
@@ -524,6 +573,7 @@ function PresaleReserveModal({
   handle: string;
   coachId?: string | null;
   coachName?: string | null;
+  chargeNow: boolean;
   launchWhen: string | null;
   founding: string | null;
   onClose: () => void;
@@ -560,12 +610,14 @@ function PresaleReserveModal({
             className="mt-2 text-[26px] font-bold leading-[1.1] tracking-[-0.02em] text-text-primary"
             style={{ fontFamily: "var(--font-display)" }}
           >
-            Reserve your spot
+            {chargeNow ? "Join now" : "Reserve your spot"}
           </h2>
           <p className="mt-2 text-[14px] leading-relaxed text-text-secondary">
-            {launchWhen
-              ? `Save your card to lock in the founding rate${founding ? ` (${founding})` : ""}. $0 today. First charge ${launchWhen}.`
-              : "Save your card to lock in the founding rate. You won't be charged today."}
+            {chargeNow
+              ? `Pay${founding ? ` ${founding}` : ""} today to lock in the founding rate and start coaching right away.`
+              : launchWhen
+                ? `Save your card to lock in the founding rate${founding ? ` (${founding})` : ""}. $0 today. First charge ${launchWhen}.`
+                : "Save your card to lock in the founding rate. You won't be charged today."}
           </p>
         </div>
 
@@ -589,6 +641,7 @@ function PresaleReserveModal({
               handle={handle}
               coachId={coachId}
               coachName={coachName}
+              chargeNow={chargeNow}
               audienceQuiz={audienceQuiz}
               onBackToQuiz={() => setAudienceQuiz(null)}
             />
