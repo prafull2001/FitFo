@@ -205,11 +205,11 @@ def _fitfo_body_html(html_fragment: str) -> str:
 
 def _fitfo_footer(footer_text: str) -> str:
     safe = _html.escape(footer_text)
+    footer_logo_url = f"{_BRAND_SITE}/fitfo-email-footer.png"
+    logo = _email_img(footer_logo_url, alt="FitFo", width=76)
     return f"""
         <tr><td style="padding:28px 32px 28px 32px;border-top:1px solid {_BRAND_CARD_BORDER};">
-          <p style="margin:0 0 6px 0;font-size:12px;font-weight:800;letter-spacing:0.2em;color:{_BRAND_ORANGE_BRIGHT};">
-            FITFO
-          </p>
+          <div style="margin:0 0 10px 0;">{logo}</div>
           <p style="margin:0;font-size:12px;line-height:1.6;color:{_BRAND_TEXT_MUTED};">{safe}</p>
         </td></tr>"""
 
