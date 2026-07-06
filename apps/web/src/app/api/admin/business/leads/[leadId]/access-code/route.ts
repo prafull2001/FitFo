@@ -8,15 +8,19 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ leadId: string }> },
 ) {
   if (!(await isAdminAuthenticated())) {
     return adminUnauthorizedResponse();
   }
   const { leadId } = await params;
+  const body = await request.text();
   return proxyAdminApi(
     `/admin/business/leads/${encodeURIComponent(leadId)}/access-code`,
-    { method: "POST" },
+    {
+      method: "POST",
+      body: body || undefined,
+    },
   );
 }

@@ -44,6 +44,33 @@ class PresaleAccessCodeTests(unittest.TestCase):
 
         self.assertEqual(access.prefix_for_coach({"handle": "jesse_wilson7"}), "JW")
 
+    def test_issue_access_code_matches_ten_digit_phone(self):
+        from app.services import coaching_presale_access as access
+
+        db = _db(
+            coaching_presale_leads=[
+                {
+                    "id": "lead-jesse",
+                    "coach_id": "coach-jesse",
+                    "name": "Rhett Reasons",
+                    "email": "rhett@example.com",
+                    "phone": "+17608143020",
+                    "community_access_code": None,
+                    "code_redeemed_at": None,
+                    "redeemed_profile_id": None,
+                }
+            ],
+        )
+        with patch.object(access, "get_coaching_supabase", return_value=db):
+            result = access.issue_access_code_for_phone(
+                "7608143020",
+                coach_id="coach-jesse",
+                force_new=True,
+            )
+        self.assertIsNotNone(result)
+        code = (result or {}).get("access_code") or ""
+        self.assertTrue(code.startswith("JW-"), code)
+
     def test_issue_access_code_uses_jw_prefix(self):
         from app.services import coaching_presale_access as access
 

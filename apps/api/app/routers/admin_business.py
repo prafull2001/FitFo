@@ -30,32 +30,63 @@ def business_overview() -> Dict[str, Any]:
 
 class BusinessAccessCodeByPhoneRequest(BaseModel):
     phone: str = Field(min_length=7, max_length=32)
+    coach_id: str | None = None
 
 
-def _issue_access_code_or_http(*, lead_id: str | None = None, phone: str | None = None) -> dict[str, Any]:
+class BusinessAccessCodeLookupRequest(BaseModel):
+    phone: str | None = None
+    coach_id: str | None = None
+
+
+def _issue_access_code_or_http(
+    *,
+    lead_id: str | None = None,
+    phone: str | None = None,
+    coach_id: str | None = None,
+) -> dict[str, Any]:
     from app.services import coaching_2on1_launch as launch
     from app.services import coaching_presale_access as presale
 
+    attempts: list = []
+    if lead_id:
+        attempts.extend(
+            [
+                lambda: launch.issue_access_code_for_lead_id(lead_id, force_new=True),
+                lambda: presale.issue_access_code_for_lead_id(lead_id, force_new=True),
+            ]
+        )
+    if phone:
+        attempts.extend(
+            [
+                lambda: launch.issue_access_code_for_phone(phone, force_new=True),
+                lambda: presale.issue_access_code_for_phone(
+                    phone,
+                    coach_id=coach_id,
+                    force_new=True,
+                ),
+            ]
+        )
+    if not attempts:
+        raise HTTPException(status_code=400, detail="Lead id or phone required")
+
+    result: dict[str, Any] | None = None
     try:
-        if lead_id:
-            result = launch.issue_access_code_for_lead_id(lead_id, force_new=True)
-            if not result:
-                result = presale.issue_access_code_for_lead_id(lead_id, force_new=True)
-        elif phone:
-            result = launch.issue_access_code_for_phone(phone, force_new=True)
-            if not result:
-                result = presale.issue_access_code_for_phone(phone, force_new=True)
-        else:
-            raise HTTPException(status_code=400, detail="Lead id or phone required")
+        for attempt in attempts:
+            candidate = attempt()
+            if candidate and (candidate.get("access_code") or "").strip():
+                result = candidate
+                break
+            if candidate and not result:
+                result = candidate
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     if not result:
         raise HTTPException(status_code=404, detail="Lead not found")
-    if not result.get("access_code"):
+    if not (result.get("access_code") or "").strip():
         raise HTTPException(
             status_code=500,
-            detail="Could not mint access code — run coaching 2:1 launch migrations",
+            detail="Could not mint access code — run sql/102 on Supabase",
         )
     return result
 
@@ -93,9 +124,17 @@ def issue_business_lead_launch_link_by_phone(
 
 
 @router.post("/leads/{lead_id}/access-code")
-def issue_business_lead_access_code(lead_id: str) -> dict[str, Any]:
+def issue_business_lead_access_code(
+    lead_id: str,
+    body: BusinessAccessCodeLookupRequest | None = None,
+) -> dict[str, Any]:
     """Mint (or return) a lead's community access code for manual SMS (2:1 or coach presale)."""
-    return _issue_access_code_or_http(lead_id=lead_id)
+    lookup = body or BusinessAccessCodeLookupRequest()
+    return _issue_access_code_or_http(
+        lead_id=lead_id,
+        phone=lookup.phone,
+        coach_id=lookup.coach_id,
+    )
 
 
 @router.post("/access-code")
@@ -103,4 +142,4 @@ def issue_business_lead_access_code_by_phone(
     body: BusinessAccessCodeByPhoneRequest,
 ) -> dict[str, Any]:
     """Mint (or return) an access code matched by phone (manual SMS outreach)."""
-    return _issue_access_code_or_http(phone=body.phone)
+    return _issue_access_code_or_http(phone=body.phone, coach_id=body.coach_id)

@@ -267,6 +267,24 @@ def _counts_paid_gross(txn_rows: List[Mapping[str, Any]]) -> tuple[int, int, int
     return gmv_cents, platform_fee_cents, net_cents, txn_count, gross_by_coach
 
 
+def _fetch_presale_lead_rows(supa) -> List[Mapping[str, Any]]:
+    """Load presale leads; tolerate DBs that have not run sql/102 yet."""
+    for cols in (
+        "id, coach_id, name, phone, email, source, notified_at, created_at, "
+        "community_access_code, code_redeemed_at, redeemed_profile_id",
+        "id, coach_id, name, phone, email, source, notified_at, created_at",
+    ):
+        try:
+            return fetch_all_rows(
+                lambda c=cols: supa.table("coaching_presale_leads")
+                .select(c)
+                .order("created_at", desc=True)
+            )
+        except Exception:
+            continue
+    return []
+
+
 def get_business_overview() -> Dict[str, Any]:
     supa = get_coaching_supabase()
 
@@ -280,12 +298,7 @@ def get_business_overview() -> Dict[str, Any]:
     )
     coach_by_id = {c["id"]: c for c in coaches}
 
-    presale_rows = fetch_all_rows(
-        lambda: supa.table("coaching_presale_leads").select(
-            "id, coach_id, name, phone, email, source, notified_at, created_at, "
-            "community_access_code, code_redeemed_at, redeemed_profile_id"
-        ).order("created_at", desc=True)
-    )
+    presale_rows = _fetch_presale_lead_rows(supa)
 
     entitlement_rows = fetch_all_rows(
         lambda: supa.table("coaching_entitlements").select(

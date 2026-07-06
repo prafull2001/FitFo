@@ -402,6 +402,7 @@ async function openLeadSms(
     accessCode = await resolveLaunchAccessCode({
       leadId: lead.id,
       phone: lead.phone,
+      coachId: lead.coach_id,
       auth: "admin",
       adminChannel: "business",
     });
