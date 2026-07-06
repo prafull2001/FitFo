@@ -13,7 +13,8 @@ import secrets
 from datetime import datetime, timezone
 from typing import Any, Dict, Mapping, Optional
 
-from app.services.coaching_db import get_coaching_supabase
+from app.services.coaching_2on1_inbound import phone_candidates, phones_equivalent
+from app.services.coaching_db import fetch_all_rows, get_coaching_supabase
 
 _LOG = logging.getLogger(__name__)
 
@@ -177,6 +178,64 @@ def issue_access_code(lead: Mapping[str, Any], *, force_new: bool = False) -> Op
     return None
 
 
+def query_presale_leads_by_phone(
+    phone: str,
+    select: str,
+    *,
+    coach_id: str | None = None,
+    limit: int | None = 1,
+) -> list[Dict[str, Any]]:
+    """Match coach presale leads by phone (10-digit vs +1, etc.)."""
+    phone = (phone or "").strip()
+    if not phone:
+        return []
+
+    candidates = phone_candidates(phone)
+    supa = get_coaching_supabase()
+
+    if candidates:
+        try:
+            q = (
+                supa.table(_TABLE)
+                .select(select)
+                .in_("phone", candidates)
+                .order("created_at", desc=True)
+            )
+            if coach_id:
+                q = q.eq("coach_id", coach_id)
+            if limit is not None:
+                q = q.limit(limit if not coach_id else max(limit, 20))
+            rows = q.execute().data or []
+            if rows:
+                if limit is not None and coach_id:
+                    rows = rows[:limit]
+                return rows
+        except Exception:
+            _LOG.warning(
+                "presale_access: lead lookup by candidates failed phone=%s",
+                phone,
+                exc_info=True,
+            )
+
+    try:
+        all_rows = fetch_all_rows(
+            lambda: supa.table(_TABLE).select(select).order("created_at", desc=True)
+        )
+    except Exception:
+        _LOG.warning("presale_access: lead lookup fallback failed", exc_info=True)
+        return []
+
+    matched = [
+        row
+        for row in all_rows
+        if phones_equivalent(phone, str(row.get("phone") or ""))
+        and (not coach_id or str(row.get("coach_id") or "") == str(coach_id))
+    ]
+    if limit is not None:
+        return matched[:limit]
+    return matched
+
+
 def _select_lead_by_id(lead_id: str) -> Optional[Dict[str, Any]]:
     supa = get_coaching_supabase()
     for cols in (
@@ -237,27 +296,23 @@ def issue_access_code_for_lead_id(
 def issue_access_code_for_phone(
     phone: str,
     *,
+    coach_id: str | None = None,
     force_new: bool = False,
 ) -> Optional[Dict[str, Any]]:
     phone = (phone or "").strip()
     if not phone:
         return None
-    supa = get_coaching_supabase()
     for cols in (
         "id, coach_id, name, phone, email, community_access_code, code_redeemed_at, redeemed_profile_id",
         "id, coach_id, name, phone, email, community_access_code",
         "id, coach_id, name, phone, email",
     ):
         try:
-            rows = (
-                supa.table(_TABLE)
-                .select(cols)
-                .eq("phone", phone)
-                .order("created_at", desc=True)
-                .limit(1)
-                .execute()
-                .data
-                or []
+            rows = query_presale_leads_by_phone(
+                phone,
+                cols,
+                coach_id=coach_id,
+                limit=1,
             )
             if rows:
                 return _access_code_result(rows[0], force_new=force_new)
