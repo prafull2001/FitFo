@@ -51,6 +51,10 @@ import type {
 } from "../types";
 import { getWorkoutEventContextFromRoutine } from "../lib/activationAnalytics";
 import type { WorkoutEventContext } from "../lib/activationAnalytics";
+import {
+  recommendTodayWorkoutFocus,
+  TODAY_WORKOUT_FOCUSES,
+} from "../lib/generateTodayWorkout";
 
 interface SavedWorkoutsScreenProps {
   activeWorkout?: ActiveSessionPreview | null;
@@ -84,6 +88,8 @@ interface SavedWorkoutsScreenProps {
   onScheduleWorkout: (routine: SavedRoutinePreview) => void;
   onRescheduleScheduledWorkout: (routine: SavedRoutinePreview) => void;
   onStartSession: (routine?: SavedRoutinePreview) => void;
+  /** Starts a generated quick workout when nothing is scheduled for today. */
+  onStartQuickWorkout?: () => void;
   onUnschedule: (scheduledWorkoutId: string) => void;
   onWorkoutCardViewed?: (workout: WorkoutEventContext) => void;
   scheduledError: string | null;
@@ -913,6 +919,7 @@ export function SavedWorkoutsScreen({
   onScheduleWorkout,
   onRescheduleScheduledWorkout,
   onStartSession,
+  onStartQuickWorkout,
   onUnschedule,
   onWorkoutCardViewed,
   scheduledError,
@@ -1149,6 +1156,25 @@ export function SavedWorkoutsScreen({
         title: todayScheduledWorkout.title,
       };
     }
+    if (onStartQuickWorkout) {
+      const focus = recommendTodayWorkoutFocus(completedWorkouts);
+      const focusLabel =
+        TODAY_WORKOUT_FOCUSES.find((option) => option.id === focus)?.label ??
+        "Push";
+      const isFirstWorkout = completedWorkouts.length === 0;
+      return {
+        accessibilityLabel: isFirstWorkout
+          ? "Start your first workout"
+          : `Start ${focusLabel} workout`,
+        eyebrow: isFirstWorkout ? "YOUR FIRST WORKOUT" : "READY TO GO",
+        icon: "play" as const,
+        onPress: onStartQuickWorkout,
+        subtitle: isFirstWorkout
+          ? "Built from your onboarding profile"
+          : `${focusLabel} workout is ready`,
+        title: isFirstWorkout ? "Start your first workout" : `Start ${focusLabel}`,
+      };
+    }
     return {
       accessibilityLabel: "Add or schedule today's workout",
       eyebrow: "",
@@ -1159,9 +1185,11 @@ export function SavedWorkoutsScreen({
     };
   }, [
     activeWorkout,
+    completedWorkouts,
     onAddWorkout,
     onOpenCompletedSession,
     onResumeWorkout,
+    onStartQuickWorkout,
     onStartSession,
     todayCompletedWorkout,
     todayScheduledWorkout,

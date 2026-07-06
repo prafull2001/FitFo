@@ -47,6 +47,7 @@ import {
   getProPitch,
   type UpgradePromptKey,
 } from "../lib/fitfoProContent";
+import { useScreenTopInset } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
 
 type PlanKey = "annual" | "monthly";
@@ -161,6 +162,7 @@ export function PaywallScreen({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
+  const topInset = useScreenTopInset(Platform.OS === "ios" ? 4 : 8);
   const proPitch = useMemo(() => {
     const base = getProPitch(reasonKey ?? "generic");
     if (!reason) {
@@ -597,7 +599,7 @@ export function PaywallScreen({
         <View
           style={[
             styles.topBar,
-            { paddingTop: Math.max(insets.top, Platform.OS === "ios" ? 4 : 8) },
+            { paddingTop: topInset },
           ]}
         >
           <Pressable
@@ -1141,16 +1143,20 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     creatorCodeInput: {
       flex: 1,
-      minHeight: 44,
+      height: 44,
       borderRadius: 12,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
       backgroundColor: theme.colors.surface,
       color: theme.colors.textPrimary,
       paddingHorizontal: 12,
+      paddingVertical: Platform.OS === "ios" ? 12 : 8,
       fontSize: 15,
+      lineHeight: 18,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
+      ...(Platform.OS === "android"
+        ? { textAlignVertical: "center" as const, includeFontPadding: false }
+        : null),
     },
     creatorCodeApplyButton: {
       minWidth: 82,
@@ -1181,10 +1187,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       opacity: 0.82,
     },
     creatorCodeApplyText: {
-      color: theme.colors.surface,
+      color: theme.mode === "dark" ? "#1A0A02" : theme.colors.surface,
       fontSize: 13,
       fontFamily: "Satoshi-Black",
-      fontWeight: "900",
     },
     creatorCodeFeedback: {
       fontSize: 12.5,

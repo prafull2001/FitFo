@@ -87,7 +87,14 @@ export function useStatusBarInset(): number {
   return resolveStatusBarInset(useDeviceInsets().top);
 }
 
-/** Status bar inset plus a small gap — default for page headers and back buttons. */
+/**
+ * Top padding for pages hosted in the app shell (tab screens, full-screen
+ * swaps, auth gates). The root SafeAreaView pads top on Android but leaves it
+ * per-screen on iOS, so this is status bar + gap on iOS and just the gap on
+ * Android — apply it unconditionally and both platforms come out right.
+ * Content inside RN <Modal> escapes the shell; use useStatusBarInset() there.
+ */
 export function useScreenTopInset(gap = 4): number {
-  return useStatusBarInset() + gap;
+  const statusBarInset = useStatusBarInset();
+  return (Platform.OS === "ios" ? statusBarInset : 0) + gap;
 }

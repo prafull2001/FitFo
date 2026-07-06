@@ -878,9 +878,9 @@ export function ProgramsPanel({
             }
             setStep("start");
           }}
-          {/* AI plan reviews must go through approveReview (not update_program),
-              otherwise the program activates but the Pending Review job stays open. */}
           onSaveExisting={
+            // AI plan reviews must go through approveReview (not update_program),
+            // otherwise the program activates but the Pending Review job stays open.
             reviewingJobId || !draft.id ? undefined : () => void saveExistingProgram()
           }
           sendLabel={

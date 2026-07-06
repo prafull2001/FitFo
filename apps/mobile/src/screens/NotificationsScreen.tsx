@@ -8,6 +8,7 @@ import {
 import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
+import { useScreenTopInset } from "../lib/appInsets";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import type {
   InboxNotification,
@@ -158,6 +159,7 @@ export function NotificationsScreen({
   themeMode = "light",
 }: NotificationsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
+  const topInset = useScreenTopInset(8);
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const groups = useMemo(() => groupNotifications(notifications), [notifications]);
@@ -182,7 +184,7 @@ export function NotificationsScreen({
       style={styles.container}
       contentContainerStyle={[
         styles.content,
-        { paddingBottom: tabBarScrollPad },
+        { paddingTop: topInset, paddingBottom: tabBarScrollPad },
         notifications.length === 0 ? styles.contentEmpty : null,
       ]}
       showsVerticalScrollIndicator={false}
@@ -254,7 +256,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     content: {
       paddingHorizontal: 20,
-      paddingTop: 24,
       gap: 20,
     },
     contentEmpty: {

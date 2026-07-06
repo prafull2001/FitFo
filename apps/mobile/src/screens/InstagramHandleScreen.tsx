@@ -22,6 +22,7 @@ import {
   normalizeInstagramInput,
   type InstagramProfileStatus,
 } from "../lib/instagramLookup";
+import { useScreenTopInset } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
 
 interface InstagramHandleScreenProps {
@@ -56,6 +57,7 @@ export function InstagramHandleScreen({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
+  const topInset = useScreenTopInset(8);
   const [handle, setHandle] = useState("");
 
   const { cleanHandle, formatValid, preview, loading } = useInstagramLookup(
@@ -91,7 +93,7 @@ export function InstagramHandleScreen({
       behavior={Platform.OS === "ios" ? "padding" : undefined}
       style={styles.root}
     >
-      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
+      <View style={[styles.header, { paddingTop: topInset }]}>
         {onBack ? (
           <Pressable
             accessibilityLabel="Go back from Instagram setup"

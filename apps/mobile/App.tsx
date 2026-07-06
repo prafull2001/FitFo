@@ -23,7 +23,11 @@ import {
   SafeAreaProvider,
   SafeAreaView,
 } from "react-native-safe-area-context";
-import { AppShellInsetsProvider, DeviceInsetsProvider } from "./src/lib/appInsets";
+import {
+  AppShellInsetsProvider,
+  DeviceInsetsProvider,
+  resolveStatusBarInset,
+} from "./src/lib/appInsets";
 import { Ionicons } from "@expo/vector-icons";
 import {
   GestureHandlerRootView,
@@ -76,6 +80,7 @@ import {
 import { RemoveWorkoutConfirmModal } from "./src/components/RemoveWorkoutConfirmModal";
 import { UnscheduleWorkoutConfirmModal } from "./src/components/UnscheduleWorkoutConfirmModal";
 import { FirstHubTipModal } from "./src/components/FirstHubTipModal";
+import { FirstWorkoutPromptSheet } from "./src/components/FirstWorkoutPromptSheet";
 import { PostPaywallWelcomeModal } from "./src/components/PostPaywallWelcomeModal";
 import { CoachProUnlockedModal } from "./src/components/CoachProUnlockedModal";
 import { InvitePeopleModal } from "./src/components/InvitePeopleModal";
@@ -242,6 +247,13 @@ import {
   type StoredCustomProgramRecord,
 } from "./src/lib/customProgram";
 import { createTodayWorkoutRoutinePreview } from "./src/lib/generateTodayWorkout";
+import {
+  buildActivationQuickWorkout,
+  isFirstWorkoutPromptDismissed,
+  markFirstWorkoutPromptDismissed,
+  resolveNextWorkoutOffer,
+  type NextWorkoutOffer,
+} from "./src/lib/firstWorkoutFlow";
 import {
   recordGeneratedWorkoutSignature,
 } from "./src/lib/quickStart/generatedWorkoutHistory";
@@ -809,6 +821,12 @@ export default function App() {
   const splashLogoSize = Math.round(
     Math.min(176, Math.max(120, windowWidth * 0.38)),
   );
+  // Top padding for tab branches whose screens are also hosted inside hub
+  // sheets (Logs, Recovery) — those screens can't bake the inset in themselves.
+  // App sits above SafeAreaProvider, so use the hook-free resolver (status bar
+  // height is static); Android's root SafeAreaView already pads top.
+  const screenTopInset =
+    Platform.OS === "ios" ? resolveStatusBarInset(0) : 0;
   // Fitfo is dark-only. The mode stays fixed so colors are consistent app-wide.
   const themeMode: ThemeMode = "dark";
   // Measurement-unit preference is hydrated from AsyncStorage on launch (set
@@ -1046,6 +1064,7 @@ export default function App() {
     durationSec: number;
     streakDays: number;
     nextSession: NextSessionSummary | null;
+    nextWorkoutOffer: NextWorkoutOffer | null;
     promptStoreReview: boolean;
   } | null>(null);
   const [voiceWorkoutCreatedWarnings, setVoiceWorkoutCreatedWarnings] = useState<
@@ -1216,6 +1235,8 @@ export default function App() {
     ScheduledConfirmationState | null
   >(null);
   const [isFirstHubTipVisible, setIsFirstHubTipVisible] = useState(false);
+  const [isFirstWorkoutPromptVisible, setIsFirstWorkoutPromptVisible] =
+    useState(false);
   const [isPostPaywallWelcomeVisible, setIsPostPaywallWelcomeVisible] =
     useState(false);
   const [isPostPaywallInviteVisible, setIsPostPaywallInviteVisible] =
@@ -1493,6 +1514,9 @@ export default function App() {
         setPendingOnboardingReview(true);
         return;
       }
+      if (!completedWorkoutsLoaded || completedWorkouts.length === 0) {
+        return;
+      }
       try {
         const me = await fetchCoachingClientMe(accessToken);
         if (cancelled) {
@@ -1515,6 +1539,8 @@ export default function App() {
     };
   }, [
     accessToken,
+    completedWorkouts.length,
+    completedWorkoutsLoaded,
     currentUser?.id,
     currentUser?.onboarding,
     isAuthReady,
@@ -2917,8 +2943,29 @@ export default function App() {
       void markOnboardingReviewCompleted(currentUser.id);
     }
     setPendingOnboardingReview(false);
-    setPendingCommunityJoin(true);
   }, [currentUser?.id]);
+
+  const maybeShowDeferredCommunityJoin = useCallback(async () => {
+    if (!accessToken || !currentUser?.id) {
+      return;
+    }
+    if (await isCommunityJoinSkipped(currentUser.id)) {
+      return;
+    }
+    if (!(await isCommunityJoinPending(currentUser.id))) {
+      return;
+    }
+    try {
+      const me = await fetchCoachingClientMe(accessToken);
+      if (me.linked) {
+        await clearCommunityJoinPending(currentUser.id);
+        return;
+      }
+    } catch {
+      // Fall through to the access-code screen.
+    }
+    setPendingCommunityJoin(true);
+  }, [accessToken, currentUser?.id]);
 
   const loadLatestLiftSnapshots = useCallback(async (token: string) => {
     try {
@@ -3399,6 +3446,53 @@ export default function App() {
       }
     }
   }, [currentUser?.id]);
+
+  const handleDismissFirstWorkoutPrompt = useCallback(async () => {
+    setIsFirstWorkoutPromptVisible(false);
+    if (currentUser?.id) {
+      await markFirstWorkoutPromptDismissed(currentUser.id);
+    }
+  }, [currentUser?.id]);
+
+  useEffect(() => {
+    if (
+      !hasAppAccess ||
+      !currentUser?.id ||
+      !completedWorkoutsLoaded ||
+      pendingOnboardingReview ||
+      pendingCommunityJoin ||
+      completedWorkouts.length > 0 ||
+      activeSession ||
+      isActiveWorkoutVisible ||
+      isFirstWorkoutPromptVisible
+    ) {
+      return undefined;
+    }
+
+    let alive = true;
+    void (async () => {
+      if (await isFirstWorkoutPromptDismissed(currentUser.id)) {
+        return;
+      }
+      if (alive) {
+        setIsFirstWorkoutPromptVisible(true);
+      }
+    })();
+
+    return () => {
+      alive = false;
+    };
+  }, [
+    activeSession,
+    completedWorkouts.length,
+    completedWorkoutsLoaded,
+    currentUser?.id,
+    hasAppAccess,
+    isActiveWorkoutVisible,
+    isFirstWorkoutPromptVisible,
+    pendingCommunityJoin,
+    pendingOnboardingReview,
+  ]);
 
   useEffect(() => {
     hubTourStepRef.current = hubTourStep;
@@ -5035,12 +5129,40 @@ export default function App() {
   const handleStartGeneratedTodayWorkout = useCallback(
     (workout: GeneratedQuickStartWorkout) => {
       setIsAddWorkoutVisible(false);
+      setIsFirstWorkoutPromptVisible(false);
       scheduleAddWorkoutCleanup();
+      if (currentUser?.id) {
+        void markFirstWorkoutPromptDismissed(currentUser.id);
+      }
       const preview = createTodayWorkoutRoutinePreview(workout);
-      handleStartSessionWithPreview(preview, "quick_start");
+      void recordGeneratedWorkoutSignature(currentUser?.id, workout.signature);
+      handleStartSession(preview, "quick_start");
     },
-    [handleStartSessionWithPreview, scheduleAddWorkoutCleanup],
+    [currentUser?.id, handleStartSession, scheduleAddWorkoutCleanup],
   );
+
+  const handleStartQuickWorkoutFromHub = useCallback(() => {
+    handleStartGeneratedTodayWorkout(
+      buildActivationQuickWorkout(completedWorkouts),
+    );
+  }, [completedWorkouts, handleStartGeneratedTodayWorkout]);
+
+  const handleStartNextFromCelebration = useCallback(() => {
+    if (!workoutCelebration?.nextWorkoutOffer) {
+      return;
+    }
+    const { preview, generated } = workoutCelebration.nextWorkoutOffer;
+    if (generated) {
+      void recordGeneratedWorkoutSignature(currentUser?.id, generated.signature);
+    }
+    setWorkoutCelebration(null);
+    handleStartSession(preview, "quick_start");
+  }, [currentUser?.id, handleStartSession, workoutCelebration?.nextWorkoutOffer]);
+
+  const handleCelebrationDone = useCallback(() => {
+    setWorkoutCelebration(null);
+    void maybeShowDeferredCommunityJoin();
+  }, [maybeShowDeferredCommunityJoin]);
 
   const handleBuildCustomProgram = useCallback(
     async (
@@ -5394,12 +5516,18 @@ export default function App() {
           : scheduledWorkoutsRef.current;
         const streakDays = getStreakDays([completed, ...completedWorkouts]);
         const nextSession = getNextUpcomingScheduledWorkout(remainingScheduled);
+        const nextWorkoutOffer = resolveNextWorkoutOffer({
+          completedWorkout: completed,
+          allCompletedWorkouts: [completed, ...completedWorkouts],
+          savedWorkouts,
+        });
 
         setWorkoutCelebration({
           workout: completed,
           durationSec,
           streakDays,
           nextSession,
+          nextWorkoutOffer,
           promptStoreReview: shouldPromptForReview,
         });
 
@@ -7346,6 +7474,7 @@ export default function App() {
           onScheduleWorkout={handleRequestScheduleSavedWorkout}
           onRescheduleScheduledWorkout={handleRequestRescheduleScheduledWorkout}
           onStartSession={handleStartSessionWithPreview}
+          onStartQuickWorkout={handleStartQuickWorkoutFromHub}
           onUnschedule={handleUnscheduleWorkout}
           onWorkoutCardViewed={(workout) =>
             trackWorkoutCardViewed(workout, activationAnalyticsContext)
@@ -7375,6 +7504,7 @@ export default function App() {
 
     if (tab === "logs" && !mainTabPagerMounted) {
       return (
+        <View style={{ flex: 1, paddingTop: screenTopInset }}>
         <LogsScreen
           activeWorkout={activeSession}
           deletingCompletedWorkoutId={deletingCompletedWorkoutId}
@@ -7399,11 +7529,13 @@ export default function App() {
           workouts={completedWorkouts}
           themeMode={themeMode}
         />
+        </View>
       );
     }
 
     if (tab === "coach" && !mainTabPagerMounted) {
       return (
+        <View style={{ flex: 1, paddingTop: screenTopInset }}>
         <RecoveryMapScreen
           completedWorkouts={completedWorkouts}
           onBack={() => setActiveTab("saved")}
@@ -7412,6 +7544,7 @@ export default function App() {
           profile={currentUser}
           themeMode={themeMode}
         />
+        </View>
       );
     }
 
@@ -7581,7 +7714,7 @@ export default function App() {
       }
 
       return (
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: 1, paddingTop: screenTopInset }}>
           {accessToken && !coachingHubImmersive ? (
             <View style={{ paddingHorizontal: 16, marginBottom: 8 }}>
               <PublicLiveBanner
@@ -8576,12 +8709,14 @@ export default function App() {
                     durationSec={workoutCelebration.durationSec}
                     liftSnapshots={latestLiftSnapshots}
                     nextSession={workoutCelebration.nextSession}
-                    onDone={() => setWorkoutCelebration(null)}
+                    nextWorkoutOffer={workoutCelebration.nextWorkoutOffer}
+                    onDone={handleCelebrationDone}
                     onScheduleAgain={
                       workoutCelebration.nextSession
                         ? undefined
                         : handleScheduleAgainFromCelebration
                     }
+                    onStartNextWorkout={handleStartNextFromCelebration}
                     priorWorkouts={completedWorkouts.filter(
                       (record) => record.id !== workoutCelebration.workout.id,
                     )}
@@ -8985,6 +9120,23 @@ export default function App() {
           !isPostPaywallInviteVisible
         }
         onDismiss={handleDismissFirstHubTip}
+      />
+
+      <FirstWorkoutPromptSheet
+        completedWorkouts={completedWorkouts}
+        onDismiss={() => {
+          void handleDismissFirstWorkoutPrompt();
+        }}
+        onStartWorkout={handleStartGeneratedTodayWorkout}
+        themeMode={themeMode}
+        userId={currentUser?.id ?? null}
+        visible={
+          Boolean(currentUser) &&
+          hasAppAccess &&
+          isFirstWorkoutPromptVisible &&
+          !pendingOnboardingReview &&
+          !pendingCommunityJoin
+        }
       />
 
       <InvitePeopleModal

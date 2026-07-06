@@ -14,6 +14,7 @@ import {
 import { Text, TextInput } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
+import { useScreenTopInset } from "../../lib/appInsets";
 import { getTheme, type ThemeMode } from "../../theme";
 
 type IoniconName = React.ComponentProps<typeof Ionicons>["name"];
@@ -167,6 +168,7 @@ export function StepScaffold({
 }: StepScaffoldProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
+  const topInset = useScreenTopInset(Platform.OS === "ios" ? 16 : 24);
   const disabled = primaryDisabled || isSubmitting;
 
   return (
@@ -174,7 +176,7 @@ export function StepScaffold({
       behavior={Platform.OS === "ios" ? "padding" : undefined}
       style={styles.root}
     >
-      <View style={styles.headerRow}>
+      <View style={[styles.headerRow, { paddingTop: topInset }]}>
         <Pressable
           accessibilityLabel="Go back"
           accessibilityRole="button"
@@ -270,7 +272,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       alignItems: "center",
       gap: 12,
-      paddingTop: Platform.OS === "ios" ? 16 : 24,
       paddingBottom: 8,
     },
     headerButton: {

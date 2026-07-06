@@ -24,6 +24,7 @@ import {
   getCompletedWorkoutSetCount,
   getCompletedWorkoutVolume,
 } from "../lib/fitfo";
+import { useScreenTopInset } from "../lib/appInsets";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
@@ -2327,6 +2328,7 @@ export function ProgressChartsScreen({
   weightEntries,
 }: ProgressChartsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
+  const topInset = useScreenTopInset(24);
   const [activeLift, setActiveLift] = useState<LiftKey>("bench");
   const [isAddWeightVisible, setIsAddWeightVisible] = useState(false);
   const theme = themeMode === "dark" ? DARK_THEME : LIGHT_THEME;
@@ -2364,7 +2366,7 @@ export function ProgressChartsScreen({
         <ScrollView
           contentContainerStyle={[
             styles.content,
-            { paddingBottom: tabBarScrollPad },
+            { paddingTop: topInset, paddingBottom: tabBarScrollPad },
           ]}
           showsVerticalScrollIndicator={false}
           style={styles.container}

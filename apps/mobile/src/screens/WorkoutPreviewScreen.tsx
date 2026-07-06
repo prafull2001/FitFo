@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "../components/LocalizedText";
+import { useScreenTopInset } from "../lib/appInsets";
 import { Ionicons } from "@expo/vector-icons";
 import Body, {
   type ExtendedBodyPart,
@@ -157,6 +158,7 @@ export function WorkoutPreviewScreen({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
+  const topInset = useScreenTopInset(0);
   const safeBottom = Math.max(insets.bottom, 8);
   const footerBottomInset = safeBottom + 16;
   const accent = theme.colors.primary;
@@ -290,7 +292,7 @@ export function WorkoutPreviewScreen({
   };
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { paddingTop: topInset }]}>
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,

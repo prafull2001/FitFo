@@ -25,6 +25,7 @@ import {
   hasRealEmail,
   isValidEmailInput,
 } from "../lib/profileEmail";
+import { useScreenTopInset } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
 
 interface JoinCommunityScreenProps {
@@ -118,6 +119,7 @@ export function JoinCommunityScreen({
   themeMode = "dark",
 }: JoinCommunityScreenProps) {
   const insets = useSafeAreaInsets();
+  const topInset = useScreenTopInset(8);
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const [code, setCode] = useState("");
@@ -200,7 +202,7 @@ export function JoinCommunityScreen({
         contentContainerStyle={[
           styles.scrollContent,
           {
-            paddingTop: Math.max(insets.top, 12) + 8,
+            paddingTop: topInset,
             paddingBottom: Math.max(insets.bottom, 16) + 12,
           },
         ]}

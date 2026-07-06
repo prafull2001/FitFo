@@ -20,6 +20,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { Text } from "../components/LocalizedText";
+import { useScreenTopInset } from "../lib/appInsets";
 
 import CoachSheet from "../components/CoachSheet";
 import { useHardwareBackHandler } from "../hooks/useHardwareBackHandler";
@@ -230,6 +231,7 @@ export function ActiveWorkoutScreen({
   onExercisePickerOpened,
 }: ActiveWorkoutScreenProps) {
   const insets = useSafeAreaInsets();
+  const topInset = useScreenTopInset(0);
   // Android draws under the system nav bar (OS-enforced edge-to-edge on API 35+),
   // so reserve that strip as dead space here — otherwise the card's Log/Skip/Back
   // buttons sit under the gesture bar. iOS handled by the app-root SafeAreaView.
@@ -873,7 +875,10 @@ export function ActiveWorkoutScreen({
   const C = darkColors;
 
   return (
-    <Pressable style={styles.screen} onPress={Keyboard.dismiss}>
+    <Pressable
+      style={[styles.screen, { paddingTop: topInset }]}
+      onPress={Keyboard.dismiss}
+    >
       {/* Top bar */}
       <WorkoutTopBar
         title={session.title}

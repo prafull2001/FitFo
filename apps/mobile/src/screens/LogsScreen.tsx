@@ -33,7 +33,6 @@ import {
 import { DeleteHistoryWorkoutConfirmModal } from "../components/DeleteHistoryWorkoutConfirmModal";
 import { HubDetailBackNav } from "../components/HubDetailBackNav";
 import { ProLock } from "../components/ProLock";
-import { ExerciseThumb } from "../components/workout/ExerciseThumb";
 import { useEntitlements } from "../context/EntitlementsContext";
 import { FREE_HISTORY_SESSIONS } from "../lib/freemium";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
@@ -103,6 +102,19 @@ function completedWorkoutDayShort(completedAt: string): string {
     month: "short",
     day: "numeric",
   });
+}
+
+function formatSessionExerciseNames(
+  exercises: CompletedWorkoutRecord["exercises"],
+): string | null {
+  if (exercises.length === 0) {
+    return null;
+  }
+  const preview = exercises.slice(0, 3).map((exercise) => exercise.name);
+  if (exercises.length > 3) {
+    return `${preview.join(", ")} +${exercises.length - 3}`;
+  }
+  return preview.join(", ");
 }
 
 export function LogsScreen({
@@ -492,9 +504,7 @@ export function LogsScreen({
                 sourcePlatform,
                 theme.colors.primary,
               );
-              const leadExercise = item.exercises[0];
-              const exerciseCount = item.exercises.length;
-              const previewExercises = item.exercises.slice(0, 3);
+              const exerciseNameLine = formatSessionExerciseNames(item.exercises);
 
               return (
                 <View key={item.id} style={styles.sessionCard}>
@@ -507,42 +517,23 @@ export function LogsScreen({
                       pressed && styles.pressed,
                     ]}
                   >
-                    {previewExercises.length > 0 ? (
-                      <View style={styles.sessionExercisePreview}>
-                        {previewExercises.map((exercise, index) => (
-                          <ExerciseThumb
-                            key={exercise.id}
-                            exerciseName={exercise.name}
-                            index={index}
-                            size="compact"
-                            themeMode={themeMode}
-                          />
-                        ))}
-                        {exerciseCount > 3 ? (
-                          <View style={styles.sessionExerciseMore}>
-                            <Text style={styles.sessionExerciseMoreText}>
-                              +{exerciseCount - 3}
-                            </Text>
-                          </View>
-                        ) : null}
-                      </View>
-                    ) : (
+                    {!exerciseNameLine ? (
                       <View style={styles.sessionIcon}>
                         <Ionicons color={sessionIconColor} name={sessionIconName} size={17} />
                       </View>
-                    )}
+                    ) : null}
                     <View style={styles.sessionCopy}>
                       <Text numberOfLines={1} style={styles.sessionTitle}>
                         {displayTitle}
                       </Text>
                       {metaLine ? (
-                        <Text style={styles.sessionMeta}>{metaLine}</Text>
+                        <Text numberOfLines={1} style={styles.sessionMeta}>
+                          {metaLine}
+                        </Text>
                       ) : null}
-                      {leadExercise ? (
-                        <Text numberOfLines={1} style={styles.sessionExerciseHint}>
-                          {exerciseCount}{" "}
-                          {exerciseCount === 1 ? "exercise" : "exercises"} ·{" "}
-                          {leadExercise.name}
+                      {exerciseNameLine ? (
+                        <Text numberOfLines={2} style={styles.sessionExerciseHint}>
+                          {exerciseNameLine}
                         </Text>
                       ) : null}
                     </View>
@@ -1171,29 +1162,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     sessionCopy: {
       flex: 1,
       minWidth: 0,
-      gap: 1,
-    },
-    sessionExercisePreview: {
-      alignItems: "center",
-      flexDirection: "row",
-      flexShrink: 0,
-      gap: 4,
-    },
-    sessionExerciseMore: {
-      alignItems: "center",
-      backgroundColor: theme.colors.surfaceMuted,
-      borderColor: theme.colors.borderSoft,
-      borderRadius: 10,
-      borderWidth: 1,
-      height: 40,
-      justifyContent: "center",
-      width: 40,
-    },
-    sessionExerciseMoreText: {
-      color: theme.colors.textMuted,
-      fontFamily: "Satoshi-Bold",
-      fontSize: 11,
-      fontWeight: "700",
+      gap: 2,
     },
     sessionTitle: {
       color: theme.colors.textPrimary,
@@ -1213,8 +1182,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     sessionExerciseHint: {
       color: theme.colors.textSecondary,
       fontFamily: "Satoshi-Medium",
-      fontSize: 11,
-      lineHeight: 14,
+      fontSize: 12,
+      lineHeight: 16,
     },
     startBtn: {
       flexDirection: "row",
