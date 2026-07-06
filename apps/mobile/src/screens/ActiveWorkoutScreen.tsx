@@ -893,8 +893,6 @@ export function ActiveWorkoutScreen({
         onCoach={() => setCoachOpen(true)}
         onOverview={() => setShowOverview(true)}
         onFinish={() => setShowFinish(true)}
-        onUnitSystemChange={onUnitSystemChange ? handleWeightUnitSystemChange : undefined}
-        unitSystem={onUnitSystemChange ? unitSystem : undefined}
       />
 
       {/* Exercise strip */}
@@ -1068,6 +1066,10 @@ export function ActiveWorkoutScreen({
             setEditingExerciseId(null);
             if (id) openSwapSheet(id);
           }}
+          onUnitSystemChange={
+            onUnitSystemChange ? handleWeightUnitSystemChange : undefined
+          }
+          unitSystem={onUnitSystemChange ? unitSystem : undefined}
         />
       ) : null}
 

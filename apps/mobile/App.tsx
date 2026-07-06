@@ -2754,7 +2754,6 @@ export default function App() {
           clientId: args.clientId,
         },
       });
-      setActiveTab("logs");
       setIsActiveWorkoutVisible(true);
       setSelectedCompletedWorkout(null);
       setWorkoutCelebration(null);
@@ -3772,7 +3771,6 @@ export default function App() {
         activationAnalyticsContext,
       );
       setActiveSession(createActiveSessionFromCompletedWorkout(record));
-      setActiveTab("logs");
       setIsActiveWorkoutVisible(true);
       setSelectedCompletedWorkout(null);
     setWorkoutCelebration(null);
@@ -3858,7 +3856,6 @@ export default function App() {
         getWorkoutEventContextFromRoutine(sourceRoutine, resolvedSource),
         activationAnalyticsContext,
       );
-      setActiveTab("logs");
       setIsActiveWorkoutVisible(true);
       setSelectedCompletedWorkout(null);
     setWorkoutCelebration(null);
@@ -6842,7 +6839,6 @@ export default function App() {
     setSelectedSavedRoutine(null);
     setWorkoutPreviewRoutine(null);
     setWorkoutPreviewReplayRecord(null);
-    setActiveTab("logs");
     setIsActiveWorkoutVisible(true);
   }, [activeSession]);
 
@@ -7207,9 +7203,8 @@ export default function App() {
               : null
           }
           onBack={() => {
-            // Keep the session alive so the user can resume from the Logs tab.
+            // Keep the session alive so the user can resume from where they left off.
             setIsActiveWorkoutVisible(false);
-            setActiveTab("logs");
           }}
           onSessionUpdate={handleActiveSessionExercisesUpdate}
           onTimerStateChange={handleActiveSessionTimerUpdate}

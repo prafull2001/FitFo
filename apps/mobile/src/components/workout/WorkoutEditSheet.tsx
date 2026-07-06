@@ -15,6 +15,11 @@ import type { ActiveExercisePreview } from "../../types";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
 import { DEFAULT_REST_BETWEEN_SETS_SEC } from "../../lib/fitfo";
+import {
+  type MeasurementUnitSystem,
+  weightUnitForSystem,
+} from "../../lib/measurementUnits";
+import WorkoutWeightUnitToggle from "./WorkoutWeightUnitToggle";
 
 const C = darkColors;
 
@@ -24,6 +29,8 @@ interface WorkoutEditSheetProps {
   onUpdate: (exercise: ActiveExercisePreview) => void;
   onRemove: () => void;
   onSwap?: () => void;
+  unitSystem?: MeasurementUnitSystem;
+  onUnitSystemChange?: (system: MeasurementUnitSystem) => void;
 }
 
 export default function WorkoutEditSheet({
@@ -32,6 +39,8 @@ export default function WorkoutEditSheet({
   onUpdate,
   onRemove,
   onSwap,
+  unitSystem,
+  onUnitSystemChange,
 }: WorkoutEditSheetProps) {
   const insets = useDeviceInsets();
   const slideAnim = useRef(new Animated.Value(600)).current;
@@ -51,6 +60,7 @@ export default function WorkoutEditSheet({
 
   const isTimed = exercise.sets.some((s) => s.targetDurationSec != null);
   const refSet = exercise.sets[0];
+  const weightUnit = unitSystem ? weightUnitForSystem(unitSystem) : "lb";
 
   const setTargetReps = (v: number) => {
     onUpdate({
@@ -175,6 +185,16 @@ export default function WorkoutEditSheet({
             ) : null}
 
             <ScrollView showsVerticalScrollIndicator={false}>
+              {unitSystem && onUnitSystemChange ? (
+                <View style={styles.unitRow}>
+                  <Text style={styles.rowLabel}>WEIGHT UNIT</Text>
+                  <WorkoutWeightUnitToggle
+                    onChange={onUnitSystemChange}
+                    unitSystem={unitSystem}
+                  />
+                </View>
+              ) : null}
+
               {/* Set count */}
               <StepperRow
                 label="Number of sets"
@@ -213,7 +233,7 @@ export default function WorkoutEditSheet({
                     min={0}
                     max={1000}
                     step={5}
-                    suffix="lb"
+                    suffix={weightUnit}
                     onChange={setTargetWeight}
                   />
                 </>
@@ -360,6 +380,15 @@ const styles = StyleSheet.create({
   },
   modeRow: {
     marginBottom: 14,
+  },
+  unitRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: C.borderSoft,
   },
   rowLabel: {
     fontFamily: F.bold,

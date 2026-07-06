@@ -15,8 +15,6 @@ import {
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
 import { formatClock } from "./workoutUtils";
-import type { MeasurementUnitSystem } from "../../lib/measurementUnits";
-import WorkoutWeightUnitToggle from "./WorkoutWeightUnitToggle";
 
 const C = darkColors;
 const COACH_LOGO = require("../../../assets/coach.png");
@@ -38,8 +36,6 @@ interface WorkoutTopBarProps {
   /** Opens the finish-workout flow. */
   onFinish?: () => void;
   coachButtonRef?: RefObject<View | null>;
-  unitSystem?: MeasurementUnitSystem;
-  onUnitSystemChange?: (system: MeasurementUnitSystem) => void;
 }
 
 export default function WorkoutTopBar({
@@ -56,8 +52,6 @@ export default function WorkoutTopBar({
   onOverview,
   onFinish,
   coachButtonRef,
-  unitSystem,
-  onUnitSystemChange,
 }: WorkoutTopBarProps) {
   const progress = total > 0 ? done / total : 0;
   const showSourceButton = Boolean(sourceUrl) && Boolean(onOpenSource);
@@ -105,9 +99,9 @@ export default function WorkoutTopBar({
             style={styles.iconBtn}
             hitSlop={6}
             accessibilityRole="button"
-            accessibilityLabel="Workout overview"
+            accessibilityLabel="Edit workout"
           >
-            <Ionicons color={C.textPrimary} name="ellipsis-horizontal" size={17} />
+            <Ionicons color={C.textPrimary} name="create-outline" size={17} />
           </Pressable>
 
           {showSourceButton ? (
@@ -168,12 +162,6 @@ export default function WorkoutTopBar({
           </Text>
         </View>
         <View style={styles.row2Right}>
-          {unitSystem && onUnitSystemChange ? (
-            <WorkoutWeightUnitToggle
-              onChange={onUnitSystemChange}
-              unitSystem={unitSystem}
-            />
-          ) : null}
           <Text style={styles.setsCounter}>
             {done}/{total} SETS
           </Text>
