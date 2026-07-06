@@ -45,8 +45,8 @@ class VcOutreachSendRequest(BaseModel):
     limit: Optional[int] = Field(default=None, ge=1, le=500)
     skip_already_sent: bool = Field(default=True)
     segment: Optional[str] = Field(default=None, max_length=32)
-    arr_usd: int = Field(default=106_000, ge=0, le=100_000_000)
-    accounts: int = Field(default=15_000, ge=0, le=100_000_000)
+    arr_usd: int = Field(default=115_000, ge=0, le=100_000_000)
+    accounts: int = Field(default=20_000, ge=0, le=100_000_000)
     weeks_live: int = Field(default=6, ge=1, le=520)
     reply_to: str = Field(default="arjun@fitfo.app", max_length=200)
 
@@ -69,8 +69,8 @@ class VcOutreachContactUpdate(BaseModel):
 
 class VcOutreachTestRequest(BaseModel):
     to: str = Field(..., min_length=5, max_length=200)
-    arr_usd: int = Field(default=106_000, ge=0, le=100_000_000)
-    accounts: int = Field(default=15_000, ge=0, le=100_000_000)
+    arr_usd: int = Field(default=115_000, ge=0, le=100_000_000)
+    accounts: int = Field(default=20_000, ge=0, le=100_000_000)
     weeks_live: int = Field(default=6, ge=1, le=520)
     reply_to: str = Field(default="arjun@fitfo.app", max_length=200)
 
@@ -94,8 +94,8 @@ def _metrics(body: VcOutreachSendRequest | VcOutreachTestRequest) -> OutreachMet
 
 @router.get("", dependencies=[Depends(require_admin_users_access)])
 def vc_outreach_status(
-    arr_usd: int = 106_000,
-    accounts: int = 15_000,
+    arr_usd: int = 115_000,
+    accounts: int = 20_000,
     weeks_live: int = 6,
     reply_to: str = "arjun@fitfo.app",
 ) -> dict[str, Any]:

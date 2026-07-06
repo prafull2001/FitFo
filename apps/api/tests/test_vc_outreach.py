@@ -18,8 +18,8 @@ class VcOutreachTests(unittest.TestCase):
         )
 
     def test_build_subject_is_meeting_focused(self):
-        subject = vo.build_subject(vo.OutreachMetrics(arr_usd=106_000))
-        self.assertIn("$106K+", subject)
+        subject = vo.build_subject(vo.OutreachMetrics(arr_usd=115_000))
+        self.assertIn("$115K+", subject)
         self.assertIn("0 CAC", subject)
         self.assertIn("pre-seed open now", subject)
         self.assertNotIn("20 min", subject)
@@ -48,7 +48,7 @@ class VcOutreachTests(unittest.TestCase):
         self.assertIn("nothing structured to sell", text)
         self.assertIn("coaching, programs, and training", text)
         self.assertIn("We launched 6 weeks ago", text)
-        self.assertIn("$106K+ ARR", text)
+        self.assertIn("$115K+ ARR", text)
         self.assertIn("$0 CAC", text)
         self.assertIn("$0 marketing spend", text)
         self.assertIn("Opening pre-seed now", text)
