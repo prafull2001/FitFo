@@ -1198,7 +1198,15 @@ export function SavedWorkoutsScreen({
   ]);
 
   const hubQuickLinks = useMemo(() => {
-    const links: HubQuickLink[] = [];
+    const links: HubQuickLink[] = [
+      {
+        hasNotif: savedHasNotif,
+        iconName: "folder-outline",
+        label: "Library",
+        onPress: onOpenSavedList,
+        subtitle: "Saved workouts and past sessions",
+      },
+    ];
     if (onOpenProgress) {
       links.push({
         hasNotif: progressHasNotif,
@@ -1217,13 +1225,6 @@ export function SavedWorkoutsScreen({
         subtitle: "Muscle freshness and readiness",
       });
     }
-    links.push({
-      hasNotif: savedHasNotif,
-      iconName: "folder-outline",
-      label: "Library",
-      onPress: onOpenSavedList,
-      subtitle: "Saved workouts and past sessions",
-    });
     links.push({
       iconName: "albums-outline",
       label: "Custom program",
