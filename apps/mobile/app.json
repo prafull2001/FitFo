@@ -33,7 +33,7 @@
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
       "package": "com.fitfo.mobile",
-      "versionCode": 90
+      "versionCode": 91
     },
     "web": {
       "favicon": "./assets/favicon.png"
