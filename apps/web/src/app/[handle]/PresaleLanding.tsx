@@ -356,7 +356,7 @@ export function PresaleLanding({
             </p>
             <p className="mt-3 text-[14.5px] leading-relaxed text-text-secondary">
               {chargeNow
-                ? `${launchSubject} ${launchVerb} live. Read what's included, then join${founding ? ` at ${founding}` : ""} — charged today.`
+                ? `${launchSubject} ${launchVerb} live. Read what's included, then join${founding ? ` at ${founding}` : ""}. Charged today.`
                 : launchWhen
                   ? cardReserve
                     ? `${launchSubject} ${launchVerb} launching ${launchWhen}. Read what's included, then lock your spot${founding ? ` at ${founding}` : ""}. $0 until then.`
@@ -727,7 +727,7 @@ function PresaleModal({
         </h2>
         <p className="mt-2 text-[14px] leading-relaxed text-text-secondary">
           {step === "quiz"
-            ? "Four quick taps so we can tailor coaching to you — then add your name and number."
+            ? "Four quick taps so we can tailor coaching to you, then add your name and number."
             : launchWhen
               ? `Add your name and number. It's free today${founding ? `. Founding coaching is ${founding} starting ${launchWhen}` : `. Billing starts ${launchWhen}`}. We'll text you before launch to save your card.`
               : "Add your name and number to apply. It's free. We'll text you the moment your spot opens."}

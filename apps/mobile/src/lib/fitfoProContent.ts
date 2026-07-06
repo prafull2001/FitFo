@@ -90,8 +90,8 @@ export const PRO_FEATURE_CARDS: readonly ProFeatureCard[] = [
 export const FREE_VS_PRO_ROWS: readonly FreeVsProRow[] = [
   { label: "Video imports", free: "1 try", pro: "Unlimited" },
   { label: "AI coach", free: "Limited", pro: "Unlimited" },
-  { label: "Recovery", free: "—", pro: "Recovery map" },
-  { label: "Logs", free: "—", pro: "History + charts" },
+  { label: "Recovery", free: "None", pro: "Recovery map" },
+  { label: "Logs", free: "None", pro: "History + charts" },
   { label: "Coach programs", free: "1 week", pro: "All weeks" },
   { label: "Scheduling", free: "1 plan", pro: "Full calendar" },
   { label: "Saved library", free: "Limited", pro: "Unlimited" },

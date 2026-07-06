@@ -201,10 +201,10 @@
     "pull-ups": {"exercise_id": "pull_up", "match_quality": "exact", "primary": true},
     "push-up": {"exercise_id": "push_up", "match_quality": "exact", "primary": true},
     "single-legged-romanian-deadlifts": {"exercise_id": "single_leg_rdl", "match_quality": "exact", "primary": true},
-    "smith-machine-close-grip-bench-press": {"exercise_id": "close_grip_bench", "match_quality": "equipment_variant", "primary": false},
-    "smith-machine-incline-bench-press": {"exercise_id": "incline_bb_press", "match_quality": "equipment_variant", "primary": false},
-    "smith-machine-standing-shrugs": {"exercise_id": "barbell_shrug", "match_quality": "equipment_variant", "primary": false},
-    "smith-machine-sumo-romanian-deadlift": {"exercise_id": "romanian_deadlift", "match_quality": "similar_movement", "primary": false},
+    "smith-machine-close-grip-bench-press": {"exercise_id": "smith_close_grip_bench", "match_quality": "exact", "primary": true},
+    "smith-machine-incline-bench-press": {"exercise_id": "smith_incline_bench_press", "match_quality": "exact", "primary": true},
+    "smith-machine-standing-shrugs": {"exercise_id": "smith_shrug", "match_quality": "exact", "primary": true},
+    "smith-machine-sumo-romanian-deadlift": {"exercise_id": "smith_sumo_rdl", "match_quality": "exact", "primary": true},
     "supermans": {"exercise_id": "back_extension", "match_quality": "similar_movement", "primary": false},
     "wall-sit": {"exercise_id": "wall_sit", "match_quality": "exact", "primary": true}
   }

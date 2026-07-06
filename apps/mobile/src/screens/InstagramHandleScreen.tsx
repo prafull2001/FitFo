@@ -23,11 +23,13 @@ import {
   type InstagramProfileStatus,
 } from "../lib/instagramLookup";
 import { useScreenTopInset } from "../lib/appInsets";
+import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
 
 interface InstagramHandleScreenProps {
   accessToken: string | null;
   error?: string | null;
+  initialHandle?: string | null;
   isSubmitting?: boolean;
   onBack?: () => void;
   onContinue: (handle: string, instagramStatus?: InstagramProfileStatus) => void;
@@ -48,6 +50,7 @@ function resolveInstagramStatus(
 export function InstagramHandleScreen({
   accessToken,
   error,
+  initialHandle = null,
   isSubmitting = false,
   onBack,
   onContinue,
@@ -58,7 +61,9 @@ export function InstagramHandleScreen({
   const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
   const topInset = useScreenTopInset(8);
-  const [handle, setHandle] = useState("");
+  const [handle, setHandle] = useState(() =>
+    normalizeInstagramInput(initialHandle ?? ""),
+  );
 
   const { cleanHandle, formatValid, preview, loading } = useInstagramLookup(
     accessToken,
@@ -88,6 +93,8 @@ export function InstagramHandleScreen({
     onContinue(cleanHandle, instagramStatus);
   };
 
+  const showHint = handle.length > 0 && !formatValid;
+
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -99,32 +106,31 @@ export function InstagramHandleScreen({
             accessibilityLabel="Go back from Instagram setup"
             accessibilityRole="button"
             disabled={isSubmitting}
+            hitSlop={8}
             onPress={onBack}
             style={({ pressed }) => [
-              styles.headerButton,
-              isSubmitting && styles.headerButtonDisabled,
-              pressed && styles.headerButtonPressed,
+              styles.headerSide,
+              isSubmitting && styles.headerSideDisabled,
+              pressed && styles.headerSidePressed,
             ]}
           >
-            <Ionicons
-              color={theme.colors.textSecondary}
-              name="chevron-back"
-              size={22}
-            />
+            <Ionicons color={theme.colors.textPrimary} name="chevron-back" size={24} />
           </Pressable>
         ) : (
-          <View style={styles.headerButtonSpacer} />
+          <View style={styles.headerSide} />
         )}
 
         <Pressable
           accessibilityLabel="Skip Instagram setup"
           accessibilityRole="button"
           disabled={isSubmitting}
+          hitSlop={8}
           onPress={onSkip}
           style={({ pressed }) => [
-            styles.headerSkipButton,
-            isSubmitting && styles.headerButtonDisabled,
-            pressed && styles.headerButtonPressed,
+            styles.headerSide,
+            styles.headerSideRight,
+            isSubmitting && styles.headerSideDisabled,
+            pressed && styles.headerSidePressed,
           ]}
         >
           <Text style={styles.headerSkipText}>Skip</Text>
@@ -139,26 +145,24 @@ export function InstagramHandleScreen({
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.card}>
-          <View style={styles.iconShell}>
-            <Ionicons color={theme.colors.primary} name="logo-instagram" size={28} />
+        <View style={styles.content}>
+          <View style={styles.titleRow}>
+            <Ionicons color="#E4405F" name="logo-instagram" size={24} />
+            <Text style={styles.title}>Instagram</Text>
           </View>
-          <Text style={styles.title}>Add your Instagram?</Text>
-          <Text style={styles.subtitle}>
-            We&apos;ll check that the account exists and show a preview. This does not
-            verify that you own the account.
-          </Text>
+          <Text style={styles.subtitle}>Optional. Add your handle to show on your profile.</Text>
 
           <View style={styles.inputShell}>
             <Text style={styles.atSign}>@</Text>
             <TextInput
               autoCapitalize="none"
               autoCorrect={false}
+              autoFocus
               editable={!isSubmitting}
               keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
               onChangeText={handleChange}
               onSubmitEditing={handleSubmit}
-              placeholder="yourhandle"
+              placeholder="username"
               placeholderTextColor={theme.colors.textMuted}
               returnKeyType="done"
               style={styles.input}
@@ -167,7 +171,7 @@ export function InstagramHandleScreen({
             />
           </View>
 
-          <Text style={[styles.hint, formatValid ? styles.hintValid : null]}>{hint}</Text>
+          {showHint ? <Text style={styles.hint}>{hint}</Text> : null}
 
           {formatValid ? (
             <InstagramLookupPreview
@@ -177,35 +181,28 @@ export function InstagramHandleScreen({
             />
           ) : null}
 
-          {error ? (
-            <View style={styles.errorCard}>
-              <Text style={styles.errorText}>{error}</Text>
-            </View>
-          ) : null}
-
-          <Pressable
-            accessibilityRole="button"
-            disabled={!canContinue}
-            onPress={handleSubmit}
-            style={({ pressed }) => [
-              styles.primaryButton,
-              !canContinue && styles.primaryButtonDisabled,
-              pressed && styles.primaryButtonPressed,
-            ]}
-          >
-            {isSubmitting ? (
-              <ActivityIndicator color={theme.colors.surface} size="small" />
-            ) : (
-              <>
-                <Text style={styles.primaryButtonText}>
-                  {preview?.status === "valid" ? "Use this Instagram" : "Continue"}
-                </Text>
-                <Ionicons color={theme.colors.surface} name="arrow-forward" size={18} />
-              </>
-            )}
-          </Pressable>
+          {error ? <Text style={styles.errorText}>{error}</Text> : null}
         </View>
       </ScrollView>
+
+      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+        <Pressable
+          accessibilityRole="button"
+          disabled={!canContinue}
+          onPress={handleSubmit}
+          style={({ pressed }) => [
+            styles.primaryButton,
+            !canContinue && styles.primaryButtonDisabled,
+            pressed && canContinue && styles.primaryButtonPressed,
+          ]}
+        >
+          {isSubmitting ? (
+            <ActivityIndicator color={theme.colors.surface} size="small" />
+          ) : (
+            <Text style={styles.primaryButtonText}>Continue</Text>
+          )}
+        </Pressable>
+      </View>
     </KeyboardAvoidingView>
   );
 }
@@ -220,152 +217,114 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       flexDirection: "row",
       justifyContent: "space-between",
-      paddingBottom: 8,
-      paddingHorizontal: 24,
+      paddingHorizontal: 20,
+      paddingBottom: 4,
     },
-    headerButton: {
+    headerSide: {
       alignItems: "center",
-      backgroundColor: theme.colors.surface,
-      borderColor: theme.colors.borderSoft,
-      borderRadius: 999,
-      borderWidth: 1,
-      height: 42,
       justifyContent: "center",
-      width: 42,
+      minHeight: 44,
+      minWidth: 44,
     },
-    headerButtonSpacer: {
-      width: 42,
+    headerSideRight: {
+      alignItems: "flex-end",
     },
-    headerSkipButton: {
-      alignItems: "center",
-      backgroundColor: theme.colors.surface,
-      borderColor: theme.colors.borderSoft,
-      borderRadius: 999,
-      borderWidth: 1,
-      justifyContent: "center",
-      minHeight: 42,
-      paddingHorizontal: 18,
-    },
-    headerButtonDisabled: {
+    headerSideDisabled: {
       opacity: 0.5,
     },
-    headerButtonPressed: {
-      opacity: 0.72,
+    headerSidePressed: {
+      opacity: 0.65,
     },
     headerSkipText: {
       color: theme.colors.textSecondary,
-      fontFamily: "Satoshi-Bold",
-      fontSize: 15,
-      fontWeight: "800",
+      fontFamily: F.medium,
+      fontSize: 16,
     },
     scrollContent: {
       flexGrow: 1,
-      justifyContent: "center",
       paddingHorizontal: 24,
-      paddingTop: 8,
+      paddingTop: 12,
     },
-    card: {
-      backgroundColor: theme.colors.surface,
-      borderColor: theme.colors.borderSoft,
-      borderRadius: 28,
-      borderWidth: 1,
-      gap: 14,
-      overflow: "hidden",
-      padding: 24,
+    content: {
+      gap: 12,
     },
-    iconShell: {
+    titleRow: {
       alignItems: "center",
-      backgroundColor: theme.colors.surfaceMuted,
-      borderRadius: 18,
-      height: 56,
-      justifyContent: "center",
-      width: 56,
+      flexDirection: "row",
+      gap: 7,
     },
     title: {
       color: theme.colors.textPrimary,
-      fontFamily: "ClashDisplay-Semibold",
-      fontSize: 28,
-      fontWeight: "800",
-      letterSpacing: -0.8,
-      lineHeight: 32,
+      fontFamily: F.bold,
+      fontSize: 24,
+      letterSpacing: -0.4,
+      lineHeight: 28,
     },
     subtitle: {
-      color: theme.colors.textSecondary,
-      fontFamily: "Satoshi-Medium",
+      color: theme.colors.textMuted,
+      fontFamily: F.regular,
       fontSize: 15,
-      fontWeight: "600",
-      lineHeight: 22,
+      lineHeight: 21,
+      marginBottom: 8,
     },
     inputShell: {
       alignItems: "center",
-      backgroundColor: theme.colors.surfaceMuted,
-      borderColor: theme.colors.border,
-      borderRadius: 18,
+      backgroundColor: theme.colors.surface,
+      borderColor: theme.colors.borderSoft,
+      borderRadius: 14,
       borderWidth: 1,
       flexDirection: "row",
-      gap: 4,
-      minHeight: 58,
-      paddingHorizontal: 16,
+      gap: 2,
+      minHeight: 52,
+      paddingHorizontal: 14,
     },
     atSign: {
       color: theme.colors.textMuted,
-      fontFamily: "Satoshi-Bold",
-      fontSize: 19,
-      fontWeight: "800",
-      lineHeight: 24,
+      fontFamily: F.medium,
+      fontSize: 18,
     },
     input: {
       color: theme.colors.textPrimary,
       flex: 1,
-      fontFamily: "Satoshi-Bold",
-      fontSize: 19,
-      fontWeight: "800",
-      lineHeight: 24,
+      fontFamily: F.medium,
+      fontSize: 18,
       minWidth: 0,
       paddingVertical: 12,
     },
     hint: {
-      color: theme.colors.textMuted,
-      fontFamily: "Satoshi-Medium",
+      color: theme.colors.error,
+      fontFamily: F.regular,
       fontSize: 13,
-      fontWeight: "600",
       lineHeight: 18,
-    },
-    hintValid: {
-      color: theme.colors.success,
-    },
-    errorCard: {
-      backgroundColor: theme.colors.errorSoft,
-      borderRadius: 14,
-      paddingHorizontal: 14,
-      paddingVertical: 10,
     },
     errorText: {
       color: theme.colors.error,
-      fontFamily: "Satoshi-Medium",
+      fontFamily: F.medium,
       fontSize: 14,
-      fontWeight: "600",
       lineHeight: 20,
+    },
+    footer: {
+      borderTopColor: theme.colors.borderSoft,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      paddingHorizontal: 24,
+      paddingTop: 12,
     },
     primaryButton: {
       alignItems: "center",
       backgroundColor: theme.colors.primary,
-      borderRadius: 18,
-      flexDirection: "row",
-      gap: 8,
+      borderRadius: 14,
       justifyContent: "center",
-      minHeight: 54,
+      minHeight: 52,
     },
     primaryButtonDisabled: {
-      opacity: 0.45,
+      opacity: 0.4,
     },
     primaryButtonPressed: {
       opacity: 0.88,
     },
     primaryButtonText: {
       color: theme.colors.surface,
-      fontFamily: "Satoshi-Bold",
+      fontFamily: F.bold,
       fontSize: 16,
-      fontWeight: "800",
     },
   });

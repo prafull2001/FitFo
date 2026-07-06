@@ -48,7 +48,7 @@ const PRO_TIMELINE: Array<{
     icon: "barbell-outline",
     marker: "Features",
     title: "Built for serious lifters.",
-    body: "Everything in Pro — imports, AI coach, unlimited workout history, and more.",
+    body: "Everything in Pro: imports, AI coach, unlimited workout history, and more.",
   },
   {
     icon: "card-outline",
@@ -118,18 +118,8 @@ export function TrialExplainerScreen({
         />
       </View>
 
-      <Text style={styles.eyebrow}>Fitfo Pro · Optional</Text>
-      <Text style={styles.title}>Free to use. Pro when you want more.</Text>
-      <Text style={styles.body}>
-        Log workouts, join your coach community, and use the app on the free
-        plan. Pro adds imports, AI coaching, and unlimited history — subscribe
-        when you&apos;re ready, or skip and stay on free Fitfo.
-      </Text>
-
-      <View style={styles.freePill}>
-        <Ionicons color={theme.colors.primary} name="checkmark-circle" size={13} />
-        <Text style={styles.freePillText}>No subscription required to use Fitfo</Text>
-      </View>
+      <Text style={styles.eyebrow}>Fitfo Pro</Text>
+      <Text style={styles.title}>Unlock the full Fitfo experience.</Text>
 
       <View style={styles.benefits}>
         {PRO_TIMELINE.map(({ icon, marker, title, body }) => (
@@ -148,7 +138,7 @@ export function TrialExplainerScreen({
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="See Pro plans and subscribe"
+        accessibilityLabel="See Pro plan and subscribe"
         onPress={() => {
           posthog.capture("trial_explainer_continue");
           onContinue();
@@ -158,7 +148,7 @@ export function TrialExplainerScreen({
           pressed ? styles.primaryButtonPressed : null,
         ]}
       >
-        <Text style={styles.primaryButtonText}>See Pro plans</Text>
+        <Text style={styles.primaryButtonText}>See Pro plan</Text>
         <Ionicons color={theme.colors.surface} name="arrow-forward" size={18} />
       </Pressable>
 
@@ -275,40 +265,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       textAlign: "center",
       letterSpacing: -1.1,
       maxWidth: 340,
-    },
-    body: {
-      color: theme.colors.textSecondary,
-      fontSize: 15,
-      lineHeight: 23,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-      textAlign: "center",
-      maxWidth: 340,
-    },
-    freePill: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-      paddingHorizontal: 12,
-      paddingVertical: 6,
-      borderRadius: 999,
-      borderWidth: 1,
-      borderColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.30)"
-          : "rgba(71, 88, 240, 0.24)",
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.10)"
-          : "rgba(71, 88, 240, 0.08)",
-    },
-    freePillText: {
-      color: theme.colors.textPrimary,
-      fontSize: 11.5,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      letterSpacing: 0.4,
-      textTransform: "uppercase",
+      marginBottom: 4,
     },
     benefits: {
       width: "100%",

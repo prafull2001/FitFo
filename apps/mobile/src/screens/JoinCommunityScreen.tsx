@@ -26,6 +26,7 @@ import {
   isValidEmailInput,
 } from "../lib/profileEmail";
 import { useScreenTopInset } from "../lib/appInsets";
+import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
 
 interface JoinCommunityScreenProps {
@@ -34,6 +35,7 @@ interface JoinCommunityScreenProps {
   onEmailSaved?: (email: string) => void;
   error?: string | null;
   isSubmitting?: boolean;
+  onBack: () => void;
   onClaim: (code: string) => void;
   onSkip: () => void;
   themeMode?: ThemeMode;
@@ -114,6 +116,7 @@ export function JoinCommunityScreen({
   onEmailSaved,
   error,
   isSubmitting = false,
+  onBack,
   onClaim,
   onSkip,
   themeMode = "dark",
@@ -193,136 +196,173 @@ export function JoinCommunityScreen({
     })();
   };
 
+  const hintText = (() => {
+    if (preview.status === "checking") {
+      return "Looking up your code…";
+    }
+    if (preview.status === "found") {
+      return null;
+    }
+    if (preview.status === "claimed") {
+      return "You're already in this community.";
+    }
+    if (preview.status === "notfound") {
+      return "We couldn't find that code. Double-check what your coach sent.";
+    }
+    if (preview.status === "error") {
+      return "Couldn't check that right now. Try again.";
+    }
+    return "Your coach sends this when you sign up.";
+  })();
+
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === "ios" ? "padding" : undefined}
       style={styles.root}
     >
+      <View style={[styles.header, { paddingTop: topInset }]}>
+        <Pressable
+          accessibilityLabel="Go back from community setup"
+          accessibilityRole="button"
+          disabled={isSubmitting}
+          hitSlop={8}
+          onPress={onBack}
+          style={({ pressed }) => [
+            styles.headerSide,
+            isSubmitting && styles.headerSideDisabled,
+            pressed && styles.headerSidePressed,
+          ]}
+        >
+          <Ionicons color={theme.colors.textPrimary} name="chevron-back" size={24} />
+        </Pressable>
+
+        <View pointerEvents="none" style={styles.headerCenter}>
+          <Image
+            accessibilityIgnoresInvertColors
+            accessibilityLabel="FitFo"
+            resizeMode="contain"
+            source={require("../../assets/vector-no-bg.png")}
+            style={styles.headerLogo}
+          />
+        </View>
+
+        <View style={styles.headerSide} />
+      </View>
+
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
-          {
-            paddingTop: topInset,
-            paddingBottom: Math.max(insets.bottom, 16) + 12,
-          },
+          { paddingBottom: Math.max(insets.bottom, 16) + 24 },
         ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.topBar}>
-          <View style={styles.topBarSpacer} />
+        <View style={styles.content}>
+          <View style={styles.titleRow}>
+            <Ionicons color={theme.colors.primary} name="people" size={24} />
+            <Text style={styles.title}>Join your community</Text>
+          </View>
+
+          <Text style={styles.subtitle}>
+            {needsEmail
+              ? "Add your email and the access code your coach sent you."
+              : "Enter the access code your coach sent you."}
+          </Text>
+
+          {needsEmail ? (
+            <>
+              <View style={styles.inputShell}>
+                <TextInput
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  editable={!isSubmitting && !savingEmail}
+                  keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
+                  keyboardType="email-address"
+                  onChangeText={setEmailDraft}
+                  placeholder="you@example.com"
+                  placeholderTextColor={theme.colors.textMuted}
+                  style={styles.input}
+                  textContentType="emailAddress"
+                  value={emailDraft}
+                />
+              </View>
+              {emailError ? <Text style={styles.fieldError}>{emailError}</Text> : null}
+            </>
+          ) : null}
+
+          <View style={styles.codeInputShell}>
+            <TextInput
+              autoCapitalize="characters"
+              autoCorrect={false}
+              autoFocus={!needsEmail}
+              editable={!isSubmitting}
+              keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
+              onChangeText={(v) => setCode(normalizeCode(v))}
+              onSubmitEditing={handleSubmit}
+              placeholder="Access code"
+              placeholderTextColor={theme.colors.textSecondary}
+              returnKeyType="done"
+              style={styles.codeInput}
+              textAlignVertical="center"
+              value={cleanCode}
+            />
+          </View>
+
+          {preview.status === "checking" ? (
+            <View style={styles.previewRow}>
+              <ActivityIndicator color={theme.colors.textMuted} size="small" />
+              <Text style={styles.hint}>{hintText}</Text>
+            </View>
+          ) : preview.status === "found" ? (
+            <View style={styles.coachCard}>
+              {preview.coach.photo_url ? (
+                <Image source={{ uri: preview.coach.photo_url }} style={styles.coachAvatar} />
+              ) : (
+                <View style={[styles.coachAvatar, styles.coachAvatarFallback]}>
+                  <Text style={styles.coachAvatarInitial}>
+                    {coachName(preview.coach).charAt(0).toUpperCase()}
+                  </Text>
+                </View>
+              )}
+              <View style={styles.coachCopy}>
+                <Text style={styles.coachJoining}>Joining</Text>
+                <Text style={styles.coachName} numberOfLines={1}>
+                  {coachName(preview.coach)}
+                </Text>
+              </View>
+              <Ionicons color={theme.colors.success} name="checkmark-circle" size={20} />
+            </View>
+          ) : hintText ? (
+            <Text
+              style={[
+                styles.hint,
+                preview.status === "claimed" && styles.hintValid,
+                (preview.status === "notfound" || preview.status === "error") &&
+                  styles.hintError,
+              ]}
+            >
+              {hintText}
+            </Text>
+          ) : null}
+
+          {error ? <Text style={styles.fieldError}>{error}</Text> : null}
+
           <Pressable
-            accessibilityLabel="Skip joining a community"
             accessibilityRole="button"
             disabled={isSubmitting}
             onPress={onSkip}
             style={({ pressed }) => [
-              styles.topSkipButton,
-              isSubmitting && styles.topSkipButtonDisabled,
-              pressed && styles.topSkipButtonPressed,
+              styles.noCodeButton,
+              isSubmitting && styles.noCodeButtonDisabled,
+              pressed && styles.noCodeButtonPressed,
             ]}
           >
-            <Text style={styles.topSkipButtonText}>Skip</Text>
+            <Text style={styles.noCodeButtonText}>I don&apos;t have a code yet</Text>
           </Pressable>
         </View>
+      </ScrollView>
 
-        <View style={styles.card}>
-        <View style={styles.iconShell}>
-          <Ionicons color={theme.colors.primary} name="people" size={28} />
-        </View>
-        <Text style={styles.title}>Join your community</Text>
-        <Text style={styles.subtitle}>
-          Enter the access code your coach sent you to unlock your coaching and start
-          training together.
-        </Text>
-
-        {needsEmail ? (
-          <>
-            <Text style={styles.emailHint}>
-              Add your email so group chat can connect your account.
-            </Text>
-            <View style={styles.inputShell}>
-              <TextInput
-                autoCapitalize="none"
-                autoCorrect={false}
-                editable={!isSubmitting && !savingEmail}
-                keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
-                keyboardType="email-address"
-                onChangeText={setEmailDraft}
-                placeholder="you@example.com"
-                placeholderTextColor={theme.colors.textMuted}
-                style={styles.input}
-                textContentType="emailAddress"
-                value={emailDraft}
-              />
-            </View>
-            {emailError ? <Text style={styles.emailError}>{emailError}</Text> : null}
-          </>
-        ) : null}
-
-        <View style={styles.inputShell}>
-          <TextInput
-            autoCapitalize="characters"
-            autoCorrect={false}
-            editable={!isSubmitting}
-            keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
-            onChangeText={(v) => setCode(normalizeCode(v))}
-            onSubmitEditing={handleSubmit}
-            placeholder="Access code"
-            placeholderTextColor={theme.colors.textMuted}
-            returnKeyType="done"
-            style={styles.input}
-            textAlignVertical="center"
-            value={cleanCode}
-          />
-        </View>
-
-        {preview.status === "checking" ? (
-          <View style={styles.previewRow}>
-            <ActivityIndicator color={theme.colors.textMuted} size="small" />
-            <Text style={styles.hint}>Looking up your code…</Text>
-          </View>
-        ) : preview.status === "found" ? (
-          <View style={styles.coachCard}>
-            {preview.coach.photo_url ? (
-              <Image source={{ uri: preview.coach.photo_url }} style={styles.coachAvatar} />
-            ) : (
-              <View style={[styles.coachAvatar, styles.coachAvatarFallback]}>
-                <Text style={styles.coachAvatarInitial}>
-                  {coachName(preview.coach).charAt(0).toUpperCase()}
-                </Text>
-              </View>
-            )}
-            <View style={styles.coachCopy}>
-              <Text style={styles.coachJoining}>You&apos;re joining</Text>
-              <Text style={styles.coachName} numberOfLines={1}>
-                {coachName(preview.coach)}
-              </Text>
-            </View>
-            <Ionicons color={theme.colors.success} name="checkmark-circle" size={22} />
-          </View>
-        ) : preview.status === "claimed" ? (
-          <Text style={[styles.hint, styles.hintValid]}>
-            You&apos;re already in this community.
-          </Text>
-        ) : preview.status === "notfound" ? (
-          <Text style={[styles.hint, styles.hintError]}>
-            We couldn&apos;t find that code. Double-check the code your coach sent you.
-          </Text>
-        ) : preview.status === "error" ? (
-          <Text style={[styles.hint, styles.hintError]}>
-            Couldn&apos;t check that right now. Try again.
-          </Text>
-        ) : (
-          <Text style={styles.hint}>Your coach DMs you this code when you sign up.</Text>
-        )}
-
-        {error ? (
-          <View style={styles.errorCard}>
-            <Text style={styles.errorText}>{error}</Text>
-          </View>
-        ) : null}
-
+      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
         <Pressable
           accessibilityRole="button"
           disabled={!canSubmit}
@@ -330,38 +370,16 @@ export function JoinCommunityScreen({
           style={({ pressed }) => [
             styles.primaryButton,
             !canSubmit && styles.primaryButtonDisabled,
-            pressed && styles.primaryButtonPressed,
+            pressed && canSubmit && styles.primaryButtonPressed,
           ]}
         >
           {isSubmitting || savingEmail ? (
             <ActivityIndicator color={theme.colors.surface} size="small" />
           ) : (
-            <View style={styles.primaryButtonContent}>
-              <Text numberOfLines={1} style={styles.primaryButtonText}>
-                Join community
-              </Text>
-              <Ionicons color={theme.colors.surface} name="arrow-forward" size={18} />
-            </View>
+            <Text style={styles.primaryButtonText}>Join community</Text>
           )}
         </Pressable>
-
-        <Pressable
-          accessibilityRole="button"
-          disabled={isSubmitting}
-          onPress={onSkip}
-          style={({ pressed }) => [
-            styles.secondaryButton,
-            isSubmitting && styles.secondaryButtonDisabled,
-            pressed && styles.secondaryButtonPressed,
-          ]}
-        >
-          <View style={styles.secondaryButtonContent}>
-            <Ionicons color={theme.colors.textPrimary} name="time-outline" size={18} />
-            <Text style={styles.secondaryButtonText}>I don&apos;t have a code yet</Text>
-          </View>
-        </Pressable>
-        </View>
-      </ScrollView>
+      </View>
     </KeyboardAvoidingView>
   );
 }
@@ -369,136 +387,123 @@ export function JoinCommunityScreen({
 const createStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
     root: {
-      flex: 1,
       backgroundColor: theme.colors.background,
+      flex: 1,
+    },
+    header: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+      paddingHorizontal: 20,
+      paddingBottom: 4,
+    },
+    headerSide: {
+      alignItems: "center",
+      justifyContent: "center",
+      minHeight: 44,
+      minWidth: 44,
+    },
+    headerCenter: {
+      alignItems: "center",
+      flex: 1,
+      justifyContent: "center",
+    },
+    headerLogo: {
+      height: 28,
+      width: 28,
+    },
+    headerSideDisabled: {
+      opacity: 0.5,
+    },
+    headerSidePressed: {
+      opacity: 0.65,
     },
     scrollContent: {
       flexGrow: 1,
-      justifyContent: "center",
       paddingHorizontal: 24,
+      paddingTop: 12,
     },
-    topBar: {
+    content: {
+      gap: 12,
+    },
+    titleRow: {
       alignItems: "center",
       flexDirection: "row",
-      marginBottom: 12,
-      minHeight: 42,
-    },
-    topBarSpacer: {
-      flex: 1,
-    },
-    topSkipButton: {
-      alignItems: "center",
-      backgroundColor: theme.colors.surface,
-      borderColor: theme.colors.borderSoft,
-      borderRadius: 999,
-      borderWidth: 1,
-      minHeight: 42,
-      justifyContent: "center",
-      paddingHorizontal: 18,
-    },
-    topSkipButtonDisabled: {
-      opacity: 0.5,
-    },
-    topSkipButtonPressed: {
-      opacity: 0.72,
-    },
-    topSkipButtonText: {
-      color: theme.colors.textSecondary,
-      fontSize: 15,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-    },
-    card: {
-      alignSelf: "stretch",
-      borderRadius: 28,
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      overflow: "hidden",
-      padding: 24,
-      gap: 14,
-      maxWidth: "100%",
-      width: "100%",
-      ...theme.shadows.card,
-    },
-    iconShell: {
-      width: 56,
-      height: 56,
-      borderRadius: 18,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: theme.colors.surfaceMuted,
+      gap: 7,
     },
     title: {
       color: theme.colors.textPrimary,
-      fontSize: 30,
-      lineHeight: 34,
-      fontFamily: "ClashDisplay-Semibold",
-      fontWeight: "800",
-      letterSpacing: -0.8,
+      fontFamily: F.bold,
+      fontSize: 24,
+      letterSpacing: -0.4,
+      lineHeight: 28,
     },
     subtitle: {
-      color: theme.colors.textSecondary,
+      color: theme.colors.textMuted,
+      fontFamily: F.regular,
       fontSize: 15,
-      lineHeight: 22,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "600",
-    },
-    emailHint: {
-      color: theme.colors.textSecondary,
-      fontSize: 14,
-      lineHeight: 20,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "600",
-    },
-    emailError: {
-      color: theme.colors.error,
-      fontSize: 13,
-      lineHeight: 18,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "600",
+      lineHeight: 21,
+      marginBottom: 8,
     },
     inputShell: {
-      minHeight: 58,
-      borderRadius: 18,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      backgroundColor: theme.colors.surfaceMuted,
-      flexDirection: "row",
       alignItems: "center",
+      backgroundColor: theme.colors.surface,
+      borderColor: theme.colors.borderSoft,
+      borderRadius: 14,
+      borderWidth: 1,
+      flexDirection: "row",
+      minHeight: 52,
+      paddingHorizontal: 14,
+    },
+    codeInputShell: {
+      alignItems: "center",
+      backgroundColor: theme.colors.surfaceStrong,
+      borderColor: theme.colors.border,
+      borderRadius: 14,
+      borderWidth: 1.5,
+      flexDirection: "row",
+      minHeight: 56,
       paddingHorizontal: 16,
+      ...theme.shadows.softCard,
     },
     input: {
-      flex: 1,
-      minWidth: 0,
       color: theme.colors.textPrimary,
-      fontSize: 16,
-      lineHeight: 22,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "600",
-      letterSpacing: 0,
+      flex: 1,
+      fontFamily: F.medium,
+      fontSize: 18,
+      minWidth: 0,
       paddingVertical: 12,
     },
+    codeInput: {
+      color: theme.colors.textPrimary,
+      flex: 1,
+      fontFamily: F.bold,
+      fontSize: 20,
+      letterSpacing: 1.2,
+      minWidth: 0,
+      paddingVertical: 12,
+      textTransform: "uppercase",
+    },
     previewRow: {
-      flexDirection: "row",
       alignItems: "center",
+      flexDirection: "row",
       gap: 8,
     },
     coachCard: {
-      flexDirection: "row",
       alignItems: "center",
-      gap: 12,
-      borderRadius: 18,
+      backgroundColor: theme.colors.surface,
+      borderColor: theme.colors.borderSoft,
+      borderRadius: 14,
       borderWidth: 1,
-      borderColor: theme.colors.primary,
-      backgroundColor: theme.colors.surfaceMuted,
+      flexDirection: "row",
+      gap: 12,
       padding: 12,
     },
     coachAvatar: {
-      width: 48,
-      height: 48,
-      borderRadius: 24,
       backgroundColor: theme.colors.surfaceStrong,
+      borderRadius: 22,
+      height: 44,
+      width: 44,
     },
     coachAvatarFallback: {
       alignItems: "center",
@@ -506,9 +511,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     coachAvatarInitial: {
       color: theme.colors.primary,
-      fontSize: 22,
-      fontFamily: "ClashDisplay-Semibold",
-      fontWeight: "800",
+      fontFamily: F.bold,
+      fontSize: 18,
     },
     coachCopy: {
       flex: 1,
@@ -516,25 +520,22 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     coachJoining: {
       color: theme.colors.textMuted,
+      fontFamily: F.medium,
       fontSize: 12,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+      letterSpacing: 0.4,
       textTransform: "uppercase",
-      letterSpacing: 1,
     },
     coachName: {
       color: theme.colors.textPrimary,
-      fontSize: 18,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+      fontFamily: F.bold,
+      fontSize: 16,
       marginTop: 2,
     },
     hint: {
       color: theme.colors.textMuted,
+      fontFamily: F.regular,
       fontSize: 13,
       lineHeight: 18,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "600",
     },
     hintValid: {
       color: theme.colors.success,
@@ -542,84 +543,59 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     hintError: {
       color: theme.colors.error,
     },
-    errorCard: {
-      borderRadius: 14,
-      backgroundColor: theme.colors.errorSoft,
-      paddingHorizontal: 14,
-      paddingVertical: 10,
-    },
-    errorText: {
+    fieldError: {
       color: theme.colors.error,
+      fontFamily: F.medium,
       fontSize: 14,
       lineHeight: 20,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "600",
+    },
+    noCodeButton: {
+      alignItems: "center",
+      alignSelf: "stretch",
+      borderColor: theme.colors.borderSoft,
+      borderRadius: 14,
+      borderWidth: 1,
+      justifyContent: "center",
+      marginTop: 8,
+      minHeight: 48,
+      paddingHorizontal: 16,
+    },
+    noCodeButtonDisabled: {
+      opacity: 0.5,
+    },
+    noCodeButtonPressed: {
+      backgroundColor: theme.colors.surface,
+      opacity: 0.92,
+    },
+    noCodeButtonText: {
+      color: theme.colors.textSecondary,
+      fontFamily: F.medium,
+      fontSize: 15,
+      lineHeight: 21,
+      textAlign: "center",
+    },
+    footer: {
+      borderTopColor: theme.colors.borderSoft,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      paddingHorizontal: 24,
+      paddingTop: 12,
     },
     primaryButton: {
-      alignSelf: "stretch",
-      minHeight: 54,
-      borderRadius: 18,
-      backgroundColor: theme.colors.primary,
       alignItems: "center",
+      backgroundColor: theme.colors.primary,
+      borderRadius: 14,
       justifyContent: "center",
-      maxWidth: "100%",
-      overflow: "hidden",
-      paddingHorizontal: 18,
-      width: "100%",
+      minHeight: 52,
     },
     primaryButtonDisabled: {
-      opacity: 0.45,
+      opacity: 0.4,
     },
     primaryButtonPressed: {
       opacity: 0.88,
     },
-    primaryButtonContent: {
-      alignItems: "center",
-      flexDirection: "row",
-      gap: 8,
-      justifyContent: "center",
-      maxWidth: "100%",
-    },
     primaryButtonText: {
       color: theme.colors.surface,
-      flexShrink: 1,
+      fontFamily: F.bold,
       fontSize: 16,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-    },
-    secondaryButton: {
-      alignItems: "center",
-      alignSelf: "stretch",
-      backgroundColor: theme.colors.surfaceMuted,
-      borderColor: theme.colors.border,
-      borderRadius: 18,
-      borderWidth: 1.5,
-      justifyContent: "center",
-      maxWidth: "100%",
-      minHeight: 52,
-      overflow: "hidden",
-      paddingHorizontal: 18,
-      width: "100%",
-    },
-    secondaryButtonDisabled: {
-      opacity: 0.5,
-    },
-    secondaryButtonPressed: {
-      backgroundColor: theme.colors.surfaceStrong,
-      opacity: 0.92,
-    },
-    secondaryButtonContent: {
-      alignItems: "center",
-      flexDirection: "row",
-      gap: 8,
-      justifyContent: "center",
-      maxWidth: "100%",
-    },
-    secondaryButtonText: {
-      color: theme.colors.textPrimary,
-      flexShrink: 1,
-      fontSize: 15,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
     },
   });

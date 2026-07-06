@@ -98,7 +98,7 @@ export function PresaleReserve({
           </h2>
           <p className="mt-3 text-[14.5px] leading-relaxed text-text-secondary">
             Enter your card to lock in the founding rate. You won&apos;t be charged
-            today — billing starts {when ? `on ${when}` : "at launch"} and your
+            today. Billing starts {when ? `on ${when}` : "at launch"} and your
             coaching unlocks the moment it does.
           </p>
 

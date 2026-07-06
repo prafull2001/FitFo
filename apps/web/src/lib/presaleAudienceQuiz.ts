@@ -44,10 +44,11 @@ export const PRESALE_AUDIENCE_QUIZ: PresaleQuizQuestion[] = [
     id: "age",
     prompt: "What's your age range?",
     options: [
-      { value: "18_24", label: "18 to 24" },
-      { value: "25_34", label: "25 to 34" },
-      { value: "35_44", label: "35 to 44" },
-      { value: "45_plus", label: "45+" },
+      { value: "under_18", label: "Under 18" },
+      { value: "18_21", label: "18 to 21" },
+      { value: "22_25", label: "22 to 25" },
+      { value: "26_29", label: "26 to 29" },
+      { value: "30_34", label: "30 to 34" },
     ],
   },
 ];

@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import {
+  Alert,
   Linking,
   Modal,
   Platform,
@@ -48,6 +49,8 @@ interface WorkoutOverviewSheetProps {
   onReorder: (exercises: ActiveExercisePreview[]) => void;
   /** Rename the overall workout. Called with the trimmed, non-empty title. */
   onRename: (title: string) => void;
+  /** Permanently cancel the in-progress session without saving a log. */
+  onDiscard?: () => void;
 }
 
 export default function WorkoutOverviewSheet({
@@ -63,6 +66,7 @@ export default function WorkoutOverviewSheet({
   onBrowseExercises,
   onReorder,
   onRename,
+  onDiscard,
 }: WorkoutOverviewSheetProps) {
   const insets = useDeviceInsets();
   const { height: windowHeight } = useWindowDimensions();
@@ -124,6 +128,24 @@ export default function WorkoutOverviewSheet({
       setAdding(false);
     }
   };
+
+  const handleDiscardPress = useCallback(() => {
+    if (!onDiscard) {
+      return;
+    }
+    Alert.alert(
+      "Discard workout?",
+      "This removes the in-progress session without saving it to your history.",
+      [
+        { text: "Keep workout", style: "cancel" },
+        {
+          text: "Discard",
+          style: "destructive",
+          onPress: onDiscard,
+        },
+      ],
+    );
+  }, [onDiscard]);
 
   const renderItem = useCallback(
     ({
@@ -448,6 +470,18 @@ export default function WorkoutOverviewSheet({
               ListFooterComponent={renderFooter}
               nestedScrollEnabled
             />
+            {onDiscard ? (
+              <Pressable
+                accessibilityLabel="Discard workout"
+                accessibilityRole="button"
+                hitSlop={6}
+                onPress={handleDiscardPress}
+                style={styles.discardBtn}
+              >
+                <Ionicons color={C.error} name="trash-outline" size={16} />
+                <Text style={styles.discardBtnText}>Discard workout</Text>
+              </Pressable>
+            ) : null}
           </Animated.View>
         </View>
       </GestureHandlerRootView>
@@ -852,5 +886,18 @@ const styles = StyleSheet.create({
   },
   addExerciseChevron: {
     marginLeft: "auto",
+  },
+  discardBtn: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 8,
+    justifyContent: "center",
+    marginTop: 4,
+    paddingVertical: 12,
+  },
+  discardBtnText: {
+    color: C.error,
+    fontFamily: F.bold,
+    fontSize: 14,
   },
 });

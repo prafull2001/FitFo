@@ -1198,28 +1198,14 @@ export function SavedWorkoutsScreen({
   ]);
 
   const hubQuickLinks = useMemo(() => {
-    const links: HubQuickLink[] = [
-      {
-        hasNotif: savedHasNotif,
-        iconName: "folder-outline",
-        label: "Saved workouts",
-        onPress: onOpenSavedList,
-        subtitle: "Browse, import, and manage routines",
-      },
-      {
-        iconName: "albums-outline",
-        label: "Custom program",
-        onPress: onBuildCustomProgram,
-        subtitle: "Build your weekly training plan",
-      },
-    ];
+    const links: HubQuickLink[] = [];
     if (onOpenProgress) {
       links.push({
         hasNotif: progressHasNotif,
         iconName: "bar-chart-outline",
         label: "Progress",
         onPress: onOpenProgress,
-        subtitle: "Charts, PRs, and workout history",
+        subtitle: "Charts, PRs, and volume trends",
       });
     }
     if (onOpenRecovery) {
@@ -1231,6 +1217,19 @@ export function SavedWorkoutsScreen({
         subtitle: "Muscle freshness and readiness",
       });
     }
+    links.push({
+      hasNotif: savedHasNotif,
+      iconName: "folder-outline",
+      label: "Library",
+      onPress: onOpenSavedList,
+      subtitle: "Saved workouts and past sessions",
+    });
+    links.push({
+      iconName: "albums-outline",
+      label: "Custom program",
+      onPress: onBuildCustomProgram,
+      subtitle: "Build your weekly training plan",
+    });
     return links;
   }, [
     onBuildCustomProgram,

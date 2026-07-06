@@ -530,8 +530,11 @@ export function FitnessProfileScreen({
         );
       case "sex":
       case "experience":
-      case "trainingSplit":
         return true;
+      case "trainingSplit":
+        return (
+          trainingSplit !== "custom" || customSplitNotes.trim().length > 0
+        );
       default:
         return false;
     }
@@ -547,6 +550,8 @@ export function FitnessProfileScreen({
     instagramLookup.preview?.status,
     availableEquipment.length,
     selectedGoals.length,
+    customSplitNotes,
+    trainingSplit,
   ]);
 
   const updateUnitSystem = (next: MeasurementUnitSystem) => {
@@ -853,7 +858,12 @@ export function FitnessProfileScreen({
           onPress={() => openEditor("trainingSplit")}
           styles={styles}
           theme={theme}
-          value={labelForValue(trainingSplitOptions, currentPayload.training_split)}
+          value={
+            currentPayload.training_split === "custom" &&
+            currentPayload.custom_split_notes?.trim()
+              ? `Custom · ${currentPayload.custom_split_notes.trim()}`
+              : labelForValue(trainingSplitOptions, currentPayload.training_split)
+          }
         />
       </View>
     </ScrollView>
@@ -1143,12 +1153,17 @@ export function FitnessProfileScreen({
                 <TextInput
                   multiline
                   onChangeText={setCustomSplitNotes}
-                  placeholder="Describe your weekly split"
+                  placeholder="e.g. Push Mon, Pull Wed, Legs Fri"
                   placeholderTextColor={theme.colors.textMuted}
                   selectionColor={theme.colors.primary}
                   style={styles.notesInput}
                   value={customSplitNotes}
                 />
+                {customSplitNotes.trim().length === 0 ? (
+                  <Text style={styles.fieldHint}>
+                    Add a short description so we can save your custom split.
+                  </Text>
+                ) : null}
               </View>
             ) : null}
           </View>
@@ -1557,6 +1572,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "900",
       letterSpacing: 0.9,
       textTransform: "uppercase",
+    },
+    fieldHint: {
+      color: theme.colors.textMuted,
+      fontFamily: "Satoshi-Regular",
+      fontSize: 12,
+      lineHeight: 17,
+      marginTop: 8,
     },
     birthDateRow: {
       flexDirection: "row",

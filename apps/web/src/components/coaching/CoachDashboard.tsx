@@ -2085,7 +2085,7 @@ function WeeklyCheckInDetailModal({
               ))}
             </div>
           ) : (
-            <EmptyNote>No progress photo for this check-in.</EmptyNote>
+            <EmptyNote>No progress photos for this check-in.</EmptyNote>
           )}
 
           <div className="space-y-2 text-sm text-text-secondary">
@@ -2176,8 +2176,8 @@ function CheckinsTab({
 
       <ProfileCard title="Check-in frequency">
         <p className="mb-3 text-sm text-text-secondary">
-          How often this client should submit progress photos and weight in the app. Defaults to
-          weekly until you change it.
+          How often this client should submit progress photos, weight, and notes in the app.
+          Defaults to weekly until you change it.
         </p>
         <div className="flex flex-wrap gap-2">
           {[

@@ -138,6 +138,11 @@ export function ExercisePickerSheet({
     [results],
   );
 
+  const trimmedQuery = query.trim();
+  const showCustomAdd =
+    trimmedQuery.length > 0 &&
+    !results.some((entry) => entry.name.toLowerCase() === trimmedQuery.toLowerCase());
+
   const handleSelectEntry = (entry: CatalogExercise) => {
     const defaults = getCatalogExerciseDefaults(entry);
     setSelectedEntry(entry);
@@ -348,12 +353,12 @@ export function ExercisePickerSheet({
                   <TextInput
                     value={query}
                     onChangeText={setQuery}
-                    placeholder="Search exercises"
+                    placeholder="Search or type a custom exercise"
                     placeholderTextColor={theme.colors.textMuted}
                     style={styles.searchInput}
                     returnKeyType="search"
                   />
-                  {query.trim() ? (
+                  {trimmedQuery ? (
                     <Pressable
                       onPress={handleAddCustom}
                       disabled={isSavingCustom}
@@ -361,7 +366,7 @@ export function ExercisePickerSheet({
                       hitSlop={6}
                     >
                       <Text style={styles.useCustomBtnText}>
-                        {isSavingCustom ? "Saving…" : "Save"}
+                        {isSavingCustom ? "Saving…" : "Add custom"}
                       </Text>
                     </Pressable>
                   ) : null}
@@ -373,11 +378,29 @@ export function ExercisePickerSheet({
                   keyboardShouldPersistTaps="handled"
                   showsVerticalScrollIndicator={false}
                 >
-                  {results.length === 0 ? (
+                  {showCustomAdd ? (
+                    <Pressable
+                      onPress={handleAddCustom}
+                      disabled={isSavingCustom}
+                      style={styles.customAddRow}
+                    >
+                      <Ionicons color={theme.colors.primary} name="add-circle-outline" size={20} />
+                      <View style={styles.optionCopy}>
+                        <Text style={styles.customAddTitle}>
+                          Add "{trimmedQuery}" as custom exercise
+                        </Text>
+                        <Text style={styles.customAddHint}>
+                          Saved to your account when signed in
+                        </Text>
+                      </View>
+                      <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
+                    </Pressable>
+                  ) : null}
+                  {results.length === 0 && !showCustomAdd ? (
                     <View style={styles.emptyState}>
                       <Text style={styles.emptyTitle}>No matches</Text>
                       <Text style={styles.emptyBody}>
-                        Try another muscle group or type a custom name and tap Save.
+                        Try another muscle group or type a custom name and tap Add custom.
                       </Text>
                     </View>
                   ) : (
@@ -555,6 +578,28 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: F.bold,
       fontSize: 12,
       color: theme.colors.surface,
+    },
+    customAddRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingVertical: 12,
+      paddingHorizontal: 10,
+      borderRadius: 16,
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: theme.colors.primary,
+      marginBottom: 8,
+    },
+    customAddTitle: {
+      fontFamily: F.bold,
+      fontSize: 14,
+      color: theme.colors.textPrimary,
+    },
+    customAddHint: {
+      fontFamily: F.regular,
+      fontSize: 12,
+      color: theme.colors.textMuted,
     },
     listScroll: {
       maxHeight: 360,

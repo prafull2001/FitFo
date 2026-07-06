@@ -90,7 +90,7 @@ export function PresaleReserveCheckout({
           <span className="font-semibold text-text-primary">
             {reservingFor ? `${reservingFor}'s` : "this"} coaching group
           </span>
-          . Charged today — access unlocks right after checkout.
+          . Charged today. Access unlocks right after checkout.
         </>
       ) : (
         <>

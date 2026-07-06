@@ -38,24 +38,18 @@ export function getFirstHubTipModalBody(sex: OnboardingSex | null): string {
   return `${HUB_TIP_INTRO}\n\nTap the Saved Workouts card to open your library.`;
 }
 
-export function getSavedWorkoutsCoachmarkTitle(sex: OnboardingSex | null): string {
-  if (sex === "female") {
-    return "Tap Saved Workouts";
-  }
-  if (sex === "male") {
-    return "Tap Saved Workouts";
-  }
-  return "Tap Saved Workouts";
+export function getSavedWorkoutsCoachmarkTitle(_sex: OnboardingSex | null): string {
+  return "Tap Library";
 }
 
 export function getSavedWorkoutsCoachmarkBody(sex: OnboardingSex | null): string {
   if (sex === "female") {
-    return "Your Nicolette leg day is already saved. Tap here to open it.";
+    return "Your Nicolette leg day is ready. Tap here to open your library.";
   }
   if (sex === "male") {
-    return "Your Nuno push workout is already saved. Tap here to open it.";
+    return "Your Nuno push workout is ready. Tap here to open your library.";
   }
-  return "Your workout is already saved. Tap here to open it.";
+  return "Your workout is ready. Tap here to open your library.";
 }
 
 export function getFirstHubTipStorageKey(profileId: string): string {

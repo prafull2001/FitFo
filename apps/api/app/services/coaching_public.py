@@ -29,7 +29,7 @@ _PRESALE_AUDIENCE_QUIZ: Dict[str, frozenset[str]] = {
     "goal": frozenset({"build_muscle", "lose_fat", "get_stronger", "general_fitness"}),
     "frequency": frozenset({"0_2", "3_4", "5_plus"}),
     "experience": frozenset({"beginner", "intermediate", "advanced"}),
-    "age": frozenset({"18_24", "25_34", "35_44", "45_plus"}),
+    "age": frozenset({"under_18", "18_21", "22_25", "26_29", "30_34"}),
     # Legacy quiz key — still accepted on older lead rows.
     "blocker": frozenset({"need_plan", "consistency", "nutrition", "not_sure"}),
 }

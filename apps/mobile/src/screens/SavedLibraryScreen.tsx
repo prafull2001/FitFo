@@ -37,32 +37,44 @@ import {
 import {
   getScheduleLabelForSaved,
 } from "../lib/stats";
+import {
+  WorkoutHistoryList,
+  type WorkoutHistoryMeasureRect,
+} from "../components/WorkoutHistoryList";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
+  CompletedWorkoutRecord,
   MuscleGroup,
   SavedRoutinePreview,
 } from "../types";
 
-export type SavedLibraryMeasureRect = {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-};
+export type SavedLibraryMeasureRect = WorkoutHistoryMeasureRect;
 
 interface SavedLibraryScreenProps {
-  error: string | null;
+  completedWorkouts: CompletedWorkoutRecord[];
+  deletingCompletedWorkoutId?: string | null;
+  historyError: string | null;
+  historyIsLoading: boolean;
   importedWorkouts: SavedRoutinePreview[];
-  isLoading: boolean;
   onAddWorkout: () => void;
   onBack: () => void;
-  onOpenWorkout: (routine: SavedRoutinePreview) => void;
+  onDeleteCompletedSession?: (
+    workout: CompletedWorkoutRecord,
+  ) => Promise<void>;
+  onOpenCompletedWorkout: (workout: CompletedWorkoutRecord) => void;
+  onOpenSavedWorkout: (routine: SavedRoutinePreview) => void;
   onRemoveWorkout: (savedWorkoutId: string) => void;
-  onRetry: () => void;
+  onRetryHistory: () => void;
+  onRetrySaved: () => void;
+  onScheduleAgain?: (workout: CompletedWorkoutRecord) => void;
   onScheduleWorkout: (routine: SavedRoutinePreview) => void;
+  onStartFromCompleted?: (workout: CompletedWorkoutRecord) => void;
   onStartSession: (routine?: SavedRoutinePreview) => void;
   /** When set, the matching saved row is measured for hub tour coachmarks. */
   onStarterDemoCardMeasured?: (rect: SavedLibraryMeasureRect | null) => void;
+  savedError: string | null;
+  savedIsLoading: boolean;
+  schedulingWorkoutId?: string | null;
   scheduledWorkouts: SavedRoutinePreview[];
   /** Normalized against saved row titles for demo highlight measurement. */
   starterDemoTitle?: string | null;
@@ -491,17 +503,27 @@ function LibraryWorkoutCard({
 }
 
 export function SavedLibraryScreen({
-  error,
+  completedWorkouts,
+  deletingCompletedWorkoutId = null,
+  historyError,
+  historyIsLoading,
   importedWorkouts,
-  isLoading,
   onAddWorkout,
   onBack,
-  onOpenWorkout,
+  onDeleteCompletedSession,
+  onOpenCompletedWorkout,
+  onOpenSavedWorkout,
   onRemoveWorkout,
-  onRetry,
+  onRetryHistory,
+  onRetrySaved,
+  onScheduleAgain,
   onScheduleWorkout,
+  onStartFromCompleted,
   onStartSession,
   onStarterDemoCardMeasured,
+  savedError,
+  savedIsLoading,
+  schedulingWorkoutId = null,
   scheduledWorkouts,
   starterDemoTitle,
   themeMode = "light",
@@ -630,9 +652,9 @@ export function SavedLibraryScreen({
 
         <View style={styles.titleBlock}>
           <Text style={[styles.eyebrow, { color: accent }]}>LIBRARY</Text>
-          <Text style={styles.title}>Saved Workouts</Text>
+          <Text style={styles.title}>Library</Text>
           <Text style={styles.subtitle}>
-            Your saved programs, imports, and drafts.
+            Saved programs, imports, and every session you&apos;ve logged.
           </Text>
         </View>
 
@@ -647,7 +669,7 @@ export function SavedLibraryScreen({
             <View style={styles.searchInputWrap}>
               {!searchQuery ? (
                 <Text pointerEvents="none" style={styles.searchPlaceholder}>
-                  Search saved workouts...
+                  Search library...
                 </Text>
               ) : null}
               <TextInput
@@ -729,87 +751,137 @@ export function SavedLibraryScreen({
             { paddingBottom: scrollBottomPad },
           ]}
         >
-        {isLoading ? (
+        {savedIsLoading && importedWorkouts.length === 0 ? (
         <FeedbackCard
           body="Pulling your saved routines from your Fitfo account."
           isLoading
           theme={theme}
-          title="Loading workouts"
+          title="Loading saved workouts"
         />
-      ) : error ? (
+      ) : savedError && importedWorkouts.length === 0 ? (
         <FeedbackCard
           actionLabel="Try Again"
-          body={error}
+          body={savedError}
           icon="alert-circle-outline"
-          onAction={onRetry}
+          onAction={onRetrySaved}
           theme={theme}
           title="Couldn't load saved workouts"
         />
-      ) : importedWorkouts.length === 0 ? (
-        <View style={styles.emptyStateCard}>
-          <Text style={styles.emptyStateTitle}>No saved workouts yet</Text>
-          <Text style={styles.emptyStateBody}>
-            Your imported routines and manual drafts will live here once you
-            save them.
-          </Text>
-          <Pressable
-            onPress={onAddWorkout}
-            style={({ pressed }) => [
-              styles.emptyCta,
-              { backgroundColor: accent },
-              pressed ? styles.actionPressed : null,
-            ]}
-          >
-            <Ionicons color="#FFFFFF" name="add" size={16} />
-            <Text style={styles.emptyCtaText}>Add a workout</Text>
-          </Pressable>
-        </View>
-      ) : filteredWorkouts.length === 0 ? (
-        <View style={styles.emptyStateCard}>
-          <View style={styles.emptyStateIcon}>
-            <Ionicons color={accent} name="funnel-outline" size={20} />
-          </View>
-          <Text style={styles.emptyStateTitle}>No matches</Text>
-          <Text style={styles.emptyStateBody}>
-            Try a different search term or filter.
-          </Text>
-        </View>
-      ) : (
-        filteredWorkouts.map((routine) => {
-          const key =
-            routine.savedWorkoutId || routine.workoutId || routine.id;
-          const scheduleLabel = key
-            ? getScheduleLabelForSaved(routine, scheduledWorkouts)
-            : null;
-          const isStarterRow =
-            starterKey.length > 0 &&
-            routine.title.trim().toLowerCase() === starterKey;
-          const isInProgress = isManualWorkoutInProgress(routine);
-          return (
-            <View key={routine.id} style={{ width: "100%" }}>
-              <LibraryWorkoutCard
-                isDraft={isInProgress}
-                onEdit={() => onOpenWorkout(routine)}
-                onMore={() => onScheduleWorkout(routine)}
-                onOpen={() => onOpenWorkout(routine)}
-                onRemove={
-                  routine.savedWorkoutId
-                    ? () =>
-                        onRemoveWorkout(routine.savedWorkoutId || routine.id)
-                    : undefined
-                }
-                onStart={() => onStartSession(routine)}
-                onStartButtonMeasured={
-                  isStarterRow ? onStarterDemoCardMeasured : undefined
-                }
-                routine={routine}
-                scheduleLabel={scheduleLabel}
-                theme={theme}
-              />
+      ) : null}
+
+      {!savedIsLoading && !savedError ? (
+        <>
+          <Text style={styles.sectionLabel}>Saved workouts</Text>
+          {importedWorkouts.length === 0 ? (
+            <View style={styles.sectionEmptyCard}>
+              <Text style={styles.sectionEmptyTitle}>No saved workouts yet</Text>
+              <Text style={styles.sectionEmptyBody}>
+                Imported routines and manual drafts will show up here.
+              </Text>
+              <Pressable
+                onPress={onAddWorkout}
+                style={({ pressed }) => [
+                  styles.emptyCta,
+                  { backgroundColor: accent },
+                  pressed ? styles.actionPressed : null,
+                ]}
+              >
+                <Ionicons color="#FFFFFF" name="add" size={16} />
+                <Text style={styles.emptyCtaText}>Add a workout</Text>
+              </Pressable>
             </View>
-          );
-        })
-      )}
+          ) : filteredWorkouts.length === 0 ? (
+            <View style={styles.sectionEmptyCard}>
+              <View style={styles.emptyStateIcon}>
+                <Ionicons color={accent} name="funnel-outline" size={20} />
+              </View>
+              <Text style={styles.sectionEmptyTitle}>No saved matches</Text>
+              <Text style={styles.sectionEmptyBody}>
+                Try a different search term or filter.
+              </Text>
+            </View>
+          ) : (
+            filteredWorkouts.map((routine) => {
+              const key =
+                routine.savedWorkoutId || routine.workoutId || routine.id;
+              const scheduleLabel = key
+                ? getScheduleLabelForSaved(routine, scheduledWorkouts)
+                : null;
+              const isStarterRow =
+                starterKey.length > 0 &&
+                routine.title.trim().toLowerCase() === starterKey;
+              const isInProgress = isManualWorkoutInProgress(routine);
+              return (
+                <View key={routine.id} style={{ width: "100%" }}>
+                  <LibraryWorkoutCard
+                    isDraft={isInProgress}
+                    onEdit={() => onOpenSavedWorkout(routine)}
+                    onMore={() => onScheduleWorkout(routine)}
+                    onOpen={() => onOpenSavedWorkout(routine)}
+                    onRemove={
+                      routine.savedWorkoutId
+                        ? () =>
+                            onRemoveWorkout(routine.savedWorkoutId || routine.id)
+                        : undefined
+                    }
+                    onStart={() => onStartSession(routine)}
+                    onStartButtonMeasured={
+                      isStarterRow ? onStarterDemoCardMeasured : undefined
+                    }
+                    routine={routine}
+                    scheduleLabel={scheduleLabel}
+                    theme={theme}
+                  />
+                </View>
+              );
+            })
+          )}
+        </>
+      ) : null}
+
+      {historyIsLoading && completedWorkouts.length === 0 ? (
+        <FeedbackCard
+          body="Pulling your workout history from your Fitfo account."
+          isLoading
+          theme={theme}
+          title="Loading history"
+        />
+      ) : historyError && completedWorkouts.length === 0 ? (
+        <FeedbackCard
+          actionLabel="Try Again"
+          body={historyError}
+          icon="alert-circle-outline"
+          onAction={onRetryHistory}
+          theme={theme}
+          title="Couldn't load workout history"
+        />
+      ) : null}
+
+      {!historyIsLoading && !historyError ? (
+        <>
+          <Text style={styles.sectionLabel}>Past sessions</Text>
+          {completedWorkouts.length === 0 ? (
+            <View style={styles.sectionEmptyCard}>
+              <Text style={styles.sectionEmptyTitle}>No workouts logged yet</Text>
+              <Text style={styles.sectionEmptyBody}>
+                Complete your first session and it will show up here.
+              </Text>
+            </View>
+          ) : (
+            <WorkoutHistoryList
+              deletingCompletedWorkoutId={deletingCompletedWorkoutId}
+              onDeleteCompletedSession={onDeleteCompletedSession}
+              onOpenWorkout={onOpenCompletedWorkout}
+              onScheduleAgain={onScheduleAgain}
+              onStartFromCompleted={onStartFromCompleted}
+              schedulingWorkoutId={schedulingWorkoutId}
+              searchQuery={searchQuery}
+              themeMode={themeMode}
+              workouts={completedWorkouts}
+            />
+          )}
+        </>
+      ) : null}
       </ScrollView>
       </View>
     </View>
@@ -1348,6 +1420,41 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 13,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
+    },
+    sectionLabel: {
+      color: theme.colors.textMuted,
+      fontSize: 11,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 1.1,
+      textTransform: "uppercase",
+      marginTop: 4,
+    },
+    sectionEmptyCard: {
+      borderRadius: 20,
+      backgroundColor: theme.colors.surface,
+      padding: 20,
+      alignItems: "center",
+      gap: 8,
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
+      ...theme.shadows.card,
+    },
+    sectionEmptyTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 17,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      textAlign: "center",
+    },
+    sectionEmptyBody: {
+      color: theme.colors.textSecondary,
+      fontSize: 13,
+      lineHeight: 19,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      textAlign: "center",
     },
   });
 

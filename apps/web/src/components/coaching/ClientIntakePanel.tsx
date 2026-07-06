@@ -50,13 +50,13 @@ export function ClientIntakePanel({
   intake,
   mobile,
   weight,
-  weeklyCheckIns,
+  weeklyCheckIns = [],
   progressPhotos,
 }: {
   intake: ClientIntakeResponse | null;
   mobile: ClientMobileProfile | null;
   weight: ClientDeepDive["weight"];
-  weeklyCheckIns: Record<string, unknown>[];
+  weeklyCheckIns?: Record<string, unknown>[];
   progressPhotos?: { url?: string | null; angle?: string | null; taken_at?: string | null }[];
 }) {
   const summary = buildClientIntakeSummary(intake, mobile, weight);
@@ -116,7 +116,7 @@ export function ClientIntakePanel({
       {photos.length > 0 ? (
         <div className="rounded-lg border border-border-soft bg-surface-muted/60 p-4">
           <p className="text-[10px] font-bold uppercase tracking-wide text-text-muted">
-            Photos &amp; videos
+            Progress photos
           </p>
           <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
             {photos.map((photo) => (
@@ -138,8 +138,6 @@ export function ClientIntakePanel({
             ))}
           </div>
         </div>
-      ) : summary.hasIntake ? (
-        <p className="text-xs text-text-muted">No starting photos or check-in media yet.</p>
       ) : null}
     </section>
   );

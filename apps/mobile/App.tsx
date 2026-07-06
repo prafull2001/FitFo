@@ -1437,9 +1437,8 @@ export default function App() {
     isAccountBillingBypass ||
     isServerProBypass ||
     revenueCat.hasPro;
-  // Freemium: `hasProAccess` / `hasBillingAccess` mean "this user pays for Fitfo
-  // Pro" and gate premium features. They no longer gate the app itself — that is
-  // `hasAppAccess` below, which is true for anyone who finished onboarding.
+  // `hasProAccess` / `hasBillingAccess` gate premium features. Main app entry
+  // requires finishing onboarding steps, then Pro (or an explicit "continue free").
   const isPro = hasProAccess;
   const hasBillingAccess = hasProAccess;
   const activationAnalyticsContext = useMemo(
@@ -1456,17 +1455,6 @@ export default function App() {
   const needsUsername = Boolean(
     currentUser && userPastOnboarding && !currentUser.username?.trim(),
   );
-  // Freemium: a user can tap "keep using Fitfo free" on the Pro screen to enter
-  // the app without paying, so the Pro page never traps them. Persisted per user.
-  const [freeAppAccessGranted, setFreeAppAccessGranted] = useState(false);
-  // Freemium gate: the app is free to use once a user finishes onboarding and
-  // picks a username (or explicitly continues free). Fitfo Pro is sold via
-  // contextual upgrade prompts, not a hard wall, so this is decoupled from
-  // `hasProAccess`.
-  const hasAppAccess =
-    Boolean(currentUser) &&
-    (userPastOnboarding || freeAppAccessGranted) &&
-    !needsUsername;
   // One-time v2 welcome + missing-info wizard for pre-v2 users. Gated by the
   // hydrated state machine (not live profile fields) and suppressed during the
   // brand-new signup flow.
@@ -1475,6 +1463,19 @@ export default function App() {
     v2MigrationState === "needed" &&
     !isOnboardingReviewVisible &&
     !pendingInstagramOnboarding;
+  // Persisted when the user taps "continue free" on the post-onboarding paywall.
+  const [freeAppAccessGranted, setFreeAppAccessGranted] = useState(false);
+  const onboardingSetupComplete =
+    Boolean(currentUser) &&
+    userPastOnboarding &&
+    !needsUsername &&
+    !pendingInstagramOnboarding &&
+    !pendingCommunityJoin &&
+    !pendingOnboardingReview &&
+    !needsV2Migration &&
+    !isOnboardingReviewVisible;
+  const hasPassedPaywallGate = hasProAccess || freeAppAccessGranted;
+  const hasAppAccess = onboardingSetupComplete && hasPassedPaywallGate;
   const onboardingReviewPayload = useMemo(
     () => getOnboardingReviewPayload(currentUser, authLandingOnboardingPayload),
     [authLandingOnboardingPayload, currentUser],
@@ -2949,6 +2950,14 @@ export default function App() {
     }
   }, [currentUser?.id]);
 
+  const handleBackFromCommunityJoin = useCallback(() => {
+    setCommunityJoinError(null);
+    setIsClaimingCommunity(false);
+    setIsFirstWorkoutPromptVisible(false);
+    setPendingCommunityJoin(false);
+    setPendingInstagramOnboarding(true);
+  }, []);
+
   const handleCompleteOnboardingReview = useCallback(() => {
     if (currentUser?.id) {
       void markOnboardingReviewCompleted(currentUser.id);
@@ -3076,7 +3085,13 @@ export default function App() {
       // If the user picked or changed a username during onboarding, claim it
       // with the final profile save. If it races / fails (409, etc), we
       // silently swallow so the existing username fallback flow can handle it.
-      let finalProfile = response.profile;
+      let finalProfile: UserProfile = {
+        ...response.profile,
+        instagram_handle:
+          response.profile.instagram_handle ?? profile.instagram_handle ?? null,
+        instagram_status:
+          response.profile.instagram_status ?? profile.instagram_status ?? null,
+      };
       if (
         proposedUsername &&
         finalProfile.username?.trim().toLowerCase() !== proposedUsername
@@ -3085,7 +3100,19 @@ export default function App() {
           const usernameResponse = await saveUsername(token, {
             username: proposedUsername,
           });
-          finalProfile = usernameResponse.profile;
+          finalProfile = {
+            ...usernameResponse.profile,
+            instagram_handle:
+              usernameResponse.profile.instagram_handle ??
+              finalProfile.instagram_handle ??
+              profile.instagram_handle ??
+              null,
+            instagram_status:
+              usernameResponse.profile.instagram_status ??
+              finalProfile.instagram_status ??
+              profile.instagram_status ??
+              null,
+          };
           posthog.capture("username_created", {
             user_id: finalProfile.id,
             username: finalProfile.username ?? proposedUsername,
@@ -3472,6 +3499,7 @@ export default function App() {
       !completedWorkoutsLoaded ||
       pendingOnboardingReview ||
       pendingCommunityJoin ||
+      pendingInstagramOnboarding ||
       completedWorkouts.length > 0 ||
       activeSession ||
       isActiveWorkoutVisible ||
@@ -3502,6 +3530,7 @@ export default function App() {
     isActiveWorkoutVisible,
     isFirstWorkoutPromptVisible,
     pendingCommunityJoin,
+    pendingInstagramOnboarding,
     pendingOnboardingReview,
   ]);
 
@@ -5417,7 +5446,8 @@ export default function App() {
 
       setActiveSession(null);
       setIsActiveWorkoutVisible(false);
-      setActiveTab("logs");
+      setActiveTab("saved");
+      setIsSavedLibraryVisible(true);
       void LiveWorkoutActivity.end();
 
       if (finishedCoachKey) {
@@ -5869,8 +5899,15 @@ export default function App() {
         baseProfile,
         accessToken,
       );
-      await storeAuthSession(accessToken, finalProfile);
-      setCurrentUser(finalProfile);
+      const mergedProfile: UserProfile = {
+        ...finalProfile,
+        instagram_handle:
+          finalProfile.instagram_handle ?? baseProfile.instagram_handle ?? null,
+        instagram_status:
+          finalProfile.instagram_status ?? baseProfile.instagram_status ?? null,
+      };
+      await storeAuthSession(accessToken, mergedProfile);
+      setCurrentUser(mergedProfile);
       // A freshly-onboarded v2 user already provided everything — mark the
       // migration done so the welcome/re-ask wizard never shows for them.
       void AsyncStorage.setItem(
@@ -5954,10 +5991,14 @@ export default function App() {
           instagram_handle: handle,
           instagram_status: instagramStatus,
         });
-        const nextProfile = {
+        const nextProfile: UserProfile = {
           ...response.profile,
           instagram_handle: response.profile.instagram_handle ?? handle,
+          instagram_status:
+            instagramStatus ?? response.profile.instagram_status ?? null,
         };
+        setCurrentUser(nextProfile);
+        await storeAuthSession(accessToken, nextProfile);
         posthog.capture("instagram_handle_added", {
           user_id: nextProfile.id,
           instagram_handle: handle,
@@ -6850,6 +6891,27 @@ export default function App() {
     setIsActiveWorkoutVisible(true);
   }, [activeSession]);
 
+  const handleDiscardActiveWorkout = useCallback(() => {
+    if (!activeSession) {
+      return;
+    }
+
+    const discardedCoachKey = String(activeSession.startedAt);
+    if (currentUser?.id) {
+      void clearStoredActiveSession(currentUser.id);
+    }
+    setActiveSession(null);
+    setIsActiveWorkoutVisible(false);
+    void LiveWorkoutActivity.end();
+    setCoachMessagesByStartedAt((prev) => {
+      if (!(discardedCoachKey in prev)) {
+        return prev;
+      }
+      const { [discardedCoachKey]: _removed, ...rest } = prev;
+      return rest;
+    });
+  }, [activeSession, currentUser?.id]);
+
   useEffect(() => {
     const maybeOpenActiveWorkout = (url: string | null | undefined) => {
       if (!activeSession || !isLiveWorkoutDeepLink(url)) {
@@ -7218,6 +7280,7 @@ export default function App() {
           onTimerStateChange={handleActiveSessionTimerUpdate}
           onSetLogged={handleActiveSetLogged}
           onRenameWorkout={handleActiveSessionRename}
+          onDiscard={handleDiscardActiveWorkout}
           onFinish={handleFinishWorkout}
           onHubTourFinishButtonMeasured={(rect) => {
             if (hubTourStep === "finish_workout") {
@@ -7478,6 +7541,7 @@ export default function App() {
           onRemoveWorkout={handleRemoveSavedWorkout}
           onOpenCompletedSession={handleOpenCompletedWorkout}
           onResumeWorkout={handleResumeActiveWorkout}
+          onDiscardWorkout={handleDiscardActiveWorkout}
           onRetry={() => {
             if (accessToken) {
               void loadSavedWorkouts(accessToken);
@@ -7510,37 +7574,6 @@ export default function App() {
           onDragRefresh={() => refreshLeaderboardCaches(accessToken)}
           onPress={() => setHubSubpage("leaderboard")}
           showBadge={!storedCustomProgram}
-          themeMode={themeMode}
-        />
-        </View>
-      );
-    }
-
-    if (tab === "logs" && !mainTabPagerMounted) {
-      return (
-        <View style={{ flex: 1, paddingTop: screenTopInset }}>
-        <LogsScreen
-          activeWorkout={activeSession}
-          deletingCompletedWorkoutId={deletingCompletedWorkoutId}
-          error={completedWorkoutsError}
-          isLoading={completedWorkoutsLoading}
-          onBack={() => setActiveTab("saved")}
-          onDeleteCompletedSession={handleDeleteCompletedWorkoutRecord}
-          onOpenCoach={handleOpenCoachChat}
-          onOpenWorkout={handleOpenCompletedWorkout}
-          onResumeWorkout={handleResumeActiveWorkout}
-          onRetry={() => {
-            if (accessToken) {
-              void loadCompletedWorkouts(accessToken);
-            }
-          }}
-          onScheduleAgain={handleRequestScheduleAgainForCompleted}
-          onStartFromCompleted={handleReplayCompletedWorkoutWithPreview}
-          onStartWorkout={handleOpenAddWorkout}
-          schedulingWorkoutId={
-            isSchedulingAgain ? scheduleAgainTarget?.id ?? null : null
-          }
-          workouts={completedWorkouts}
           themeMode={themeMode}
         />
         </View>
@@ -8057,6 +8090,11 @@ export default function App() {
       return true;
     }
 
+    if (pendingCommunityJoin) {
+      handleBackFromCommunityJoin();
+      return true;
+    }
+
     if (!hasAppAccess && hasSeenTrialExplainer) {
       handleContinueFree();
       return true;
@@ -8254,6 +8292,7 @@ export default function App() {
     coachProUnlock,
     coachingHubImmersive,
     currentUser,
+    handleBackFromCommunityJoin,
     handleBackFromInstagramOnboarding,
     handleBackFromOtp,
     handleCancelRetentionClose,
@@ -8301,6 +8340,7 @@ export default function App() {
     isWelcomeBackVisible,
     needsUsername,
     needsV2Migration,
+    pendingCommunityJoin,
     pendingInstagramOnboarding,
     pendingOtpChallenge,
     posthog,
@@ -8508,6 +8548,7 @@ export default function App() {
             <InstagramHandleScreen
               accessToken={accessToken}
               error={instagramError}
+              initialHandle={currentUser?.instagram_handle}
               isSubmitting={isInstagramSubmitting}
               onBack={handleBackFromInstagramOnboarding}
               onContinue={handleInstagramOnboardingContinue}
@@ -8529,6 +8570,7 @@ export default function App() {
               onEmailSaved={handleProfileEmailSaved}
               error={communityJoinError}
               isSubmitting={isClaimingCommunity}
+              onBack={handleBackFromCommunityJoin}
               onClaim={handleClaimCommunityCode}
               onSkip={handleSkipCommunityJoin}
               themeMode={themeMode}
@@ -8539,10 +8581,6 @@ export default function App() {
               themeMode={themeMode}
             />
           ) : isBillingCheckPending && !hasAppAccess ? (
-            // Freemium: the app is free once onboarded, so this billing-check
-            // splash and the paywall branch below are inert for normal users
-            // (`hasAppAccess` is true here). They remain wired so Pro can still
-            // be surfaced as a pushed upsell rather than a hard wall.
             <View style={styles.loadingScreen}>
               <FitfoLoadingAnimation
                 caption="checking access"
@@ -8554,7 +8592,7 @@ export default function App() {
               {billingCheckShowBuyNow ? (
                 <View style={styles.billingCheckActions}>
                   <Text style={styles.billingCheckHint}>
-                    Taking longer than usual? Fitfo is free — skip Pro and jump in.
+                    Taking longer than usual? Continue to subscribe.
                   </Text>
                   <Pressable
                     accessibilityRole="button"
@@ -8667,34 +8705,6 @@ export default function App() {
                         themeMode={themeMode}
                       />
                     )}
-                  </View>
-                ) : null}
-                {activeTab === "logs" && mainTabPagerMounted ? (
-                  <View style={styles.fullScreenOverlay}>
-                    <LogsScreen
-                      activeWorkout={activeSession}
-                      deletingCompletedWorkoutId={deletingCompletedWorkoutId}
-                      error={completedWorkoutsError}
-                      isLoading={completedWorkoutsLoading}
-                      onBack={() => setActiveTab("saved")}
-                      onDeleteCompletedSession={handleDeleteCompletedWorkoutRecord}
-                      onOpenCoach={handleOpenCoachChat}
-                      onOpenWorkout={handleOpenCompletedWorkout}
-                      onResumeWorkout={handleResumeActiveWorkout}
-                      onRetry={() => {
-                        if (accessToken) {
-                          void loadCompletedWorkouts(accessToken);
-                        }
-                      }}
-                      onScheduleAgain={handleRequestScheduleAgainForCompleted}
-                      onStartFromCompleted={handleReplayCompletedWorkoutWithPreview}
-                      onStartWorkout={handleOpenAddWorkout}
-                      schedulingWorkoutId={
-                        isSchedulingAgain ? scheduleAgainTarget?.id ?? null : null
-                      }
-                      workouts={completedWorkouts}
-                      themeMode={themeMode}
-                    />
                   </View>
                 ) : null}
                 {activeTab === "coach" && mainTabPagerMounted && currentUser ? (
@@ -8979,9 +8989,11 @@ export default function App() {
         visible={hubQuickAccessBaseVisible && isSavedLibraryVisible}
       >
         <SavedLibraryScreen
-          error={savedWorkoutsError}
+          completedWorkouts={completedWorkouts}
+          deletingCompletedWorkoutId={deletingCompletedWorkoutId}
+          historyError={completedWorkoutsError}
+          historyIsLoading={completedWorkoutsLoading}
           importedWorkouts={savedWorkouts}
-          isLoading={savedWorkoutsLoading}
           onAddWorkout={handleOpenAddWorkout}
           onBack={() => {
             setIsSavedLibraryVisible(false);
@@ -8990,21 +9002,34 @@ export default function App() {
               setHubTourCoachRect(null);
             }
           }}
-          onOpenWorkout={handleOpenSavedRoutine}
+          onDeleteCompletedSession={handleDeleteCompletedWorkoutRecord}
+          onOpenCompletedWorkout={handleOpenCompletedWorkout}
+          onOpenSavedWorkout={handleOpenSavedRoutine}
           onRemoveWorkout={handleRemoveSavedWorkout}
-          onRetry={() => {
+          onRetryHistory={() => {
             if (accessToken) {
-              void loadSavedWorkouts(accessToken);
               void loadCompletedWorkouts(accessToken);
             }
           }}
+          onRetrySaved={() => {
+            if (accessToken) {
+              void loadSavedWorkouts(accessToken);
+            }
+          }}
+          onScheduleAgain={handleRequestScheduleAgainForCompleted}
           onScheduleWorkout={handleRequestScheduleSavedWorkout}
+          onStartFromCompleted={handleReplayCompletedWorkoutWithPreview}
           onStartSession={handleStartSessionWithPreview}
           onStarterDemoCardMeasured={(rect) => {
             if (hubTourStep === "library_demo") {
               setHubTourCoachRect(rect);
             }
           }}
+          savedError={savedWorkoutsError}
+          savedIsLoading={savedWorkoutsLoading}
+          schedulingWorkoutId={
+            isSchedulingAgain ? scheduleAgainTarget?.id ?? null : null
+          }
           scheduledWorkouts={hubScheduledRoutinePreviews}
           starterDemoTitle={starterDemoTitle}
           themeMode={themeMode}
@@ -9041,25 +9066,18 @@ export default function App() {
       >
         <LogsScreen
           activeWorkout={activeSession}
-          deletingCompletedWorkoutId={deletingCompletedWorkoutId}
           error={completedWorkoutsError}
           isLoading={completedWorkoutsLoading}
           onBack={() => setHubSubpage(null)}
-          onDeleteCompletedSession={handleDeleteCompletedWorkoutRecord}
           onOpenCoach={handleOpenCoachChat}
-          onOpenWorkout={handleOpenCompletedWorkout}
           onResumeWorkout={handleResumeActiveWorkout}
+          onDiscardWorkout={handleDiscardActiveWorkout}
           onRetry={() => {
             if (accessToken) {
               void loadCompletedWorkouts(accessToken);
             }
           }}
-          onScheduleAgain={handleRequestScheduleAgainForCompleted}
-          onStartFromCompleted={handleReplayCompletedWorkoutWithPreview}
           onStartWorkout={handleOpenAddWorkout}
-          schedulingWorkoutId={
-            isSchedulingAgain ? scheduleAgainTarget?.id ?? null : null
-          }
           themeMode={themeMode}
           variant="modal"
           workouts={completedWorkouts}
@@ -9153,7 +9171,8 @@ export default function App() {
           hasAppAccess &&
           isFirstWorkoutPromptVisible &&
           !pendingOnboardingReview &&
-          !pendingCommunityJoin
+          !pendingCommunityJoin &&
+          !pendingInstagramOnboarding
         }
       />
 

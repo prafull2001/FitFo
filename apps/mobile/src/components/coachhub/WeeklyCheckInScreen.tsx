@@ -13,8 +13,8 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
-import { getTheme, type ThemeMode } from "../../theme";
 import { pickPostPhotoFromLibrary } from "../../lib/pickPostPhoto";
+import { getTheme, type ThemeMode } from "../../theme";
 import {
   getWeeklyCheckInStatus,
   submitWeeklyCheckIn,
@@ -274,7 +274,9 @@ export function WeeklyCheckInScreen({
     setPhotos((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const canSubmit = !submitting && (photos.length > 0 || weight.trim().length > 0);
+  const canSubmit =
+    !submitting &&
+    (photos.length > 0 || weight.trim().length > 0 || notes.trim().length > 0);
 
   const submit = async () => {
     if (!canSubmit) return;
@@ -339,8 +341,8 @@ export function WeeklyCheckInScreen({
           <>
             <Text style={s.lead}>
               {formKind === "edit"
-                ? "Update your weight, photos, or notes for this check-in."
-                : `Send ${coachName} your weight, progress photos, and any notes on your ${
+                ? "Update your weight, progress photos, or notes for this check-in."
+                : `Send ${coachName} your weight, progress photos, and notes for your ${
                     intervalDays === 7
                       ? "weekly"
                       : checkInFrequencyLabel(intervalDays).toLowerCase()

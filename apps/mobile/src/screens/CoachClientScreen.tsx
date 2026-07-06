@@ -58,6 +58,10 @@ function gnum(row: Row | null | undefined, key: string): number | null {
   const v = gv(row, key);
   return typeof v === "number" ? v : null;
 }
+function checkinHasPhotos(row: Row | null | undefined): boolean {
+  const urls = gv(row, "photo_urls");
+  return Array.isArray(urls) && urls.some((url) => typeof url === "string" && url.trim());
+}
 function prettify(value: string | null): string {
   if (!value) return "—";
   return value.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
@@ -277,7 +281,7 @@ function IntakeTab({ data, theme }: { data: ClientDeepDive; theme: Theme }) {
       ) : null}
 
       {photos.length > 0 ? (
-        <Card title="Photos & videos" theme={theme}>
+        <Card title="Progress photos" theme={theme}>
           <View style={styles.photoGrid}>
             {photos.map((photo) => (
               <Pressable
@@ -293,8 +297,6 @@ function IntakeTab({ data, theme }: { data: ClientDeepDive; theme: Theme }) {
             ))}
           </View>
         </Card>
-      ) : summary.hasIntake ? (
-        <Text style={styles.cardSub}>No starting photos or check-in media yet.</Text>
       ) : null}
     </View>
   );
@@ -629,7 +631,7 @@ function CheckinsTab({
               <Text style={styles.checkinDate}>
                 {relativeTime(gstr(w, "created_at") || gstr(w, "date"))}
               </Text>
-              {gv(w, "photo_url") || gv(w, "front_photo_url") ? (
+              {gv(w, "photo_url") || gv(w, "front_photo_url") || checkinHasPhotos(w) ? (
                 <Ionicons color={theme.colors.primary} name="camera" size={16} />
               ) : null}
             </View>

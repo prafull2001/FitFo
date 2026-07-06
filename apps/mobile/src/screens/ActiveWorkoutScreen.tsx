@@ -125,6 +125,8 @@ interface ActiveWorkoutScreenProps {
   onSetLogged?: (payload: { exerciseName: string; setIndex: number }) => void;
   /** Renames the in-progress workout (persisted on the parent session). */
   onRenameWorkout?: (title: string) => void;
+  /** Cancels the session without saving a completed workout log. */
+  onDiscard?: () => void;
   coachMessages: CoachChatMessage[];
   setCoachMessages: Dispatch<SetStateAction<CoachChatMessage[]>>;
   hubTourStep?: "active_scroll" | "finish_workout" | null;
@@ -216,6 +218,7 @@ export function ActiveWorkoutScreen({
   onTimerStateChange,
   onSetLogged,
   onRenameWorkout,
+  onDiscard,
   coachMessages,
   setCoachMessages,
   themeMode,
@@ -1096,6 +1099,7 @@ export function ActiveWorkoutScreen({
             setExercises((prev) => prev.filter((e) => e.id !== id));
           }}
           onRename={(next) => onRenameWorkout?.(next)}
+          onDiscard={onDiscard}
           onReorder={setExercises}
           onBrowseExercises={handleBrowseExercises}
           onAddExercise={(name) => {
