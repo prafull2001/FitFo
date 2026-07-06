@@ -174,6 +174,7 @@ export default {
         },
       ],
       "./plugins/withGoogleSignInPodfile.js",
+      "./plugins/withAndroidNodeBinaryPath.js",
     ],
     extra: {
       apiUrl: process.env.EXPO_PUBLIC_API_URL?.trim() || "https://api.fitfo.app",
