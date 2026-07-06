@@ -78,6 +78,24 @@ export default {
       favicon: "./assets/favicon.png",
     },
     plugins: [
+      [
+        // Embed fonts natively (android/app/src/main/assets/fonts + iOS
+        // UIAppFonts) so text renders in Satoshi from the first frame — the
+        // runtime useFonts() load in App.tsx stays as a fallback, but Android
+        // silently swaps to Roboto when it has to wait on or fails that load.
+        "expo-font",
+        {
+          fonts: [
+            "./assets/fonts/Satoshi-Regular.ttf",
+            "./assets/fonts/Satoshi-Medium.ttf",
+            "./assets/fonts/Satoshi-Bold.ttf",
+            "./assets/fonts/Satoshi-Black.ttf",
+            "./assets/fonts/ClashDisplay-Medium.ttf",
+            "./assets/fonts/ClashDisplay-Semibold.ttf",
+            "./assets/fonts/ClashDisplay-Bold.ttf",
+          ],
+        },
+      ],
       "./plugins/withHostInfoPlistVersion.js",
       "./plugins/withIosShareExtensionManualInfoPlist.js",
       [
@@ -157,6 +175,7 @@ export default {
         },
       ],
       "./plugins/withGoogleSignInPodfile.js",
+      "./plugins/withAndroidNodeBinaryPath.js",
     ],
     extra: {
       apiUrl: process.env.EXPO_PUBLIC_API_URL?.trim() || "https://api.fitfo.app",

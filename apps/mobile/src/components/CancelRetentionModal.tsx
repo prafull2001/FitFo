@@ -224,7 +224,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     secondaryButtonText: {
       color: theme.colors.textSecondary,
       fontSize: 15,
-      fontFamily: "satoshi",
+      fontFamily: "Satoshi-Medium",
       fontWeight: "500",
       textDecorationLine: "underline",
     },

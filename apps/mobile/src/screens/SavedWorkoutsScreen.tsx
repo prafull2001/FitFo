@@ -2854,7 +2854,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 14,
       lineHeight: 21,
       textAlign: "center",
-      fontFamily: "Satoshi"
+      fontFamily: "Satoshi-Regular"
     },
   });
 
