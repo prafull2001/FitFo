@@ -70,7 +70,7 @@ export function CoachingScreen({
   const tabBarScrollPad = useTabBarScrollPadding();
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
-  const { hub, refetch: refetchHub } = useCoachingHub(accessToken);
+  const { hub, loading: hubLoading, refetch: refetchHub } = useCoachingHub(accessToken);
 
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [done, setDone] = useState<Record<string, boolean>>({});
@@ -185,6 +185,14 @@ export function CoachingScreen({
           onboardingPrefill={onboarding}
           themeMode={themeMode}
         />
+      </View>
+    );
+  }
+
+  if (hubLoading && hubEntitlements.length === 0 && !me?.linked) {
+    return (
+      <View style={[styles.container, styles.center]}>
+        <ActivityIndicator color={theme.colors.primary} />
       </View>
     );
   }

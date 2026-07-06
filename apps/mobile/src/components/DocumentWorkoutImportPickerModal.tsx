@@ -23,14 +23,14 @@ const MENU_ITEMS: ReadonlyArray<{
 }> = [
   {
     source: "photo",
-    title: "Photo or screenshot",
-    subtitle: "Import from your camera roll",
+    title: "Photos or screenshots",
+    subtitle: "Pick up to 5 from your camera roll",
     icon: "images-outline",
   },
   {
     source: "document",
-    title: "PDF or file",
-    subtitle: "Choose a PDF or image file",
+    title: "PDFs or files",
+    subtitle: "Choose up to 5 PDF or image files",
     icon: "document-text-outline",
   },
 ];

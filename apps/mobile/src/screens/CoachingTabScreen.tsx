@@ -15,9 +15,8 @@ import { CoachingPageHeader } from "../components/coaching/CoachingPageHeader";
 import { COACHING_PAGE } from "../components/coaching/coachingTabStyles";
 import { F } from "../lib/fonts";
 import { getCoachingIntake } from "../lib/api";
-import type { CoachingChatKind } from "../lib/api";
+import type { CoachingChatKind, CoachingHubResponse } from "../lib/api";
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
-import { useCoachingHub } from "../hooks/useCoachingHub";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import {
   resolveCoachProfileFromHub,
@@ -67,6 +66,10 @@ interface CoachingTabScreenProps {
   onPendingCoachingChatHandled?: () => void;
   /** Opens the app-level public lives viewer (free streams, no entitlement). */
   onOpenPublicLives?: () => void;
+  hub: CoachingHubResponse | null;
+  hubLoading?: boolean;
+  hubError?: string | null;
+  onRefetchHub?: () => void;
 }
 
 export function CoachingTabScreen({
@@ -96,11 +99,14 @@ export function CoachingTabScreen({
   pendingCoachingChat = null,
   onPendingCoachingChatHandled,
   onOpenPublicLives,
+  hub,
+  hubLoading = false,
+  hubError = null,
+  onRefetchHub,
 }: CoachingTabScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const tabBarScrollPad = useTabBarScrollPadding();
-  const { hub, loading: hubLoading, error: hubError, refetch: refetchHub } = useCoachingHub(accessToken);
   const { catalog: coachingCoaches } = useCoachingCoaches();
   const [hubImmersive, setHubImmersive] = useState(false);
 
@@ -132,7 +138,7 @@ export function CoachingTabScreen({
 
   const refreshAllRef = useRef<() => void>(() => {});
   refreshAllRef.current = () => {
-    refetchHub();
+    onRefetchHub?.();
     onRefresh();
   };
 
@@ -392,15 +398,15 @@ export function CoachingTabScreen({
         </View>
       ) : null}
       <View style={styles.body}>
-        <View style={section === "hub" ? styles.sectionPane : styles.sectionHidden}>
-          {renderHub()}
-        </View>
-        <View style={section === "plan" ? styles.sectionPane : styles.sectionHidden}>
-          {renderPlan()}
-        </View>
-        <View style={section === "discover" ? styles.sectionPane : styles.sectionHidden}>
-          {renderDiscover()}
-        </View>
+        {section === "hub" ? (
+          <View style={styles.sectionPane}>{renderHub()}</View>
+        ) : null}
+        {section === "plan" ? (
+          <View style={styles.sectionPane}>{renderPlan()}</View>
+        ) : null}
+        {section === "discover" ? (
+          <View style={styles.sectionPane}>{renderDiscover()}</View>
+        ) : null}
       </View>
     </View>
   );
@@ -417,9 +423,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     sectionPane: {
       flex: 1,
-    },
-    sectionHidden: {
-      display: "none",
     },
     publicLiveBannerWrap: {
       paddingHorizontal: 16,
