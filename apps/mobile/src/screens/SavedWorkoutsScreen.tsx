@@ -941,6 +941,8 @@ export function SavedWorkoutsScreen({
     Boolean(completedWorkoutsError) && completedWorkouts.length === 0;
   const historyLoadingCold =
     completedWorkoutsLoading && completedWorkouts.length === 0;
+  const scheduleLoadingCold =
+    isScheduleLoading && scheduledWorkouts.length === 0;
 
   const todayIso = useMemo(() => {
     const today = new Date();
@@ -1498,14 +1500,14 @@ export function SavedWorkoutsScreen({
               </View>
             ) : null}
 
-            {isScheduleLoading ? (
+            {scheduleLoadingCold ? (
               <FeedbackCard
                 body="Loading your scheduled workouts."
                 isLoading
                 theme={theme}
                 title="Loading schedule"
               />
-            ) : scheduledError ? (
+            ) : scheduledError && scheduledWorkouts.length === 0 ? (
               <FeedbackCard
                 actionLabel="Try Again"
                 body={scheduledError}

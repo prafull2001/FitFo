@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -167,9 +167,12 @@ export function WorkoutCard({
   const scheduleParts =
     isScheduled && routine.scheduledFor ? isoDateParts(routine.scheduledFor) : null;
 
+  const onViewedRef = useRef(onViewed);
+  onViewedRef.current = onViewed;
+
   useEffect(() => {
-    onViewed?.();
-  }, [onViewed]);
+    onViewedRef.current?.();
+  }, [routine.id, routine.scheduledWorkoutId]);
 
   return (
     <Pressable

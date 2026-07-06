@@ -1258,6 +1258,10 @@ export default function App() {
         .map(createScheduledRoutinePreview),
     [upcomingScheduledRows],
   );
+  const hubScheduledRoutinePreviews = useMemo(
+    () => upcomingScheduledRows.map(createScheduledRoutinePreview),
+    [upcomingScheduledRows],
+  );
 
   const handledImportedWorkoutId = useRef<string | null>(null);
   const handledNativeShareUrls = useRef(new Set<string>());
@@ -2624,7 +2628,9 @@ export default function App() {
   }, []);
 
   const loadScheduledWorkouts = useCallback(async (token: string) => {
-    setScheduledWorkoutsLoading(true);
+    if (scheduledWorkoutsRef.current.length === 0) {
+      setScheduledWorkoutsLoading(true);
+    }
     setScheduledWorkoutsError(null);
 
     try {
@@ -7488,7 +7494,7 @@ export default function App() {
             trackWorkoutCardViewed(workout, activationAnalyticsContext)
           }
           scheduledError={scheduledWorkoutsError}
-          scheduledWorkouts={upcomingScheduledRows.map(createScheduledRoutinePreview)}
+          scheduledWorkouts={hubScheduledRoutinePreviews}
           themeMode={themeMode}
           assignedByCoachName={
             coachingMe?.linked
@@ -8999,7 +9005,7 @@ export default function App() {
               setHubTourCoachRect(rect);
             }
           }}
-          scheduledWorkouts={upcomingScheduledRows.map(createScheduledRoutinePreview)}
+          scheduledWorkouts={hubScheduledRoutinePreviews}
           starterDemoTitle={starterDemoTitle}
           themeMode={themeMode}
         />
