@@ -57,7 +57,7 @@ import {
   maybePromptStoreReviewAfterWorkout,
   qualifiesForStoreReviewPrompt,
 } from "./src/lib/storeReviewPrompt";
-import { applyDefaultFont } from "./src/lib/fonts";
+import { applyDefaultFont, SATOSHI_FONT_ASSETS } from "./src/lib/fonts";
 import { useHardwareBackHandler } from "./src/hooks/useHardwareBackHandler";
 import { AddWorkoutModal } from "./src/components/AddWorkoutModal";
 import { CustomProgramBuilderModal } from "./src/components/CustomProgramBuilderModal";
@@ -817,11 +817,8 @@ export default function App() {
   const [unitSystem, setUnitSystem] =
     useState<MeasurementUnitSystem>("imperial");
   const [fontsLoaded, fontError] = useFonts({
-    // Body family — Satoshi (Fontshare). Replaces Barlow.
-    "Satoshi-Regular": require("./assets/fonts/Satoshi-Regular.ttf"),
-    "Satoshi-Medium": require("./assets/fonts/Satoshi-Medium.ttf"),
-    "Satoshi-Bold": require("./assets/fonts/Satoshi-Bold.ttf"),
-    "Satoshi-Black": require("./assets/fonts/Satoshi-Black.ttf"),
+    // Body family — Satoshi (Fontshare OTF in assets/satoshi/).
+    ...SATOSHI_FONT_ASSETS,
     // Display family — Clash Display (Fontshare). Used for hero headlines.
     "ClashDisplay-Medium": require("./assets/fonts/ClashDisplay-Medium.ttf"),
     "ClashDisplay-Semibold": require("./assets/fonts/ClashDisplay-Semibold.ttf"),
