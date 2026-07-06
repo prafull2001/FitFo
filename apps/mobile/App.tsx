@@ -8205,7 +8205,10 @@ export default function App() {
     (["saved", "coaching", "profile"] as AppTab[]).includes(activeTab);
 
   // Keep the pager mounted for shell overlays (settings, logs, etc.) so back
-  // navigation is instant instead of remounting three tab pages.
+  // navigation is instant instead of remounting three tab pages. Hub immersive
+  // sub-views (check-in, chat, live) are modals rendered inside CoachHub, so
+  // the pager MUST stay mounted while they're open — unmounting it here would
+  // destroy the modal the moment it opens.
   const mainTabPagerMounted =
     hasAppAccess &&
     (["saved", "coaching", "profile", "logs", "coach"] as AppTab[]).includes(
@@ -8214,7 +8217,6 @@ export default function App() {
     !(activeSession && isActiveWorkoutVisible) &&
     !workoutPreviewRoutine &&
     !isCoachHubVisible &&
-    !coachingHubImmersive &&
     !showPublicLives;
 
   const pagerActiveTab: AppTab =
