@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Alert, InteractionManager } from "react-native";
-import * as StoreReview from "expo-store-review";
 
+import { openStoreReview } from "./openStoreReview";
 import { posthog } from "./posthog";
 import { STORE_REVIEW_NAME } from "./storeCopy";
 import {
@@ -47,11 +47,6 @@ export async function maybePromptStoreReviewAfterWorkout(options: {
       return;
     }
 
-    const canRequestReview = await StoreReview.hasAction();
-    if (!canRequestReview) {
-      return;
-    }
-
     promptedUserIdsThisSession.add(userId);
 
     setTimeout(() => {
@@ -75,14 +70,22 @@ export async function maybePromptStoreReviewAfterWorkout(options: {
               onPress: () => {
                 void markStoreReviewPromptHandled(userId).catch(() => undefined);
                 posthog.capture("store_review_requested", { trigger });
-                void StoreReview.requestReview().catch((error) => {
-                  posthog.capture("store_review_request_failed", {
-                    message:
-                      error instanceof Error
-                        ? error.message
-                        : "Unknown store review error",
+                void openStoreReview()
+                  .then((result) => {
+                    if (result === "failed") {
+                      posthog.capture("store_review_request_failed", {
+                        message: "Could not open App Store review page",
+                      });
+                    }
+                  })
+                  .catch((error) => {
+                    posthog.capture("store_review_request_failed", {
+                      message:
+                        error instanceof Error
+                          ? error.message
+                          : "Unknown store review error",
+                    });
                   });
-                });
               },
             },
           ],

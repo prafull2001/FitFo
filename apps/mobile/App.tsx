@@ -1487,7 +1487,7 @@ export default function App() {
    */
   const [hasSeenTrialExplainer, setHasSeenTrialExplainer] = useState(false);
 
-  // Restore the post-onboarding access-code step if the app was closed mid-flow.
+  // Restore the post-onboarding community join and review steps if relaunched mid-flow.
   useEffect(() => {
     if (
       !isAuthReady ||
@@ -1501,33 +1501,30 @@ export default function App() {
 
     let cancelled = false;
     void (async () => {
-      if (await isCommunityJoinSkipped(currentUser.id)) {
-        return;
+      if (!(await isCommunityJoinSkipped(currentUser.id))) {
+        if (await isCommunityJoinPending(currentUser.id)) {
+          try {
+            const me = await fetchCoachingClientMe(accessToken);
+            if (cancelled) {
+              return;
+            }
+            if (me.linked) {
+              await clearCommunityJoinPending(currentUser.id);
+            } else {
+              setPendingCommunityJoin(true);
+              return;
+            }
+          } catch {
+            if (!cancelled) {
+              setPendingCommunityJoin(true);
+              return;
+            }
+          }
+        }
       }
-      if (!(await isCommunityJoinPending(currentUser.id))) {
-        return;
-      }
+
       if (!(await isOnboardingReviewCompleted(currentUser.id))) {
         setPendingOnboardingReview(true);
-        return;
-      }
-      if (!completedWorkoutsLoaded || completedWorkouts.length === 0) {
-        return;
-      }
-      try {
-        const me = await fetchCoachingClientMe(accessToken);
-        if (cancelled) {
-          return;
-        }
-        if (me.linked) {
-          await clearCommunityJoinPending(currentUser.id);
-          return;
-        }
-        setPendingCommunityJoin(true);
-      } catch {
-        if (!cancelled) {
-          setPendingCommunityJoin(true);
-        }
       }
     })();
 
@@ -1536,8 +1533,6 @@ export default function App() {
     };
   }, [
     accessToken,
-    completedWorkouts.length,
-    completedWorkoutsLoaded,
     currentUser?.id,
     currentUser?.onboarding,
     isAuthReady,
@@ -2906,6 +2901,12 @@ export default function App() {
         setCoachingSection("hub");
         setActiveTab("coaching");
         setPendingCoachProUnlock({ coachName });
+        if (
+          currentUser?.id &&
+          !(await isOnboardingReviewCompleted(currentUser.id))
+        ) {
+          setPendingOnboardingReview(true);
+        }
       } catch (error) {
         setCommunityJoinError(
           error instanceof Error
@@ -2932,6 +2933,11 @@ export default function App() {
     setPendingCommunityJoin(false);
     if (currentUser?.id) {
       void markCommunityJoinSkipped(currentUser.id);
+      void (async () => {
+        if (!(await isOnboardingReviewCompleted(currentUser.id))) {
+          setPendingOnboardingReview(true);
+        }
+      })();
     }
   }, [currentUser?.id]);
 
@@ -3083,9 +3089,9 @@ export default function App() {
       }
       setProposedUsername(null);
 
-      // New signups see the review ask, then the access-code step.
+      // New signups see the community join step, then the review ask.
       if (isInitialOnboarding) {
-        setPendingOnboardingReview(true);
+        setPendingCommunityJoin(true);
         void markCommunityJoinPending(finalProfile.id);
       }
 
@@ -8505,11 +8511,6 @@ export default function App() {
               onSubmit={handleSaveUsername}
               themeMode={themeMode}
             />
-          ) : pendingOnboardingReview ? (
-            <OnboardingReviewScreen
-              onContinue={handleCompleteOnboardingReview}
-              themeMode={themeMode}
-            />
           ) : pendingCommunityJoin ? (
             <JoinCommunityScreen
               accessToken={accessToken}
@@ -8519,6 +8520,11 @@ export default function App() {
               isSubmitting={isClaimingCommunity}
               onClaim={handleClaimCommunityCode}
               onSkip={handleSkipCommunityJoin}
+              themeMode={themeMode}
+            />
+          ) : pendingOnboardingReview ? (
+            <OnboardingReviewScreen
+              onContinue={handleCompleteOnboardingReview}
               themeMode={themeMode}
             />
           ) : isBillingCheckPending && !hasAppAccess ? (

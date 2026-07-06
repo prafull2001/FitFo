@@ -8,8 +8,8 @@ import {
 } from "react-native";
 import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
-import * as StoreReview from "expo-store-review";
 
+import { openStoreReview } from "../lib/openStoreReview";
 import { posthog } from "../lib/posthog";
 import { getTheme, type ThemeMode } from "../theme";
 
@@ -153,13 +153,13 @@ export function ReviewPromptCard({
   const handleLeaveReview = () => {
     posthog.capture(`${analyticsContext}_review_cta_tapped`);
     void (async () => {
-      try {
-        if (await StoreReview.hasAction()) {
-          await StoreReview.requestReview();
-          posthog.capture(`${analyticsContext}_review_requested`);
-        }
-      } catch {
-        // Proceed even if the native sheet fails.
+      const result = await openStoreReview({ direct: true });
+      if (result === "native") {
+        posthog.capture(`${analyticsContext}_review_requested`);
+      } else if (result === "store") {
+        posthog.capture(`${analyticsContext}_review_store_opened`);
+      } else {
+        posthog.capture(`${analyticsContext}_review_open_failed`);
       }
       onContinue();
     })();
