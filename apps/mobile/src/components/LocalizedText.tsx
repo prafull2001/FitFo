@@ -8,10 +8,13 @@ import {
 import {
   Text as NativeText,
   TextInput as NativeTextInput,
+  type StyleProp,
   type TextInputProps,
   type TextProps,
+  type TextStyle,
 } from "react-native";
 
+import { resolveTextFontStyle } from "../lib/fonts";
 import { useLocalization } from "../lib/localization";
 
 type NativeTextInputRef = ElementRef<typeof NativeTextInput>;
@@ -70,14 +73,20 @@ function localizeNode(
   return node;
 }
 
+function mergeSatoshiFontStyle(style: StyleProp<TextStyle>) {
+  const fontStyle = resolveTextFontStyle(style);
+  return fontStyle ? [fontStyle, style] : style;
+}
+
 export function Text({
   children,
   translate = true,
+  style,
   ...props
 }: LocalizedTextProps) {
   const { translateString } = useLocalization();
   return (
-    <NativeText {...props}>
+    <NativeText {...props} style={mergeSatoshiFontStyle(style)}>
       {translate ? localizeNode(children, translateString) : children}
     </NativeText>
   );
@@ -87,7 +96,7 @@ export type TextInput = NativeTextInputRef;
 
 export const TextInput = forwardRef<NativeTextInputRef, LocalizedTextInputProps>(
   function TextInput(
-    { placeholder, translatePlaceholder = true, ...props },
+    { placeholder, translatePlaceholder = true, style, ...props },
     ref,
   ) {
     const { translateString } = useLocalization();
@@ -100,6 +109,7 @@ export const TextInput = forwardRef<NativeTextInputRef, LocalizedTextInputProps>
       <NativeTextInput
         {...props}
         ref={ref}
+        style={mergeSatoshiFontStyle(style)}
         placeholder={localizedPlaceholder}
       />
     );

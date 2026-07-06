@@ -54,12 +54,13 @@ export function AppShellInsetsProvider({ children }: { children: React.ReactNode
   const deviceInsets = useContext(DeviceInsetsContext);
 
   const shellInsets = useMemo<EdgeInsets>(() => {
+    if (Platform.OS === "android") {
+      // Root SafeAreaView already consumes status + nav bars; zero shell
+      // insets so per-screen padding isn't applied twice.
+      return { ...insets, top: 0, bottom: 0 };
+    }
     const deviceTop = deviceInsets?.top ?? initialWindowMetrics?.insets.top ?? 0;
     const top = insets.top > 0 ? insets.top : resolveStatusBarInset(deviceTop);
-
-    if (Platform.OS === "android") {
-      return { ...insets, top, bottom: 0 };
-    }
     return { ...insets, top };
   }, [deviceInsets, insets]);
 

@@ -3,6 +3,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  type StyleProp,
   type TextStyle,
 } from "react-native";
 
@@ -33,9 +34,17 @@ export const F = {
   condensedBold:   "ClashDisplay-Medium",
 } as const;
 
+/** Satoshi body weights bundled with the app (OTF from Fontshare). */
+export const SATOSHI_FONT_ASSETS = {
+  "Satoshi-Regular": require("../../assets/satoshi/Satoshi-Regular.otf"),
+  "Satoshi-Medium": require("../../assets/satoshi/Satoshi-Medium.otf"),
+  "Satoshi-Bold": require("../../assets/satoshi/Satoshi-Bold.otf"),
+  "Satoshi-Black": require("../../assets/satoshi/Satoshi-Black.otf"),
+} as const;
+
 // ─── Font weight → Satoshi family map ──────────────────────────────────────
 //
-// Custom TTFs in React Native do NOT auto-synthesize weights — setting
+// Custom font files in React Native do NOT auto-synthesize weights — setting
 // `fontWeight: "900"` on a style that uses "Satoshi-Regular" keeps the same
 // thin strokes. We have to pick the right family per weight.
 
@@ -72,6 +81,18 @@ function resolveFontFamily(style: unknown): string | undefined {
     ? String(flattened.fontWeight)
     : "400";
   return WEIGHT_TO_FAMILY[weight] || "Satoshi-Regular";
+}
+
+/**
+ * Fabric-safe default Satoshi mapping for wrapped Text / TextInput. Honors
+ * explicit `fontFamily` (e.g. Clash Display) and maps `fontWeight` to the
+ * nearest Satoshi file when no family is set.
+ */
+export function resolveTextFontStyle(
+  style: StyleProp<TextStyle>,
+): TextStyle | null {
+  const family = resolveFontFamily(style);
+  return family ? { fontFamily: family } : null;
 }
 
 function patchComponent(component: unknown): void {
