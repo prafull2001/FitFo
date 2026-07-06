@@ -12,6 +12,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { usePostHog } from "posthog-react-native";
 
+import { useScreenTopInset } from "../lib/appInsets";
+
 import CoachChatView from "../components/CoachChatView";
 import { DeleteChatConfirmModal } from "../components/DeleteChatConfirmModal";
 import { ProLock } from "../components/ProLock";
@@ -66,6 +68,7 @@ export function CoachScreen({
   const theme = getTheme(themeMode);
   const accent = theme.colors.primary;
   const insets = useSafeAreaInsets();
+  const topInset = useScreenTopInset(0);
   const tabBarScrollPad = useTabBarScrollPadding();
   const styles = useMemo(() => createStyles(theme), [theme]);
 
@@ -187,7 +190,7 @@ export function CoachScreen({
       : handleMessagesChange;
 
     return (
-      <View style={styles.screen}>
+      <View style={[styles.screen, { paddingTop: topInset }]}>
         <View style={styles.detailHeader}>
           <Pressable
             onPress={() => setDetail(null)}
@@ -228,7 +231,7 @@ export function CoachScreen({
     activeWorkoutMessages !== null && activeWorkoutMessages.length > 0;
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { paddingTop: topInset }]}>
       <DeleteChatConfirmModal
         chatTitle={
           pendingDelete ? normalizeConversationTitle(pendingDelete.title) : null

@@ -14,6 +14,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../components/LocalizedText";
 import { fetchReferralSummary, type ReferralSummary } from "../lib/api";
+import { useScreenTopInset } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
 
 interface ReferralScreenProps {
@@ -32,6 +33,7 @@ export function ReferralScreen({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
+  const topInset = useScreenTopInset(0);
   const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
 
   const [summary, setSummary] = useState<ReferralSummary | null>(null);
@@ -76,7 +78,7 @@ export function ReferralScreen({
   }, [summary]);
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, { paddingTop: topInset }]}>
       <View style={styles.header}>
         <Pressable onPress={onBack} hitSlop={12} style={styles.backBtn}>
           <Ionicons name="chevron-back" size={24} color={theme.colors.textPrimary} />

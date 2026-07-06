@@ -21,6 +21,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { EquipmentSelector } from "../components/EquipmentSelector";
 import { InstagramLookupPreview } from "../components/InstagramLookupPreview";
 import { useInstagramLookup } from "../hooks/useInstagramLookup";
+import { useScreenTopInset } from "../lib/appInsets";
 import {
   DEFAULT_AVAILABLE_EQUIPMENT,
   formatEquipmentSummary,
@@ -306,7 +307,8 @@ export function FitnessProfileScreen({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
-  const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
+  const topInset = useScreenTopInset(8);
+  const bottomInset = Math.max(insets.bottom, Platform.OS === "ios" ? 10 : 8);
   const basePayload = useMemo(
     () => buildPayloadFromOnboarding(profile.onboarding),
     [profile.onboarding],
@@ -658,9 +660,10 @@ export function FitnessProfileScreen({
             automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
             contentContainerStyle={[
               styles.editorContent,
+              { paddingTop: topInset },
               {
                 paddingBottom:
-                  EDITOR_FOOTER_HEIGHT + keyboardHeight + androidBottomInset + 16,
+                  EDITOR_FOOTER_HEIGHT + keyboardHeight + bottomInset + 16,
               },
             ]}
             keyboardDismissMode="on-drag"
@@ -698,10 +701,10 @@ export function FitnessProfileScreen({
           <View
             style={[
               styles.footer,
-              { bottom: keyboardHeight },
-              keyboardHeight === 0 && androidBottomInset > 0
-                ? { paddingBottom: 20 + androidBottomInset }
-                : null,
+              {
+                bottom: keyboardHeight,
+                paddingBottom: 20 + (keyboardHeight === 0 ? bottomInset : 0),
+              },
             ]}
           >
             <Pressable
@@ -758,7 +761,7 @@ export function FitnessProfileScreen({
     <ScrollView
       contentContainerStyle={[
         styles.content,
-        { paddingBottom: 36 + androidBottomInset },
+        { paddingTop: topInset, paddingBottom: 36 + bottomInset },
       ]}
       showsVerticalScrollIndicator={false}
       style={styles.container}
@@ -1403,7 +1406,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     editorContent: {
       paddingHorizontal: 20,
-      paddingTop: 24,
       gap: 24,
     },
     pageHeader: {

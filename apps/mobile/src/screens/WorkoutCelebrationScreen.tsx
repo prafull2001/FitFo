@@ -35,6 +35,7 @@ import {
   type WorkoutShareStats,
 } from "../lib/workoutShareStats";
 import { F } from "../lib/fonts";
+import { type NextWorkoutOffer } from "../lib/firstWorkoutFlow";
 import { type NextSessionSummary } from "../lib/stats";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
@@ -62,8 +63,10 @@ interface WorkoutCelebrationScreenProps {
   durationSec: number;
   liftSnapshots?: readonly LiftLatestSetSnapshot[];
   nextSession?: NextSessionSummary | null;
+  nextWorkoutOffer?: NextWorkoutOffer | null;
   onDone: () => void;
   onScheduleAgain?: () => void;
+  onStartNextWorkout?: () => void;
   priorWorkouts?: readonly CompletedWorkoutRecord[];
   streakDays?: number;
   themeMode?: ThemeMode;
@@ -74,8 +77,10 @@ export function WorkoutCelebrationScreen({
   durationSec,
   liftSnapshots = [],
   nextSession = null,
+  nextWorkoutOffer = null,
   onDone,
   onScheduleAgain,
+  onStartNextWorkout,
   priorWorkouts = [],
   streakDays = 0,
   themeMode = "dark",
@@ -109,11 +114,13 @@ export function WorkoutCelebrationScreen({
       has_top_lift: Boolean(stats.topLift),
       has_pr: stats.hasPersonalRecord,
       has_next_session: Boolean(nextSession),
+      has_next_workout_offer: Boolean(nextWorkoutOffer),
       progress_insight_count: progressInsights.length,
       streak_days: streakDays,
     });
   }, [
     nextSession,
+    nextWorkoutOffer,
     posthog,
     progressInsights.length,
     stats.hasPersonalRecord,
@@ -175,6 +182,15 @@ export function WorkoutCelebrationScreen({
       streak_days: streakDays,
     });
     onScheduleAgain?.();
+  };
+
+  const handleStartNextWorkout = () => {
+    posthog.capture("workout_celebration_start_next_tapped", {
+      workout_id: workout.id,
+      next_workout_title: nextWorkoutOffer?.title ?? null,
+      streak_days: streakDays,
+    });
+    onStartNextWorkout?.();
   };
 
   return (
@@ -246,7 +262,38 @@ export function WorkoutCelebrationScreen({
           </View>
         ) : null}
 
-        {(nextSession || onScheduleAgain) ? (
+        {nextWorkoutOffer && onStartNextWorkout ? (
+          <View style={styles.loopCard}>
+            <View style={styles.nextSessionBlock}>
+              <Text style={styles.loopEyebrow}>UP NEXT</Text>
+              <Text numberOfLines={2} style={styles.nextSessionTitle}>
+                {nextWorkoutOffer.title}
+              </Text>
+              <Text numberOfLines={2} style={styles.loopEmpty}>
+                {nextWorkoutOffer.subtitle}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Start ${nextWorkoutOffer.title}`}
+                onPress={handleStartNextWorkout}
+                style={({ pressed }) => [
+                  styles.scheduleNextButton,
+                  pressed ? styles.scheduleNextButtonPressed : null,
+                ]}
+              >
+                <Ionicons color="#fff" name="play" size={18} />
+                <Text numberOfLines={1} style={styles.scheduleNextButtonText}>
+                  Start next workout
+                </Text>
+              </Pressable>
+            </View>
+            {nextSession ? (
+              <Text style={styles.scheduledHint}>
+                Scheduled: {nextSession.title} · {nextSession.whenLabel}
+              </Text>
+            ) : null}
+          </View>
+        ) : (nextSession || onScheduleAgain) ? (
           <View style={styles.loopCard}>
             {nextSession ? (
               <View style={styles.nextSessionBlock}>
@@ -544,6 +591,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>, bottomInset: number) =
       fontSize: 14,
       color: "#fff",
       letterSpacing: 0.2,
+    },
+    scheduledHint: {
+      fontFamily: F.medium,
+      fontSize: 12,
+      lineHeight: 16,
+      color: theme.colors.textMuted,
+      textAlign: "center",
+      maxWidth: 320,
     },
     shareSheet: {
       width: "100%",

@@ -32,6 +32,7 @@ import {
 } from "../lib/revenueCat";
 import { FitfoProExplainer } from "../components/FitfoProExplainer";
 import { getProPitch } from "../lib/fitfoProContent";
+import { useScreenTopInset } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
 
 /** Shown when App Store price isn’t loaded yet; replaced by `yearlyPrice` when available. */
@@ -89,6 +90,7 @@ export function ViewPlansScreen({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
+  const topInset = useScreenTopInset(Platform.OS === "ios" ? 4 : 8);
   const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
 
   const [monthlyPrice, setMonthlyPrice] = useState<string | null>(null);
@@ -272,7 +274,7 @@ export function ViewPlansScreen({
       <View
         style={[
           styles.topBar,
-          { paddingTop: Math.max(insets.top, Platform.OS === "ios" ? 4 : 8) },
+          { paddingTop: topInset },
         ]}
       >
         <Pressable

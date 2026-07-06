@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   View,
@@ -294,16 +295,20 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     input: {
       flex: 1,
-      minHeight: 48,
+      height: 48,
       borderRadius: 14,
       backgroundColor: theme.colors.surfaceMuted,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
       paddingHorizontal: 14,
+      paddingVertical: Platform.OS === "ios" ? 14 : 10,
       color: theme.colors.textPrimary,
       fontSize: 16,
+      lineHeight: 19,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
+      ...(Platform.OS === "android"
+        ? { textAlignVertical: "center" as const, includeFontPadding: false }
+        : null),
     },
     applyButton: {
       minWidth: 78,
@@ -321,10 +326,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       opacity: 0.9,
     },
     applyButtonText: {
-      color: theme.colors.surface,
+      color: theme.mode === "dark" ? "#1A0A02" : theme.colors.surface,
       fontSize: 14,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
     },
     feedback: {
       fontSize: 13,

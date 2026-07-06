@@ -2,6 +2,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet } from "react-na
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ReviewPromptCard } from "../components/ReviewPromptCard";
+import { useScreenTopInset } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
 
 const REVIEW_BODY =
@@ -17,6 +18,7 @@ export function OnboardingReviewScreen({
   themeMode = "dark",
 }: OnboardingReviewScreenProps) {
   const insets = useSafeAreaInsets();
+  const topInset = useScreenTopInset(12);
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
 
@@ -29,7 +31,7 @@ export function OnboardingReviewScreen({
         contentContainerStyle={[
           styles.scrollContent,
           {
-            paddingTop: insets.top + 12,
+            paddingTop: topInset,
             paddingBottom: Math.max(insets.bottom, 16) + 12,
           },
         ]}

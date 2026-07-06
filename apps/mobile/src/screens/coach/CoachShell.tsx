@@ -14,6 +14,7 @@ import * as Notifications from "expo-notifications";
 
 import { getTheme, type ThemeMode } from "../../theme";
 import { useHardwareBackHandler } from "../../hooks/useHardwareBackHandler";
+import { useScreenTopInset } from "../../lib/appInsets";
 import { findRosterClientMatch } from "../../lib/coachWelcome";
 import {
   clearCoachSession,
@@ -82,6 +83,10 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
   const styles = createStyles(theme);
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  // Coach surface has no per-screen top handling — pad the shell once so every
+  // tab and overlay (dashboard, programs, inbox, client, chat) clears the
+  // status bar on iOS. Android's root SafeAreaView already pads top.
+  const topInset = useScreenTopInset(0);
   const isDark = theme.mode === "dark";
   const sideInset = Math.max(12, Math.min(28, Math.round(width * 0.055)));
   const bottomInset = Math.max(insets.bottom, Platform.OS === "ios" ? 10 : 8) + 8;
@@ -230,7 +235,7 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
   );
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, { paddingTop: topInset }]}>
       <View style={styles.body}>
         {mountedTabs.home ? (
           <TabPanel active={tab === "home"}>

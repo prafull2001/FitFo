@@ -32,6 +32,7 @@ import {
   getImportSourceLinkIconName,
   getImportSourcePlatform,
 } from "../lib/importSource";
+import { useScreenTopInset } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
 import type { ActiveSetPreview, CompletedWorkoutRecord, CompletedWorkoutUpdateRequest } from "../types";
 
@@ -169,6 +170,7 @@ export function WorkoutSummaryScreen({
   const [isDateEditorVisible, setIsDateEditorVisible] = useState(false);
   const [isDeleteConfirmVisible, setIsDeleteConfirmVisible] = useState(false);
   const posthog = usePostHog();
+  const topInset = useScreenTopInset(12);
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const meta = getCompletedWorkoutMeta(workout);
@@ -257,7 +259,7 @@ export function WorkoutSummaryScreen({
     <>
     <ScrollView
       style={styles.container}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingTop: topInset }]}
       showsVerticalScrollIndicator={false}
     >
       <View style={styles.header}>

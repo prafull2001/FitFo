@@ -13,6 +13,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { Text, TextInput } from "../components/LocalizedText";
 import { F } from "../lib/fonts";
+import { useScreenTopInset } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
 import { CoachApiError, coachLogin, type CoachSession } from "../lib/coachApi";
 
@@ -33,6 +34,7 @@ export function CoachAuthScreen({ onBack, onAuthed, themeMode = "dark" }: CoachA
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
+  const topInset = useScreenTopInset(8);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -65,7 +67,7 @@ export function CoachAuthScreen({ onBack, onAuthed, themeMode = "dark" }: CoachA
       <ScrollView
         contentContainerStyle={[
           styles.shell,
-          { paddingTop: insets.top + 8, paddingBottom: 28 + insets.bottom },
+          { paddingTop: topInset, paddingBottom: 28 + insets.bottom },
         ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}

@@ -37,6 +37,7 @@ import {
   getManualMuscleGroupsForPlan,
   getMuscleGroupsForPlan,
 } from "../lib/muscleGroups";
+import { useScreenTopInset } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
 import { estimateWorkoutMinutes } from "../lib/workoutDuration";
 import type {
@@ -492,12 +493,13 @@ export function SavedWorkoutDetailScreen({
   const displayMetaLeft = getRoutineMetaLabelForDisplay(routine.metaLeft);
   const heroMetaLeft = displayMetaLeft ?? "";
   const estimatedMinutes = estimateWorkoutMinutes(routine.workoutPlan);
+  const topInset = useScreenTopInset(8);
 
   return (
     <>
     <ScrollView
       style={styles.container}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingTop: topInset }]}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="never"
       keyboardDismissMode="interactive"
@@ -1343,7 +1345,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     content: {
       paddingHorizontal: 12,
-      paddingTop: 12,
       paddingBottom: 132,
       gap: 24,
     },

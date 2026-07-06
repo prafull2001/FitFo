@@ -31,15 +31,6 @@ export function FitfoProExplainer({
         <>
           <Text style={styles.sectionLabel}>Free vs Pro</Text>
           <View style={styles.compareCard}>
-            <View style={styles.compareHeaderRow}>
-              <Text style={[styles.compareHeaderCell, styles.compareFeatureCol]}>
-                Feature
-              </Text>
-              <Text style={styles.compareHeaderCell}>Free</Text>
-              <Text style={[styles.compareHeaderCell, styles.compareProCol]}>
-                Pro
-              </Text>
-            </View>
             {FREE_VS_PRO_ROWS.map((row, index) => (
               <View
                 key={row.label}
@@ -50,13 +41,21 @@ export function FitfoProExplainer({
                     : null,
                 ]}
               >
-                <Text style={[styles.compareFeature, styles.compareFeatureCol]}>
-                  {row.label}
-                </Text>
-                <Text style={styles.compareFree}>{row.free}</Text>
-                <Text style={[styles.comparePro, styles.compareProCol]}>
-                  {row.pro}
-                </Text>
+                <Text style={styles.compareFeature}>{row.label}</Text>
+                <View style={styles.tierRow}>
+                  <View style={styles.tierPill}>
+                    <Text style={styles.tierLabel}>Free</Text>
+                    <Text numberOfLines={2} style={styles.tierFreeValue}>
+                      {row.free}
+                    </Text>
+                  </View>
+                  <View style={styles.tierPillPro}>
+                    <Text style={styles.tierLabelPro}>Pro</Text>
+                    <Text numberOfLines={2} style={styles.tierProValue}>
+                      {row.pro}
+                    </Text>
+                  </View>
+                </View>
               </View>
             ))}
           </View>
@@ -114,38 +113,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
       backgroundColor: theme.colors.surface,
-    },
-    compareHeaderRow: {
-      flexDirection: "row",
-      alignItems: "center",
       paddingHorizontal: 14,
-      paddingVertical: 10,
-      backgroundColor: theme.colors.surfaceMuted,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: theme.colors.borderSoft,
-    },
-    compareHeaderCell: {
-      flex: 1,
-      color: theme.colors.textMuted,
-      fontSize: 10,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      letterSpacing: 1,
-      textTransform: "uppercase",
-      textAlign: "center",
-    },
-    compareFeatureCol: {
-      flex: 1.35,
-      textAlign: "left",
-    },
-    compareProCol: {
-      color: theme.colors.primary,
+      paddingVertical: 4,
     },
     compareRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      paddingHorizontal: 14,
-      paddingVertical: 11,
+      gap: 8,
+      paddingVertical: 12,
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: theme.colors.borderSoft,
     },
@@ -154,24 +127,72 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     compareFeature: {
       color: theme.colors.textPrimary,
-      fontSize: 13,
+      fontSize: 14,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
+      letterSpacing: -0.2,
     },
-    compareFree: {
+    tierRow: {
+      flexDirection: "row",
+      gap: 8,
+    },
+    tierPill: {
       flex: 1,
+      gap: 2,
+      borderRadius: 12,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.04)"
+          : theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+    },
+    tierPillPro: {
+      flex: 1,
+      gap: 2,
+      borderRadius: 12,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.10)"
+          : "rgba(71, 88, 240, 0.08)",
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.28)"
+          : "rgba(71, 88, 240, 0.22)",
+    },
+    tierLabel: {
       color: theme.colors.textMuted,
-      fontSize: 12,
+      fontSize: 10,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+      letterSpacing: 0.8,
+      textTransform: "uppercase",
+    },
+    tierLabelPro: {
+      color: theme.colors.primary,
+      fontSize: 10,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+      letterSpacing: 0.8,
+      textTransform: "uppercase",
+    },
+    tierFreeValue: {
+      color: theme.colors.textSecondary,
+      fontSize: 13,
+      lineHeight: 17,
       fontFamily: "Satoshi-Medium",
       fontWeight: "600",
-      textAlign: "center",
     },
-    comparePro: {
-      flex: 1,
+    tierProValue: {
       color: theme.colors.textPrimary,
-      fontSize: 12,
+      fontSize: 13,
+      lineHeight: 17,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      textAlign: "center",
+      fontWeight: "700",
     },
   });

@@ -9,8 +9,7 @@ import {
 import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-
+import { useScreenTopInset } from "../lib/appInsets";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { ProfileAvatarCircle } from "../components/ProfileAvatarCircle";
 import { WorkoutContributionGraph } from "../components/profile/WorkoutContributionGraph";
@@ -88,7 +87,7 @@ export function ProfileScreen({
   onOpenCoaching,
 }: ProfileScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
-  const insets = useSafeAreaInsets();
+  const topInset = useScreenTopInset(8);
   const [activeViewTab, setActiveViewTab] = useState<ProfileViewTab>("activity");
 
   const theme = getTheme(themeMode);
@@ -159,7 +158,7 @@ export function ProfileScreen({
         style={styles.container}
         contentContainerStyle={[
           styles.content,
-          { paddingTop: insets.top + 8, paddingBottom: tabBarScrollPad },
+          { paddingTop: topInset, paddingBottom: tabBarScrollPad },
         ]}
         showsVerticalScrollIndicator={false}
       >

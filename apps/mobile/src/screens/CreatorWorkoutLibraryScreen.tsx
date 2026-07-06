@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from "react";
 import {
   Image,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,7 +9,7 @@ import {
   View,
   type ImageSourcePropType,
 } from "react-native";
-import { useStatusBarInset } from "../lib/appInsets";
+import { useDeviceInsets, useStatusBarInset } from "../lib/appInsets";
 import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -32,7 +33,7 @@ import {
   resolveCreatorAccent,
   type CreatorWorkoutCatalog,
 } from "../lib/creatorWorkouts";
-import { useTabBarScrollPadding } from "../lib/tabBarLayout";
+import { BOTTOM_NAV_PILL_HEIGHT, useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
 import type { SavedRoutinePreview } from "../types";
 
@@ -114,8 +115,16 @@ export function CreatorWorkoutLibraryScreen({
   const communityDisplayName = getCreatorCommunityDisplayName(creator);
   const heroDisplayName = isDuoCommunity ? communityDisplayName : creator.name;
   const accent = isDuoCommunity ? theme.colors.primary : resolveCreatorAccent(creator);
+  const deviceInsets = useDeviceInsets();
   const tabBarScrollPad = useTabBarScrollPadding();
   const topInset = useStatusBarInset();
+  const bottomScrollPad = Math.max(
+    tabBarScrollPad + 48,
+    BOTTOM_NAV_PILL_HEIGHT +
+      Math.max(deviceInsets.bottom, Platform.OS === "ios" ? 10 : 8) +
+      8 +
+      56,
+  );
   const { width: screenWidth } = useWindowDimensions();
   const heroHeight = Math.min(Math.round(screenWidth * 1.02), 460);
   const styles = createStyles(theme);
@@ -187,8 +196,8 @@ export function CreatorWorkoutLibraryScreen({
 
   return (
     <ScrollView
-      style={[styles.container, { marginTop: -topInset }]}
-      contentContainerStyle={{ paddingBottom: tabBarScrollPad }}
+      style={styles.container}
+      contentContainerStyle={{ paddingBottom: bottomScrollPad }}
       showsVerticalScrollIndicator={false}
     >
       <View style={[styles.hero, { height: heroHeight + topInset }]}>
@@ -436,6 +445,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     body: {
       paddingHorizontal: 20,
       paddingTop: 8,
+      paddingBottom: 8,
     },
     heroActionWrap: {
       minHeight: 56,
