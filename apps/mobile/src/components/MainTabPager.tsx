@@ -1,17 +1,21 @@
 import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import {
   Platform,
+  ScrollView as RNScrollView,
   StyleSheet,
   useWindowDimensions,
   View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
-import { ScrollView } from "react-native-gesture-handler";
+import { ScrollView as GHScrollView } from "react-native-gesture-handler";
 
 import type { AppTab } from "../types";
 
 export const MAIN_SWIPE_TABS: AppTab[] = ["saved", "coaching", "profile"];
+
+/** Android nested vertical scrolls need RNGH; iOS paging is reliable with RN ScrollView. */
+const PagerScrollView = Platform.OS === "android" ? GHScrollView : RNScrollView;
 
 interface MainTabPagerProps {
   activeTab: AppTab;
@@ -34,7 +38,7 @@ export function MainTabPager({
   scrollEnabled = true,
 }: MainTabPagerProps) {
   const { width } = useWindowDimensions();
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<RNScrollView | GHScrollView>(null);
   const suppressScrollEventRef = useRef(false);
   const activeIndex = Math.max(0, MAIN_SWIPE_TABS.indexOf(activeTab));
 
@@ -75,7 +79,7 @@ export function MainTabPager({
   );
 
   return (
-    <ScrollView
+    <PagerScrollView
       ref={scrollRef}
       horizontal
       pagingEnabled
@@ -87,8 +91,11 @@ export function MainTabPager({
       overScrollMode={Platform.OS === "android" ? "never" : undefined}
       showsHorizontalScrollIndicator={false}
       scrollEventThrottle={16}
+      keyboardShouldPersistTaps="handled"
       style={styles.pager}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={
+        width > 0 ? { width: width * MAIN_SWIPE_TABS.length } : undefined
+      }
       onMomentumScrollEnd={handleScrollEnd}
       onScrollEndDrag={handleScrollEnd}
     >
@@ -97,16 +104,13 @@ export function MainTabPager({
           {renderPage(tab)}
         </View>
       ))}
-    </ScrollView>
+    </PagerScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   pager: {
     flex: 1,
-  },
-  content: {
-    flexGrow: 1,
   },
   page: {
     flex: 1,

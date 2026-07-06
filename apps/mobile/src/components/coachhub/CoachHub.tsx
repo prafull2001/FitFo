@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, Linking, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView } from "react-native-gesture-handler";
 import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";

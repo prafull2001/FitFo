@@ -398,15 +398,15 @@ export function CoachingTabScreen({
         </View>
       ) : null}
       <View style={styles.body}>
-        <View style={section === "hub" ? styles.sectionPane : styles.sectionHidden}>
-          {renderHub()}
-        </View>
-        <View style={section === "plan" ? styles.sectionPane : styles.sectionHidden}>
-          {renderPlan()}
-        </View>
-        <View style={section === "discover" ? styles.sectionPane : styles.sectionHidden}>
-          {renderDiscover()}
-        </View>
+        {section === "hub" ? (
+          <View style={styles.sectionPane}>{renderHub()}</View>
+        ) : null}
+        {section === "plan" ? (
+          <View style={styles.sectionPane}>{renderPlan()}</View>
+        ) : null}
+        {section === "discover" ? (
+          <View style={styles.sectionPane}>{renderDiscover()}</View>
+        ) : null}
       </View>
     </View>
   );
@@ -423,9 +423,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     sectionPane: {
       flex: 1,
-    },
-    sectionHidden: {
-      display: "none",
     },
     publicLiveBannerWrap: {
       paddingHorizontal: 16,
