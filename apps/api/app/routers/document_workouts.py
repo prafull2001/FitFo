@@ -1,10 +1,10 @@
-"""POST /workouts/document-draft — turn a screenshot or PDF into a workout draft."""
+"""POST /workouts/document-draft — turn screenshots or PDFs into a workout draft."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 
@@ -20,6 +20,7 @@ router = APIRouter(prefix="/workouts", tags=["workouts"])
 _log = logging.getLogger(__name__)
 
 MAX_FILE_BYTES = 12 * 1024 * 1024
+MAX_FILES = 5
 _RATE_LIMIT = 10
 _RATE_WINDOW_SECONDS = 60.0
 
@@ -43,7 +44,7 @@ def _validate_upload(file: UploadFile) -> None:
 
 @router.post("/document-draft", response_model=VoiceDraftResponse)
 async def create_document_draft(
-    document: UploadFile = File(...),
+    document: List[UploadFile] = File(...),
     source: str = Form(...),
     existingWorkoutDraft: Optional[str] = Form(default=None),
     profile_id: str = Depends(require_profile_id),
@@ -63,18 +64,27 @@ async def create_document_draft(
             detail="You're importing workouts too quickly. Please wait a moment.",
         )
 
-    _validate_upload(document)
-    raw = await document.read()
-    if not raw:
+    if len(document) > MAX_FILES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="That file was empty.",
+            detail=f"You can import up to {MAX_FILES} files at once.",
         )
-    if len(raw) > MAX_FILE_BYTES:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="That file is too large. Keep it under 12 MB.",
-        )
+
+    files: List[tuple[bytes, str]] = []
+    for upload in document:
+        _validate_upload(upload)
+        raw = await upload.read()
+        if not raw:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="One of the files was empty.",
+            )
+        if len(raw) > MAX_FILE_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Each file must be under 12 MB.",
+            )
+        files.append((raw, upload.content_type or ""))
 
     existing_plan: Optional[Dict[str, Any]] = _parse_existing_draft(existingWorkoutDraft)
 
@@ -88,8 +98,7 @@ async def create_document_draft(
             onboarding.get("available_equipment") or []
         )
         result = await document_workout.create_document_draft(
-            raw,
-            content_type=document.content_type or "",
+            files,
             source=source,
             profile=profile,
             recovery_block=recovery_block,

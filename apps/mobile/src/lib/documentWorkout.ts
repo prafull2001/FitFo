@@ -8,10 +8,17 @@ import type { WorkoutPlan } from "../types";
 
 const API_BASE = process.env.EXPO_PUBLIC_API_URL || "http://localhost:8000";
 
-export interface CreateDocumentWorkoutDraftParams {
+/** Server enforces the same cap — keep in sync with apps/api document_workouts.MAX_FILES. */
+export const MAX_DOCUMENT_WORKOUT_FILES = 5;
+
+export interface DocumentWorkoutFile {
   fileUri: string;
   mimeType?: string | null;
   name?: string | null;
+}
+
+export interface CreateDocumentWorkoutDraftParams {
+  files: DocumentWorkoutFile[];
   source: VoiceWorkoutSource;
   existingPlan?: WorkoutPlan | null;
 }
@@ -19,38 +26,42 @@ export interface CreateDocumentWorkoutDraftParams {
 function guessFileName(
   mimeType: string | null | undefined,
   name: string | null | undefined,
+  index: number,
 ): string {
   const trimmed = name?.trim();
   if (trimmed) {
     return trimmed;
   }
+  const suffix = index > 0 ? `-${index + 1}` : "";
   const type = (mimeType || "").toLowerCase();
   if (type.includes("pdf")) {
-    return "workout-notes.pdf";
+    return `workout-notes${suffix}.pdf`;
   }
   if (type.includes("png")) {
-    return "workout-notes.png";
+    return `workout-notes${suffix}.png`;
   }
   if (type.includes("webp")) {
-    return "workout-notes.webp";
+    return `workout-notes${suffix}.webp`;
   }
-  return "workout-notes.jpg";
+  return `workout-notes${suffix}.jpg`;
 }
 
 export async function createDocumentWorkoutDraft(
   accessToken: string,
   params: CreateDocumentWorkoutDraftParams,
 ): Promise<VoiceWorkoutResult> {
-  const { fileUri, mimeType, name, source, existingPlan } = params;
-  const type = mimeType?.trim() || "image/jpeg";
-  const fileName = guessFileName(type, name);
+  const { files, source, existingPlan } = params;
+  const limited = files.slice(0, MAX_DOCUMENT_WORKOUT_FILES);
 
   const form = new FormData();
-  form.append("document", {
-    uri: fileUri,
-    name: fileName,
-    type,
-  } as unknown as Blob);
+  limited.forEach((file, index) => {
+    const type = file.mimeType?.trim() || "image/jpeg";
+    form.append("document", {
+      uri: file.fileUri,
+      name: guessFileName(type, file.name, index),
+      type,
+    } as unknown as Blob);
+  });
   form.append("source", source);
   if (source === "manual_workout_page" && existingPlan) {
     form.append("existingWorkoutDraft", JSON.stringify(existingPlan));

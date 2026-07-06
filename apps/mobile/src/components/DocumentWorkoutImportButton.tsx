@@ -18,7 +18,11 @@ import {
   type DocumentWorkoutImportSource,
 } from "./DocumentWorkoutImportPickerModal";
 import { Text } from "./LocalizedText";
-import { createDocumentWorkoutDraft } from "../lib/documentWorkout";
+import {
+  createDocumentWorkoutDraft,
+  MAX_DOCUMENT_WORKOUT_FILES,
+  type DocumentWorkoutFile,
+} from "../lib/documentWorkout";
 import { F } from "../lib/fonts";
 import type { VoiceWorkoutDraft, VoiceWorkoutSource } from "../lib/voiceWorkout";
 import { getTheme, type ThemeMode } from "../theme";
@@ -55,7 +59,7 @@ export function DocumentWorkoutImportButton({
   disabled = false,
   style,
   label = "Import from notes or PDF",
-  sublabel = "Screenshot, photo, or PDF file",
+  sublabel = "Up to 5 screenshots, photos, or PDFs",
   labelStyle,
   sublabelStyle,
 }: DocumentWorkoutImportButtonProps) {
@@ -66,13 +70,14 @@ export function DocumentWorkoutImportButton({
   const [pickerVisible, setPickerVisible] = useState(false);
 
   const runImport = useCallback(
-    async (fileUri: string, mimeType: string | null, name: string | null) => {
+    async (files: DocumentWorkoutFile[]) => {
+      if (files.length === 0) {
+        return;
+      }
       setIsImporting(true);
       try {
         const result = await createDocumentWorkoutDraft(accessToken, {
-          fileUri,
-          mimeType,
-          name,
+          files,
           source,
         });
         if (result.kind === "draft") {
@@ -108,25 +113,44 @@ export function DocumentWorkoutImportButton({
       mediaTypes: ["images"],
       quality: 0.92,
       allowsEditing: false,
+      allowsMultipleSelection: true,
+      selectionLimit: MAX_DOCUMENT_WORKOUT_FILES,
+      orderedSelection: true,
     });
-    if (result.canceled || !result.assets?.[0]) {
+    if (result.canceled || !result.assets?.length) {
       return;
     }
-    const asset = result.assets[0];
-    await runImport(asset.uri, asset.mimeType ?? "image/jpeg", asset.fileName ?? null);
+    await runImport(
+      result.assets.slice(0, MAX_DOCUMENT_WORKOUT_FILES).map((asset) => ({
+        fileUri: asset.uri,
+        mimeType: asset.mimeType ?? "image/jpeg",
+        name: asset.fileName ?? null,
+      })),
+    );
   }, [runImport]);
 
   const pickDocument = useCallback(async () => {
     const picked = await DocumentPicker.getDocumentAsync({
       copyToCacheDirectory: true,
-      multiple: false,
+      multiple: true,
       type: ["image/*", "application/pdf"],
     });
-    if (picked.canceled || !picked.assets?.[0]) {
+    if (picked.canceled || !picked.assets?.length) {
       return;
     }
-    const asset = picked.assets[0];
-    await runImport(asset.uri, asset.mimeType ?? null, asset.name ?? null);
+    if (picked.assets.length > MAX_DOCUMENT_WORKOUT_FILES) {
+      Alert.alert(
+        "Too many files",
+        `You can import up to ${MAX_DOCUMENT_WORKOUT_FILES} files at once. The first ${MAX_DOCUMENT_WORKOUT_FILES} were used.`,
+      );
+    }
+    await runImport(
+      picked.assets.slice(0, MAX_DOCUMENT_WORKOUT_FILES).map((asset) => ({
+        fileUri: asset.uri,
+        mimeType: asset.mimeType ?? null,
+        name: asset.name ?? null,
+      })),
+    );
   }, [runImport]);
 
   const openPicker = useCallback(() => {

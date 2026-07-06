@@ -79,15 +79,34 @@ def extract_text_from_pdf(pdf_bytes: bytes) -> str:
 
 
 async def extract_text_from_image(image_bytes: bytes, content_type: str) -> str:
-    if not image_bytes:
+    return await extract_text_from_images([(image_bytes, content_type)])
+
+
+async def extract_text_from_images(images: Sequence[tuple[bytes, str]]) -> str:
+    """OCR one or more images in a single vision call, preserving their order."""
+    image_blocks = []
+    for image_bytes, content_type in images:
+        if not image_bytes:
+            continue
+        mime = content_type.lower().split(";")[0].strip() or "image/jpeg"
+        if mime not in IMAGE_CONTENT_TYPES:
+            mime = "image/jpeg"
+        encoded = base64.b64encode(image_bytes).decode("ascii")
+        image_blocks.append(
+            {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{encoded}"}}
+        )
+    if not image_blocks:
         return ""
 
-    mime = content_type.lower().split(";")[0].strip() or "image/jpeg"
-    if mime not in IMAGE_CONTENT_TYPES:
-        mime = "image/jpeg"
-    encoded = base64.b64encode(image_bytes).decode("ascii")
-    data_url = f"data:{mime};base64,{encoded}"
-
+    prompt = (
+        "Extract the full workout from this image as plain text."
+        if len(image_blocks) == 1
+        else (
+            "Extract the full workout from these images as plain text. "
+            "The images are pages/parts of the same workout — read them in order "
+            "and combine into one continuous workout."
+        )
+    )
     payload = {
         "model": _vision_model(),
         "messages": [
@@ -103,18 +122,13 @@ async def extract_text_from_image(image_bytes: bytes, content_type: str) -> str:
             {
                 "role": "user",
                 "content": [
-                    {
-                        "type": "text",
-                        "text": (
-                            "Extract the full workout from this image as plain text."
-                        ),
-                    },
-                    {"type": "image_url", "image_url": {"url": data_url}},
+                    {"type": "text", "text": prompt},
+                    *image_blocks,
                 ],
             },
         ],
         "temperature": 0,
-        "max_tokens": 2000,
+        "max_tokens": 4000,
     }
     headers = {
         "Authorization": f"Bearer {_openai_api_key()}",
@@ -145,9 +159,8 @@ async def extract_text_from_image(image_bytes: bytes, content_type: str) -> str:
 
 
 async def create_document_draft(
-    file_bytes: bytes,
+    files: Sequence[tuple[bytes, str]],
     *,
-    content_type: str,
     source: str,
     profile: Optional[Mapping[str, object]] = None,
     recovery_block: str = "Recovery data unavailable.",
@@ -155,17 +168,37 @@ async def create_document_draft(
     injuries: Sequence[str] | None = None,
     existing_plan: Optional[Mapping[str, object]] = None,
 ) -> VoiceDraftResult:
-    normalized_type = (content_type or "").lower().split(";")[0].strip()
-    if normalized_type in PDF_CONTENT_TYPES:
-        extracted = extract_text_from_pdf(file_bytes)
+    if not files:
+        raise DocumentWorkoutError("No files were provided.")
+
+    # Split into PDFs (extracted locally, per-file) and images (batched into a
+    # single vision call so multi-page screenshots stay one coherent workout).
+    pdf_texts: list[str] = []
+    images: list[tuple[bytes, str]] = []
+    for file_bytes, content_type in files:
+        normalized_type = (content_type or "").lower().split(";")[0].strip()
+        if normalized_type in PDF_CONTENT_TYPES:
+            pdf_text = extract_text_from_pdf(file_bytes)
+            if pdf_text.strip():
+                pdf_texts.append(pdf_text.strip())
+        elif normalized_type in IMAGE_CONTENT_TYPES or normalized_type.startswith("image/"):
+            images.append((file_bytes, normalized_type or "image/jpeg"))
+        else:
+            raise DocumentWorkoutError(
+                f"Unsupported file type: {content_type or 'unknown'}. Use a photo or PDF."
+            )
+
+    image_text = await extract_text_from_images(images) if images else ""
+
+    parts = [text for text in [*pdf_texts, image_text] if text.strip()]
+    extracted = "\n\n".join(parts)
+
+    if pdf_texts and images:
+        source_label = "notes"
+    elif pdf_texts:
         source_label = "PDF"
-    elif normalized_type in IMAGE_CONTENT_TYPES or normalized_type.startswith("image/"):
-        extracted = await extract_text_from_image(file_bytes, normalized_type or "image/jpeg")
-        source_label = "screenshot"
     else:
-        raise DocumentWorkoutError(
-            f"Unsupported file type: {content_type or 'unknown'}. Use a photo or PDF."
-        )
+        source_label = "screenshot"
 
     if not extracted.strip():
         return VoiceDraftResult(
