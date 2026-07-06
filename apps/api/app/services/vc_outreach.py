@@ -12,6 +12,7 @@ import os
 import random
 import re
 import time
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
@@ -23,6 +24,7 @@ _LOG = logging.getLogger(__name__)
 _DATA_PATH = Path(__file__).resolve().parents[2] / "data" / "vc_investor_list.json"
 _SENT_LOG_PATH = Path(__file__).resolve().parents[2] / "data" / "vc_outreach_sent.json"
 _SEND_STATE_PATH = Path(__file__).resolve().parents[2] / "data" / "vc_outreach_send_state.json"
+_CANCEL_PATH = Path(__file__).resolve().parents[2] / "data" / "vc_outreach_cancel.flag"
 
 # Deliverability-first send pacing (override via env on the API).
 DEFAULT_DAILY_CAP = 100
@@ -34,13 +36,13 @@ DEFAULT_ARR_USD = 115_000
 DEFAULT_ACCOUNTS = 20_000
 DEFAULT_WEEKS_LIVE = 6
 DEFAULT_REPLY_TO = "arjun@fitfo.app"
-ARJUN_SENDER = "Arjun Kulkarni <arjun@fitfo.app>"
-NIRVAAN_SENDER = "Nirvaan <nirv@fitfo.app>"
+ARJUN_SENDER = "Arjun <arjun@fitfo.app>"
+NIRVAAN_SENDER = "Nirv <nirv@fitfo.app>"
 # Rotate outbound across founder inboxes so no single sender burns domain reputation.
 DEFAULT_OUTREACH_SENDERS = (ARJUN_SENDER, NIRVAAN_SENDER)
 _LOGO_URL = "https://www.fitfo.app/assets/Fitfo-VectorTrace-1024.png"
 _SITE_URL = "https://fitfo.app"
-TEMPLATE_VERSION = 15
+TEMPLATE_VERSION = 17
 
 # ---------------------------------------------------------------------------
 # Segments: every contact belongs to one bucket. Targets mirror the raise plan
@@ -928,14 +930,14 @@ def _fit_line(contact: Optional[dict[str, Any]], fund_name: str) -> str:
 
 
 def _sender_intro(from_email: Optional[str] = None) -> tuple[str, str]:
-    """Return (intro sentence, sign-off name) for the outbound sender."""
+    """Return (intro sentence, sign-off name) matching the outbound From address."""
     if _sender_address(from_email or "") == "nirv@fitfo.app":
-        return ("I'm Nirvaan, CEO of FitFo.", "Nirvaan")
+        return ("I'm Nirv, CEO of FitFo.", "Nirv")
     return ("I'm Arjun, cofounder/CTO of FitFo.", "Arjun")
 
 
-def _outreach_cc(from_email: str) -> Optional[str]:
-    """CC the other founder so both stay in the loop."""
+def _outreach_bcc(from_email: str) -> Optional[str]:
+    """BCC the other founder so both stay in the loop without Gmail threading CC copies."""
     addr = _sender_address(from_email)
     if addr == "arjun@fitfo.app":
         return "nirv@fitfo.app"
@@ -944,11 +946,30 @@ def _outreach_cc(from_email: str) -> Optional[str]:
     return DEFAULT_REPLY_TO
 
 
-def build_subject(metrics: OutreachMetrics) -> str:
-    return (
+def request_outreach_cancel() -> None:
+    """Signal an in-flight blast to stop after the current send."""
+    _CANCEL_PATH.parent.mkdir(parents=True, exist_ok=True)
+    _CANCEL_PATH.write_text(_today_key(), encoding="utf-8")
+
+
+def clear_outreach_cancel() -> None:
+    if _CANCEL_PATH.exists():
+        _CANCEL_PATH.unlink()
+
+
+def is_outreach_cancelled() -> bool:
+    return _CANCEL_PATH.exists()
+
+
+def build_subject(metrics: OutreachMetrics, *, first_name: str = "") -> str:
+    base = (
         f"FitFo: {_format_usd(metrics.arr_usd)}+ ARR in {metrics.weeks_live} weeks, "
         f"pre-seed open now (0 CAC)"
     )
+    name = first_name.strip()
+    if name:
+        return f"{base} - {name}"
+    return base
 
 
 def _send_outreach_email(
@@ -967,7 +988,8 @@ def _send_outreach_email(
         text=text,
         from_email=from_email,
         reply_to=reply_to.strip() or DEFAULT_REPLY_TO,
-        cc=_outreach_cc(from_email),
+        bcc=_outreach_bcc(from_email),
+        headers={"X-Entity-Ref-ID": str(uuid.uuid4())},
     )
 
 
@@ -1063,15 +1085,24 @@ def preview_email(
     fund_name: str = "Accel",
     contact: Optional[dict[str, Any]] = None,
     metrics: Optional[OutreachMetrics] = None,
+    from_email: Optional[str] = None,
 ) -> dict[str, str]:
     m = metrics or OutreachMetrics()
     return {
-        "subject": build_subject(m),
+        "subject": build_subject(m, first_name=first_name),
         "html": build_investor_email_html(
-            first_name=first_name, fund_name=fund_name, contact=contact, metrics=m
+            first_name=first_name,
+            fund_name=fund_name,
+            contact=contact,
+            metrics=m,
+            from_email=from_email,
         ),
         "text": build_investor_email_text(
-            first_name=first_name, fund_name=fund_name, contact=contact, metrics=m
+            first_name=first_name,
+            fund_name=fund_name,
+            contact=contact,
+            metrics=m,
+            from_email=from_email,
         ),
     }
 
@@ -1110,8 +1141,12 @@ def get_outreach_status() -> dict[str, Any]:
             "senders": list(_sender_pool()),
             "reply_to": DEFAULT_REPLY_TO,
         },
-        "preview": preview_email(),
+        "preview": preview_email(
+            from_email=_pick_sender(_load_send_state(), _send_config())
+            or _sender_pool()[0],
+        ),
         "send_plan": get_send_plan_status(),
+        "cancel_requested": is_outreach_cancelled(),
     }
 
 
@@ -1119,8 +1154,13 @@ def send_test_email(*, to: str, metrics: OutreachMetrics) -> bool:
     clean = _sanitize_email(to)
     if not clean:
         return False
-    preview = preview_email(first_name="Alex", fund_name="Accel", metrics=metrics)
     sender = _pick_sender(_load_send_state(), _send_config()) or _sender_pool()[0]
+    preview = preview_email(
+        first_name="Alex",
+        fund_name="Accel",
+        metrics=metrics,
+        from_email=sender,
+    )
     _send_outreach_email(
         to=clean,
         subject=f"[TEST] {preview['subject']}",
@@ -1166,15 +1206,19 @@ def run_outreach_blast(
         result.skipped = result.deferred
         return result
 
-    subject = build_subject(metrics)
     send_state = _load_send_state()
     newly_sent: list[str] = []
 
     for index, contact in enumerate(targets):
+        if is_outreach_cancelled():
+            result.skipped += len(targets) - index
+            _LOG.info("VC outreach blast cancelled after %s sends", result.sent)
+            break
         sender = _pick_sender(send_state, cfg)
         if not sender:
             result.skipped += len(targets) - index
             break
+        subject = build_subject(metrics, first_name=contact.get("first_name", ""))
         try:
             _send_outreach_email(
                 to=contact["email"],
@@ -1213,5 +1257,6 @@ def run_outreach_blast(
         _append_sent(newly_sent)
         _mark_contacted(newly_sent)
 
-    result.skipped = result.deferred
+    if result.skipped == 0:
+        result.skipped = result.deferred
     return result

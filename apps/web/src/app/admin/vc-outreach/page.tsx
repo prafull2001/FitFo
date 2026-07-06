@@ -78,6 +78,7 @@ interface OutreachStatus {
     reply_to: string;
   };
   send_plan?: SendPlanStatus;
+  cancel_requested?: boolean;
 }
 
 interface BlastResult {
@@ -293,6 +294,23 @@ export default function AdminVcOutreachPage() {
     },
     [apiTemplateStale, bumpPipeline, load, payload, testEmail],
   );
+
+  const cancelSend = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`${API}?action=cancel`, { method: "POST" });
+      const json = (await res.json()) as { detail?: string; ok?: boolean };
+      if (!res.ok) {
+        throw new Error(json.detail || `Cancel failed (${res.status}).`);
+      }
+      void load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Cancel failed.");
+    } finally {
+      setBusy(false);
+    }
+  }, [load]);
 
   const runApollo = useCallback(
     async (
@@ -768,7 +786,8 @@ export default function AdminVcOutreachPage() {
                     </span>
                   ))}
                   ; replies go to <code className="text-xs">arjun@fitfo.app</code>. Each
-                  send CCs the other founder.
+                  send BCCs the other founder. Subject includes the recipient&apos;s first
+                  name so Gmail does not thread different investors together.
                 </>
               }
             >
@@ -828,6 +847,12 @@ export default function AdminVcOutreachPage() {
               title="Send"
               description="Deliverability-first batching: warm leads first, spread across firms and senders, 45–90s between sends, daily cap split across inboxes."
             >
+              {status?.cancel_requested ? (
+                <p className="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+                  Stop requested — the current batch will halt after the in-flight email
+                  finishes.
+                </p>
+              ) : null}
               {sendPlan ? (
                 <div className="rounded-xl border border-border-soft bg-surface-elevated/40 px-4 py-3 text-sm text-text-secondary">
                   <p className="font-medium text-text-primary">Today&apos;s send quota</p>
@@ -839,7 +864,7 @@ export default function AdminVcOutreachPage() {
                     Next batch: up to {plannedBatchSize} emails (~
                     {Math.round(((sendPlan.min_delay_sec + sendPlan.max_delay_sec) / 2) * Math.max(0, plannedBatchSize - 1) / 60)}{" "}
                     min in background). Order: warm → micro → creator → brand; never
-                    back-to-back at the same firm; alternates Arjun / Nirvaan senders.
+                    back-to-back at the same firm; alternates Arjun / Nirv senders.
                   </p>
                   {sendPlan.senders?.length ? (
                     <ul className="mt-2 space-y-1 text-xs text-text-muted">
@@ -935,6 +960,22 @@ export default function AdminVcOutreachPage() {
                   {plannedBatchSize > 0
                     ? `Send batch (${plannedBatchSize})`
                     : "Daily cap reached"}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || (!result?.queued && !status?.cancel_requested)}
+                  className="h-10 rounded-lg border border-red-500/40 px-4 text-sm font-medium text-red-300 disabled:opacity-40"
+                  onClick={() => {
+                    setConfirm({
+                      title: "Stop background send?",
+                      body: "Halts the current batch after the email in flight finishes. Already-sent messages cannot be recalled.",
+                      confirmLabel: "Stop batch",
+                      variant: "danger",
+                      action: () => void cancelSend(),
+                    });
+                  }}
+                >
+                  Stop batch
                 </button>
               </div>
 

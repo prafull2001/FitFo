@@ -25,12 +25,15 @@ from app.services.vc_outreach import (
     SEGMENT_MICRO,
     SEGMENTS,
     _sanitize_email,
+    clear_outreach_cancel,
     create_contact,
     delete_contact,
     get_outreach_status,
+    is_outreach_cancelled,
     load_contacts,
     list_pipeline,
     preview_email,
+    request_outreach_cancel,
     run_outreach_blast,
     send_test_email,
     update_contact,
@@ -314,6 +317,12 @@ def _run_blast_task(
         _LOG.exception("VC outreach blast failed")
 
 
+@router.post("/cancel", dependencies=[Depends(require_admin_users_access)])
+def vc_outreach_cancel() -> dict[str, Any]:
+    request_outreach_cancel()
+    return {"ok": True, "cancel_requested": True}
+
+
 @router.post("/send", dependencies=[Depends(require_admin_users_access)])
 def vc_outreach_send(
     body: VcOutreachSendRequest,
@@ -335,6 +344,9 @@ def vc_outreach_send(
             status_code=503,
             detail="RESEND_API_KEY is not configured. Emails cannot send.",
         )
+
+    if is_outreach_cancelled():
+        clear_outreach_cancel()
 
     candidates = run_outreach_blast(
         metrics=metrics,

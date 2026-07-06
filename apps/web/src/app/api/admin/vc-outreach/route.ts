@@ -38,9 +38,11 @@ export async function POST(request: Request) {
       ? "/admin/vc-outreach/test"
       : action === "apollo"
         ? "/admin/vc-outreach/apollo"
-        : action === "contacts"
+          : action === "contacts"
           ? "/admin/vc-outreach/contacts"
-          : "/admin/vc-outreach/send";
+          : action === "cancel"
+            ? "/admin/vc-outreach/cancel"
+            : "/admin/vc-outreach/send";
   return proxyAdminApi(path, { method: "POST", body });
 }
 

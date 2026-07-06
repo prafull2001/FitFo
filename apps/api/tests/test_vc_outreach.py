@@ -24,6 +24,16 @@ class VcOutreachTests(unittest.TestCase):
         self.assertIn("pre-seed open now", subject)
         self.assertNotIn("20 min", subject)
 
+    def test_build_subject_includes_recipient_name(self):
+        subject = vo.build_subject(vo.OutreachMetrics(), first_name="Francis")
+        self.assertIn("FitFo:", subject)
+        self.assertTrue(subject.endswith(" - Francis"))
+
+    def test_build_subject_unique_per_recipient(self):
+        a = vo.build_subject(vo.OutreachMetrics(), first_name="Devon")
+        b = vo.build_subject(vo.OutreachMetrics(), first_name="Francis")
+        self.assertNotEqual(a, b)
+
     def test_email_html_has_no_schedule_button(self):
         html = vo.build_investor_email_html(
             first_name="Alex",
@@ -110,25 +120,25 @@ class VcOutreachTests(unittest.TestCase):
         self.assertNotIn("\u2014", subject)
         self.assertIn("FitFo:", subject)
 
-    def test_send_outreach_email_ccs_other_founder(self):
+    def test_send_outreach_email_bccs_other_founder_with_thread_breaker(self):
         with unittest.mock.patch("app.services.vc_outreach.email_send.send_email") as send:
             vo._send_outreach_email(
                 to="investor@example.com",
-                subject="FitFo intro",
+                subject="FitFo intro - Alex",
                 html="<p>Hi</p>",
                 text="Hi",
                 reply_to="arjun@fitfo.app",
                 from_email=vo.NIRVAAN_SENDER,
             )
-        send.assert_called_once_with(
-            to="investor@example.com",
-            subject="FitFo intro",
-            html="<p>Hi</p>",
-            text="Hi",
-            from_email=vo.NIRVAAN_SENDER,
-            reply_to="arjun@fitfo.app",
-            cc="arjun@fitfo.app",
-        )
+        send.assert_called_once()
+        kwargs = send.call_args.kwargs
+        self.assertEqual(kwargs["to"], "investor@example.com")
+        self.assertEqual(kwargs["subject"], "FitFo intro - Alex")
+        self.assertEqual(kwargs["from_email"], vo.NIRVAAN_SENDER)
+        self.assertEqual(kwargs["reply_to"], "arjun@fitfo.app")
+        self.assertEqual(kwargs["bcc"], "arjun@fitfo.app")
+        self.assertIn("X-Entity-Ref-ID", kwargs["headers"])
+        self.assertTrue(kwargs["headers"]["X-Entity-Ref-ID"])
 
     def test_pick_sender_alternates_between_arjun_and_nirvaan(self):
         cfg = vo._send_config()
@@ -143,15 +153,27 @@ class VcOutreachTests(unittest.TestCase):
         second = vo._pick_sender(state, cfg)
         self.assertEqual(second, vo.NIRVAAN_SENDER)
 
-    def test_nirvaan_email_copy_uses_ceo_voice(self):
+    def test_arjun_email_copy_uses_cto_voice(self):
+        text = vo.build_investor_email_text(
+            first_name="Alex",
+            fund_name="Accel",
+            metrics=vo.OutreachMetrics(),
+            from_email=vo.ARJUN_SENDER,
+        )
+        self.assertIn("I'm Arjun, cofounder/CTO of FitFo", text)
+        self.assertIn("Best,\nArjun", text)
+        self.assertNotIn("I'm Nirv", text)
+
+    def test_nirv_email_copy_uses_ceo_voice(self):
         text = vo.build_investor_email_text(
             first_name="Alex",
             fund_name="Accel",
             metrics=vo.OutreachMetrics(),
             from_email=vo.NIRVAAN_SENDER,
         )
-        self.assertIn("Nirvaan, CEO of FitFo", text)
-        self.assertIn("Best,\nNirvaan", text)
+        self.assertIn("I'm Nirv, CEO of FitFo", text)
+        self.assertIn("Best,\nNirv", text)
+        self.assertNotIn("I'm Arjun", text)
 
     def test_load_contacts_from_json(self):
         contacts = vo.load_contacts()
@@ -315,6 +337,7 @@ class PipelineTests(unittest.TestCase):
         data_path = Path(self._tmpdir.name) / "vc_investor_list.json"
         sent_path = Path(self._tmpdir.name) / "vc_outreach_sent.json"
         state_path = Path(self._tmpdir.name) / "vc_outreach_send_state.json"
+        cancel_path = Path(self._tmpdir.name) / "vc_outreach_cancel.flag"
         data_path.write_text(
             json.dumps(
                 [
@@ -329,6 +352,7 @@ class PipelineTests(unittest.TestCase):
             unittest.mock.patch.object(vo, "_DATA_PATH", data_path),
             unittest.mock.patch.object(vo, "_SENT_LOG_PATH", sent_path),
             unittest.mock.patch.object(vo, "_SEND_STATE_PATH", state_path),
+            unittest.mock.patch.object(vo, "_CANCEL_PATH", cancel_path),
             unittest.mock.patch.dict(
                 os.environ,
                 {
@@ -342,8 +366,10 @@ class PipelineTests(unittest.TestCase):
         ]
         for p in self._patches:
             p.start()
+        vo.clear_outreach_cancel()
 
     def tearDown(self):
+        vo.clear_outreach_cancel()
         for p in self._patches:
             p.stop()
         self._tmpdir.cleanup()
@@ -450,6 +476,48 @@ class PipelineTests(unittest.TestCase):
         rows = {c["email"]: c for c in vo.load_contacts()}
         self.assertEqual(rows["alex@a16z.com"]["status"], "contacted")
         self.assertTrue(rows["alex@a16z.com"]["last_touch"])
+
+    def test_blast_stops_when_cancel_requested(self):
+        sent: list[str] = []
+
+        def fake_send(**kwargs):
+            sent.append(kwargs["to"])
+            if len(sent) == 1:
+                vo.request_outreach_cancel()
+
+        with unittest.mock.patch(
+            "app.services.vc_outreach.email_send.send_email", side_effect=fake_send
+        ):
+            with unittest.mock.patch("app.services.vc_outreach.time.sleep"):
+                with unittest.mock.patch.object(
+                    vo,
+                    "plan_outreach_send",
+                    return_value=(
+                        [
+                            {"email": "a@firm.com", "first_name": "A"},
+                            {"email": "b@firm.com", "first_name": "B"},
+                        ],
+                        {
+                            "deferred": 0,
+                            "pending_total": 2,
+                            "daily_cap": 50,
+                            "sent_today": 0,
+                            "remaining_today": 50,
+                            "estimated_minutes": 1,
+                        },
+                    ),
+                ):
+                    vo.clear_outreach_cancel()
+                    result = vo.run_outreach_blast(
+                        metrics=vo.OutreachMetrics(),
+                        dry_run=False,
+                        skip_already_sent=False,
+                    )
+
+        self.assertEqual(sent, ["a@firm.com"])
+        self.assertEqual(result.sent, 1)
+        self.assertEqual(result.skipped, 1)
+        vo.clear_outreach_cancel()
 
     def test_status_includes_segment_counts(self):
         status = vo.get_outreach_status()

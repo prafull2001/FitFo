@@ -1,9 +1,9 @@
 /** Keep in sync with apps/api/app/services/vc_outreach.py (TEMPLATE_VERSION). */
-export const VC_OUTREACH_TEMPLATE_VERSION = 15;
+export const VC_OUTREACH_TEMPLATE_VERSION = 17;
 export const VC_OUTREACH_SITE_URL = "https://fitfo.app";
 
-export const ARJUN_SENDER = "Arjun Kulkarni <arjun@fitfo.app>";
-export const NIRVAAN_SENDER = "Nirvaan <nirv@fitfo.app>";
+export const ARJUN_SENDER = "Arjun <arjun@fitfo.app>";
+export const NIRVAAN_SENDER = "Nirv <nirv@fitfo.app>";
 export const VC_OUTREACH_SENDERS = [ARJUN_SENDER, NIRVAAN_SENDER] as const;
 export const VC_OUTREACH_LOGO_URL =
   "https://www.fitfo.app/assets/Fitfo-VectorTrace-1024.png";
@@ -46,13 +46,15 @@ function fundLabel(fundName: string): string {
 
 function senderVoice(fromEmail?: string): { intro: string; signoff: string } {
   if ((fromEmail || "").includes("nirv@fitfo.app")) {
-    return { intro: "I'm Nirvaan, CEO of FitFo.", signoff: "Nirvaan" };
+    return { intro: "I'm Nirv, CEO of FitFo.", signoff: "Nirv" };
   }
   return { intro: "I'm Arjun, cofounder/CTO of FitFo.", signoff: "Arjun" };
 }
 
-export function buildOutreachSubject(metrics: OutreachMetrics): string {
-  return `FitFo: ${formatUsd(metrics.arr_usd)}+ ARR in ${metrics.weeks_live} weeks, pre-seed open now (0 CAC)`;
+export function buildOutreachSubject(metrics: OutreachMetrics, firstName = ""): string {
+  const base = `FitFo: ${formatUsd(metrics.arr_usd)}+ ARR in ${metrics.weeks_live} weeks, pre-seed open now (0 CAC)`;
+  const name = firstName.trim();
+  return name ? `${base} - ${name}` : base;
 }
 
 export function buildOutreachEmailHtml(
@@ -107,7 +109,7 @@ export function buildOutreachEmailHtml(
 
 export function buildOutreachPreview(metrics: OutreachMetrics, fromEmail = ARJUN_SENDER) {
   return {
-    subject: buildOutreachSubject(metrics),
+    subject: buildOutreachSubject(metrics, "Alex"),
     html: buildOutreachEmailHtml(metrics, "Alex", "Accel", fromEmail),
   };
 }

@@ -71,6 +71,8 @@ def send_email(
     from_email: Optional[str] = None,
     reply_to: Optional[str] = None,
     cc: Optional[Union[str, List[str]]] = None,
+    bcc: Optional[Union[str, List[str]]] = None,
+    headers: Optional[Dict[str, str]] = None,
     text: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Send one transactional email. Raises on config/HTTP errors.
@@ -94,6 +96,12 @@ def send_email(
         cc_list = [cc.strip()] if isinstance(cc, str) else [c.strip() for c in cc if c.strip()]
         if cc_list:
             payload["cc"] = cc_list
+    if bcc:
+        bcc_list = [bcc.strip()] if isinstance(bcc, str) else [c.strip() for c in bcc if c.strip()]
+        if bcc_list:
+            payload["bcc"] = bcc_list
+    if headers:
+        payload["headers"] = {k: v for k, v in headers.items() if k.strip() and v.strip()}
 
     resp = httpx.post(
         _RESEND_ENDPOINT,
