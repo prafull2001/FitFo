@@ -35,7 +35,7 @@ import {
   normalizeEquipmentList,
   workoutPlanMatchesEquipment,
 } from "../lib/equipment";
-import { useTabBarScrollPadding } from "../lib/tabBarLayout";
+import { useHubHeaderLayout, useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
 import type { SavedRoutinePreview } from "../types";
 import { sortDiscoverCoaches } from "../lib/coachDiscoverUtils";
@@ -52,6 +52,8 @@ interface CreatorWorkoutsScreenProps {
   onStartSession: (routine: SavedRoutinePreview) => void;
   /** Renders the screen as the primary Coaching-tab destination. */
   variant?: "discover" | "coaching";
+  /** Parent `CoachingTabScreen` already pads below the status bar. */
+  embeddedInCoachingTab?: boolean;
   /** Keeps a path for clients who are already working with a coach. */
   onOpenConnection?: () => void;
   /** When true, hide the join-code CTA and show a shortcut into the member hub. */
@@ -372,12 +374,16 @@ export function CreatorWorkoutsScreen({
   isCommunityMember = false,
   memberCommunityName = null,
   onOpenCommunity,
+  embeddedInCoachingTab = false,
 }: CreatorWorkoutsScreenProps) {
   const theme = getTheme(themeMode);
   const accent = getBrandAccent(theme);
   const tabBarScrollPad = useTabBarScrollPadding();
+  const hubHeaderLayout = useHubHeaderLayout();
   const styles = createStyles(theme, accent);
   const isCoachingTab = variant === "coaching";
+  const coachingRootTopInset =
+    isCoachingTab && !embeddedInCoachingTab ? hubHeaderLayout.headerPaddingTop : 0;
   const [activeFilter, setActiveFilter] = useState<DiscoverFilter>(
     isCoachingTab ? "coaches" : "all",
   );
@@ -640,7 +646,12 @@ export function CreatorWorkoutsScreen({
 
   if (isCoachingTab) {
     return (
-      <View style={styles.coachingTabRoot}>
+      <View
+        style={[
+          styles.coachingTabRoot,
+          coachingRootTopInset > 0 ? { paddingTop: coachingRootTopInset } : null,
+        ]}
+      >
         {coachingTopHeader}
         <View style={styles.coachingBrowseShell}>
           <View style={styles.coachingBrowseLowerPad}>
@@ -731,7 +742,6 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
     },
     coachingTabRoot: {
       flex: 1,
-      paddingTop: 24,
       backgroundColor: theme.colors.background,
     },
     coachingBrowseList: {
@@ -743,7 +753,7 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       backgroundColor: browseBg,
     },
     coachingListHeaderPad: {
-      gap: 18,
+      gap: 12,
       paddingHorizontal: COACHING_PAGE.padH,
     },
     coachingBrowseRow: {
@@ -803,15 +813,15 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       fontWeight: "800",
     },
     coachingPageHeader: {
-      marginTop: 4,
-      marginBottom: 4,
+      marginTop: 0,
+      marginBottom: 0,
     },
     coachingScrollContent: {
       flexGrow: 1,
     },
     coachingBrowseShell: {
       flex: 1,
-      marginTop: 14,
+      marginTop: 8,
       alignSelf: "stretch",
       borderTopLeftRadius: 28,
       borderTopRightRadius: 28,
@@ -820,9 +830,9 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
     },
     coachingBrowseLowerPad: {
       paddingHorizontal: 16,
-      paddingTop: 18,
-      paddingBottom: 16,
-      gap: 14,
+      paddingTop: 8,
+      paddingBottom: 10,
+      gap: 12,
     },
     coachingDiscoverHeaderRow: {
       flexDirection: "row",

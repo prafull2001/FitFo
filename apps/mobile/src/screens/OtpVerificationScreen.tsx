@@ -15,6 +15,8 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { useScreenTopInset } from "../lib/appInsets";
 import { Text, TextInput } from "../components/LocalizedText";
 import { PRIVACY_URL, TERMS_URL } from "../lib/legal";
 import { Ionicons } from "@expo/vector-icons";
@@ -57,6 +59,7 @@ export function OtpVerificationScreen({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
+  const topInset = useScreenTopInset(8);
 
   useEffect(() => {
     setCode("");
@@ -98,6 +101,7 @@ export function OtpVerificationScreen({
         <ScrollView
           contentContainerStyle={[
             styles.shell,
+            { paddingTop: topInset },
             Platform.OS === "android"
               ? { paddingBottom: 28 + insets.bottom }
               : null,
@@ -244,7 +248,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexGrow: 1,
       justifyContent: "space-between",
       paddingHorizontal: 24,
-      paddingTop: Platform.OS === "ios" ? 32 : 20,
       paddingBottom: 28,
       gap: 16,
     },

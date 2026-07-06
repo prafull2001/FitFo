@@ -17,7 +17,7 @@ import { F } from "../lib/fonts";
 import { getCoachingIntake } from "../lib/api";
 import type { CoachingChatKind, CoachingHubResponse } from "../lib/api";
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
-import { useTabBarScrollPadding } from "../lib/tabBarLayout";
+import { useTabBarScrollPadding, useHubHeaderLayout } from "../lib/tabBarLayout";
 import {
   resolveCoachProfileFromHub,
   type CreatorWorkoutCatalog,
@@ -107,6 +107,7 @@ export function CoachingTabScreen({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const tabBarScrollPad = useTabBarScrollPadding();
+  const hubHeaderLayout = useHubHeaderLayout();
   const { catalog: coachingCoaches } = useCoachingCoaches();
   const [hubImmersive, setHubImmersive] = useState(false);
 
@@ -353,6 +354,7 @@ export function CoachingTabScreen({
         userDisplayName={userDisplayName}
         availableEquipment={availableEquipment}
         variant="coaching"
+        embeddedInCoachingTab
         isCommunityMember={hasHub}
         memberCommunityName={memberCommunityName}
         onOpenCommunity={() => onSectionChange("hub")}
@@ -362,7 +364,7 @@ export function CoachingTabScreen({
 
   if (needsIntakeGate) {
     return (
-      <View style={styles.container}>
+      <View style={[styles.container, { paddingTop: hubHeaderLayout.headerPaddingTop }]}>
         <CoachingIntakeCard
           clientId={me.client?.id}
           coachName={coachName}
@@ -380,7 +382,7 @@ export function CoachingTabScreen({
   }
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { paddingTop: hubHeaderLayout.headerPaddingTop }]}>
       {showSectionNav ? (
         <CoachingSectionNav
           section={section}

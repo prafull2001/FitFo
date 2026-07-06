@@ -8,7 +8,7 @@ import {
   View,
   type ImageSourcePropType,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useStatusBarInset } from "../lib/appInsets";
 import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -115,7 +115,7 @@ export function CreatorWorkoutLibraryScreen({
   const heroDisplayName = isDuoCommunity ? communityDisplayName : creator.name;
   const accent = isDuoCommunity ? theme.colors.primary : resolveCreatorAccent(creator);
   const tabBarScrollPad = useTabBarScrollPadding();
-  const insets = useSafeAreaInsets();
+  const topInset = useStatusBarInset();
   const { width: screenWidth } = useWindowDimensions();
   const heroHeight = Math.min(Math.round(screenWidth * 1.02), 460);
   const styles = createStyles(theme);
@@ -187,11 +187,11 @@ export function CreatorWorkoutLibraryScreen({
 
   return (
     <ScrollView
-      style={[styles.container, { marginTop: -insets.top }]}
+      style={[styles.container, { marginTop: -topInset }]}
       contentContainerStyle={{ paddingBottom: tabBarScrollPad }}
       showsVerticalScrollIndicator={false}
     >
-      <View style={[styles.hero, { height: heroHeight + insets.top }]}>
+      <View style={[styles.hero, { height: heroHeight + topInset }]}>
         {isDuoCommunity && creator.duoAvatarUrls && creator.duoAvatarUrls.length >= 2 ? (
           <DuoCommunityHero urls={creator.duoAvatarUrls} styles={styles} />
         ) : (
@@ -226,7 +226,7 @@ export function CreatorWorkoutLibraryScreen({
           onPress={onBack}
           style={({ pressed }) => [
             styles.backButton,
-            { top: 12 + insets.top },
+            { top: 12 + topInset },
             pressed ? styles.pressed : null,
           ]}
           hitSlop={10}

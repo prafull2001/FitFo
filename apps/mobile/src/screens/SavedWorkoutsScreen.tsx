@@ -40,7 +40,7 @@ import { NotificationBellButton } from "../components/NotificationBellButton";
 import { PublicLiveBanner } from "../components/coachhub/PublicLiveBanner";
 import { DEFAULT_SCHEDULE_TIME_MINUTES, formatScheduleTimeMinutes } from "../lib/scheduleTime";
 import { scheduledWorkoutToTimestamp } from "../lib/stats";
-import { useShellTopInset, useTabBarScrollPadding } from "../lib/tabBarLayout";
+import { useHubHeaderLayout, useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { MONTH_LABELS_LONG } from "../lib/workoutCalendarDates";
 import { coachingCardBorder } from "../components/coaching/coachingTabStyles";
 import { getTheme, type ThemeMode } from "../theme";
@@ -923,7 +923,7 @@ export function SavedWorkoutsScreen({
   onOpenPublicLives,
 }: SavedWorkoutsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
-  const topInset = useShellTopInset();
+  const hubHeaderLayout = useHubHeaderLayout();
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
@@ -1244,7 +1244,14 @@ export function SavedWorkoutsScreen({
       ]}
       showsVerticalScrollIndicator={false}
     >
-      <View style={[styles.hubTopShell, { paddingTop: topInset + 8 }]}>
+      <View
+        style={[
+          styles.hubTopShell,
+          {
+            paddingTop: hubHeaderLayout.headerPaddingTop,
+          },
+        ]}
+      >
         <View style={styles.headerRow}>
           <View style={styles.titleBlock}>
             <Text style={[styles.eyebrow, { color: accent }]}>YOUR HUB</Text>
@@ -1545,8 +1552,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 0,
       marginHorizontal: -20,
       paddingHorizontal: 20,
-      paddingTop: 0,
-      paddingBottom: 14,
+      paddingTop: 12,
+      paddingBottom: 10,
       borderBottomLeftRadius: 32,
       borderBottomRightRadius: 32,
       backgroundColor: theme.colors.surface,
@@ -1562,8 +1569,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       justifyContent: "space-between",
       gap: 12,
       paddingHorizontal: 2,
-      marginTop: 12,
-      marginBottom: 24,
+      marginTop: 0,
+      marginBottom: 12,
     },
     titleBlock: {
       gap: 2,
@@ -1574,7 +1581,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       alignItems: "center",
       gap: 8,
-      paddingTop: 6,
+      paddingTop: 0,
     },
     headerScheduleButton: {
       width: 40,

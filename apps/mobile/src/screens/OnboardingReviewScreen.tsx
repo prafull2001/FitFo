@@ -29,7 +29,7 @@ export function OnboardingReviewScreen({
         contentContainerStyle={[
           styles.scrollContent,
           {
-            paddingTop: Math.max(insets.top, 12) + 24,
+            paddingTop: insets.top + 12,
             paddingBottom: Math.max(insets.bottom, 16) + 12,
           },
         ]}
