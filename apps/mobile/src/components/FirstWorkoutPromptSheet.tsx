@@ -48,7 +48,7 @@ export function FirstWorkoutPromptSheet({
           <Text style={styles.title}>You&apos;re ready to lift</Text>
           <Text style={styles.body}>
             We built a workout from your onboarding profile. Tap start when you&apos;re
-            ready — you can always roll a different one later.
+            ready. You can always roll a different one later.
           </Text>
 
           <GenerateTodayWorkoutSection

@@ -5,9 +5,6 @@ import { ReviewPromptCard } from "../components/ReviewPromptCard";
 import { useScreenTopInset } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
 
-const REVIEW_BODY =
-  "Dropping a review helps support our team so we can keep shipping features that push you toward the best version of yourself.";
-
 interface OnboardingReviewScreenProps {
   onContinue: () => void;
   themeMode?: ThemeMode;
@@ -40,11 +37,10 @@ export function OnboardingReviewScreen({
       >
         <ReviewPromptCard
           analyticsContext="onboarding"
-          body={REVIEW_BODY}
           eyebrow="Trusted by 20,000+ athletes"
           onContinue={onContinue}
           themeMode={themeMode}
-          title="FitFo is built for lifters like you."
+          title="Enjoying FitFo so far?"
         />
       </ScrollView>
     </KeyboardAvoidingView>

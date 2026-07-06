@@ -1,12 +1,8 @@
-import { Modal, Platform, Pressable, StyleSheet, View } from "react-native";
-import { BlurView } from "expo-blur";
+import { Modal, Pressable, StyleSheet, View } from "react-native";
 import { useDeviceInsets } from "../lib/appInsets";
 
 import { ReviewPromptCard, type ReviewPromptContext } from "./ReviewPromptCard";
 import { getTheme, type ThemeMode } from "../theme";
-
-const REVIEW_BODY =
-  "Dropping a review helps support our team so we can keep shipping features that push you toward the best version of yourself.";
 
 export function ReviewPromptModal({
   analyticsContext,
@@ -36,34 +32,18 @@ export function ReviewPromptModal({
     >
       <View
         accessibilityViewIsModal
-        style={[styles.root, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}
+        style={[styles.root, { paddingBottom: insets.bottom + 16 }]}
       >
-        <Pressable accessibilityLabel="Dismiss" onPress={onDismiss} style={styles.backdropPressable}>
-          <BlurView
-            intensity={Platform.OS === "ios" ? 48 : 72}
-            style={styles.blur}
-            tint={theme.mode === "dark" ? "dark" : "light"}
-          />
-          <View
-            pointerEvents="none"
-            style={[
-              styles.blurTint,
-              theme.mode === "dark"
-                ? { backgroundColor: "rgba(0, 0, 0, 0.52)" }
-                : { backgroundColor: "rgba(18, 25, 48, 0.28)" },
-            ]}
-          />
-        </Pressable>
-
+        <Pressable
+          accessibilityLabel="Dismiss"
+          onPress={onDismiss}
+          style={styles.backdrop}
+        />
         <View pointerEvents="box-none" style={styles.cardRail}>
           <ReviewPromptCard
             analyticsContext={analyticsContext}
-            body={REVIEW_BODY}
             eyebrow={eyebrow}
-            isActive={visible}
-            onClose={onDismiss}
             onContinue={onDismiss}
-            showCloseButton
             themeMode={themeMode}
             title={title}
           />
@@ -78,17 +58,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     root: {
       flex: 1,
     },
-    backdropPressable: {
+    backdrop: {
       ...StyleSheet.absoluteFillObject,
-    },
-    blur: {
-      ...StyleSheet.absoluteFillObject,
-    },
-    blurTint: {
-      ...StyleSheet.absoluteFillObject,
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(0, 0, 0, 0.72)" : "rgba(18, 25, 48, 0.36)",
     },
     cardRail: {
       ...StyleSheet.absoluteFillObject,
+      alignItems: "center",
       justifyContent: "center",
       paddingHorizontal: 24,
     },

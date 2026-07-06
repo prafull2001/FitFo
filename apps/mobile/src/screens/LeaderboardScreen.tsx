@@ -317,14 +317,17 @@ function isTopTierRank(rank: number): boolean {
 
 function formatRankLabel(rank: number): string {
   if (isTopTierRank(rank)) {
-    return `Rank #${rank.toLocaleString()} in top ${LEADERBOARD_TOP_TIER_SIZE.toLocaleString()}`;
+    return `Rank #${rank.toLocaleString()} of ${LEADERBOARD_TOP_TIER_SIZE.toLocaleString()}`;
   }
   return `Part of ${LEADERBOARD_COMMUNITY_SIZE.toLocaleString()}`;
 }
 
-function rankScopeFootnote(workoutCount: number): string {
+function formatRankFootnote(rank: number, workoutCount: number): string {
   const workouts = `${workoutCount} total workout${workoutCount === 1 ? "" : "s"}`;
-  return `We only rank the top ${LEADERBOARD_TOP_TIER_SIZE.toLocaleString()} streaks · ${workouts}`;
+  if (isTopTierRank(rank)) {
+    return `${formatRankLabel(rank)} · ${workouts}`;
+  }
+  return `${workouts} · We only rank the top ${LEADERBOARD_TOP_TIER_SIZE.toLocaleString()} streaks`;
 }
 
 function competitiveHeadline(
@@ -342,19 +345,19 @@ function competitiveHeadline(
     const challenger = entryByRank(allRanked, 2);
     if (!challenger || challenger.current_streak_days <= 0) {
       return {
-        title: "You're #1",
+        title: formatRankLabel(user.rank),
         detail: "Train today to keep the top spot.",
       };
     }
     const cushion = user.current_streak_days - challenger.current_streak_days;
     if (cushion <= 0) {
       return {
-        title: "You're #1 — barely",
-        detail: `${displayName(challenger)} is tied on streak. Outlast them.`,
+        title: `${formatRankLabel(user.rank)} — tied with ${displayName(challenger)}`,
+        detail: "Outlast them to keep #1.",
       };
     }
     return {
-      title: "You're #1",
+      title: formatRankLabel(user.rank),
       detail: `${cushion} day${cushion === 1 ? "" : "s"} ahead of ${displayName(challenger)}.`,
     };
   }
@@ -1072,8 +1075,10 @@ export function LeaderboardScreen({
   const liveData =
     mode === "live" && data ? (data as LiveWorkoutLeaderboardResponse) : null;
 
-  const entries = streakData?.entries ?? [];
-  const pinnedUser = streakData?.current_user_entry ?? null;
+  const streakBoard =
+    streakData ?? (streakMeta as LeaderboardResponse | null);
+  const entries = streakBoard?.entries ?? [];
+  const pinnedUser = streakBoard?.current_user_entry ?? null;
   const liveEntries = liveData?.entries ?? [];
   const pinnedLiveUser = liveData?.current_user_entry ?? null;
   const allRanked = useMemo(
@@ -1345,7 +1350,10 @@ export function LeaderboardScreen({
                   />
                 </View>
                 <Text style={styles.heroFoot} translate={false}>
-                  {rankScopeFootnote(currentUser.total_workouts)}
+                  {formatRankFootnote(
+                    currentUser.rank,
+                    currentUser.total_workouts,
+                  )}
                 </Text>
               </Pressable>
             ) : null}

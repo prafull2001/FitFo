@@ -17,7 +17,7 @@ type LeaderboardData =
   | { mode: "streak"; data: LeaderboardResponse }
   | { mode: "live"; data: LiveWorkoutLeaderboardResponse };
 
-const LEADERBOARD_TOP_LIMIT = 10;
+const LEADERBOARD_TOP_LIMIT = 1_000;
 
 const _cache: Partial<Record<LeaderboardMode, LeaderboardData["data"] | null>> =
   {};
