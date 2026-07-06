@@ -408,11 +408,23 @@ def launch_redeem(
 ) -> JSONResponse:
     """Redeem a community access code for the authenticated app user."""
     from app.services import coaching_2on1_launch as launch
+    from app.services import coaching_presale_access as presale
 
     try:
         result = launch.redeem_code(code=body.code, profile_id=profile_id)
     except ValueError as exc:
         code = str(exc)
+        if code == "invalid_code":
+            try:
+                result = presale.redeem_code(code=body.code, profile_id=profile_id)
+                return JSONResponse(result, status_code=200)
+            except ValueError as presale_exc:
+                code = str(presale_exc)
+            except SupabaseNotConfiguredError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=503)
+            except Exception:
+                _LOG.exception("presale access redeem failed")
+                return JSONResponse({"error": "redeem_failed"}, status_code=500)
         if code == "payment_required":
             checkout_url = launch.launch_checkout_url_for_code(body.code)
             return JSONResponse(
@@ -437,11 +449,23 @@ def launch_preview(
     """Resolve a launch community access code to the coach/community it unlocks,
     WITHOUT redeeming it — so onboarding can confirm who the user is joining."""
     from app.services import coaching_2on1_launch as launch
+    from app.services import coaching_presale_access as presale
 
     try:
         result = launch.preview_code(code=code, profile_id=profile_id)
     except ValueError as exc:
         code_err = str(exc)
+        if code_err == "invalid_code":
+            try:
+                result = presale.preview_code(code=code, profile_id=profile_id)
+                return JSONResponse(result, status_code=200)
+            except ValueError as presale_exc:
+                code_err = str(presale_exc)
+            except SupabaseNotConfiguredError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=503)
+            except Exception:
+                _LOG.exception("presale access preview failed")
+                return JSONResponse({"error": "preview_failed"}, status_code=500)
         status = 409 if code_err == "already_redeemed" else 404
         return JSONResponse({"error": code_err}, status_code=status)
     except SupabaseNotConfiguredError as exc:

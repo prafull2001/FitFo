@@ -34,12 +34,17 @@ class BusinessAccessCodeByPhoneRequest(BaseModel):
 
 def _issue_access_code_or_http(*, lead_id: str | None = None, phone: str | None = None) -> dict[str, Any]:
     from app.services import coaching_2on1_launch as launch
+    from app.services import coaching_presale_access as presale
 
     try:
         if lead_id:
             result = launch.issue_access_code_for_lead_id(lead_id, force_new=True)
+            if not result:
+                result = presale.issue_access_code_for_lead_id(lead_id, force_new=True)
         elif phone:
             result = launch.issue_access_code_for_phone(phone, force_new=True)
+            if not result:
+                result = presale.issue_access_code_for_phone(phone, force_new=True)
         else:
             raise HTTPException(status_code=400, detail="Lead id or phone required")
     except SupabaseNotConfiguredError as exc:
@@ -89,7 +94,7 @@ def issue_business_lead_launch_link_by_phone(
 
 @router.post("/leads/{lead_id}/access-code")
 def issue_business_lead_access_code(lead_id: str) -> dict[str, Any]:
-    """Mint (or return) a 2:1 presale lead's community access code for manual SMS."""
+    """Mint (or return) a lead's community access code for manual SMS (2:1 or coach presale)."""
     return _issue_access_code_or_http(lead_id=lead_id)
 
 
