@@ -58,7 +58,7 @@ export const FITFO_PRODUCT_FAQ: { question: string; answer: string }[] = [
   {
     question: "Is Fitfo available on Android?",
     answer:
-      "Not yet. Fitfo is currently iOS-only on the App Store. We don't have a waitlist, but if you want to know when Android launches, follow @fitfo.app on Instagram and TikTok and you'll see it the moment it ships.",
+      "Yes. FitFo is on Google Play for Android and on the App Store for iPhone. Download from https://play.google.com/store/apps/details?id=com.fitfo.mobile or the App Store listing linked from fitfo.app.",
   },
   {
     question: "What kind of workouts work best with Fitfo?",

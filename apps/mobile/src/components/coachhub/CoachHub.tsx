@@ -27,6 +27,10 @@ import {
   isChannelMutedInMap,
   syncCoachingChatMutesFromServer,
 } from "../../lib/coachingChatMute";
+import {
+  primeCoachingChatSeenFromSnapshot,
+  setActiveCoachingChat,
+} from "../../lib/coachingChatNotifications";
 import { ManageSubscriptionScreen } from "./ManageSubscriptionScreen";
 import { AddTestimonialScreen } from "./AddTestimonialScreen";
 import { HubQuickAccessModal } from "../HubQuickAccessModal";
@@ -175,9 +179,18 @@ export function CoachHub({
     if (chatEnabled !== true) {
       return;
     }
+    setActiveCoachingChat({ coachId: pendingChat.coachId, kind: pendingChat.kind });
     setView({ name: "chat", kind: pendingChat.kind });
+    if (userId.trim()) {
+      void primeCoachingChatSeenFromSnapshot({
+        accessToken,
+        userId,
+        coachId: pendingChat.coachId,
+        kind: pendingChat.kind,
+      });
+    }
     onPendingChatHandled?.();
-  }, [pendingChat, chatEnabled, entitlements, onPendingChatHandled]);
+  }, [pendingChat, chatEnabled, entitlements, onPendingChatHandled, accessToken, userId]);
 
   const active = entitlements[Math.min(selected, entitlements.length - 1)] ?? entitlements[0];
   if (!active) {
@@ -199,10 +212,22 @@ export function CoachHub({
       );
       return;
     }
+    setActiveCoachingChat({ coachId, kind });
     setView({ name: "chat", kind });
+    if (userId.trim()) {
+      void primeCoachingChatSeenFromSnapshot({
+        accessToken,
+        userId,
+        coachId,
+        kind,
+      });
+    }
   };
 
-  const goHub = () => setView({ name: "hub" });
+  const goHub = () => {
+    setActiveCoachingChat(null);
+    setView({ name: "hub" });
+  };
 
   const multiple = entitlements.length > 1;
   const checkIn = active.checkIn;

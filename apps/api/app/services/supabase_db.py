@@ -444,6 +444,24 @@ def list_expo_push_tokens_for_user(user_id: str) -> List[str]:
     return out
 
 
+def list_primary_expo_push_token_for_user(user_id: str) -> Optional[str]:
+    """Most recently updated Expo push token for one user (one alert per device)."""
+    supa = get_supabase()
+    result = (
+        supa.table("user_push_tokens")
+        .select("expo_push_token")
+        .eq("user_id", user_id)
+        .order("updated_at", desc=True)
+        .limit(1)
+        .execute()
+    )
+    for row in result.data or []:
+        tok = row.get("expo_push_token")
+        if isinstance(tok, str) and tok.strip():
+            return tok.strip()
+    return None
+
+
 def list_expo_push_tokens_for_users(
     user_ids: List[str],
 ) -> Dict[str, List[str]]:

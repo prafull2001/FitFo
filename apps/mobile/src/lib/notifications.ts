@@ -880,6 +880,16 @@ Notifications.setNotificationHandler({
         shouldShowList: false,
       };
     }
+    // Coaching chat uses in-app UI + inbox while open; polling already catches up
+    // silently in the foreground. Suppress duplicate/stale banners (notably on Android).
+    if (kind === "coaching-chat" && AppState.currentState === "active") {
+      return {
+        shouldPlaySound: false,
+        shouldSetBadge: false,
+        shouldShowBanner: false,
+        shouldShowList: false,
+      };
+    }
     return {
       shouldPlaySound: true,
       shouldSetBadge: false,

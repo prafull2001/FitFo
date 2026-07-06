@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Footer } from "@/components/site/Footer";
 import { Nav } from "@/components/site/Nav";
 import { FITFO_PRODUCT_FAQ } from "@/content/fitfoProductFaq";
+import { APP_STORE_URL, PLAY_STORE_URL } from "@/lib/siteUrls";
 
 export const metadata: Metadata = {
   title: "Support, FAQ, and Account Help",
@@ -162,26 +163,25 @@ const PRODUCT_FAQ_ENTRIES: { q: string; a: ReactNode }[] =
     a:
       ANDROID_FAQ_INDEX !== -1 && i === ANDROID_FAQ_INDEX ? (
         <p>
-          Not yet. Fitfo is currently iOS-only on the App Store. We don&apos;t
-          have a waitlist, but if you want to know when Android launches, follow{" "}
+          Yes. FitFo is on{" "}
           <a
-            href="https://www.instagram.com/fitfo.app/"
+            href={PLAY_STORE_URL}
             className="text-[var(--primary-bright)] underline underline-offset-2"
             target="_blank"
             rel="noopener noreferrer"
           >
-            @fitfo.app on Instagram
+            Google Play
           </a>{" "}
-          and{" "}
+          for Android and on the{" "}
           <a
-            href="https://www.tiktok.com/@fitfo.app"
+            href={APP_STORE_URL}
             className="text-[var(--primary-bright)] underline underline-offset-2"
             target="_blank"
             rel="noopener noreferrer"
           >
-            @fitfo.app on TikTok
+            App Store
           </a>{" "}
-          and you&apos;ll see it the moment it ships.
+          for iPhone.
         </p>
       ) : (
         <p>{faq.answer}</p>

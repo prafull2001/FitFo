@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import type { AppTab } from "../types";
-import { COACHING_CHAT_NOTIFICATION_KIND } from "./coachingChatNotifications";
+import { COACHING_CHAT_NOTIFICATION_KIND, normalizeCoachingChatKind } from "./coachingChatNotifications";
 
 const KEY_PREFIX = "@fitfo:notification-inbox";
 const MAX_INBOX_ITEMS = 100;
@@ -256,7 +256,8 @@ export function inboxItemFromPushPayload(args: {
 
   if (kind === COACHING_CHAT_NOTIFICATION_KIND) {
     const coachId = typeof data.coachId === "string" ? data.coachId.trim() : "";
-    const chatKind = typeof data.chatKind === "string" ? data.chatKind.trim() : "";
+    const rawChatKind = typeof data.chatKind === "string" ? data.chatKind.trim() : "";
+    const chatKind = normalizeCoachingChatKind(rawChatKind);
     const messageId = typeof data.messageId === "string" ? data.messageId.trim() : "";
     return {
       id: messageId ? `chat-${coachId}-${chatKind}-${messageId}` : `chat-${coachId}-${Date.now()}`,

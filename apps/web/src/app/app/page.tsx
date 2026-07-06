@@ -9,13 +9,13 @@ const CANONICAL = `${SITE_URL}/app`;
 export const metadata: Metadata = {
   title: "Open Fitfo",
   description:
-    "Open the Fitfo iOS app or continue to download it from the App Store.",
+    "Open the Fitfo app or download it from the App Store or Google Play.",
   robots: { index: false, follow: true },
   alternates: { canonical: CANONICAL },
   openGraph: {
     title: "Open Fitfo",
     description:
-      "Open the Fitfo iOS app or continue to download it from the App Store.",
+      "Open the Fitfo app or download it from the App Store or Google Play.",
     url: CANONICAL,
     siteName: "Fitfo",
     type: "website",
@@ -25,7 +25,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "Open Fitfo",
     description:
-      "Open the Fitfo iOS app or continue to download it from the App Store.",
+      "Open the Fitfo app or download it from the App Store or Google Play.",
   },
   other: {
     "apple-itunes-app": `app-id=${APP_STORE_ID}, app-argument=${CANONICAL}`,

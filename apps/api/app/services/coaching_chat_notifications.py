@@ -46,13 +46,13 @@ def _push_to_profile(
         return
     try:
         from app.services import coaching_chat_mute, expo_push
-        from app.services.supabase_db import list_expo_push_tokens_for_user
+        from app.services.supabase_db import list_primary_expo_push_token_for_user
 
         if coaching_chat_mute.is_muted(profile_id, coach_id, chat_kind):
             return
 
-        tokens = list_expo_push_tokens_for_user(profile_id)
-        if not tokens:
+        token = list_primary_expo_push_token_for_user(profile_id)
+        if not token:
             return
         data: Dict[str, Any] = {
             "kind": CHAT_PUSH_KIND,
@@ -62,7 +62,7 @@ def _push_to_profile(
         if message_id:
             data["messageId"] = message_id
         expo_push.send_push(
-            expo_push_tokens=tokens,
+            expo_push_tokens=[token],
             title=title,
             body=body,
             data=data,

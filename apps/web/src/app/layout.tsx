@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import localFont from "next/font/local";
 
 import { FITFO_PRODUCT_FAQ } from "@/content/fitfoProductFaq";
-import { APP_STORE_URL, SITE_BRAND_SQUARE_SRC, SITE_ICON_SRC, SITE_URL } from "@/lib/siteUrls";
+import { APP_STORE_URL, PLAY_STORE_URL, SITE_BRAND_SQUARE_SRC, SITE_ICON_SRC, SITE_URL } from "@/lib/siteUrls";
 import { SplashGate } from "@/components/site/SplashGate";
 import { PostHogProvider } from "@/components/analytics/PostHogProvider";
 
@@ -37,7 +37,7 @@ const clashDisplay = localFont({
 
 const OG_IMAGE_PATH = "/og-image.png";
 const DESCRIPTION =
-  "Training from your favorite fitness creators, built for you. Real workouts, personalized plans, and gym-ready coaching. Free on iPhone.";
+  "Training from your favorite fitness creators, built for you. Real workouts, personalized plans, and gym-ready coaching. Free on iPhone and Android.";
 const OG_TITLE = "FitFo: creator-led training, built for you";
 const SHARE_DESCRIPTION =
   "FitFo turns creator content into real workouts, personalized plans, and coaching you can follow in the gym.";
@@ -120,6 +120,11 @@ export const metadata: Metadata = {
       app_store_id: "6762418380",
       app_name: "FitFo",
     },
+    android: {
+      url: PLAY_STORE_URL,
+      package: "com.fitfo.mobile",
+      app_name: "FitFo",
+    },
   },
   icons: {
     icon: [
@@ -157,7 +162,7 @@ const structuredData = {
         width: 512,
         height: 512,
       },
-      sameAs: [APP_STORE_URL],
+      sameAs: [APP_STORE_URL, PLAY_STORE_URL],
       contactPoint: {
         "@type": "ContactPoint",
         email: "support@fitfo.app",
@@ -179,8 +184,8 @@ const structuredData = {
       name: "FitFo",
       alternateName: "FitFo: Train with Creators",
       url: SITE_URL,
-      downloadUrl: APP_STORE_URL,
-      operatingSystem: "iOS",
+      downloadUrl: [APP_STORE_URL, PLAY_STORE_URL],
+      operatingSystem: "iOS, Android",
       applicationCategory: "HealthApplication",
       applicationSubCategory: "Workout tracker",
       description:

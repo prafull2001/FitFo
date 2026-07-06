@@ -2,7 +2,8 @@ import Image from "next/image";
 import Link from "next/link";
 
 import { Reveal } from "@/components/site/Reveal";
-import { APP_STORE_URL } from "@/lib/siteUrls";
+import { SiteFullLogo } from "@/components/site/SiteFullLogo";
+import { APP_STORE_URL, PLAY_STORE_URL } from "@/lib/siteUrls";
 
 const CREATORS = [
   {
@@ -29,25 +30,28 @@ const SHELL = "mx-auto w-full max-w-[1180px] px-8";
 
 const INSTAGRAM_URL = "https://www.instagram.com/fitfo.app/";
 
-function FitFoLogo({ size = 30 }: { size?: number }) {
-  const height = Math.round(size * 0.8);
+function AppleLogo({ className }: { className?: string }) {
   return (
-    <svg width={size} height={height} viewBox="0 0 30 24" fill="none" aria-hidden>
-      <path
-        d="M2 20 L11 8 L16 14 L28 2"
-        stroke="#ff5a1f"
-        strokeWidth="4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+    <svg
+      aria-hidden
+      viewBox="0 0 15 18"
+      className={`block shrink-0 overflow-visible ${className ?? ""}`}
+      fill="currentColor"
+    >
+      <path d="M12.5 9.5c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.9C2.6 4 1 5 .2 6.5c-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.7 2.5 3 2.4 1.2 0 1.7-.8 3.2-.8s1.9.8 3.2.8c1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8-.1 0-2.5-1-2.6-4zM10.1 2.3c.7-.8 1.1-1.9 1-3-1 0-2.1.6-2.8 1.5-.6.7-1.2 1.9-1 2.9 1.1.1 2.1-.6 2.8-1.4z" />
     </svg>
   );
 }
 
-function AppleLogo({ className }: { className?: string }) {
+function GooglePlayLogo({ className }: { className?: string }) {
   return (
-    <svg aria-hidden viewBox="0 0 15 18" className={className} fill="currentColor">
-      <path d="M12.5 9.5c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.9C2.6 4 1 5 .2 6.5c-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.7 2.5 3 2.4 1.2 0 1.7-.8 3.2-.8s1.9.8 3.2.8c1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8-.1 0-2.5-1-2.6-4zM10.1 2.3c.7-.8 1.1-1.9 1-3-1 0-2.1.6-2.8 1.5-.6.7-1.2 1.9-1 2.9 1.1.1 2.1-.6 2.8-1.4z" />
+    <svg
+      aria-hidden
+      viewBox="0 0 24 24"
+      className={`block shrink-0 overflow-visible ${className ?? ""}`}
+      fill="currentColor"
+    >
+      <path d="M3.609 1.814L13.792 12 3.609 22.186a1.204 1.204 0 0 1-.209-.124 1.163 1.163 0 0 1-.4-.936V2.874a1.163 1.163 0 0 1 .609-1.06zM16.066 12.707l2.974 1.717-11.434 6.623 8.46-8.34zm3.237-3.824l-2.974-1.717-3.303 3.258 3.303 3.258 2.974-1.717c.548-.317.548-1.11 0-1.427zM16.066 11.293L7.606 2.953l11.434 6.623-2.974 1.717z" />
     </svg>
   );
 }
@@ -136,9 +140,8 @@ function WorkoutRow({
 function LandingNav() {
   return (
     <header className={`${SHELL} flex flex-wrap items-center gap-6 py-[26px] sm:gap-9`}>
-      <Link href="/#top" className="flex items-center gap-2.5 text-[#f5f2ef] no-underline">
-        <FitFoLogo />
-        <span className="text-[19px] font-extrabold tracking-[-0.02em]">FitFo</span>
+      <Link href="/#top" className="inline-flex shrink-0 no-underline" aria-label="FitFo home">
+        <SiteFullLogo className="h-9 w-auto object-contain sm:h-10" priority />
       </Link>
       <nav className="flex gap-7 text-sm font-medium text-[#a39b94]">
         <Link href="/coaching" className="transition hover:text-[#f5f2ef]">
@@ -171,22 +174,29 @@ function LandingHero() {
         FitFo turns creator content into real workouts, personalized plans, and coaching you can
         actually follow in the gym.
       </p>
-      <div className="mt-9 flex flex-col items-center justify-center gap-4 sm:flex-row">
+      <div className="mt-9 flex flex-col items-center justify-center gap-4 sm:flex-row sm:flex-wrap">
         <a
           href={APP_STORE_URL}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex items-center justify-center gap-2 rounded-full border border-white/22 bg-white/4 px-[30px] py-[15px] text-[15px] font-semibold text-[#f5f2ef] no-underline transition hover:border-white/50"
+          className="inline-flex items-center justify-center gap-2.5 rounded-full border border-white/22 bg-white/4 px-[30px] py-[15px] text-[15px] font-semibold leading-none text-[#f5f2ef] no-underline transition hover:border-white/50"
         >
-          <AppleLogo className="h-[18px] w-[15px]" />
-          Join FitFo
+          <span className="inline-flex h-5 w-[15px] shrink-0 items-center justify-center">
+            <AppleLogo className="h-full w-full" />
+          </span>
+          App Store
         </a>
-        <Link
-          href="/coaching"
-          className="inline-flex items-center justify-center gap-2 rounded-full border border-white/22 bg-white/4 px-7 py-[15px] text-[15px] font-semibold text-[#f5f2ef] no-underline transition hover:border-white/50"
+        <a
+          href={PLAY_STORE_URL}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center justify-center gap-2.5 rounded-full border border-white/22 bg-white/4 px-[30px] py-[15px] text-[15px] font-semibold leading-none text-[#f5f2ef] no-underline transition hover:border-white/50"
         >
-          For coaches <span className="text-base">→</span>
-        </Link>
+          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center">
+            <GooglePlayLogo className="h-full w-full" />
+          </span>
+          Google Play
+        </a>
       </div>
       <div className="mt-5 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-[18px] py-2 text-[13.5px] font-semibold text-[#a39b94]">
         <span className="landing-live-dot h-2 w-2 rounded-full bg-[#2fd082]" />
@@ -237,70 +247,6 @@ function LandingCreatorBoard() {
   );
 }
 
-const CREATOR_FEATURES = [
-  {
-    title: "Turn content into programs",
-    body: "Use the workouts you already post. FitFo helps turn your videos and routines into a real training plan.",
-    icon: "play" as const,
-  },
-  {
-    title: "Start with beginners",
-    body: "You don't have to coach everyone. Launch a simple starter program for followers who want structure, consistency, and guidance.",
-    icon: "star" as const,
-  },
-  {
-    title: "Sell without building an app",
-    body: "Create a paid training experience under your brand without hiring developers or managing spreadsheets.",
-    icon: "dollar" as const,
-  },
-];
-
-function LandingForCreators() {
-  return (
-    <section id="coaching" className={`${SHELL} scroll-mt-20 py-20 sm:py-[100px]`}>
-      <div className="mx-auto mb-14 max-w-[680px] text-center">
-        <div className="mb-4 text-xs font-bold uppercase tracking-[0.18em] text-[#ff5a1f]">
-          FitFo for creators
-        </div>
-        <h2 className="text-balance text-[clamp(1.75rem,4vw,2.75rem)] font-bold leading-[1.1] tracking-[-0.02em]">
-          Start coaching <span className="text-[#ff5a1f]">without starting from zero.</span>
-        </h2>
-        <p className="text-pretty mt-4 text-base leading-[1.65] text-[#a39b94]">
-          FitFo turns your existing fitness content into structured programs your followers can
-          actually follow, log, and pay for. No spreadsheets, no custom app, no complicated setup.
-        </p>
-      </div>
-      <div className="mb-[52px] grid gap-5 md:grid-cols-3">
-        {CREATOR_FEATURES.map((feature) => (
-          <div
-            key={feature.title}
-            className="rounded-3xl border border-white/10 bg-white/3 px-7 py-8 transition hover:border-[rgba(255,90,31,0.5)]"
-          >
-            <div className="mb-5 grid h-[42px] w-[42px] place-items-center rounded-xl bg-[rgba(255,90,31,0.14)]">
-              {feature.icon === "play" ? (
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="#ff5a1f" aria-hidden>
-                  <path d="M3 2 L14 8 L3 14 Z" />
-                </svg>
-              ) : feature.icon === "star" ? (
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-                  <path
-                    d="M8 1 L9.8 6.2 L15 8 L9.8 9.8 L8 15 L6.2 9.8 L1 8 L6.2 6.2 Z"
-                    fill="#ff5a1f"
-                  />
-                </svg>
-              ) : (
-                <span className="text-[17px] font-extrabold text-[#ff5a1f]">$</span>
-              )}
-            </div>
-            <h3 className="mb-2.5 text-lg font-bold">{feature.title}</h3>
-            <p className="m-0 text-sm leading-[1.65] text-[#a39b94]">{feature.body}</p>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
 function LandingTagline() {
   return (
     <section className="border-t border-white/8 px-8 py-20 text-center sm:py-[100px]">
@@ -340,9 +286,8 @@ function LandingFooter() {
     >
       <div className={`${SHELL} grid gap-8 py-[60px] md:grid-cols-[1.4fr_1fr_1fr_1fr]`}>
         <div>
-          <div className="mb-3.5 flex items-center gap-2">
-            <FitFoLogo size={26} />
-            <span className="text-base font-extrabold">FitFo</span>
+          <div className="mb-3.5">
+            <SiteFullLogo className="h-8 w-auto object-contain" />
           </div>
           <p className="m-0 text-[13px] leading-[1.6] text-[#8d857e]">
             Creator-led training,
@@ -354,6 +299,7 @@ function LandingFooter() {
           title="Product"
           links={[
             { label: "App Store", href: APP_STORE_URL, external: true },
+            { label: "Google Play", href: PLAY_STORE_URL, external: true },
             { label: "Coaches", href: "/coaching" },
           ]}
         />
@@ -449,7 +395,6 @@ export function LandingPageContent() {
         <LandingNav />
         <LandingHero />
         <LandingCreatorBoard />
-        <LandingForCreators />
         <LandingTagline />
         <LandingFooter />
       </main>

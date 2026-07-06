@@ -1,8 +1,8 @@
-import Image from "next/image";
 import Link from "next/link";
 
+import { SiteFullLogo } from "@/components/site/SiteFullLogo";
 import { LANDING_CONTENT_MAX } from "@/lib/landingLayout";
-import { APP_STORE_URL, SITE_LOGO_SRC } from "@/lib/siteUrls";
+import { APP_STORE_URL, PLAY_STORE_URL } from "@/lib/siteUrls";
 
 export function Footer() {
   return (
@@ -14,13 +14,7 @@ export function Footer() {
         <div className="flex flex-col gap-11 md:flex-row md:items-start md:justify-between">
           <div className="max-w-sm">
             <Link href="/" aria-label="Fitfo home" className="inline-flex items-center">
-              <Image
-                src={SITE_LOGO_SRC}
-                alt=""
-                width={180}
-                height={180}
-                className="h-8 w-8 sm:h-9 sm:w-9"
-              />
+              <SiteFullLogo className="h-8 w-auto object-contain sm:h-9" />
             </Link>
             <p className="mt-4 text-[13px] leading-relaxed text-white/65 text-pretty">
               Creator-led training, personalized by Fitfo.
@@ -32,6 +26,7 @@ export function Footer() {
               title="Product"
               links={[
                 { label: "App Store", href: APP_STORE_URL, external: true },
+                { label: "Google Play", href: PLAY_STORE_URL, external: true },
                 { label: "Coaches", href: "/coaching" },
               ]}
             />

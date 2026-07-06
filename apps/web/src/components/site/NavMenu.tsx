@@ -1,12 +1,12 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowRight, Menu, X } from "lucide-react";
 
-import { APP_STORE_URL, SITE_LOGO_SRC } from "@/lib/siteUrls";
+import { SiteFullLogo } from "@/components/site/SiteFullLogo";
+import { APP_STORE_URL, PLAY_STORE_URL } from "@/lib/siteUrls";
 
 export interface NavMenuLink {
   label: string;
@@ -22,12 +22,10 @@ export interface NavMenuLink {
 export function NavMenu({
   links,
   showAppStore = true,
-  brand = "FitFo",
   triggerLabel = "Open menu",
 }: {
   links: readonly NavMenuLink[];
   showAppStore?: boolean;
-  brand?: string;
   triggerLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -76,21 +74,7 @@ export function NavMenu({
 
           <div className="animate-blur-fade-up glass-card relative w-full max-w-sm rounded-3xl p-6 sm:p-7">
             <div className="flex items-center justify-between">
-              <span className="logo-mark-wrap flex items-center gap-2.5">
-                <Image
-                  src={SITE_LOGO_SRC}
-                  alt=""
-                  width={64}
-                  height={64}
-                  className="h-8 w-8 object-contain"
-                />
-                <span
-                  className="text-sm font-bold tracking-[-0.01em] text-white"
-                  style={{ fontFamily: "var(--font-display)" }}
-                >
-                  {brand}
-                </span>
-              </span>
+              <SiteFullLogo className="h-8 w-auto object-contain" />
               <button
                 type="button"
                 onClick={() => setOpen(false)}
@@ -130,16 +114,32 @@ export function NavMenu({
             </nav>
 
             {showAppStore ? (
-              <a
-                href={APP_STORE_URL}
-                target="_blank"
-                rel="noreferrer"
-                onClick={() => setOpen(false)}
-                className="group mt-5 inline-flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-full border border-white/25 bg-transparent px-6 text-[15px] font-medium text-white transition-colors duration-200 hover:border-white/45 hover:bg-white/5"
-              >
-                <AppleLogo className="h-[18px] w-[18px] shrink-0" />
-                Join FitFo · App&nbsp;Store
-              </a>
+              <div className="mt-5 flex flex-col gap-2.5">
+                <a
+                  href={APP_STORE_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => setOpen(false)}
+                  className="group inline-flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-full border border-white/25 bg-transparent px-6 text-[15px] font-medium leading-none text-white transition-colors duration-200 hover:border-white/45 hover:bg-white/5"
+                >
+                  <span className="inline-flex h-5 w-[15px] shrink-0 items-center justify-center">
+                    <AppleLogo className="h-full w-full" />
+                  </span>
+                  App Store
+                </a>
+                <a
+                  href={PLAY_STORE_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => setOpen(false)}
+                  className="group inline-flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-full border border-white/25 bg-transparent px-6 text-[15px] font-medium leading-none text-white transition-colors duration-200 hover:border-white/45 hover:bg-white/5"
+                >
+                  <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center">
+                    <GooglePlayLogo className="h-full w-full" />
+                  </span>
+                  Google Play
+                </a>
+              </div>
             ) : null}
           </div>
         </div>,
@@ -152,8 +152,26 @@ export function NavMenu({
 
 function AppleLogo({ className }: { className?: string }) {
   return (
-    <svg aria-hidden viewBox="0 0 384 512" className={className} fill="currentColor">
-      <path d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z" />
+    <svg
+      aria-hidden
+      viewBox="0 0 15 18"
+      className={`block shrink-0 overflow-visible ${className ?? ""}`}
+      fill="currentColor"
+    >
+      <path d="M12.5 9.5c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.9C2.6 4 1 5 .2 6.5c-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.7 2.5 3 2.4 1.2 0 1.7-.8 3.2-.8s1.9.8 3.2.8c1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8-.1 0-2.5-1-2.6-4zM10.1 2.3c.7-.8 1.1-1.9 1-3-1 0-2.1.6-2.8 1.5-.6.7-1.2 1.9-1 2.9 1.1.1 2.1-.6 2.8-1.4z" />
+    </svg>
+  );
+}
+
+function GooglePlayLogo({ className }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 24 24"
+      className={`block shrink-0 overflow-visible ${className ?? ""}`}
+      fill="currentColor"
+    >
+      <path d="M3.609 1.814L13.792 12 3.609 22.186a1.204 1.204 0 0 1-.209-.124 1.163 1.163 0 0 1-.4-.936V2.874a1.163 1.163 0 0 1 .609-1.06zM16.066 12.707l2.974 1.717-11.434 6.623 8.46-8.34zm3.237-3.824l-2.974-1.717-3.303 3.258 3.303 3.258 2.974-1.717c.548-.317.548-1.11 0-1.427zM16.066 11.293L7.606 2.953l11.434 6.623-2.974 1.717z" />
     </svg>
   );
 }

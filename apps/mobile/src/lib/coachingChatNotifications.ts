@@ -1,13 +1,10 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import * as Notifications from "expo-notifications";
 
 import {
   getClientChatConfig,
   getCoachingChatSnapshot,
   type CoachingChatKind,
-  type CoachingChatSnapshotChannel,
 } from "./api";
-import { requestNotificationPermission } from "./notifications";
 import { isCoachingChatMuted } from "./coachingChatMute";
 
 export const COACHING_CHAT_NOTIFICATION_KIND = "coaching-chat";
@@ -18,7 +15,14 @@ function storageKey(userId: string, coachId: string, kind: string): string {
   return `${STORAGE_PREFIX}:${userId}:${coachId}:${kind}`;
 }
 
+export function normalizeCoachingChatKind(
+  kind: CoachingChatKind | string,
+): CoachingChatKind {
+  return kind === "community" ? "general" : (kind as CoachingChatKind);
+}
+
 let activeCoachingChat: { coachId: string; kind: CoachingChatKind } | null = null;
+let syncInFlight: Promise<void> | null = null;
 
 export function setActiveCoachingChat(
   chat: { coachId: string; kind: CoachingChatKind } | null,
@@ -33,8 +37,9 @@ export async function markCoachingChatSeen(
   messageId: string,
 ): Promise<void> {
   if (!userId || !coachId || !messageId) return;
+  const normalizedKind = normalizeCoachingChatKind(kind);
   try {
-    await AsyncStorage.setItem(storageKey(userId, coachId, kind), messageId);
+    await AsyncStorage.setItem(storageKey(userId, coachId, normalizedKind), messageId);
   } catch {
     // best-effort
   }
@@ -43,35 +48,36 @@ export async function markCoachingChatSeen(
 async function readSeenMessageId(
   userId: string,
   coachId: string,
-  kind: string,
+  kind: CoachingChatKind,
 ): Promise<string | null> {
   try {
-    return await AsyncStorage.getItem(storageKey(userId, coachId, kind));
+    return await AsyncStorage.getItem(storageKey(userId, coachId, normalizeCoachingChatKind(kind)));
   } catch {
     return null;
   }
 }
 
-async function presentChatNotification(channel: CoachingChatSnapshotChannel): Promise<void> {
-  const granted = await requestNotificationPermission();
-  if (!granted) {
+/** Mark the active channel seen immediately when opening chat (before message load). */
+export async function primeCoachingChatSeenFromSnapshot(args: {
+  accessToken: string;
+  userId: string;
+  coachId: string;
+  kind: CoachingChatKind;
+}): Promise<void> {
+  const { accessToken, userId, coachId, kind } = args;
+  if (!accessToken || !userId || !coachId) {
     return;
   }
+  const normalizedKind = normalizeCoachingChatKind(kind);
   try {
-    await Notifications.scheduleNotificationAsync({
-      content: {
-        title: channel.room_title,
-        body: `${channel.author_name}: ${channel.preview}`,
-        sound: "default",
-        data: {
-          kind: COACHING_CHAT_NOTIFICATION_KIND,
-          coachId: channel.coach_id,
-          chatKind: channel.kind,
-          messageId: channel.message_id,
-        },
-      },
-      trigger: null,
-    });
+    const snapshot = await getCoachingChatSnapshot(accessToken);
+    const channel = snapshot.channels.find(
+      (row) =>
+        row.coach_id === coachId && normalizeCoachingChatKind(row.kind) === normalizedKind,
+    );
+    if (channel?.message_id) {
+      await markCoachingChatSeen(userId, coachId, normalizedKind, channel.message_id);
+    }
   } catch {
     // best-effort
   }
@@ -90,7 +96,7 @@ export function parseCoachingChatNotificationData(
   }
   const coachId = typeof data.coachId === "string" ? data.coachId.trim() : "";
   const rawKind = typeof data.chatKind === "string" ? data.chatKind.trim() : "";
-  const kind = (rawKind === "community" ? "general" : rawKind) as CoachingChatKind;
+  const kind = normalizeCoachingChatKind(rawKind);
   if (!coachId || !kind) {
     return null;
   }
@@ -109,7 +115,7 @@ export async function markCoachingChatSeenFromPush(
   await markCoachingChatSeen(userId, parsed.coachId, parsed.kind, messageId);
 }
 
-export async function syncCoachingChatNotifications(args: {
+async function syncCoachingChatNotificationsInner(args: {
   accessToken: string;
   userId: string;
   appIsActive: boolean;
@@ -132,8 +138,7 @@ export async function syncCoachingChatNotifications(args: {
         continue;
       }
 
-      const normalizedKind =
-        channel.kind === "community" ? "general" : (channel.kind as CoachingChatKind);
+      const normalizedKind = normalizeCoachingChatKind(channel.kind);
 
       if (await isCoachingChatMuted(userId, channel.coach_id, normalizedKind)) {
         await markCoachingChatSeen(userId, channel.coach_id, normalizedKind, channel.message_id);
@@ -154,20 +159,26 @@ export async function syncCoachingChatNotifications(args: {
       if (seenId === channel.message_id) {
         continue;
       }
-      if (!seenId) {
-        await markCoachingChatSeen(
-          userId,
-          channel.coach_id,
-          normalizedKind,
-          channel.message_id,
-        );
-        continue;
-      }
 
-      await presentChatNotification(channel);
+      // Server Expo push is the only alert path — polling just syncs seen state
+      // so we never double-notify (remote push + local banner) for one message.
       await markCoachingChatSeen(userId, channel.coach_id, normalizedKind, channel.message_id);
     }
   } catch {
     // polling is best-effort
   }
+}
+
+export async function syncCoachingChatNotifications(args: {
+  accessToken: string;
+  userId: string;
+  appIsActive: boolean;
+}): Promise<void> {
+  if (syncInFlight) {
+    return syncInFlight;
+  }
+  syncInFlight = syncCoachingChatNotificationsInner(args).finally(() => {
+    syncInFlight = null;
+  });
+  return syncInFlight;
 }

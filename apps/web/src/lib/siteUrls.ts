@@ -1,5 +1,14 @@
-/** Full wordmark in `public/` (Nav, Footer, coaching shells). */
-export const SITE_LOGO_SRC = "/vector-no-bg.png";
+/** Icon mark only (orange zigzag) — compact nav badges, favicons, small UI. */
+export const SITE_LOGO_MARK_SRC = "/vector-no-bg.png";
+
+/** Full logo (mark + FitFo wordmark) for dark backgrounds. */
+export const SITE_FULL_LOGO_SRC = "/fitfo-logo.png";
+
+/** Full logo for light backgrounds. */
+export const SITE_FULL_LOGO_LIGHT_SRC = "/fitfo-logo-dark.png";
+
+/** @deprecated Prefer SITE_LOGO_MARK_SRC or SITE_FULL_LOGO_SRC explicitly. */
+export const SITE_LOGO_SRC = SITE_LOGO_MARK_SRC;
 
 /** Square icon mark for tiny favicons (16–48px). */
 export const SITE_ICON_SRC = "/Fitfo-VectorTrace-512.png";
@@ -18,6 +27,13 @@ export const APP_STORE_URL =
   process.env.NEXT_PUBLIC_APP_STORE_URL ??
   `https://apps.apple.com/us/app/id${APP_STORE_ID}`;
 
+/** Android package id — matches `com.fitfo.mobile` in Play Console. */
+export const PLAY_STORE_PACKAGE = "com.fitfo.mobile";
+
+export const PLAY_STORE_URL =
+  process.env.NEXT_PUBLIC_PLAY_STORE_URL?.trim() ||
+  `https://play.google.com/store/apps/details?id=${PLAY_STORE_PACKAGE}`;
+
 /**
  * Fallback custom-scheme opener for TikTok / in-app WKWebViews where HTTPS
  * Universal Links fail. Do not expose this bare URL off-site; funnel users
@@ -27,10 +43,6 @@ export const FITFO_SCHEME_OPEN_URL = "fitfo://open";
 
 /** Web path backed by Associated Domains + Android App Links. */
 export const OPEN_APP_WEB_PATH = "/app";
-
-/** Optional Play Store listing for timed Android redirects on `/app`. */
-export const PLAY_STORE_URL =
-  process.env.NEXT_PUBLIC_PLAY_STORE_URL?.trim() ?? "";
 
 /**
  * Developer Team ID (public; baked into Universal Links entitlement and AASA).

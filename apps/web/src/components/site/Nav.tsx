@@ -1,12 +1,11 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { NavMenu, type NavMenuLink } from "@/components/site/NavMenu";
+import { SiteFullLogo } from "@/components/site/SiteFullLogo";
 import { LANDING_CONTENT_MAX } from "@/lib/landingLayout";
-import { SITE_LOGO_SRC } from "@/lib/siteUrls";
 
 const NAV_LINKS: readonly NavMenuLink[] = [
   { label: "For coaches", href: "/coaching" },
@@ -39,20 +38,14 @@ export function Nav() {
         <Link
           href="/#top"
           aria-label="Fitfo home"
-          className={`logo-mark-wrap group flex shrink-0 items-center transition-all duration-300 ease-out hover:opacity-95 ${
+          className={`group flex shrink-0 items-center transition-all duration-300 ease-out hover:opacity-95 ${
             scrolled ? "pointer-events-none opacity-0" : "opacity-100"
           }`}
         >
-          <span className="logo-mark relative inline-flex h-10 w-10 items-center justify-center sm:h-12 sm:w-12 md:h-13 md:w-13">
-            <Image
-              src={SITE_LOGO_SRC}
-              alt=""
-              width={104}
-              height={104}
-              className="h-full w-full object-contain"
-              priority
-            />
-          </span>
+          <SiteFullLogo
+            className="h-9 w-auto object-contain sm:h-10 md:h-11"
+            priority
+          />
         </Link>
 
         {/* Centered logo — fades in on scroll */}
@@ -61,20 +54,11 @@ export function Nav() {
           aria-label="Fitfo home"
           aria-hidden={!scrolled}
           tabIndex={scrolled ? 0 : -1}
-          className={`logo-mark-wrap group absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center transition-all duration-300 ease-out ${
+          className={`group absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center transition-all duration-300 ease-out ${
             scrolled ? "scale-100 opacity-100" : "pointer-events-none scale-90 opacity-0"
           }`}
         >
-          <span className="logo-mark relative inline-flex h-10 w-10 items-center justify-center sm:h-11 sm:w-11 md:h-12 md:w-12">
-            <Image
-              src={SITE_LOGO_SRC}
-              alt=""
-              width={104}
-              height={104}
-              className="h-full w-full object-contain"
-              priority
-            />
-          </span>
+          <SiteFullLogo className="h-8 w-auto object-contain sm:h-9 md:h-10" priority />
         </Link>
 
         {/* 3-line menu trigger — opens the nav modal; hidden once scrolled */}

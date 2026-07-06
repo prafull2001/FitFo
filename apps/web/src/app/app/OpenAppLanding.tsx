@@ -62,7 +62,7 @@ export default function OpenAppLanding() {
         <p className="text-pretty text-text-secondary">
           If Fitfo doesn&apos;t open automatically, tap the button below. On
           TikTok-style browsers, HTTPS links behave more reliably than custom
-          URL schemes. That&apos;s why you landed here before the App&nbsp;Store.
+          URL schemes. That&apos;s why you landed here before the store.
         </p>
       </div>
 
@@ -80,6 +80,12 @@ export default function OpenAppLanding() {
         >
           Download on the App Store
         </a>
+        <a
+          href={PLAY_STORE_URL}
+          className="rounded-xl border border-border-soft bg-surface-muted px-5 py-3.5 text-center text-base font-medium text-text-primary transition-colors hover:border-primary/35 hover:bg-surface-raised"
+        >
+          Get it on Google Play
+        </a>
         <a href={SITE_URL} className="mt-4 text-center text-sm text-text-muted hover:text-primary-soft-text underline-offset-4 hover:underline">
           Go to fitfo.app
         </a>
@@ -90,6 +96,10 @@ export default function OpenAppLanding() {
           JavaScript is off. Continue to{" "}
           <a href={APP_STORE_URL} className="text-primary">
             Fitfo on the App Store
+          </a>{" "}
+          or{" "}
+          <a href={PLAY_STORE_URL} className="text-primary">
+            Google Play
           </a>
           .
         </p>

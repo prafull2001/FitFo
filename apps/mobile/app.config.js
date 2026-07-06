@@ -78,6 +78,7 @@ export default {
       favicon: "./assets/favicon.png",
     },
     plugins: [
+      "./plugins/withHostInfoPlistVersion.js",
       "./plugins/withIosShareExtensionManualInfoPlist.js",
       [
         "expo-build-properties",
