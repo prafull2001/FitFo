@@ -467,12 +467,15 @@ export async function leaveCommunityMembership(ownerId: string): Promise<void> {
 }
 
 /** Capture a pre-launch interest signup (phone, no payment). */
+import type { PresaleAudienceQuizAnswers } from "@/lib/presaleAudienceQuiz";
+
 export async function joinPresale(input: {
   handle: string;
   name?: string;
   phone: string;
   email?: string;
   source?: string;
+  audience_quiz?: PresaleAudienceQuizAnswers;
 }): Promise<{ ok: boolean; coach_id: string }> {
   return request<{ ok: boolean; coach_id: string }>("/presale", {
     method: "POST",
@@ -486,6 +489,7 @@ export async function join2on1Presale(input: {
   phone: string;
   email?: string;
   source?: string;
+  audience_quiz?: PresaleAudienceQuizAnswers;
 }): Promise<{ ok: boolean }> {
   return request<{ ok: boolean }>("/2on1-presale", {
     method: "POST",
@@ -555,6 +559,7 @@ export async function start2on1PresaleCheckout(input: {
   phone: string;
   email: string;
   source?: string;
+  audience_quiz?: PresaleAudienceQuizAnswers;
 }): Promise<{
   session_id: string;
   client_secret: string;

@@ -142,7 +142,7 @@ def list_leads(*, limit: Optional[int] = None) -> List[Mapping[str, Any]]:
     try:
         return _run(
             "id, name, phone, email, source, notified_at, email_notified_at, "
-            "email_confirmation_sent_at, card_saved_at, created_at, "
+            "email_confirmation_sent_at, card_saved_at, created_at, audience_quiz, "
             "pipeline_status, texted_in_at, last_inbound_at, last_inbound_text, "
             "last_inbound_intent, launch_opened_at, ios_clicked_at, android_clicked_at, "
             "launch_paid_at, community_access_code, code_redeemed_at, redeemed_profile_id"

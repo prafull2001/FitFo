@@ -19,10 +19,11 @@ import {
 } from "react-native";
 import { Text } from "./src/components/LocalizedText";
 import {
+  initialWindowMetrics,
   SafeAreaProvider,
   SafeAreaView,
 } from "react-native-safe-area-context";
-import { AppShellInsets } from "./src/lib/appInsets";
+import { AppShellInsetsProvider, DeviceInsetsProvider } from "./src/lib/appInsets";
 import { Ionicons } from "@expo/vector-icons";
 import {
   GestureHandlerRootView,
@@ -8241,25 +8242,26 @@ export default function App() {
       client={posthog}
       debug={false}
     >
-    <SafeAreaProvider>
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
     <GestureHandlerRootView style={styles.flexRoot}>
     <EntitlementsProvider
       isPro={isPro}
       userId={currentUser?.id ?? null}
       onPromptUpgrade={(key) => openUpgradePrompt(key as UpgradePromptKey)}
     >
+      <DeviceInsetsProvider>
       <SafeAreaView
         edges={
-          // Android is forced edge-to-edge (SDK 54+): also consume the bottom
-          // inset so the system navigation bar is dead space and the whole app
-          // renders above it. Screens see bottom: 0 via AppShellInsets below.
+          // Same split as bottom: Android consumes the system nav bar here; iOS
+          // leaves bottom to BottomNav + scroll padding. Top is per-screen via
+          // useShellTopInset() (see Workouts hub), like bottom uses insets.bottom.
           Platform.OS === "android"
-            ? ["top", "left", "right", "bottom"]
-            : ["top", "left", "right"]
+            ? ["left", "right", "bottom"]
+            : ["left", "right"]
         }
         style={styles.safeArea}
       >
-      <AppShellInsets>
+      <AppShellInsetsProvider>
       <StatusBar style={themeMode === "dark" ? "light" : "dark"} />
       <View style={styles.appShell}>
         {appVersionGate === "blocked" ? (
@@ -9118,8 +9120,9 @@ export default function App() {
         visible={scheduleAgainTarget != null}
         workoutOptions={scheduleWorkoutOptions}
       />
-    </AppShellInsets>
+    </AppShellInsetsProvider>
     </SafeAreaView>
+    </DeviceInsetsProvider>
     </EntitlementsProvider>
     </GestureHandlerRootView>
     </SafeAreaProvider>

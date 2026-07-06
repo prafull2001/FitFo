@@ -1,7 +1,29 @@
-import { Platform, useWindowDimensions } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Constants from "expo-constants";
+import { Platform, StatusBar, useWindowDimensions } from "react-native";
+import { initialWindowMetrics, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useDeviceInsets } from "./appInsets";
+
+/**
+ * Top inset for tab content — mirrors how BottomNav reads `useSafeAreaInsets().bottom`
+ * with fallbacks instead of relying on a shell SafeAreaView edge.
+ */
+export function useShellTopInset(): number {
+  const insets = useSafeAreaInsets();
+  const deviceInsets = useDeviceInsets();
+  const measured = Math.max(
+    insets.top,
+    deviceInsets.top,
+    initialWindowMetrics?.insets.top ?? 0,
+  );
+  if (measured > 0) {
+    return measured;
+  }
+  if (Platform.OS === "ios") {
+    return Constants.statusBarHeight ?? 44;
+  }
+  return StatusBar.currentHeight ?? 24;
+}
 
 /** Main `BottomNav` pill: row padding + icon wrap (keep in sync with BottomNav). */
 export const BOTTOM_NAV_PILL_HEIGHT = 70;
@@ -46,8 +68,8 @@ function bottomNavBottomInset(insets: { bottom: number }): number {
 }
 
 /**
- * Vertical drag bounds for floating controls rendered inside the main tab
- * content (`SafeAreaView` top edge only). Keeps the control above `BottomNav`.
+ * Vertical drag bounds for the streak FAB on the Workouts hub. Sits just above
+ * the floating BottomNav — same bottom inset math as BottomNav itself.
  */
 export function useBottomNavFabBounds(fabSize: number): {
   minY: number;
@@ -58,20 +80,20 @@ export function useBottomNavFabBounds(fabSize: number): {
   const deviceInsets = useDeviceInsets();
   const { height: windowHeight } = useWindowDimensions();
   const bottomInset = bottomNavBottomInset(insets);
-  const gapAboveNav = 12;
-  const topInset = 8;
+  const gapAboveNav = 8;
+  /** Resting spot above the hub bottom panel curve — drag still snaps to maxY. */
+  const defaultLift = 12;
+  const topInset = useShellTopInset() + 8;
 
-  // Content area height — not full window. The app shell consumes the top
-  // safe area on both platforms, and on Android also the bottom (system nav
-  // bar) inset, so both are outside the container the FAB moves in.
+  // FAB is absolutely positioned in the full-height tab shell (top inset is on
+  // scroll content, not the shell), so only subtract Android's consumed bottom.
   const containerHeight =
     windowHeight -
-    deviceInsets.top -
     (Platform.OS === "android" ? deviceInsets.bottom : 0);
   const maxY =
     containerHeight - bottomInset - BOTTOM_NAV_PILL_HEIGHT - gapAboveNav - fabSize;
   const minY = topInset;
-  const defaultY = maxY;
+  const defaultY = Math.max(minY, maxY - defaultLift);
 
   return { minY, maxY, defaultY };
 }

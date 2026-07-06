@@ -1,0 +1,456 @@
+"""Audience insights for the admin dashboard.
+
+Aggregates who FitFo's users are (onboarding demographics), how they behave
+(signups, workouts, engagement tiers), and where they sit commercially
+(subscription mix). Fetching pages through Supabase tables the same way the
+admin users endpoint does; aggregation is pure so it can be unit-tested with
+synthetic rows.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+from typing import Any, Optional
+from zoneinfo import ZoneInfo
+
+from app.services.supabase_db import get_supabase
+
+logger = logging.getLogger(__name__)
+
+# Histograms of "when do people train" are only meaningful in a wall-clock
+# timezone. The user base skews US, so Eastern is the least-wrong single zone;
+# the UI labels these charts "ET".
+_INSIGHTS_TZ = ZoneInfo("America/New_York")
+
+_PAGE_SIZE = 1000
+_PROFILE_ROW_CAP = 100_000
+_WORKOUT_ROW_CAP = 500_000
+
+_TREND_WEEKS = 12
+
+_CACHE_TTL_SECONDS = 300
+_cache_lock = threading.Lock()
+_cache: dict[str, Any] = {"at": 0.0, "payload": None}
+
+
+# ── Fetching ─────────────────────────────────────────────────────────────
+
+
+def _page_all(build_query, *, cap: int) -> list[dict[str, Any]]:
+    """Page through a PostgREST query (hosted Supabase caps one response at
+    ~1000 rows, so a single large range silently truncates)."""
+    rows: list[dict[str, Any]] = []
+    offset = 0
+    while offset < cap:
+        page = (
+            build_query()
+            .range(offset, offset + _PAGE_SIZE - 1)
+            .execute()
+            .data
+            or []
+        )
+        if not page:
+            break
+        rows.extend(page)
+        if len(page) < _PAGE_SIZE:
+            break
+        offset += _PAGE_SIZE
+    return rows
+
+
+def _safe_page_all(build_query, *, cap: int, label: str) -> list[dict[str, Any]]:
+    try:
+        return _page_all(build_query, cap=cap)
+    except Exception as exc:
+        logger.warning("admin audience %s fetch failed: %s", label, exc)
+        return []
+
+
+def fetch_audience_rows(supa: Any) -> dict[str, list[dict[str, Any]]]:
+    """Pull the raw rows the aggregation needs. Profiles are required; every
+    other table degrades to empty on failure so one broken join never blanks
+    the whole tab."""
+    profiles = _page_all(
+        lambda: supa.table("profiles")
+        .select(
+            "id, created_at, creator_pass_redeemed_at, free_access_started_at, "
+            "instagram_handle"
+        )
+        .order("created_at", desc=True),
+        cap=_PROFILE_ROW_CAP,
+    )
+    onboarding = _safe_page_all(
+        lambda: supa.table("profile_onboarding").select("*").order("user_id"),
+        cap=_PROFILE_ROW_CAP,
+        label="profile_onboarding",
+    )
+    workouts = _safe_page_all(
+        lambda: supa.table("completed_workouts")
+        .select("user_id, completed_at, created_at")
+        .order("created_at", desc=True),
+        cap=_WORKOUT_ROW_CAP,
+        label="completed_workouts",
+    )
+    revenuecat = _safe_page_all(
+        lambda: supa.table("revenuecat_users")
+        .select("supabase_user_id, subscription_status")
+        .order("supabase_user_id"),
+        cap=_PROFILE_ROW_CAP,
+        label="revenuecat_users",
+    )
+    subscriptions = _safe_page_all(
+        lambda: supa.table("subscription_state")
+        .select("user_id, status, updated_at")
+        .order("user_id"),
+        cap=_PROFILE_ROW_CAP,
+        label="subscription_state",
+    )
+    return {
+        "profiles": profiles,
+        "onboarding": onboarding,
+        "workouts": workouts,
+        "revenuecat": revenuecat,
+        "subscriptions": subscriptions,
+    }
+
+
+# ── Aggregation (pure) ───────────────────────────────────────────────────
+
+
+def _parse_dt(value: Any) -> Optional[datetime]:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    if text.endswith("Z"):
+        text = f"{text[:-1]}+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _week_start(moment: datetime) -> str:
+    """Monday (ET) of the week containing `moment`, as an ISO date."""
+    local = moment.astimezone(_INSIGHTS_TZ)
+    monday = local.date() - timedelta(days=local.weekday())
+    return monday.isoformat()
+
+
+def _trend_week_starts(now: datetime) -> list[str]:
+    this_monday = now.astimezone(_INSIGHTS_TZ).date()
+    this_monday -= timedelta(days=this_monday.weekday())
+    return [
+        (this_monday - timedelta(weeks=offset)).isoformat()
+        for offset in range(_TREND_WEEKS - 1, -1, -1)
+    ]
+
+
+def _weekly_series(
+    moments: list[datetime],
+    now: datetime,
+) -> list[dict[str, Any]]:
+    counts = Counter(_week_start(moment) for moment in moments)
+    return [
+        {"week_start": week, "count": counts.get(week, 0)}
+        for week in _trend_week_starts(now)
+    ]
+
+
+def _count_in_window(
+    moments: list[datetime],
+    *,
+    start: datetime,
+    end: datetime,
+) -> int:
+    return sum(1 for moment in moments if start <= moment < end)
+
+
+_AGE_BRACKETS: list[tuple[str, int, int]] = [
+    ("Under 18", 0, 17),
+    ("18-24", 18, 24),
+    ("25-34", 25, 34),
+    ("35-44", 35, 44),
+    ("45-54", 45, 54),
+    ("55+", 55, 200),
+]
+
+
+def _age_bracket(age: Any) -> Optional[str]:
+    if not isinstance(age, (int, float)) or age <= 0 or age > 120:
+        return None
+    for label, low, high in _AGE_BRACKETS:
+        if low <= age <= high:
+            return label
+    return None
+
+
+def _distribution(
+    counter: Counter,
+    *,
+    order: Optional[list[str]] = None,
+) -> list[dict[str, Any]]:
+    """Counter → [{key, count}] sorted by count desc, or in a fixed order
+    (fixed order keeps ordinal axes like age brackets stable)."""
+    if order is not None:
+        return [{"key": key, "count": counter.get(key, 0)} for key in order]
+    return [
+        {"key": key, "count": count}
+        for key, count in sorted(counter.items(), key=lambda kv: (-kv[1], kv[0]))
+    ]
+
+
+def _resolve_subscription_status(
+    profile: dict[str, Any],
+    sub_status: Optional[str],
+    rc_status: Optional[str],
+) -> str:
+    """Mirrors the admin users dashboard's resolution precedence."""
+    if profile.get("creator_pass_redeemed_at"):
+        return "creator_pass"
+    if profile.get("free_access_started_at"):
+        return "free_access"
+    resolved = (sub_status or rc_status or "").strip().lower()
+    return resolved or "none"
+
+
+_ENGAGEMENT_TIERS: list[tuple[str, int, int]] = [
+    ("power", 10, 10**9),      # 10+ workouts
+    ("consistent", 4, 9),
+    ("sampled", 1, 3),
+    ("never_started", 0, 0),
+]
+
+
+def _engagement_tier(workout_count: int) -> str:
+    for key, low, high in _ENGAGEMENT_TIERS:
+        if low <= workout_count <= high:
+            return key
+    return "never_started"
+
+
+_DOW_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+
+def build_audience_insights(
+    rows: dict[str, list[dict[str, Any]]],
+    *,
+    now: Optional[datetime] = None,
+) -> dict[str, Any]:
+    now = now or datetime.now(timezone.utc)
+
+    profiles = rows.get("profiles") or []
+    onboarding_rows = rows.get("onboarding") or []
+    workout_rows = rows.get("workouts") or []
+    rc_rows = rows.get("revenuecat") or []
+    sub_rows = rows.get("subscriptions") or []
+
+    # ── Signups ──────────────────────────────────────────────────────
+    signup_times = [
+        moment
+        for profile in profiles
+        if (moment := _parse_dt(profile.get("created_at"))) is not None
+    ]
+    day = timedelta(days=1)
+    new_7d = _count_in_window(signup_times, start=now - 7 * day, end=now)
+    new_prev_7d = _count_in_window(
+        signup_times, start=now - 14 * day, end=now - 7 * day
+    )
+    new_30d = _count_in_window(signup_times, start=now - 30 * day, end=now)
+    new_prev_30d = _count_in_window(
+        signup_times, start=now - 60 * day, end=now - 30 * day
+    )
+
+    # ── Workouts ─────────────────────────────────────────────────────
+    workout_times: list[datetime] = []
+    workouts_per_user: Counter = Counter()
+    active_7d_users: set[str] = set()
+    active_30d_users: set[str] = set()
+    prev_active_7d_users: set[str] = set()
+    dow_counter: Counter = Counter()
+    hour_counter: Counter = Counter()
+
+    for row in workout_rows:
+        uid = str(row.get("user_id") or "")
+        moment = _parse_dt(row.get("completed_at")) or _parse_dt(
+            row.get("created_at")
+        )
+        if uid:
+            workouts_per_user[uid] += 1
+        if moment is None:
+            continue
+        workout_times.append(moment)
+        local = moment.astimezone(_INSIGHTS_TZ)
+        dow_counter[_DOW_LABELS[local.weekday()]] += 1
+        hour_counter[local.hour] += 1
+        if uid:
+            if now - 7 * day <= moment < now:
+                active_7d_users.add(uid)
+            if now - 30 * day <= moment < now:
+                active_30d_users.add(uid)
+            if now - 14 * day <= moment < now - 7 * day:
+                prev_active_7d_users.add(uid)
+
+    workouts_7d = _count_in_window(workout_times, start=now - 7 * day, end=now)
+    workouts_prev_7d = _count_in_window(
+        workout_times, start=now - 14 * day, end=now - 7 * day
+    )
+
+    # ── Engagement tiers ─────────────────────────────────────────────
+    tier_counter: Counter = Counter()
+    for profile in profiles:
+        uid = str(profile.get("id") or "")
+        tier_counter[_engagement_tier(workouts_per_user.get(uid, 0))] += 1
+    activated_users = sum(
+        count for tier, count in tier_counter.items() if tier != "never_started"
+    )
+
+    # ── Demographics (onboarding) ────────────────────────────────────
+    profile_ids = {str(p.get("id") or "") for p in profiles}
+    goals_counter: Counter = Counter()
+    experience_counter: Counter = Counter()
+    split_counter: Counter = Counter()
+    days_counter: Counter = Counter()
+    sex_counter: Counter = Counter()
+    age_counter: Counter = Counter()
+    onboarded_users = 0
+
+    for row in onboarding_rows:
+        uid = str(row.get("user_id") or "")
+        if uid and profile_ids and uid not in profile_ids:
+            continue
+        onboarded_users += 1
+        goals = row.get("goals")
+        if isinstance(goals, str):
+            goals = [part.strip() for part in goals.split(",") if part.strip()]
+        if isinstance(goals, list):
+            for goal in goals:
+                if isinstance(goal, str) and goal.strip():
+                    goals_counter[goal.strip()] += 1
+        experience = row.get("experience_level")
+        if isinstance(experience, str) and experience.strip():
+            experience_counter[experience.strip()] += 1
+        split = row.get("training_split")
+        if isinstance(split, str) and split.strip():
+            split_counter[split.strip()] += 1
+        days = row.get("days_per_week")
+        if isinstance(days, (int, float)) and 1 <= days <= 7:
+            days_counter[str(int(days))] += 1
+        sex = row.get("sex")
+        if isinstance(sex, str) and sex.strip():
+            sex_counter[sex.strip()] += 1
+        bracket = _age_bracket(row.get("age"))
+        if bracket is not None:
+            age_counter[bracket] += 1
+
+    # ── Subscription mix ─────────────────────────────────────────────
+    rc_by_user = {
+        str(row.get("supabase_user_id") or ""): row.get("subscription_status")
+        for row in rc_rows
+        if row.get("supabase_user_id")
+    }
+    sub_by_user: dict[str, tuple[datetime, Any]] = {}
+    for row in sub_rows:
+        uid = str(row.get("user_id") or "")
+        if not uid:
+            continue
+        updated = _parse_dt(row.get("updated_at")) or datetime.min.replace(
+            tzinfo=timezone.utc
+        )
+        current = sub_by_user.get(uid)
+        if current is None or updated > current[0]:
+            sub_by_user[uid] = (updated, row.get("status"))
+
+    subscription_counter: Counter = Counter()
+    for profile in profiles:
+        uid = str(profile.get("id") or "")
+        sub_entry = sub_by_user.get(uid)
+        subscription_counter[
+            _resolve_subscription_status(
+                profile,
+                sub_entry[1] if sub_entry else None,
+                rc_by_user.get(uid),
+            )
+        ] += 1
+    paying_users = subscription_counter.get("active", 0)
+    trialing_users = subscription_counter.get("trialing", 0)
+
+    total_users = len(profiles)
+
+    return {
+        "available": True,
+        "generated_at": now.isoformat(),
+        "totals": {
+            "total_users": total_users,
+            "new_users_7d": new_7d,
+            "new_users_prev_7d": new_prev_7d,
+            "new_users_30d": new_30d,
+            "new_users_prev_30d": new_prev_30d,
+            "onboarded_users": onboarded_users,
+            "activated_users": activated_users,
+            "active_users_7d": len(active_7d_users),
+            "active_users_prev_7d": len(prev_active_7d_users),
+            "active_users_30d": len(active_30d_users),
+            "paying_users": paying_users,
+            "trialing_users": trialing_users,
+            "total_workouts": len(workout_rows),
+            "workouts_7d": workouts_7d,
+            "workouts_prev_7d": workouts_prev_7d,
+        },
+        "signups_by_week": _weekly_series(signup_times, now),
+        "workouts_by_week": _weekly_series(workout_times, now),
+        "engagement_tiers": _distribution(
+            tier_counter,
+            order=[key for key, _low, _high in _ENGAGEMENT_TIERS],
+        ),
+        "subscription_mix": _distribution(subscription_counter),
+        "goals": _distribution(goals_counter),
+        "experience_levels": _distribution(
+            experience_counter,
+            order=["beginner", "intermediate", "advanced"],
+        ),
+        "training_splits": _distribution(split_counter),
+        "days_per_week": _distribution(
+            days_counter, order=[str(n) for n in range(1, 8)]
+        ),
+        "sex": _distribution(sex_counter),
+        "age_brackets": _distribution(
+            age_counter, order=[label for label, _lo, _hi in _AGE_BRACKETS]
+        ),
+        "workouts_by_day": _distribution(dow_counter, order=_DOW_LABELS),
+        "workouts_by_hour": [
+            {"key": f"{hour:02d}", "count": hour_counter.get(hour, 0)}
+            for hour in range(24)
+        ],
+        "timezone_label": "ET",
+    }
+
+
+# ── Entry point with cache ───────────────────────────────────────────────
+
+
+def get_audience_insights(*, force_refresh: bool = False) -> dict[str, Any]:
+    """Aggregate (or serve the ≤5-minute-old cached copy of) audience insights.
+
+    The fetch walks several full tables, so the cache keeps tab switches and
+    page reloads snappy without hammering Supabase.
+    """
+    with _cache_lock:
+        cached = _cache["payload"]
+        fresh = time.monotonic() - _cache["at"] < _CACHE_TTL_SECONDS
+        if cached is not None and fresh and not force_refresh:
+            return cached
+
+    rows = fetch_audience_rows(get_supabase())
+    payload = build_audience_insights(rows)
+
+    with _cache_lock:
+        _cache["payload"] = payload
+        _cache["at"] = time.monotonic()
+    return payload

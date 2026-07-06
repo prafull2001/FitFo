@@ -21,7 +21,6 @@ import {
 import { Text } from "../components/LocalizedText";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import { useDeviceInsets } from "../lib/appInsets";
 import { getWorkoutImage } from "../lib/workoutImages";
 
 import {
@@ -41,7 +40,7 @@ import { NotificationBellButton } from "../components/NotificationBellButton";
 import { PublicLiveBanner } from "../components/coachhub/PublicLiveBanner";
 import { DEFAULT_SCHEDULE_TIME_MINUTES, formatScheduleTimeMinutes } from "../lib/scheduleTime";
 import { scheduledWorkoutToTimestamp } from "../lib/stats";
-import { useTabBarScrollPadding } from "../lib/tabBarLayout";
+import { useShellTopInset, useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { MONTH_LABELS_LONG } from "../lib/workoutCalendarDates";
 import { coachingCardBorder } from "../components/coaching/coachingTabStyles";
 import { getTheme, type ThemeMode } from "../theme";
@@ -924,7 +923,7 @@ export function SavedWorkoutsScreen({
   onOpenPublicLives,
 }: SavedWorkoutsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
-  const insets = useDeviceInsets();
+  const topInset = useShellTopInset();
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
@@ -1234,7 +1233,8 @@ export function SavedWorkoutsScreen({
         ) : undefined
       }
       ref={scrollViewRef}
-      style={[styles.container, { marginTop: -insets.top }]}
+      style={styles.container}
+      contentInsetAdjustmentBehavior="never"
       contentContainerStyle={[
         styles.content,
         styles.hubScrollContent,
@@ -1244,7 +1244,7 @@ export function SavedWorkoutsScreen({
       ]}
       showsVerticalScrollIndicator={false}
     >
-      <View style={[styles.hubTopShell, { paddingTop: insets.top }]}>
+      <View style={[styles.hubTopShell, { paddingTop: topInset + 8 }]}>
         <View style={styles.headerRow}>
           <View style={styles.titleBlock}>
             <Text style={[styles.eyebrow, { color: accent }]}>YOUR HUB</Text>
@@ -1562,8 +1562,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       justifyContent: "space-between",
       gap: 12,
       paddingHorizontal: 2,
-      marginTop: 20,
-      marginBottom: 30,
+      marginTop: 12,
+      marginBottom: 24,
     },
     titleBlock: {
       gap: 2,

@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Search } from "lucide-react";
 
-import { fetch2on1LaunchLeads } from "@/lib/coachingApi";
+import { formatPresaleAudienceQuizSummary } from "@/lib/presaleAudienceQuiz";
+import type { PresaleAudienceQuizAnswers } from "@/lib/presaleAudienceQuiz";
 import { canLaunchSms, openLaunchLeadSms, leadHasCardOnFile } from "@/lib/coaching2on1Launch";
 
 import { AdminConfirmModal } from "@/components/admin/AdminConfirmModal";
@@ -70,6 +71,7 @@ interface PresaleLead {
   card_saved_at?: string | null;
   email_notified_at?: string | null;
   email_confirmation_sent_at?: string | null;
+  audience_quiz?: PresaleAudienceQuizAnswers | null;
 }
 
 interface BillingBackfillResult {
@@ -178,6 +180,7 @@ function LeadStatusBadge({
 
 function LeadContactLine({ lead }: { lead: PresaleLead }) {
   const email = lead.email?.trim();
+  const quizSummary = formatPresaleAudienceQuizSummary(lead.audience_quiz);
   return (
     <p className="mt-0.5 text-xs text-text-muted">
       <span className="font-mono text-text-secondary">{formatPhone(lead.phone)}</span>
@@ -189,6 +192,12 @@ function LeadContactLine({ lead }: { lead: PresaleLead }) {
       ) : (
         <span className="ml-1.5 italic text-text-muted/70">No email</span>
       )}
+      {quizSummary ? (
+        <>
+          <span className="mx-1.5 text-text-muted">·</span>
+          <span className="text-text-secondary">{quizSummary}</span>
+        </>
+      ) : null}
     </p>
   );
 }

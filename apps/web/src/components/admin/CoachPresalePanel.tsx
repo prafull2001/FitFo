@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { SITE_URL } from "@/lib/siteUrls";
+import { formatPresaleAudienceQuizSummary } from "@/lib/presaleAudienceQuiz";
+import type { PresaleAudienceQuizAnswers } from "@/lib/presaleAudienceQuiz";
 
 import { COACHES_API_BASE, coachAdminApi } from "./coachAdminShared";
 
@@ -15,6 +16,7 @@ interface PresaleLead {
   notified_at: string | null;
   email_notified_at?: string | null;
   created_at: string;
+  audience_quiz?: PresaleAudienceQuizAnswers | null;
 }
 
 interface PresaleResponse {
@@ -563,7 +565,14 @@ export function CoachPresalePanel({
                     const first = firstName(l.name) || "lead";
                     return (
                       <tr key={l.id} className="border-b border-border-soft/60 last:border-0">
-                        <td className="px-3 py-2 text-text-primary">{l.name || "—"}</td>
+                        <td className="px-3 py-2 text-text-primary">
+                          <div>{l.name || "—"}</div>
+                          {formatPresaleAudienceQuizSummary(l.audience_quiz) ? (
+                            <div className="mt-0.5 text-[11px] text-text-muted">
+                              {formatPresaleAudienceQuizSummary(l.audience_quiz)}
+                            </div>
+                          ) : null}
+                        </td>
                         <td className="px-3 py-2 font-medium text-text-primary">{l.phone}</td>
                         <td className="px-3 py-2 text-text-secondary">{l.email || "—"}</td>
                         <td className="px-3 py-2 text-text-muted">{fmtDate(l.created_at)}</td>

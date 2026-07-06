@@ -8,7 +8,10 @@ import {
   track,
   trackEmailPhoneCaptured,
   trackLandingPageOpened,
+  trackPresaleQuizCompleted,
 } from "@/lib/analytics";
+import { PresaleAudienceQuiz } from "@/components/coaching/PresaleAudienceQuiz";
+import type { PresaleQuizQuestionId } from "@/lib/presaleAudienceQuiz";
 import { PresaleReserveCheckout } from "./checkout/PresaleReserveCheckout";
 import {
   CoachBrandPanel,
@@ -231,7 +234,10 @@ export function PresaleLanding({
     ? ["Two coaches in your corner", ...PRICING_FEATURES.slice(1)]
     : PRICING_FEATURES;
 
-  async function onSubmit(e: FormEvent) {
+  async function onSubmit(
+    e: FormEvent,
+    audienceQuiz: Record<PresaleQuizQuestionId, string>,
+  ) {
     e.preventDefault();
     if (name.trim().length < 2) {
       setError("Enter your name.");
@@ -250,6 +256,7 @@ export function PresaleLanding({
         name: name.trim(),
         phone: e164,
         source: "storefront",
+        audience_quiz: audienceQuiz,
       });
       trackEmailPhoneCaptured({
         handle,
@@ -485,6 +492,8 @@ export function PresaleLanding({
         ) : (
           <PresaleModal
             brandName={brandName}
+            handle={handle}
+            coachId={coachId}
             name={name}
             phone={phone}
             countryCode={countryCode}
@@ -519,6 +528,11 @@ function PresaleReserveModal({
   founding: string | null;
   onClose: () => void;
 }) {
+  const [audienceQuiz, setAudienceQuiz] = useState<Record<
+    PresaleQuizQuestionId,
+    string
+  > | null>(null);
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-6"
@@ -556,11 +570,29 @@ function PresaleReserveModal({
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-5 sm:px-7 sm:pb-7">
-          <PresaleReserveCheckout
-            handle={handle}
-            coachId={coachId}
-            coachName={coachName}
-          />
+          {!audienceQuiz ? (
+            <PresaleAudienceQuiz
+              variant="light"
+              onComplete={(answers) => {
+                setAudienceQuiz(answers);
+                trackPresaleQuizCompleted({
+                  handle,
+                  coach_id: coachId,
+                  source: "storefront_reserve",
+                  page: "creator_presale",
+                  ...answers,
+                });
+              }}
+            />
+          ) : (
+            <PresaleReserveCheckout
+              handle={handle}
+              coachId={coachId}
+              coachName={coachName}
+              audienceQuiz={audienceQuiz}
+              onBackToQuiz={() => setAudienceQuiz(null)}
+            />
+          )}
         </div>
       </div>
     </div>
@@ -569,6 +601,8 @@ function PresaleReserveModal({
 
 function PresaleModal({
   brandName,
+  handle,
+  coachId,
   name,
   phone,
   countryCode,
@@ -583,6 +617,8 @@ function PresaleModal({
   onClose,
 }: {
   brandName: string;
+  handle: string;
+  coachId?: string | null;
   name: string;
   phone: string;
   countryCode: string;
@@ -593,10 +629,18 @@ function PresaleModal({
   onName: (v: string) => void;
   onPhone: (v: string) => void;
   onCountry: (v: string) => void;
-  onSubmit: (e: FormEvent) => void;
+  onSubmit: (
+    e: FormEvent,
+    audienceQuiz: Record<PresaleQuizQuestionId, string>,
+  ) => void;
   onClose: () => void;
 }) {
   const [countryOpen, setCountryOpen] = useState(false);
+  const [step, setStep] = useState<"quiz" | "contact">("quiz");
+  const [audienceQuiz, setAudienceQuiz] = useState<Record<
+    PresaleQuizQuestionId,
+    string
+  > | null>(null);
   const country = countryByCode(countryCode);
   return (
     <div
@@ -629,12 +673,45 @@ function PresaleModal({
           Get on the list
         </h2>
         <p className="mt-2 text-[14px] leading-relaxed text-text-secondary">
-          {launchWhen
-            ? `Add your name and number. It's free today${founding ? `. Founding coaching is ${founding} starting ${launchWhen}` : `. Billing starts ${launchWhen}`}. We'll text you before launch to save your card.`
-            : "Add your name and number to apply. It's free. We'll text you the moment your spot opens."}
+          {step === "quiz"
+            ? "Four quick taps so we can tailor coaching to you — then add your name and number."
+            : launchWhen
+              ? `Add your name and number. It's free today${founding ? `. Founding coaching is ${founding} starting ${launchWhen}` : `. Billing starts ${launchWhen}`}. We'll text you before launch to save your card.`
+              : "Add your name and number to apply. It's free. We'll text you the moment your spot opens."}
         </p>
 
-        <form onSubmit={onSubmit} className="mt-5 grid gap-3">
+        {step === "quiz" ? (
+          <div className="mt-5">
+            <PresaleAudienceQuiz
+              variant="light"
+              onComplete={(answers) => {
+                setAudienceQuiz(answers);
+                trackPresaleQuizCompleted({
+                  handle,
+                  coach_id: coachId,
+                  source: "storefront",
+                  page: "creator_presale",
+                  ...answers,
+                });
+                setStep("contact");
+              }}
+            />
+          </div>
+        ) : (
+        <form
+          onSubmit={(e) => {
+            if (!audienceQuiz) return;
+            onSubmit(e, audienceQuiz);
+          }}
+          className="mt-5 grid gap-3"
+        >
+          <button
+            type="button"
+            onClick={() => setStep("quiz")}
+            className="text-left text-[13px] text-text-muted underline-offset-2 hover:text-text-secondary hover:underline"
+          >
+            ← Back to quiz
+          </button>
           <input
             value={name}
             onChange={(e) => onName(e.target.value)}
@@ -700,6 +777,7 @@ function PresaleModal({
               : "No payment now."}
           </p>
         </form>
+        )}
       </div>
 
       {countryOpen ? (

@@ -27,7 +27,8 @@ export type FunnelEvent =
   | "presale_form_opened"
   | "presale_phone_submitted"
   | "presale_reserve_viewed"
-  | "presale_reserve_opened";
+  | "presale_reserve_opened"
+  | "presale_quiz_completed";
 
 /** Canonical launch funnel — one name per step, web + mobile. */
 export type LaunchEvent =
@@ -97,6 +98,13 @@ export function trackEmailPhoneCaptured(
 ): void {
   capture("email_phone_captured", props);
   capture("presale_phone_submitted", props);
+}
+
+/** Presale tap-through quiz finished (all four answers). */
+export function trackPresaleQuizCompleted(
+  props: CreatorContext & Record<string, unknown> = {},
+): void {
+  capture("presale_quiz_completed", props);
 }
 
 /** Stripe checkout session opened / pay flow started. */
