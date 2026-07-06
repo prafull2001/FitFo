@@ -282,7 +282,8 @@ def get_business_overview() -> Dict[str, Any]:
 
     presale_rows = fetch_all_rows(
         lambda: supa.table("coaching_presale_leads").select(
-            "id, coach_id, name, phone, email, source, notified_at, created_at"
+            "id, coach_id, name, phone, email, source, notified_at, created_at, "
+            "community_access_code, code_redeemed_at, redeemed_profile_id"
         ).order("created_at", desc=True)
     )
 

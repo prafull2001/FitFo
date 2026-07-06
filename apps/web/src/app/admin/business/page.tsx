@@ -345,14 +345,34 @@ function leadLabel(l: BusinessLead): string {
   return l.name?.trim() || l.phone?.trim() || "Unknown";
 }
 
+function firstName(name: string | null | undefined): string {
+  return (name || "").trim().split(/\s+/)[0] || "";
+}
+
 function onboardingSmsMessage(name: string | null | undefined, accessCode: string): string {
-  const first = (name || "").trim().split(/\s+/)[0] || "there";
+  const first = firstName(name) || "there";
   return (
     `Hey ${first},\n\n` +
     `The app is back up on the App Store and working. You are ready to be onboarded in to the coaching community.\n\n` +
     `your Fitfo coaching access code:\n${accessCode}\n\n` +
     `download the fitfo app, create your account, and enter that code to join jacob & nuno.\n\n` +
     `if you have questions, you can message me here (9145225446) or email support@fitfo.app`
+  );
+}
+
+function coachAccessSmsMessage(
+  name: string | null | undefined,
+  coachName: string | null | undefined,
+  accessCode: string,
+): string {
+  const first = firstName(name) || "there";
+  const label = coachName?.trim() || "your coach";
+  return (
+    `Hey ${first},\n\n` +
+    `You're ready to join ${label}'s coaching community on FitFo.\n\n` +
+    `your access code:\n${accessCode}\n\n` +
+    `download the fitfo app, create your account, and enter that code on the coaching community page.\n\n` +
+    `if you have questions, reply here or email support@fitfo.app`
   );
 }
 
@@ -390,7 +410,12 @@ async function openLeadSms(
     return;
   }
 
-  const body = onboardingSmsMessage(lead.name, accessCode);
+  const body =
+    lead.kind === "2on1"
+      ? onboardingSmsMessage(lead.name, accessCode)
+      : coachAccessSmsMessage(lead.name, lead.coach_name, accessCode);
+  const noticeDetail = `access code ${accessCode}`;
+
   const href = launchSmsHref(lead.phone, lead.name, body);
   if (!href) {
     onError("No valid phone number");
@@ -401,8 +426,8 @@ async function openLeadSms(
   window.location.href = href;
   onNotice(
     copied
-      ? `Message copied (access code ${accessCode}). Paste into Messages if it didn't fill automatically.`
-      : `Messages opened. Paste the text with access code ${accessCode} if needed.`,
+      ? `Message copied (${noticeDetail}). Paste into Messages if it didn't fill automatically.`
+      : `Messages opened. Paste the text with ${noticeDetail} if needed.`,
   );
 }
 
@@ -1163,7 +1188,7 @@ export default function AdminBusinessPage() {
                         )}
                       </td>
                       <td className="px-5 py-3 text-right">
-                        {lead.kind === "2on1" && canLaunchSms(lead.phone) ? (
+                        {canLaunchSms(lead.phone) ? (
                           <button
                             type="button"
                             onClick={(event) => {
@@ -1183,11 +1208,16 @@ export default function AdminBusinessPage() {
                               );
                             }}
                             className="inline-flex rounded-md border border-border-soft px-3 py-1 text-xs font-medium text-text-secondary hover:border-border hover:text-text-primary"
+                            title={
+                              lead.kind === "2on1"
+                                ? "Open Messages with a fresh Jacob & Nuno access code"
+                                : "Open Messages with a fresh coach access code (e.g. JW-XXXXXX)"
+                            }
                           >
                             Text
                           </button>
                         ) : (
-                          <span className="text-text-muted">-</span>
+                          <span className="text-xs text-text-muted">No phone</span>
                         )}
                       </td>
                     </tr>
