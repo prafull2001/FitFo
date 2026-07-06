@@ -203,10 +203,14 @@ export function HubQuickAccessModal({
       visible={visible}
     >
       <SafeAreaView
-        edges={["top", "left", "right"]}
+        edges={
+          Platform.OS === "ios" && useSheetPresentation
+            ? ["left", "right"]
+            : ["top", "left", "right"]
+        }
         style={[styles.container, { backgroundColor: theme.colors.background }]}
       >
-        {useSheetPresentation ? (
+        {useSheetPresentation && Platform.OS !== "ios" ? (
           <View
             style={[styles.handle, { backgroundColor: theme.colors.borderSoft }]}
           />

@@ -84,7 +84,8 @@ export function LogsScreen({
   const isModalVariant = variant === "modal";
   const { isPro, promptUpgrade } = useEntitlements();
   const insets = useSafeAreaInsets();
-  const topInset = useScreenTopInset(onBack ? 12 : 8);
+  const screenTopInset = useScreenTopInset(onBack ? 12 : 8);
+  const topInset = isModalVariant ? 24 : screenTopInset;
   const tabBarScrollPad = useTabBarScrollPadding();
   const scrollBottomPad = onBack ? Math.max(insets.bottom, 24) : tabBarScrollPad;
   const [nowTick, setNowTick] = useState(() => Date.now());
@@ -421,15 +422,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       flexDirection: "row",
       justifyContent: "space-between",
-      marginBottom: 16,
+      marginBottom: 8,
     },
     modalHeaderSide: {
       alignItems: "center",
       backgroundColor: "transparent",
-      borderColor:
-        theme.mode === "dark" ? "rgba(255,255,255,0.10)" : theme.colors.border,
       borderRadius: 4,
-      borderWidth: 1,
       height: 44,
       justifyContent: "center",
       width: 44,
