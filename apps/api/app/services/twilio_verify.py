@@ -14,9 +14,25 @@ from twilio.rest import Client
 logger = logging.getLogger(__name__)
 
 _VERIFY_GEO_PERMISSION_CODES = frozenset({60605})
+_VERIFY_FRAUD_GUARD_CODES = frozenset({60410, 60412})
 _BLOCKED_COUNTRY_RE = re.compile(
     r"\b([A-Z]{2})\b is blocked(?: for sms channel)?",
     re.IGNORECASE,
+)
+
+_COUNTRY_DISPLAY: dict[str, str] = {
+    "PH": "the Philippines",
+    "US": "the United States",
+    "CA": "Canada",
+    "GB": "the United Kingdom",
+    "AU": "Australia",
+    "IN": "India",
+    "ID": "Indonesia",
+}
+
+_ALTERNATIVE_SIGNIN_HINT = (
+    "Try signing in with Apple, Google, or email instead, or email support@fitfo.app "
+    "and we'll help you get set up."
 )
 
 
@@ -127,27 +143,71 @@ def blocked_country_from_verify_error(exc: TwilioRestException) -> Optional[str]
     return None
 
 
+def country_label_from_code(code: Optional[str]) -> Optional[str]:
+    if not code:
+        return None
+    return _COUNTRY_DISPLAY.get(code.upper(), code.upper())
+
+
+def is_fraud_guard_error(exc: TwilioRestException) -> bool:
+    """True when Verify Fraud Guard blocked delivery (60410 / 60412)."""
+    code = getattr(exc, "code", None)
+    if code in _VERIFY_FRAUD_GUARD_CODES:
+        return True
+    detail = str(getattr(exc, "msg", None) or exc).lower()
+    return (
+        "fraud guard" in detail
+        or "fraudulent" in detail and "block" in detail
+        or "60410" in detail
+        or "60412" in detail
+    )
+
+
+def is_verify_delivery_blocked_error(exc: TwilioRestException) -> bool:
+    return is_verify_geo_permission_error(exc) or is_fraud_guard_error(exc)
+
+
 def user_facing_error(exc: TwilioRestException) -> Optional[str]:
     """
     Map Twilio Verify failures to short, actionable copy for auth endpoints.
 
     Returns None when the raw Twilio message should be shown instead.
     """
+    if is_fraud_guard_error(exc):
+        return (
+            "We couldn't send a verification text to that number right now. "
+            "FitFo is still rolling out SMS in some countries — this isn't because "
+            "of anything you did. "
+            f"{_ALTERNATIVE_SIGNIN_HINT}"
+        )
+
     if not is_verify_geo_permission_error(exc):
         return None
 
     country = blocked_country_from_verify_error(exc)
-    if country:
+    label = country_label_from_code(country)
+    if label:
         return (
-            f"We can't send a verification text to phone numbers in {country} yet. "
-            "Try signing in with Apple or Google instead, or email support@fitfo.app "
-            "and we'll help you get set up."
+            f"We can't send verification texts to {label} yet. "
+            f"{_ALTERNATIVE_SIGNIN_HINT}"
         )
     return (
         "We can't send a verification text to that phone number's country yet. "
-        "Try signing in with Apple or Google instead, or email support@fitfo.app "
-        "and we'll help you get set up."
+        f"{_ALTERNATIVE_SIGNIN_HINT}"
     )
+
+
+def add_phone_to_verify_safe_list(phone: str) -> dict[str, Any]:
+    """Add an E.164 number to Verify Safe List (bypasses geo / fraud blocks)."""
+    normalized = (phone or "").strip()
+    if not normalized.startswith("+") or len(normalized) < 8:
+        raise ValueError("invalid_phone")
+    try:
+        row = _client().verify.v2.safelist.create(phone_number=normalized)
+    except TwilioRestException as exc:
+        log_twilio_rest_exception("safelist.create", exc, to_e164=normalized)
+        raise
+    return {"ok": True, "phone_number": normalized, "sid": getattr(row, "sid", None)}
 
 
 def send_sms_otp(phone: str):

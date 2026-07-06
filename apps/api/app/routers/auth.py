@@ -93,7 +93,17 @@ def _http_exception_for_twilio_verify(
 ) -> HTTPException:
     detail = twilio_verify.user_facing_error(exc) or str(exc.msg or exc)
     log_fn = logger.warning
-    if twilio_verify.is_verify_geo_permission_error(exc):
+    if twilio_verify.is_fraud_guard_error(exc):
+        log_fn(
+            "%s verify_fraud_guard_blocked phone_hint=%s twilio_code=%s "
+            "http_status=%s detail=%s",
+            log_label,
+            phone_hint,
+            getattr(exc, "code", ""),
+            getattr(exc, "status", ""),
+            str(getattr(exc, "msg", None) or exc),
+        )
+    elif twilio_verify.is_verify_geo_permission_error(exc):
         log_fn(
             "%s verify_geo_blocked phone_hint=%s blocked_country=%s twilio_code=%s "
             "http_status=%s detail=%s",
