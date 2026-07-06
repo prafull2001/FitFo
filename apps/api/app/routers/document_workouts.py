@@ -12,7 +12,7 @@ from app.data import exercise_catalog as exercise_catalog_data
 from app.routers.deps import require_profile_id
 from app.routers.voice_workouts import _parse_existing_draft, _recovery_block
 from app.schemas.voice_workouts import VoiceDraftPayload, VoiceDraftResponse
-from app.services import document_workout, supabase_db
+from app.services import document_workout, fitfo_pro_access, supabase_db
 from app.services.rate_limit import voice_draft_limiter
 
 router = APIRouter(prefix="/workouts", tags=["workouts"])
@@ -93,6 +93,11 @@ async def create_document_draft(
             asyncio.to_thread(supabase_db.get_profile_by_id, profile_id),
             asyncio.to_thread(_recovery_block, profile_id),
         )
+        if not fitfo_pro_access.profile_has_fitfo_pro_access(profile or {}):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Workout notes import requires Fitfo Pro.",
+            )
         onboarding = (profile or {}).get("onboarding") or {}
         profile_equipment = exercise_catalog_data.normalize_equipment_list(
             onboarding.get("available_equipment") or []

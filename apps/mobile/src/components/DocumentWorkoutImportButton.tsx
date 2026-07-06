@@ -25,6 +25,8 @@ import {
 } from "../lib/documentWorkout";
 import { F } from "../lib/fonts";
 import type { VoiceWorkoutDraft, VoiceWorkoutSource } from "../lib/voiceWorkout";
+import { useEntitlements } from "../context/EntitlementsContext";
+import { ProBadge } from "./ProLock";
 import { getTheme, type ThemeMode } from "../theme";
 
 interface DocumentWorkoutImportButtonProps {
@@ -64,6 +66,8 @@ export function DocumentWorkoutImportButton({
   sublabelStyle,
 }: DocumentWorkoutImportButtonProps) {
   const theme = getTheme(themeMode);
+  const { isPro, promptUpgrade } = useEntitlements();
+  const importLocked = !isPro;
   const accent = theme.colors.primary;
   const styles = createStyles(theme);
   const [isImporting, setIsImporting] = useState(false);
@@ -157,8 +161,12 @@ export function DocumentWorkoutImportButton({
     if (disabled || isImporting) {
       return;
     }
+    if (importLocked) {
+      promptUpgrade("document_workout");
+      return;
+    }
     setPickerVisible(true);
-  }, [disabled, isImporting]);
+  }, [disabled, importLocked, isImporting, promptUpgrade]);
 
   const handlePickerSelect = useCallback(
     (source: DocumentWorkoutImportSource) => {
@@ -200,9 +208,12 @@ export function DocumentWorkoutImportButton({
         )}
       </View>
       <View style={styles.copy}>
-        <Text style={[styles.label, labelStyle]}>
-          {isImporting ? "Reading your workout…" : label}
-        </Text>
+        <View style={styles.labelRow}>
+          <Text style={[styles.label, labelStyle]}>
+            {isImporting ? "Reading your workout…" : label}
+          </Text>
+          {importLocked ? <ProBadge themeMode={themeMode} /> : null}
+        </View>
         <Text style={[styles.sublabel, sublabelStyle]}>{sublabel}</Text>
       </View>
       {!isImporting ? (
@@ -248,6 +259,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flex: 1,
       gap: 2,
       minWidth: 0,
+    },
+    labelRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 8,
     },
     label: {
       color: theme.colors.textPrimary,

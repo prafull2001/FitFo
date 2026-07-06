@@ -1686,6 +1686,9 @@ export default function App() {
       setHubSubpage(null);
       setIsCustomProgramBuilderVisible(false);
       setIsCustomProgramVisible(false);
+      setIsSettingsVisible(false);
+      setIsFitnessProfileVisible(false);
+      setIsProfileVisible(false);
       setUpgradePromptKey(key);
       setIsUpgradePaywallVisible(true);
       posthog.capture("upgrade_prompt_shown", { reason: key });
@@ -4116,15 +4119,14 @@ export default function App() {
   }, []);
 
   const handleManageSubscription = useCallback(async (): Promise<boolean> => {
-    if (!revenueCat.hasPro) {
-      // Free users have no subscription to manage — open the paywall so they can
-      // upgrade. The paywall has a back control to return here if they decline.
+    if (!hasProAccess) {
+      // Free users have no subscription to manage — open the full paywall.
       openUpgradePrompt("generic");
       return true;
     }
     setIsManageProMenuVisible(true);
     return true;
-  }, [openUpgradePrompt, revenueCat.hasPro]);
+  }, [hasProAccess, openUpgradePrompt]);
 
   const handleManageProMenuSelect = useCallback((action: ManageProMenuAction) => {
     setIsManageProMenuVisible(false);
@@ -9386,7 +9388,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       left: 0,
       right: 0,
       bottom: 0,
-      zIndex: 45,
+      zIndex: 60,
       backgroundColor: theme.colors.background,
     },
   });

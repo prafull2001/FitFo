@@ -11,7 +11,9 @@ export type UpgradePromptKey =
   | "ai_coach"
   | "history"
   | "full_program"
-  | "sample_workout";
+  | "sample_workout"
+  | "voice_workout"
+  | "document_workout";
 
 export type ProFeatureId =
   | "imports"
@@ -189,6 +191,24 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
     highlightBody:
       "Import, schedule, and log as many sessions as you want. Pro removes the caps.",
     spotlightIds: ["structure", "imports"],
+  },
+  voice_workout: {
+    title: "Build workouts by voice",
+    subtitle:
+      "Say exercises, sets, and reps out loud and Fitfo turns it into a structured session.",
+    highlightTitle: "Hands-free workout creation",
+    highlightBody:
+      "Pro unlocks voice workouts when you're mid-session or building a custom plan.",
+    spotlightIds: ["structure", "coach"],
+  },
+  document_workout: {
+    title: "Import from notes and PDFs",
+    subtitle:
+      "Turn screenshots, photos, and PDF workout plans into structured sessions you can log.",
+    highlightTitle: "Snap or upload your plan",
+    highlightBody:
+      "Pro reads up to 5 photos or PDFs and builds the exercises, sets, and reps for you.",
+    spotlightIds: ["imports", "structure"],
   },
 };
 

@@ -51,12 +51,14 @@ class VoiceDraftRouterTests(unittest.TestCase):
         app.dependency_overrides.pop(require_profile_id, None)
         voice_draft_limiter.reset()
 
-    def _patches(self, *, transcript="Create a 45 minute chest and triceps workout", llm=None):
+    def _patches(self, *, transcript="Create a 45 minute chest and triceps workout", llm=None, pro=True):
         return (
             patch("app.routers.voice_workouts.supabase_db.get_profile_by_id",
                   return_value={"id": "user-1", "onboarding": {"experience_level": "beginner"}}),
             patch("app.routers.voice_workouts.supabase_db.list_completed_workouts",
                   return_value=[]),
+            patch("app.routers.voice_workouts.fitfo_pro_access.profile_has_fitfo_pro_access",
+                  return_value=pro),
             patch("app.services.voice_workout.whisper.transcribe_file",
                   new=AsyncMock(return_value={"text": transcript})),
             patch("app.services.voice_workout.request_llm_draft",
@@ -64,7 +66,8 @@ class VoiceDraftRouterTests(unittest.TestCase):
         )
 
     def test_happy_path_returns_draft(self) -> None:
-        with self._patches()[0], self._patches()[1], self._patches()[2], self._patches()[3]:
+        p = self._patches()
+        with p[0], p[1], p[2], p[3], p[4]:
             resp = self.client.post(
                 "/workouts/voice-draft",
                 data={"source": "create_modal"},
@@ -83,7 +86,7 @@ class VoiceDraftRouterTests(unittest.TestCase):
         unclear.update(intent="unclear", confidence=0.3,
                        missingInfo=["Strength, muscle growth, or endurance?"], exercises=[])
         p = self._patches(transcript="make me a workout", llm=unclear)
-        with p[0], p[1], p[2], p[3]:
+        with p[0], p[1], p[2], p[3], p[4]:
             resp = self.client.post(
                 "/workouts/voice-draft",
                 data={"source": "create_modal"},
@@ -113,7 +116,7 @@ class VoiceDraftRouterTests(unittest.TestCase):
 
     def test_rate_limit_returns_429(self) -> None:
         p = self._patches()
-        with p[0], p[1], p[2], p[3]:
+        with p[0], p[1], p[2], p[3], p[4]:
             last = None
             for _ in range(12):
                 last = self.client.post(
@@ -138,7 +141,7 @@ class VoiceDraftRouterTests(unittest.TestCase):
             "restSeconds": 60, "notes": None,
         }])
         p = self._patches(transcript="add tricep pushdowns", llm=add)
-        with p[0], p[1], p[2], p[3]:
+        with p[0], p[1], p[2], p[3], p[4]:
             resp = self.client.post(
                 "/workouts/voice-draft",
                 data={"source": "manual_workout_page",
@@ -149,6 +152,17 @@ class VoiceDraftRouterTests(unittest.TestCase):
         names = [e["name"] for e in resp.json()["draft"]["plan"]["blocks"][0]["exercises"]]
         self.assertIn("Barbell Bench Press", names)
         self.assertIn("Tricep Pushdown", names)
+
+    def test_free_user_rejected(self) -> None:
+        p = self._patches(pro=False)
+        with p[0], p[1], p[2], p[3], p[4]:
+            resp = self.client.post(
+                "/workouts/voice-draft",
+                data={"source": "create_modal"},
+                files=_audio_file(),
+            )
+        self.assertEqual(resp.status_code, 403, resp.text)
+        self.assertIn("Pro", resp.json()["detail"])
 
 
 class RateLimiterUnitTests(unittest.TestCase):

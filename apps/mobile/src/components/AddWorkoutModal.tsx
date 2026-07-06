@@ -29,6 +29,8 @@ import {
 import { GenerateTodayWorkoutSection } from "./GenerateTodayWorkoutSection";
 import { DocumentWorkoutImportButton } from "./DocumentWorkoutImportButton";
 import { VoiceWorkoutButton } from "./VoiceWorkoutButton";
+import { ProBadge } from "./ProLock";
+import { useEntitlements } from "../context/EntitlementsContext";
 import { F } from "../lib/fonts";
 import { getCreatorDisplayLabel } from "../lib/fitfo";
 import { formatScheduleDateAndTime } from "../lib/scheduleTime";
@@ -197,6 +199,7 @@ export function AddWorkoutModal({
   onVoiceWorkoutDraft,
   themeMode = "light",
 }: AddWorkoutModalProps) {
+  const { isPro, promptUpgrade } = useEntitlements();
   const [url, setUrl] = useState("");
   const [clipboardUrl, setClipboardUrl] = useState<string | null>(null);
   const [hasDismissedClipboardSuggestion, setHasDismissedClipboardSuggestion] =
@@ -643,7 +646,13 @@ export function AddWorkoutModal({
                           <Pressable
                             accessibilityLabel="Voice workout"
                             accessibilityRole="button"
-                            onPress={() => setVoiceSheetOpen(true)}
+                            onPress={() => {
+                              if (!isPro) {
+                                promptUpgrade("voice_workout");
+                                return;
+                              }
+                              setVoiceSheetOpen(true);
+                            }}
                             style={({ pressed }) => [
                               styles.importBentoCell,
                               styles.importCompactBentoCell,
@@ -653,7 +662,10 @@ export function AddWorkoutModal({
                             <View style={styles.importBentoIconWrap}>
                               <Ionicons color={accent} name="mic" size={16} />
                             </View>
-                            <Text style={styles.importBentoTitle}>Voice</Text>
+                            <View style={styles.importBentoTitleRow}>
+                              <Text style={styles.importBentoTitle}>Voice</Text>
+                              {!isPro ? <ProBadge themeMode={themeMode} /> : null}
+                            </View>
                             <Text style={styles.importBentoSub}>Just say it</Text>
                           </Pressable>
                         ) : null}
@@ -1407,6 +1419,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       fontFamily: F.bold,
       fontSize: 14,
       letterSpacing: -0.15,
+    },
+    importBentoTitleRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 6,
     },
     importBentoSub: {
       color: theme.colors.textMuted,

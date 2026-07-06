@@ -34,6 +34,8 @@ import {
 import { F } from "../lib/fonts";
 import { createVoiceWorkoutDraft } from "../lib/voiceWorkout";
 import type { VoiceWorkoutDraft, VoiceWorkoutSource } from "../lib/voiceWorkout";
+import { useEntitlements } from "../context/EntitlementsContext";
+import { ProBadge } from "./ProLock";
 import { getTheme, type ThemeMode } from "../theme";
 import type { WorkoutPlan } from "../types";
 
@@ -401,6 +403,8 @@ export function VoiceWorkoutButton({
   sheetPresentation = "full",
 }: VoiceWorkoutButtonProps) {
   const theme = getTheme(themeMode);
+  const { isPro, promptUpgrade } = useEntitlements();
+  const voiceLocked = !isPro;
   const recorder = useAudioRecorder(VOICE_RECORDING_OPTIONS);
   const recorderState = useAudioRecorderState(recorder, 120);
 
@@ -473,6 +477,11 @@ export function VoiceWorkoutButton({
   }, [clearSuccessTimer]);
 
   const beginRecording = useCallback(async () => {
+    if (voiceLocked) {
+      promptUpgrade("voice_workout");
+      notifyClosed();
+      return;
+    }
     try {
       let permission = await getRecordingPermissionsAsync();
       if (!permission.granted && permission.canAskAgain) {
@@ -509,7 +518,7 @@ export function VoiceWorkoutButton({
       setSheetVisible(true);
       reportError("Couldn't start recording. Please try again.");
     }
-  }, [notifyClosed, recorder, reportError]);
+  }, [notifyClosed, promptUpgrade, recorder, reportError, voiceLocked]);
 
   useEffect(() => {
     if (!open || sheetVisible || phase !== "idle") {
@@ -895,7 +904,10 @@ export function VoiceWorkoutButton({
             <View style={iconWrapStyle}>
               <Ionicons color={theme.colors.primary} name="mic" size={24} />
             </View>
-            <Text style={labelStyle}>{label}</Text>
+            <View style={styles.labelRow}>
+              <Text style={labelStyle}>{label}</Text>
+              {voiceLocked ? <ProBadge themeMode={themeMode} /> : null}
+            </View>
             {sublabel ? <Text style={sublabelStyle}>{sublabel}</Text> : null}
           </Pressable>
         ) : variant === "pill" ? (
@@ -913,6 +925,7 @@ export function VoiceWorkoutButton({
           >
             <Ionicons color={theme.colors.primary} name="mic" size={18} />
             <Text style={[styles.pillLabel, labelStyle]}>{label}</Text>
+            {voiceLocked ? <ProBadge themeMode={themeMode} /> : null}
           </Pressable>
         ) : (
           <Pressable
@@ -928,6 +941,11 @@ export function VoiceWorkoutButton({
             ]}
           >
             <Ionicons color={theme.colors.primary} name="mic" size={22} />
+            {voiceLocked ? (
+              <View style={styles.iconProBadge}>
+                <ProBadge themeMode={themeMode} />
+              </View>
+            ) : null}
           </Pressable>
         )
       ) : null}
@@ -1090,6 +1108,16 @@ function makeStyles(theme: ReturnType<typeof getTheme>) {
       backgroundColor: colors.surfaceMuted,
       borderWidth: 1,
       borderColor: colors.borderSoft,
+    },
+    iconProBadge: {
+      position: "absolute",
+      top: -4,
+      right: -6,
+    },
+    labelRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
     },
     pill: {
       flexDirection: "row",

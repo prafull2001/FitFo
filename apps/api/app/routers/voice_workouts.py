@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, s
 from app.routers.deps import require_profile_id
 from app.data import exercise_catalog as exercise_catalog_data
 from app.schemas.voice_workouts import VoiceDraftPayload, VoiceDraftResponse
-from app.services import recovery_map, supabase_db, voice_workout, whisper
+from app.services import fitfo_pro_access, recovery_map, supabase_db, voice_workout, whisper
 from app.services.whisper import WhisperError
 from app.services.rate_limit import voice_draft_limiter
 
@@ -157,6 +157,12 @@ async def create_voice_draft(
         except BaseException:
             transcription_task.cancel()
             raise
+
+        if not fitfo_pro_access.profile_has_fitfo_pro_access(profile or {}):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Voice workouts require Fitfo Pro.",
+            )
 
         onboarding = (profile or {}).get("onboarding") or {}
         profile_equipment = exercise_catalog_data.normalize_equipment_list(
