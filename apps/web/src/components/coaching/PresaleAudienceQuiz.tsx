@@ -73,7 +73,7 @@ export function PresaleAudienceQuiz({
       >
         {question.prompt}
       </h3>
-      <p className={`mt-2 text-sm ${styles.hint}`}>Tap one — takes about 15 seconds.</p>
+      <p className={`mt-2 text-sm ${styles.hint}`}>Tap one. Takes about 15 seconds.</p>
       <div className="mt-5 grid gap-2.5">
         {question.options.map((option) => (
           <button

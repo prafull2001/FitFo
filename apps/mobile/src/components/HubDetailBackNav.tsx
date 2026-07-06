@@ -25,14 +25,14 @@ export function HubDetailBackNav({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={isClose ? "Close" : "Back"}
-        hitSlop={10}
+        hitSlop={12}
         onPress={onBack}
         style={({ pressed }) => [s.backButton, pressed ? s.pressed : null]}
       >
         <Ionicons
           color={theme.colors.textPrimary}
           name={isClose ? "close" : "chevron-back"}
-          size={isClose ? 22 : 24}
+          size={22}
         />
       </Pressable>
       {right ?? <View style={s.spacer} />}
@@ -41,22 +41,28 @@ export function HubDetailBackNav({
 }
 
 function createStyles(theme: ReturnType<typeof getTheme>) {
+  const isDark = theme.mode === "dark";
+
   return StyleSheet.create({
     row: {
-      flexDirection: "row",
       alignItems: "center",
+      flexDirection: "row",
       justifyContent: "space-between",
-      marginBottom: 4,
+      marginBottom: 12,
     },
     backButton: {
-      width: 40,
-      height: 40,
-      alignItems: "flex-start",
+      alignItems: "center",
+      backgroundColor: "transparent",
+      borderColor: isDark ? "rgba(255,255,255,0.10)" : theme.colors.border,
+      borderRadius: 4,
+      borderWidth: 1,
+      height: 44,
       justifyContent: "center",
+      width: 44,
     },
     spacer: {
-      width: 40,
-      height: 40,
+      height: 44,
+      width: 44,
     },
     pressed: {
       opacity: 0.85,

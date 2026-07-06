@@ -34,11 +34,13 @@ DEFAULT_ARR_USD = 106_000
 DEFAULT_ACCOUNTS = 15_000
 DEFAULT_WEEKS_LIVE = 6
 DEFAULT_REPLY_TO = "arjun@fitfo.app"
-DEFAULT_FROM_EMAIL = "Arjun Kulkarni <arjun@fitfo.app>"
-DEFAULT_CC = "nirv@fitfo.app"
+ARJUN_SENDER = "Arjun Kulkarni <arjun@fitfo.app>"
+NIRVAAN_SENDER = "Nirvaan <nirv@fitfo.app>"
+# Rotate outbound across founder inboxes so no single sender burns domain reputation.
+DEFAULT_OUTREACH_SENDERS = (ARJUN_SENDER, NIRVAAN_SENDER)
 _LOGO_URL = "https://www.fitfo.app/assets/Fitfo-VectorTrace-1024.png"
 _SITE_URL = "https://fitfo.app"
-TEMPLATE_VERSION = 14
+TEMPLATE_VERSION = 15
 
 # ---------------------------------------------------------------------------
 # Segments: every contact belongs to one bucket. Targets mirror the raise plan
@@ -567,6 +569,28 @@ def _append_sent(emails: list[str]) -> None:
     )
 
 
+def _sender_address(from_header: str) -> str:
+    """Extract the bare email from ``Name <email>`` or a plain address."""
+    raw = str(from_header or "").strip()
+    match = re.search(r"<([^>]+)>", raw)
+    if match:
+        return match.group(1).strip().lower()
+    return raw.lower()
+
+
+def _sender_pool() -> tuple[str, ...]:
+    raw = (os.environ.get("VC_OUTREACH_SENDERS") or "").strip()
+    if raw:
+        parts = tuple(s.strip() for s in raw.split(",") if s.strip())
+        if parts:
+            return parts
+    return DEFAULT_OUTREACH_SENDERS
+
+
+def _per_sender_cap(daily_cap: int, sender_count: int) -> int:
+    return max(1, daily_cap // max(1, sender_count))
+
+
 def _send_config() -> dict[str, float | int]:
     def _int_env(name: str, default: int) -> int:
         raw = (os.environ.get(name) or "").strip()
@@ -605,25 +629,85 @@ def _today_key() -> str:
 
 
 def _load_send_state() -> dict[str, Any]:
+    empty = {"date": _today_key(), "sent_today": 0, "by_sender": {}}
     if not _SEND_STATE_PATH.is_file():
-        return {"date": _today_key(), "sent_today": 0}
+        return empty
     try:
         data = json.loads(_SEND_STATE_PATH.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
-            return {"date": _today_key(), "sent_today": 0}
+            return empty
         if str(data.get("date") or "") != _today_key():
-            return {"date": _today_key(), "sent_today": 0}
+            return empty
+        by_sender_raw = data.get("by_sender")
+        by_sender: dict[str, int] = {}
+        if isinstance(by_sender_raw, dict):
+            for key, value in by_sender_raw.items():
+                try:
+                    by_sender[str(key).lower()] = max(0, int(value))
+                except (TypeError, ValueError):
+                    continue
+        sent_today = sum(by_sender.values()) if by_sender else max(
+            0, int(data.get("sent_today") or 0)
+        )
         return {
             "date": _today_key(),
-            "sent_today": max(0, int(data.get("sent_today") or 0)),
+            "sent_today": sent_today,
+            "by_sender": by_sender,
         }
     except (json.JSONDecodeError, OSError, TypeError, ValueError):
-        return {"date": _today_key(), "sent_today": 0}
+        return empty
 
 
-def _record_send_success(count: int = 1) -> None:
+def _remaining_send_capacity(state: dict[str, Any], cfg: dict[str, float | int]) -> int:
+    senders = _sender_pool()
+    daily_cap = int(cfg["daily_cap"])
+    by_sender = state.get("by_sender") or {}
+    if not by_sender:
+        return max(0, daily_cap - int(state.get("sent_today") or 0))
+    per_cap = _per_sender_cap(daily_cap, len(senders))
+    return sum(
+        max(0, per_cap - int(by_sender.get(_sender_address(sender), 0)))
+        for sender in senders
+    )
+
+
+def _pick_sender(state: dict[str, Any], cfg: dict[str, float | int]) -> Optional[str]:
+    senders = _sender_pool()
+    if not senders:
+        return None
+    daily_cap = int(cfg["daily_cap"])
+    per_cap = _per_sender_cap(daily_cap, len(senders))
+    by_sender = state.get("by_sender") or {}
+    eligible: list[str] = []
+    for sender in senders:
+        sent = int(by_sender.get(_sender_address(sender), 0))
+        if sent < per_cap:
+            eligible.append(sender)
+    if not eligible:
+        return None
+    total_sent = int(state.get("sent_today") or 0)
+    preferred = senders[total_sent % len(senders)]
+    if preferred in eligible:
+        return preferred
+    eligible.sort(
+        key=lambda sender: (
+            int(by_sender.get(_sender_address(sender), 0)),
+            sender,
+        )
+    )
+    return eligible[0]
+
+
+def _record_send_success(count: int = 1, *, from_email: Optional[str] = None) -> None:
     state = _load_send_state()
-    state["sent_today"] = int(state.get("sent_today") or 0) + count
+    by_sender = dict(state.get("by_sender") or {})
+    if from_email:
+        key = _sender_address(from_email)
+        by_sender[key] = int(by_sender.get(key, 0)) + count
+        state["by_sender"] = by_sender
+        state["sent_today"] = sum(by_sender.values())
+    else:
+        state["sent_today"] = int(state.get("sent_today") or 0) + count
     state["date"] = _today_key()
     _SEND_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
     _SEND_STATE_PATH.write_text(json.dumps(state, indent=2), encoding="utf-8")
@@ -632,11 +716,27 @@ def _record_send_success(count: int = 1) -> None:
 def get_send_plan_status() -> dict[str, Any]:
     cfg = _send_config()
     state = _load_send_state()
-    sent_today = int(state.get("sent_today") or 0)
+    senders = _sender_pool()
     daily_cap = int(cfg["daily_cap"])
-    remaining = max(0, daily_cap - sent_today)
+    per_cap = _per_sender_cap(daily_cap, len(senders))
+    by_sender = state.get("by_sender") or {}
+    sender_rows: list[dict[str, Any]] = []
+    for sender in senders:
+        addr = _sender_address(sender)
+        sent = int(by_sender.get(addr, 0))
+        sender_rows.append(
+            {
+                "from_email": sender,
+                "sent_today": sent,
+                "daily_cap": per_cap,
+                "remaining_today": max(0, per_cap - sent),
+            }
+        )
+    sent_today = int(state.get("sent_today") or 0)
+    remaining = _remaining_send_capacity(state, cfg)
     return {
         **cfg,
+        "senders": sender_rows,
         "sent_today": sent_today,
         "remaining_today": remaining,
     }
@@ -693,10 +793,9 @@ def plan_outreach_send(
     """Pick today's optimally ordered send batch respecting daily + batch caps."""
     cfg = _send_config()
     state = _load_send_state()
-    sent_today = int(state.get("sent_today") or 0)
+    remaining_today = _remaining_send_capacity(state, cfg)
     daily_cap = int(cfg["daily_cap"])
     batch_cap = int(cfg["batch_cap"])
-    remaining_today = max(0, daily_cap - sent_today)
 
     contacts = load_contacts()
     seg = _normalize_segment(segment)
@@ -727,7 +826,7 @@ def plan_outreach_send(
         "deferred": deferred,
         "daily_cap": daily_cap,
         "batch_cap": batch_cap,
-        "sent_today": sent_today,
+        "sent_today": int(state.get("sent_today") or 0),
         "remaining_today": remaining_today,
         "estimated_minutes": round(estimated_minutes, 1),
         "min_delay_sec": cfg["min_delay_sec"],
@@ -806,6 +905,23 @@ def _fit_line(contact: Optional[dict[str, Any]], fund: str) -> str:
     return f"{fund} came to mind given your consumer marketplace work."
 
 
+def _sender_intro(from_email: Optional[str] = None) -> tuple[str, str]:
+    """Return (intro sentence, sign-off name) for the outbound sender."""
+    if _sender_address(from_email or "") == "nirv@fitfo.app":
+        return ("I'm Nirvaan, CEO of FitFo.", "Nirvaan")
+    return ("I'm Arjun, cofounder/CTO of FitFo.", "Arjun")
+
+
+def _outreach_cc(from_email: str) -> Optional[str]:
+    """CC the other founder so both stay in the loop."""
+    addr = _sender_address(from_email)
+    if addr == "arjun@fitfo.app":
+        return "nirv@fitfo.app"
+    if addr == "nirv@fitfo.app":
+        return "arjun@fitfo.app"
+    return DEFAULT_REPLY_TO
+
+
 def build_subject(metrics: OutreachMetrics) -> str:
     return (
         f"FitFo: {_format_usd(metrics.arr_usd)}+ ARR in {metrics.weeks_live} weeks, "
@@ -820,15 +936,16 @@ def _send_outreach_email(
     html: str,
     text: str,
     reply_to: str,
+    from_email: str,
 ) -> None:
     email_send.send_email(
         to=to,
         subject=subject,
         html=html,
         text=text,
-        from_email=DEFAULT_FROM_EMAIL,
+        from_email=from_email,
         reply_to=reply_to.strip() or DEFAULT_REPLY_TO,
-        cc=DEFAULT_CC,
+        cc=_outreach_cc(from_email),
     )
 
 
@@ -838,6 +955,7 @@ def build_investor_email_html(
     fund_name: str = "",
     contact: Optional[dict[str, Any]] = None,
     metrics: OutreachMetrics,
+    from_email: Optional[str] = None,
 ) -> str:
     name = html_lib.escape(first_name.strip() or "there")
     fund = _fund_label(fund_name)
@@ -845,6 +963,9 @@ def build_investor_email_html(
     arr_label = html_lib.escape(_format_usd(metrics.arr_usd))
     accounts_label = html_lib.escape(f"{metrics.accounts:,}+")
     weeks = metrics.weeks_live
+    intro, signoff = _sender_intro(from_email)
+    intro = html_lib.escape(intro)
+    signoff = html_lib.escape(signoff)
 
     return f"""<!DOCTYPE html>
 <html>
@@ -857,7 +978,7 @@ def build_investor_email_html(
       </a>
     </p>
     <p style="margin:0 0 16px;">Hey {name},</p>
-    <p style="margin:0 0 16px;">I'm Arjun, cofounder/CTO of FitFo.</p>
+    <p style="margin:0 0 16px;">{intro}</p>
     <p style="margin:0 0 16px;">
       Creators have great content but nothing structured to sell. We give them one place
       to launch coaching, programs, and training, and fans get personalized AI content
@@ -874,7 +995,7 @@ def build_investor_email_html(
     </p>
     <p style="margin:0 0 20px;">Open to a 20-minute call in the next two weeks?</p>
     <p style="margin:0 0 4px;">Best,</p>
-    <p style="margin:0;">Arjun</p>
+    <p style="margin:0;">{signoff}</p>
     <p style="margin:16px 0 0;font-size:14px;color:#666666;">
       <a href="{_SITE_URL}" style="color:#ff6f22;text-decoration:none;">fitfo.app</a>
     </p>
@@ -889,6 +1010,7 @@ def build_investor_email_text(
     fund_name: str = "",
     contact: Optional[dict[str, Any]] = None,
     metrics: OutreachMetrics,
+    from_email: Optional[str] = None,
 ) -> str:
     name = first_name.strip() or "there"
     fund = _fund_label(fund_name)
@@ -896,10 +1018,11 @@ def build_investor_email_text(
     arr_label = _format_usd(metrics.arr_usd)
     accounts_label = f"{metrics.accounts:,}+"
     weeks = metrics.weeks_live
+    intro, signoff = _sender_intro(from_email)
 
     return (
         f"Hey {name},\n\n"
-        f"I'm Arjun, cofounder/CTO of FitFo.\n\n"
+        f"{intro}\n\n"
         f"Creators have great content but nothing structured to sell. We give them one place "
         f"to launch coaching, programs, and training, and fans get personalized AI content "
         f"in the app.\n\n"
@@ -909,7 +1032,7 @@ def build_investor_email_text(
         f"{fit}\n\n"
         f"Open to a 20-minute call in the next two weeks?\n\n"
         f"Best,\n"
-        f"Arjun\n"
+        f"{signoff}\n"
         f"fitfo.app\n"
     )
 
@@ -964,9 +1087,8 @@ def get_outreach_status() -> dict[str, Any]:
             "arr_usd": DEFAULT_ARR_USD,
             "accounts": DEFAULT_ACCOUNTS,
             "weeks_live": DEFAULT_WEEKS_LIVE,
-            "from_email": DEFAULT_FROM_EMAIL,
+            "senders": list(_sender_pool()),
             "reply_to": DEFAULT_REPLY_TO,
-            "cc": DEFAULT_CC,
         },
         "preview": preview_email(),
         "send_plan": get_send_plan_status(),
@@ -978,12 +1100,14 @@ def send_test_email(*, to: str, metrics: OutreachMetrics) -> bool:
     if not clean:
         return False
     preview = preview_email(first_name="Alex", fund_name="Accel", metrics=metrics)
+    sender = _pick_sender(_load_send_state(), _send_config()) or _sender_pool()[0]
     _send_outreach_email(
         to=clean,
         subject=f"[TEST] {preview['subject']}",
         html=preview["html"],
         text=preview["text"],
         reply_to=metrics.reply_to,
+        from_email=sender,
     )
     return True
 
@@ -1023,9 +1147,14 @@ def run_outreach_blast(
         return result
 
     subject = build_subject(metrics)
+    send_state = _load_send_state()
     newly_sent: list[str] = []
 
     for index, contact in enumerate(targets):
+        sender = _pick_sender(send_state, cfg)
+        if not sender:
+            result.skipped += len(targets) - index
+            break
         try:
             _send_outreach_email(
                 to=contact["email"],
@@ -1035,18 +1164,22 @@ def run_outreach_blast(
                     fund_name=contact.get("fund_name", ""),
                     contact=contact,
                     metrics=metrics,
+                    from_email=sender,
                 ),
                 text=build_investor_email_text(
                     first_name=contact["first_name"],
                     fund_name=contact.get("fund_name", ""),
                     contact=contact,
                     metrics=metrics,
+                    from_email=sender,
                 ),
                 reply_to=metrics.reply_to,
+                from_email=sender,
             )
             result.sent += 1
             newly_sent.append(contact["email"])
-            _record_send_success(1)
+            _record_send_success(1, from_email=sender)
+            send_state = _load_send_state()
         except Exception:
             _LOG.exception("VC outreach failed for %s", contact["email"])
             result.failed += 1

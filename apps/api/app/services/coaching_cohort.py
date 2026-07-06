@@ -1130,7 +1130,15 @@ def get_cohort_overview(
     # the coach's community page when applicable.
     presale_lead_count = 0
     if with_leads or not paginated:
-        presale_rows = coaching_public.fetch_community_presale_leads(coach["id"])
+        try:
+            presale_rows = coaching_public.fetch_community_presale_leads(coach["id"])
+        except Exception:
+            _LOG.warning(
+                "fetch_community_presale_leads failed coach=%s",
+                coach.get("id"),
+                exc_info=True,
+            )
+            presale_rows = []
         presale_lead_count = len(presale_rows)
         leads = [
             {
@@ -1240,16 +1248,28 @@ def get_cohort_overview(
     else:
         lead_total = presale_lead_count + len(leads)
     client_count = total_clients + lead_total
-    projected_sales_cents = coaching_price_cents * client_count
+    price_cents = int(coaching_price_cents or 0)
+    projected_sales_cents = price_cents * client_count
 
     try:
-        from app.services import coaching_notifications, creator_library_db, creator_profile_enrich
+        from app.services import coaching_notifications
 
         notifications = coaching_notifications.list_coach_notifications(coach["id"])
     except Exception:
         notifications = {"items": [], "unread": 0}
 
-    linked_creator = creator_library_db.resolve_creator_for_coach(coach_full)
+    creator_shape = None
+    try:
+        from app.services import creator_library_db, creator_profile_enrich
+
+        linked_creator = creator_library_db.resolve_creator_for_coach(coach_full)
+        creator_shape = creator_profile_enrich.creator_public_shape(linked_creator)
+    except Exception:
+        _LOG.warning(
+            "resolve_creator_for_coach failed coach=%s",
+            coach.get("id"),
+            exc_info=True,
+        )
 
     try:
         from app.services import coaching_plan_delivery
@@ -1260,7 +1280,7 @@ def get_cohort_overview(
 
     return {
         "coach": coach_full,
-        "creator": creator_profile_enrich.creator_public_shape(linked_creator),
+        "creator": creator_shape,
         "clients": enriched,
         "inactive_clients": inactive_preview,
         "clients_pagination": {

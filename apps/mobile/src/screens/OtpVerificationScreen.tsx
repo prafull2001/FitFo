@@ -1,12 +1,9 @@
-import {
-  useEffect,
-  useRef,
-  useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   Keyboard,
   KeyboardAvoidingView,
-  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -15,12 +12,11 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-
-import { useScreenTopInset } from "../lib/appInsets";
-import { Text, TextInput } from "../components/LocalizedText";
-import { PRIVACY_URL, TERMS_URL } from "../lib/legal";
 import { Ionicons } from "@expo/vector-icons";
 
+import { Text, TextInput } from "../components/LocalizedText";
+import { useScreenTopInset } from "../lib/appInsets";
+import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
 import type { OtpIntent } from "../types";
 
@@ -44,20 +40,21 @@ export function OtpVerificationScreen({
   phone,
   intent,
   error,
-  notice,
   isSubmitting = false,
   isResending = false,
   sentAt,
   onBack,
   onResend,
   onVerify,
-  themeMode = "light",
+  themeMode = "dark",
 }: OtpVerificationScreenProps) {
   const [code, setCode] = useState("");
   const [secondsRemaining, setSecondsRemaining] = useState(0);
   const inputRef = useRef<TextInput | null>(null);
   const theme = getTheme(themeMode);
-  const styles = createStyles(theme);
+  const isDark = themeMode === "dark";
+  const buttonText = isDark ? "#080808" : "#FFFFFF";
+  const styles = createStyles(theme, isDark, buttonText);
   const insets = useSafeAreaInsets();
   const topInset = useScreenTopInset(8);
 
@@ -90,6 +87,7 @@ export function OtpVerificationScreen({
 
   const trimmedCode = code.replace(/\D/g, "").slice(0, 6);
   const title = intent === "signup" ? "Verify Your Number" : "Enter Your Code";
+  const canSubmit = trimmedCode.length === 6 && !isSubmitting;
 
   return (
     <KeyboardAvoidingView
@@ -100,265 +98,264 @@ export function OtpVerificationScreen({
       <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
         <ScrollView
           contentContainerStyle={[
-            styles.shell,
-            { paddingTop: topInset },
-            Platform.OS === "android"
-              ? { paddingBottom: 28 + insets.bottom }
-              : null,
+            styles.page,
+            {
+              paddingTop: topInset,
+              paddingBottom: Math.max(insets.bottom, 16) + 24,
+            },
           ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           bounces={false}
+          style={styles.scroll}
         >
-          <View style={styles.hero}>
-          <Pressable onPress={onBack} style={styles.backButton}>
-            <Ionicons color={theme.colors.textMuted} name="chevron-back" size={18} />
-            <Text style={styles.backText}>Back</Text>
-          </Pressable>
-
-          <Text style={styles.title}>
-            {title}
-            <Text style={styles.titleDot}>.</Text>
-          </Text>
-          <Text adjustsFontSizeToFit minimumFontScale={0.85} numberOfLines={1} style={styles.heroCopy}>
-            Code sent to <Text style={styles.phoneText}>{phone}</Text>. Check your messages.
-          </Text>
-        </View>
-
-        <View style={styles.card}>
-          {notice ? (
-            <View style={styles.noticeCard}>
-              <Text style={styles.noticeText}>{notice}</Text>
-            </View>
-          ) : null}
-
-          {error ? (
-            <View style={styles.errorCard}>
-              <Text style={styles.errorText}>{error}</Text>
-            </View>
-          ) : null}
-
-          <Pressable onPress={() => inputRef.current?.focus()} style={styles.codeRow}>
-            {Array.from({ length: 6 }, (_, index) => {
-              const digit = trimmedCode[index] || "";
-              const isActive = index === trimmedCode.length && trimmedCode.length < 6;
-
-              return (
-                <View
-                  key={`digit-${index}`}
-                  style={[
-                    styles.codeBox,
-                    digit ? styles.codeBoxFilled : null,
-                    isActive ? styles.codeBoxActive : null,
-                  ]}
-                >
-                  <Text style={styles.codeDigit}>{digit || (isActive ? "-" : "")}</Text>
-                </View>
-              );
-            })}
-          </Pressable>
-
-          <TextInput
-            ref={inputRef}
-            autoComplete={Platform.OS === "android" ? "sms-otp" : "one-time-code"}
-            autoFocus
-            keyboardType="number-pad"
-            maxLength={6}
-            onChangeText={(value) => setCode(value.replace(/\D/g, "").slice(0, 6))}
-            showSoftInputOnFocus
-            style={styles.hiddenInput}
-            textContentType="oneTimeCode"
-            value={trimmedCode}
-          />
-
-          <View style={styles.resendRow}>
-            <Text style={styles.resendLabel}>Didn&apos;t get it?</Text>
+          <View style={styles.topBar}>
             <Pressable
-              disabled={secondsRemaining > 0 || isResending}
-              onPress={onResend}
+              accessibilityLabel="Go back"
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={onBack}
+              style={({ pressed }) => [styles.backBtn, pressed ? styles.pressed : null]}
             >
+              <Ionicons color={theme.colors.textMuted} name="chevron-back" size={22} />
+            </Pressable>
+
+            <View pointerEvents="none" style={styles.wordmarkRow}>
+              <Image
+                resizeMode="contain"
+                source={require("../../assets/vector-no-bg.png")}
+                style={styles.wordmarkLogo}
+              />
+              <Text style={styles.wordmark}>
+                Fit<Text style={styles.wordmarkAccent}>Fo</Text>
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.main}>
+            <View style={styles.header}>
+              <Text
+                adjustsFontSizeToFit
+                minimumFontScale={0.9}
+                numberOfLines={1}
+                style={styles.title}
+              >
+                {title}
+                <Text style={styles.titleDot}>.</Text>
+              </Text>
+              <Text adjustsFontSizeToFit minimumFontScale={0.85} numberOfLines={2} style={styles.sub}>
+                6-digit code sent to{" "}
+                <Text style={styles.phone}>{phone}</Text>
+              </Text>
+            </View>
+
+            <Pressable
+              accessibilityLabel="Verification code"
+              accessibilityRole="button"
+              onPress={() => inputRef.current?.focus()}
+              style={styles.codeRow}
+            >
+              {Array.from({ length: 6 }, (_, index) => {
+                const digit = trimmedCode[index] || "";
+                const isActive = index === trimmedCode.length && trimmedCode.length < 6;
+
+                return (
+                  <View
+                    key={`digit-${index}`}
+                    style={[
+                      styles.codeBox,
+                      digit ? styles.codeBoxFilled : null,
+                      isActive ? styles.codeBoxActive : null,
+                    ]}
+                  >
+                    <Text style={styles.codeDigit}>{digit}</Text>
+                  </View>
+                );
+              })}
+            </Pressable>
+
+            <TextInput
+              ref={inputRef}
+              autoComplete={Platform.OS === "android" ? "sms-otp" : "one-time-code"}
+              autoFocus
+              keyboardType="number-pad"
+              maxLength={6}
+              onChangeText={(value) => setCode(value.replace(/\D/g, "").slice(0, 6))}
+              showSoftInputOnFocus
+              style={styles.hiddenInput}
+              textContentType="oneTimeCode"
+              value={trimmedCode}
+            />
+
+            {error ? <Text style={styles.errorText}>{error}</Text> : null}
+
+            <Pressable
+              disabled={!canSubmit}
+              onPress={() => onVerify(trimmedCode)}
+              style={({ pressed }) => [
+                styles.submitBtn,
+                !canSubmit ? styles.submitBtnDisabled : null,
+                pressed && canSubmit ? styles.pressed : null,
+              ]}
+            >
+              {isSubmitting ? (
+                <>
+                  <ActivityIndicator color={buttonText} size="small" />
+                  <Text style={styles.submitBtnText}>Confirming</Text>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.submitBtnText}>Confirm</Text>
+                  <Ionicons color={buttonText} name="arrow-forward" size={18} />
+                </>
+              )}
+            </Pressable>
+
+            <View style={styles.resendRow}>
               {isResending ? (
                 <ActivityIndicator color={theme.colors.primary} size="small" />
               ) : (
-                <Text
-                  style={[
-                    styles.resendLink,
-                    secondsRemaining > 0 ? styles.resendLinkDisabled : null,
-                  ]}
+                <Pressable
+                  disabled={secondsRemaining > 0}
+                  hitSlop={8}
+                  onPress={onResend}
                 >
-                  {secondsRemaining > 0 ? `Resend in ${secondsRemaining}s` : "Resend code"}
-                </Text>
+                  <Text
+                    style={[
+                      styles.resendLink,
+                      secondsRemaining > 0 ? styles.resendLinkDisabled : null,
+                    ]}
+                  >
+                    {secondsRemaining > 0
+                      ? `Resend in ${secondsRemaining}s`
+                      : "Resend code"}
+                  </Text>
+                </Pressable>
               )}
-            </Pressable>
+            </View>
           </View>
-
-          <Pressable
-            disabled={trimmedCode.length < 6 || isSubmitting}
-            onPress={() => onVerify(trimmedCode)}
-            style={({ pressed }) => [
-              styles.primaryButton,
-              trimmedCode.length < 6 || isSubmitting ? styles.primaryButtonDisabled : null,
-              pressed ? styles.primaryButtonPressed : null,
-            ]}
-          >
-            {isSubmitting ? (
-              <>
-                <ActivityIndicator color={theme.colors.surface} size="small" />
-                <Text style={styles.primaryButtonText}>Confirming</Text>
-              </>
-            ) : (
-              <>
-                <Text style={styles.primaryButtonText}>Confirm</Text>
-                <Ionicons color={theme.colors.surface} name="arrow-forward" size={18} />
-              </>
-            )}
-          </Pressable>
-
-          <Text style={styles.legalText}>
-            <Text
-              accessibilityRole="link"
-              onPress={() => void Linking.openURL(PRIVACY_URL)}
-              style={{ color: theme.colors.primary, textDecorationLine: "underline" }}
-            >
-              Privacy Policy
-            </Text>
-            {" & "}
-            <Text
-              accessibilityRole="link"
-              onPress={() => void Linking.openURL(TERMS_URL)}
-              style={{ color: theme.colors.primary, textDecorationLine: "underline" }}
-            >
-              Terms
-            </Text>
-          </Text>
-        </View>
         </ScrollView>
       </TouchableWithoutFeedback>
     </KeyboardAvoidingView>
   );
 }
 
-const createStyles = (theme: ReturnType<typeof getTheme>) =>
+const createStyles = (
+  theme: ReturnType<typeof getTheme>,
+  isDark: boolean,
+  buttonText: string,
+) =>
   StyleSheet.create({
     container: {
+      backgroundColor: isDark ? "#000000" : theme.colors.background,
       flex: 1,
-      backgroundColor: theme.colors.background,
     },
-    shell: {
+    scroll: {
+      flex: 1,
+    },
+    page: {
       flexGrow: 1,
-      justifyContent: "space-between",
-      paddingHorizontal: 24,
-      paddingBottom: 28,
-      gap: 16,
+      paddingHorizontal: 28,
     },
-    hero: {
-      gap: 8,
+    main: {
+      flexGrow: 1,
+      gap: 20,
+      justifyContent: "center",
+      paddingBottom: 12,
     },
-    backButton: {
-      flexDirection: "row",
+    topBar: {
       alignItems: "center",
-      alignSelf: "flex-start",
-      gap: 4,
+      justifyContent: "center",
       marginBottom: 8,
+      minHeight: 44,
+      position: "relative",
     },
-    backText: {
-      color: theme.colors.textMuted,
-      fontSize: 16,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+    wordmarkRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 9,
+      justifyContent: "center",
     },
-    eyebrow: {
+    wordmarkLogo: {
+      height: 28,
+      width: 28,
+    },
+    wordmark: {
+      color: theme.colors.textPrimary,
+      fontFamily: F.black,
+      fontSize: 24,
+      letterSpacing: -0.5,
+      lineHeight: 28,
+    },
+    wordmarkAccent: {
       color: theme.colors.primary,
-      fontSize: 13,
-      fontFamily: "ClashDisplay-Bold",
-      fontWeight: "900",
-      letterSpacing: 3,
-      textTransform: "uppercase",
+      fontFamily: F.black,
+    },
+    backBtn: {
+      alignItems: "center",
+      backgroundColor: "transparent",
+      borderColor: isDark ? "rgba(255,255,255,0.10)" : theme.colors.border,
+      borderRadius: 4,
+      borderWidth: 1,
+      height: 44,
+      justifyContent: "center",
+      left: 0,
+      position: "absolute",
+      top: 0,
+      width: 44,
+      zIndex: 1,
+    },
+    header: {
+      gap: 6,
     },
     title: {
       color: theme.colors.textPrimary,
-      fontSize: 48,
-      lineHeight: 48,
-      fontFamily: "ClashDisplay-Bold",
-      fontWeight: "900",
-      letterSpacing: -2.2,
+      fontFamily: F.display,
+      fontSize: 32,
+      letterSpacing: -1.1,
+      lineHeight: 36,
     },
     titleDot: {
-      color: theme.colors.heroDot,
+      color: theme.colors.primary,
+      fontFamily: F.display,
     },
-    heroCopy: {
+    sub: {
       color: theme.colors.textSecondary,
+      fontFamily: F.medium,
       fontSize: 15,
       lineHeight: 22,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "600",
     },
-    phoneText: {
+    phone: {
       color: theme.colors.textPrimary,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-    },
-    card: {
-      borderRadius: 28,
-      backgroundColor: theme.colors.surface,
-      padding: 20,
-      gap: 14,
-      borderWidth: 1,
-      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
-      ...theme.shadows.card,
-    },
-    noticeCard: {
-      borderRadius: 18,
-      backgroundColor: theme.mode === "dark" ? "rgba(255, 111, 34, 0.12)" : "rgba(47, 88, 217, 0.08)",
-      padding: 14,
-    },
-    noticeText: {
-      color: theme.colors.primary,
-      fontSize: 14,
-      lineHeight: 20,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
-    },
-    errorCard: {
-      borderRadius: 18,
-      backgroundColor: theme.colors.errorSoft,
-      padding: 14,
-    },
-    errorText: {
-      color: theme.colors.error,
-      fontSize: 14,
-      lineHeight: 20,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
+      fontFamily: F.bold,
     },
     codeRow: {
       flexDirection: "row",
-      justifyContent: "space-between",
-      gap: 10,
+      gap: 8,
+      marginTop: 4,
     },
     codeBox: {
-      flex: 1,
-      minHeight: 94,
-      borderRadius: 22,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      backgroundColor: theme.colors.surfaceMuted,
       alignItems: "center",
+      backgroundColor: isDark ? "rgba(255,255,255,0.04)" : theme.colors.surfaceMuted,
+      borderColor: isDark ? "rgba(255,255,255,0.08)" : theme.colors.borderSoft,
+      borderRadius: 4,
+      borderWidth: 1,
+      flex: 1,
+      height: 52,
       justifyContent: "center",
     },
     codeBoxFilled: {
-      backgroundColor: theme.colors.surface,
+      borderColor: isDark ? "rgba(255,255,255,0.14)" : theme.colors.border,
     },
     codeBoxActive: {
       borderColor: theme.colors.primary,
-      backgroundColor: theme.mode === "dark" ? "#18110F" : "#F6F8FF",
     },
     codeDigit: {
       color: theme.colors.textPrimary,
-      fontSize: 42,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      letterSpacing: -1,
+      fontFamily: F.black,
+      fontSize: 22,
+      letterSpacing: -0.5,
+      lineHeight: 26,
     },
     hiddenInput: {
       height: 1,
@@ -368,56 +365,47 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       top: 0,
       width: 1,
     },
-    resendRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 6,
+    errorText: {
+      color: theme.colors.error,
+      fontFamily: F.bold,
+      fontSize: 14,
+      lineHeight: 20,
+      marginTop: -8,
     },
-    resendLabel: {
-      color: theme.colors.textSecondary,
+    submitBtn: {
+      alignItems: "center",
+      backgroundColor: theme.colors.primary,
+      borderRadius: 4,
+      flexDirection: "row",
+      gap: 10,
+      justifyContent: "center",
+      marginTop: 4,
+      minHeight: 56,
+      paddingHorizontal: 16,
+    },
+    submitBtnDisabled: {
+      opacity: 0.45,
+    },
+    submitBtnText: {
+      color: buttonText,
+      fontFamily: F.black,
       fontSize: 16,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "600",
+    },
+    resendRow: {
+      alignItems: "center",
+      marginTop: -4,
     },
     resendLink: {
       color: theme.colors.primary,
-      fontSize: 16,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
+      fontFamily: F.semiBold,
+      fontSize: 14,
     },
     resendLinkDisabled: {
       color: theme.colors.textMuted,
+      fontFamily: F.medium,
     },
-    primaryButton: {
-      minHeight: 78,
-      borderRadius: 24,
-      backgroundColor: theme.colors.primaryBright,
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 8,
-      ...theme.shadows.primary,
-    },
-    primaryButtonDisabled: {
-      opacity: 0.58,
-    },
-    primaryButtonPressed: {
+    pressed: {
       opacity: 0.88,
-    },
-    primaryButtonText: {
-      color: theme.colors.surface,
-      fontSize: 18,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-    },
-    legalText: {
-      color: theme.colors.textMuted,
-      fontSize: 13,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: 2,
-      textAlign: "center",
-      textTransform: "uppercase",
+      transform: [{ scale: 0.98 }],
     },
   });

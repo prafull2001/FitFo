@@ -97,7 +97,7 @@ class VcOutreachTests(unittest.TestCase):
         self.assertNotIn("\u2014", subject)
         self.assertIn("FitFo:", subject)
 
-    def test_send_outreach_email_uses_arjun_from_and_nirv_cc(self):
+    def test_send_outreach_email_ccs_other_founder(self):
         with unittest.mock.patch("app.services.vc_outreach.email_send.send_email") as send:
             vo._send_outreach_email(
                 to="investor@example.com",
@@ -105,16 +105,40 @@ class VcOutreachTests(unittest.TestCase):
                 html="<p>Hi</p>",
                 text="Hi",
                 reply_to="arjun@fitfo.app",
+                from_email=vo.NIRVAAN_SENDER,
             )
         send.assert_called_once_with(
             to="investor@example.com",
             subject="FitFo intro",
             html="<p>Hi</p>",
             text="Hi",
-            from_email="Arjun Kulkarni <arjun@fitfo.app>",
+            from_email=vo.NIRVAAN_SENDER,
             reply_to="arjun@fitfo.app",
-            cc="nirv@fitfo.app",
+            cc="arjun@fitfo.app",
         )
+
+    def test_pick_sender_alternates_between_arjun_and_nirvaan(self):
+        cfg = vo._send_config()
+        state = {"date": vo._today_key(), "sent_today": 0, "by_sender": {}}
+        first = vo._pick_sender(state, cfg)
+        self.assertEqual(first, vo.ARJUN_SENDER)
+        state = {
+            "date": vo._today_key(),
+            "sent_today": 1,
+            "by_sender": {"arjun@fitfo.app": 1},
+        }
+        second = vo._pick_sender(state, cfg)
+        self.assertEqual(second, vo.NIRVAAN_SENDER)
+
+    def test_nirvaan_email_copy_uses_ceo_voice(self):
+        text = vo.build_investor_email_text(
+            first_name="Alex",
+            fund_name="Accel",
+            metrics=vo.OutreachMetrics(),
+            from_email=vo.NIRVAAN_SENDER,
+        )
+        self.assertIn("Nirvaan, CEO of FitFo", text)
+        self.assertIn("Best,\nNirvaan", text)
 
     def test_load_contacts_from_json(self):
         contacts = vo.load_contacts()

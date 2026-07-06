@@ -14,7 +14,7 @@ import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 
-import { splitMottoPromise } from "@fitfo/coach-profile";
+
 import { WorkoutCard } from "../components/WorkoutCard";
 import { CreatorAvatar } from "../components/CreatorAvatar";
 import {
@@ -259,26 +259,6 @@ export function CreatorWorkoutLibraryScreen({
           <Text numberOfLines={isDuoCommunity ? 2 : 1} style={styles.heroName}>
             {heroDisplayName}
           </Text>
-
-          {conversion.heroPromise.trim() ? (
-            (() => {
-              const motto = splitMottoPromise(conversion.heroPromise);
-              if (motto) {
-                return (
-                  <Text numberOfLines={3} style={styles.heroMotto}>
-                    {motto.prefix}
-                    <Text style={{ color: accent }}>{motto.word}</Text>
-                    {motto.suffix}
-                  </Text>
-                );
-              }
-              return (
-                <Text numberOfLines={3} style={styles.heroTagline}>
-                  {conversion.heroPromise}
-                </Text>
-              );
-            })()
-          ) : null}
         </View>
 
         <Pressable
@@ -287,17 +267,10 @@ export function CreatorWorkoutLibraryScreen({
           onPress={handlePrimaryPress}
           style={({ pressed }) => [
             styles.heroActionWrap,
-            isDuoCommunity ? styles.heroActionWrapDuo : null,
             pressed ? styles.pressed : null,
           ]}
         >
-          <Text
-            numberOfLines={1}
-            style={[
-              styles.primaryCtaText,
-              isDuoCommunity ? styles.primaryCtaTextDuo : null,
-            ]}
-          >
+          <Text numberOfLines={1} style={styles.primaryCtaText}>
             {primaryCtaLabel}
           </Text>
         </Pressable>
@@ -426,56 +399,29 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontWeight: "900",
       letterSpacing: -1.6,
     },
-    heroTagline: {
-      color: "rgba(255,255,255,0.86)",
-      fontSize: 15,
-      lineHeight: 21,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-    },
-    heroMotto: {
-      marginTop: 2,
-      color: "#FFFFFF",
-      fontSize: 24,
-      lineHeight: 28,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      letterSpacing: -0.6,
-    },
     body: {
       paddingHorizontal: 20,
       paddingTop: 8,
       paddingBottom: 8,
     },
     heroActionWrap: {
-      minHeight: 56,
-      flexDirection: "row",
       alignItems: "center",
-      justifyContent: "center",
-      paddingHorizontal: 20,
-      paddingVertical: 16,
       alignSelf: "stretch",
-      width: "100%",
-      backgroundColor:
-        theme.mode === "dark" ? "#120E0C" : theme.colors.surface,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor:
-        theme.mode === "dark"
-          ? "rgba(255, 130, 56, 0.28)"
-          : "rgba(71, 88, 240, 0.18)",
-    },
-    heroActionWrapDuo: {
       backgroundColor: "#FFFFFF",
       borderTopColor: "rgba(255, 255, 255, 0.16)",
+      borderTopWidth: StyleSheet.hairlineWidth,
+      flexDirection: "row",
+      justifyContent: "center",
+      minHeight: 56,
+      paddingHorizontal: 20,
+      paddingVertical: 16,
+      width: "100%",
     },
     primaryCtaText: {
-      color: "#FFFFFF",
-      fontSize: 16,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-    },
-    primaryCtaTextDuo: {
       color: "#0A0A0A",
+      fontFamily: "Satoshi-Bold",
+      fontSize: 16,
+      fontWeight: "800",
     },
     sectionLabel: {
       color: theme.colors.textMuted,

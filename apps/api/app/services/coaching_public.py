@@ -29,6 +29,8 @@ _PRESALE_AUDIENCE_QUIZ: Dict[str, frozenset[str]] = {
     "goal": frozenset({"build_muscle", "lose_fat", "get_stronger", "general_fitness"}),
     "frequency": frozenset({"0_2", "3_4", "5_plus"}),
     "experience": frozenset({"beginner", "intermediate", "advanced"}),
+    "age": frozenset({"18_24", "25_34", "35_44", "45_plus"}),
+    # Legacy quiz key — still accepted on older lead rows.
     "blocker": frozenset({"need_plan", "consistency", "nutrition", "not_sure"}),
 }
 
@@ -768,24 +770,41 @@ def public_member_count(coach_id: str) -> int:
     return client_count + lead_count
 
 
+_PRESALE_LEAD_SELECT_BASE = (
+    "id, name, phone, email, source, notified_at, email_notified_at, created_at"
+)
+_PRESALE_LEAD_SELECT_WITH_QUIZ = f"{_PRESALE_LEAD_SELECT_BASE}, audience_quiz"
+
+
 def fetch_community_presale_leads(coach_id: str) -> list:
     """Presale leads pooled across the coach's equal-community, newest first and
     deduped by phone (the same person may have signed up under more than one
     member id before the community was wired up)."""
     supa = get_coaching_supabase()
     ids = community_member_coach_ids(coach_id)
-    rows = (
-        supa.table("coaching_presale_leads")
-        .select(
-            "id, name, phone, email, source, notified_at, email_notified_at, "
-            "created_at, audience_quiz"
-        )
-        .in_("coach_id", ids)
-        .order("created_at", desc=True)
-        .execute()
-        .data
-        or []
-    )
+    if not ids:
+        return []
+    rows: list = []
+    for cols in (_PRESALE_LEAD_SELECT_WITH_QUIZ, _PRESALE_LEAD_SELECT_BASE):
+        try:
+            rows = (
+                supa.table("coaching_presale_leads")
+                .select(cols)
+                .in_("coach_id", ids)
+                .order("created_at", desc=True)
+                .execute()
+                .data
+                or []
+            )
+            break
+        except Exception as exc:
+            if cols == _PRESALE_LEAD_SELECT_BASE:
+                _LOG.info(
+                    "fetch_community_presale_leads failed coach=%s: %s",
+                    coach_id,
+                    exc,
+                )
+                return []
     seen: set = set()
     deduped: list = []
     for r in rows:

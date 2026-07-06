@@ -544,10 +544,11 @@ export function TwoOnOnePresale({
             />
             <span className="flex flex-col leading-none">
               <span
-                className="text-base font-bold tracking-[-0.01em] text-[#f5f5f4]"
+                className="text-base tracking-[-0.01em]"
                 style={{ fontFamily: "var(--font-sans)" }}
               >
-                FitFo
+                <span className="font-bold text-[#f5f5f4]">Fit</span>
+                <span className="font-bold text-[#ff6a2c]">Fo</span>
               </span>
               <span className="mt-0.5 text-[9.5px] font-bold uppercase tracking-[0.2em] text-[#ff6a2c]">
                 Coaching

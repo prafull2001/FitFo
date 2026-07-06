@@ -830,8 +830,8 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
     },
     coachingBrowseLowerPad: {
       paddingHorizontal: 16,
-      paddingTop: 8,
-      paddingBottom: 10,
+      paddingTop: 20,
+      paddingBottom: 20,
       gap: 12,
     },
     coachingDiscoverHeaderRow: {

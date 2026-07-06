@@ -10,8 +10,8 @@ import { AdminConfirmModal } from "@/components/admin/AdminConfirmModal";
 import { AdminPageHeader, ADMIN_PAGE_MAIN_WIDE_CLASS } from "@/components/admin/AdminPageHeader";
 import {
   buildOutreachPreview,
-  VC_OUTREACH_CC,
-  VC_OUTREACH_FROM_EMAIL,
+  NIRVAAN_SENDER,
+  VC_OUTREACH_SENDERS,
   VC_OUTREACH_TEMPLATE_VERSION,
   type OutreachMetrics,
 } from "@/lib/vcOutreachEmail";
@@ -74,9 +74,8 @@ interface OutreachStatus {
     arr_usd: number;
     accounts: number;
     weeks_live: number;
-    from_email: string;
+    senders: string[];
     reply_to: string;
-    cc: string;
   };
   send_plan?: SendPlanStatus;
 }
@@ -104,6 +103,12 @@ interface SendPlanStatus {
   max_delay_sec: number;
   sent_today: number;
   remaining_today: number;
+  senders?: Array<{
+    from_email: string;
+    sent_today: number;
+    daily_cap: number;
+    remaining_today: number;
+  }>;
 }
 
 interface ApolloImportResult {
@@ -755,9 +760,15 @@ export default function AdminVcOutreachPage() {
               title="Compose intro"
               description={
                 <>
-                  Plain intro to book 20-min calls. From{" "}
-                  <code className="text-xs">{VC_OUTREACH_FROM_EMAIL}</code>, CC{" "}
-                  <code className="text-xs">{VC_OUTREACH_CC}</code>.
+                  Plain intro to book 20-min calls. Rotates between{" "}
+                  {VC_OUTREACH_SENDERS.map((sender, index) => (
+                    <span key={sender}>
+                      {index > 0 ? (index === VC_OUTREACH_SENDERS.length - 1 ? " and " : ", ") : null}
+                      <code className="text-xs">{sender}</code>
+                    </span>
+                  ))}
+                  ; replies go to <code className="text-xs">arjun@fitfo.app</code>. Each
+                  send CCs the other founder.
                 </>
               }
             >
@@ -815,7 +826,7 @@ export default function AdminVcOutreachPage() {
             <FlowStep
               step={3}
               title="Send"
-              description="Deliverability-first batching: warm leads first, spread across firms, 45–90s between sends, daily cap so you don't burn the domain."
+              description="Deliverability-first batching: warm leads first, spread across firms and senders, 45–90s between sends, daily cap split across inboxes."
             >
               {sendPlan ? (
                 <div className="rounded-xl border border-border-soft bg-surface-elevated/40 px-4 py-3 text-sm text-text-secondary">
@@ -828,8 +839,19 @@ export default function AdminVcOutreachPage() {
                     Next batch: up to {plannedBatchSize} emails (~
                     {Math.round(((sendPlan.min_delay_sec + sendPlan.max_delay_sec) / 2) * Math.max(0, plannedBatchSize - 1) / 60)}{" "}
                     min in background). Order: warm → micro → creator → brand; never
-                    back-to-back at the same firm.
+                    back-to-back at the same firm; alternates Arjun / Nirvaan senders.
                   </p>
+                  {sendPlan.senders?.length ? (
+                    <ul className="mt-2 space-y-1 text-xs text-text-muted">
+                      {sendPlan.senders.map((sender) => (
+                        <li key={sender.from_email}>
+                          <code className="text-[11px]">{sender.from_email}</code>:{" "}
+                          {sender.sent_today} / {sender.daily_cap} today ·{" "}
+                          {sender.remaining_today} left
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </div>
               ) : null}
 

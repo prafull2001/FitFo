@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { resolveStatusBarInset, useDeviceInsets } from "./appInsets";
 
 /** Visual gap below the status bar on the Workouts hub header. */
-const HUB_HEADER_TOP_GAP = 4;
+const HUB_HEADER_TOP_GAP = 12;
 
 /**
  * Workouts hub is edge-to-edge on iOS (root SafeAreaView does not pad top),

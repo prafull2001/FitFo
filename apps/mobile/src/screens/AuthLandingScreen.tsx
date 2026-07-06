@@ -974,7 +974,39 @@ export function AuthLandingScreen({
     goTo(activeIndex - 1);
   };
 
+  const handleAuthBack = () => {
+    if (showEmailForgot || showEmailReset) {
+      setEmailAuthStep("signin");
+      setResetPassword("");
+      setResetPasswordConfirm("");
+      onClearPasswordResetToken?.();
+      return;
+    }
+
+    if (isReviewMode) {
+      goTo(AUTH_SLIDE_INDEX - 1);
+      return;
+    }
+
+    if (authMode === "login") {
+      onSignupOnboardingFromLoginChange?.(false);
+      goTo(0);
+      return;
+    }
+
+    if (cleanProposedUsername || onboardingPayload) {
+      goTo(AUTH_SLIDE_INDEX - 1);
+      return;
+    }
+
+    goTo(0);
+  };
+
   useHardwareBackHandler(() => {
+    if (activeIndex === AUTH_SLIDE_INDEX) {
+      handleAuthBack();
+      return true;
+    }
     if (activeIndex <= 0) {
       return false;
     }
@@ -1227,25 +1259,6 @@ export function AuthLandingScreen({
               {onSelectCoach ? (
                 <CoachButton onPress={onSelectCoach} />
               ) : null}
-              <Text style={styles.welcomeLegal}>
-                By continuing you agree to the{" "}
-                <Text
-                  accessibilityRole="link"
-                  onPress={() => void Linking.openURL(TERMS_URL)}
-                  style={{ color: colors.accent, textDecorationLine: "underline" }}
-                >
-                  Terms
-                </Text>
-                {" & "}
-                <Text
-                  accessibilityRole="link"
-                  onPress={() => void Linking.openURL(PRIVACY_URL)}
-                  style={{ color: colors.accent, textDecorationLine: "underline" }}
-                >
-                  Privacy Policy
-                </Text>
-                .
-              </Text>
             </View>
           </LinearGradient>
         </View>
@@ -1584,43 +1597,57 @@ export function AuthLandingScreen({
             contentContainerStyle={[
               styles.authSlideScrollContent,
               {
-                paddingTop: 12,
+                paddingTop: 32,
                 paddingBottom: Math.max(insets.bottom, 16) + 16,
               },
             ]}
           >
+            <Pressable
+              accessibilityLabel="Back to welcome"
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={handleAuthBack}
+              style={({ pressed }) => [
+                styles.authSlideBackBtn,
+                pressed ? styles.pressed : null,
+              ]}
+            >
+              <Ionicons color={colors.textSecondary} name="chevron-back" size={22} />
+            </Pressable>
             <View style={styles.authSlideMain}>
-              <Text
-                style={[
-                  styles.authTitle,
-                  (authMode === "login" || authMode === "signup") &&
-                  !(isReviewMode && !isReviewAuthSlide)
-                    ? styles.authTitleLogin
-                    : null,
-                ]}
-              >
-                {isReviewMode && !isReviewAuthSlide
-                  ? "Review\nYour Setup"
-                  : showEmailReset
-                    ? "Choose a Password"
-                    : showEmailForgot
-                      ? "Reset Password"
-                      : authMode === "login"
-                        ? "Welcome Back"
-                        : "Save Your Setup"}
-                <Text style={styles.authDot}>.</Text>
-              </Text>
-              <Text style={styles.authSub}>
-                {isReviewMode && !isReviewAuthSlide
-                  ? "Make any changes you want, then continue to Instagram."
-                  : showEmailReset
-                    ? "Enter a new password for your account."
-                    : showEmailForgot
-                      ? "We'll email you a link to choose a new password."
-                      : authMode === "login"
-                        ? "Log in to pick up where you left off."
-                        : "Create an account so your progress syncs."}
-              </Text>
+              <View style={styles.authSlideHeader}>
+                <Text
+                  style={[
+                    styles.authTitle,
+                    (authMode === "login" || authMode === "signup") &&
+                    !(isReviewMode && !isReviewAuthSlide)
+                      ? styles.authTitleLogin
+                      : null,
+                  ]}
+                >
+                  {isReviewMode && !isReviewAuthSlide
+                    ? "Review\nYour Setup"
+                    : showEmailReset
+                      ? "Choose a Password"
+                      : showEmailForgot
+                        ? "Reset Password"
+                        : authMode === "login"
+                          ? "Welcome Back"
+                          : "Save Your Setup"}
+                  <Text style={styles.authDot}>.</Text>
+                </Text>
+                <Text style={styles.authSub}>
+                  {isReviewMode && !isReviewAuthSlide
+                    ? "Make any changes you want, then continue to Instagram."
+                    : showEmailReset
+                      ? "Enter a new password for your account."
+                      : showEmailForgot
+                        ? "We'll email you a link to choose a new password."
+                        : authMode === "login"
+                          ? "Log in to pick up where you left off."
+                          : "Create an account so your progress syncs."}
+                </Text>
+              </View>
 
               {isReviewMode && !isReviewAuthSlide || hideStandardAuthChrome ? null : (
                 <View style={styles.tabs}>
@@ -3195,6 +3222,7 @@ function createAuthStyles(colors: AuthColors) {
   },
   wordmarkAccent: {
     color: colors.accent,
+    fontFamily: F.black,
   },
   welcomeHeadline: {
     color: colors.text,
@@ -3344,16 +3372,6 @@ function createAuthStyles(colors: AuthColors) {
     alignSelf: "stretch",
     flex: 0,
     marginTop: 4,
-  },
-  welcomeLegal: {
-    color: colors.textMuted,
-    fontFamily: MONO,
-    fontSize: 8,
-    letterSpacing: 0.2,
-    lineHeight: 11,
-    textAlign: "center",
-    paddingHorizontal: 12,
-    opacity: 0.85,
   },
   secondaryButton: {
     flexDirection: "row",
@@ -5462,8 +5480,25 @@ function createAuthStyles(colors: AuthColors) {
     paddingBottom: 36,
     paddingHorizontal: 28,
   },
+  authSlideBackBtn: {
+    alignItems: "center",
+    alignSelf: "flex-start",
+    backgroundColor: "transparent",
+    borderColor: colors.isDark ? "rgba(255,255,255,0.10)" : colors.border,
+    borderRadius: 4,
+    borderWidth: 1,
+    height: 44,
+    justifyContent: "center",
+    marginBottom: 16,
+    width: 44,
+  },
   authSlideMain: {
     flexShrink: 0,
+  },
+  authSlideHeader: {
+    alignItems: "flex-start",
+    alignSelf: "stretch",
+    marginBottom: 4,
   },
   authTitle: {
     color: colors.text,
@@ -5471,6 +5506,7 @@ function createAuthStyles(colors: AuthColors) {
     fontSize: 52,
     letterSpacing: -1.6,
     lineHeight: 52,
+    textAlign: "left",
   },
   authTitleLogin: {
     fontSize: 36,
@@ -5487,6 +5523,7 @@ function createAuthStyles(colors: AuthColors) {
     fontSize: 15,
     lineHeight: 22,
     marginTop: 6,
+    textAlign: "left",
   },
   forgotPasswordBtn: {
     alignSelf: "flex-end",
@@ -5513,7 +5550,7 @@ function createAuthStyles(colors: AuthColors) {
     backgroundColor: colors.surfaceMuted,
     borderRadius: 4,
     flexDirection: "row",
-    marginTop: 20,
+    marginTop: 12,
     padding: 4,
   },
   tab: {
@@ -5539,8 +5576,8 @@ function createAuthStyles(colors: AuthColors) {
     borderRadius: 4,
     borderColor: colors.border,
     borderWidth: 1,
-    gap: 16,
-    marginTop: 20,
+    gap: 10,
+    marginTop: 12,
     padding: 22,
   },
   socialButtons: {

@@ -1,4 +1,4 @@
-export type PresaleQuizQuestionId = "goal" | "frequency" | "experience" | "blocker";
+export type PresaleQuizQuestionId = "goal" | "frequency" | "experience" | "age";
 
 export type PresaleAudienceQuizAnswers = Partial<
   Record<PresaleQuizQuestionId, string>
@@ -10,7 +10,7 @@ export type PresaleQuizQuestion = {
   options: { value: string; label: string }[];
 };
 
-/** ~15 sec tap-through — goal, training, experience, blocker. */
+/** ~15 sec tap-through — goal, training, experience, age. */
 export const PRESALE_AUDIENCE_QUIZ: PresaleQuizQuestion[] = [
   {
     id: "goal",
@@ -26,8 +26,8 @@ export const PRESALE_AUDIENCE_QUIZ: PresaleQuizQuestion[] = [
     id: "frequency",
     prompt: "How often do you train?",
     options: [
-      { value: "0_2", label: "0–2 days / week" },
-      { value: "3_4", label: "3–4 days / week" },
+      { value: "0_2", label: "0 to 2 days / week" },
+      { value: "3_4", label: "3 to 4 days / week" },
       { value: "5_plus", label: "5+ days / week" },
     ],
   },
@@ -36,18 +36,18 @@ export const PRESALE_AUDIENCE_QUIZ: PresaleQuizQuestion[] = [
     prompt: "Where are you at with lifting?",
     options: [
       { value: "beginner", label: "Just starting" },
-      { value: "intermediate", label: "1–2 years in" },
+      { value: "intermediate", label: "1 to 2 years in" },
       { value: "advanced", label: "3+ years in" },
     ],
   },
   {
-    id: "blocker",
-    prompt: "What's holding you back most?",
+    id: "age",
+    prompt: "What's your age range?",
     options: [
-      { value: "need_plan", label: "Need a plan" },
-      { value: "consistency", label: "Staying consistent" },
-      { value: "nutrition", label: "Nutrition" },
-      { value: "not_sure", label: "Not sure where to start" },
+      { value: "18_24", label: "18 to 24" },
+      { value: "25_34", label: "25 to 34" },
+      { value: "35_44", label: "35 to 44" },
+      { value: "45_plus", label: "45+" },
     ],
   },
 ];

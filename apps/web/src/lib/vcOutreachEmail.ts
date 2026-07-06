@@ -1,9 +1,10 @@
 /** Keep in sync with apps/api/app/services/vc_outreach.py (TEMPLATE_VERSION). */
-export const VC_OUTREACH_TEMPLATE_VERSION = 14;
+export const VC_OUTREACH_TEMPLATE_VERSION = 15;
 export const VC_OUTREACH_SITE_URL = "https://fitfo.app";
 
-export const VC_OUTREACH_FROM_EMAIL = "Arjun Kulkarni <arjun@fitfo.app>";
-export const VC_OUTREACH_CC = "nirv@fitfo.app";
+export const ARJUN_SENDER = "Arjun Kulkarni <arjun@fitfo.app>";
+export const NIRVAAN_SENDER = "Nirvaan <nirv@fitfo.app>";
+export const VC_OUTREACH_SENDERS = [ARJUN_SENDER, NIRVAAN_SENDER] as const;
 export const VC_OUTREACH_LOGO_URL =
   "https://www.fitfo.app/assets/Fitfo-VectorTrace-1024.png";
 
@@ -43,6 +44,13 @@ function fundLabel(fundName: string): string {
   return clean || "your fund";
 }
 
+function senderVoice(fromEmail?: string): { intro: string; signoff: string } {
+  if ((fromEmail || "").includes("nirv@fitfo.app")) {
+    return { intro: "I'm Nirvaan, CEO of FitFo.", signoff: "Nirvaan" };
+  }
+  return { intro: "I'm Arjun, cofounder/CTO of FitFo.", signoff: "Arjun" };
+}
+
 export function buildOutreachSubject(metrics: OutreachMetrics): string {
   return `FitFo: ${formatUsd(metrics.arr_usd)}+ ARR in ${metrics.weeks_live} weeks, pre-seed open now (0 CAC)`;
 }
@@ -51,12 +59,14 @@ export function buildOutreachEmailHtml(
   metrics: OutreachMetrics,
   firstName = "Alex",
   fundName = "Accel",
+  fromEmail = ARJUN_SENDER,
 ): string {
   const name = escapeHtml(firstName.trim() || "there");
   const fund = escapeHtml(fundLabel(fundName));
   const arrLabel = escapeHtml(formatUsd(metrics.arr_usd));
   const accountsLabel = escapeHtml(`${metrics.accounts.toLocaleString("en-US")}+`);
   const weeks = metrics.weeks_live;
+  const { intro, signoff } = senderVoice(fromEmail);
 
   return `<!DOCTYPE html>
 <html>
@@ -69,7 +79,7 @@ export function buildOutreachEmailHtml(
       </a>
     </p>
     <p style="margin:0 0 16px;">Hey ${name},</p>
-    <p style="margin:0 0 16px;">I'm Arjun, cofounder/CTO of FitFo.</p>
+    <p style="margin:0 0 16px;">${escapeHtml(intro)}</p>
     <p style="margin:0 0 16px;">
       Creators have great content but nothing structured to sell. We give them one place
       to launch coaching, programs, and training, and fans get personalized AI content
@@ -86,7 +96,7 @@ export function buildOutreachEmailHtml(
     </p>
     <p style="margin:0 0 20px;">Open to a 20-minute call in the next two weeks?</p>
     <p style="margin:0 0 4px;">Best,</p>
-    <p style="margin:0;">Arjun</p>
+    <p style="margin:0;">${escapeHtml(signoff)}</p>
     <p style="margin:16px 0 0;font-size:14px;color:#666666;">
       <a href="${VC_OUTREACH_SITE_URL}" style="color:#ff6f22;text-decoration:none;">fitfo.app</a>
     </p>
@@ -95,9 +105,9 @@ export function buildOutreachEmailHtml(
 </html>`;
 }
 
-export function buildOutreachPreview(metrics: OutreachMetrics) {
+export function buildOutreachPreview(metrics: OutreachMetrics, fromEmail = ARJUN_SENDER) {
   return {
     subject: buildOutreachSubject(metrics),
-    html: buildOutreachEmailHtml(metrics),
+    html: buildOutreachEmailHtml(metrics, "Alex", "Accel", fromEmail),
   };
 }

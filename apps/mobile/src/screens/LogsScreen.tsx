@@ -35,6 +35,7 @@ import { HubDetailBackNav } from "../components/HubDetailBackNav";
 import { ProLock } from "../components/ProLock";
 import { useEntitlements } from "../context/EntitlementsContext";
 import { FREE_HISTORY_SESSIONS } from "../lib/freemium";
+import { useScreenTopInset } from "../lib/appInsets";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StrengthProgressionSection } from "./ProgressChartsScreen";
@@ -139,6 +140,7 @@ export function LogsScreen({
   const isModalVariant = variant === "modal";
   const { isPro, promptUpgrade } = useEntitlements();
   const insets = useSafeAreaInsets();
+  const topInset = useScreenTopInset(onBack ? 12 : 8);
   const tabBarScrollPad = useTabBarScrollPadding();
   const scrollBottomPad = onBack ? Math.max(insets.bottom, 24) : tabBarScrollPad;
   const [nowTick, setNowTick] = useState(() => Date.now());
@@ -296,7 +298,7 @@ export function LogsScreen({
       style={styles.container}
       contentContainerStyle={[
         styles.content,
-        { paddingBottom: scrollBottomPad },
+        { paddingBottom: scrollBottomPad, paddingTop: topInset },
       ]}
       showsVerticalScrollIndicator={false}
     >
@@ -306,7 +308,7 @@ export function LogsScreen({
             <Pressable
               accessibilityLabel="Close"
               accessibilityRole="button"
-              hitSlop={10}
+              hitSlop={12}
               onPress={onBack}
               style={({ pressed }) => [
                 styles.modalHeaderSide,
@@ -582,7 +584,7 @@ export function LogsScreen({
                   {onDeleteCompletedSession ? (
                     <Pressable
                       disabled={deletingCompletedWorkoutId === item.id}
-                      hitSlop={8}
+                      hitSlop={12}
                       onPress={confirmDeletePastSession}
                       style={({ pressed }) => [
                         styles.closeBtn,
@@ -597,7 +599,7 @@ export function LogsScreen({
                         <Ionicons
                           color={theme.colors.textMuted}
                           name="close"
-                          size={16}
+                          size={18}
                         />
                       )}
                     </Pressable>
@@ -670,21 +672,26 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: theme.colors.background,
     },
     content: {
-      paddingHorizontal: 20,
-      paddingTop: 24,
       gap: 24,
+      paddingHorizontal: 20,
+      paddingTop: 0,
     },
     modalHeaderRow: {
       alignItems: "center",
       flexDirection: "row",
       justifyContent: "space-between",
-      marginBottom: 12,
+      marginBottom: 16,
     },
     modalHeaderSide: {
       alignItems: "center",
-      height: 40,
+      backgroundColor: "transparent",
+      borderColor:
+        theme.mode === "dark" ? "rgba(255,255,255,0.10)" : theme.colors.border,
+      borderRadius: 4,
+      borderWidth: 1,
+      height: 44,
       justifyContent: "center",
-      width: 40,
+      width: 44,
     },
     modalTitle: {
       color: theme.colors.textPrimary,
@@ -741,8 +748,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     titleBlock: {
       gap: 4,
+      marginTop: 0,
       paddingHorizontal: 2,
-      marginTop: 4,
     },
     eyebrow: {
       color: theme.colors.primary,
@@ -1217,11 +1224,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexShrink: 0,
     },
     closeBtn: {
-      width: 28,
-      height: 28,
       alignItems: "center",
-      justifyContent: "center",
+      borderColor: theme.colors.borderSoft,
+      borderRadius: 4,
+      borderWidth: 1,
       flexShrink: 0,
+      height: 36,
+      justifyContent: "center",
+      width: 36,
     },
     pressed: { opacity: 0.72 },
   });
