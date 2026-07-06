@@ -72,6 +72,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       marginBottom: COACHING_PAGE.navBottom,
       padding: 2,
       borderRadius: COACHING_PAGE.navRadius,
+      overflow: "hidden",
       backgroundColor: isDark ? "rgba(255,255,255,0.05)" : "rgba(15,23,42,0.05)",
     },
     item: {
@@ -82,6 +83,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       gap: 5,
       paddingVertical: 8,
       borderRadius: COACHING_PAGE.navItemRadius,
+      overflow: "hidden",
     },
     itemActive: {
       backgroundColor: isDark ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.10)",

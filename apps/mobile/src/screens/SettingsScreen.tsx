@@ -207,7 +207,7 @@ function settingsRowStyles(theme: ReturnType<typeof getTheme>) {
     },
     value: {
       color: theme.colors.textMuted,
-      fontFamily: "satoshi",
+      fontFamily: "Satoshi-Regular",
       fontSize: 12,
       lineHeight: 16,
     },

@@ -740,7 +740,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     stateBody: {
       color: theme.colors.textSecondary,
-      fontFamily: "satoshi",
+      fontFamily: "Satoshi-Regular",
       fontSize: 14,
       lineHeight: 20,
       textAlign: "center",
@@ -922,7 +922,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     exerciseMeta: {
       color: theme.colors.textMuted,
       fontSize: 13,
-      fontFamily: "satoshi",
+      fontFamily: "Satoshi-Regular",
     },
     planCard: {
       borderRadius: 22,

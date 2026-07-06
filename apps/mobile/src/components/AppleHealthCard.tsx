@@ -208,7 +208,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>, embedded: boolean) =>
     },
     subtitle: {
       color: theme.colors.textMuted,
-      fontFamily: "satoshi",
+      fontFamily: "Satoshi-Regular",
       fontSize: 12,
       lineHeight: 16,
     },

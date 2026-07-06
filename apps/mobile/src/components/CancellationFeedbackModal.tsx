@@ -407,7 +407,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flex: 1,
       color: theme.colors.textPrimary,
       fontSize: 15,
-      fontFamily: "satoshi",
+      fontFamily: "Satoshi-Medium",
       fontWeight: "500",
     },
     reasonLabelSelected: {
@@ -483,7 +483,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     skipButtonText: {
       color: theme.colors.textSecondary,
       fontSize: 15,
-      fontFamily: "satoshi",
+      fontFamily: "Satoshi-Medium",
       fontWeight: "500",
       textDecorationLine: "underline",
     },

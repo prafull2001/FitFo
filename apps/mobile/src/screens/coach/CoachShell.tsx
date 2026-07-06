@@ -201,6 +201,34 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
   const overlayActive = Boolean(chatRoom || chatClient || client);
   const showTabBar = !programWizardActive && !overlayActive;
 
+  const tabRow = (
+    <View style={styles.row}>
+      {TABS.map((t) => {
+        const active = tab === t.key;
+        const iconColor = active ? activeColor : inactiveColor;
+        return (
+          <Pressable
+            key={t.key}
+            accessibilityLabel={t.label}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
+            onPress={() => setTab(t.key)}
+            style={({ pressed }) => [styles.item, pressed ? styles.itemPressed : null]}
+            hitSlop={4}
+          >
+            <View style={[styles.iconWrap, active ? styles.iconWrapActive : null]}>
+              <Ionicons
+                color={iconColor}
+                name={active ? t.activeIcon : t.icon}
+                size={24}
+              />
+            </View>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+
   return (
     <View style={styles.root}>
       <View style={styles.body}>
@@ -297,38 +325,21 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
         style={[styles.shell, { left: sideInset, right: sideInset, bottom: bottomInset }]}
         pointerEvents="box-none"
       >
-        <BlurView
-          intensity={Platform.OS === "ios" ? 72 : 88}
-          tint={isDark ? "dark" : "light"}
-          style={styles.blurContainer}
-        >
-          <View style={styles.glassTint} pointerEvents="none" />
-          <View style={styles.row}>
-            {TABS.map((t) => {
-              const active = tab === t.key;
-              const iconColor = active ? activeColor : inactiveColor;
-              return (
-                <Pressable
-                  key={t.key}
-                  accessibilityLabel={t.label}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                  onPress={() => setTab(t.key)}
-                  style={({ pressed }) => [styles.item, pressed ? styles.itemPressed : null]}
-                  hitSlop={4}
-                >
-                  <View style={[styles.iconWrap, active ? styles.iconWrapActive : null]}>
-                    <Ionicons
-                      color={iconColor}
-                      name={active ? t.activeIcon : t.icon}
-                      size={24}
-                    />
-                  </View>
-                </Pressable>
-              );
-            })}
+        {Platform.OS === "ios" ? (
+          <BlurView
+            intensity={72}
+            tint={isDark ? "dark" : "light"}
+            style={styles.blurContainer}
+          >
+            <View style={styles.glassTint} pointerEvents="none" />
+            {tabRow}
+          </BlurView>
+        ) : (
+          <View style={styles.androidPill}>
+            <View style={styles.glassTint} pointerEvents="none" />
+            {tabRow}
           </View>
-        </BlurView>
+        )}
       </View>
       ) : null}
     </View>
@@ -337,6 +348,13 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
 
 function createStyles(theme: ReturnType<typeof getTheme>) {
   const isDark = theme.mode === "dark";
+  const pillBorderColor = isDark
+    ? "rgba(255, 255, 255, 0.18)"
+    : "rgba(15, 23, 42, 0.1)";
+  const pillFill = isDark
+    ? "rgba(42, 42, 44, 0.58)"
+    : "rgba(255, 255, 255, 0.72)";
+
   return StyleSheet.create({
     root: { backgroundColor: theme.colors.background, flex: 1 },
     body: { flex: 1 },
@@ -349,26 +367,33 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       position: "absolute",
       zIndex: 40,
       borderRadius: 999,
-      backgroundColor: "transparent",
-      shadowColor: "#000000",
-      shadowOpacity: isDark ? 0.38 : 0.14,
-      shadowRadius: 18,
-      shadowOffset: { width: 0, height: 10 },
-      elevation: 10,
+      overflow: "hidden",
+      ...(Platform.OS === "android"
+        ? {
+            backgroundColor: pillFill,
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: pillBorderColor,
+            elevation: 10,
+          }
+        : {
+            backgroundColor: "transparent",
+            shadowColor: "#000000",
+            shadowOpacity: isDark ? 0.38 : 0.14,
+            shadowRadius: 18,
+            shadowOffset: { width: 0, height: 10 },
+          }),
     },
     blurContainer: {
-      borderRadius: 999,
       overflow: "hidden",
       borderWidth: StyleSheet.hairlineWidth,
-      borderColor: isDark
-        ? "rgba(255, 255, 255, 0.18)"
-        : "rgba(15, 23, 42, 0.1)",
+      borderColor: pillBorderColor,
+    },
+    androidPill: {
+      overflow: "hidden",
     },
     glassTint: {
       ...StyleSheet.absoluteFillObject,
-      backgroundColor: isDark
-        ? "rgba(42, 42, 44, 0.58)"
-        : "rgba(255, 255, 255, 0.72)",
+      backgroundColor: Platform.OS === "ios" ? pillFill : "transparent",
     },
     row: {
       flexDirection: "row",
@@ -385,12 +410,13 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     itemPressed: {
       opacity: 0.72,
-      transform: [{ scale: 0.97 }],
+      ...(Platform.OS === "ios" ? { transform: [{ scale: 0.97 }] } : null),
     },
     iconWrap: {
       width: 48,
       height: 44,
       borderRadius: 14,
+      overflow: "hidden",
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: "transparent",
