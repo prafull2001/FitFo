@@ -17,7 +17,17 @@ type LeaderboardData =
   | { mode: "streak"; data: LeaderboardResponse }
   | { mode: "live"; data: LiveWorkoutLeaderboardResponse };
 
-const LEADERBOARD_TOP_LIMIT = 1_000;
+const LEADERBOARD_TOP_LIMIT = 10;
+
+function isOversizedStreakCache(
+  data: LeaderboardResponse | LiveWorkoutLeaderboardResponse | null | undefined,
+): boolean {
+  return (
+    data != null &&
+    "entries" in data &&
+    data.entries.length > LEADERBOARD_TOP_LIMIT
+  );
+}
 
 const _cache: Partial<Record<LeaderboardMode, LeaderboardData["data"] | null>> =
   {};
@@ -45,6 +55,10 @@ function fetchAndCache(
     return Promise.resolve(mock);
   }
 
+  if (mode === "streak" && isOversizedStreakCache(_cache[mode] as LeaderboardResponse)) {
+    delete _cache[mode];
+  }
+
   if (!accessToken) {
     return Promise.reject(new Error("Sign in to view the leaderboard."));
   }
@@ -69,6 +83,7 @@ function fetchAndCache(
 
 function invalidateMode(mode: LeaderboardMode): void {
   delete _cache[mode];
+  notifySubscribers();
 }
 
 /** Clears cache and prefetches streak ranks — used by the draggable FAB gesture. */
@@ -144,10 +159,14 @@ export function useLeaderboard(
 
     const modeCache = _cache[mode];
     if (modeCache !== undefined) {
-      setData(modeCache);
-      setIsLoading(false);
-      setError(null);
-      return;
+      if (mode === "streak" && isOversizedStreakCache(modeCache as LeaderboardResponse)) {
+        invalidateMode(mode);
+      } else {
+        setData(modeCache);
+        setIsLoading(false);
+        setError(null);
+        return;
+      }
     }
 
     let cancelled = false;

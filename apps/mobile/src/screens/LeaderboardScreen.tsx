@@ -21,8 +21,10 @@ import { useLeaderboard, refreshStreakLeaderboard } from "../hooks/useLeaderboar
 import { fetchReferralSummary, type ReferralSummary } from "../lib/api";
 import { formatElapsedDuration } from "../lib/activeWorkoutPresence";
 import { F } from "../lib/fonts";
+import { getStreakDays } from "../lib/stats";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
+  CompletedWorkoutRecord,
   LeaderboardEntry,
   LeaderboardMode,
   LeaderboardResponse,
@@ -32,6 +34,8 @@ import type {
 
 interface LeaderboardScreenProps {
   accessToken: string | null;
+  userId?: string | null;
+  completedWorkouts?: readonly CompletedWorkoutRecord[];
   onClose?: () => void;
   themeMode?: ThemeMode;
 }
@@ -41,6 +45,7 @@ const FLAME_COLOR = "#FF6F22";
 const LIVE_COLOR = "#22C55E";
 const INVITE_BUTTON_INK = "#1A0A02";
 const LEADERBOARD_TOP_TIER_SIZE = 1_000;
+const LEADERBOARD_DISPLAY_LIMIT = 10;
 const LEADERBOARD_COMMUNITY_SIZE = 20_000;
 const TOTAL_USERS_POLL_MS = 15_000;
 
@@ -292,7 +297,21 @@ function entryByRank(
 function resolveCurrentUser(
   entries: LeaderboardEntry[],
   pinned: LeaderboardEntry | null | undefined,
+  userId?: string | null,
 ): LeaderboardEntry | null {
+  if (userId) {
+    if (pinned?.user_id === userId) {
+      return pinned;
+    }
+    const matchedEntry = entries.find((entry) => entry.user_id === userId);
+    if (matchedEntry) {
+      return matchedEntry;
+    }
+  }
+
+  if (pinned?.is_current_user) {
+    return pinned;
+  }
   return (
     entries.find((entry) => entry.is_current_user) ??
     pinned ??
@@ -322,12 +341,77 @@ function formatRankLabel(rank: number): string {
   return `Part of ${LEADERBOARD_COMMUNITY_SIZE.toLocaleString()}`;
 }
 
-function formatRankFootnote(rank: number, workoutCount: number): string {
-  const workouts = `${workoutCount} total workout${workoutCount === 1 ? "" : "s"}`;
-  if (isTopTierRank(rank)) {
-    return `${formatRankLabel(rank)} · ${workouts}`;
+function buildRankHeroContent(
+  user: LeaderboardEntry | null,
+  allRanked: LeaderboardEntry[],
+  topEntries: LeaderboardEntry[],
+  localStreakDays: number,
+  localWorkoutCount: number,
+): {
+  title: string;
+  detail: string;
+  streakDays: number;
+  interactive: boolean;
+} {
+  if (user && isTopTierRank(user.rank)) {
+    const headline = competitiveHeadline(user, allRanked);
+    return {
+      title: formatRankLabel(user.rank),
+      detail: headline.detail,
+      streakDays: user.current_streak_days,
+      interactive: true,
+    };
   }
-  return `${workouts} · We only rank the top ${LEADERBOARD_TOP_TIER_SIZE.toLocaleString()} streaks`;
+
+  if (user && user.rank > LEADERBOARD_TOP_TIER_SIZE) {
+    const spotsOutside = user.rank - LEADERBOARD_TOP_TIER_SIZE;
+    const leader = entryByRank(allRanked, 1);
+    const gapToLeader =
+      leader != null
+        ? Math.max(0, leader.current_streak_days - user.current_streak_days)
+        : 0;
+    return {
+      title: `Rank #${user.rank.toLocaleString()}`,
+      detail:
+        gapToLeader > 0
+          ? `${spotsOutside.toLocaleString()} spots outside the top 1,000 · ${gapToLeader} day${gapToLeader === 1 ? "" : "s"} behind #1`
+          : `${spotsOutside.toLocaleString()} spots outside the top 1,000`,
+      streakDays: user.current_streak_days,
+      interactive: true,
+    };
+  }
+
+  const streakDays = user?.current_streak_days ?? localStreakDays;
+  const workoutCount = user?.total_workouts ?? localWorkoutCount;
+  const weakestTopTen = topEntries[topEntries.length - 1] ?? null;
+
+  if (workoutCount <= 0) {
+    return {
+      title: "Outside the top 1,000",
+      detail: "Finish your first workout to start climbing.",
+      streakDays: 0,
+      interactive: Boolean(user),
+    };
+  }
+
+  if (streakDays <= 0) {
+    return {
+      title: "Outside the top 1,000",
+      detail: "Train today to start a streak and break in.",
+      streakDays: 0,
+      interactive: Boolean(user),
+    };
+  }
+
+  const floorStreak = Math.max(1, weakestTopTen?.current_streak_days ?? 1);
+  const streakGap = Math.max(1, floorStreak - streakDays + 1);
+
+  return {
+    title: "Outside the top 1,000",
+    detail: `${streakGap} streak day${streakGap === 1 ? "" : "s"} to go · you're at ${streakDays}`,
+    streakDays,
+    interactive: Boolean(user),
+  };
 }
 
 function competitiveHeadline(
@@ -1053,6 +1137,8 @@ function LiveUserSheet({
 
 export function LeaderboardScreen({
   accessToken,
+  userId = null,
+  completedWorkouts = [],
   onClose,
   themeMode = "dark",
 }: LeaderboardScreenProps) {
@@ -1086,17 +1172,40 @@ export function LeaderboardScreen({
     [entries, pinnedUser],
   );
   const currentUser = useMemo(
-    () => resolveCurrentUser(entries, pinnedUser),
-    [entries, pinnedUser],
+    () => resolveCurrentUser(entries, pinnedUser, userId),
+    [entries, pinnedUser, userId],
   );
-  const podium = entries.slice(0, 3);
+  const topEntries = useMemo(
+    () => entries.slice(0, LEADERBOARD_DISPLAY_LIMIT),
+    [entries],
+  );
+  const podium = topEntries.slice(0, 3);
   const showPodium = podium.length >= 3;
-  const listEntries = showPodium ? entries.slice(3) : entries;
+  const listEntries = showPodium ? topEntries.slice(3) : topEntries;
   const showPinnedUser =
-    pinnedUser && !entries.some((entry) => entry.user_id === pinnedUser.user_id);
-  const headline = currentUser
-    ? competitiveHeadline(currentUser, allRanked)
-    : null;
+    pinnedUser &&
+    !topEntries.some((entry) => entry.user_id === pinnedUser.user_id);
+  const localStreakDays = useMemo(
+    () => getStreakDays(completedWorkouts),
+    [completedWorkouts],
+  );
+  const rankHero = useMemo(
+    () =>
+      buildRankHeroContent(
+        currentUser,
+        allRanked,
+        topEntries,
+        localStreakDays,
+        completedWorkouts.length,
+      ),
+    [
+      allRanked,
+      completedWorkouts.length,
+      currentUser,
+      localStreakDays,
+      topEntries,
+    ],
+  );
   const totalUsers = Math.max(
     0,
     (streakMeta as LeaderboardResponse | null)?.total_users ?? 0,
@@ -1106,6 +1215,13 @@ export function LeaderboardScreen({
     () => (showPodium ? [podium[1], podium[0], podium[2]] : []),
     [podium, showPodium],
   );
+
+  useEffect(() => {
+    if (!accessToken) {
+      return;
+    }
+    refreshStreakLeaderboard(accessToken);
+  }, [accessToken]);
 
   useEffect(() => {
     if (!accessToken) {
@@ -1235,6 +1351,64 @@ export function LeaderboardScreen({
         </Pressable>
       ) : null}
 
+      {mode === "streak" && streakBoard && !error && accessToken ? (
+        rankHero.interactive && currentUser ? (
+          <Pressable
+            accessibilityHint="View your streak and last workout"
+            accessibilityRole="button"
+            onPress={() => setSelectedEntry(currentUser)}
+            style={({ pressed }) => [
+              styles.heroCard,
+              styles.heroCardPinned,
+              { borderColor: accent },
+              pressed ? styles.pressed : null,
+            ]}
+          >
+            <View style={styles.heroTop}>
+              <View style={styles.heroCopy}>
+                <Text style={styles.heroTitle} translate={false}>
+                  {rankHero.title}
+                </Text>
+                <Text style={styles.heroDetail} translate={false}>
+                  {rankHero.detail}
+                </Text>
+              </View>
+              <StreakBadge
+                accent={accent}
+                days={rankHero.streakDays}
+                large
+              />
+            </View>
+          </Pressable>
+        ) : (
+          <View
+            style={[
+              styles.heroCard,
+              styles.heroCardPinned,
+              { borderColor: accent },
+            ]}
+          >
+            <View style={styles.heroTop}>
+              <View style={styles.heroCopy}>
+                <Text style={styles.heroTitle} translate={false}>
+                  {rankHero.title}
+                </Text>
+                <Text style={styles.heroDetail} translate={false}>
+                  {rankHero.detail}
+                </Text>
+              </View>
+              {rankHero.streakDays > 0 ? (
+                <StreakBadge
+                  accent={accent}
+                  days={rankHero.streakDays}
+                  large
+                />
+              ) : null}
+            </View>
+          </View>
+        )
+      ) : null}
+
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         refreshControl={
@@ -1323,41 +1497,6 @@ export function LeaderboardScreen({
           </View>
         ) : (
           <>
-            {currentUser && headline ? (
-              <Pressable
-                accessibilityHint="View your streak and last workout"
-                accessibilityRole="button"
-                onPress={() => setSelectedEntry(currentUser)}
-                style={({ pressed }) => [
-                  styles.heroCard,
-                  { borderColor: accent },
-                  pressed ? styles.pressed : null,
-                ]}
-              >
-                <View style={styles.heroTop}>
-                  <View>
-                    <Text style={styles.heroTitle} translate={false}>
-                      {headline.title}
-                    </Text>
-                    <Text style={styles.heroDetail} translate={false}>
-                      {headline.detail}
-                    </Text>
-                  </View>
-                  <StreakBadge
-                    accent={accent}
-                    days={currentUser.current_streak_days}
-                    large
-                  />
-                </View>
-                <Text style={styles.heroFoot} translate={false}>
-                  {formatRankFootnote(
-                    currentUser.rank,
-                    currentUser.total_workouts,
-                  )}
-                </Text>
-              </Pressable>
-            ) : null}
-
             {showPodium ? (
               <View style={styles.podiumRow}>
                 {podiumOrder.map((entry) => (
@@ -1582,33 +1721,35 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       borderRadius: theme.radii.large,
       borderWidth: 1,
       paddingHorizontal: 16,
-      paddingVertical: 14,
-      marginBottom: 16,
-      gap: 10,
+      paddingVertical: 12,
+    },
+    heroCardPinned: {
+      marginHorizontal: 16,
+      marginBottom: 8,
+    },
+    heroCopy: {
+      flex: 1,
+      minWidth: 0,
+      paddingRight: 8,
     },
     heroTop: {
-      alignItems: "flex-start",
+      alignItems: "center",
       flexDirection: "row",
-      gap: 12,
+      gap: 10,
       justifyContent: "space-between",
     },
     heroTitle: {
       color: theme.colors.textPrimary,
       fontFamily: F.bold,
       fontSize: 16,
+      lineHeight: 20,
     },
     heroDetail: {
       color: theme.colors.textSecondary,
       fontFamily: F.regular,
-      fontSize: 13,
-      lineHeight: 18,
-      marginTop: 4,
-      maxWidth: 220,
-    },
-    heroFoot: {
-      color: theme.colors.textMuted,
-      fontFamily: F.regular,
       fontSize: 12,
+      lineHeight: 16,
+      marginTop: 2,
     },
     podiumRow: {
       alignItems: "flex-end",

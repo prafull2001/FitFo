@@ -9092,8 +9092,10 @@ export default function App() {
       >
         <LeaderboardScreen
           accessToken={accessToken}
+          completedWorkouts={completedWorkouts}
           onClose={() => setHubSubpage(null)}
           themeMode={themeMode}
+          userId={currentUser?.id ?? null}
         />
       </HubQuickAccessModal>
 
