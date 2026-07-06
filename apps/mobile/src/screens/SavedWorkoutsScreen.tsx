@@ -1227,7 +1227,7 @@ export function SavedWorkoutsScreen({
     }
     links.push({
       iconName: "albums-outline",
-      label: "Custom program",
+      label: "Custom",
       onPress: onBuildCustomProgram,
       subtitle: "Build your weekly training plan",
     });
