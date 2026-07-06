@@ -5145,10 +5145,18 @@ export default function App() {
   );
 
   const handleStartQuickWorkoutFromHub = useCallback(() => {
+    if (completedWorkouts.length === 0) {
+      handleOpenAddWorkout();
+      return;
+    }
     handleStartGeneratedTodayWorkout(
       buildActivationQuickWorkout(completedWorkouts),
     );
-  }, [completedWorkouts, handleStartGeneratedTodayWorkout]);
+  }, [
+    completedWorkouts,
+    handleOpenAddWorkout,
+    handleStartGeneratedTodayWorkout,
+  ]);
 
   const handleStartNextFromCelebration = useCallback(() => {
     if (!workoutCelebration?.nextWorkoutOffer) {
