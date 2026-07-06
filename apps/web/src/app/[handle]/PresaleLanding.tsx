@@ -244,8 +244,8 @@ export function PresaleLanding({
   );
   const helpingLine =
     clientsHelped != null && clientsHelped >= 20
-      ? `Helping ${clientsHelped.toLocaleString()}+ people right now`
-      : "Helping 20+ people right now";
+      ? `Join ${clientsHelped.toLocaleString()}+ more rn`
+      : "Join 20+ more rn";
   const steps = presaleSteps(launchWhen, cardReserve, chargeNow);
   const isDuo = Boolean(coachingDuo && coachingDuo.coaches.length >= 1);
   const duoLayout = coachingDuo?.layout ?? "equal";
