@@ -520,7 +520,8 @@ def archive_program_for_coach(coach_id: str, program_id: str) -> None:
 
 def update_program(program_id: str, patch: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Patch an existing program. If activating it, archive the client's other actives."""
-    if patch.get("status") == "active":
+    activating = patch.get("status") == "active"
+    if activating:
         existing = get_program(program_id)
         if existing and existing.get("client_id") and not existing.get("is_template"):
             _archive_active_for_client(existing["client_id"])
@@ -534,6 +535,13 @@ def update_program(program_id: str, patch: Dict[str, Any]) -> Optional[Dict[str,
     )
     rows = res.data or []
     updated = rows[0] if rows else None
+    # Activating a pending-review draft (e.g. coach hit "Save changes" instead of
+    # Approve) must clear the Needs-review queue entry — before calendar sync, so a
+    # schedule failure cannot leave the job stuck on pending_review.
+    if activating and updated and updated.get("status") == "active" and not updated.get("is_template"):
+        from app.services import coaching_plan_delivery
+
+        coaching_plan_delivery.release_pending_reviews_for_activated_program(updated)
     if (
         updated
         and "weeks" in patch
@@ -543,5 +551,8 @@ def update_program(program_id: str, patch: Dict[str, Any]) -> Optional[Dict[str,
     ):
         from app.services.coaching_program_schedule import sync_calendar_for_client_program
 
-        sync_calendar_for_client_program(str(updated["client_id"]), updated)
+        try:
+            sync_calendar_for_client_program(str(updated["client_id"]), updated)
+        except Exception:  # noqa: BLE001 - assignment must succeed even if calendar sync fails
+            pass
     return updated

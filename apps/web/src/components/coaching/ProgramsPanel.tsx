@@ -609,6 +609,7 @@ export function ProgramsPanel({
       });
       await approvePlanReview(reviewingJobId);
       setBulkResult(null);
+      setLastSaveMode("assign");
       setStep("done");
       setReviewingJobId(null);
       void loadReviews();
@@ -877,7 +878,11 @@ export function ProgramsPanel({
             }
             setStep("start");
           }}
-          onSaveExisting={draft.id ? () => void saveExistingProgram() : undefined}
+          {/* AI plan reviews must go through approveReview (not update_program),
+              otherwise the program activates but the Pending Review job stays open. */}
+          onSaveExisting={
+            reviewingJobId || !draft.id ? undefined : () => void saveExistingProgram()
+          }
           saving={saving}
           onReview={() => {
             if (!draft.name.trim()) {
