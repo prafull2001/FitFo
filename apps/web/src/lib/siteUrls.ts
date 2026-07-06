@@ -7,6 +7,9 @@ export const SITE_FULL_LOGO_SRC = "/fitfo-logo.png";
 /** Full logo for light backgrounds. */
 export const SITE_FULL_LOGO_LIGHT_SRC = "/fitfo-logo-dark.png";
 
+/** Full wordmark for email footers and light-background embeds. */
+export const SITE_EMAIL_FOOTER_LOGO_SRC = "/fitfo-email-footer.png";
+
 /** @deprecated Prefer SITE_LOGO_MARK_SRC or SITE_FULL_LOGO_SRC explicitly. */
 export const SITE_LOGO_SRC = SITE_LOGO_MARK_SRC;
 
