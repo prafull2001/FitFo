@@ -238,7 +238,7 @@ export function inboxItemFromPushPayload(args: {
       dedupeKey: "trial-pre-charge",
       category: "system",
       title: title || "Trial ending soon",
-      body: body || "Review your subscription before your trial converts.",
+      body: body || "Review your subscription before renewal.",
       action: { type: "settings" },
     };
   }

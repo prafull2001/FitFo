@@ -10,7 +10,6 @@ const WHAT_OPTIONS = [
   "Fitfo Pro (app subscription)",
   "1-on-1 coaching",
   "2-on-1 coaching",
-  "Free trial (before it charges)",
   "Not sure — cancel everything",
 ] as const;
 

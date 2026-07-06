@@ -853,8 +853,7 @@ def _format_usd(amount: int) -> str:
 
 
 def _fund_label(fund_name: str) -> str:
-    clean = fund_name.strip()
-    return clean if clean else "your fund"
+    return str(fund_name or "").strip()
 
 
 def _fund_focus(contact: Optional[dict[str, Any]]) -> str:
@@ -875,7 +874,9 @@ def _fund_focus(contact: Optional[dict[str, Any]]) -> str:
     return " and ".join(hits)
 
 
-def _fit_line(contact: Optional[dict[str, Any]], fund: str) -> str:
+def _fit_line(contact: Optional[dict[str, Any]], fund_name: str) -> str:
+    """Personalized fit line; omits fund name when we don't have one."""
+    fund = _fund_label(fund_name)
     focus = _fund_focus(contact)
     segment = _normalize_segment((contact or {}).get("segment"))
     if segment == SEGMENT_WARM:
@@ -883,6 +884,27 @@ def _fit_line(contact: Optional[dict[str, Any]], fund: str) -> str:
             "We're keeping room on the pre-seed for angels and operators who can "
             "help hands-on, and I'd love to get you in early."
         )
+    if not fund:
+        if segment == SEGMENT_BRAND:
+            if focus:
+                return (
+                    "This is likely earlier than you usually go in, but given your "
+                    f"work in {focus} I wanted to be on your radar before our seed."
+                )
+            return (
+                "This is likely earlier than you usually go in, but I wanted to "
+                "be on your radar before our seed."
+            )
+        if segment == SEGMENT_MICRO:
+            if focus:
+                return (
+                    "We thought you could be a strong fit for a first check given "
+                    f"your focus on {focus}."
+                )
+            return "We thought you could be a strong fit for a first check at this stage."
+        if focus:
+            return f"You came to mind given your work in {focus}."
+        return "You came to mind given your consumer marketplace work."
     if segment == SEGMENT_BRAND:
         if focus:
             return (
@@ -958,8 +980,7 @@ def build_investor_email_html(
     from_email: Optional[str] = None,
 ) -> str:
     name = html_lib.escape(first_name.strip() or "there")
-    fund = _fund_label(fund_name)
-    fit = html_lib.escape(_fit_line(contact, fund))
+    fit = html_lib.escape(_fit_line(contact, fund_name))
     arr_label = html_lib.escape(_format_usd(metrics.arr_usd))
     accounts_label = html_lib.escape(f"{metrics.accounts:,}+")
     weeks = metrics.weeks_live
@@ -1013,8 +1034,7 @@ def build_investor_email_text(
     from_email: Optional[str] = None,
 ) -> str:
     name = first_name.strip() or "there"
-    fund = _fund_label(fund_name)
-    fit = _fit_line(contact, fund)
+    fit = _fit_line(contact, fund_name)
     arr_label = _format_usd(metrics.arr_usd)
     accounts_label = f"{metrics.accounts:,}+"
     weeks = metrics.weeks_live

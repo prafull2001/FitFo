@@ -84,12 +84,25 @@ class VcOutreachTests(unittest.TestCase):
         )
         self.assertIn("creator economy and consumer", html)
 
-    def test_fit_line_falls_back_without_keywords(self):
+    def test_fit_line_omits_fund_name_when_missing(self):
+        text = vo.build_investor_email_text(
+            first_name="Alex",
+            fund_name="",
+            contact={"segment": "creator_consumer"},
+            metrics=vo.OutreachMetrics(),
+        )
+        self.assertNotIn("your fund", text)
+        self.assertNotIn("Accel came to mind", text)
+        self.assertIn("You came to mind", text)
+        self.assertIn("consumer marketplace work", text)
+
+    def test_fit_line_uses_fund_name_when_present(self):
         text = vo.build_investor_email_text(
             first_name="Alex",
             fund_name="Accel",
             metrics=vo.OutreachMetrics(),
         )
+        self.assertIn("Accel came to mind", text)
         self.assertIn("consumer marketplace work", text)
 
     def test_subject_has_no_em_dash(self):

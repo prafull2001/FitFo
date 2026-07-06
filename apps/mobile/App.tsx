@@ -1481,7 +1481,7 @@ export default function App() {
   const [billingCheckGiveUp, setBillingCheckGiveUp] = useState(false);
   const [billingCheckShowBuyNow, setBillingCheckShowBuyNow] = useState(false);
   /**
-   * Two-step paywall flow: post-onboarding users first see the trial explainer,
+   * Two-step Pro upsell flow: post-onboarding users first see the Pro explainer,
    * then the paywall. Persisted per-user so subsequent launches skip the
    * explainer (the paywall itself still gates access until purchase).
    */

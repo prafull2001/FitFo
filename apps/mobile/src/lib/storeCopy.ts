@@ -32,11 +32,6 @@ export const BILLED_THROUGH = IS_ANDROID ? "Google Play" : "your Apple ID";
 /** Account a subscription is tied to, e.g. "subscription on this {SUBSCRIPTION_ACCOUNT}". */
 export const SUBSCRIPTION_ACCOUNT = IS_ANDROID ? "Google account" : "Apple ID";
 
-/** Pre-charge trial reminder sentence (both stores notify before a trial ends). */
-export const TRIAL_REMINDER = IS_ANDROID
-  ? "Google Play reminds you before your trial ends, so it never sneaks up on you."
-  : "Apple sends a heads-up so the trial never sneaks up on you.";
-
 /**
  * Auto-renew + cancellation clause. Apple enforces "cancel ≥24h before the
  * period ends"; Google Play simply lets you cancel any time before the renewal

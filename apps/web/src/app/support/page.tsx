@@ -9,7 +9,7 @@ import { APP_STORE_URL, PLAY_STORE_URL } from "@/lib/siteUrls";
 export const metadata: Metadata = {
   title: "Support, FAQ, and Account Help",
   description:
-    "Fitfo FAQ: TikTok and Instagram imports, logging, AI coach, scheduling, free trial and pricing. Plus SMS sign-in, account deletion, creator takedowns, and privacy.",
+    "Fitfo FAQ: TikTok and Instagram imports, logging, AI coach, scheduling, Pro pricing. Plus SMS sign-in, account deletion, creator takedowns, and privacy.",
   alternates: {
     canonical: "/support",
   },

@@ -76,7 +76,7 @@ interface PaywallScreenProps {
   onRestorePurchases: () => Promise<boolean>;
   /** Called when entitlements unlock (success or restore). Parent should refresh + route Home. */
   onUnlocked: () => void;
-  /** Returns to the required onboarding / trial explainer before checkout. */
+  /** Returns to the required onboarding / Pro explainer before checkout. */
   onBackToOnboarding?: () => void;
   /**
    * Contextual headline/subtitle when the paywall is opened from a soft gate
@@ -88,7 +88,6 @@ interface PaywallScreenProps {
   themeMode?: ThemeMode;
 }
 
-/** App Store intro trial length — keep in sync with App Store Connect. */
 const FALLBACK_ANNUAL_PRICE = "$39.99";
 const FALLBACK_MONTHLY_PRICE = "$5.99";
 

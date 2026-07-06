@@ -141,13 +141,9 @@ export default function TermsPage() {
               </p>
 
               <p>
-                <strong>6.2 Free trial.</strong> New subscribers may be eligible
-                for a 7-day free trial. A valid payment method through
-                Apple&apos;s In-App Purchase system is required at sign-up. No
-                charge is made during the 7-day trial. The free trial is
-                available only to new subscribers; users who have previously
-                subscribed or trialed Fitfo are not eligible for an additional
-                free trial.
+                <strong>6.2 Billing.</strong> Payment is charged through
+                Apple&apos;s In-App Purchase system at confirmation of
+                purchase. Fitfo Pro does not include a free trial.
               </p>
 
               <p>

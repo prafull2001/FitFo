@@ -344,7 +344,7 @@ export const ZH_HANS_STATIC_TRANSLATIONS: Record<string, string> = {
   "Finish workout?": "完成锻炼？",
   "Fitfo could not complete that request because the API is out of date. Please try again after the app updates.": "Fitfo无法完成该请求，因为API已过期。请在应用更新后重试。",
   "Fitfo is free to use — logging, communities, and coaching access work without Pro. Upgrade for imports, AI coaching, and unlimited history.": "Fitfo 免费可用 — 记录、社区和教练访问无需 Pro。升级后可获得无限导入、AI 教练和完整历史记录。",
-  "Fitfo is free to use — workouts, logging, and your coach community all work without Pro. Pro adds imports, AI coaching, and unlimited history — try it free for 7 days, or skip and stay on free Fitfo.": "Fitfo 免费可用 — 锻炼、记录和教练社区均无需 Pro。Pro 增加导入、AI 教练和无限历史 — 可免费试用 7 天，或跳过继续使用免费版。",
+  "Fitfo is free to use — workouts, logging, and your coach community all work without Pro. Pro adds imports, AI coaching, and unlimited history — subscribe when you're ready, or skip and stay on free Fitfo.": "Fitfo 免费可用 — 锻炼、记录和教练社区均无需 Pro。Pro 增加导入、AI 教练和无限历史 — 随时订阅，或跳过继续使用免费版。",
   "FitFo is loading": "FitFo正在加载",
   "Fitfo Pro": "Fitfo Pro",
   "Fitfo Pro · Optional": "Fitfo Pro · 可选",

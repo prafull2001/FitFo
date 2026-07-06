@@ -49,7 +49,7 @@ export default function RefundPolicyPage() {
             <Prose>
               <H2>Part A: Fitfo iOS App (Apple In-App Purchase)</H2>
 
-              <H3>A1. Subscription plans and free trial</H3>
+              <H3>A1. Subscription plans</H3>
               <p>The Fitfo iOS app offers:</p>
               <ul>
                 <li>
@@ -60,10 +60,8 @@ export default function RefundPolicyPage() {
                 </li>
               </ul>
               <p>
-                New subscribers may be eligible for a 7-day free trial. A valid
-                payment method is required at sign-up. No charge is made during
-                the trial period. Only users who have never previously
-                subscribed or trialed the app are eligible.
+                Fitfo Pro is billed at purchase through Apple&apos;s In-App
+                Purchase system. There is no free trial.
               </p>
 
               <H3>A2. Automatic renewal</H3>

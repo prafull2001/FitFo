@@ -123,6 +123,18 @@ class TrialPreChargeReminderTests(unittest.TestCase):
         for p in self._patches:
             p.stop()
 
+    def test_pre_charge_reminders_disabled_without_intro_trial(self) -> None:
+        self.recorder.tokens_by_user["user-1"] = ["ExponentPushToken[abc]"]
+        with patch.object(
+            notification_scheduler.subscription_state,
+            "list_trials_in_pre_charge_window",
+            return_value=[_trial_row()],
+        ):
+            sent = notification_scheduler.fire_trial_pre_charge_reminders()
+
+        self.assertEqual(sent, 0)
+        self.assertEqual(len(self.recorder.push_sends), 0)
+
     def test_pre_charge_renders_dynamic_price_and_deep_link(self) -> None:
         self.recorder.tokens_by_user["user-1"] = ["ExponentPushToken[abc]"]
         with patch.object(
@@ -140,17 +152,8 @@ class TrialPreChargeReminderTests(unittest.TestCase):
         ):
             sent = notification_scheduler.fire_trial_pre_charge_reminders()
 
-        self.assertEqual(sent, 1)
-        self.assertEqual(len(self.recorder.push_sends), 1)
-        msg = self.recorder.push_sends[0]
-        self.assertIn("$39.99", msg["body"])
-        # Personalized stats line included when both > 0.
-        self.assertIn("8 workouts imported", msg["body"])
-        self.assertIn("12 sessions logged", msg["body"])
-        self.assertEqual(
-            msg["data"]["deepLink"], notification_scheduler.DEEP_LINK_MANAGE_SUBSCRIPTION
-        )
-        self.assertEqual(msg["data"]["kind"], expo_push.TRIAL_PRE_CHARGE_KIND)
+        self.assertEqual(sent, 0)
+        self.assertEqual(len(self.recorder.push_sends), 0)
 
         # Idempotency: second tick must not re-send.
         with patch.object(
@@ -176,15 +179,12 @@ class TrialPreChargeReminderTests(unittest.TestCase):
             "count_completed_workouts_since",
             return_value=0,
         ):
-            notification_scheduler.fire_trial_pre_charge_reminders()
+            sent = notification_scheduler.fire_trial_pre_charge_reminders()
 
-        body = self.recorder.push_sends[0]["body"]
-        self.assertIn("$39.99", body)
-        self.assertNotIn("So far", body)
+        self.assertEqual(sent, 0)
+        self.assertEqual(len(self.recorder.push_sends), 0)
 
     def test_pre_charge_skips_user_with_no_tokens_but_still_logs(self) -> None:
-        # Empty token list — we still write a "skipped" log row so we don't
-        # re-evaluate this trial every 15 minutes for the rest of the window.
         with patch.object(
             notification_scheduler.subscription_state,
             "list_trials_in_pre_charge_window",
@@ -194,8 +194,7 @@ class TrialPreChargeReminderTests(unittest.TestCase):
 
         self.assertEqual(sent, 0)
         self.assertEqual(len(self.recorder.push_sends), 0)
-        self.assertEqual(len(self.recorder.log_inserts), 1)
-        self.assertEqual(self.recorder.log_inserts[0]["sent_payload"]["skipped"], "no_push_tokens")
+        self.assertEqual(len(self.recorder.log_inserts), 0)
 
 
 class TrialConvertedConfirmationTests(unittest.TestCase):

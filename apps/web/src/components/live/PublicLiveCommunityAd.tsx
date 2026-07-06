@@ -11,7 +11,7 @@ const COMMUNITY_PATH = "/coaching/jacob-and-nuno";
 const PERKS = [
   "Train inside Jacob & Nuno's community",
   "Workouts, progress tracking & live coaching drops",
-  "1 week of FitFo Pro free when you download",
+  "Free to download — Pro is optional",
 ] as const;
 
 export function PublicLiveCommunityAd({
@@ -80,13 +80,13 @@ export function PublicLiveCommunityAd({
 
         <div className="rounded-2xl border border-primary/30 bg-primary/10 px-4 py-3 text-center">
           <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-primary-bright">
-            New members
+            Free to start
           </p>
           <p className="mt-1 text-base font-bold text-text-primary">
-            1 week of FitFo Pro free
+            Log workouts on the free plan
           </p>
           <p className="mt-1 text-xs text-text-muted">
-            Full app access. No card required to start.
+            Upgrade to Pro anytime for imports and AI coaching.
           </p>
         </div>
 
