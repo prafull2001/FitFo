@@ -5,6 +5,7 @@ import { Search } from "lucide-react";
 
 import { formatPresaleAudienceQuizSummary } from "@/lib/presaleAudienceQuiz";
 import type { PresaleAudienceQuizAnswers } from "@/lib/presaleAudienceQuiz";
+import { fetch2on1LaunchLeads } from "@/lib/coachingApi";
 import { canLaunchSms, openLaunchLeadSms, leadHasCardOnFile } from "@/lib/coaching2on1Launch";
 
 import { AdminConfirmModal } from "@/components/admin/AdminConfirmModal";
