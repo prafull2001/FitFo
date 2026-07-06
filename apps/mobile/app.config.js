@@ -165,6 +165,7 @@ export default {
       ],
       "./plugins/withInstagramStoriesShare.js",
       "./plugins/withFitFoLiveActivity.js",
+      "./plugins/withIosFullScreen.js",
       [
         "@react-native-google-signin/google-signin",
         {

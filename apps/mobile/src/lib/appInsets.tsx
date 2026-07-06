@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useMemo } from "react";
-import { Platform } from "react-native";
+import Constants from "expo-constants";
+import { Platform, StatusBar } from "react-native";
 import {
   EdgeInsets,
   initialWindowMetrics,
@@ -21,6 +22,17 @@ function resolveDeviceInsets(insets: EdgeInsets): EdgeInsets {
   return initialWindowMetrics?.insets ?? insets;
 }
 
+/** Status bar height with fallbacks when SafeAreaProvider reports 0. */
+export function resolveStatusBarInset(deviceTop: number): number {
+  return Math.max(
+    deviceTop,
+    initialWindowMetrics?.insets.top ?? 0,
+    Platform.OS === "ios"
+      ? Constants.statusBarHeight ?? 44
+      : StatusBar.currentHeight ?? 24,
+  );
+}
+
 export function DeviceInsetsProvider({ children }: { children: React.ReactNode }) {
   const insets = useSafeAreaInsets();
   const deviceInsets = useMemo(() => resolveDeviceInsets(insets), [insets]);
@@ -33,16 +45,25 @@ export function DeviceInsetsProvider({ children }: { children: React.ReactNode }
  * Mount **inside** the root SafeAreaView. Descendants that call
  * useSafeAreaInsets() see bottom: 0 on Android — the shell already cleared the
  * nav bar, so per-screen bottom compensation must not be applied twice.
+ *
+ * On iOS the root SafeAreaView omits the top edge, so shell insets.top is
+ * patched from device metrics — otherwise every screen would see top: 0.
  */
 export function AppShellInsetsProvider({ children }: { children: React.ReactNode }) {
   const insets = useSafeAreaInsets();
-  const shellInsets = useMemo<EdgeInsets>(
-    () =>
-      Platform.OS === "android"
-        ? { ...insets, top: 0, bottom: 0 }
-        : insets,
-    [insets],
-  );
+  const deviceInsets = useContext(DeviceInsetsContext);
+
+  const shellInsets = useMemo<EdgeInsets>(() => {
+    if (Platform.OS === "android") {
+      // Root SafeAreaView already consumes status + nav bars; zero shell
+      // insets so per-screen padding isn't applied twice.
+      return { ...insets, top: 0, bottom: 0 };
+    }
+    const deviceTop = deviceInsets?.top ?? initialWindowMetrics?.insets.top ?? 0;
+    const top = insets.top > 0 ? insets.top : resolveStatusBarInset(deviceTop);
+    return { ...insets, top };
+  }, [deviceInsets, insets]);
+
   return (
     <SafeAreaInsetsContext.Provider value={shellInsets}>
       {children}
@@ -60,4 +81,14 @@ export function useDeviceInsets(): EdgeInsets {
   const device = useContext(DeviceInsetsContext);
   const fallback = useSafeAreaInsets();
   return device ?? fallback;
+}
+
+/** Raw status bar inset (no visual gap). */
+export function useStatusBarInset(): number {
+  return resolveStatusBarInset(useDeviceInsets().top);
+}
+
+/** Status bar inset plus a small gap — default for page headers and back buttons. */
+export function useScreenTopInset(gap = 4): number {
+  return useStatusBarInset() + gap;
 }

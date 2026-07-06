@@ -1,34 +1,29 @@
-import Constants from "expo-constants";
-import { Platform, StatusBar, useWindowDimensions } from "react-native";
-import { initialWindowMetrics, useSafeAreaInsets } from "react-native-safe-area-context";
+import { Platform, useWindowDimensions } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useDeviceInsets } from "./appInsets";
+import { resolveStatusBarInset, useDeviceInsets } from "./appInsets";
+
+/** Visual gap below the status bar on the Workouts hub header. */
+const HUB_HEADER_TOP_GAP = 4;
 
 /**
- * Top inset for tab content — mirrors how BottomNav reads `useSafeAreaInsets().bottom`
- * with fallbacks instead of relying on a shell SafeAreaView edge.
- *
- * On Android the root SafeAreaView already consumes the status bar, so this returns 0
- * for layout padding (useDeviceInsets() when you need the real window inset).
+ * Workouts hub is edge-to-edge on iOS (root SafeAreaView does not pad top).
+ * On Android the root SafeAreaView consumes the status bar — use device insets
+ * here so header content still clears the status bar.
  */
-export function useShellTopInset(): number {
-  if (Platform.OS === "android") {
-    return 0;
-  }
-  const insets = useSafeAreaInsets();
+export function useHubHeaderLayout(): {
+  headerPaddingTop: number;
+} {
   const deviceInsets = useDeviceInsets();
-  const measured = Math.max(
-    insets.top,
-    deviceInsets.top,
-    initialWindowMetrics?.insets.top ?? 0,
-  );
-  if (measured > 0) {
-    return measured;
-  }
-  if (Platform.OS === "ios") {
-    return Constants.statusBarHeight ?? 44;
-  }
-  return StatusBar.currentHeight ?? 24;
+  const statusBarInset = resolveStatusBarInset(deviceInsets.top);
+  return {
+    headerPaddingTop: statusBarInset + HUB_HEADER_TOP_GAP,
+  };
+}
+
+/** FAB minY on the Workouts hub tab. */
+export function useHubTopContentInset(): number {
+  return useHubHeaderLayout().headerPaddingTop;
 }
 
 /** Main `BottomNav` pill: row padding + icon wrap (keep in sync with BottomNav). */
@@ -86,19 +81,17 @@ export function useBottomNavFabBounds(fabSize: number): {
   const deviceInsets = useDeviceInsets();
   const { height: windowHeight } = useWindowDimensions();
   const bottomInset = bottomNavBottomInset(insets);
-  const gapAboveNav = 8;
+  const gapAboveNav = 4;
   /** Resting spot above the hub bottom panel curve — drag still snaps to maxY. */
-  const defaultLift = 12;
-  const topInset = useShellTopInset() + 8;
+  const defaultLift = 6;
 
-  // FAB is absolutely positioned in the full-height tab shell (top inset is on
-  // scroll content, not the shell), so only subtract Android's consumed bottom.
+  // FAB lives in the full-height tab shell (iOS has no root top inset anymore).
   const containerHeight =
     windowHeight -
     (Platform.OS === "android" ? deviceInsets.bottom : 0);
   const maxY =
     containerHeight - bottomInset - BOTTOM_NAV_PILL_HEIGHT - gapAboveNav - fabSize;
-  const minY = topInset;
+  const minY = 8;
   const defaultY = Math.max(minY, maxY - defaultLift);
 
   return { minY, maxY, defaultY };

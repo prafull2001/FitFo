@@ -8249,10 +8249,10 @@ export default function App() {
       <DeviceInsetsProvider>
       <SafeAreaView
         edges={
-          // Android edge-to-edge: consume system status + nav bars here so tab
-          // screens don't each re-implement top inset (Profile/Coaching were
-          // drawing under the status bar). AppShellInsetsProvider zeros top/bottom
-          // in context so scroll padding isn't applied twice.
+          // Android: consume status + nav bars here so tab screens don't draw
+          // under system chrome. AppShellInsetsProvider zeros top/bottom in
+          // context so scroll padding isn't applied twice.
+          // iOS top is per-screen (hub is edge-to-edge; profile/auth add their own).
           Platform.OS === "android"
             ? ["top", "left", "right", "bottom"]
             : ["left", "right"]

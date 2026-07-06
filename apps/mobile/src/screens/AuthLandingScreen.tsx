@@ -31,6 +31,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useStatusBarInset } from "../lib/appInsets";
 import { Text, TextInput } from "../components/LocalizedText";
 import { PRIVACY_URL, TERMS_URL } from "../lib/legal";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
@@ -390,6 +391,7 @@ export function AuthLandingScreen({
 }: AuthLandingScreenProps) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const statusBarInset = useStatusBarInset();
   const compactWelcome = height < 780;
   const authTheme = useMemo(() => createAuthTheme(themeMode), [themeMode]);
   const { colors, styles } = authTheme;
@@ -1095,12 +1097,11 @@ export function AuthLandingScreen({
             ? "padding"
             : undefined
         }
-        keyboardVerticalOffset={insets.top}
+        keyboardVerticalOffset={statusBarInset}
         style={[
           styles.root,
           {
-            marginTop: -insets.top,
-            paddingTop: insets.top,
+            paddingTop: statusBarInset,
             ...(Platform.OS === "android"
               ? { marginBottom: -insets.bottom, paddingBottom: insets.bottom }
               : null),
@@ -1133,7 +1134,7 @@ export function AuthLandingScreen({
             <View
               style={[
                 styles.welcomeHeader,
-                { paddingTop: compactWelcome ? 20 : 28 },
+                { paddingTop: compactWelcome ? 8 : 12 },
               ]}
             >
               <View style={styles.wordmarkRow}>
@@ -1583,6 +1584,7 @@ export function AuthLandingScreen({
             contentContainerStyle={[
               styles.authSlideScrollContent,
               {
+                paddingTop: 12,
                 paddingBottom: Math.max(insets.bottom, 16) + 16,
               },
             ]}
@@ -5459,7 +5461,6 @@ function createAuthStyles(colors: AuthColors) {
     flexGrow: 1,
     paddingBottom: 36,
     paddingHorizontal: 28,
-    paddingTop: Platform.OS === "ios" ? 20 : 16,
   },
   authSlideMain: {
     flexShrink: 0,

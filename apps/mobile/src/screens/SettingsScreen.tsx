@@ -11,6 +11,7 @@ import {
 import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppleHealthCard } from "../components/AppleHealthCard";
 import { DeleteAccountConfirmModal } from "../components/DeleteAccountConfirmModal";
@@ -234,6 +235,7 @@ export function SettingsScreen({
   onWorkoutsImported,
 }: SettingsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
+  const insets = useSafeAreaInsets();
   const posthog = usePostHog();
   const { isLanguageUpdating, language, setLanguage } = useLocalization();
 
@@ -279,7 +281,10 @@ export function SettingsScreen({
     <>
       <ScrollView
         style={styles.container}
-        contentContainerStyle={[styles.content, { paddingBottom: tabBarScrollPad }]}
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: insets.top + 4, paddingBottom: tabBarScrollPad },
+        ]}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.header}>
