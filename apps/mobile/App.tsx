@@ -8252,11 +8252,12 @@ export default function App() {
       <DeviceInsetsProvider>
       <SafeAreaView
         edges={
-          // Same split as bottom: Android consumes the system nav bar here; iOS
-          // leaves bottom to BottomNav + scroll padding. Top is per-screen via
-          // useShellTopInset() (see Workouts hub), like bottom uses insets.bottom.
+          // Android edge-to-edge: consume system status + nav bars here so tab
+          // screens don't each re-implement top inset (Profile/Coaching were
+          // drawing under the status bar). AppShellInsetsProvider zeros top/bottom
+          // in context so scroll padding isn't applied twice.
           Platform.OS === "android"
-            ? ["left", "right", "bottom"]
+            ? ["top", "left", "right", "bottom"]
             : ["left", "right"]
         }
         style={styles.safeArea}

@@ -7,8 +7,14 @@ import { useDeviceInsets } from "./appInsets";
 /**
  * Top inset for tab content — mirrors how BottomNav reads `useSafeAreaInsets().bottom`
  * with fallbacks instead of relying on a shell SafeAreaView edge.
+ *
+ * On Android the root SafeAreaView already consumes the status bar, so this returns 0
+ * for layout padding (useDeviceInsets() when you need the real window inset).
  */
 export function useShellTopInset(): number {
+  if (Platform.OS === "android") {
+    return 0;
+  }
   const insets = useSafeAreaInsets();
   const deviceInsets = useDeviceInsets();
   const measured = Math.max(

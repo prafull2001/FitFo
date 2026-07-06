@@ -40,7 +40,7 @@ import { NotificationBellButton } from "../components/NotificationBellButton";
 import { PublicLiveBanner } from "../components/coachhub/PublicLiveBanner";
 import { DEFAULT_SCHEDULE_TIME_MINUTES, formatScheduleTimeMinutes } from "../lib/scheduleTime";
 import { scheduledWorkoutToTimestamp } from "../lib/stats";
-import { useShellTopInset, useTabBarScrollPadding } from "../lib/tabBarLayout";
+import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { MONTH_LABELS_LONG } from "../lib/workoutCalendarDates";
 import { coachingCardBorder } from "../components/coaching/coachingTabStyles";
 import { getTheme, type ThemeMode } from "../theme";
@@ -923,7 +923,6 @@ export function SavedWorkoutsScreen({
   onOpenPublicLives,
 }: SavedWorkoutsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
-  const topInset = useShellTopInset();
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
@@ -1244,7 +1243,7 @@ export function SavedWorkoutsScreen({
       ]}
       showsVerticalScrollIndicator={false}
     >
-      <View style={[styles.hubTopShell, { paddingTop: topInset + 8 }]}>
+      <View style={[styles.hubTopShell, { paddingTop: 8 }]}>
         <View style={styles.headerRow}>
           <View style={styles.titleBlock}>
             <Text style={[styles.eyebrow, { color: accent }]}>YOUR HUB</Text>

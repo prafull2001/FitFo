@@ -39,7 +39,7 @@ export function AppShellInsetsProvider({ children }: { children: React.ReactNode
   const shellInsets = useMemo<EdgeInsets>(
     () =>
       Platform.OS === "android"
-        ? { ...insets, bottom: 0 }
+        ? { ...insets, top: 0, bottom: 0 }
         : insets,
     [insets],
   );
