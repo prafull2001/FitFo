@@ -114,6 +114,46 @@ export function getQuickStartValidationErrors(
       if (!hasBucket(candidate, "hipGlute", "hipGlute")) errors.push("Lower needs glutes or hips.");
       if (!hasBucket(candidate, "calves", "calves")) errors.push("Lower needs calves.");
       break;
+    case "anterior":
+      if (
+        !hasBucket(candidate, "chest", "chestPress") &&
+        !hasBucket(candidate, "chest", "chestIncline")
+      ) {
+        errors.push("Anterior needs a chest press.");
+      }
+      if (
+        !hasBucket(candidate, "chestAccessory", "chestFly") &&
+        !hasBucket(candidate, "chestAccessory", "chestPress")
+      ) {
+        errors.push("Anterior needs a second chest movement.");
+      }
+      if (!hasBucket(candidate, "quadCompound", "lowerPress")) {
+        errors.push("Anterior needs a quad compound.");
+      }
+      if (!hasBucket(candidate, "quadAccessory", "quadAccessory")) {
+        errors.push("Anterior needs quad accessory work.");
+      }
+      if (!hasBucket(candidate, "anteriorDelt", "lateralRaise")) {
+        errors.push("Anterior needs anterior delt work.");
+      }
+      break;
+    case "posterior":
+      if (!hasBucket(candidate, "verticalBack", "verticalBack")) {
+        errors.push("Posterior needs a vertical pull.");
+      }
+      if (!hasBucket(candidate, "horizontalBack", "horizontalBack")) {
+        errors.push("Posterior needs a row.");
+      }
+      if (!hasBucket(candidate, "hamstring", "hamstring")) {
+        errors.push("Posterior needs hamstrings.");
+      }
+      if (!hasBucket(candidate, "hipGlute", "hipGlute")) {
+        errors.push("Posterior needs glutes or hips.");
+      }
+      if (!hasBucket(candidate, "rearDelt", "rearDelt")) {
+        errors.push("Posterior needs rear delts.");
+      }
+      break;
     case "upper":
       if (!hasBucket(candidate, "chest", "chestPress") && !hasBucket(candidate, "chest", "chestFly")) errors.push("Upper needs chest.");
       if (!hasBucket(candidate, "back", "anyBack")) errors.push("Upper needs back.");

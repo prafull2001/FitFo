@@ -1088,11 +1088,89 @@ def delete_saved_workout(saved_workout_id: str, *, user_id: str) -> Dict[str, An
     return existing.data[0]
 
 
-SCHEDULED_WORKOUT_FIELDS = (
+SCHEDULED_WORKOUT_FIELDS_BASE = (
     "id, user_id, source_workout_id, workout_id, job_id, source_url, thumbnail_url, scheduled_for, "
     "scheduled_time_minutes, status, title, description, meta_left, meta_right, badge_label, "
-    "workout_plan, coaching_plan_job_id, calendar_event_id, created_at, updated_at"
+    "workout_plan, coaching_plan_job_id, created_at, updated_at"
 )
+SCHEDULED_WORKOUT_FIELDS = f"{SCHEDULED_WORKOUT_FIELDS_BASE}, calendar_event_id"
+
+
+def _is_missing_scheduled_workout_column_error(
+    exc: Exception, column: str = "calendar_event_id"
+) -> bool:
+    msg = str(exc).lower()
+    return "42703" in msg or (
+        column.lower() in msg and "does not exist" in msg
+    )
+
+
+def _normalize_scheduled_workout_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    for row in rows:
+        row.setdefault("calendar_event_id", None)
+    return rows
+
+
+def _select_scheduled_workouts(
+    supa: Client,
+    *,
+    user_id: str,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    for fields in (SCHEDULED_WORKOUT_FIELDS, SCHEDULED_WORKOUT_FIELDS_BASE):
+        query = (
+            supa.table("scheduled_workouts")
+            .select(fields)
+            .eq("user_id", user_id)
+            .eq("status", "scheduled")
+        )
+        if start_date is not None:
+            query = query.gte("scheduled_for", start_date)
+        if end_date is not None:
+            query = query.lte("scheduled_for", end_date)
+        try:
+            result = query.order("scheduled_for", desc=False).execute()
+            return _normalize_scheduled_workout_rows(list(result.data or []))
+        except Exception as exc:
+            if fields == SCHEDULED_WORKOUT_FIELDS_BASE:
+                raise
+            if not _is_missing_scheduled_workout_column_error(exc):
+                raise
+            _LOG.info(
+                "scheduled_workouts.calendar_event_id missing; using base select until migration 103 runs"
+            )
+    return []
+
+
+def _fetch_scheduled_workout_row(
+    supa: Client,
+    *,
+    scheduled_workout_id: str,
+    user_id: str,
+) -> Optional[Dict[str, Any]]:
+    for fields in (SCHEDULED_WORKOUT_FIELDS, SCHEDULED_WORKOUT_FIELDS_BASE):
+        try:
+            result = (
+                supa.table("scheduled_workouts")
+                .select(fields)
+                .eq("id", scheduled_workout_id)
+                .eq("user_id", user_id)
+                .limit(1)
+                .execute()
+            )
+            if not result.data:
+                return None
+            return _normalize_scheduled_workout_rows([result.data[0]])[0]
+        except Exception as exc:
+            if fields == SCHEDULED_WORKOUT_FIELDS_BASE:
+                raise
+            if not _is_missing_scheduled_workout_column_error(exc):
+                raise
+            _LOG.info(
+                "scheduled_workouts.calendar_event_id missing; using base select until migration 103 runs"
+            )
+    return None
 
 
 def list_scheduled_workouts(
@@ -1102,18 +1180,12 @@ def list_scheduled_workouts(
     end_date: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     supa = get_supabase()
-    query = (
-        supa.table("scheduled_workouts")
-        .select(SCHEDULED_WORKOUT_FIELDS)
-        .eq("user_id", user_id)
-        .eq("status", "scheduled")
+    return _select_scheduled_workouts(
+        supa,
+        user_id=user_id,
+        start_date=start_date,
+        end_date=end_date,
     )
-    if start_date is not None:
-        query = query.gte("scheduled_for", start_date)
-    if end_date is not None:
-        query = query.lte("scheduled_for", end_date)
-    result = query.order("scheduled_for", desc=False).execute()
-    return list(result.data or [])
 
 
 def create_scheduled_workout(
@@ -1198,37 +1270,63 @@ def update_scheduled_workout(
         raise ValueError("No fields to update")
 
     supa = get_supabase()
-    result = (
-        supa.table("scheduled_workouts")
-        .update(patch)
-        .eq("id", scheduled_workout_id)
-        .eq("user_id", user_id)
-        .execute()
-    )
+    try:
+        result = (
+            supa.table("scheduled_workouts")
+            .update(patch)
+            .eq("id", scheduled_workout_id)
+            .eq("user_id", user_id)
+            .execute()
+        )
+    except Exception as exc:
+        if (
+            "calendar_event_id" in patch
+            and _is_missing_scheduled_workout_column_error(exc)
+        ):
+            patch_without_calendar = {
+                key: value
+                for key, value in patch.items()
+                if key != "calendar_event_id"
+            }
+            if not patch_without_calendar:
+                existing = _fetch_scheduled_workout_row(
+                    supa,
+                    scheduled_workout_id=scheduled_workout_id,
+                    user_id=user_id,
+                )
+                if not existing:
+                    raise RuntimeError("Scheduled workout not found") from exc
+                return existing
+            result = (
+                supa.table("scheduled_workouts")
+                .update(patch_without_calendar)
+                .eq("id", scheduled_workout_id)
+                .eq("user_id", user_id)
+                .execute()
+            )
+        else:
+            raise
     if not result.data:
         raise RuntimeError("Scheduled workout not found")
-    return result.data[0]
+    return _normalize_scheduled_workout_rows([result.data[0]])[0]
 
 
 def delete_scheduled_workout(
     scheduled_workout_id: str, *, user_id: str
 ) -> Dict[str, Any]:
     supa = get_supabase()
-    existing = (
-        supa.table("scheduled_workouts")
-        .select(SCHEDULED_WORKOUT_FIELDS)
-        .eq("id", scheduled_workout_id)
-        .eq("user_id", user_id)
-        .limit(1)
-        .execute()
+    existing = _fetch_scheduled_workout_row(
+        supa,
+        scheduled_workout_id=scheduled_workout_id,
+        user_id=user_id,
     )
-    if not existing.data:
+    if not existing:
         raise RuntimeError("Scheduled workout not found")
 
     supa.table("scheduled_workouts").delete().eq("id", scheduled_workout_id).eq(
         "user_id", user_id
     ).execute()
-    return existing.data[0]
+    return existing
 
 
 def get_ai_coach_usage_count(user_id: str, session_key: str) -> int:

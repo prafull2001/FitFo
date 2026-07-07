@@ -7,6 +7,8 @@ export type QuickStartWorkoutType =
   | "legs"
   | "upper"
   | "lower"
+  | "anterior"
+  | "posterior"
   | "full_body"
   | "core"
   | "chest_back"

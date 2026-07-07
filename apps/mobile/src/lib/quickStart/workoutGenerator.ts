@@ -25,6 +25,8 @@ export const QUICK_START_WORKOUT_FOCUSES: readonly QuickStartFocus[] = [
   { id: "legs", label: "Legs" },
   { id: "upper", label: "Upper" },
   { id: "lower", label: "Lower" },
+  { id: "anterior", label: "Anterior" },
+  { id: "posterior", label: "Posterior" },
   { id: "full_body", label: "Full Body" },
   { id: "core", label: "Core" },
   { id: "chest_back", label: "Chest/Back" },
@@ -43,6 +45,16 @@ const TEMPLATE_META: Record<
   legs: { label: "Legs", muscleGroups: ["legs"], estimatedMinutes: 52 },
   upper: { label: "Upper", muscleGroups: ["chest", "back", "shoulders", "arms"], estimatedMinutes: 54 },
   lower: { label: "Lower", muscleGroups: ["legs"], estimatedMinutes: 52 },
+  anterior: {
+    label: "Anterior",
+    muscleGroups: ["chest", "shoulders", "legs"],
+    estimatedMinutes: 52,
+  },
+  posterior: {
+    label: "Posterior",
+    muscleGroups: ["back", "shoulders", "legs"],
+    estimatedMinutes: 52,
+  },
   full_body: {
     label: "Full Body",
     muscleGroups: ["chest", "back", "shoulders", "arms", "legs"],
@@ -148,6 +160,35 @@ function buildLower(workoutType: "legs" | "lower", random: Random): QuickStartCa
     takeExercise("hamstring", QUICK_START_BUCKETS.hamstring, used, random),
     takeExercise("hipGlute", QUICK_START_BUCKETS.hipGlute, used, random),
     takeExercise("calves", QUICK_START_BUCKETS.calves, used, random),
+  ]);
+}
+
+function buildAnterior(random: Random): QuickStartCandidate {
+  const used = new Set<string>();
+  const picks: QuickStartExercisePick[] = [];
+  if (random() < 0.5) {
+    picks.push(takeExercise("chest", QUICK_START_BUCKETS.chestPress, used, random));
+    picks.push(takeExercise("chestAccessory", QUICK_START_BUCKETS.chestFly, used, random));
+  } else {
+    picks.push(takeExercise("chest", QUICK_START_BUCKETS.chestIncline, used, random));
+    picks.push(
+      takeExercise("chestAccessory", QUICK_START_BUCKETS.chestNonInclinePress, used, random),
+    );
+  }
+  picks.push(takeExercise("quadCompound", QUICK_START_BUCKETS.lowerPress, used, random));
+  picks.push(takeExercise("quadAccessory", QUICK_START_BUCKETS.quadAccessory, used, random));
+  picks.push(takeExercise("anteriorDelt", QUICK_START_BUCKETS.lateralRaise, used, random));
+  return withMeta("anterior", picks);
+}
+
+function buildPosterior(random: Random): QuickStartCandidate {
+  const used = new Set<string>();
+  return withMeta("posterior", [
+    takeExercise("verticalBack", QUICK_START_BUCKETS.verticalBack, used, random),
+    takeExercise("horizontalBack", QUICK_START_BUCKETS.horizontalBack, used, random),
+    takeExercise("hamstring", QUICK_START_BUCKETS.hamstring, used, random),
+    takeExercise("hipGlute", QUICK_START_BUCKETS.hipGlute, used, random),
+    takeExercise("rearDelt", QUICK_START_BUCKETS.rearDelt, used, random),
   ]);
 }
 
@@ -280,6 +321,10 @@ export function buildQuickStartCandidate(
       return buildUpper(random);
     case "lower":
       return buildLower("lower", random);
+    case "anterior":
+      return buildAnterior(random);
+    case "posterior":
+      return buildPosterior(random);
     case "full_body":
       return buildFullBody(random);
     case "core":
@@ -305,7 +350,10 @@ function exerciseForPick(
   const { exercise, slot } = pick;
   const isCoreStability = workoutType === "core" && slot === "stability";
   const isDeltOrCalf =
-    slot === "lateralRaise" || slot === "rearDelt" || slot === "calves";
+    slot === "lateralRaise" ||
+    slot === "rearDelt" ||
+    slot === "calves" ||
+    slot === "anteriorDelt";
   const isSharms = workoutType === "sharms";
   const isSharmsShoulderPress = isSharms && index === 0;
 

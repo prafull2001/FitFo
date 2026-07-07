@@ -86,6 +86,8 @@ Run these SQL files in the Supabase SQL editor, in order:
 
 If you see **`scheduled_workouts.thumbnail_url does not exist`** (error `42703`) on scheduled workouts: open the Supabase SQL editor once and execute **`sql/015_scheduled_workouts_thumbnail_url_fix.sql`** *(or equivalently **`sql/013_saved_scheduled_thumbnail.sql`** — both use `IF NOT EXISTS`)*.
 
+If you see **`scheduled_workouts.calendar_event_id does not exist`** (error `42703`) after enabling calendar sync: execute **`sql/103_scheduled_workouts_calendar_event.sql`** in the Supabase SQL editor. The API falls back without this column until the migration runs, but calendar event IDs will not persist server-side until it is applied.
+
 `sql/003_profiles_auth_link.sql` is legacy and only applies to an older `auth.users`-linked profile setup. The current backend OTP flow uses `sql/004_profiles_backend_auth.sql`, which preserves `profiles` data and detaches any stale `auth.users` linkage instead of dropping the table.
 
 `005_workout_persistence.sql` creates account-scoped import/workout persistence:
