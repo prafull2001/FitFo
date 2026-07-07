@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
+  ScrollView,
   StyleSheet,
   View,
 } from "react-native";
@@ -25,6 +26,13 @@ interface ScheduleDayCalendarPanelProps {
   themeMode?: ThemeMode;
   onConnectCalendar?: () => void;
 }
+
+const VISIBLE_CALENDAR_EVENTS = 3;
+const CALENDAR_EVENT_ROW_HEIGHT = 40;
+const CALENDAR_EVENT_ROW_GAP = 8;
+const CALENDAR_EVENT_LIST_MAX_HEIGHT =
+  VISIBLE_CALENDAR_EVENTS * CALENDAR_EVENT_ROW_HEIGHT +
+  (VISIBLE_CALENDAR_EVENTS - 1) * CALENDAR_EVENT_ROW_GAP;
 
 function formatEventTime(event: DayCalendarEventPreview): string {
   if (event.allDay) {
@@ -105,8 +113,16 @@ export function ScheduleDayCalendarPanel({
               <Text style={styles.loadingText}>Loading calendar events…</Text>
             </View>
           ) : events.length > 0 ? (
-            <View style={styles.eventList}>
-              {events.slice(0, 5).map((event) => (
+            <ScrollView
+              contentContainerStyle={styles.eventList}
+              nestedScrollEnabled
+              showsVerticalScrollIndicator={events.length > VISIBLE_CALENDAR_EVENTS}
+              style={[
+                styles.eventListScroll,
+                { maxHeight: CALENDAR_EVENT_LIST_MAX_HEIGHT },
+              ]}
+            >
+              {events.map((event) => (
                 <View key={event.id} style={styles.eventRow}>
                   <Text style={styles.eventTime}>{formatEventTime(event)}</Text>
                   <View style={styles.eventCopy}>
@@ -119,12 +135,7 @@ export function ScheduleDayCalendarPanel({
                   </View>
                 </View>
               ))}
-              {events.length > 5 ? (
-                <Text style={styles.moreEventsText}>
-                  +{events.length - 5} more on your calendar
-                </Text>
-              ) : null}
-            </View>
+            </ScrollView>
           ) : (
             <Text style={styles.emptyText}>Nothing else scheduled on your calendar this day.</Text>
           )}
@@ -192,13 +203,17 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: F.regular,
       fontSize: 13,
     },
+    eventListScroll: {
+      flexGrow: 0,
+    },
     eventList: {
-      gap: 8,
+      gap: CALENDAR_EVENT_ROW_GAP,
     },
     eventRow: {
       alignItems: "flex-start",
       flexDirection: "row",
       gap: 10,
+      minHeight: CALENDAR_EVENT_ROW_HEIGHT,
     },
     eventTime: {
       color: theme.colors.textSecondary,
@@ -220,11 +235,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textMuted,
       fontFamily: F.regular,
       fontSize: 11,
-    },
-    moreEventsText: {
-      color: theme.colors.textMuted,
-      fontFamily: F.medium,
-      fontSize: 12,
     },
     emptyText: {
       color: theme.colors.textMuted,
