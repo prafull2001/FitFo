@@ -51,3 +51,7 @@ credentials/android/
 *.apk
 android-signing-info.txt
 eas.json.backup
+
+# Play upload keystore secrets — live outside android/ so prebuild --clean cannot delete them
+/keystore.properties
+/credentials/

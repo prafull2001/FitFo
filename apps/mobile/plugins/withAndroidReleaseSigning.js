@@ -1,20 +1,38 @@
 /**
  * Play Console rejects AABs signed with the debug keystore. Expo's generated
  * android/app/build.gradle defaults release → signingConfigs.debug; this plugin
- * wires release builds to android/keystore.properties instead and fails fast
- * when that file is missing so we never accidentally upload a debug-signed bundle.
+ * wires release builds to apps/mobile/keystore.properties instead and fails
+ * release builds (only) fast when that file is missing, so we never
+ * accidentally upload a debug-signed bundle.
  *
- * Copy keystore.properties.example → android/keystore.properties and fill in
+ * Copy keystore.properties.example → apps/mobile/keystore.properties and fill in
  * your Play upload keystore, or build in EAS: eas build --platform android --profile production
  */
 const { withAppBuildGradle } = require("@expo/config-plugins");
 
 const KEYSTORE_LOADER = `
-// Play upload keystore — android/keystore.properties (gitignored, never commit).
-def keystorePropertiesFile = rootProject.file("keystore.properties")
+// Play upload keystore — apps/mobile/keystore.properties (gitignored, never
+// commit). Lives OUTSIDE android/ so \`expo prebuild --clean\` can't delete it.
+def keystorePropertiesFile = rootProject.file("../keystore.properties")
 def keystoreProperties = new Properties()
 if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+}
+
+// A missing keystore must only block RELEASE builds. This check runs once the
+// task graph is known — throwing during script evaluation would break debug
+// builds (and even \`gradlew clean\`) whenever the file is absent.
+gradle.taskGraph.whenReady { graph ->
+    def wantsRelease = graph.allTasks.any { task ->
+        task.project.name == "app" && task.name.toLowerCase().contains("release")
+    }
+    if (wantsRelease && !keystorePropertiesFile.exists()) {
+        throw new GradleException(
+            "Release builds require apps/mobile/keystore.properties with your Play upload keystore. " +
+            "Copy keystore.properties.example to apps/mobile/keystore.properties, or run: " +
+            "eas build --platform android --profile production"
+        )
+    }
 }
 `.trim();
 
@@ -29,17 +47,12 @@ const RELEASE_SIGNING_CONFIG = `
         }`.trim();
 
 const RELEASE_BUILD_TYPE_GUARD = `
-            if (!keystorePropertiesFile.exists()) {
-                throw new GradleException(
-                    "Release builds require android/keystore.properties with your Play upload keystore. " +
-                    "Copy keystore.properties.example to android/keystore.properties, or run: " +
-                    "eas build --platform android --profile production"
-                )
-            }
-            signingConfig signingConfigs.release`.trim();
+            // Null keeps evaluation happy when the keystore is absent; the
+            // taskGraph guard above fails release builds with a clear message.
+            signingConfig keystorePropertiesFile.exists() ? signingConfigs.release : null`.trim();
 
 function patchAppBuildGradle(contents) {
-  if (contents.includes("keystorePropertiesFile = rootProject.file(\"keystore.properties\")")) {
+  if (contents.includes("keystorePropertiesFile = rootProject.file(\"../keystore.properties\")")) {
     return contents;
   }
 
