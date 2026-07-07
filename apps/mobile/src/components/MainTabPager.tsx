@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Platform,
   ScrollView as RNScrollView,
@@ -25,6 +25,24 @@ interface MainTabPagerProps {
   scrollEnabled?: boolean;
 }
 
+function collectMountedTabs(activeTab: AppTab): Set<AppTab> {
+  const activeIndex = Math.max(0, MAIN_SWIPE_TABS.indexOf(activeTab));
+  const next = new Set<AppTab>();
+  const left = MAIN_SWIPE_TABS[activeIndex - 1];
+  const center = MAIN_SWIPE_TABS[activeIndex];
+  const right = MAIN_SWIPE_TABS[activeIndex + 1];
+  if (left) {
+    next.add(left);
+  }
+  if (center) {
+    next.add(center);
+  }
+  if (right) {
+    next.add(right);
+  }
+  return next;
+}
+
 /**
  * Horizontal pager for the three primary bottom-nav tabs. Uses a native
  * paging ScrollView so swipes track the finger and settle with momentum.
@@ -41,6 +59,30 @@ export function MainTabPager({
   const scrollRef = useRef<RNScrollView | GHScrollView>(null);
   const suppressScrollEventRef = useRef(false);
   const activeIndex = Math.max(0, MAIN_SWIPE_TABS.indexOf(activeTab));
+  const [mountedTabs, setMountedTabs] = useState<Set<AppTab>>(() =>
+    collectMountedTabs(activeTab),
+  );
+
+  useEffect(() => {
+    setMountedTabs((prev) => {
+      const required = collectMountedTabs(activeTab);
+      let changed = false;
+      for (const tab of required) {
+        if (!prev.has(tab)) {
+          changed = true;
+          break;
+        }
+      }
+      if (!changed) {
+        return prev;
+      }
+      const next = new Set(prev);
+      for (const tab of required) {
+        next.add(tab);
+      }
+      return next;
+    });
+  }, [activeTab]);
 
   useEffect(() => {
     if (width <= 0) {
@@ -89,6 +131,7 @@ export function MainTabPager({
       directionalLockEnabled
       nestedScrollEnabled={Platform.OS === "android"}
       overScrollMode={Platform.OS === "android" ? "never" : undefined}
+      removeClippedSubviews={Platform.OS === "android"}
       showsHorizontalScrollIndicator={false}
       scrollEventThrottle={16}
       keyboardShouldPersistTaps="handled"
@@ -101,7 +144,7 @@ export function MainTabPager({
     >
       {MAIN_SWIPE_TABS.map((tab) => (
         <View key={tab} collapsable={false} style={[styles.page, { width }]}>
-          {renderPage(tab)}
+          {mountedTabs.has(tab) ? renderPage(tab) : null}
         </View>
       ))}
     </PagerScrollView>

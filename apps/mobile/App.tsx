@@ -27,6 +27,7 @@ import {
   AppShellInsetsProvider,
   DeviceInsetsProvider,
   resolveStatusBarInset,
+  resolveScreenBottomInset,
 } from "./src/lib/appInsets";
 import { Ionicons } from "@expo/vector-icons";
 import {
@@ -841,6 +842,7 @@ export default function App() {
   // height is static); Android's root SafeAreaView already pads top.
   const screenTopInset =
     Platform.OS === "ios" ? resolveStatusBarInset(0) : 0;
+  const screenBottomInset = resolveScreenBottomInset();
   // Fitfo is dark-only. The mode stays fixed so colors are consistent app-wide.
   const themeMode: ThemeMode = "dark";
   // Measurement-unit preference is hydrated from AsyncStorage on launch (set
@@ -1431,7 +1433,7 @@ export default function App() {
   ]);
 
   const theme = getTheme(themeMode);
-  const styles = createStyles(theme);
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const revenueCat = useRevenueCat(currentUser);
 
   useEffect(() => {
@@ -3256,7 +3258,7 @@ export default function App() {
     });
   }, [
     accessToken,
-    currentUser,
+    currentUser?.id,
     loadBodyWeightEntries,
     loadCoachingMe,
     loadCompletedWorkouts,
@@ -3272,38 +3274,38 @@ export default function App() {
     const cameBackToHub = activeTab === "saved" && previousTab !== "saved";
     const openedRecoveryTab = activeTab === "coach" && previousTab !== "coach";
 
-    if (!accessToken || !currentUser || (!cameBackToHub && !openedRecoveryTab)) {
+    if (!accessToken || !currentUser?.id || (!cameBackToHub && !openedRecoveryTab)) {
       return;
     }
     void loadCompletedWorkouts(accessToken);
-  }, [accessToken, activeTab, currentUser, loadCompletedWorkouts]);
+  }, [accessToken, activeTab, currentUser?.id, loadCompletedWorkouts]);
 
   // Refresh workout history whenever the profile tab opens.
   useEffect(() => {
-    if (activeTab !== "profile" || !accessToken || !currentUser) {
+    if (activeTab !== "profile" || !accessToken || !currentUser?.id) {
       return;
     }
     void loadCompletedWorkouts(accessToken);
-  }, [activeTab, accessToken, currentUser, loadCompletedWorkouts]);
+  }, [activeTab, accessToken, currentUser?.id, loadCompletedWorkouts]);
 
   // Warm coaching membership as soon as auth is ready so the Coaching tab does
   // not flash the claim-code / discover empty states while data resolves.
   useEffect(() => {
-    if (!isAuthReady || !accessToken || !currentUser || coachingMeHydrated) {
+    if (!isAuthReady || !accessToken || !currentUser?.id || coachingMeHydrated) {
       return;
     }
     void loadCoachingMe(accessToken);
   }, [
     accessToken,
     coachingMeHydrated,
-    currentUser,
+    currentUser?.id,
     isAuthReady,
     loadCoachingMe,
   ]);
 
   // Keep coaching membership fresh whenever the Coaches tab opens.
   useEffect(() => {
-    if (activeTab !== "coaching" || !accessToken || !currentUser) {
+    if (activeTab !== "coaching" || !accessToken || !currentUser?.id) {
       return;
     }
     void loadCoachingMe(accessToken);
@@ -3312,7 +3314,7 @@ export default function App() {
   }, [
     activeTab,
     accessToken,
-    currentUser,
+    currentUser?.id,
     loadCoachingMe,
     refetchCoachingHubAsync,
   ]);
@@ -3335,7 +3337,7 @@ export default function App() {
     activeTab,
     accessToken,
     coachingMeHydrated,
-    currentUser,
+    currentUser?.id,
     loadCoachingMe,
   ]);
 
@@ -3378,14 +3380,26 @@ export default function App() {
   );
 
   useEffect(() => {
+    let debounceId: ReturnType<typeof setTimeout> | null = null;
     const sub = AppState.addEventListener("change", (next) => {
       if (next !== "active" || !isAuthReady || !accessToken?.trim() || !currentUser?.id) {
         return;
       }
-      void refreshHubWorkoutData();
-      void loadCoachingMe(accessToken);
+      if (debounceId) {
+        clearTimeout(debounceId);
+      }
+      debounceId = setTimeout(() => {
+        debounceId = null;
+        void refreshHubWorkoutData();
+        void loadCoachingMe(accessToken);
+      }, 450);
     });
-    return () => sub.remove();
+    return () => {
+      if (debounceId) {
+        clearTimeout(debounceId);
+      }
+      sub.remove();
+    };
   }, [
     accessToken,
     currentUser?.id,
@@ -3698,13 +3712,13 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (!currentUser) {
+    if (!currentUser?.id) {
       setIsFirstHubTipVisible(false);
       setIsPostPaywallWelcomeVisible(false);
       setIsPostPaywallInviteVisible(false);
       pendingPostPaywallWelcomeRef.current = false;
     }
-  }, [currentUser]);
+  }, [currentUser?.id]);
 
   useEffect(() => {
     if (!accessToken || !currentUser?.onboarding) {
@@ -4815,10 +4829,14 @@ export default function App() {
   }, [isSchedulingAgain]);
 
   const handleConnectCalendarFromSchedule = useCallback(() => {
+    if (!isPro) {
+      openUpgradePrompt("calendar_sync");
+      return;
+    }
     handleCloseScheduleAgain();
     setOpenCalendarSettingsOnMount(true);
     setIsSettingsVisible(true);
-  }, [handleCloseScheduleAgain]);
+  }, [handleCloseScheduleAgain, isPro, openUpgradePrompt]);
 
   const performScheduleAgain = useCallback(
     async (
@@ -4914,7 +4932,7 @@ export default function App() {
             shiftedRows.push(shifted);
             void cancelWorkoutReminder(update.id);
             void scheduleWorkoutReminder(shifted);
-            if (shifted.calendar_event_id) {
+            if (shifted.calendar_event_id && isPro) {
               void updateCalendarEventForScheduledWorkout(
                 shifted.calendar_event_id,
                 shifted,
@@ -4949,7 +4967,7 @@ export default function App() {
           });
           void cancelWorkoutReminder(scheduledWorkoutId);
           void scheduleWorkoutReminder(scheduled);
-          if (scheduled.calendar_event_id) {
+          if (scheduled.calendar_event_id && isPro) {
             void updateCalendarEventForScheduledWorkout(
               scheduled.calendar_event_id,
               scheduled,
@@ -4958,7 +4976,7 @@ export default function App() {
           if (swapped) {
             void cancelWorkoutReminder(swapped.id);
             void scheduleWorkoutReminder(swapped);
-            if (swapped.calendar_event_id) {
+            if (swapped.calendar_event_id && isPro) {
               void updateCalendarEventForScheduledWorkout(
                 swapped.calendar_event_id,
                 swapped,
@@ -7997,6 +8015,7 @@ export default function App() {
             hub={coachingHubPayload}
             hubLoading={coachingHubLoading}
             onRefetchHub={refetchCoachingHub}
+            tabActive={tab === "coaching" && !isPagerSidePage}
           />
         );
       }
@@ -8717,7 +8736,10 @@ export default function App() {
     <RootErrorBoundary>
     <LocalizationProvider>
     <PostHogProvider
-      autocapture={{ captureTouches: true, captureScreens: false }}
+      autocapture={{
+        captureTouches: Platform.OS !== "android",
+        captureScreens: false,
+      }}
       client={posthog}
       debug={false}
     >
@@ -8873,7 +8895,17 @@ export default function App() {
               themeMode={themeMode}
             />
           ) : isBillingCheckPending && !hasAppAccess ? (
-            <View style={styles.loadingScreen}>
+            <View
+              style={[
+                styles.loadingScreen,
+                Platform.OS === "android"
+                  ? {
+                      marginBottom: -screenBottomInset,
+                      paddingBottom: screenBottomInset,
+                    }
+                  : null,
+              ]}
+            >
               <FitfoLoadingAnimation
                 caption="checking access"
                 label="Getting your account ready"
@@ -8882,7 +8914,12 @@ export default function App() {
                 themeMode={themeMode}
               />
               {billingCheckShowBuyNow ? (
-                <View style={styles.billingCheckActions}>
+                <View
+                  style={[
+                    styles.billingCheckActions,
+                    { paddingBottom: Platform.OS === "android" ? 8 : screenBottomInset },
+                  ]}
+                >
                   <Text style={styles.billingCheckHint}>
                     Taking longer than usual? Continue to subscribe.
                   </Text>

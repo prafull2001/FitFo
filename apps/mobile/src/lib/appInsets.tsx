@@ -9,6 +9,8 @@ import {
 } from "react-native-safe-area-context";
 
 const DeviceInsetsContext = createContext<EdgeInsets | null>(null);
+const DEFAULT_SCREEN_BOTTOM_GAP = 16;
+const ZERO_INSETS: EdgeInsets = { top: 0, bottom: 0, left: 0, right: 0 };
 
 /**
  * Mount **outside** the root SafeAreaView so window insets are captured before
@@ -79,8 +81,14 @@ export function AppShellInsets({ children }: { children: React.ReactNode }) {
 /** Real window insets — use instead of useSafeAreaInsets() inside RN <Modal> content. */
 export function useDeviceInsets(): EdgeInsets {
   const device = useContext(DeviceInsetsContext);
-  const fallback = useSafeAreaInsets();
-  return device ?? fallback;
+  if (device) {
+    return device;
+  }
+  const providerInsets = useContext(SafeAreaInsetsContext);
+  if (providerInsets) {
+    return resolveDeviceInsets(providerInsets);
+  }
+  return initialWindowMetrics?.insets ?? ZERO_INSETS;
 }
 
 /** Raw status bar inset (no visual gap). */
@@ -98,4 +106,47 @@ export function useStatusBarInset(): number {
 export function useScreenTopInset(gap = 4): number {
   const statusBarInset = useStatusBarInset();
   return (Platform.OS === "ios" ? statusBarInset : 0) + gap;
+}
+
+/** Hook-free bottom inset for App shell code that renders above SafeAreaProvider. */
+export function resolveScreenBottomInset(gap = DEFAULT_SCREEN_BOTTOM_GAP): number {
+  const deviceBottom = initialWindowMetrics?.insets.bottom ?? 0;
+  return Math.max(deviceBottom, gap);
+}
+
+/**
+ * Bottom inset for sticky footers on full-screen flows (paywall, trial
+ * explainer, auth). Android edge-to-edge reports real insets on
+ * useDeviceInsets(); shell useSafeAreaInsets() is intentionally zeroed.
+ */
+export function useScreenBottomInset(gap = DEFAULT_SCREEN_BOTTOM_GAP): number {
+  const deviceBottom = useDeviceInsets().bottom;
+  if (Platform.OS === "android") {
+    return Math.max(deviceBottom, gap);
+  }
+  const shellInsets = useContext(SafeAreaInsetsContext);
+  const shellBottom = shellInsets?.bottom ?? 0;
+  return Math.max(shellBottom, gap);
+}
+
+/**
+ * Page wrapper for full-screen flows with sticky footers. On Android, pulls
+ * layout back to the physical bottom edge and re-applies nav-bar padding on
+ * the page so footer buttons stay tappable above the system navigation bar.
+ */
+export function useFullScreenFooterLayout(gap = DEFAULT_SCREEN_BOTTOM_GAP): {
+  pageStyle: { marginBottom?: number; paddingBottom?: number };
+  footerGap: number;
+} {
+  const bottomInset = useScreenBottomInset(gap);
+  if (Platform.OS !== "android") {
+    return { pageStyle: {}, footerGap: bottomInset };
+  }
+  return {
+    pageStyle: {
+      marginBottom: -bottomInset,
+      paddingBottom: bottomInset,
+    },
+    footerGap: gap,
+  };
 }

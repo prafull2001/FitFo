@@ -168,7 +168,11 @@ export function ScheduleDayCalendarPanel({
             onPress={handleConnectCalendar}
             style={({ pressed }) => [styles.connectLink, pressed ? styles.inlineLinkPressed : null]}
           >
-            <Text style={styles.connectLinkText}>Connect your calendar to FitFo</Text>
+            <Text style={styles.connectLinkText}>
+              {isPro
+                ? "Connect your calendar to FitFo"
+                : "Connect calendar with Fitfo Pro"}
+            </Text>
           </Pressable>
         </>
       )}

@@ -15,7 +15,6 @@ import {
   StyleSheet,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text, TextInput } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
@@ -47,7 +46,7 @@ import {
   getProPitch,
   type UpgradePromptKey,
 } from "../lib/fitfoProContent";
-import { useScreenTopInset } from "../lib/appInsets";
+import { useFullScreenFooterLayout, useScreenTopInset } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
 
 type PlanKey = "annual" | "monthly";
@@ -167,7 +166,7 @@ export function PaywallScreen({
   const tracked = useRef(false);
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
-  const insets = useSafeAreaInsets();
+  const { pageStyle, footerGap } = useFullScreenFooterLayout(20);
   const topInset = useScreenTopInset(Platform.OS === "ios" ? 4 : 8);
   const handleBack = onBack ?? onBackToOnboarding;
   const handleContinueFreePress = onContinueFree ?? onBackToOnboarding;
@@ -604,7 +603,7 @@ export function PaywallScreen({
   }
 
   return (
-    <View style={styles.page}>
+    <View style={[styles.page, pageStyle]}>
       {showTopBar ? (
         <View
           style={[
@@ -632,7 +631,7 @@ export function PaywallScreen({
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: STICKY_FOOTER_SCROLL_PAD + Math.max(insets.bottom, 12) },
+          { paddingBottom: STICKY_FOOTER_SCROLL_PAD + footerGap },
         ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
@@ -933,10 +932,7 @@ export function PaywallScreen({
 
       <View
         pointerEvents="box-none"
-        style={[
-          styles.stickyFooter,
-          { paddingBottom: Math.max(insets.bottom, 20) + 8 },
-        ]}
+        style={[styles.stickyFooter, { paddingBottom: footerGap + 8 }]}
       >
         {selectedPackage ? (
           <View style={styles.trialBlockCompact}>

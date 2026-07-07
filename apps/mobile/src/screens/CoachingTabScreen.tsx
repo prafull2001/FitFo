@@ -70,6 +70,8 @@ interface CoachingTabScreenProps {
   hubLoading?: boolean;
   hubError?: string | null;
   onRefetchHub?: () => void;
+  /** When false, background refresh/polling is paused (tab not visible). */
+  tabActive?: boolean;
 }
 
 export function CoachingTabScreen({
@@ -103,9 +105,10 @@ export function CoachingTabScreen({
   hubLoading = false,
   hubError = null,
   onRefetchHub,
+  tabActive = true,
 }: CoachingTabScreenProps) {
   const theme = getTheme(themeMode);
-  const styles = createStyles(theme);
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const tabBarScrollPad = useTabBarScrollPadding();
   const hubHeaderLayout = useHubHeaderLayout();
   const { catalog: coachingCoaches } = useCoachingCoaches();
@@ -193,14 +196,14 @@ export function CoachingTabScreen({
 
   // Refresh when switching tabs — not on every parent re-render.
   useEffect(() => {
-    if (section !== "hub" && section !== "plan") {
+    if (!tabActive || (section !== "hub" && section !== "plan")) {
       return;
     }
     refreshAllRef.current();
-  }, [section]);
+  }, [section, tabActive]);
 
   useEffect(() => {
-    if (section !== "hub" && section !== "plan") {
+    if (!tabActive || (section !== "hub" && section !== "plan")) {
       return;
     }
     const preparing =
@@ -213,7 +216,7 @@ export function CoachingTabScreen({
       section === "plan" && preparing ? 15_000 : section === "hub" && preparing ? 20_000 : 30_000;
     const id = setInterval(() => refreshAllRef.current(), intervalMs);
     return () => clearInterval(id);
-  }, [me.program, planDelivery, section]);
+  }, [me.program, planDelivery, section, tabActive]);
 
   const showSectionNav = !hubImmersive;
 

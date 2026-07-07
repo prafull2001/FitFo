@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, type AppStateStatus } from "react-native";
 
+import { useEntitlements } from "../context/EntitlementsContext";
 import {
   connectCalendarSync,
   disconnectCalendarSync,
@@ -27,6 +28,7 @@ import {
 export type UseCalendarSyncStatus = CalendarSyncStatus | "loading";
 
 export function useCalendarSync() {
+  const { isPro } = useEntitlements();
   const [status, setStatus] = useState<UseCalendarSyncStatus>("loading");
   const [calendarName, setCalendarName] = useState<string | null>(null);
   const [calendarSummary, setCalendarSummary] = useState<string | null>(null);
@@ -99,8 +101,24 @@ export function useCalendarSync() {
     return () => subscription.remove();
   }, [refresh]);
 
+  useEffect(() => {
+    if (isPro || status !== "connected") {
+      return;
+    }
+    void disconnectCalendarSync().then(() => {
+      if (isMountedRef.current) {
+        setStatus("not_connected");
+        setCalendarSummary(null);
+        setSecondaryCalendarIdState(null);
+      }
+    });
+  }, [isPro, status]);
+
   const connect = useCallback(
     async (calendarId?: string | null) => {
+      if (!isPro) {
+        return false;
+      }
       setIsConnecting(true);
       setError(null);
       try {
@@ -128,7 +146,7 @@ export function useCalendarSync() {
         }
       }
     },
-    [refresh],
+    [isPro, refresh],
   );
 
   const disconnect = useCallback(async () => {
@@ -144,14 +162,22 @@ export function useCalendarSync() {
   }, [refresh]);
 
   const updateAddMode = useCallback(async (mode: CalendarAddMode) => {
+    if (!isPro) {
+      return;
+    }
     await setCalendarAddMode(mode);
     if (isMountedRef.current) {
       setAddModeState(mode);
     }
   }, []);
 
+  }, [isPro]);
+
   const selectCalendar = useCallback(
     async (calendarId: string) => {
+      if (!isPro) {
+        return false;
+      }
       const trimmed = calendarId.trim();
       if (!trimmed) {
         return false;
@@ -183,17 +209,20 @@ export function useCalendarSync() {
       await refresh();
       return true;
     },
-    [refresh],
+    [isPro, refresh],
   );
 
   const updateSecondaryCalendar = useCallback(
     async (calendarId: string | null) => {
+      if (!isPro) {
+        return;
+      }
       await setSecondaryCalendarId(calendarId);
       if (isMountedRef.current) {
         setSecondaryCalendarIdState(calendarId);
       }
     },
-    [],
+    [isPro],
   );
 
   const openAccountSettings = useCallback(async () => {
@@ -209,8 +238,12 @@ export function useCalendarSync() {
     await refresh({ requestPermission: true });
   }, [refresh]);
 
+  const effectiveStatus: UseCalendarSyncStatus =
+    !isPro && status === "connected" ? "not_connected" : status;
+
   return {
-    status,
+    status: effectiveStatus,
+    isProLocked: !isPro,
     calendarName,
     calendarSummary,
     addMode,

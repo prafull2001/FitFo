@@ -16,6 +16,7 @@ import { useScreenTopInset } from "../lib/appInsets";
 import { AppleHealthCard } from "../components/AppleHealthCard";
 import { CalendarSyncCard } from "../components/CalendarSyncCard";
 import { CalendarSettingsScreen } from "./CalendarSettingsScreen";
+import { useEntitlements } from "../context/EntitlementsContext";
 import { DeleteAccountConfirmModal } from "../components/DeleteAccountConfirmModal";
 import { SignInMethodsModal } from "../components/SignInMethodsModal";
 import { UsernameEditModal } from "../components/profile/UsernameEditModal";
@@ -244,6 +245,7 @@ export function SettingsScreen({
   const tabBarScrollPad = useTabBarScrollPadding();
   const topInset = useScreenTopInset(4);
   const posthog = usePostHog();
+  const { isPro, promptUpgrade } = useEntitlements();
   const { isLanguageUpdating, language, setLanguage } = useLocalization();
 
   const theme = getTheme(themeMode);
@@ -260,11 +262,16 @@ export function SettingsScreen({
   );
 
   useEffect(() => {
-    if (openCalendarSettingsOnMount) {
-      setIsCalendarSettingsOpen(true);
-      onCalendarSettingsOpened?.();
+    if (!openCalendarSettingsOnMount) {
+      return;
     }
-  }, [openCalendarSettingsOnMount, onCalendarSettingsOpened]);
+    onCalendarSettingsOpened?.();
+    if (!isPro) {
+      promptUpgrade("calendar_sync");
+      return;
+    }
+    setIsCalendarSettingsOpen(true);
+  }, [isPro, openCalendarSettingsOnMount, onCalendarSettingsOpened, promptUpgrade]);
 
   const handleSuggestFeatures = () => {
     openFeatureSuggestion((event) => posthog.capture(event));

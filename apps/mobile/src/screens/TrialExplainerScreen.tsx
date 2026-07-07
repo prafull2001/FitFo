@@ -11,7 +11,6 @@ import {
   StyleSheet,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
@@ -22,7 +21,7 @@ import {
   BILLED_THROUGH,
   MANAGE_SUBSCRIPTIONS_PATH,
 } from "../lib/storeCopy";
-import { useScreenTopInset } from "../lib/appInsets";
+import { useFullScreenFooterLayout, useScreenTopInset } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
 
 interface TrialExplainerScreenProps {
@@ -73,7 +72,7 @@ export function TrialExplainerScreen({
   const tracked = useRef(false);
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
-  const insets = useSafeAreaInsets();
+  const { pageStyle, footerGap } = useFullScreenFooterLayout();
   const topInset = useScreenTopInset(Platform.OS === "ios" ? 8 : 12);
 
   useEffect(() => {
@@ -85,13 +84,13 @@ export function TrialExplainerScreen({
   }, [posthog]);
 
   return (
-    <View style={styles.page}>
+    <View style={[styles.page, pageStyle]}>
       <ScrollView
         bounces={false}
         contentContainerStyle={[
           styles.scrollContent,
           {
-            paddingBottom: FOOTER_SCROLL_PAD + Math.max(insets.bottom, 12),
+            paddingBottom: FOOTER_SCROLL_PAD + footerGap,
             paddingTop: topInset,
           },
         ]}
@@ -172,10 +171,7 @@ export function TrialExplainerScreen({
 
       <View
         pointerEvents="box-none"
-        style={[
-          styles.footer,
-          { paddingBottom: Math.max(insets.bottom, 16) + 8 },
-        ]}
+        style={[styles.footer, { paddingBottom: footerGap + 8 }]}
       >
         <Pressable
           accessibilityRole="button"

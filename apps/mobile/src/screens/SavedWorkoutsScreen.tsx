@@ -9,13 +9,13 @@ import {
   } from "react";
 import {
   Alert,
+  FlatList,
   Image,
   Platform,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
-  UIManager,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -548,8 +548,8 @@ function normalizeScheduledDateKey(raw: string): string {
   return raw;
 }
 
-const CALENDAR_DAYS_BACK = 90;
-const CALENDAR_DAYS_FORWARD = 90;
+const CALENDAR_DAYS_BACK = 45;
+const CALENDAR_DAYS_FORWARD = 45;
 const CALENDAR_TOTAL_DAYS = CALENDAR_DAYS_BACK + 1 + CALENDAR_DAYS_FORWARD;
 
 function nextScheduledWorkout(
@@ -997,7 +997,7 @@ export function SavedWorkoutsScreen({
   const tabBarScrollPad = useTabBarScrollPadding();
   const hubHeaderLayout = useHubHeaderLayout();
   const theme = getTheme(themeMode);
-  const styles = createStyles(theme);
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const accent = getBrandAccent(theme);
   const scrollViewRef = useRef<ScrollView | null>(null);
   const [pullRefreshing, setPullRefreshing] = useState(false);
@@ -1022,14 +1022,8 @@ export function SavedWorkoutsScreen({
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const hubBottomPanelMinHeight = Math.round(Math.max(280, screenHeight * 0.38));
   const hubBottomInset = tabBarScrollPad + 8;
-  const calendarStripRef = useRef<ScrollView>(null);
+  const calendarStripRef = useRef<FlatList<Date>>(null);
   const [selectedDate, setSelectedDate] = useState<string>(todayIso);
-
-  useEffect(() => {
-    if (Platform.OS === "android") {
-      UIManager.setLayoutAnimationEnabledExperimental?.(true);
-    }
-  }, []);
 
   const handlePullToRefresh = () => {
     if (!onPullToRefresh || pullRefreshing) {
@@ -1117,7 +1111,7 @@ export function SavedWorkoutsScreen({
   useEffect(() => {
     const x = (CALENDAR_DAYS_BACK - 1) * calendarStripItemWidth;
     const id = setTimeout(() => {
-      calendarStripRef.current?.scrollTo({ x, animated: false });
+      calendarStripRef.current?.scrollToOffset({ offset: x, animated: false });
     }, 80);
     return () => clearTimeout(id);
   }, [calendarStripItemWidth]);
@@ -1128,10 +1122,89 @@ export function SavedWorkoutsScreen({
       if (dayIndex < 0) {
         return;
       }
-      const x = Math.max(0, (dayIndex - 3) * calendarStripItemWidth);
-      calendarStripRef.current?.scrollTo({ x, animated });
+      calendarStripRef.current?.scrollToIndex({
+        index: Math.max(0, dayIndex - 3),
+        animated,
+        viewPosition: 0,
+      });
     },
-    [allCalendarDays, calendarStripItemWidth],
+    [allCalendarDays],
+  );
+
+  const getCalendarDayLayout = useCallback(
+    (_: ArrayLike<Date> | null | undefined, index: number) => ({
+      length: calendarStripItemWidth,
+      offset: calendarStripItemWidth * index,
+      index,
+    }),
+    [calendarStripItemWidth],
+  );
+
+  const renderCalendarDay = useCallback(
+    ({ item: day }: { item: Date }) => {
+      const iso = toIsoDate(day);
+      const isSelected = selectedDate === iso;
+      const isToday = iso === todayIso;
+      const hasWorkout =
+        (scheduledByDate.get(iso) || []).length > 0 ||
+        (completedByDate.get(iso) || []).length > 0;
+      return (
+        <Pressable
+          onPress={() => setSelectedDate(iso)}
+          accessibilityRole="button"
+          style={[styles.stripDayButton, { width: calendarStripItemWidth }]}
+        >
+          <Text
+            style={[
+              styles.stripDayLetter,
+              isToday && styles.stripDayLetterToday,
+              isSelected && styles.stripDayLetterSelected,
+            ]}
+          >
+            {DAY_LABELS[day.getDay()][0]}
+          </Text>
+          <View
+            style={[
+              styles.stripDayCircle,
+              isToday && styles.stripDayCircleToday,
+              isSelected && { backgroundColor: accent },
+            ]}
+          >
+            <Text
+              style={[
+                styles.stripDayNumber,
+                isToday && styles.stripDayNumberToday,
+                isSelected && styles.stripDayNumberSelected,
+              ]}
+            >
+              {day.getDate()}
+            </Text>
+          </View>
+          {isSelected || hasWorkout ? (
+            <View
+              style={[
+                styles.stripDayDot,
+                {
+                  backgroundColor: isSelected ? accent : theme.colors.textMuted,
+                },
+              ]}
+            />
+          ) : (
+            <View style={styles.stripDayDotPlaceholder} />
+          )}
+        </Pressable>
+      );
+    },
+    [
+      accent,
+      completedByDate,
+      calendarStripItemWidth,
+      scheduledByDate,
+      selectedDate,
+      styles,
+      theme.colors.textMuted,
+      todayIso,
+    ],
   );
 
   const isViewingToday = selectedDate === todayIso;
@@ -1442,74 +1515,27 @@ export function SavedWorkoutsScreen({
           </View>
 
           <View style={styles.calendarCluster}>
-            <ScrollView
+            <FlatList
               ref={calendarStripRef}
               horizontal
+              data={allCalendarDays}
+              keyExtractor={(day) => toIsoDate(day)}
+              renderItem={renderCalendarDay}
+              getItemLayout={getCalendarDayLayout}
+              initialNumToRender={14}
+              maxToRenderPerBatch={14}
+              windowSize={7}
+              removeClippedSubviews={Platform.OS === "android"}
               showsHorizontalScrollIndicator={false}
               style={styles.calendarStrip}
               contentContainerStyle={styles.calendarStripContent}
-            >
-              {allCalendarDays.map((day) => {
-                const iso = toIsoDate(day);
-                const isSelected = selectedDate === iso;
-                const isToday = iso === todayIso;
-                const hasWorkout =
-                  (scheduledByDate.get(iso) || []).length > 0 ||
-                  (completedByDate.get(iso) || []).length > 0;
-                return (
-                  <Pressable
-                    key={iso}
-                    onPress={() => setSelectedDate(iso)}
-                    accessibilityRole="button"
-                    style={[
-                      styles.stripDayButton,
-                      { width: calendarStripItemWidth },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.stripDayLetter,
-                        isToday && styles.stripDayLetterToday,
-                        isSelected && styles.stripDayLetterSelected,
-                      ]}
-                    >
-                      {DAY_LABELS[day.getDay()][0]}
-                    </Text>
-                    <View
-                      style={[
-                        styles.stripDayCircle,
-                        isToday && styles.stripDayCircleToday,
-                        isSelected && { backgroundColor: accent },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.stripDayNumber,
-                          isToday && styles.stripDayNumberToday,
-                          isSelected && styles.stripDayNumberSelected,
-                        ]}
-                      >
-                        {day.getDate()}
-                      </Text>
-                    </View>
-                    {isSelected || hasWorkout ? (
-                      <View
-                        style={[
-                          styles.stripDayDot,
-                          {
-                            backgroundColor: isSelected
-                              ? accent
-                              : theme.colors.textMuted,
-                          },
-                        ]}
-                      />
-                    ) : (
-                      <View style={styles.stripDayDotPlaceholder} />
-                    )}
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
+              onScrollToIndexFailed={({ index }) => {
+                calendarStripRef.current?.scrollToOffset({
+                  offset: index * calendarStripItemWidth,
+                  animated: false,
+                });
+              }}
+            />
           </View>
         </View>
       </View>
