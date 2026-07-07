@@ -1668,11 +1668,27 @@ export default function App() {
   // "Keep using Fitfo free" on the Pro screen: enter the app without paying.
   const handleContinueFree = useCallback(() => {
     setFreeAppAccessGranted(true);
+    setIsUpgradePaywallVisible(false);
     if (freeAccessStorageKey) {
       void AsyncStorage.setItem(freeAccessStorageKey, "1").catch(() => undefined);
     }
     posthog.capture("paywall_continue_free_to_app");
   }, [freeAccessStorageKey, posthog]);
+
+  const handlePaywallBackToExplainer = useCallback(() => {
+    setHasSeenTrialExplainer(false);
+    if (trialExplainerStorageKey) {
+      void AsyncStorage.removeItem(trialExplainerStorageKey).catch(() => undefined);
+    }
+    posthog.capture("paywall_back_to_explainer");
+  }, [posthog, trialExplainerStorageKey]);
+
+  const handleDismissUpgradePaywall = useCallback(() => {
+    setIsUpgradePaywallVisible(false);
+    posthog.capture("upgrade_prompt_dismissed", {
+      reason: upgradePromptKey,
+    });
+  }, [posthog, upgradePromptKey]);
 
   /** Purchase, restore, or creator-code unlock — exit paywall and enter the app. */
   const handlePaywallUnlocked = useCallback(() => {
@@ -8345,7 +8361,7 @@ export default function App() {
     }
 
     if (!hasAppAccess && hasSeenTrialExplainer) {
-      handleContinueFree();
+      handlePaywallBackToExplainer();
       return true;
     }
 
@@ -8366,10 +8382,7 @@ export default function App() {
       return true;
     }
     if (isUpgradePaywallVisible) {
-      setIsUpgradePaywallVisible(false);
-      posthog.capture("upgrade_prompt_dismissed", {
-        reason: upgradePromptKey,
-      });
+      handleDismissUpgradePaywall();
       return true;
     }
     if (coachProUnlock != null) {
@@ -8557,12 +8570,13 @@ export default function App() {
     handleCancellationFeedbackClose,
     handleCloseAddWorkout,
     handleCloseScheduleAgain,
-    handleContinueFree,
     handleContinuePostPaywallInvite,
     handleDismissFirstHubTip,
     handleDismissIntakeReview,
     handleDismissPostPaywallWelcome,
+    handleDismissUpgradePaywall,
     handleDismissWelcomeBack,
+    handlePaywallBackToExplainer,
     hasAppAccess,
     hasSeenTrialExplainer,
     hubQuickAccessBaseVisible,
@@ -8886,7 +8900,8 @@ export default function App() {
                 accessToken={accessToken}
                 error={revenueCat.error}
                 isLoading={revenueCat.isLoading}
-                onBackToOnboarding={handleContinueFree}
+                onBack={handlePaywallBackToExplainer}
+                onContinueFree={handleContinueFree}
                 onCreatorPassRedeemed={handleCreatorPassRedeemed}
                 onManageSubscription={handleManageSubscription}
                 onPurchasePackage={revenueCat.purchasePackage}
@@ -9507,12 +9522,8 @@ export default function App() {
             accessToken={accessToken}
             error={revenueCat.error}
             isLoading={revenueCat.isLoading}
-            onBackToOnboarding={() => {
-              setIsUpgradePaywallVisible(false);
-              posthog.capture("upgrade_prompt_dismissed", {
-                reason: upgradePromptKey,
-              });
-            }}
+            onBack={handleDismissUpgradePaywall}
+            onContinueFree={handleDismissUpgradePaywall}
             onCreatorPassRedeemed={handleCreatorPassRedeemed}
             onManageSubscription={handleManageSubscription}
             onPurchasePackage={revenueCat.purchasePackage}
@@ -9700,12 +9711,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: theme.colors.background,
     },
     upgradePaywallOverlay: {
-      position: "absolute",
-      top: 0,
-      left: 0,
-      right: 0,
-      bottom: 0,
-      zIndex: 60,
       backgroundColor: theme.colors.background,
+      bottom: 0,
+      flex: 1,
+      left: 0,
+      position: "absolute",
+      right: 0,
+      top: 0,
+      zIndex: 60,
     },
   });

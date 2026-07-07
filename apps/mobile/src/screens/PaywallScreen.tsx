@@ -76,7 +76,11 @@ interface PaywallScreenProps {
   onRestorePurchases: () => Promise<boolean>;
   /** Called when entitlements unlock (success or restore). Parent should refresh + route Home. */
   onUnlocked: () => void;
-  /** Returns to the required onboarding / Pro explainer before checkout. */
+  /** Top-bar back action (e.g. dismiss overlay or return to explainer). */
+  onBack?: () => void;
+  /** Skip checkout and keep using the free app. */
+  onContinueFree?: () => void;
+  /** @deprecated Prefer `onBack` / `onContinueFree`. */
   onBackToOnboarding?: () => void;
   /**
    * Contextual headline/subtitle when the paywall is opened from a soft gate
@@ -90,6 +94,7 @@ interface PaywallScreenProps {
 
 const FALLBACK_ANNUAL_PRICE = "$39.99";
 const FALLBACK_MONTHLY_PRICE = "$5.99";
+const STICKY_FOOTER_SCROLL_PAD = 196;
 
 function toPriceNumber(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) {
@@ -148,6 +153,8 @@ export function PaywallScreen({
   isLoading = false,
   onManageSubscription,
   onCreatorPassRedeemed,
+  onBack,
+  onContinueFree,
   onBackToOnboarding,
   onPurchasePackage,
   onRestorePurchases,
@@ -162,6 +169,10 @@ export function PaywallScreen({
   const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
   const topInset = useScreenTopInset(Platform.OS === "ios" ? 4 : 8);
+  const handleBack = onBack ?? onBackToOnboarding;
+  const handleContinueFreePress = onContinueFree ?? onBackToOnboarding;
+  const showTopBar = Boolean(handleBack);
+  const showContinueFree = Boolean(handleContinueFreePress);
   const proPitch = useMemo(() => {
     const base = getProPitch(reasonKey ?? "generic");
     if (!reason) {
@@ -594,7 +605,7 @@ export function PaywallScreen({
 
   return (
     <View style={styles.page}>
-      {onBackToOnboarding ? (
+      {showTopBar ? (
         <View
           style={[
             styles.topBar,
@@ -605,7 +616,7 @@ export function PaywallScreen({
             accessibilityLabel="Back"
             accessibilityRole="button"
             hitSlop={12}
-            onPress={onBackToOnboarding}
+            onPress={handleBack}
             style={({ pressed }) => [
               styles.backButton,
               pressed ? styles.backButtonPressed : null,
@@ -619,7 +630,10 @@ export function PaywallScreen({
       ) : null}
 
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: STICKY_FOOTER_SCROLL_PAD + Math.max(insets.bottom, 12) },
+        ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         style={styles.scroll}
@@ -965,14 +979,13 @@ export function PaywallScreen({
           <Text style={styles.ctaSubLabel}>{ctaSubLabel}</Text>
         ) : null}
 
-        {onBackToOnboarding ? (
+        {showContinueFree ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Keep using Fitfo free"
-            disabled={busy}
             onPress={() => {
               posthog.capture("paywall_continue_free");
-              onBackToOnboarding();
+              handleContinueFreePress?.();
             }}
             style={({ pressed }) => [
               styles.continueFree,
@@ -990,37 +1003,43 @@ export function PaywallScreen({
 const createStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
     page: {
-      flex: 1,
       backgroundColor: theme.colors.background,
+      flex: 1,
     },
     scroll: {
       flex: 1,
+      flexShrink: 1,
     },
     scrollContent: {
+      gap: 12,
       paddingHorizontal: 22,
-      paddingTop: 12,
-      paddingBottom: 24,
-      gap: 14,
+      paddingTop: 10,
     },
     stickyFooter: {
+      backgroundColor: theme.colors.background,
+      borderTopColor: theme.colors.borderSoft,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      elevation: 8,
+      flexShrink: 0,
+      gap: 8,
+      paddingBottom: 16,
       paddingHorizontal: 22,
       paddingTop: 12,
-      paddingBottom: 16,
-      gap: 8,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: theme.colors.borderSoft,
-      backgroundColor: theme.colors.background,
+      zIndex: 2,
     },
     trialBlockCompact: {
       gap: 2,
       paddingBottom: 2,
     },
     topBar: {
-      flexDirection: "row",
       alignItems: "center",
+      backgroundColor: theme.colors.background,
+      elevation: 8,
+      flexDirection: "row",
+      flexShrink: 0,
       justifyContent: "space-between",
-      paddingHorizontal: 8,
       paddingBottom: 4,
+      paddingHorizontal: 8,
       zIndex: 2,
     },
     backButton: {
@@ -1103,10 +1122,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       textAlign: "center",
     },
     creatorCodeBlock: {
-      gap: 8,
-      paddingHorizontal: 12,
-      paddingVertical: 12,
-      borderRadius: 16,
+      gap: 6,
+      paddingHorizontal: 10,
+      paddingVertical: 10,
+      borderRadius: 14,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
       backgroundColor:
