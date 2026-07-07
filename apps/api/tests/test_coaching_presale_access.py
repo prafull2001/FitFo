@@ -23,10 +23,10 @@ def _db(**overrides):
         "coaching_coaches": [
             {
                 "id": "coach-jesse",
-                "handle": "jesse_wilson7",
+                "handle": "jesse",
                 "name": "Jesse Wilson",
                 "brand_name": "Jesse Wilson",
-                "email": "jesse@fitfo.app",
+                "email": "jessekwilson7@gmail.com",
             }
         ],
         "coaching_communities": [],
@@ -42,6 +42,7 @@ class PresaleAccessCodeTests(unittest.TestCase):
     def test_prefix_for_jesse(self):
         from app.services import coaching_presale_access as access
 
+        self.assertEqual(access.prefix_for_coach({"handle": "jesse"}), "JW")
         self.assertEqual(access.prefix_for_coach({"handle": "jesse_wilson7"}), "JW")
 
     def test_issue_access_code_matches_ten_digit_phone(self):

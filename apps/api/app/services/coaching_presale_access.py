@@ -23,7 +23,9 @@ _CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 _CODE_BODY_LEN = 6
 
 # Explicit coach handle → access-code prefix. Add new coaches here as they launch.
+# Handles must match coaching_coaches.handle (Jesse's row is "jesse").
 COACH_ACCESS_PREFIX_BY_HANDLE: dict[str, str] = {
+    "jesse": "JW",
     "jesse_wilson7": "JW",
 }
 
