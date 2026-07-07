@@ -20,24 +20,19 @@ platform :ios, podfile_properties['ios.deploymentTarget'] || '16.4'
 
 prepare_react_native_project!
 
+mobile_app_root = File.expand_path('../apps/mobile', __dir__)
+autolinking_config = File.expand_path('../scripts/root-ios-autolinking-config.js', __dir__)
+
 target 'Fitfo' do
   use_expo_modules!
 
-  if ENV['EXPO_USE_COMMUNITY_AUTOLINKING'] == '1'
-    config_command = ['node', '-e', "process.argv=['', '', 'config'];require('@react-native-community/cli').run()"];
-  else
-    config_command = [
-      'node',
-      '--no-warnings',
-      '--eval',
-      'require(\'expo/bin/autolinking\')',
-      'expo-modules-autolinking',
-      'react-native-config',
-      '--json',
-      '--platform',
-      'ios'
-    ]
-  end
+  # Google Sign-In: AppCheckCore needs modular headers on these deps (Expo static pods).
+  pod 'AppCheckCore', '11.2.0', :modular_headers => true
+  pod 'GoogleUtilities/Environment', :modular_headers => true
+  pod 'GoogleUtilities/UserDefaults', :modular_headers => true
+  pod 'RecaptchaInterop', :modular_headers => true
+
+  config_command = ['node', autolinking_config]
 
   config = use_native_modules!(config_command)
 
@@ -45,10 +40,10 @@ target 'Fitfo' do
   use_frameworks! :linkage => ENV['USE_FRAMEWORKS'].to_sym if ENV['USE_FRAMEWORKS']
 
   use_react_native!(
-    :path => config[:reactNativePath],
+    :path => '../node_modules/react-native',
     :hermes_enabled => podfile_properties['expo.jsEngine'] == nil || podfile_properties['expo.jsEngine'] == 'hermes',
-    # An absolute path to your application root.
-    :app_path => "#{Pod::Config.instance.installation_root}/..",
+    # Link native modules from the mobile app package, not the monorepo root.
+    :app_path => mobile_app_root,
     :privacy_file_aggregation_enabled => podfile_properties['apple.privacyManifestAggregationEnabled'] != 'false',
   )
 

@@ -7,7 +7,7 @@
     "icon": "./apps/mobile/assets/vector-no-bg.png",
     "scheme": "fitfo",
     "userInterfaceStyle": "light",
-    "newArchEnabled": false,
+    "newArchEnabled": true,
     "splash": {
       "image": "./apps/mobile/assets/vector-no-bg.png",
       "resizeMode": "contain",

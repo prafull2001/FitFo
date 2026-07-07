@@ -1,5 +1,8 @@
 {
   "expo.jsEngine": "hermes",
   "EX_DEV_CLIENT_NETWORK_INSPECTOR": "true",
-  "newArchEnabled": "false"
+  "newArchEnabled": "true",
+  "ios.deploymentTarget": "16.4",
+  "ios.buildReactNativeFromSource": "true",
+  "apple.extraPods": "[{\"name\":\"AppCheckCore\",\"version\":\"11.2.0\",\"modularHeaders\":true},{\"name\":\"GoogleUtilities/Environment\",\"modularHeaders\":true},{\"name\":\"GoogleUtilities/UserDefaults\",\"modularHeaders\":true},{\"name\":\"RecaptchaInterop\",\"modularHeaders\":true}]"
 }
