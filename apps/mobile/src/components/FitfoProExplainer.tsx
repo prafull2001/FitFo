@@ -35,7 +35,9 @@ export function FitfoProExplainer({
             <View style={styles.tableHeader}>
               <View style={styles.featureHeaderCell} />
               <Text style={styles.freeHeaderCell}>Free</Text>
-              <Text style={styles.proHeaderCell}>Pro</Text>
+              <View style={styles.proColumnWrap}>
+                <Text style={styles.proHeaderCell}>Pro</Text>
+              </View>
             </View>
             {FREE_VS_PRO_ROWS.map((row, index) => (
               <View
@@ -51,9 +53,11 @@ export function FitfoProExplainer({
                 <Text numberOfLines={2} style={styles.freeCell}>
                   {row.free}
                 </Text>
-                <Text numberOfLines={2} style={styles.proCell}>
-                  {row.pro}
-                </Text>
+                <View style={styles.proColumnWrap}>
+                  <Text numberOfLines={2} style={styles.proCell}>
+                    {row.pro}
+                  </Text>
+                </View>
               </View>
             ))}
           </View>
@@ -63,8 +67,8 @@ export function FitfoProExplainer({
   );
 }
 
-const PRO_COLUMN_WIDTH = "31%";
-const FREE_COLUMN_WIDTH = "24%";
+const PRO_COLUMN_WIDTH = "36%";
+const FREE_COLUMN_WIDTH = "22%";
 
 const createStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
@@ -128,12 +132,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       width: PRO_COLUMN_WIDTH,
     },
     tableHeader: {
-      alignItems: "center",
+      alignItems: "flex-start",
       borderBottomColor: theme.colors.borderSoft,
       borderBottomWidth: StyleSheet.hairlineWidth,
       flexDirection: "row",
       paddingHorizontal: 12,
-      paddingVertical: 7,
+      paddingVertical: 8,
     },
     featureHeaderCell: {
       flex: 1,
@@ -145,9 +149,17 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 10,
       fontWeight: "700",
       letterSpacing: 0.7,
+      paddingRight: 6,
       textAlign: "center",
       textTransform: "uppercase",
       width: FREE_COLUMN_WIDTH,
+    },
+    proColumnWrap: {
+      justifyContent: "center",
+      minHeight: 16,
+      paddingLeft: 14,
+      paddingRight: 8,
+      width: PRO_COLUMN_WIDTH,
     },
     proHeaderCell: {
       color: theme.colors.primary,
@@ -155,18 +167,17 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 10,
       fontWeight: "700",
       letterSpacing: 0.7,
-      textAlign: "center",
+      textAlign: "left",
       textTransform: "uppercase",
-      width: PRO_COLUMN_WIDTH,
     },
     tableRow: {
-      alignItems: "center",
+      alignItems: "flex-start",
       borderBottomColor: theme.colors.borderSoft,
       borderBottomWidth: StyleSheet.hairlineWidth,
       flexDirection: "row",
-      minHeight: 34,
+      minHeight: 36,
       paddingHorizontal: 12,
-      paddingVertical: 7,
+      paddingVertical: 8,
     },
     tableRowLast: {
       borderBottomWidth: 0,
@@ -180,7 +191,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       letterSpacing: -0.1,
       lineHeight: 16,
       minWidth: 0,
-      paddingRight: 8,
+      paddingRight: 6,
+      paddingTop: 1,
     },
     freeCell: {
       color: theme.colors.textMuted,
@@ -188,16 +200,17 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 12,
       fontWeight: "600",
       lineHeight: 15,
+      paddingRight: 6,
+      paddingTop: 1,
       textAlign: "center",
       width: FREE_COLUMN_WIDTH,
     },
     proCell: {
       color: theme.colors.textPrimary,
       fontFamily: "Satoshi-Bold",
-      fontSize: 12,
+      fontSize: 11.5,
       fontWeight: "700",
       lineHeight: 15,
-      textAlign: "center",
-      width: PRO_COLUMN_WIDTH,
+      textAlign: "left",
     },
   });
