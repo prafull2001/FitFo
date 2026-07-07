@@ -23,6 +23,61 @@ ROLE_COMPOUND = "compound"  # remaining multi-joint work
 ROLE_ISOLATION = "isolation"
 
 
+# ── Failure protocol (global programming default) ─────────────────────────────
+# Every working exercise runs 2 sets, and every set is taken to failure. Reps are
+# kept low and capped so failure lands inside a hard, productive range:
+#   • compounds (main + secondary multi-joint):        3-6 reps
+#   • accessories / isolation:                         6-8 reps
+#   • fast-recovering small muscles (calves, lateral   6-10 reps
+#     raises and similar delt work):
+# Nothing is ever prescribed above ``FAILURE_MAX_REPS`` reps.
+FAILURE_SETS = 2
+FAILURE_MAX_REPS = 10
+FAILURE_COMPOUND_REPS = "3-6"
+FAILURE_ACCESSORY_REPS = "6-8"
+FAILURE_SMALL_ISOLATION_REPS = "6-10"
+
+# Small muscles that recover fast enough to earn the wider (6-10) window.
+FAILURE_SMALL_ISOLATION_GROUPS = frozenset({
+    "lateral_raise", "cable_lateral_raise", "rear_delt", "calf", "calves",
+})
+
+
+def failure_reps(role: str, substitution_group: str = "") -> str:
+    """Rep range for the failure protocol, by slot role / muscle group."""
+    if role in (ROLE_MAIN, ROLE_COMPOUND):
+        return FAILURE_COMPOUND_REPS
+    if (substitution_group or "").strip().lower() in FAILURE_SMALL_ISOLATION_GROUPS:
+        return FAILURE_SMALL_ISOLATION_REPS
+    return FAILURE_ACCESSORY_REPS
+
+
+def cap_reps(reps: str, max_reps: int = FAILURE_MAX_REPS) -> str:
+    """Clamp a rep prescription so neither end exceeds ``max_reps``."""
+    s = str(reps or "").strip()
+    if not s:
+        return FAILURE_ACCESSORY_REPS
+    if "-" in s:
+        lo, _, hi = s.partition("-")
+        lo, hi = lo.strip(), hi.strip()
+        if lo.isdigit() and hi.isdigit():
+            hi_i = min(int(hi), max_reps)
+            lo_i = min(int(lo), hi_i)
+            return f"{lo_i}-{hi_i}"
+        return s
+    if s.isdigit():
+        return str(min(int(s), max_reps))
+    return s  # AMRAP / free text left untouched
+
+
+def failure_note(sets: int | str, reps: str) -> str:
+    """The standard coach note: both sets to failure, inside the rep range."""
+    return (
+        f"All {sets} sets to failure — that failure should land inside the "
+        f"{reps} rep range."
+    )
+
+
 @dataclass(frozen=True)
 class SlotRx:
     """Overrides for one slot role. ``None`` keeps the template's value."""

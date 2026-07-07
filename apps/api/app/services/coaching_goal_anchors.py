@@ -308,6 +308,7 @@ def build_detailed_exercise_note(
     progression_hint: str = "",
     cue: str = "",
     effort_text: str = "",
+    failure_protocol: bool = False,
     pain_severity: Optional[Mapping[str, str]] = None,
 ) -> str:
     """Compose a short, coach-voiced note: cue first, then effort, then only
@@ -322,7 +323,11 @@ def build_detailed_exercise_note(
     if cue:
         parts.append(_sentence(cue))
 
-    if effort_text:
+    if failure_protocol:
+        parts.append(
+            f"All {sets} sets to failure — that failure should land inside the {reps} rep range."
+        )
+    elif effort_text:
         parts.append(_sentence(effort_text))
     else:
         rir = _EXPERIENCE_RIR.get(experience_level, "1–2 reps in reserve")

@@ -488,21 +488,40 @@ def generate_week_from_blueprint(
     scheduled: list[dict] = []
     notes = list(adjustment_notes or [])
 
+    # Failure protocol carve-outs: deload/recovery weeks pull back to recover, and
+    # clients who can't yet gauge failure train in reserve until they learn.
+    knows_failure = profile.intensity_comfort != "does_not_know_failure"
+    deload_phase = label in {"Deload", "Recovery"}
+
     for di, bp in enumerate(blueprint_days):
         weekday = days_idx[di % len(days_idx)]
         ex_rows = []
         for j, ex in enumerate(bp["exercises"]):
-            sets = ex["sets"]
+            prehab = bool(ex.get("prehab"))
             role = str(ex.get("role") or (rx.ROLE_MAIN if j == 0 else rx.ROLE_COMPOUND))
-            if label in {"Deload", "Recovery"}:
-                sets = max(2, sets - 1)
-            elif drop_one_accessory and j > 0 and sets > 1 and not ex.get("weak_point_focus"):
-                sets = sets - 1
-            reps = _reps_for_week(
-                str(ex["reps"]), week, label,
-                simplify=simplify,
-                progression_mode=prescription.progression_mode,
-            )
+            group = str(ex.get("substitution_group") or "")
+            if prehab:
+                sets = ex["sets"]
+                if label in {"Deload", "Recovery"}:
+                    sets = max(2, sets - 1)
+                elif drop_one_accessory and j > 0 and sets > 1 and not ex.get("weak_point_focus"):
+                    sets = sets - 1
+                reps = _reps_for_week(
+                    str(ex["reps"]), week, label,
+                    simplify=simplify,
+                    progression_mode=prescription.progression_mode,
+                )
+            else:
+                # Failure protocol: 2 sets, low reps, every set to failure.
+                sets = rx.FAILURE_SETS
+                reps = rx.failure_reps(role, group)
+            to_failure = (not prehab) and knows_failure and (not deload_phase)
+            if to_failure:
+                effort = ""
+            elif deload_phase and not prehab and knows_failure:
+                effort = "Recovery week — hold the load and leave 2-3 reps in reserve on every set."
+            else:
+                effort = rx.effort_text(prescription, role, profile.intensity_comfort)
             # Anchor call-outs belong on the day's main lift only — a leg press
             # sharing the squat pattern is not "the anchor for your squat goal".
             is_anchor = role == rx.ROLE_MAIN and ga.is_anchor_pattern(
@@ -522,11 +541,12 @@ def generate_week_from_blueprint(
                 is_anchor_slot=is_anchor,
                 progression_hint=_progression_hint_for_week(week, label, notes, prescription) if j == 0 else "",
                 cue=str(ex.get("cue") or ex.get("notes") or ""),
-                effort_text=rx.effort_text(prescription, role, profile.intensity_comfort),
+                effort_text=effort,
+                failure_protocol=to_failure,
                 pain_severity=profile.pain_severity,
             )
             if ex.get("weak_point_focus"):
-                note = f"{note} Extra set here on purpose — this is one of your priority areas."
+                note = f"{note} This is one of your priority areas — bring your best effort and progress it first."
             ex_rows.append({
                 "name": ex["name"],
                 "exercise_id": ex["exercise_id"],

@@ -84,12 +84,14 @@ class Template:
 # ── Shared rule blocks (Jacob's system) ───────────────────────────────────────
 _DOUBLE_PROGRESSION = {
     "method": "double_progression",
-    "compound_rep_range": "5-9",
-    "isolation_rep_range": "8-12",
+    "sets_per_exercise": 2,
+    "compound_rep_range": "3-6",
+    "isolation_rep_range": "6-8 (6-10 on calves and lateral raises)",
     "rule": (
-        "Add reps each session; when all working sets hit the top of the range "
-        "with clean form, add the smallest load and reset to the bottom. Last set "
-        "to failure or within a rep of it."
+        "2 working sets per exercise, both taken to failure — that failure should "
+        "land inside the target rep range (nothing over 10 reps). When both sets hit "
+        "the top of the range with clean form, add the smallest load and reset to the "
+        "bottom."
     ),
     "fixed_order": True,
     "log_every_set": True,

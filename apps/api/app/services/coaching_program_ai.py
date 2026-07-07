@@ -27,6 +27,7 @@ from typing import Any, Mapping, Optional, Sequence
 import httpx
 
 from app.data import exercise_catalog as cat
+from app.services import coaching_goal_prescriptions as rx
 from app.services import openai_retry
 
 OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions"
@@ -53,7 +54,14 @@ SYSTEM_PROMPT = (
     "NOT default to upper/lower when full body, push/pull/legs, or a body-part "
     "split is more appropriate. You may ONLY use exercises from the EXERCISE "
     "LIBRARY provided, referencing them by their id. Never invent exercises or "
-    "ids. Return only valid JSON matching the schema. Do not include markdown."
+    "ids. "
+    "PROGRAMMING PROTOCOL (follow exactly): every exercise is 2 sets, and every "
+    "set is taken to failure. Keep reps low — compound lifts 3-6 reps, "
+    "accessory/isolation work 6-8 reps, and small fast-recovering muscles like "
+    "calves and lateral raises 6-10 reps. Never program more than 10 reps. Put "
+    "the compound lifts first each day. Every exercise's notes must state that "
+    "failure should fall inside the suggested rep range. "
+    "Return only valid JSON matching the schema. Do not include markdown."
 )
 
 _SCHEMA_BLOCK = """\
@@ -72,9 +80,9 @@ Return ONLY a JSON object with this exact shape (no markdown, no prose):
             {
               "exerciseId": string,   // MUST be an id from the EXERCISE LIBRARY
               "name": string,         // the library exercise name
-              "sets": number,         // 1-6
-              "reps": string,         // e.g. "8-10", "5", "AMRAP"
-              "notes": string | null  // tempo / RPE / cues / progression for this lift
+              "sets": number,         // always 2
+              "reps": string,         // compounds "3-6", accessories "6-8", calves/lat raises "6-10" (never over 10)
+              "notes": string | null  // cues + a line that failure should fall inside the rep range
             }
           ]
         }
@@ -88,9 +96,15 @@ Rules:
   of training days in EVERY week.
 - "exerciseId" MUST be an id from the EXERCISE LIBRARY below. If nothing fits,
   pick the closest library exercise rather than inventing one.
-- Keep sets between 1 and 6. Use 3-7 exercises per day.
-- Make the program PROGRESSIVE: vary intensity/volume week to week (e.g. add
-  load/reps, then a lighter deload) and reflect that in the week labels and notes.
+- Use 3-7 exercises per day and put the compound lifts first.
+- Every exercise is EXACTLY 2 sets, every set taken to failure.
+- Reps: compounds 3-6, accessories/isolation 6-8, small muscles like calves and
+  lateral raises 6-10. NEVER prescribe more than 10 reps.
+- Every exercise's "notes" must include a line telling the client that failure
+  should fall inside the suggested rep range.
+- Make the program PROGRESSIVE via load and reps within these ranges week to week
+  (add reps toward the top of the range, then add load and reset) and reflect that
+  in the week labels and notes.
 - Honor the training split: each day should focus the muscle groups that split
   implies, and day names should reflect it.
 - For push_pull_legs at 4 days/week, use four distinct sessions (e.g. Push, Pull,
@@ -606,6 +620,29 @@ def _clean_str(value: Any, *, limit: int) -> str:
     return ""
 
 
+def _default_failure_reps(entry: Optional[cat.ExerciseEntry], raw_ex: Mapping[str, Any]) -> str:
+    """Bucket a rep range for the failure protocol when the model omits reps."""
+    name = (entry.name if entry is not None else str(raw_ex.get("name") or "")).lower()
+    if any(k in name for k in ("calf", "calve", "lateral raise", "lat raise", "side raise")):
+        return rx.FAILURE_SMALL_ISOLATION_REPS
+    movement = getattr(entry, "movement", "") if entry is not None else ""
+    if movement == "compound":
+        return rx.FAILURE_COMPOUND_REPS
+    return rx.FAILURE_ACCESSORY_REPS
+
+
+def _with_failure_note(note: str, reps: str) -> str:
+    """Ensure the exercise note tells the client to hit failure inside the range."""
+    line = rx.failure_note(rx.FAILURE_SETS, reps)
+    base = (note or "").strip()
+    if not base:
+        return line
+    if "failure" in base.lower() and "range" in base.lower():
+        return base
+    sep = " " if base.endswith((".", "!", "?")) else ". "
+    return f"{base}{sep}{line}"
+
+
 def _resolve_exercise(raw: Mapping[str, Any]) -> Optional[cat.ExerciseEntry]:
     matched_id = raw.get("exerciseId")
     if isinstance(matched_id, str) and matched_id.strip():
@@ -660,24 +697,25 @@ def assemble_program(
                     entry = _resolve_exercise(raw_ex)
                     if entry is not None:
                         ex_name = entry.name
-                        default_sets = entry.default_sets
-                        default_reps = entry.default_reps
                     else:
                         ex_name = _clean_str(raw_ex.get("name"), limit=120)
                         if not ex_name:
                             continue
                         dropped += 1
-                        default_sets, default_reps = 3, 10
                     key = cat.normalize_name(ex_name)
                     if key in seen:
                         continue
                     seen.add(key)
+                    # Failure protocol: 2 sets, reps bucketed to the house scheme
+                    # (compounds 3-6, accessories 6-8, calves/lat raises 6-10), and
+                    # a note telling the client to hit failure inside the range.
+                    reps = _default_failure_reps(entry, raw_ex)
                     exercises.append(
                         {
                             "name": ex_name,
-                            "sets": str(_clamp_int(raw_ex.get("sets"), MIN_SETS, MAX_SETS, default_sets)),
-                            "reps": _clean_reps(raw_ex.get("reps") if raw_ex.get("reps") is not None else default_reps),
-                            "notes": _clean_str(raw_ex.get("notes"), limit=400),
+                            "sets": str(rx.FAILURE_SETS),
+                            "reps": reps,
+                            "notes": _with_failure_note(_clean_str(raw_ex.get("notes"), limit=400), reps),
                             **({"exercise_id": entry.id} if entry is not None else {}),
                         }
                     )
@@ -823,9 +861,9 @@ Return ONLY a JSON object with this exact shape (no markdown, no prose):
             {
               "exerciseId": string,   // MUST be an id from the EXERCISE LIBRARY
               "name": string,         // the library exercise name
-              "sets": number,         // 1-6
-              "reps": string,         // e.g. "3-5", "12-15", "AMRAP"
-              "notes": string | null  // tempo / RPE / cue / intent for this lift
+              "sets": number,         // always 2
+              "reps": string,         // compounds "3-6", accessories "6-8", calves/lat raises "6-10" (never over 10)
+              "notes": string | null  // cues + a line that failure should fall inside the rep range
             }
           ]
         }
@@ -842,8 +880,10 @@ Rules:
   instruction explicitly asks to add/remove weeks or days.
 - "exerciseId" MUST be an id from the EXERCISE LIBRARY below. If nothing fits,
   pick the closest available library exercise rather than inventing one.
-- Keep sets between 1 and 6. Interpret "heavy / low reps" as ~3-6 reps and
-  "light / high rep recovery" as ~12-15 reps unless the coach gives numbers.
+- Every exercise is 2 sets, every set to failure. Reps: compounds 3-6,
+  accessories/isolation 6-8, calves and lateral raises 6-10 — never over 10.
+- Every exercise's notes must include a line that failure should fall inside the
+  suggested rep range.
 - Respect the client's injuries, avoided exercises, and available equipment when
   choosing substitutions."""
 
@@ -1136,12 +1176,16 @@ def assemble_edited_weeks(raw_weeks: Any) -> tuple[list[dict], int]:
                 if key in seen:
                     continue
                 seen.add(key)
+                # Edits honor explicit coach set changes but still enforce the
+                # house rules: reps stay in the failure-protocol buckets (never over
+                # 10) and the note keeps the failure-inside-the-range guidance.
+                reps = _default_failure_reps(entry, raw_ex)
                 exercises.append(
                     {
                         "name": ex_name,
                         "sets": str(_clamp_int(raw_ex.get("sets"), MIN_SETS, MAX_SETS, default_sets)),
-                        "reps": _clean_reps(raw_ex.get("reps") if raw_ex.get("reps") is not None else default_reps),
-                        "notes": _clean_str(raw_ex.get("notes"), limit=400),
+                        "reps": reps,
+                        "notes": _with_failure_note(_clean_str(raw_ex.get("notes"), limit=400), reps),
                         **({"exercise_id": entry.id} if entry is not None else {}),
                     }
                 )

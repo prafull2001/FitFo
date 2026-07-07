@@ -57,8 +57,10 @@ class StrengthPrescriptionTests(unittest.TestCase):
         draft = _draft(_p(goal="get_stronger"))
         first_day = draft.weeks[0]["workouts"][0]["exercises"]
         main = first_day[0]
-        self.assertEqual(main["reps"], "3-5")
-        self.assertEqual(main["sets"], "4")  # template 3 + strength delta 1
+        # Failure protocol: every compound is 2 sets at 3-6 reps regardless of goal.
+        self.assertEqual(main["reps"], "3-6")
+        self.assertEqual(main["sets"], "2")
+        # Strength still earns its long rests.
         self.assertEqual(main["rest_sec"], 300)
 
     def test_strength_goal_trims_isolation_slots(self):
@@ -72,11 +74,12 @@ class StrengthPrescriptionTests(unittest.TestCase):
         w4_main = draft.weeks[3]["workouts"][0]["exercises"][0]["reps"]
         self.assertEqual(w1_main, w4_main)  # load progression, not rep creep
 
-    def test_hypertrophy_reps_do_creep_up_in_build_weeks(self):
+    def test_reps_hold_across_build_weeks(self):
+        # Failure protocol holds the rep range week to week; progression is by load.
         draft = _draft(_p(goal="build_muscle"), through_week=4)
         w1_main = draft.weeks[0]["workouts"][0]["exercises"][0]["reps"]
         w4_main = draft.weeks[3]["workouts"][0]["exercises"][0]["reps"]
-        self.assertNotEqual(w1_main, w4_main)
+        self.assertEqual(w1_main, w4_main)
 
     def test_goals_produce_different_programs_on_same_template(self):
         by_goal = {}
@@ -167,12 +170,12 @@ class PainSeverityTests(unittest.TestCase):
 
 
 class WeakPointTests(unittest.TestCase):
-    def test_weak_point_accessories_get_extra_set(self):
-        base = _week1_exercises(_draft(_p()))
+    def test_weak_point_accessories_flagged_as_priority(self):
         boosted = _week1_exercises(_draft(_p(weak_points=("shoulders",))))
-        base_sets = sum(int(e["sets"]) for e in base)
-        boosted_sets = sum(int(e["sets"]) for e in boosted)
-        self.assertGreater(boosted_sets, base_sets)
+        # Volume is fixed at 2 sets under the failure protocol, so weak points are
+        # emphasized through the coaching note (and ordering), not extra sets.
+        self.assertTrue(all(int(e["sets"]) == 2 for e in boosted))
+        self.assertTrue(any("priority area" in e["notes"].lower() for e in boosted))
 
 
 class RecoveryGradingTests(unittest.TestCase):
@@ -184,10 +187,13 @@ class RecoveryGradingTests(unittest.TestCase):
             sum(int(e["sets"]) for e in stressed),
         )
 
-    def test_multiple_stressors_cut_volume(self):
+    def test_volume_is_fixed_under_failure_protocol(self):
+        # Every exercise is 2 sets, so recovery is managed via load/effort, not by
+        # cutting set volume — even under multiple recovery stressors.
         calm = _week1_exercises(_draft(_p()))
         wrecked = _week1_exercises(_draft(_p(recovery={"sleep": "under_5", "stress": "high"})))
-        self.assertLess(
+        self.assertTrue(all(int(e["sets"]) == 2 for e in calm))
+        self.assertEqual(
             sum(int(e["sets"]) for e in wrecked),
             sum(int(e["sets"]) for e in calm),
         )

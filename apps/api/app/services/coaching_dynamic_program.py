@@ -232,11 +232,20 @@ _SMALL_ISOLATION_GROUPS = frozenset({
     "lateral_raise", "rear_delt", "calf", "adductor", "core", "glute", "quad",
 })
 
-_BASE_REPS = {ROLE_MAIN: "5-9", ROLE_COMPOUND: "6-10", ROLE_ISOLATION: "8-12"}
-_SMALL_ISOLATION_REPS = "10-15"
+# Failure protocol: 2 sets on everything, low reps, capped at 10 (see rx module).
+_BASE_REPS = {
+    ROLE_MAIN: rx.FAILURE_COMPOUND_REPS,
+    ROLE_COMPOUND: rx.FAILURE_COMPOUND_REPS,
+    ROLE_ISOLATION: rx.FAILURE_ACCESSORY_REPS,
+}
+_SMALL_ISOLATION_REPS = rx.FAILURE_SMALL_ISOLATION_REPS
 _BASE_REST = {ROLE_MAIN: 180, ROLE_COMPOUND: 120, ROLE_ISOLATION: 75}
 _SMALL_ISOLATION_REST = 60
-_BASE_SETS = {ROLE_MAIN: 3, ROLE_COMPOUND: 3, ROLE_ISOLATION: 2}
+_BASE_SETS = {
+    ROLE_MAIN: rx.FAILURE_SETS,
+    ROLE_COMPOUND: rx.FAILURE_SETS,
+    ROLE_ISOLATION: rx.FAILURE_SETS,
+}
 
 # ── Avoid-exercise tokens (client intake) → catalog ids ──────────────────────
 
@@ -1075,12 +1084,9 @@ def select_exercise_for_slot(
 
 
 def _reps_for(role: str, group: str, prescription: rx.GoalPrescription) -> str:
-    slot_rx = rx.slot_rx(prescription, role)
-    if slot_rx.reps:
-        return slot_rx.reps
-    if role == ROLE_ISOLATION and group in _SMALL_ISOLATION_GROUPS:
-        return _SMALL_ISOLATION_REPS
-    return _BASE_REPS[role]
+    # Failure protocol overrides goal-specific rep ranges: reps stay low and
+    # capped so failure always lands inside a hard, productive window.
+    return rx.failure_reps(role, group)
 
 
 def _rest_for(role: str, group: str, prescription: rx.GoalPrescription) -> int:
@@ -1093,13 +1099,8 @@ def _rest_for(role: str, group: str, prescription: rx.GoalPrescription) -> int:
 
 
 def _sets_for(role: str, spec: ProgramSpec, prescription: rx.GoalPrescription) -> int:
-    sets = _BASE_SETS[role]
-    if spec.experience in {"zero_to_three_months", "returning_after_layoff"} and role != ROLE_MAIN:
-        sets = max(2, sets - 1)
-    slot_rx = rx.slot_rx(prescription, role)
-    if slot_rx.sets_delta:
-        sets = max(1, min(5, sets + slot_rx.sets_delta))
-    return sets
+    # Failure protocol: every exercise is 2 sets, regardless of goal or experience.
+    return rx.FAILURE_SETS
 
 
 # ── Blueprint build (slots -> concrete exercises) ─────────────────────────────
@@ -1457,23 +1458,26 @@ def build_progression_rules(spec: ProgramSpec) -> dict:
     advanced = spec.experience == "three_plus_years"
     rules = {
         "method": PROGRESSION_MODEL,
-        "compound_rep_range": _BASE_REPS[ROLE_MAIN],
-        "isolation_rep_range": "8-12 (10-15 on small isolation work)",
+        "sets_per_exercise": rx.FAILURE_SETS,
+        "compound_rep_range": rx.FAILURE_COMPOUND_REPS,
+        "isolation_rep_range": f"{rx.FAILURE_ACCESSORY_REPS} ({rx.FAILURE_SMALL_ISOLATION_REPS} on calves and lateral raises)",
         "rule": (
-            "Double progression: add reps each session; once the top of the range is hit "
-            "across all sets with good form, add the smallest load and reset to the bottom."
+            f"2 working sets per exercise, both taken to failure — that failure should land "
+            f"inside the target rep range (nothing over {rx.FAILURE_MAX_REPS} reps). When you "
+            "hit the top of the range on both sets with clean form, add the smallest load and "
+            "drop back to the bottom."
         ),
         "intensity_by_week": {
-            "week_1": "technique week, 2 RIR",
-            "weeks_2_4": "build intensity, 1-2 RIR",
-            "weeks_5_plus": "hard push, last set near failure where appropriate",
-            f"week_{DELOAD_WEEK}": "deload — sets cut 30-50%, stop 2-3 reps shy of failure",
+            "week_1": "technique week — reach failure inside the range with perfect form",
+            "weeks_2_4": "every set to failure inside the rep range",
+            "weeks_5_plus": "every set to failure inside the rep range, chase reps then load",
+            f"week_{DELOAD_WEEK}": "deload — sets cut, stop short of failure to recover",
         },
         "log_every_set": True,
         "deload": {
             "week": DELOAD_WEEK,
             "strategy": DELOAD_STRATEGY,
-            "note": "Reduce sets ~30-50%, keep the movement patterns, stop 2-3 reps shy of failure. "
+            "note": "Reduce sets, keep the movement patterns, stop well short of failure. "
                     "After the deload, resume slightly lighter and rebuild.",
         },
     }
@@ -1527,19 +1531,42 @@ def _generate_week(
     workouts: list[dict] = []
     scheduled: list[dict] = []
 
+    # Failure protocol carve-outs: deload/recovery weeks pull back to recover, and
+    # clients who can't yet gauge failure train in reserve until they learn.
+    knows_failure = getattr(profile, "intensity_comfort", "") != "does_not_know_failure"
+    deload_phase = phase.label in {"Deload", "Recovery"}
+
     for di, day in enumerate(blueprint):
         weekday = spec.training_days[di % len(spec.training_days)] if spec.training_days else di
         ex_rows: list[dict] = []
         for j, ex in enumerate(day["exercises"]):
-            sets = int(ex["sets"])
-            if phase.set_delta and sets > 1 and not ex.get("prehab"):
-                sets = max(1, sets + phase.set_delta)
-            reps = _phase_reps(str(ex["reps"]), phase)
+            prehab = bool(ex.get("prehab"))
+            role = str(ex.get("role") or ROLE_COMPOUND)
+            group = str(ex.get("substitution_group") or "")
+            if prehab:
+                # Prehab / activation work is not taken to failure.
+                sets = int(ex["sets"])
+                if phase.set_delta and sets > 1:
+                    sets = max(1, sets + phase.set_delta)
+                reps = _phase_reps(str(ex["reps"]), phase)
+            else:
+                # Failure protocol: 2 sets, low reps, every set to failure.
+                sets = rx.FAILURE_SETS
+                reps = rx.failure_reps(role, group)
+            to_failure = (not prehab) and knows_failure and (not deload_phase)
+            if prehab:
+                effort = ""
+            elif not knows_failure:
+                effort = (
+                    "Stop every set with about 2 clean reps left in the tank — "
+                    "we'll build to true failure as you learn the lifts."
+                )
+            else:
+                effort = _effort_for(role, phase, beginner=beginner)
             is_anchor = ex.get("role") == ROLE_MAIN and ga.is_anchor_pattern(
                 ga.pattern_for_substitution_group(str(ex.get("substitution_group") or "")),
                 goal_ctx.anchors,
             )
-            role = str(ex.get("role") or ROLE_COMPOUND)
             # The week-phase banner goes on the day's first exercise only; every
             # other row gets effort + progression language specific to its role
             # and rep range so notes don't read as copy-paste.
@@ -1561,13 +1588,12 @@ def _generate_week(
                 is_anchor_slot=is_anchor,
                 progression_hint=progression_hint,
                 cue=str(ex.get("cue") or ""),
-                effort_text=(
-                    "" if ex.get("prehab") else _effort_for(role, phase, beginner=beginner)
-                ),
+                effort_text=effort,
+                failure_protocol=to_failure,
                 pain_severity=profile.pain_severity,
             )
             if ex.get("weak_point_focus"):
-                note = f"{note} Extra set here on purpose — this is one of your priority areas."
+                note = f"{note} This is one of your priority areas — bring your best effort and progress it first."
             ex_rows.append({
                 "name": ex["name"],
                 "exercise_id": ex["exercise_id"],

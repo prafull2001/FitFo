@@ -171,12 +171,13 @@ class ProgramContentTests(unittest.TestCase):
         self.assertEqual(len(weeks), dyn.PLANNED_WEEKS)
         self.assertIn("Technique", weeks[0]["label"])
         self.assertIn("Deload", weeks[dyn.DELOAD_WEEK - 1]["label"])
-        # Deload cuts sets versus the preceding week.
-        w5 = weeks[4]["workouts"][0]["exercises"]
-        w6 = weeks[5]["workouts"][0]["exercises"]
-        self.assertLess(
-            sum(int(e["sets"]) for e in w6), sum(int(e["sets"]) for e in w5)
-        )
+        # Under the failure protocol every week is 2 sets; the deload pulls back
+        # effort (reps in reserve) rather than cutting set volume.
+        deload = weeks[dyn.DELOAD_WEEK - 1]["workouts"][0]["exercises"]
+        push = weeks[4]["workouts"][0]["exercises"]
+        self.assertTrue(all(int(e["sets"]) == 2 for e in deload))
+        self.assertTrue(any("reserve" in e["notes"].lower() for e in deload))
+        self.assertTrue(any("failure" in e["notes"].lower() for e in push))
 
     def test_rolling_default_generates_week_one_only(self):
         payload, _ = dyn.build_dynamic_program(_snapshot(days=3))
