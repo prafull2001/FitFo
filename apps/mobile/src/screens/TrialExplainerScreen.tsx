@@ -1,7 +1,9 @@
 import {
   useEffect,
-  useRef } from "react";
-import { Image,
+  useRef,
+} from "react";
+import {
+  Image,
   Linking,
   Platform,
   Pressable,
@@ -20,6 +22,7 @@ import {
   BILLED_THROUGH,
   MANAGE_SUBSCRIPTIONS_PATH,
 } from "../lib/storeCopy";
+import { useScreenTopInset } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
 
 interface TrialExplainerScreenProps {
@@ -58,6 +61,8 @@ const PRO_TIMELINE: Array<{
   },
 ];
 
+const FOOTER_SCROLL_PAD = 176;
+
 export function TrialExplainerScreen({
   onBack,
   onContinue,
@@ -69,7 +74,7 @@ export function TrialExplainerScreen({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
-  const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
+  const topInset = useScreenTopInset(Platform.OS === "ios" ? 8 : 12);
 
   useEffect(() => {
     if (tracked.current) {
@@ -80,221 +85,243 @@ export function TrialExplainerScreen({
   }, [posthog]);
 
   return (
-    <ScrollView
-      bounces={false}
-      contentContainerStyle={[
-        styles.container,
-        androidBottomInset > 0
-          ? { paddingBottom: 32 + androidBottomInset }
-          : null,
-      ]}
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
-      style={styles.scrollRoot}
-    >
-      {onBack ? (
-        <View style={styles.topBar}>
+    <View style={styles.page}>
+      <ScrollView
+        bounces={false}
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingBottom: FOOTER_SCROLL_PAD + Math.max(insets.bottom, 12),
+            paddingTop: topInset,
+          },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        style={styles.scroll}
+      >
+        {onBack ? (
+          <View style={styles.topBar}>
+            <Pressable
+              accessibilityLabel="Back to setup"
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={onBack}
+              style={({ pressed }) => [
+                styles.closeButton,
+                pressed ? styles.closeButtonPressed : null,
+              ]}
+            >
+              <Ionicons color={theme.colors.textMuted} name="close" size={22} />
+            </Pressable>
+          </View>
+        ) : null}
+
+        <View style={styles.heroIcon}>
+          <Image
+            accessibilityIgnoresInvertColors
+            resizeMode="contain"
+            source={require("../../assets/vector-no-bg.png")}
+            style={styles.logo}
+          />
+        </View>
+
+        <Text style={styles.eyebrow}>Fitfo Pro</Text>
+        <Text style={styles.title}>Unlock the full Fitfo experience.</Text>
+
+        <View style={styles.benefits}>
+          {PRO_TIMELINE.map(({ icon, marker, title, body }) => (
+            <View key={marker} style={styles.timelineRow}>
+              <View style={styles.timelineIconWrap}>
+                <Ionicons color={theme.colors.primary} name={icon} size={18} />
+              </View>
+              <View style={styles.timelineTextWrap}>
+                <Text style={styles.timelineMarker}>{marker}</Text>
+                <Text style={styles.timelineTitle}>{title}</Text>
+                <Text style={styles.timelineBody}>{body}</Text>
+              </View>
+            </View>
+          ))}
+        </View>
+
+        <Text style={styles.finePrint}>
+          {`Fitfo Pro is an auto-renewing subscription billed monthly or annually through ${BILLED_THROUGH}. ${AUTO_RENEW_CLAUSE} Manage anytime in ${MANAGE_SUBSCRIPTIONS_PATH}.`}
+        </Text>
+
+        <View style={styles.legalRow}>
           <Pressable
-            accessibilityLabel="Back to setup"
-            accessibilityRole="button"
-            hitSlop={8}
-            onPress={onBack}
-            style={({ pressed }) => [
-              styles.closeButton,
-              pressed ? styles.closeButtonPressed : null,
-            ]}
+            accessibilityRole="link"
+            accessibilityLabel="Open Terms of Use (EULA)"
+            hitSlop={6}
+            onPress={() => void Linking.openURL(TERMS_URL)}
+            style={styles.legalBtn}
           >
-            <Ionicons color={theme.colors.textMuted} name="close" size={22} />
+            <Text style={styles.legalLink}>Terms of Use (EULA)</Text>
+          </Pressable>
+          <Text style={styles.legalSep}>·</Text>
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel="Open Privacy Policy"
+            hitSlop={6}
+            onPress={() => void Linking.openURL(PRIVACY_URL)}
+            style={styles.legalBtn}
+          >
+            <Text style={styles.legalLink}>Privacy Policy</Text>
           </Pressable>
         </View>
-      ) : null}
+      </ScrollView>
 
-      <View style={styles.heroIcon}>
-        <Image
-          accessibilityIgnoresInvertColors
-          resizeMode="contain"
-          source={require("../../assets/vector-no-bg.png")}
-          style={styles.logo}
-        />
-      </View>
-
-      <Text style={styles.eyebrow}>Fitfo Pro</Text>
-      <Text style={styles.title}>Unlock the full Fitfo experience.</Text>
-
-      <View style={styles.benefits}>
-        {PRO_TIMELINE.map(({ icon, marker, title, body }) => (
-          <View key={marker} style={styles.timelineRow}>
-            <View style={styles.timelineIconWrap}>
-              <Ionicons color={theme.colors.primary} name={icon} size={18} />
-            </View>
-            <View style={styles.timelineTextWrap}>
-              <Text style={styles.timelineMarker}>{marker}</Text>
-              <Text style={styles.timelineTitle}>{title}</Text>
-              <Text style={styles.timelineBody}>{body}</Text>
-            </View>
-          </View>
-        ))}
-      </View>
-
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="See Pro plan and subscribe"
-        onPress={() => {
-          posthog.capture("trial_explainer_continue");
-          onContinue();
-        }}
-        style={({ pressed }) => [
-          styles.primaryButton,
-          pressed ? styles.primaryButtonPressed : null,
+      <View
+        pointerEvents="box-none"
+        style={[
+          styles.footer,
+          { paddingBottom: Math.max(insets.bottom, 16) + 8 },
         ]}
       >
-        <Text style={styles.primaryButtonText}>See Pro plan</Text>
-        <Ionicons color={theme.colors.surface} name="arrow-forward" size={18} />
-      </Pressable>
-
-      {onSkip ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Continue with free Fitfo"
+          accessibilityLabel="See Pro plan and subscribe"
           onPress={() => {
-            posthog.capture("trial_explainer_skip_pro");
-            onSkip();
+            posthog.capture("trial_explainer_continue");
+            onContinue();
           }}
           style={({ pressed }) => [
-            styles.skipButton,
-            pressed ? styles.skipButtonPressed : null,
+            styles.primaryButton,
+            pressed ? styles.primaryButtonPressed : null,
           ]}
         >
-          <Text style={styles.skipButtonText}>Continue with free Fitfo</Text>
+          <Text style={styles.primaryButtonText}>See Pro plan</Text>
+          <Ionicons color={theme.colors.surface} name="arrow-forward" size={18} />
         </Pressable>
-      ) : null}
 
-      <Text style={styles.finePrint}>
-        {`Fitfo Pro is an auto-renewing subscription billed monthly or annually through ${BILLED_THROUGH}. ${AUTO_RENEW_CLAUSE} Manage anytime in ${MANAGE_SUBSCRIPTIONS_PATH}.`}
-      </Text>
-
-      <View style={styles.legalRow}>
-        <Pressable
-          accessibilityRole="link"
-          accessibilityLabel="Open Terms of Use (EULA)"
-          hitSlop={6}
-          onPress={() => void Linking.openURL(TERMS_URL)}
-          style={styles.legalBtn}
-        >
-          <Text style={styles.legalLink}>Terms of Use (EULA)</Text>
-        </Pressable>
-        <Text style={styles.legalSep}>·</Text>
-        <Pressable
-          accessibilityRole="link"
-          accessibilityLabel="Open Privacy Policy"
-          hitSlop={6}
-          onPress={() => void Linking.openURL(PRIVACY_URL)}
-          style={styles.legalBtn}
-        >
-          <Text style={styles.legalLink}>Privacy Policy</Text>
-        </Pressable>
+        {onSkip ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Continue with free Fitfo"
+            hitSlop={8}
+            onPress={() => {
+              posthog.capture("trial_explainer_skip_pro");
+              onSkip();
+            }}
+            style={({ pressed }) => [
+              styles.skipButton,
+              pressed ? styles.skipButtonPressed : null,
+            ]}
+          >
+            <Text style={styles.skipButtonText}>Continue with free Fitfo</Text>
+          </Pressable>
+        ) : null}
       </View>
-    </ScrollView>
+    </View>
   );
 }
 
 const createStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
-    scrollRoot: {
+    page: {
       backgroundColor: theme.colors.background,
       flex: 1,
     },
-    container: {
+    scroll: {
+      flex: 1,
+      flexShrink: 1,
+    },
+    scrollContent: {
       alignItems: "center",
-      backgroundColor: theme.colors.background,
-      flexGrow: 1,
       gap: 18,
-      justifyContent: "center",
-      paddingBottom: 32,
       paddingHorizontal: 28,
-      paddingTop: 32,
+    },
+    footer: {
+      backgroundColor: theme.colors.background,
+      borderTopColor: theme.colors.borderSoft,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      elevation: 8,
+      flexShrink: 0,
+      gap: 10,
+      paddingHorizontal: 28,
+      paddingTop: 12,
+      zIndex: 2,
     },
     topBar: {
-      width: "100%",
-      maxWidth: 360,
-      minHeight: 32,
+      alignSelf: "stretch",
       alignItems: "flex-end",
       justifyContent: "center",
-      marginBottom: -8,
+      maxWidth: 360,
+      minHeight: 32,
+      width: "100%",
     },
     closeButton: {
-      width: 32,
-      height: 32,
-      borderRadius: 16,
       alignItems: "center",
-      justifyContent: "center",
       backgroundColor:
         theme.mode === "dark"
           ? "rgba(255, 255, 255, 0.08)"
           : "rgba(18, 25, 48, 0.08)",
+      borderRadius: 16,
+      height: 32,
+      justifyContent: "center",
+      width: 32,
     },
     closeButtonPressed: {
       opacity: 0.72,
       transform: [{ scale: 0.96 }],
     },
     heroIcon: {
-      width: 96,
-      height: 96,
       alignItems: "center",
+      height: 96,
       justifyContent: "center",
       marginBottom: 4,
+      width: 96,
     },
     logo: {
-      width: 50,
       height: 50,
+      width: 50,
     },
     eyebrow: {
       color: theme.colors.primary,
-      fontSize: 12,
       fontFamily: "Satoshi-Black",
+      fontSize: 12,
       fontWeight: "900",
       letterSpacing: 2,
       textTransform: "uppercase",
     },
     title: {
       color: theme.colors.textPrimary,
-      fontSize: 32,
-      lineHeight: 36,
       fontFamily: "Satoshi-Black",
+      fontSize: 32,
       fontWeight: "900",
-      textAlign: "center",
       letterSpacing: -1.1,
-      maxWidth: 340,
+      lineHeight: 36,
       marginBottom: 4,
+      maxWidth: 340,
+      textAlign: "center",
     },
     benefits: {
-      width: "100%",
-      maxWidth: 360,
-      marginTop: 6,
       gap: 10,
+      marginTop: 6,
+      maxWidth: 360,
+      width: "100%",
     },
     timelineRow: {
-      flexDirection: "row",
       alignItems: "flex-start",
+      backgroundColor: theme.colors.surface,
+      borderColor: theme.colors.borderSoft,
+      borderRadius: 16,
+      borderWidth: 1,
+      flexDirection: "row",
       gap: 12,
       paddingHorizontal: 14,
       paddingVertical: 12,
-      borderRadius: 16,
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
     },
     timelineIconWrap: {
-      width: 34,
-      height: 34,
       alignItems: "center",
-      justifyContent: "center",
-      borderRadius: 12,
-      marginTop: 2,
       backgroundColor:
         theme.mode === "dark"
           ? "rgba(255, 111, 34, 0.16)"
           : "rgba(71, 88, 240, 0.12)",
+      borderRadius: 12,
+      height: 34,
+      justifyContent: "center",
+      marginTop: 2,
+      width: 34,
     },
     timelineTextWrap: {
       flex: 1,
@@ -302,37 +329,36 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     timelineMarker: {
       color: theme.colors.primary,
-      fontSize: 10.5,
       fontFamily: "Satoshi-Black",
+      fontSize: 10.5,
       fontWeight: "900",
       letterSpacing: 1.4,
       textTransform: "uppercase",
     },
     timelineTitle: {
       color: theme.colors.textPrimary,
-      fontSize: 14,
-      lineHeight: 19,
       fontFamily: "Satoshi-Bold",
+      fontSize: 14,
       fontWeight: "800",
+      lineHeight: 19,
     },
     timelineBody: {
       color: theme.colors.textSecondary,
-      fontSize: 12.5,
-      lineHeight: 17,
       fontFamily: "Satoshi-Medium",
+      fontSize: 12.5,
       fontWeight: "500",
+      lineHeight: 17,
     },
     primaryButton: {
-      marginTop: 8,
-      alignSelf: "stretch",
-      maxWidth: 360,
-      minHeight: 56,
-      borderRadius: 18,
       alignItems: "center",
-      justifyContent: "center",
+      alignSelf: "stretch",
+      backgroundColor: theme.colors.primary,
+      borderRadius: 18,
       flexDirection: "row",
       gap: 10,
-      backgroundColor: theme.colors.primary,
+      justifyContent: "center",
+      maxWidth: 360,
+      minHeight: 56,
       ...theme.shadows.primary,
     },
     primaryButtonPressed: {
@@ -340,47 +366,47 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     primaryButtonText: {
       color: theme.colors.surface,
-      fontSize: 16,
       fontFamily: "Satoshi-Bold",
+      fontSize: 16,
       fontWeight: "800",
     },
     skipButton: {
-      alignSelf: "stretch",
-      maxWidth: 360,
-      minHeight: 48,
-      borderRadius: 16,
       alignItems: "center",
-      justifyContent: "center",
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
+      alignSelf: "stretch",
       backgroundColor:
         theme.mode === "dark"
           ? "rgba(255, 255, 255, 0.04)"
           : "rgba(18, 25, 48, 0.04)",
+      borderColor: theme.colors.borderSoft,
+      borderRadius: 16,
+      borderWidth: 1,
+      justifyContent: "center",
+      maxWidth: 360,
+      minHeight: 48,
     },
     skipButtonPressed: {
       opacity: 0.75,
     },
     skipButtonText: {
       color: theme.colors.textPrimary,
-      fontSize: 15,
       fontFamily: "Satoshi-Bold",
+      fontSize: 15,
       fontWeight: "800",
     },
     finePrint: {
-      maxWidth: 340,
       color: theme.colors.textMuted,
       fontSize: 11,
       lineHeight: 16,
-      textAlign: "center",
       marginTop: 4,
+      maxWidth: 340,
+      textAlign: "center",
     },
     legalRow: {
-      flexDirection: "row",
       alignItems: "center",
-      justifyContent: "center",
+      flexDirection: "row",
       flexWrap: "wrap",
       gap: 8,
+      justifyContent: "center",
       marginTop: 2,
     },
     legalBtn: {
@@ -388,8 +414,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     legalLink: {
       color: theme.colors.primary,
-      fontSize: 12,
       fontFamily: "Satoshi-Bold",
+      fontSize: 12,
       fontWeight: "800",
     },
     legalSep: {

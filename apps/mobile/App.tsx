@@ -194,6 +194,7 @@ import {
   saveUsername,
   saveWorkoutForLater,
   sendOtp,
+  startFreeAccess,
   submitCoachingIntake,
   syncRevenueCatUser,
   logRevenueCatSyncError,
@@ -1091,6 +1092,7 @@ export default function App() {
     useState<CompletedWorkoutRecord | null>(null);
   const workoutAnalyticsSourceRef = useRef<WorkoutAnalyticsSource>("unknown");
   const appOpenedTrackedRef = useRef(false);
+  const freeAccessLockedRef = useRef(false);
   const activeSessionFirstSetLoggedRef = useRef(false);
   const activeSessionRef = useRef<ActiveSessionPreview | null>(null);
   const [isAddWorkoutVisible, setIsAddWorkoutVisible] = useState(false);
@@ -1492,8 +1494,13 @@ export default function App() {
     !pendingOnboardingReview &&
     !needsV2Migration &&
     !isOnboardingReviewVisible;
-  const hasPassedPaywallGate = hasProAccess || freeAppAccessGranted;
-  const hasAppAccess = onboardingSetupComplete && hasPassedPaywallGate;
+  // An explicit paywall choice (continue free, purchase, creator code — all of
+  // which set freeAppAccessGranted) must always unlock the app. Accounts with
+  // no onboarding data skip every earlier setup gate and land on the paywall,
+  // so requiring onboarding in this clause traps them there forever.
+  const hasAppAccess =
+    (Boolean(currentUser?.id) && freeAppAccessGranted) ||
+    (onboardingSetupComplete && hasProAccess);
   const onboardingReviewPayload = useMemo(
     () => getOnboardingReviewPayload(currentUser, authLandingOnboardingPayload),
     [authLandingOnboardingPayload, currentUser],
@@ -1644,7 +1651,9 @@ export default function App() {
   // relaunch once a user has chosen to skip into the free app.
   useEffect(() => {
     if (!freeAccessStorageKey) {
-      setFreeAppAccessGranted(false);
+      if (!freeAccessLockedRef.current) {
+        setFreeAppAccessGranted(false);
+      }
       return;
     }
     let cancelled = false;
@@ -1652,11 +1661,13 @@ export default function App() {
       try {
         const flag = await AsyncStorage.getItem(freeAccessStorageKey);
         if (!cancelled) {
-          setFreeAppAccessGranted(flag === "1");
+          setFreeAppAccessGranted((current) =>
+            freeAccessLockedRef.current || current || flag === "1",
+          );
         }
       } catch {
-        if (!cancelled) {
-          setFreeAppAccessGranted(false);
+        if (!cancelled && !freeAccessLockedRef.current) {
+          setFreeAppAccessGranted((current) => current);
         }
       }
     })();
@@ -1665,15 +1676,21 @@ export default function App() {
     };
   }, [freeAccessStorageKey]);
 
-  // "Keep using Fitfo free" on the Pro screen: enter the app without paying.
+  // Enter the free app without subscribing. Must not mark the trial explainer
+  // as seen here — that would route to PaywallScreen if access isn't granted yet.
   const handleContinueFree = useCallback(() => {
+    freeAccessLockedRef.current = true;
     setFreeAppAccessGranted(true);
     setIsUpgradePaywallVisible(false);
+    setActiveTab("saved");
     if (freeAccessStorageKey) {
       void AsyncStorage.setItem(freeAccessStorageKey, "1").catch(() => undefined);
     }
+    if (accessToken?.trim()) {
+      void startFreeAccess(accessToken).catch(() => undefined);
+    }
     posthog.capture("paywall_continue_free_to_app");
-  }, [freeAccessStorageKey, posthog]);
+  }, [accessToken, freeAccessStorageKey, posthog]);
 
   const handlePaywallBackToExplainer = useCallback(() => {
     setHasSeenTrialExplainer(false);
@@ -1692,6 +1709,7 @@ export default function App() {
 
   /** Purchase, restore, or creator-code unlock — exit paywall and enter the app. */
   const handlePaywallUnlocked = useCallback(() => {
+    freeAccessLockedRef.current = true;
     setFreeAppAccessGranted(true);
     if (freeAccessStorageKey) {
       void AsyncStorage.setItem(freeAccessStorageKey, "1").catch(() => undefined);
@@ -6944,6 +6962,7 @@ export default function App() {
     setCommunityJoinError(null);
     setIsClaimingCommunity(false);
     setFreeAppAccessGranted(false);
+    freeAccessLockedRef.current = false;
     setV2MigrationState("unknown");
     setUsernameError(null);
     setIsUsernameSubmitting(false);

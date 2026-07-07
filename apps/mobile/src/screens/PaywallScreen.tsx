@@ -932,6 +932,7 @@ export function PaywallScreen({
       </ScrollView>
 
       <View
+        pointerEvents="box-none"
         style={[
           styles.stickyFooter,
           { paddingBottom: Math.max(insets.bottom, 20) + 8 },
@@ -983,6 +984,7 @@ export function PaywallScreen({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Keep using Fitfo free"
+            hitSlop={8}
             onPress={() => {
               posthog.capture("paywall_continue_free");
               handleContinueFreePress?.();
@@ -1467,17 +1469,19 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       textAlign: "center",
     },
     continueFree: {
-      marginTop: 4,
-      minHeight: 44,
-      borderRadius: 16,
       alignItems: "center",
-      justifyContent: "center",
-      borderWidth: 1,
       borderColor: theme.colors.borderSoft,
+      borderRadius: 16,
+      borderWidth: 1,
       backgroundColor:
         theme.mode === "dark"
           ? "rgba(255, 255, 255, 0.04)"
           : "rgba(18, 25, 48, 0.04)",
+      justifyContent: "center",
+      marginTop: 4,
+      minHeight: 48,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
     },
     continueFreePressed: {
       opacity: 0.75,

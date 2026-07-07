@@ -1010,6 +1010,13 @@ export async function getCurrentUser(
   });
 }
 
+export async function startFreeAccess(accessToken: string): Promise<MeResponse> {
+  return request<MeResponse>("/auth/free-access", {
+    method: "POST",
+    accessToken,
+  });
+}
+
 export async function patchProfile(
   accessToken: string,
   body: PatchProfileRequest,
