@@ -169,8 +169,6 @@ export function useCalendarSync() {
     if (isMountedRef.current) {
       setAddModeState(mode);
     }
-  }, []);
-
   }, [isPro]);
 
   const selectCalendar = useCallback(
