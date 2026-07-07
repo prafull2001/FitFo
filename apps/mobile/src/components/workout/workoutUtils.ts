@@ -88,6 +88,24 @@ export function resolveExerciseJumpCursor(
   return { exerciseIndex, setIndex: 0 };
 }
 
+/** Jump target when tapping any exercise chip ahead of logged progress. */
+export function resolveExerciseViewCursor(
+  exercises: ActiveExercisePreview[],
+  exerciseIndex: number,
+): Cursor | null {
+  const exercise = exercises[exerciseIndex];
+  if (!exercise || exercise.sets.length === 0) return null;
+
+  for (let setIndex = 0; setIndex < exercise.sets.length; setIndex++) {
+    const set = exercise.sets[setIndex];
+    if (!set.completed && !set.skipped) {
+      return { exerciseIndex, setIndex };
+    }
+  }
+
+  return { exerciseIndex, setIndex: exercise.sets.length - 1 };
+}
+
 export function applyExerciseJumpNavigation(
   exercises: ActiveExercisePreview[],
   exerciseIndex: number,

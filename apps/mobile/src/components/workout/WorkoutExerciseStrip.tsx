@@ -59,7 +59,7 @@ export default function WorkoutExerciseStrip({
     ({ item: ex, drag, getIndex, isActive }: RenderItemParams<ActiveExercisePreview>) => {
       const idx = getIndex() ?? exercises.findIndex((item) => item.id === ex.id);
       const isCurrent = idx === currentExerciseIndex;
-      const canJumpBack = Boolean(onSelectExercise) && idx <= currentExerciseIndex;
+      const canSelect = Boolean(onSelectExercise) && !isActive;
       const done = ex.sets.filter((s) => s.completed).length;
       const total = ex.sets.length;
       const allDone = done === total;
@@ -67,8 +67,11 @@ export default function WorkoutExerciseStrip({
       return (
         <Pressable
           key={ex.id}
+          accessibilityRole="button"
+          accessibilityLabel={`Go to ${ex.name}`}
+          accessibilityState={{ selected: isCurrent }}
           onPress={
-            canJumpBack && !isActive
+            canSelect && !isCurrent
               ? () => onSelectExercise?.(idx)
               : undefined
           }
@@ -77,10 +80,11 @@ export default function WorkoutExerciseStrip({
           onLayout={(e) => {
             chipWidths.current[idx] = e.nativeEvent.layout.width + 6;
           }}
-          style={[
+          style={({ pressed }) => [
             styles.chip,
             isCurrent && styles.chipCurrent,
-            canJumpBack && !isCurrent && styles.chipBackNav,
+            canSelect && !isCurrent && styles.chipSelectable,
+            pressed && canSelect && !isCurrent ? styles.chipPressed : null,
             isActive && styles.chipDragging,
           ]}
         >
@@ -172,8 +176,12 @@ const styles = StyleSheet.create({
     backgroundColor: C.surfaceStrong,
     borderColor: C.primary,
   },
-  chipBackNav: {
+  chipSelectable: {
     backgroundColor: C.surfaceMuted,
+  },
+  chipPressed: {
+    opacity: 0.88,
+    borderColor: C.textMuted,
   },
   chipDragging: {
     backgroundColor: C.surfaceStrong,

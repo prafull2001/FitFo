@@ -58,8 +58,10 @@ import {
   applySetNavigation,
   createActiveExercisePreviewFromWorkoutExercise,
   resolveExerciseJumpCursor,
+  resolveExerciseViewCursor,
   formatClock,
   computeVolume,
+  type Cursor,
 } from "../components/workout/workoutUtils";
 import {
   buildCoachWorkoutContext,
@@ -296,6 +298,8 @@ export function ActiveWorkoutScreen({
   const [showOverview, setShowOverview] = useState(false);
   const [isExercisePickerVisible, setIsExercisePickerVisible] = useState(false);
   const [showFinish, setShowFinish] = useState(false);
+  /** Temporary chip jump — lets athletes preview any exercise without rewinding logged sets. */
+  const [viewCursor, setViewCursor] = useState<Cursor | null>(null);
   const [dislikedExercises, setDislikedExercises] = useState<string[]>([]);
   const didAutoOpenExercisePickerRef = useRef(false);
   const [coachOpen, setCoachOpen] = useState(false);
@@ -318,7 +322,8 @@ export function ActiveWorkoutScreen({
   );
 
   // ── Derived ─────────────────────────────────────────────────────────────────
-  const cursor = useMemo(() => findCursor(exercises), [exercises]);
+  const naturalCursor = useMemo(() => findCursor(exercises), [exercises]);
+  const cursor = viewCursor ?? naturalCursor;
   const stack = useMemo(() => buildStack(exercises, cursor), [exercises, cursor]);
   const progress = useMemo(() => countProgress(exercises), [exercises]);
 
@@ -329,6 +334,7 @@ export function ActiveWorkoutScreen({
   // ── Reset on new session ────────────────────────────────────────────────────
   useEffect(() => {
     setExercises(deepCloneExercises(session.exercises));
+    setViewCursor(null);
     setIsPaused(session.workoutPausedAtWallMs != null);
     setPausedAtWallMs(session.workoutPausedAtWallMs ?? null);
     setPausedAccumulatorMs(session.workoutPausedAccumulatorMs ?? 0);
@@ -607,6 +613,8 @@ export function ActiveWorkoutScreen({
   const logCurrentSet = useCallback(() => {
     if (!cursor) return;
 
+    setViewCursor(null);
+
     let loggedSetLabel = "";
     let nextExercises: ActiveExercisePreview[] = [];
 
@@ -698,6 +706,7 @@ export function ActiveWorkoutScreen({
 
   const skipCurrentSet = useCallback(() => {
     if (!cursor) return;
+    setViewCursor(null);
     setExercises((prev) => {
       const next = deepCloneExercises(prev);
       next[cursor.exerciseIndex].sets[cursor.setIndex].skipped = true;
@@ -738,6 +747,7 @@ export function ActiveWorkoutScreen({
   const handleWorkoutBack = useCallback(() => {
     setRestState(null);
     setShowFinish(false);
+    setViewCursor(null);
 
     const current = findCursor(exercises);
     const previous = findPreviousSetCursor(exercises, current);
@@ -760,9 +770,24 @@ export function ActiveWorkoutScreen({
     (exerciseIndex: number) => {
       setRestState(null);
       setShowFinish(false);
-      setExercises((prev) => applyExerciseJumpNavigation(prev, exerciseIndex));
+
+      const progressCursor = findCursor(exercises);
+      if (
+        progressCursor &&
+        exerciseIndex <= progressCursor.exerciseIndex
+      ) {
+        setViewCursor(null);
+        setExercises((prev) => applyExerciseJumpNavigation(prev, exerciseIndex));
+        return;
+      }
+
+      const target = resolveExerciseViewCursor(exercises, exerciseIndex);
+      if (!target) {
+        return;
+      }
+      setViewCursor(target);
     },
-    [],
+    [exercises],
   );
 
   const handleFinish = useCallback(
@@ -932,7 +957,10 @@ export function ActiveWorkoutScreen({
             exercises={exercises}
             currentExerciseIndex={cursor?.exerciseIndex ?? exercises.length - 1}
             currentSetIndex={cursor?.setIndex ?? 0}
-            onReorder={setExercises}
+            onReorder={(data) => {
+              setViewCursor(null);
+              setExercises(data);
+            }}
             onSelectExercise={handleSelectExercise}
             onAddExercise={handleBrowseExercises}
           />

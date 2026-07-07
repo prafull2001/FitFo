@@ -33,7 +33,7 @@ export const FREE_PROGRAM_PREVIEW_WEEKS = 1;
 export const FREE_WORKOUT_EXERCISES = 15;
 
 /** How many workouts a free user can keep in the saved library. Pro is unlimited. */
-export const FREE_SAVED_WORKOUTS = 4;
+export const FREE_SAVED_WORKOUTS = 5;
 
 /** `null` means no cap (Pro). */
 export function getWorkoutExerciseLimit(isPro: boolean): number | null {

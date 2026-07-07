@@ -96,7 +96,7 @@ export const FREE_VS_PRO_ROWS: readonly FreeVsProRow[] = [
   { label: "Logs", free: "None", pro: "History + charts" },
   { label: "Coach programs", free: "1 week", pro: "All weeks" },
   { label: "Scheduling", free: "1 plan", pro: "Full calendar" },
-  { label: "Saved library", free: "4 workouts", pro: "Unlimited" },
+  { label: "Saved library", free: "5 workouts", pro: "Unlimited" },
   { label: "Exercises per workout", free: "15", pro: "Unlimited" },
 ] as const;
 
