@@ -1,4 +1,5 @@
 import {
+  Component,
   useCallback,
   useEffect,
   useMemo,
@@ -382,7 +383,36 @@ function RecordingOrb({
   );
 }
 
-export function VoiceWorkoutButton({
+/**
+ * expo-audio's useAudioRecorder constructs the native recorder during render;
+ * on Android that throws ERR_MISSING_ACTIVITY when the Activity is briefly
+ * unavailable (backgrounding, activity recreation). Contain the failure here
+ * so voice input quietly disappears for that render instead of tripping the
+ * root error boundary and taking down the whole app. A remount retries fresh.
+ */
+export class VoiceWorkoutButton extends Component<
+  VoiceWorkoutButtonProps,
+  { failed: boolean }
+> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: unknown) {
+    console.warn("[voiceWorkout] voice input disabled after render error:", error);
+  }
+
+  render() {
+    if (this.state.failed) {
+      return null;
+    }
+    return <VoiceWorkoutButtonInner {...this.props} />;
+  }
+}
+
+function VoiceWorkoutButtonInner({
   source,
   accessToken,
   existingPlan,
