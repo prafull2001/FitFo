@@ -2,14 +2,13 @@ import React, { useState, useRef, useEffect, useCallback } from "react";
 import {
   AppState,
   View,
-  Platform,
   Pressable,
   StyleSheet,
   Image,
   Vibration,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "../LocalizedText";
+import { useDeviceInsets } from "../../lib/appInsets";
 import Svg, { Circle } from "react-native-svg";
 import { Ionicons } from "@expo/vector-icons";
 import { darkColors } from "../../theme";
@@ -50,6 +49,8 @@ interface WorkoutRestOverlayProps {
   onCoach?: () => void;
   /** Opens swap/substitute flow for the upcoming exercise. */
   onSwitchExercise?: () => void;
+  /** Shifts the rest duration (±15s) — must update parent targetSeconds. */
+  onAdjustRest?: (deltaSeconds: number) => void;
 }
 
 export default function WorkoutRestOverlay({
@@ -63,67 +64,78 @@ export default function WorkoutRestOverlay({
   onSkip,
   onCoach,
   onSwitchExercise,
+  onAdjustRest,
 }: WorkoutRestOverlayProps) {
-  const insets = useSafeAreaInsets();
-  const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
-  const endAtMsRef = useRef(computeRestEndAtMs(startedAtMs, targetSeconds));
+  const insets = useDeviceInsets();
   const onDoneRef = useRef(onDone);
   const pauseRef = useRef({ isWorkoutPaused, pausedAtWallMs });
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const hasAutoEndedRef = useRef(false);
+  const [remaining, setRemaining] = useState(0);
   const [elapsed, setElapsed] = useState(0);
 
   onDoneRef.current = onDone;
   pauseRef.current = { isWorkoutPaused, pausedAtWallMs };
 
   const readTimer = useCallback(() => {
+    const endAtMs = computeRestEndAtMs(startedAtMs, targetSeconds);
     const nowMs = resolveRestTimerNowMs(Date.now(), pauseRef.current);
-    const remaining = computeRestRemainingSeconds(endAtMsRef.current, nowMs);
+    const nextRemaining = computeRestRemainingSeconds(endAtMs, nowMs);
     const nextElapsed = computeRestElapsedSeconds(
       targetSeconds,
-      endAtMsRef.current,
+      endAtMs,
       nowMs,
     );
-    return { remaining, elapsed: nextElapsed };
-  }, [targetSeconds]);
+    return { remaining: nextRemaining, elapsed: nextElapsed };
+  }, [startedAtMs, targetSeconds]);
 
   const remainingSecondsNow = useCallback(
     () => readTimer().remaining,
     [readTimer],
   );
 
-  const syncElapsed = useCallback(() => {
-    setElapsed(readTimer().elapsed);
-  }, [readTimer]);
+  const stopInterval = useCallback(() => {
+    if (intervalRef.current) {
+      clearInterval(intervalRef.current);
+      intervalRef.current = null;
+    }
+  }, []);
+
+  const tick = useCallback(() => {
+    const { remaining: nextRemaining, elapsed: nextElapsed } = readTimer();
+    setRemaining(nextRemaining);
+    setElapsed(nextElapsed);
+
+    if (nextRemaining <= 0 && !hasAutoEndedRef.current) {
+      hasAutoEndedRef.current = true;
+      stopInterval();
+      Vibration.vibrate(REST_DONE_VIBRATION_PATTERN);
+      void cancelRestCompleteCue();
+      onDoneRef.current();
+    }
+  }, [readTimer, stopInterval]);
+
+  const startInterval = useCallback(() => {
+    stopInterval();
+    tick();
+    intervalRef.current = setInterval(tick, TICK_MS);
+  }, [stopInterval, tick]);
 
   useEffect(() => {
-    endAtMsRef.current = computeRestEndAtMs(startedAtMs, targetSeconds);
-    syncElapsed();
-  }, [startedAtMs, syncElapsed, targetSeconds]);
-
-  useEffect(() => {
-    syncElapsed();
-
-    const interval = setInterval(() => {
-      const { remaining, elapsed: nextElapsed } = readTimer();
-      setElapsed(nextElapsed);
-      if (remaining <= 0) {
-        clearInterval(interval);
-        Vibration.vibrate(REST_DONE_VIBRATION_PATTERN);
-        void cancelRestCompleteCue();
-        onDoneRef.current();
-      }
-    }, TICK_MS);
+    hasAutoEndedRef.current = false;
+    startInterval();
 
     const appStateSub = AppState.addEventListener("change", (nextState) => {
       if (nextState === "active") {
-        syncElapsed();
+        tick();
       }
     });
 
     return () => {
-      clearInterval(interval);
+      stopInterval();
       appStateSub.remove();
     };
-  }, [readTimer, startedAtMs, syncElapsed, targetSeconds]);
+  }, [startInterval, startedAtMs, stopInterval, targetSeconds, tick]);
 
   // Schedule a local notification for when rest ends so a backgrounded / locked
   // phone still gets pinged. Cancel on unmount (skip, continue, swap, finish).
@@ -144,7 +156,7 @@ export default function WorkoutRestOverlay({
     if (!isWorkoutPaused) {
       return;
     }
-    syncElapsed();
+    tick();
     void scheduleRestCompleteCue({
       secondsRemaining: remainingSecondsNow(),
       nextExerciseName: exerciseName,
@@ -155,31 +167,37 @@ export default function WorkoutRestOverlay({
     isWorkoutPaused,
     nextSetLabel,
     remainingSecondsNow,
-    syncElapsed,
+    tick,
   ]);
 
-  const remaining = Math.max(0, targetSeconds - elapsed);
-  const pct = Math.min(1, elapsed / Math.max(1, targetSeconds));
-  const dashOffset = CIRCUMFERENCE * (1 - pct);
-  const isReady = pct >= 1;
-
-  const adjustTimer = (deltaSeconds: number) => {
-    endAtMsRef.current += deltaSeconds * 1000;
-    syncElapsed();
+  useEffect(() => {
     void scheduleRestCompleteCue({
       secondsRemaining: remainingSecondsNow(),
       nextExerciseName: exerciseName,
       nextSetLabel,
     });
+  }, [exerciseName, nextSetLabel, remainingSecondsNow, targetSeconds]);
+
+  const pct = Math.min(1, elapsed / Math.max(1, targetSeconds));
+  const dashOffset = CIRCUMFERENCE * (1 - pct);
+  const isReady = remaining <= 0 || pct >= 1;
+
+  const adjustTimer = (deltaSeconds: number) => {
+    if (!onAdjustRest) {
+      return;
+    }
+    hasAutoEndedRef.current = false;
+    onAdjustRest(deltaSeconds);
   };
 
   return (
     <View
       style={[
         styles.overlay,
-        androidBottomInset > 0
-          ? { paddingBottom: 26 + androidBottomInset }
-          : null,
+        {
+          paddingTop: insets.top + 24,
+          paddingBottom: 26 + insets.bottom,
+        },
       ]}
     >
       {/* Header row */}
@@ -300,8 +318,7 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
     backgroundColor: "rgba(8,8,8,0.96)",
     zIndex: 90,
-    padding: 24,
-    paddingBottom: 26,
+    paddingHorizontal: 24,
   },
   headerRow: {
     flexDirection: "row",

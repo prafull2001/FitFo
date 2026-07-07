@@ -35,6 +35,8 @@ import {
   type RecoveryMuscleHit,
 } from "../lib/recovery";
 import { coachingRoutinePreviewSubtitle } from "../lib/coachingProgramPlan";
+import { useEntitlements } from "../context/EntitlementsContext";
+import { canAddWorkoutExercise } from "../lib/freemium";
 import { estimateWorkoutMinutes } from "../lib/workoutDuration";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
@@ -163,6 +165,7 @@ export function WorkoutPreviewScreen({
   const footerBottomInset = safeBottom + 16;
   const accent = theme.colors.primary;
   const beginMeasureRef = useRef<View | null>(null);
+  const { isPro, promptUpgrade } = useEntitlements();
   const { width: screenWidth } = useWindowDimensions();
   const [routine, setRoutine] = useState(initialRoutine);
   const [isExercisePickerVisible, setIsExercisePickerVisible] = useState(false);
@@ -262,8 +265,21 @@ export function WorkoutPreviewScreen({
     () => exercises.map(({ exercise }) => exercise.name),
     [exercises],
   );
+  const canAddExercise = canAddWorkoutExercise(exercises.length, isPro);
+
+  const handleOpenExercisePicker = () => {
+    if (!canAddExercise) {
+      promptUpgrade("exercise_limit");
+      return;
+    }
+    setIsExercisePickerVisible(true);
+  };
 
   const handleExercisePicked = (exercise: WorkoutExercise) => {
+    if (!canAddWorkoutExercise(exercises.length, isPro)) {
+      promptUpgrade("exercise_limit");
+      return;
+    }
     const basePlan = plan ?? createDefaultWorkoutPlan(routine.title);
     const nextPlan = appendExerciseToPlan(basePlan, exercise);
     setRoutine((current) => ({
@@ -389,10 +405,11 @@ export function WorkoutPreviewScreen({
               </View>
             ))}
 
+            {canAddExercise ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Add exercise"
-              onPress={() => setIsExercisePickerVisible(true)}
+              onPress={handleOpenExercisePicker}
               style={({ pressed }) => [
                 styles.addExerciseRow,
                 exercises.length > 0 ? styles.addExerciseRowBorder : null,
@@ -408,6 +425,7 @@ export function WorkoutPreviewScreen({
               </View>
               <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
             </Pressable>
+            ) : null}
           </View>
         </View>
       </ScrollView>

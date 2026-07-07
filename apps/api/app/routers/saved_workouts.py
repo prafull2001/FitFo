@@ -6,7 +6,7 @@ from app.schemas.workout_persistence import (
     SavedWorkoutUpdateRequest,
     SavedWorkoutUpsertRequest,
 )
-from app.services import supabase_db
+from app.services import freemium_limits, supabase_db
 
 router = APIRouter(prefix="/saved-workouts", tags=["saved-workouts"])
 
@@ -29,6 +29,10 @@ def save_workout_for_later(
     profile_id: str = Depends(require_profile_id),
 ) -> SavedWorkoutResponse:
     try:
+        freemium_limits.assert_can_save_new_workout(
+            profile_id,
+            workout_id=body.workout_id,
+        )
         # Save-for-later records are written against the authenticated account and become the backend source of truth.
         row = supabase_db.create_or_update_saved_workout(
             profile_id,

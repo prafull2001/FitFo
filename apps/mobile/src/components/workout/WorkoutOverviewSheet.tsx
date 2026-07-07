@@ -46,6 +46,10 @@ interface WorkoutOverviewSheetProps {
   onAddExercise: (name: string) => void;
   /** Opens the catalog picker; preferred over the inline name field when set. */
   onBrowseExercises?: () => void;
+  /** When false, the add-exercise footer is hidden (e.g. free tier at exercise cap). */
+  canAddExercise?: boolean;
+  /** Called when the user tries to add while `canAddExercise` is false. */
+  onExerciseLimitReached?: () => void;
   onReorder: (exercises: ActiveExercisePreview[]) => void;
   /** Rename the overall workout. Called with the trimmed, non-empty title. */
   onRename: (title: string) => void;
@@ -64,6 +68,8 @@ export default function WorkoutOverviewSheet({
   onRemoveExercise,
   onAddExercise,
   onBrowseExercises,
+  canAddExercise = true,
+  onExerciseLimitReached,
   onReorder,
   onRename,
   onDiscard,
@@ -300,8 +306,12 @@ export default function WorkoutOverviewSheet({
     [confirmRemoveId, onDislikeExercise, onEditExercise, onRemoveExercise, onSwapExercise],
   );
 
-  const renderFooter = () =>
-    adding ? (
+  const renderFooter = () => {
+    if (!canAddExercise) {
+      return null;
+    }
+
+    return adding ? (
       <View style={styles.addRow}>
         <View style={styles.addBadge}>
           <Text style={styles.addBadgeText}>+</Text>
@@ -373,6 +383,7 @@ export default function WorkoutOverviewSheet({
         ) : null}
       </Pressable>
     );
+  };
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>

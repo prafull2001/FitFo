@@ -29,6 +29,38 @@ export const FREE_HISTORY_SESSIONS = 3;
 /** How many weeks of a full program a free user can preview before it locks. */
 export const FREE_PROGRAM_PREVIEW_WEEKS = 1;
 
+/** How many exercises a free user can add to a single workout. Pro is unlimited. */
+export const FREE_WORKOUT_EXERCISES = 15;
+
+/** How many workouts a free user can keep in the saved library. Pro is unlimited. */
+export const FREE_SAVED_WORKOUTS = 5;
+
+/** `null` means no cap (Pro). */
+export function getWorkoutExerciseLimit(isPro: boolean): number | null {
+  return isPro ? null : FREE_WORKOUT_EXERCISES;
+}
+
+export function canAddWorkoutExercise(
+  currentCount: number,
+  isPro: boolean,
+): boolean {
+  const limit = getWorkoutExerciseLimit(isPro);
+  return limit == null || currentCount < limit;
+}
+
+/** `null` means no cap (Pro). */
+export function getSavedWorkoutLimit(isPro: boolean): number | null {
+  return isPro ? null : FREE_SAVED_WORKOUTS;
+}
+
+export function canSaveMoreWorkouts(
+  currentCount: number,
+  isPro: boolean,
+): boolean {
+  const limit = getSavedWorkoutLimit(isPro);
+  return limit == null || currentCount < limit;
+}
+
 export type FreeUsage = Record<FreeFeature, number>;
 
 const EMPTY_USAGE: FreeUsage = {

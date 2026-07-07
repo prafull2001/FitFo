@@ -931,6 +931,17 @@ def list_saved_workouts(user_id: str) -> List[Dict[str, Any]]:
     return list(result.data or [])
 
 
+def count_saved_workouts(user_id: str) -> int:
+    supa = get_supabase()
+    result = (
+        supa.table("saved_workouts")
+        .select("id", count="exact")
+        .eq("user_id", user_id)
+        .execute()
+    )
+    return int(result.count or 0)
+
+
 def count_imported_saved_workouts(user_id: str) -> int:
     supa = get_supabase()
     result = (

@@ -12,6 +12,9 @@ import {
   StyleSheet,
   View,
 } from "react-native";
+import DraggableFlatList, {
+  type RenderItemParams,
+} from "react-native-draggable-flatlist";
 import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -20,6 +23,8 @@ import { ExercisePickerSheet } from "../components/ExercisePickerSheet";
 import { ExerciseThumb } from "../components/workout/ExerciseThumb";
 import { CoachNotesCard } from "../components/workout/CoachNotesCard";
 import { VoiceWorkoutButton } from "../components/VoiceWorkoutButton";
+import { useEntitlements } from "../context/EntitlementsContext";
+import { canAddWorkoutExercise } from "../lib/freemium";
 import type { VoiceWorkoutDraft } from "../lib/voiceWorkout";
 import {
   CUSTOM_DRAFT_WORKOUT_TITLE,
@@ -243,6 +248,22 @@ function removeExerciseFromPlan(
   });
 }
 
+function reorderExercisesInBlock(
+  plan: WorkoutPlan,
+  blockIndex: number,
+  exercises: WorkoutExercise[],
+): WorkoutPlan {
+  const block = plan.blocks[blockIndex];
+  if (!block) {
+    return plan;
+  }
+
+  return replaceBlock(plan, blockIndex, {
+    ...block,
+    exercises,
+  });
+}
+
 /**
  * Parse a user-typed integer field. Empty input clears the value; non-numeric
  * or negative input is rejected by returning `undefined` so we preserve the
@@ -280,6 +301,7 @@ export function SavedWorkoutDetailScreen({
 }: SavedWorkoutDetailScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
+  const { isPro, promptUpgrade } = useEntitlements();
   const startSessionMeasureRef = useRef<View | null>(null);
 
   const plan = routine.workoutPlan;
@@ -304,6 +326,7 @@ export function SavedWorkoutDetailScreen({
     (sum, block) => sum + (block.exercises?.length || 0),
     0,
   );
+  const canAddExercise = canAddWorkoutExercise(totalExercises, isPro);
   // App Store Guideline 1.2 / 5.2 — mark any workout that was produced by our
   // LLM pipeline so the user knows it's AI-generated and may contain errors.
   // Manual workouts (no source URL, no parsed plan) don't get the badge.
@@ -408,10 +431,18 @@ export function SavedWorkoutDetailScreen({
     if (!canEdit) {
       return;
     }
+    if (!canAddExercise) {
+      promptUpgrade("exercise_limit");
+      return;
+    }
     setIsExercisePickerVisible(true);
   };
 
   const handleExercisePicked = (exercise: WorkoutExercise) => {
+    if (!canAddWorkoutExercise(totalExercises, isPro)) {
+      promptUpgrade("exercise_limit");
+      return;
+    }
     const basePlan = plan ?? createDefaultWorkoutPlan(routine.title);
     const wasEmpty = totalExercises === 0;
     onUpdate?.({ workoutPlan: appendExerciseToPlan(basePlan, exercise) });
@@ -902,179 +933,251 @@ export function SavedWorkoutDetailScreen({
                       <Text style={styles.blockName}>{block.name}</Text>
                     )
                   ) : null}
-                  {exercises.map((exercise, exerciseIndex) => {
-                    // Each of these handlers captures the current indices so
-                    // on-blur saves always patch the right exercise even if
-                    // the user edits several in rapid succession.
-                    const saveExercise = (next: WorkoutExercise) => {
-                      onUpdate?.({
-                        workoutPlan: replaceExercise(
-                          plan,
-                          blockIndex,
-                          exerciseIndex,
-                          next,
-                        ),
-                      });
-                    };
-
-                    const handleSaveName = (nextName: string) => {
-                      const trimmed = nextName.trim();
-                      if (!trimmed || trimmed === exercise.name) {
-                        return;
+                  {canEdit ? (
+                    <DraggableFlatList
+                      data={exercises}
+                      keyExtractor={(item, index) =>
+                        `${blockIndex}-${index}-${item.name}`
                       }
-                      saveExercise({ ...exercise, name: trimmed });
-                    };
+                      scrollEnabled={false}
+                      nestedScrollEnabled
+                      activationDistance={8}
+                      contentContainerStyle={styles.draggableExerciseList}
+                      onDragBegin={() => dismissActiveInlineEditor()}
+                      onDragEnd={({ data, from, to }) => {
+                        if (from !== to) {
+                          onUpdate?.({
+                            workoutPlan: reorderExercisesInBlock(
+                              plan,
+                              blockIndex,
+                              data,
+                            ),
+                          });
+                        }
+                      }}
+                      renderItem={({
+                        item: exercise,
+                        drag,
+                        getIndex,
+                        isActive,
+                      }: RenderItemParams<WorkoutExercise>) => {
+                        const exerciseIndex = getIndex() ?? 0;
 
-                    const handleSaveNotes = (nextNotes: string) => {
-                      const normalized = nextNotes.trim()
-                        ? nextNotes
-                        : "";
-                      if ((exercise.notes || "") === normalized) {
-                        return;
-                      }
-                      saveExercise({
-                        ...exercise,
-                        notes: normalized || null,
-                      });
-                    };
+                        const saveExercise = (next: WorkoutExercise) => {
+                          onUpdate?.({
+                            workoutPlan: replaceExercise(
+                              plan,
+                              blockIndex,
+                              exerciseIndex,
+                              next,
+                            ),
+                          });
+                        };
 
-                    const handleSaveIntField = (
-                      field: "sets" | "reps" | "duration_sec" | "rest_sec",
-                    ) => (raw: string) => {
-                      const parsed = parseIntegerInput(raw);
-                      if (parsed === undefined) {
-                        return;
-                      }
-                      if (exercise[field] === parsed) {
-                        return;
-                      }
-                      saveExercise({
-                        ...exercise,
-                        [field]: parsed,
-                        ...(field === "reps" && parsed != null
-                          ? { duration_sec: null }
-                          : {}),
-                        ...(field === "duration_sec" && parsed != null
-                          ? { reps: null }
-                          : {}),
-                      });
-                    };
+                        const handleSaveName = (nextName: string) => {
+                          const trimmed = nextName.trim();
+                          if (!trimmed || trimmed === exercise.name) {
+                            return;
+                          }
+                          saveExercise({ ...exercise, name: trimmed });
+                        };
 
-                    const handleSelectMetric = (metric: TargetMetric) => {
-                      if (metric === "time") {
-                        saveExercise({
-                          ...exercise,
-                          sets: exercise.sets ?? 3,
-                          reps: null,
-                          duration_sec:
-                            exercise.duration_sec ?? DEFAULT_TARGET_DURATION_SEC,
-                        });
-                        return;
-                      }
+                        const handleSaveNotes = (nextNotes: string) => {
+                          const normalized = nextNotes.trim()
+                            ? nextNotes
+                            : "";
+                          if ((exercise.notes || "") === normalized) {
+                            return;
+                          }
+                          saveExercise({
+                            ...exercise,
+                            notes: normalized || null,
+                          });
+                        };
 
-                      saveExercise({
-                        ...exercise,
-                        sets: exercise.sets ?? 3,
-                        reps: exercise.reps ?? DEFAULT_TARGET_REPS,
-                        duration_sec: null,
-                      });
-                    };
+                        const handleSaveIntField = (
+                          field: "sets" | "reps" | "duration_sec" | "rest_sec",
+                        ) => (raw: string) => {
+                          const parsed = parseIntegerInput(raw);
+                          if (parsed === undefined) {
+                            return;
+                          }
+                          if (exercise[field] === parsed) {
+                            return;
+                          }
+                          saveExercise({
+                            ...exercise,
+                            [field]: parsed,
+                            ...(field === "reps" && parsed != null
+                              ? { duration_sec: null }
+                              : {}),
+                            ...(field === "duration_sec" && parsed != null
+                              ? { reps: null }
+                              : {}),
+                          });
+                        };
 
-                    const handleRemoveExercise = () => {
-                      Alert.alert(
-                        "Remove exercise?",
-                        `Remove ${titleCase(exercise.name) || exercise.name} from this saved workout?`,
-                        [
-                          { text: "Cancel", style: "cancel" },
-                          {
-                            text: "Remove",
-                            style: "destructive",
-                            onPress: () => {
-                              onUpdate?.({
-                                workoutPlan: removeExerciseFromPlan(
-                                  plan,
-                                  blockIndex,
-                                  exerciseIndex,
-                                ),
-                              });
-                            },
-                          },
-                        ],
-                      );
-                    };
+                        const handleSelectMetric = (metric: TargetMetric) => {
+                          if (metric === "time") {
+                            saveExercise({
+                              ...exercise,
+                              sets: exercise.sets ?? 3,
+                              reps: null,
+                              duration_sec:
+                                exercise.duration_sec ?? DEFAULT_TARGET_DURATION_SEC,
+                            });
+                            return;
+                          }
 
-                    return (
-                      <View
-                        key={`${exercise.name}-${exerciseIndex}`}
-                        style={styles.exerciseCard}
-                      >
-                        <View style={styles.exerciseHeader}>
-                          <ExerciseThumb
-                            exerciseName={exercise.name}
-                            index={exercisesBeforeBlock + exerciseIndex}
-                            size="large"
-                            themeMode={themeMode}
-                          />
-                          <View style={styles.exerciseCopy}>
-                            {canEdit ? (
+                          saveExercise({
+                            ...exercise,
+                            sets: exercise.sets ?? 3,
+                            reps: exercise.reps ?? DEFAULT_TARGET_REPS,
+                            duration_sec: null,
+                          });
+                        };
+
+                        const handleRemoveExercise = () => {
+                          Alert.alert(
+                            "Remove exercise?",
+                            `Remove ${titleCase(exercise.name) || exercise.name} from this saved workout?`,
+                            [
+                              { text: "Cancel", style: "cancel" },
+                              {
+                                text: "Remove",
+                                style: "destructive",
+                                onPress: () => {
+                                  onUpdate?.({
+                                    workoutPlan: removeExerciseFromPlan(
+                                      plan,
+                                      blockIndex,
+                                      exerciseIndex,
+                                    ),
+                                  });
+                                },
+                              },
+                            ],
+                          );
+                        };
+
+                        return (
+                          <View
+                            style={[
+                              styles.exerciseCard,
+                              isActive && styles.exerciseCardDragging,
+                            ]}
+                          >
+                            <View style={styles.exerciseHeader}>
+                              <Pressable
+                                onLongPress={drag}
+                                delayLongPress={160}
+                                disabled={isActive}
+                                style={styles.exerciseHeaderMain}
+                              >
+                                <ExerciseThumb
+                                  exerciseName={exercise.name}
+                                  index={exercisesBeforeBlock + exerciseIndex}
+                                  size="large"
+                                  themeMode={themeMode}
+                                />
+                                <View style={styles.exerciseCopy}>
+                                  <InlineEditableText
+                                    value={
+                                      titleCase(exercise.name) || exercise.name
+                                    }
+                                    onSave={handleSaveName}
+                                    placeholder="Exercise name"
+                                    maxLength={120}
+                                    textStyle={styles.exerciseName}
+                                    themeMode={themeMode}
+                                    commitOnUnmount
+                                    hideHint
+                                  />
+                                  <ExerciseTargetRow
+                                    exercise={exercise}
+                                    canEdit={canEdit}
+                                    themeMode={themeMode}
+                                    onSelectMetric={handleSelectMetric}
+                                    onSaveField={handleSaveIntField}
+                                    styles={styles}
+                                  />
+                                </View>
+                              </Pressable>
+                              <View style={styles.exerciseHeaderActions}>
+                                <Pressable
+                                  onLongPress={drag}
+                                  onPressIn={drag}
+                                  delayLongPress={120}
+                                  hitSlop={6}
+                                  style={styles.exerciseDragHandle}
+                                  accessibilityLabel="Drag to reorder"
+                                  accessibilityRole="button"
+                                >
+                                  <View style={styles.exerciseDragHandleLine} />
+                                  <View style={styles.exerciseDragHandleLine} />
+                                  <View style={styles.exerciseDragHandleLine} />
+                                </Pressable>
+                                <Pressable
+                                  onPress={handleRemoveExercise}
+                                  style={styles.exerciseRemoveButton}
+                                  accessibilityRole="button"
+                                  accessibilityLabel={`Remove ${exercise.name}`}
+                                >
+                                  <Ionicons
+                                    color={theme.colors.error}
+                                    name="close"
+                                    size={18}
+                                  />
+                                </Pressable>
+                              </View>
+                            </View>
+                            <View style={styles.exerciseNoteCard}>
+                              <Text style={styles.exerciseNoteLabel}>
+                                Coach Notes
+                              </Text>
                               <InlineEditableText
-                                value={
-                                  titleCase(exercise.name) || exercise.name
-                                }
-                                onSave={handleSaveName}
-                                placeholder="Exercise name"
-                                maxLength={120}
-                                textStyle={styles.exerciseName}
+                                value={exercise.notes || ""}
+                                onSave={handleSaveNotes}
+                                placeholder="Add form cues, tempo, or a reminder"
+                                multiline
+                                maxLength={1000}
+                                textStyle={styles.exerciseNoteBody}
                                 themeMode={themeMode}
                                 commitOnUnmount
-                                hideHint
                               />
-                            ) : (
+                            </View>
+                          </View>
+                        );
+                      }}
+                    />
+                  ) : (
+                    exercises.map((exercise, exerciseIndex) => {
+                      return (
+                        <View
+                          key={`${exercise.name}-${exerciseIndex}`}
+                          style={styles.exerciseCard}
+                        >
+                          <View style={styles.exerciseHeader}>
+                            <ExerciseThumb
+                              exerciseName={exercise.name}
+                              index={exercisesBeforeBlock + exerciseIndex}
+                              size="large"
+                              themeMode={themeMode}
+                            />
+                            <View style={styles.exerciseCopy}>
                               <Text style={styles.exerciseName}>
                                 {titleCase(exercise.name) || exercise.name}
                               </Text>
-                            )}
-                            <ExerciseTargetRow
-                              exercise={exercise}
-                              canEdit={canEdit}
-                              themeMode={themeMode}
-                              onSelectMetric={handleSelectMetric}
-                              onSaveField={handleSaveIntField}
-                              styles={styles}
-                            />
-                          </View>
-                          {canEdit ? (
-                            <Pressable
-                              onPress={handleRemoveExercise}
-                              style={styles.exerciseRemoveButton}
-                              accessibilityRole="button"
-                              accessibilityLabel={`Remove ${exercise.name}`}
-                            >
-                              <Ionicons
-                                color={theme.colors.error}
-                                name="close"
-                                size={18}
+                              <ExerciseTargetRow
+                                exercise={exercise}
+                                canEdit={canEdit}
+                                themeMode={themeMode}
+                                onSelectMetric={() => {}}
+                                onSaveField={() => () => {}}
+                                styles={styles}
                               />
-                            </Pressable>
-                          ) : null}
-                        </View>
-                        {canEdit ? (
-                          <View style={styles.exerciseNoteCard}>
-                            <Text style={styles.exerciseNoteLabel}>
-                              Coach Notes
-                            </Text>
-                            <InlineEditableText
-                              value={exercise.notes || ""}
-                              onSave={handleSaveNotes}
-                              placeholder="Add form cues, tempo, or a reminder"
-                              multiline
-                              maxLength={1000}
-                              textStyle={styles.exerciseNoteBody}
-                              themeMode={themeMode}
-                              commitOnUnmount
-                            />
+                            </View>
                           </View>
-                        ) : (
                           <CoachNotesCard
                             exerciseName={exercise.name}
                             exerciseNotes={exercise.notes}
@@ -1082,10 +1185,10 @@ export function SavedWorkoutDetailScreen({
                             targetDurationSec={exercise.duration_sec}
                             themeMode={themeMode}
                           />
-                        )}
-                      </View>
-                    );
-                  })}
+                        </View>
+                      );
+                    })
+                  )}
                 </View>
               );
             })}
@@ -1111,7 +1214,7 @@ export function SavedWorkoutDetailScreen({
             </Text>
           </View>
         )}
-        {canEdit ? (
+        {canEdit && canAddExercise ? (
           <View
             style={[
               styles.exerciseActionStack,
@@ -1778,6 +1881,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     exerciseList: {
       gap: 12,
     },
+    draggableExerciseList: {
+      gap: 10,
+    },
     blockCard: {
       gap: 10,
     },
@@ -1799,10 +1905,46 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
       ...theme.shadows.card,
     },
+    exerciseCardDragging: {
+      borderColor: theme.colors.primary,
+      transform: [{ scale: 1.01 }],
+      shadowOpacity: theme.mode === "dark" ? 0.35 : 0.12,
+      shadowRadius: 12,
+      shadowOffset: { width: 0, height: 6 },
+      elevation: 6,
+    },
     exerciseHeader: {
       flexDirection: "row",
       alignItems: "flex-start",
       gap: 12,
+    },
+    exerciseHeaderMain: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: 12,
+      minWidth: 0,
+    },
+    exerciseHeaderActions: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      flexShrink: 0,
+    },
+    exerciseDragHandle: {
+      width: 28,
+      height: 34,
+      borderRadius: 10,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 3,
+    },
+    exerciseDragHandleLine: {
+      width: 14,
+      height: 2,
+      borderRadius: 999,
+      backgroundColor: theme.colors.textMuted,
+      opacity: 0.55,
     },
     exerciseRemoveButton: {
       width: 34,

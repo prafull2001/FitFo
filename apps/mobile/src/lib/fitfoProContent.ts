@@ -13,7 +13,8 @@ export type UpgradePromptKey =
   | "full_program"
   | "sample_workout"
   | "voice_workout"
-  | "document_workout";
+  | "document_workout"
+  | "exercise_limit";
 
 export type ProFeatureId =
   | "imports"
@@ -94,7 +95,8 @@ export const FREE_VS_PRO_ROWS: readonly FreeVsProRow[] = [
   { label: "Logs", free: "None", pro: "History + charts" },
   { label: "Coach programs", free: "1 week", pro: "All weeks" },
   { label: "Scheduling", free: "1 plan", pro: "Full calendar" },
-  { label: "Saved library", free: "Limited", pro: "Unlimited" },
+  { label: "Saved library", free: "5 workouts", pro: "Unlimited" },
+  { label: "Exercises per workout", free: "15", pro: "Unlimited" },
 ] as const;
 
 const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
@@ -114,7 +116,8 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
   },
   save_limit: {
     title: "Grow your workout library",
-    subtitle: "Your free save limit is full. Pro gives you unlimited stored workouts.",
+    subtitle:
+      "You've saved 5 workouts on free Fitfo. Pro gives you unlimited stored workouts.",
     highlightTitle: "Unlimited library",
     highlightBody:
       "Save imports, custom workouts, and coach plans without deleting old favorites.",
@@ -209,6 +212,15 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
     highlightBody:
       "Pro reads up to 5 photos or PDFs and builds the exercises, sets, and reps for you.",
     spotlightIds: ["imports", "structure"],
+  },
+  exercise_limit: {
+    title: "Add more exercises to this workout",
+    subtitle:
+      "Free Fitfo caps workouts at 15 exercises. Pro removes the limit so you can build full sessions.",
+    highlightTitle: "Unlimited exercises",
+    highlightBody:
+      "Stack every movement you need — supersets, accessories, and finishers — without trimming your workout.",
+    spotlightIds: ["structure", "library"],
   },
 };
 

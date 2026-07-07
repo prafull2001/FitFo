@@ -31,4 +31,16 @@ describe("workoutRestTimer", () => {
     expect(computeRestElapsedSeconds(60, endAtMs, 30_000)).toBe(30);
     expect(computeRestElapsedSeconds(60, endAtMs, 60_000)).toBe(60);
   });
+
+  it("keeps elapsed in sync when the rest target is extended mid-period", () => {
+    const startedAtMs = 1_000;
+    const initialTarget = 90;
+    const endAtMs = computeRestEndAtMs(startedAtMs, initialTarget + 15);
+    const nowMs = startedAtMs + 30_000;
+
+    expect(computeRestRemainingSeconds(endAtMs, nowMs)).toBe(75);
+    expect(
+      computeRestElapsedSeconds(initialTarget + 15, endAtMs, nowMs),
+    ).toBe(30);
+  });
 });

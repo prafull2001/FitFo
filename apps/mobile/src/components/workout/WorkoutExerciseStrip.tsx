@@ -22,6 +22,8 @@ interface WorkoutExerciseStripProps {
   currentSetIndex: number;
   onReorder: (exercises: ActiveExercisePreview[]) => void;
   onSelectExercise?: (exerciseIndex: number) => void;
+  /** Opens the exercise picker (or upgrade prompt when at the free tier cap). */
+  onAddExercise?: () => void;
 }
 
 export default function WorkoutExerciseStrip({
@@ -30,6 +32,7 @@ export default function WorkoutExerciseStrip({
   currentSetIndex,
   onReorder,
   onSelectExercise,
+  onAddExercise,
 }: WorkoutExerciseStripProps) {
   const listRef = useRef<FlatList<ActiveExercisePreview> | null>(null);
   const chipWidths = useRef<number[]>([]);
@@ -108,6 +111,26 @@ export default function WorkoutExerciseStrip({
     [currentExerciseIndex, currentSetIndex, exercises, onSelectExercise],
   );
 
+  const renderFooter = useCallback(() => {
+    if (!onAddExercise) {
+      return null;
+    }
+    return (
+      <Pressable
+        onPress={onAddExercise}
+        accessibilityRole="button"
+        accessibilityLabel="Add exercise"
+        style={({ pressed }) => [
+          styles.addChip,
+          pressed ? styles.addChipPressed : null,
+        ]}
+      >
+        <Text style={styles.addChipPlus}>+</Text>
+        <Text style={styles.addChipLabel}>Add</Text>
+      </Pressable>
+    );
+  }, [onAddExercise]);
+
   return (
     <DraggableFlatList
       ref={listRef}
@@ -118,6 +141,7 @@ export default function WorkoutExerciseStrip({
       activationDistance={12}
       showsHorizontalScrollIndicator={false}
       contentContainerStyle={styles.strip}
+      ListFooterComponent={onAddExercise ? renderFooter : undefined}
       onDragEnd={({ data, from, to }) => {
         if (from !== to) onReorder(data);
       }}
@@ -186,5 +210,33 @@ const styles = StyleSheet.create({
     width: 12,
     height: 3,
     borderRadius: 999,
+  },
+  addChip: {
+    paddingHorizontal: 10,
+    paddingTop: 6,
+    paddingBottom: 7,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderColor: C.borderSoft,
+    minWidth: 52,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 2,
+  },
+  addChipPressed: {
+    backgroundColor: C.surfaceMuted,
+  },
+  addChipPlus: {
+    fontFamily: F.bold,
+    fontSize: 16,
+    lineHeight: 18,
+    color: C.textMuted,
+  },
+  addChipLabel: {
+    fontFamily: F.bold,
+    fontSize: 9,
+    letterSpacing: 0.4,
+    color: C.textMuted,
   },
 });

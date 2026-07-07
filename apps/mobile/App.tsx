@@ -254,6 +254,7 @@ import {
   resolveNextWorkoutOffer,
   type NextWorkoutOffer,
 } from "./src/lib/firstWorkoutFlow";
+import { canSaveMoreWorkouts } from "./src/lib/freemium";
 import {
   recordGeneratedWorkoutSignature,
 } from "./src/lib/quickStart/generatedWorkoutHistory";
@@ -3952,12 +3953,22 @@ export default function App() {
 
       setIsSchedulingWorkout(true);
       try {
+        const importWorkoutId =
+          workout?.id ?? latestImportedRoutine.workoutId ?? null;
+        const isNewSavedWorkout =
+          !importWorkoutId ||
+          !savedWorkouts.some((item) => item.workoutId === importWorkoutId);
+        if (isNewSavedWorkout && !canSaveMoreWorkouts(savedWorkouts.length, isPro)) {
+          openUpgradePrompt("save_limit");
+          return;
+        }
+
         const importThumbnailUrl =
           job?.thumbnail_url ?? latestImportedRoutine.thumbnailUrl ?? null;
         // Always mirror the imported workout into the saved library first so schedules
         // point at a persistent source record that the user can edit or reuse later.
         const saved = await saveWorkoutForLater(accessToken, {
-          workout_id: workout?.id ?? latestImportedRoutine.workoutId ?? null,
+          workout_id: importWorkoutId,
           job_id: job?.id ?? latestImportedRoutine.jobId ?? null,
           source_url: job?.source_url ?? latestImportedRoutine.sourceUrl ?? null,
           thumbnail_url: importThumbnailUrl,
@@ -4033,7 +4044,7 @@ export default function App() {
         scheduleAddWorkoutCleanup();
       } catch (error) {
         if (error instanceof ApiError && error.status === 402) {
-          openUpgradePrompt("schedule_limit");
+          openUpgradePrompt("save_limit");
           return;
         }
         setSubmitError(
@@ -4047,10 +4058,12 @@ export default function App() {
     },
     [
       accessToken,
+      isPro,
       isShareDrivenIngest,
       job,
       latestImportedRoutine,
       openUpgradePrompt,
+      savedWorkouts,
       scheduleAddWorkoutCleanup,
       workout,
     ],
@@ -4063,10 +4076,20 @@ export default function App() {
 
     setIsSavingImportedWorkout(true);
     try {
+      const importWorkoutId =
+        workout?.id ?? latestImportedRoutine.workoutId ?? null;
+      const isNewSavedWorkout =
+        !importWorkoutId ||
+        !savedWorkouts.some((item) => item.workoutId === importWorkoutId);
+      if (isNewSavedWorkout && !canSaveMoreWorkouts(savedWorkouts.length, isPro)) {
+        openUpgradePrompt("save_limit");
+        return;
+      }
+
       const importThumbnailUrl =
         job?.thumbnail_url ?? latestImportedRoutine.thumbnailUrl ?? null;
       const saved = await saveWorkoutForLater(accessToken, {
-        workout_id: workout?.id ?? latestImportedRoutine.workoutId ?? null,
+        workout_id: importWorkoutId,
         job_id: job?.id ?? latestImportedRoutine.jobId ?? null,
         source_url: job?.source_url ?? latestImportedRoutine.sourceUrl ?? null,
         thumbnail_url: importThumbnailUrl,
@@ -4122,9 +4145,11 @@ export default function App() {
     }
   }, [
     accessToken,
+    isPro,
     job,
     latestImportedRoutine,
     openUpgradePrompt,
+    savedWorkouts,
     scheduleAddWorkoutCleanup,
     workout,
   ]);
@@ -4288,8 +4313,6 @@ export default function App() {
         return;
       }
 
-      dismissHubQuickAccessSheets();
-
       const scheduled = scheduledWorkouts.find((item) => item.id === scheduledWorkoutId);
       const routine = savedWorkouts.find(
         (item) =>
@@ -4303,12 +4326,7 @@ export default function App() {
         afterConfirm: options?.afterConfirm,
       });
     },
-    [
-      accessToken,
-      dismissHubQuickAccessSheets,
-      savedWorkouts,
-      scheduledWorkouts,
-    ],
+    [accessToken, savedWorkouts, scheduledWorkouts],
   );
 
   const handleConfirmUnscheduleWorkout = useCallback(() => {
@@ -4816,6 +4834,17 @@ export default function App() {
           activeTarget.thumbnailUrl ?? null;
 
         if (!sourceWorkoutId) {
+          const isNewSavedWorkout =
+            !activeTarget.workoutId ||
+            !savedWorkouts.some(
+              (item) => item.workoutId === activeTarget.workoutId,
+            );
+          if (isNewSavedWorkout && !canSaveMoreWorkouts(savedWorkouts.length, isPro)) {
+            openUpgradePrompt("save_limit");
+            setScheduleAgainError("You've saved 5 workouts on free Fitfo.");
+            return;
+          }
+
           const saved = await saveWorkoutForLater(accessToken, {
             workout_id: activeTarget.workoutId,
             job_id: activeTarget.jobId,
@@ -4918,7 +4947,7 @@ export default function App() {
         setIsSchedulingAgain(false);
       }
     },
-    [accessToken, openUpgradePrompt, scheduleAgainTarget],
+    [accessToken, isPro, openUpgradePrompt, savedWorkouts, scheduleAgainTarget],
   );
 
   const confirmScheduleForTarget = useCallback(
@@ -5117,6 +5146,11 @@ export default function App() {
 
       void (async () => {
         try {
+          if (!canSaveMoreWorkouts(savedWorkouts.length, isPro)) {
+            openUpgradePrompt("save_limit");
+            return;
+          }
+
           await waitForAddWorkoutModalDismissal();
           const plan = draft.plan;
           const title = (plan.title && plan.title.trim()) || "Workout";
@@ -5151,6 +5185,10 @@ export default function App() {
             setVoiceWorkoutCreatedWarnings(draft.warnings);
           }
         } catch (error) {
+          if (error instanceof ApiError && error.status === 402) {
+            openUpgradePrompt("save_limit");
+            return;
+          }
           const message =
             error instanceof Error
               ? error.message
@@ -5160,7 +5198,7 @@ export default function App() {
         }
       })();
     },
-    [accessToken, scheduleAddWorkoutCleanup],
+    [accessToken, isPro, openUpgradePrompt, savedWorkouts, scheduleAddWorkoutCleanup],
   );
 
   const handleStartGeneratedTodayWorkout = useCallback(
@@ -7147,8 +7185,6 @@ export default function App() {
         return;
       }
 
-      dismissHubQuickAccessSheets();
-
       const routine = savedWorkouts.find(
         (item) =>
           item.id === savedWorkoutId || item.savedWorkoutId === savedWorkoutId,
@@ -7160,7 +7196,7 @@ export default function App() {
         afterConfirm: options?.afterConfirm,
       });
     },
-    [accessToken, dismissHubQuickAccessSheets, savedWorkouts],
+    [accessToken, savedWorkouts],
   );
 
   const handleConfirmRemoveSavedWorkout = useCallback(() => {

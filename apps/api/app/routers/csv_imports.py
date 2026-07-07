@@ -20,7 +20,7 @@ from app.schemas.csv_imports import (
     CsvImportedWorkout,
 )
 from app.schemas.workout_persistence import SavedWorkoutResponse
-from app.services import supabase_db
+from app.services import freemium_limits, supabase_db
 from app.services.csv_workout_import import (
     CsvImportError,
     ParsedExercise,
@@ -147,6 +147,7 @@ async def import_workouts_from_csv(
     imported: List[CsvImportedWorkout] = []
     try:
         for workout in parsed.workouts:
+            freemium_limits.assert_can_save_new_workout(profile_id, workout_id=None)
             workout_plan = parsed_workout_to_workout_plan(workout)
             meta = summarize_workout(workout)
             saved_row = supabase_db.create_or_update_saved_workout(
@@ -171,6 +172,8 @@ async def import_workouts_from_csv(
                     saved_workout=SavedWorkoutResponse(**saved_row),
                 )
             )
+    except HTTPException:
+        raise
     except supabase_db.SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:

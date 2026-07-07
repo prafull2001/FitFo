@@ -13,6 +13,12 @@ describe("fitfoProContent", () => {
     expect(pitch.spotlightIds).toContain("imports");
   });
 
+  it("returns contextual pitch for workout exercise limit", () => {
+    const pitch = getProPitch("exercise_limit");
+    expect(pitch.subtitle).toContain("15");
+    expect(pitch.spotlightIds).toContain("structure");
+  });
+
   it("prioritizes spotlight features first", () => {
     const ordered = orderFeatureCards(["coach", "imports"]);
     expect(ordered[0]?.id).toBe("imports");

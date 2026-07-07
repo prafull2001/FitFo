@@ -24,6 +24,8 @@ import { useScreenTopInset } from "../lib/appInsets";
 
 import CoachSheet from "../components/CoachSheet";
 import { useHardwareBackHandler } from "../hooks/useHardwareBackHandler";
+import { useEntitlements } from "../context/EntitlementsContext";
+import { canAddWorkoutExercise } from "../lib/freemium";
 import type { CoachChatMessage } from "../types";
 import { ExercisePickerSheet } from "../components/ExercisePickerSheet";
 import { F } from "../lib/fonts";
@@ -234,6 +236,7 @@ export function ActiveWorkoutScreen({
   onExercisePickerOpened,
 }: ActiveWorkoutScreenProps) {
   const insets = useSafeAreaInsets();
+  const { isPro, promptUpgrade } = useEntitlements();
   const topInset = useScreenTopInset(0);
   // Android draws under the system nav bar (OS-enforced edge-to-edge on API 35+),
   // so reserve that strip as dead space here — otherwise the card's Log/Skip/Back
@@ -280,6 +283,10 @@ export function ActiveWorkoutScreen({
   const [exercises, setExercises] = useState<ActiveExercisePreview[]>(() =>
     deepCloneExercises(session.exercises),
   );
+  const canAddExercise = canAddWorkoutExercise(exercises.length, isPro);
+  const handleExerciseLimitReached = useCallback(() => {
+    promptUpgrade("exercise_limit");
+  }, [promptUpgrade]);
   const [restState, setRestState] = useState<RestState | null>(null);
   const [globalRestSeconds, setGlobalRestSeconds] = useState(
     DEFAULT_REST_BETWEEN_SETS_SEC,
@@ -426,6 +433,18 @@ export function ActiveWorkoutScreen({
   // pausedAccumulatorMs on resume so the elapsed clock looks continuous.
   const handleRestDone = useCallback(() => {
     setRestState(null);
+  }, []);
+
+  const handleAdjustRest = useCallback((deltaSeconds: number) => {
+    setRestState((current) => {
+      if (!current) {
+        return current;
+      }
+      return {
+        ...current,
+        targetSeconds: Math.max(5, current.targetSeconds + deltaSeconds),
+      };
+    });
   }, []);
 
   const resumeWorkoutClock = useCallback(() => {
@@ -838,9 +857,13 @@ export function ActiveWorkoutScreen({
   }, []);
 
   const handleBrowseExercises = useCallback(() => {
+    if (!canAddExercise) {
+      handleExerciseLimitReached();
+      return;
+    }
     setShowOverview(false);
     setIsExercisePickerVisible(true);
-  }, []);
+  }, [canAddExercise, handleExerciseLimitReached]);
 
   useEffect(() => {
     if (
@@ -856,6 +879,10 @@ export function ActiveWorkoutScreen({
   }, [exercises.length, onExercisePickerOpened, openExercisePickerOnMount]);
 
   const handleExercisePicked = useCallback((exercise: WorkoutExercise) => {
+    if (!canAddWorkoutExercise(exercises.length, isPro)) {
+      handleExerciseLimitReached();
+      return;
+    }
     const newExercise = createActiveExercisePreviewFromWorkoutExercise(exercise);
     setExercises((prev) => {
       const next = [...prev, newExercise];
@@ -868,7 +895,7 @@ export function ActiveWorkoutScreen({
     setIsExercisePickerVisible(false);
     setRestState(null);
     setShowFinish(false);
-  }, []);
+  }, [exercises.length, handleExerciseLimitReached, isPro]);
 
   const existingExerciseNames = useMemo(
     () => exercises.map((exercise) => exercise.name),
@@ -907,6 +934,7 @@ export function ActiveWorkoutScreen({
             currentSetIndex={cursor?.setIndex ?? 0}
             onReorder={setExercises}
             onSelectExercise={handleSelectExercise}
+            onAddExercise={handleBrowseExercises}
           />
         </View>
       ) : null}
@@ -1016,6 +1044,7 @@ export function ActiveWorkoutScreen({
       {/* Rest overlay */}
       {restState ? (
         <WorkoutRestOverlay
+          key={restState.startedAt}
           startedAtMs={restState.startedAt}
           targetSeconds={restState.targetSeconds}
           exerciseName={restExerciseName}
@@ -1024,6 +1053,7 @@ export function ActiveWorkoutScreen({
           pausedAtWallMs={pausedAtWallMs}
           onDone={handleRestDone}
           onSkip={handleRestDone}
+          onAdjustRest={handleAdjustRest}
           onCoach={() => setCoachOpen(true)}
           onSwitchExercise={
             restNextExerciseId
@@ -1102,7 +1132,13 @@ export function ActiveWorkoutScreen({
           onDiscard={onDiscard}
           onReorder={setExercises}
           onBrowseExercises={handleBrowseExercises}
+          canAddExercise={canAddExercise}
+          onExerciseLimitReached={handleExerciseLimitReached}
           onAddExercise={(name) => {
+            if (!canAddWorkoutExercise(exercises.length, isPro)) {
+              handleExerciseLimitReached();
+              return;
+            }
             const ts = Date.now();
             setExercises((prev) => {
               const next = [
