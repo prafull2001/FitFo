@@ -347,13 +347,14 @@ def _templates_for_frequency(frequency: int) -> List[Dict[str, Any]]:
 
 
 def _week_style(week: int) -> tuple[int, int, str, str]:
+    # Failure protocol: 2 sets on everything, low reps taken to failure, capped at 10.
     if week in (4, 8):
-        return 2, 10, "Deload", "Keep effort around RPE 6 and leave plenty in reserve."
+        return 2, 8, "Deload", "Recovery week — hold the load and leave 2-3 reps in reserve on every set."
     if week >= 9:
-        return 3, 6, "Performance", "Use the top of the safe load range while keeping clean form."
+        return 2, 6, "Performance", "Every set to failure — that failure should land inside the suggested rep range."
     if week >= 5:
-        return 3, 8, "Build", "Add a rep or a small amount of weight only when all sets are controlled."
-    return 2 if week == 1 else 3, 10 if week == 1 else 8, "Foundation", "Finish each set with 1–3 quality reps in reserve."
+        return 2, 8, "Build", "Every set to failure — that failure should land inside the suggested rep range."
+    return 2, 8, "Foundation", "Every set to failure — that failure should land inside the suggested rep range."
 
 
 def _personal_note(snapshot: Mapping[str, Any]) -> str:
