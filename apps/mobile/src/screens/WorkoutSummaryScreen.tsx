@@ -41,6 +41,7 @@ interface WorkoutSummaryScreenProps {
   onRepeatWorkout?: () => void;
   onScheduleAgain?: () => void;
   onDeleteWorkout?: () => Promise<void>;
+  onEditWorkout?: () => void;
   onUpdateWorkout?: (patch: CompletedWorkoutUpdateRequest) => Promise<void>;
   isDeleting?: boolean;
   isUpdating?: boolean;
@@ -159,6 +160,7 @@ export function WorkoutSummaryScreen({
   onRepeatWorkout,
   onScheduleAgain,
   onDeleteWorkout,
+  onEditWorkout,
   onUpdateWorkout,
   isDeleting = false,
   isUpdating = false,
@@ -374,8 +376,27 @@ export function WorkoutSummaryScreen({
         </View>
       ) : null}
 
-      {onDeleteWorkout || onUpdateWorkout ? (
+      {onDeleteWorkout || onEditWorkout || onUpdateWorkout ? (
         <View style={styles.manageCard}>
+          {onEditWorkout ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={onEditWorkout}
+              style={({ pressed }) => [
+                styles.manageRow,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Ionicons color={theme.colors.primary} name="create-outline" size={18} />
+              <View style={styles.manageCopy}>
+                <Text style={styles.manageTitle}>Edit workout</Text>
+                <Text style={styles.manageHint}>
+                  Change date, time, duration, exercises, sets, and notes
+                </Text>
+              </View>
+              <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
+            </Pressable>
+          ) : null}
           {onUpdateWorkout ? (
             <Pressable
               accessibilityRole="button"

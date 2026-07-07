@@ -44,6 +44,8 @@ interface LogsScreenProps {
   onRetry: () => void;
   /** Opens the AI coach chat from Progress. */
   onOpenCoach?: () => void;
+  /** Opens the full workout history timeline. */
+  onOpenWorkoutHistory?: () => void;
   workouts: CompletedWorkoutRecord[];
   onStartWorkout?: () => void;
   themeMode?: ThemeMode;
@@ -73,6 +75,7 @@ export function LogsScreen({
   isLoading,
   onBack,
   onOpenCoach,
+  onOpenWorkoutHistory,
   onResumeWorkout,
   onDiscardWorkout,
   onRetry: _onRetry,
@@ -250,6 +253,27 @@ export function LogsScreen({
             completedWorkouts={chartWorkouts}
             themeMode={themeMode}
           />
+          {onOpenWorkoutHistory ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={onOpenWorkoutHistory}
+              style={({ pressed }) => [
+                styles.historyEntryCard,
+                pressed ? styles.pressed : null,
+              ]}
+            >
+              <View style={styles.historyEntryIcon}>
+                <Ionicons color={theme.colors.primary} name="time-outline" size={20} />
+              </View>
+              <View style={styles.historyEntryCopy}>
+                <Text style={styles.historyEntryTitle}>View previous workouts</Text>
+                <Text style={styles.historyEntrySub}>
+                  Timeline of every session, with full edit controls
+                </Text>
+              </View>
+              <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
+            </Pressable>
+          ) : null}
         </ProLock>
       ) : (
         <>
@@ -983,4 +1007,43 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       width: 36,
     },
     pressed: { opacity: 0.72 },
+    historyEntryCard: {
+      alignItems: "center",
+      backgroundColor: theme.colors.surface,
+      borderColor: theme.colors.borderSoft,
+      borderRadius: theme.radii.large,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 12,
+      marginTop: 8,
+      paddingHorizontal: 14,
+      paddingVertical: 14,
+      ...theme.shadows.softCard,
+    },
+    historyEntryIcon: {
+      alignItems: "center",
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 111, 34, 0.12)" : "rgba(71, 88, 240, 0.08)",
+      borderRadius: 12,
+      height: 40,
+      justifyContent: "center",
+      width: 40,
+    },
+    historyEntryCopy: {
+      flex: 1,
+      gap: 2,
+      minWidth: 0,
+    },
+    historyEntryTitle: {
+      color: theme.colors.textPrimary,
+      fontFamily: "Satoshi-Bold",
+      fontSize: 15,
+      fontWeight: "800",
+    },
+    historyEntrySub: {
+      color: theme.colors.textMuted,
+      fontFamily: "Satoshi-Medium",
+      fontSize: 12,
+      lineHeight: 16,
+    },
   });

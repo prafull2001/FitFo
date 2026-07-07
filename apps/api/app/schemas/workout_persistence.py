@@ -52,6 +52,15 @@ class CompletedWorkoutUpdateRequest(BaseModel):
     title: Optional[str] = Field(default=None, min_length=1, max_length=200)
     completed_at: Optional[str] = None
     started_at: Optional[str] = None
+    description: Optional[str] = Field(default=None, max_length=2000)
+    summary: Optional[str] = Field(default=None, max_length=5000)
+    exercises: Optional[List[Dict[str, Any]]] = None
+    workout_plan: Optional[Dict[str, Any]] = None
+    notes: Optional[str] = Field(default=None, max_length=5000)
+    calories: Optional[int] = Field(default=None, ge=0)
+    difficulty: Optional[str] = Field(default=None, max_length=60)
+    tags: Optional[List[str]] = None
+    average_rest_seconds: Optional[int] = Field(default=None, ge=0)
 
 
 class CompletedWorkoutCreateRequest(BaseModel):

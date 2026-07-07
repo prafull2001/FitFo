@@ -1468,7 +1468,20 @@ def get_completed_workout(completed_workout_id: str, *, user_id: str) -> Dict[st
     return result.data
 
 
-_COMPLETED_WORKOUT_UPDATABLE_FIELDS = frozenset({"title", "completed_at", "started_at"})
+_COMPLETED_WORKOUT_UPDATABLE_FIELDS = frozenset({
+    "title",
+    "completed_at",
+    "started_at",
+    "description",
+    "summary",
+    "exercises",
+    "workout_plan",
+    "notes",
+    "calories",
+    "difficulty",
+    "tags",
+    "average_rest_seconds",
+})
 
 
 def update_completed_workout(

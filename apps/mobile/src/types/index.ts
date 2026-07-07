@@ -853,6 +853,15 @@ export interface CompletedWorkoutUpdateRequest {
   title?: string;
   completed_at?: string;
   started_at?: string | null;
+  description?: string | null;
+  summary?: string | null;
+  exercises?: ActiveExercisePreview[];
+  workout_plan?: WorkoutPlan | null;
+  notes?: string | null;
+  calories?: number | null;
+  difficulty?: string | null;
+  tags?: string[];
+  average_rest_seconds?: number | null;
 }
 
 export interface CompletedWorkoutCreateRequest {

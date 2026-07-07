@@ -448,6 +448,8 @@ import { CreatorWorkoutLibraryScreen } from "./src/screens/CreatorWorkoutLibrary
 import { type CreatorWorkoutCatalog } from "./src/lib/creatorWorkouts";
 import { ScheduledConfirmationScreen } from "./src/screens/ScheduledConfirmationScreen";
 import { WorkoutSummaryScreen } from "./src/screens/WorkoutSummaryScreen";
+import { WorkoutHistoryTimelineScreen } from "./src/screens/WorkoutHistoryTimelineScreen";
+import { CompletedWorkoutEditScreen } from "./src/screens/CompletedWorkoutEditScreen";
 import { WorkoutCelebrationScreen } from "./src/screens/WorkoutCelebrationScreen";
 import { WorkoutLogDetailScreen } from "./src/components/coachhub/WorkoutLogDetailScreen";
 import { CoachScreen } from "./src/screens/CoachScreen";
@@ -1034,7 +1036,7 @@ export default function App() {
     string | null
   >(null);
   const [hubSubpage, setHubSubpage] = useState<
-    "progress" | "recovery" | "leaderboard" | null
+    "progress" | "workout-history" | "recovery" | "leaderboard" | null
   >(null);
   const [isCreatorWorkoutsVisible, setIsCreatorWorkoutsVisible] = useState(false);
   const [isCoachingConnectionVisible, setIsCoachingConnectionVisible] =
@@ -1067,6 +1069,7 @@ export default function App() {
   const [coachConversations, setCoachConversations] = useState<CoachConversation[]>([]);
   const [selectedCompletedWorkout, setSelectedCompletedWorkout] =
     useState<CompletedWorkoutRecord | null>(null);
+  const [isEditingCompletedWorkout, setIsEditingCompletedWorkout] = useState(false);
   const [workoutCelebration, setWorkoutCelebration] = useState<{
     workout: CompletedWorkoutRecord;
     durationSec: number;
@@ -7414,6 +7417,7 @@ export default function App() {
 
   const handleOpenCompletedWorkout = useCallback(
     async (record: CompletedWorkoutRecord) => {
+      setIsEditingCompletedWorkout(false);
       setSelectedCompletedWorkout(record);
 
       if (!accessToken) {
@@ -7431,6 +7435,14 @@ export default function App() {
       }
     },
     [accessToken],
+  );
+
+  const handleOpenWorkoutFromHistory = useCallback(
+    (record: CompletedWorkoutRecord) => {
+      setHubSubpage(null);
+      void handleOpenCompletedWorkout(record);
+    },
+    [handleOpenCompletedWorkout],
   );
 
   const handleOpenSuggestFeaturesFromCoach = useCallback(() => {
@@ -7565,11 +7577,30 @@ export default function App() {
       );
     }
 
+    if (selectedCompletedWorkout && isEditingCompletedWorkout) {
+      return (
+        <CompletedWorkoutEditScreen
+          isSaving={updatingCompletedWorkoutId === selectedCompletedWorkout.id}
+          onBack={() => setIsEditingCompletedWorkout(false)}
+          onSave={async (patch) => {
+            await handleUpdateCompletedWorkoutRecord(selectedCompletedWorkout.id, patch);
+            setIsEditingCompletedWorkout(false);
+          }}
+          themeMode={themeMode}
+          workout={selectedCompletedWorkout}
+        />
+      );
+    }
+
     if (selectedCompletedWorkout) {
       return (
         <WorkoutSummaryScreen
           workout={selectedCompletedWorkout}
-          onBack={() => setSelectedCompletedWorkout(null)}
+          onBack={() => {
+            setIsEditingCompletedWorkout(false);
+            setSelectedCompletedWorkout(null);
+          }}
+          onEditWorkout={() => setIsEditingCompletedWorkout(true)}
           onRepeatWorkout={() =>
             handleReplayCompletedWorkoutWithPreview(selectedCompletedWorkout)
           }
@@ -8256,6 +8287,7 @@ export default function App() {
   const handleSelectMainTab = useCallback((tab: AppTab) => {
     setIsActiveWorkoutVisible(false);
     setSelectedCompletedWorkout(null);
+    setIsEditingCompletedWorkout(false);
     setWorkoutCelebration(null);
     setWorkoutPreviewRoutine(null);
     setWorkoutPreviewReplayRecord(null);
@@ -8376,8 +8408,16 @@ export default function App() {
       setRemoveSavedWorkoutConfirm(null);
       return true;
     }
+    if (hubSubpage === "workout-history") {
+      setHubSubpage("progress");
+      return true;
+    }
     if (hubSubpage != null) {
       setHubSubpage(null);
+      return true;
+    }
+    if (isEditingCompletedWorkout) {
+      setIsEditingCompletedWorkout(false);
       return true;
     }
     if (hubQuickAccessBaseVisible && isCustomProgramVisible) {
@@ -8445,6 +8485,7 @@ export default function App() {
       return true;
     }
     if (selectedCompletedWorkout) {
+      setIsEditingCompletedWorkout(false);
       setSelectedCompletedWorkout(null);
       return true;
     }
@@ -8537,6 +8578,7 @@ export default function App() {
     isCreatorWorkoutsVisible,
     isCustomProgramBuilderVisible,
     isCustomProgramVisible,
+    isEditingCompletedWorkout,
     isFirstHubTipVisible,
     isFitnessProfileVisible,
     isManageProCreatorCodeVisible,
@@ -9303,6 +9345,7 @@ export default function App() {
           isLoading={completedWorkoutsLoading}
           onBack={() => setHubSubpage(null)}
           onOpenCoach={handleOpenCoachChat}
+          onOpenWorkoutHistory={() => setHubSubpage("workout-history")}
           onResumeWorkout={handleResumeActiveWorkout}
           onDiscardWorkout={handleDiscardActiveWorkout}
           onRetry={() => {
@@ -9313,6 +9356,19 @@ export default function App() {
           onStartWorkout={handleOpenAddWorkout}
           themeMode={themeMode}
           variant="modal"
+          workouts={completedWorkouts}
+        />
+      </HubQuickAccessModal>
+
+      <HubQuickAccessModal
+        onClose={() => setHubSubpage("progress")}
+        themeMode={themeMode}
+        visible={hubQuickAccessBaseVisible && hubSubpage === "workout-history"}
+      >
+        <WorkoutHistoryTimelineScreen
+          onBack={() => setHubSubpage("progress")}
+          onOpenWorkout={handleOpenWorkoutFromHistory}
+          themeMode={themeMode}
           workouts={completedWorkouts}
         />
       </HubQuickAccessModal>
