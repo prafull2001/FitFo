@@ -19,6 +19,12 @@ describe("fitfoProContent", () => {
     expect(pitch.spotlightIds).toContain("structure");
   });
 
+  it("returns contextual pitch for custom exercises", () => {
+    const pitch = getProPitch("custom_exercise");
+    expect(pitch.title.toLowerCase()).toContain("custom");
+    expect(pitch.spotlightIds).toContain("library");
+  });
+
   it("prioritizes spotlight features first", () => {
     const ordered = orderFeatureCards(["coach", "imports"]);
     expect(ordered[0]?.id).toBe("imports");

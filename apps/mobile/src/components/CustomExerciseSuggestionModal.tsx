@@ -1,0 +1,156 @@
+import { Linking, Modal, Pressable, StyleSheet, View } from "react-native";
+import { useDeviceInsets } from "../lib/appInsets";
+import { Text } from "./LocalizedText";
+import { Ionicons } from "@expo/vector-icons";
+
+import { CUSTOM_EXERCISE_SUGGESTION_URL } from "../lib/customExercise";
+import { F } from "../lib/fonts";
+import { getTheme, type ThemeMode } from "../theme";
+
+interface CustomExerciseSuggestionModalProps {
+  visible: boolean;
+  onDismiss: () => void;
+  themeMode?: ThemeMode;
+}
+
+export function CustomExerciseSuggestionModal({
+  visible,
+  onDismiss,
+  themeMode = "dark",
+}: CustomExerciseSuggestionModalProps) {
+  const insets = useDeviceInsets();
+  const theme = getTheme(themeMode);
+  const styles = createStyles(theme);
+
+  const handleOpenForm = () => {
+    void Linking.openURL(CUSTOM_EXERCISE_SUGGESTION_URL).catch(() => undefined);
+    onDismiss();
+  };
+
+  return (
+    <Modal
+      animationType="fade"
+      onRequestClose={onDismiss}
+      transparent
+      visible={visible}
+    >
+      <View
+        accessibilityViewIsModal
+        style={[styles.root, { paddingBottom: insets.bottom + 16 }]}
+      >
+        <Pressable
+          accessibilityLabel="Dismiss"
+          onPress={onDismiss}
+          style={styles.backdrop}
+        />
+        <View pointerEvents="box-none" style={styles.cardRail}>
+          <View style={styles.card}>
+            <View style={styles.iconWrap}>
+              <Ionicons color={theme.colors.primary} name="barbell-outline" size={24} />
+            </View>
+            <Text style={styles.eyebrow}>HELP US GROW THE LIBRARY</Text>
+            <Text style={styles.title}>Suggest this exercise</Text>
+            <Text style={styles.body}>
+              We noticed you used a workout which we don't contain in our library,
+              we would love it if you could suggest it to us so we can build it in
+              for your programs and suggested workout plans.
+            </Text>
+            <Pressable onPress={handleOpenForm} style={styles.primaryButton}>
+              <Text style={styles.primaryButtonText}>Open suggestion form</Text>
+              <Ionicons color={theme.colors.surface} name="open-outline" size={16} />
+            </Pressable>
+            <Pressable onPress={onDismiss} style={styles.secondaryButton}>
+              <Text style={styles.secondaryButtonText}>Not now</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const createStyles = (theme: ReturnType<typeof getTheme>) =>
+  StyleSheet.create({
+    root: {
+      flex: 1,
+    },
+    backdrop: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(0, 0, 0, 0.72)" : "rgba(18, 25, 48, 0.36)",
+    },
+    cardRail: {
+      ...StyleSheet.absoluteFillObject,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: 24,
+    },
+    card: {
+      width: "100%",
+      maxWidth: 360,
+      borderRadius: 24,
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      paddingHorizontal: 22,
+      paddingVertical: 24,
+      gap: 10,
+      ...theme.shadows.card,
+    },
+    iconWrap: {
+      width: 44,
+      height: 44,
+      borderRadius: 999,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+    },
+    eyebrow: {
+      fontFamily: F.bold,
+      fontSize: 10,
+      letterSpacing: 1.4,
+      color: theme.colors.primary,
+      marginTop: 4,
+    },
+    title: {
+      fontFamily: F.bold,
+      fontSize: 22,
+      letterSpacing: -0.3,
+      color: theme.colors.textPrimary,
+    },
+    body: {
+      fontFamily: F.regular,
+      fontSize: 14,
+      lineHeight: 20,
+      color: theme.colors.textSecondary,
+      marginBottom: 6,
+    },
+    primaryButton: {
+      minHeight: 50,
+      borderRadius: 14,
+      backgroundColor: theme.colors.primary,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      marginTop: 4,
+      ...theme.shadows.primary,
+    },
+    primaryButtonText: {
+      fontFamily: F.bold,
+      fontSize: 15,
+      color: theme.colors.surface,
+    },
+    secondaryButton: {
+      minHeight: 44,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    secondaryButtonText: {
+      fontFamily: F.medium,
+      fontSize: 14,
+      color: theme.colors.textMuted,
+    },
+  });

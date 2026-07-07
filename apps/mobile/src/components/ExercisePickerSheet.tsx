@@ -2,7 +2,8 @@ import {
   useEffect,
   useMemo,
   useRef,
-  useState } from "react";
+  useState,
+} from "react";
 import {
   Animated,
   Modal,
@@ -19,14 +20,18 @@ import { Ionicons } from "@expo/vector-icons";
 import { ExerciseThumb } from "./workout/ExerciseThumb";
 import {
   PICKER_MUSCLE_FILTERS,
+  PICKER_MUSCLE_GROUPS,
   PICKER_MUSCLE_LABELS,
   browseCatalogExercises,
   catalogExerciseToWorkoutExercise,
   getCatalogExerciseDefaults,
   type CatalogExercise,
   type PickerMuscleFilter,
+  type PickerMuscleGroup,
 } from "../lib/exerciseSubstitutions";
 import { createUserCustomExercise, listUserCustomExercises } from "../lib/api";
+import { createCustomWorkoutExercise } from "../lib/customExercise";
+import { useEntitlements } from "../context/EntitlementsContext";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
 import type { UserCustomExerciseRecord, WorkoutExercise } from "../types";
@@ -39,6 +44,8 @@ interface ExercisePickerSheetProps {
   themeMode?: ThemeMode;
   accessToken?: string | null;
 }
+
+type SheetMode = "browse" | "detail" | "custom";
 
 function formatTargetSummary(
   entry: CatalogExercise,
@@ -65,12 +72,18 @@ export function ExercisePickerSheet({
   const styles = createStyles(theme);
   const insets = useDeviceInsets();
   const slideAnim = useRef(new Animated.Value(600)).current;
+  const { isPro, promptUpgrade } = useEntitlements();
 
+  const [sheetMode, setSheetMode] = useState<SheetMode>("browse");
   const [muscleFilter, setMuscleFilter] = useState<PickerMuscleFilter>("all");
   const [query, setQuery] = useState("");
   const [selectedEntry, setSelectedEntry] = useState<CatalogExercise | null>(null);
   const [workingSets, setWorkingSets] = useState(3);
   const [targetReps, setTargetReps] = useState(10);
+  const [customName, setCustomName] = useState("");
+  const [customMuscleGroup, setCustomMuscleGroup] = useState<PickerMuscleGroup | null>(
+    null,
+  );
   const [customExercises, setCustomExercises] = useState<UserCustomExerciseRecord[]>([]);
   const [isSavingCustom, setIsSavingCustom] = useState(false);
 
@@ -79,14 +92,20 @@ export function ExercisePickerSheet({
     [selectedEntry],
   );
   const isDurationExercise = selectedDefaults?.durationSec != null;
+  const trimmedCustomName = customName.trim();
+  const canSaveCustom =
+    trimmedCustomName.length > 0 && customMuscleGroup != null && !isSavingCustom;
 
   useEffect(() => {
     if (visible) {
+      setSheetMode("browse");
       setMuscleFilter("all");
       setQuery("");
       setSelectedEntry(null);
       setWorkingSets(3);
       setTargetReps(10);
+      setCustomName("");
+      setCustomMuscleGroup(null);
       Animated.spring(slideAnim, {
         toValue: 0,
         useNativeDriver: true,
@@ -138,16 +157,12 @@ export function ExercisePickerSheet({
     [results],
   );
 
-  const trimmedQuery = query.trim();
-  const showCustomAdd =
-    trimmedQuery.length > 0 &&
-    !results.some((entry) => entry.name.toLowerCase() === trimmedQuery.toLowerCase());
-
   const handleSelectEntry = (entry: CatalogExercise) => {
     const defaults = getCatalogExerciseDefaults(entry);
     setSelectedEntry(entry);
     setWorkingSets(defaults.sets);
     setTargetReps(defaults.reps ?? 10);
+    setSheetMode("detail");
   };
 
   const handleAddSelected = () => {
@@ -163,9 +178,20 @@ export function ExercisePickerSheet({
     onClose();
   };
 
+  const handleOpenCustomCreate = () => {
+    if (!isPro) {
+      promptUpgrade("custom_exercise");
+      return;
+    }
+    setCustomName(query.trim());
+    setCustomMuscleGroup(muscleFilter === "all" ? null : muscleFilter);
+    setWorkingSets(3);
+    setTargetReps(10);
+    setSheetMode("custom");
+  };
+
   const handleAddCustom = () => {
-    const trimmed = query.trim();
-    if (!trimmed || isSavingCustom) {
+    if (!canSaveCustom || !customMuscleGroup) {
       return;
     }
 
@@ -173,22 +199,28 @@ export function ExercisePickerSheet({
       setIsSavingCustom(true);
       try {
         if (accessToken?.trim()) {
-          const saved = await createUserCustomExercise(accessToken, { name: trimmed });
+          const saved = await createUserCustomExercise(accessToken, {
+            name: trimmedCustomName,
+            muscle_group: customMuscleGroup,
+          });
           setCustomExercises((current) => {
             const next = current.filter(
-              (entry) => entry.id !== saved.id && entry.name.toLowerCase() !== saved.name.toLowerCase(),
+              (entry) =>
+                entry.id !== saved.id &&
+                entry.name.toLowerCase() !== saved.name.toLowerCase(),
             );
-            return [...next, saved].sort((left, right) => left.name.localeCompare(right.name));
+            return [...next, saved].sort((left, right) =>
+              left.name.localeCompare(right.name),
+            );
           });
         }
-        onSelect({
-          name: trimmed,
-          sets: 3,
-          reps: 10,
-          duration_sec: null,
-          rest_sec: 120,
-          notes: null,
-        });
+        onSelect(
+          createCustomWorkoutExercise({
+            name: trimmedCustomName,
+            workingSets,
+            workingReps: targetReps,
+          }),
+        );
         onClose();
       } finally {
         setIsSavingCustom(false);
@@ -198,7 +230,74 @@ export function ExercisePickerSheet({
 
   const handleBackToList = () => {
     setSelectedEntry(null);
+    setSheetMode("browse");
   };
+
+  const handleBackFromCustom = () => {
+    setSheetMode("browse");
+  };
+
+  const renderSteppers = () => (
+    <>
+      <View style={styles.stepperRow}>
+        <Text style={styles.stepperLabel}>Working sets</Text>
+        <View style={styles.stepperControls}>
+          <Pressable
+            accessibilityLabel="Decrease sets"
+            disabled={workingSets <= 1}
+            onPress={() => setWorkingSets((current) => Math.max(1, current - 1))}
+            style={[
+              styles.stepperButton,
+              workingSets <= 1 ? styles.stepperButtonDisabled : null,
+            ]}
+          >
+            <Ionicons color={theme.colors.textPrimary} name="remove" size={18} />
+          </Pressable>
+          <Text style={styles.stepperValue}>{workingSets}</Text>
+          <Pressable
+            accessibilityLabel="Increase sets"
+            disabled={workingSets >= 10}
+            onPress={() => setWorkingSets((current) => Math.min(10, current + 1))}
+            style={[
+              styles.stepperButton,
+              workingSets >= 10 ? styles.stepperButtonDisabled : null,
+            ]}
+          >
+            <Ionicons color={theme.colors.textPrimary} name="add" size={18} />
+          </Pressable>
+        </View>
+      </View>
+
+      <View style={styles.stepperRow}>
+        <Text style={styles.stepperLabel}>Reps per set</Text>
+        <View style={styles.stepperControls}>
+          <Pressable
+            accessibilityLabel="Decrease reps"
+            disabled={targetReps <= 1}
+            onPress={() => setTargetReps((current) => Math.max(1, current - 1))}
+            style={[
+              styles.stepperButton,
+              targetReps <= 1 ? styles.stepperButtonDisabled : null,
+            ]}
+          >
+            <Ionicons color={theme.colors.textPrimary} name="remove" size={18} />
+          </Pressable>
+          <Text style={styles.stepperValue}>{targetReps}</Text>
+          <Pressable
+            accessibilityLabel="Increase reps"
+            disabled={targetReps >= 50}
+            onPress={() => setTargetReps((current) => Math.min(50, current + 1))}
+            style={[
+              styles.stepperButton,
+              targetReps >= 50 ? styles.stepperButtonDisabled : null,
+            ]}
+          >
+            <Ionicons color={theme.colors.textPrimary} name="add" size={18} />
+          </Pressable>
+        </View>
+      </View>
+    </>
+  );
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -215,7 +314,7 @@ export function ExercisePickerSheet({
           <Pressable onPress={(event) => event.stopPropagation()}>
             <View style={styles.handle} />
 
-            {selectedEntry ? (
+            {sheetMode === "detail" && selectedEntry ? (
               <>
                 <View style={styles.sheetHeader}>
                   <Pressable onPress={handleBackToList} hitSlop={8} style={styles.backBtn}>
@@ -312,6 +411,78 @@ export function ExercisePickerSheet({
                   <Ionicons color={theme.colors.surface} name="arrow-forward" size={16} />
                 </Pressable>
               </>
+            ) : sheetMode === "custom" ? (
+              <>
+                <View style={styles.sheetHeader}>
+                  <Pressable onPress={handleBackFromCustom} hitSlop={8} style={styles.backBtn}>
+                    <Ionicons color={theme.colors.textPrimary} name="chevron-back" size={20} />
+                  </Pressable>
+                  <View style={styles.sheetHeaderText}>
+                    <Text style={styles.sheetEyebrow}>CUSTOM EXERCISE</Text>
+                    <Text style={styles.sheetTitle}>Add your own</Text>
+                    <Text style={styles.sheetHint}>
+                      Name the movement and tag the muscles it targets.
+                    </Text>
+                  </View>
+                  <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={8}>
+                    <Text style={styles.closeBtnText}>✕</Text>
+                  </Pressable>
+                </View>
+
+                <View style={styles.fieldBlock}>
+                  <Text style={styles.fieldLabel}>Exercise name</Text>
+                  <View style={styles.searchRow}>
+                    <TextInput
+                      autoFocus
+                      onChangeText={setCustomName}
+                      placeholder="e.g. Plate-loaded hack squat"
+                      placeholderTextColor={theme.colors.textMuted}
+                      style={styles.searchInput}
+                      value={customName}
+                    />
+                  </View>
+                </View>
+
+                <View style={styles.fieldBlock}>
+                  <Text style={styles.fieldLabel}>Target muscle</Text>
+                  <ScrollView
+                    horizontal
+                    contentContainerStyle={styles.chipRow}
+                    showsHorizontalScrollIndicator={false}
+                  >
+                    {PICKER_MUSCLE_GROUPS.map((group) => {
+                      const active = customMuscleGroup === group;
+                      return (
+                        <Pressable
+                          key={group}
+                          onPress={() => setCustomMuscleGroup(group)}
+                          style={[styles.chip, active ? styles.chipActive : null]}
+                        >
+                          <Text style={[styles.chipText, active ? styles.chipTextActive : null]}>
+                            {PICKER_MUSCLE_LABELS[group]}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                </View>
+
+                {renderSteppers()}
+
+                <Pressable
+                  disabled={!canSaveCustom}
+                  onPress={handleAddCustom}
+                  style={[
+                    styles.primaryButton,
+                    !canSaveCustom ? styles.primaryButtonDisabled : null,
+                  ]}
+                >
+                  <Text style={styles.primaryButtonText}>
+                    {isSavingCustom ? "Saving…" : "Add to workout"}
+                  </Text>
+                  <Ionicons color={theme.colors.surface} name="arrow-forward" size={16} />
+                </Pressable>
+              </>
             ) : (
               <>
                 <View style={styles.sheetHeader}>
@@ -351,56 +522,26 @@ export function ExercisePickerSheet({
                 <View style={styles.searchRow}>
                   <Ionicons color={theme.colors.textMuted} name="search" size={16} />
                   <TextInput
-                    value={query}
                     onChangeText={setQuery}
-                    placeholder="Search or type a custom exercise"
+                    placeholder="Search exercises"
                     placeholderTextColor={theme.colors.textMuted}
-                    style={styles.searchInput}
                     returnKeyType="search"
+                    style={styles.searchInput}
+                    value={query}
                   />
-                  {trimmedQuery ? (
-                    <Pressable
-                      onPress={handleAddCustom}
-                      disabled={isSavingCustom}
-                      style={styles.useCustomBtn}
-                      hitSlop={6}
-                    >
-                      <Text style={styles.useCustomBtnText}>
-                        {isSavingCustom ? "Saving…" : "Add custom"}
-                      </Text>
-                    </Pressable>
-                  ) : null}
                 </View>
 
                 <ScrollView
-                  style={styles.listScroll}
                   contentContainerStyle={styles.list}
                   keyboardShouldPersistTaps="handled"
                   showsVerticalScrollIndicator={false}
+                  style={styles.listScroll}
                 >
-                  {showCustomAdd ? (
-                    <Pressable
-                      onPress={handleAddCustom}
-                      disabled={isSavingCustom}
-                      style={styles.customAddRow}
-                    >
-                      <Ionicons color={theme.colors.primary} name="add-circle-outline" size={20} />
-                      <View style={styles.optionCopy}>
-                        <Text style={styles.customAddTitle}>
-                          Add "{trimmedQuery}" as custom exercise
-                        </Text>
-                        <Text style={styles.customAddHint}>
-                          Saved to your account when signed in
-                        </Text>
-                      </View>
-                      <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
-                    </Pressable>
-                  ) : null}
-                  {results.length === 0 && !showCustomAdd ? (
+                  {results.length === 0 ? (
                     <View style={styles.emptyState}>
                       <Text style={styles.emptyTitle}>No matches</Text>
                       <Text style={styles.emptyBody}>
-                        Try another muscle group or type a custom name and tap Add custom.
+                        Try another muscle group or add a custom exercise below.
                       </Text>
                     </View>
                   ) : (
@@ -409,33 +550,54 @@ export function ExercisePickerSheet({
                         <Text style={styles.sectionLabel}>Your exercises</Text>
                       ) : null}
                       {results.map((entry) => {
-                      const defaults = getCatalogExerciseDefaults(entry);
-                      return (
-                        <Pressable
-                          key={entry.id}
-                          onPress={() => handleSelectEntry(entry)}
-                          style={styles.optionRow}
-                        >
-                          <ExerciseThumb
-                            exerciseName={entry.name}
-                            index={0}
-                            size="compact"
-                            themeMode={themeMode}
-                          />
-                          <View style={styles.optionCopy}>
-                            <Text style={styles.optionName}>{entry.name}</Text>
-                            <Text style={styles.optionReason} numberOfLines={1}>
-                              {entry.isCustom ? "Saved to your account · " : ""}
-                              {PICKER_MUSCLE_LABELS[entry.pickerGroup]} ·{" "}
-                              {defaults.sets} sets · {entry.movement}
-                            </Text>
-                          </View>
-                          <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
-                        </Pressable>
-                      );
-                    })}
+                        const defaults = getCatalogExerciseDefaults(entry);
+                        return (
+                          <Pressable
+                            key={entry.id}
+                            onPress={() => handleSelectEntry(entry)}
+                            style={styles.optionRow}
+                          >
+                            <ExerciseThumb
+                              exerciseName={entry.name}
+                              index={0}
+                              size="compact"
+                              themeMode={themeMode}
+                            />
+                            <View style={styles.optionCopy}>
+                              <Text style={styles.optionName}>{entry.name}</Text>
+                              <Text numberOfLines={1} style={styles.optionReason}>
+                                {entry.isCustom ? "Saved to your account · " : ""}
+                                {PICKER_MUSCLE_LABELS[entry.pickerGroup]} ·{" "}
+                                {defaults.sets} sets · {entry.movement}
+                              </Text>
+                            </View>
+                            <Ionicons
+                              color={theme.colors.textMuted}
+                              name="chevron-forward"
+                              size={16}
+                            />
+                          </Pressable>
+                        );
+                      })}
                     </>
                   )}
+
+                  <Pressable onPress={handleOpenCustomCreate} style={styles.addCustomFooter}>
+                    <Ionicons color={theme.colors.primary} name="add-circle-outline" size={20} />
+                    <View style={styles.optionCopy}>
+                      <Text style={styles.addCustomFooterTitle}>Add custom exercise</Text>
+                      <Text style={styles.addCustomFooterHint}>
+                        {isPro
+                          ? "Create your own movement"
+                          : "Fitfo Pro feature"}
+                      </Text>
+                    </View>
+                    {!isPro ? (
+                      <Ionicons color={theme.colors.primary} name="lock-closed" size={14} />
+                    ) : (
+                      <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
+                    )}
+                  </Pressable>
                 </ScrollView>
               </>
             )}
@@ -568,38 +730,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textPrimary,
       padding: 0,
     },
-    useCustomBtn: {
-      paddingHorizontal: 10,
-      paddingVertical: 6,
-      borderRadius: 999,
-      backgroundColor: theme.colors.primary,
+    fieldBlock: {
+      marginBottom: 4,
     },
-    useCustomBtnText: {
+    fieldLabel: {
       fontFamily: F.bold,
-      fontSize: 12,
-      color: theme.colors.surface,
-    },
-    customAddRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 12,
-      paddingVertical: 12,
-      paddingHorizontal: 10,
-      borderRadius: 16,
-      backgroundColor: theme.colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: theme.colors.primary,
-      marginBottom: 8,
-    },
-    customAddTitle: {
-      fontFamily: F.bold,
-      fontSize: 14,
+      fontSize: 13,
       color: theme.colors.textPrimary,
-    },
-    customAddHint: {
-      fontFamily: F.regular,
-      fontSize: 12,
-      color: theme.colors.textMuted,
+      marginBottom: 8,
+      paddingHorizontal: 4,
     },
     listScroll: {
       maxHeight: 360,
@@ -639,6 +778,28 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textPrimary,
     },
     optionReason: {
+      fontFamily: F.regular,
+      fontSize: 12,
+      color: theme.colors.textMuted,
+    },
+    addCustomFooter: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingVertical: 12,
+      paddingHorizontal: 10,
+      borderRadius: 16,
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: theme.colors.primary,
+      marginTop: 4,
+    },
+    addCustomFooterTitle: {
+      fontFamily: F.bold,
+      fontSize: 14,
+      color: theme.colors.textPrimary,
+    },
+    addCustomFooterHint: {
       fontFamily: F.regular,
       fontSize: 12,
       color: theme.colors.textMuted,
@@ -726,6 +887,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 8,
       marginTop: 4,
       ...theme.shadows.primary,
+    },
+    primaryButtonDisabled: {
+      opacity: 0.45,
     },
     primaryButtonText: {
       fontFamily: F.bold,

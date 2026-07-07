@@ -393,6 +393,11 @@ export const PICKER_MUSCLE_FILTERS: readonly PickerMuscleFilter[] = [
   "calves",
 ] as const;
 
+export const PICKER_MUSCLE_GROUPS: readonly PickerMuscleGroup[] =
+  PICKER_MUSCLE_FILTERS.filter(
+    (group): group is PickerMuscleGroup => group !== "all",
+  );
+
 export const PICKER_MUSCLE_LABELS: Record<PickerMuscleFilter | "cardio", string> = {
   all: "All",
   chest: "Chest",
@@ -506,6 +511,7 @@ export function catalogExerciseToWorkoutExercise(
     duration_sec: defaults.durationSec,
     rest_sec: defaults.restSec,
     notes: null,
+    is_custom: entry.isCustom ? true : undefined,
   };
 }
 

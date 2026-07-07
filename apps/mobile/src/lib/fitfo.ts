@@ -1128,6 +1128,7 @@ function buildSessionExercises(plan: WorkoutPlan): ActiveExercisePreview[] {
         suggestRestSecondsForExercise(exercise.name),
       ),
       sets: createSessionSets(exercise, blockIndex * 100 + exerciseIndex),
+      isCustom: exercise.is_custom ? true : undefined,
     })),
   );
 }

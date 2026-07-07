@@ -14,7 +14,8 @@ export type UpgradePromptKey =
   | "sample_workout"
   | "voice_workout"
   | "document_workout"
-  | "exercise_limit";
+  | "exercise_limit"
+  | "custom_exercise";
 
 export type ProFeatureId =
   | "imports"
@@ -220,6 +221,15 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
     highlightTitle: "Unlimited exercises",
     highlightBody:
       "Stack every movement you need — supersets, accessories, and finishers — without trimming your workout.",
+    spotlightIds: ["structure", "library"],
+  },
+  custom_exercise: {
+    title: "Create custom exercises with Pro",
+    subtitle:
+      "Add your own movements with target muscles so they show up in your workouts and library.",
+    highlightTitle: "Your exercises, your way",
+    highlightBody:
+      "Name any movement, tag the muscles it hits, and reuse it across workouts — built for lifters whose gym doesn't match our catalog.",
     spotlightIds: ["structure", "library"],
   },
 };

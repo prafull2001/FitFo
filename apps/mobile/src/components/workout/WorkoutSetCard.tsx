@@ -115,9 +115,11 @@ export default function WorkoutSetCard({
     canCommitSV.value = canCommit;
   }, [canCommit]);
 
+  const headerTapGesture = Gesture.Native();
   const panGesture = Gesture.Pan()
     .enabled(isTopCard)
     .activeOffsetX([-8, 8])
+    .simultaneousWithExternalGesture(headerTapGesture)
     .onStart(() => {
       runOnJS(dismissKeyboard)();
     })
@@ -240,30 +242,32 @@ export default function WorkoutSetCard({
                 <Text style={styles.eyebrow}>
                   {exercise.blockName || "Exercise"} · {String(exerciseIndex + 1).padStart(2, "0")}
                 </Text>
-                <View style={styles.headerActions}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`View form guide for ${exercise.name}`}
-                    onPress={onOpenFormGuide}
-                    style={styles.headerIconBtn}
-                    hitSlop={8}
-                  >
-                    <Ionicons
-                      name="information-circle-outline"
-                      size={18}
-                      color={C.textMuted}
-                    />
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Edit ${exercise.name}`}
-                    onPress={onEditExercise}
-                    style={styles.headerIconBtn}
-                    hitSlop={8}
-                  >
-                    <Text style={styles.editBtnDots}>•••</Text>
-                  </Pressable>
-                </View>
+                <GestureDetector gesture={headerTapGesture}>
+                  <View style={styles.headerActions}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`View form guide for ${exercise.name}`}
+                      onPress={onOpenFormGuide}
+                      style={styles.headerIconBtn}
+                      hitSlop={8}
+                    >
+                      <Ionicons
+                        name="information-circle-outline"
+                        size={18}
+                        color={C.textMuted}
+                      />
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Edit ${exercise.name}`}
+                      onPress={onEditExercise}
+                      style={styles.headerIconBtn}
+                      hitSlop={8}
+                    >
+                      <Text style={styles.editBtnDots}>•••</Text>
+                    </Pressable>
+                  </View>
+                </GestureDetector>
               </View>
               <Text style={styles.exerciseName} numberOfLines={2}>
                 {exercise.name}

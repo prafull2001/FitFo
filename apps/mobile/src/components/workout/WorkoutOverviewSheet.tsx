@@ -400,7 +400,11 @@ export default function WorkoutOverviewSheet({
           <Animated.View
             style={[
               styles.sheet,
-              { maxHeight: sheetMaxHeight, transform: [{ translateY: slideAnim }] },
+              {
+                height: sheetMaxHeight,
+                maxHeight: sheetMaxHeight,
+                transform: [{ translateY: slideAnim }],
+              },
               Platform.OS === "android"
                 ? { paddingBottom: 34 + insets.bottom }
                 : null,

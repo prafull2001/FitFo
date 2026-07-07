@@ -370,6 +370,8 @@ import {
 } from "./src/lib/onboardingReviewPrompt";
 import { OnboardingReviewScreen } from "./src/screens/OnboardingReviewScreen";
 import { ReviewPromptModal } from "./src/components/ReviewPromptModal";
+import { CustomExerciseSuggestionModal } from "./src/components/CustomExerciseSuggestionModal";
+import { sessionUsedCustomExercises } from "./src/lib/customExercise";
 import {
   clearCommunityJoinPending,
   isCommunityJoinPending,
@@ -1064,6 +1066,7 @@ export default function App() {
     nextSession: NextSessionSummary | null;
     nextWorkoutOffer: NextWorkoutOffer | null;
     promptStoreReview: boolean;
+    promptExerciseSuggestion: boolean;
   } | null>(null);
   const [voiceWorkoutCreatedWarnings, setVoiceWorkoutCreatedWarnings] = useState<
     string[] | null
@@ -5473,6 +5476,10 @@ export default function App() {
         Boolean(currentUser?.id) &&
         session != null &&
         qualifiesForStoreReviewPrompt(completionRatio);
+      const shouldPromptExerciseSuggestion =
+        hasProAccess &&
+        session != null &&
+        sessionUsedCustomExercises(session.exercises);
 
       if (shouldCompleteHubTour) {
         void markHubTourComplete();
@@ -5613,6 +5620,7 @@ export default function App() {
           nextSession,
           nextWorkoutOffer,
           promptStoreReview: shouldPromptForReview,
+          promptExerciseSuggestion: shouldPromptExerciseSuggestion,
         });
 
         if (scheduledWorkoutIdToComplete) {
@@ -5668,6 +5676,7 @@ export default function App() {
       completedWorkoutsLoaded,
       currentUser?.id,
       currentUser?.onboarding?.weight_lbs,
+      hasProAccess,
       loadLatestLiftSnapshots,
       loadCoachingMe,
       loadScheduledWorkouts,
@@ -8951,6 +8960,18 @@ export default function App() {
         onSubmit={handleCancellationFeedbackSubmit}
         themeMode={themeMode}
         visible={isCancellationFeedbackVisible}
+      />
+
+      <CustomExerciseSuggestionModal
+        onDismiss={() =>
+          setWorkoutCelebration((current) =>
+            current
+              ? { ...current, promptExerciseSuggestion: false }
+              : current,
+          )
+        }
+        themeMode={themeMode}
+        visible={Boolean(workoutCelebration?.promptExerciseSuggestion)}
       />
 
       <ReviewPromptModal

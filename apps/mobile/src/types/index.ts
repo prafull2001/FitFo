@@ -49,6 +49,8 @@ export interface WorkoutExercise {
   duration_sec: number | null;
   rest_sec: number | null;
   notes: string | null;
+  /** User-created exercise not in the Fitfo catalog. */
+  is_custom?: boolean;
 }
 
 export interface WorkoutBlock {
@@ -618,6 +620,8 @@ export interface ActiveExercisePreview {
   notes: string | null;
   restSeconds: number | null;
   sets: ActiveSetPreview[];
+  /** User-created exercise not in the Fitfo catalog. */
+  isCustom?: boolean;
 }
 
 export interface ActiveSessionPreview {
