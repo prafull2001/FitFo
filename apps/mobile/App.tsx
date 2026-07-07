@@ -1742,6 +1742,7 @@ export default function App() {
       }
       // Hub sheets and builder modals sit in native Modal layers above the
       // paywall overlay — dismiss them so unlock goes straight to checkout.
+      setIsAddWorkoutVisible(false);
       setHubSubpage(null);
       setIsCustomProgramBuilderVisible(false);
       setIsCustomProgramVisible(false);
