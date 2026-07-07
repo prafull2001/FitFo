@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
 
 import {
   COARSE_GROUPS,
@@ -46,7 +47,46 @@ function asNonNegativeInt(raw: string): number | undefined {
   return Number.isFinite(n) && n >= 0 ? n : undefined;
 }
 
+function isOption<T extends readonly string[]>(
+  value: string | null,
+  options: T,
+): value is T[number] {
+  return value != null && (options as readonly string[]).includes(value);
+}
+
+function readEquipmentPrefill(raw: string | null): string[] {
+  if (!raw?.trim()) {
+    return [];
+  }
+  const items: string[] = [];
+  for (const part of raw.split(",")) {
+    const clean = part.trim().toLowerCase();
+    if (clean && EQUIPMENT.includes(clean as (typeof EQUIPMENT)[number])) {
+      items.push(clean);
+    }
+  }
+  return items;
+}
+
 export function ExerciseSuggestionForm() {
+  const searchParams = useSearchParams();
+  const prefill = useMemo(
+    () => ({
+      name: searchParams.get("name")?.trim() ?? "",
+      coarseGroup: searchParams.get("coarse_group"),
+      primaryMuscles: searchParams.get("primary_muscles")?.trim() ?? "",
+      primaryMuscleGroup: searchParams.get("primary_muscle_group"),
+      movement: searchParams.get("movement"),
+      sets: searchParams.get("sets")?.trim() ?? "",
+      reps: searchParams.get("reps")?.trim() ?? "",
+      restSec: searchParams.get("rest_sec")?.trim() ?? "",
+      about: searchParams.get("about")?.trim() ?? "",
+      email: searchParams.get("email")?.trim() ?? "",
+      equipment: readEquipmentPrefill(searchParams.get("equipment")),
+    }),
+    [searchParams],
+  );
+
   const [name, setName] = useState("");
   const [coarseGroup, setCoarseGroup] = useState("");
   const [primaryMuscles, setPrimaryMuscles] = useState("");
@@ -70,6 +110,42 @@ export function ExerciseSuggestionForm() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+
+  useEffect(() => {
+    if (prefill.name) {
+      setName(prefill.name);
+    }
+    if (isOption(prefill.coarseGroup, COARSE_GROUPS)) {
+      setCoarseGroup(prefill.coarseGroup);
+    }
+    if (prefill.primaryMuscles) {
+      setPrimaryMuscles(prefill.primaryMuscles);
+    }
+    if (isOption(prefill.primaryMuscleGroup, PRIMARY_MUSCLE_GROUPS)) {
+      setPrimaryMuscleGroup(prefill.primaryMuscleGroup);
+    }
+    if (isOption(prefill.movement, MOVEMENTS)) {
+      setMovement(prefill.movement);
+    }
+    if (prefill.sets) {
+      setSets(prefill.sets);
+    }
+    if (prefill.reps) {
+      setReps(prefill.reps);
+    }
+    if (prefill.restSec) {
+      setRestSec(prefill.restSec);
+    }
+    if (prefill.about) {
+      setAbout(prefill.about);
+    }
+    if (prefill.email) {
+      setEmail(prefill.email);
+    }
+    if (prefill.equipment.length > 0) {
+      setEquipment(prefill.equipment);
+    }
+  }, [prefill]);
 
   const valid = useMemo(() => name.trim().length > 0, [name]);
 

@@ -92,6 +92,7 @@ interface SavedWorkoutDetailScreenProps {
   routine: SavedRoutinePreview;
   /** Auth token for the voice-to-workout endpoint. When omitted, the mic is hidden. */
   accessToken?: string | null;
+  userId?: string | null;
   themeMode?: ThemeMode;
   /** Opens the exercise picker once when landing from Create manually. */
   openExercisePickerOnMount?: boolean;
@@ -295,6 +296,7 @@ export function SavedWorkoutDetailScreen({
   removeLabel = "Unsave",
   routine,
   accessToken = null,
+  userId = null,
   themeMode = "light",
   openExercisePickerOnMount = false,
   onExercisePickerOpened,
@@ -1249,7 +1251,7 @@ export function SavedWorkoutDetailScreen({
         onSelect={handleExercisePicked}
         excludeNames={existingExerciseNames}
         themeMode={themeMode}
-        accessToken={accessToken}
+        userId={userId}
       />
     </>
   );

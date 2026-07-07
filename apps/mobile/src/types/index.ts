@@ -51,6 +51,8 @@ export interface WorkoutExercise {
   notes: string | null;
   /** User-created exercise not in the Fitfo catalog. */
   is_custom?: boolean;
+  /** Picker muscle group chosen when the user created a local custom exercise. */
+  custom_muscle_group?: string | null;
 }
 
 export interface WorkoutBlock {
@@ -622,6 +624,8 @@ export interface ActiveExercisePreview {
   sets: ActiveSetPreview[];
   /** User-created exercise not in the Fitfo catalog. */
   isCustom?: boolean;
+  /** Muscle group chosen when creating a local custom exercise. */
+  customMuscleGroup?: string | null;
 }
 
 export interface ActiveSessionPreview {

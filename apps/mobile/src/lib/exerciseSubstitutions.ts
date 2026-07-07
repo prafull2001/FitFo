@@ -1,6 +1,7 @@
 import { normalizeExerciseForAnalytics } from "./strengthAnalytics";
 import { GENERATED_EXERCISE_CATALOG } from "./exerciseCatalog.generated";
-import type { MuscleGroup, UserCustomExerciseRecord, WorkoutExercise } from "../types";
+import type { MuscleGroup, WorkoutExercise } from "../types";
+import type { LocalCustomExerciseRecord } from "./localCustomExercises";
 
 export type CoarseMuscleGroup =
   | "chest"
@@ -422,7 +423,7 @@ const VALID_PICKER_GROUPS = new Set<PickerMuscleGroup>(
   ),
 );
 
-function coarseGroupForPicker(
+export function coarseGroupForPicker(
   pickerGroup: PickerMuscleGroup | "cardio",
 ): CoarseMuscleGroup {
   if (pickerGroup === "biceps" || pickerGroup === "triceps") {
@@ -448,7 +449,7 @@ function coarseGroupForPicker(
 }
 
 export function customExerciseToCatalogEntry(
-  record: Pick<UserCustomExerciseRecord, "id" | "name" | "muscle_group">,
+  record: Pick<LocalCustomExerciseRecord, "id" | "name" | "muscle_group">,
 ): CatalogExercise {
   const pickerGroup =
     record.muscle_group &&
@@ -512,6 +513,7 @@ export function catalogExerciseToWorkoutExercise(
     rest_sec: defaults.restSec,
     notes: null,
     is_custom: entry.isCustom ? true : undefined,
+    custom_muscle_group: entry.isCustom ? entry.pickerGroup : undefined,
   };
 }
 
@@ -520,7 +522,7 @@ export function browseCatalogExercises(options: {
   query?: string;
   excludeNames?: string[];
   limit?: number;
-  customExercises?: Pick<UserCustomExerciseRecord, "id" | "name" | "muscle_group">[];
+  customExercises?: Pick<LocalCustomExerciseRecord, "id" | "name" | "muscle_group">[];
 }): CatalogExercise[] {
   const limit = options.limit ?? CATALOG.length + (options.customExercises?.length ?? 0);
   const norm = normalizeName(options.query ?? "");

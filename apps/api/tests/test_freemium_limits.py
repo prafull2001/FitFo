@@ -106,7 +106,7 @@ class PaidAccessScheduleTests(unittest.TestCase):
 
 class SavedWorkoutFreemiumLimitTests(unittest.TestCase):
     @patch("app.routers.saved_workouts.supabase_db.create_or_update_saved_workout")
-    @patch("app.services.freemium_limits.supabase_db.count_saved_workouts", return_value=5)
+    @patch("app.services.freemium_limits.supabase_db.count_saved_workouts", return_value=4)
     @patch(
         "app.services.freemium_limits.fitfo_pro_access.profile_has_fitfo_pro_access",
         return_value=False,
@@ -119,7 +119,7 @@ class SavedWorkoutFreemiumLimitTests(unittest.TestCase):
         "app.services.freemium_limits.supabase_db.saved_import_exists_for_workout",
         return_value=False,
     )
-    def test_free_user_hits_save_limit_on_sixth_new_workout(
+    def test_free_user_hits_save_limit_on_fifth_new_workout(
         self,
         _exists,
         _profile,
@@ -129,7 +129,7 @@ class SavedWorkoutFreemiumLimitTests(unittest.TestCase):
     ) -> None:
         with self.assertRaises(HTTPException) as ctx:
             saved_workouts.save_workout_for_later(
-                SavedWorkoutUpsertRequest(title="Imported Push", job_id="job-6"),
+                SavedWorkoutUpsertRequest(title="Imported Push", job_id="job-5"),
                 profile_id="user-1",
             )
 
@@ -137,7 +137,7 @@ class SavedWorkoutFreemiumLimitTests(unittest.TestCase):
         save_workout.assert_not_called()
 
     @patch("app.routers.saved_workouts.supabase_db.create_or_update_saved_workout")
-    @patch("app.services.freemium_limits.supabase_db.count_saved_workouts", return_value=5)
+    @patch("app.services.freemium_limits.supabase_db.count_saved_workouts", return_value=4)
     @patch(
         "app.services.freemium_limits.fitfo_pro_access.profile_has_fitfo_pro_access",
         return_value=True,
@@ -153,18 +153,18 @@ class SavedWorkoutFreemiumLimitTests(unittest.TestCase):
         _count,
         save_workout,
     ) -> None:
-        save_workout.return_value = _saved_workout_row(job_id="job-6")
+        save_workout.return_value = _saved_workout_row(job_id="job-5")
 
         response = saved_workouts.save_workout_for_later(
-            SavedWorkoutUpsertRequest(title="Imported Push", job_id="job-6"),
+            SavedWorkoutUpsertRequest(title="Imported Push", job_id="job-5"),
             profile_id="user-1",
         )
 
-        self.assertEqual(response.job_id, "job-6")
+        self.assertEqual(response.job_id, "job-5")
         save_workout.assert_called_once()
 
     @patch("app.routers.saved_workouts.supabase_db.create_or_update_saved_workout")
-    @patch("app.services.freemium_limits.supabase_db.count_saved_workouts", return_value=5)
+    @patch("app.services.freemium_limits.supabase_db.count_saved_workouts", return_value=4)
     @patch(
         "app.services.freemium_limits.fitfo_pro_access.profile_has_fitfo_pro_access",
         return_value=False,

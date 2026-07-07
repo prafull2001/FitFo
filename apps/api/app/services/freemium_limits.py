@@ -6,7 +6,7 @@ from fastapi import HTTPException, status
 
 from app.services import fitfo_pro_access, supabase_db
 
-FREE_SAVED_WORKOUTS = 5
+FREE_SAVED_WORKOUTS = 4
 
 
 def assert_can_save_new_workout(profile_id: str, *, workout_id: str | None) -> None:

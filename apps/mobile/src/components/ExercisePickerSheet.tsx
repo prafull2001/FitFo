@@ -29,12 +29,16 @@ import {
   type PickerMuscleFilter,
   type PickerMuscleGroup,
 } from "../lib/exerciseSubstitutions";
-import { createUserCustomExercise, listUserCustomExercises } from "../lib/api";
+import {
+  listLocalCustomExercises,
+  saveLocalCustomExercise,
+  type LocalCustomExerciseRecord,
+} from "../lib/localCustomExercises";
 import { createCustomWorkoutExercise } from "../lib/customExercise";
 import { useEntitlements } from "../context/EntitlementsContext";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
-import type { UserCustomExerciseRecord, WorkoutExercise } from "../types";
+import type { WorkoutExercise } from "../types";
 
 interface ExercisePickerSheetProps {
   visible: boolean;
@@ -42,7 +46,7 @@ interface ExercisePickerSheetProps {
   onSelect: (exercise: WorkoutExercise) => void;
   excludeNames?: string[];
   themeMode?: ThemeMode;
-  accessToken?: string | null;
+  userId?: string | null;
 }
 
 type SheetMode = "browse" | "detail" | "custom";
@@ -66,7 +70,7 @@ export function ExercisePickerSheet({
   onSelect,
   excludeNames = [],
   themeMode = "dark",
-  accessToken = null,
+  userId = null,
 }: ExercisePickerSheetProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -84,7 +88,7 @@ export function ExercisePickerSheet({
   const [customMuscleGroup, setCustomMuscleGroup] = useState<PickerMuscleGroup | null>(
     null,
   );
-  const [customExercises, setCustomExercises] = useState<UserCustomExerciseRecord[]>([]);
+  const [customExercises, setCustomExercises] = useState<LocalCustomExerciseRecord[]>([]);
   const [isSavingCustom, setIsSavingCustom] = useState(false);
 
   const selectedDefaults = useMemo(
@@ -118,13 +122,13 @@ export function ExercisePickerSheet({
   }, [visible, slideAnim]);
 
   useEffect(() => {
-    if (!visible || !accessToken?.trim()) {
+    if (!visible) {
       setCustomExercises([]);
       return;
     }
 
     let cancelled = false;
-    void listUserCustomExercises(accessToken)
+    void listLocalCustomExercises(userId)
       .then((rows) => {
         if (!cancelled) {
           setCustomExercises(rows);
@@ -139,7 +143,7 @@ export function ExercisePickerSheet({
     return () => {
       cancelled = true;
     };
-  }, [accessToken, visible]);
+  }, [userId, visible]);
 
   const results = useMemo(
     () =>
@@ -198,25 +202,24 @@ export function ExercisePickerSheet({
     void (async () => {
       setIsSavingCustom(true);
       try {
-        if (accessToken?.trim()) {
-          const saved = await createUserCustomExercise(accessToken, {
-            name: trimmedCustomName,
-            muscle_group: customMuscleGroup,
-          });
-          setCustomExercises((current) => {
-            const next = current.filter(
-              (entry) =>
-                entry.id !== saved.id &&
-                entry.name.toLowerCase() !== saved.name.toLowerCase(),
-            );
-            return [...next, saved].sort((left, right) =>
-              left.name.localeCompare(right.name),
-            );
-          });
-        }
+        const saved = await saveLocalCustomExercise(userId, {
+          name: trimmedCustomName,
+          muscle_group: customMuscleGroup,
+        });
+        setCustomExercises((current) => {
+          const next = current.filter(
+            (entry) =>
+              entry.id !== saved.id &&
+              entry.name.toLowerCase() !== saved.name.toLowerCase(),
+          );
+          return [...next, saved].sort((left, right) =>
+            left.name.localeCompare(right.name),
+          );
+        });
         onSelect(
           createCustomWorkoutExercise({
             name: trimmedCustomName,
+            muscleGroup: customMuscleGroup,
             workingSets,
             workingReps: targetReps,
           }),
@@ -566,7 +569,7 @@ export function ExercisePickerSheet({
                             <View style={styles.optionCopy}>
                               <Text style={styles.optionName}>{entry.name}</Text>
                               <Text numberOfLines={1} style={styles.optionReason}>
-                                {entry.isCustom ? "Saved to your account · " : ""}
+                                {entry.isCustom ? "Saved on this device · " : ""}
                                 {PICKER_MUSCLE_LABELS[entry.pickerGroup]} ·{" "}
                                 {defaults.sets} sets · {entry.movement}
                               </Text>

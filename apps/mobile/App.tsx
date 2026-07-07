@@ -254,7 +254,7 @@ import {
   resolveNextWorkoutOffer,
   type NextWorkoutOffer,
 } from "./src/lib/firstWorkoutFlow";
-import { canSaveMoreWorkouts } from "./src/lib/freemium";
+import { canSaveMoreWorkouts, FREE_SAVED_WORKOUTS } from "./src/lib/freemium";
 import {
   recordGeneratedWorkoutSignature,
 } from "./src/lib/quickStart/generatedWorkoutHistory";
@@ -371,7 +371,7 @@ import {
 import { OnboardingReviewScreen } from "./src/screens/OnboardingReviewScreen";
 import { ReviewPromptModal } from "./src/components/ReviewPromptModal";
 import { CustomExerciseSuggestionModal } from "./src/components/CustomExerciseSuggestionModal";
-import { sessionUsedCustomExercises } from "./src/lib/customExercise";
+import { sessionUsedCustomExercises, collectCustomExercisesForSuggestion, type ExerciseSuggestionPrefill } from "./src/lib/customExercise";
 import {
   clearCommunityJoinPending,
   isCommunityJoinPending,
@@ -1067,6 +1067,7 @@ export default function App() {
     nextWorkoutOffer: NextWorkoutOffer | null;
     promptStoreReview: boolean;
     promptExerciseSuggestion: boolean;
+    customExercisePrefill: ExerciseSuggestionPrefill[];
   } | null>(null);
   const [voiceWorkoutCreatedWarnings, setVoiceWorkoutCreatedWarnings] = useState<
     string[] | null
@@ -4844,7 +4845,9 @@ export default function App() {
             );
           if (isNewSavedWorkout && !canSaveMoreWorkouts(savedWorkouts.length, isPro)) {
             openUpgradePrompt("save_limit");
-            setScheduleAgainError("You've saved 5 workouts on free Fitfo.");
+            setScheduleAgainError(
+              `You've saved ${FREE_SAVED_WORKOUTS} workouts on free Fitfo.`,
+            );
             return;
           }
 
@@ -4919,7 +4922,10 @@ export default function App() {
         }
       } catch (error) {
         if (error instanceof ApiError && error.status === 402) {
-          openUpgradePrompt("schedule_limit");
+          openUpgradePrompt("save_limit");
+          setScheduleAgainError(
+            `You've saved ${FREE_SAVED_WORKOUTS} workouts on free Fitfo.`,
+          );
           return;
         }
         const message =
@@ -5492,7 +5498,8 @@ export default function App() {
       setActiveSession(null);
       setIsActiveWorkoutVisible(false);
       setActiveTab("saved");
-      setIsSavedLibraryVisible(true);
+      setIsSavedLibraryVisible(false);
+      setHubSubpage(null);
       void LiveWorkoutActivity.end();
 
       if (finishedCoachKey) {
@@ -5621,6 +5628,9 @@ export default function App() {
           nextWorkoutOffer,
           promptStoreReview: shouldPromptForReview,
           promptExerciseSuggestion: shouldPromptExerciseSuggestion,
+          customExercisePrefill: collectCustomExercisesForSuggestion(
+            session.exercises,
+          ),
         });
 
         if (scheduledWorkoutIdToComplete) {
@@ -7392,6 +7402,7 @@ export default function App() {
           }}
           themeMode={themeMode}
           accessToken={accessToken}
+          userId={currentUser?.id ?? null}
         />
       );
     }
@@ -7485,6 +7496,7 @@ export default function App() {
           onExercisePickerOpened={() => setOpenManualExercisePicker(false)}
           removeLabel={isScheduledView ? "Unschedule" : "Unsave"}
           themeMode={themeMode}
+          userId={currentUser?.id ?? null}
         />
       );
     }
@@ -8073,6 +8085,7 @@ export default function App() {
     selectedSavedRoutine ||
       workoutPreviewRoutine ||
       selectedCompletedWorkout ||
+      workoutCelebration ||
       (activeSession && isActiveWorkoutVisible),
   );
 
@@ -8970,7 +8983,9 @@ export default function App() {
               : current,
           )
         }
+        prefill={workoutCelebration?.customExercisePrefill ?? []}
         themeMode={themeMode}
+        userEmail={currentUser?.email ?? null}
         visible={Boolean(workoutCelebration?.promptExerciseSuggestion)}
       />
 

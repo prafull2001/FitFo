@@ -62,6 +62,7 @@ interface WorkoutPreviewScreenProps {
   coachName?: string | null;
   themeMode?: ThemeMode;
   accessToken?: string | null;
+  userId?: string | null;
 }
 
 function createDefaultWorkoutPlan(title: string): WorkoutPlan {
@@ -156,6 +157,7 @@ export function WorkoutPreviewScreen({
   coachName = null,
   themeMode = "light",
   accessToken = null,
+  userId = null,
 }: WorkoutPreviewScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -436,7 +438,7 @@ export function WorkoutPreviewScreen({
         onSelect={handleExercisePicked}
         themeMode={themeMode}
         visible={isExercisePickerVisible}
-        accessToken={accessToken}
+        userId={userId}
       />
 
       {/* exerciseId omitted: workout exercise ids are local keys, not DB catalog ids; name-resolve is correct */}

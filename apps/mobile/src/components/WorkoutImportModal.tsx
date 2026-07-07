@@ -14,6 +14,7 @@ import { usePostHog } from "posthog-react-native";
 
 import { Text } from "./LocalizedText";
 import { ApiError, importWorkoutsFromCsv } from "../lib/api";
+import { useEntitlements } from "../context/EntitlementsContext";
 import { useDeviceInsets } from "../lib/appInsets";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
@@ -62,6 +63,7 @@ export function WorkoutImportModal({
 }: WorkoutImportModalProps) {
   const insets = useDeviceInsets();
   const posthog = usePostHog();
+  const { promptUpgrade } = useEntitlements();
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
 
@@ -122,6 +124,14 @@ export function WorkoutImportModal({
         source_app: response.source_app,
       });
     } catch (err) {
+      if (err instanceof ApiError && err.status === 402) {
+        promptUpgrade("save_limit");
+        setError("Your free save limit is full. Upgrade to Pro for unlimited workouts.");
+        posthog.capture("workout_csv_import_failed", {
+          message: "save_limit",
+        });
+        return;
+      }
       const message =
         err instanceof ApiError
           ? err.message

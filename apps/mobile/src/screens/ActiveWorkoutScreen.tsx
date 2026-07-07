@@ -1202,7 +1202,7 @@ export function ActiveWorkoutScreen({
         onSelect={handleExercisePicked}
         excludeNames={existingExerciseNames}
         themeMode={themeMode}
-        accessToken={accessToken}
+        userId={userId}
       />
 
       {/* Finish modal */}

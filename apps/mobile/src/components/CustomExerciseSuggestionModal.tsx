@@ -3,7 +3,10 @@ import { useDeviceInsets } from "../lib/appInsets";
 import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
-import { CUSTOM_EXERCISE_SUGGESTION_URL } from "../lib/customExercise";
+import {
+  buildExerciseSuggestionUrl,
+  type ExerciseSuggestionPrefill,
+} from "../lib/customExercise";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
 
@@ -11,19 +14,24 @@ interface CustomExerciseSuggestionModalProps {
   visible: boolean;
   onDismiss: () => void;
   themeMode?: ThemeMode;
+  prefill?: ExerciseSuggestionPrefill[];
+  userEmail?: string | null;
 }
 
 export function CustomExerciseSuggestionModal({
   visible,
   onDismiss,
   themeMode = "dark",
+  prefill = [],
+  userEmail = null,
 }: CustomExerciseSuggestionModalProps) {
   const insets = useDeviceInsets();
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
 
   const handleOpenForm = () => {
-    void Linking.openURL(CUSTOM_EXERCISE_SUGGESTION_URL).catch(() => undefined);
+    const url = buildExerciseSuggestionUrl(prefill, { email: userEmail });
+    void Linking.openURL(url).catch(() => undefined);
     onDismiss();
   };
 
@@ -55,6 +63,12 @@ export function CustomExerciseSuggestionModal({
               we would love it if you could suggest it to us so we can build it in
               for your programs and suggested workout plans.
             </Text>
+            {prefill.length > 0 ? (
+              <Text style={styles.prefillHint}>
+                We'll pre-fill the suggestion form with what we know from your
+                workout{prefill.length > 1 ? "s" : ""}.
+              </Text>
+            ) : null}
             <Pressable onPress={handleOpenForm} style={styles.primaryButton}>
               <Text style={styles.primaryButtonText}>Open suggestion form</Text>
               <Ionicons color={theme.colors.surface} name="open-outline" size={16} />
@@ -126,6 +140,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 20,
       color: theme.colors.textSecondary,
       marginBottom: 6,
+    },
+    prefillHint: {
+      fontFamily: F.medium,
+      fontSize: 12,
+      lineHeight: 17,
+      color: theme.colors.textMuted,
     },
     primaryButton: {
       minHeight: 50,

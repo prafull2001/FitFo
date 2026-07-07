@@ -96,7 +96,7 @@ export const FREE_VS_PRO_ROWS: readonly FreeVsProRow[] = [
   { label: "Logs", free: "None", pro: "History + charts" },
   { label: "Coach programs", free: "1 week", pro: "All weeks" },
   { label: "Scheduling", free: "1 plan", pro: "Full calendar" },
-  { label: "Saved library", free: "5 workouts", pro: "Unlimited" },
+  { label: "Saved library", free: "4 workouts", pro: "Unlimited" },
   { label: "Exercises per workout", free: "15", pro: "Unlimited" },
 ] as const;
 
@@ -118,7 +118,7 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
   save_limit: {
     title: "Grow your workout library",
     subtitle:
-      "You've saved 5 workouts on free Fitfo. Pro gives you unlimited stored workouts.",
+      "Your free save limit is full. Pro gives you unlimited stored workouts.",
     highlightTitle: "Unlimited library",
     highlightBody:
       "Save imports, custom workouts, and coach plans without deleting old favorites.",

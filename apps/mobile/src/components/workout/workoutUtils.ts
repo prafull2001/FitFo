@@ -270,5 +270,6 @@ export function createActiveExercisePreviewFromWorkoutExercise(
       exercise.rest_sec ?? suggestRestSecondsForExercise(exercise.name),
     sets,
     isCustom: exercise.is_custom ? true : undefined,
+    customMuscleGroup: exercise.custom_muscle_group ?? null,
   };
 }

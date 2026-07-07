@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
 import { Footer } from "@/components/site/Footer";
 import { Nav } from "@/components/site/Nav";
@@ -38,7 +39,15 @@ export default function ExerciseSuggestionPage() {
           </p>
 
           <div className="mt-10">
-            <ExerciseSuggestionForm />
+            <Suspense
+              fallback={
+                <div className="rounded-3xl border border-[var(--border-soft)] bg-[var(--surface)] p-8 text-sm text-[var(--text-secondary)]">
+                  Loading form…
+                </div>
+              }
+            >
+              <ExerciseSuggestionForm />
+            </Suspense>
           </div>
         </section>
       </main>

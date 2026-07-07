@@ -1129,6 +1129,7 @@ function buildSessionExercises(plan: WorkoutPlan): ActiveExercisePreview[] {
       ),
       sets: createSessionSets(exercise, blockIndex * 100 + exerciseIndex),
       isCustom: exercise.is_custom ? true : undefined,
+      customMuscleGroup: exercise.custom_muscle_group ?? null,
     })),
   );
 }
