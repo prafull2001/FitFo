@@ -68,6 +68,7 @@ class UserProfileResponse(BaseModel):
 
 class AccountStatusRequest(BaseModel):
     phone: str = Field(..., min_length=7, max_length=32)
+    country_code: Optional[str] = Field(default=None, min_length=2, max_length=2)
 
 
 class AccountStatusResponse(BaseModel):
@@ -79,6 +80,7 @@ class AccountStatusResponse(BaseModel):
 
 class SendOtpRequest(BaseModel):
     phone: str = Field(..., min_length=7, max_length=32)
+    country_code: Optional[str] = Field(default=None, min_length=2, max_length=2)
     intent: AuthIntent
     full_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
 
@@ -92,6 +94,7 @@ class SendOtpResponse(BaseModel):
 
 class VerifyOtpRequest(BaseModel):
     phone: str = Field(..., min_length=7, max_length=32)
+    country_code: Optional[str] = Field(default=None, min_length=2, max_length=2)
     code: str = Field(..., min_length=6, max_length=6, pattern=r"^\d{6}$")
     intent: AuthIntent
     full_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
@@ -263,6 +266,7 @@ class LinkAppleRequest(BaseModel):
 
 class LinkPhoneSendRequest(BaseModel):
     phone: str = Field(..., min_length=4, max_length=32)
+    country_code: Optional[str] = Field(default=None, min_length=2, max_length=2)
 
 
 class LinkPhoneSendResponse(BaseModel):
@@ -274,6 +278,7 @@ class LinkPhoneSendResponse(BaseModel):
 
 class LinkPhoneVerifyRequest(BaseModel):
     phone: str = Field(..., min_length=4, max_length=32)
+    country_code: Optional[str] = Field(default=None, min_length=2, max_length=2)
     code: str = Field(..., min_length=4, max_length=10)
 
 
@@ -291,11 +296,13 @@ class MergeAccountRequest(BaseModel):
     raw_nonce: Optional[str] = None
     id_token: Optional[str] = None
     phone: Optional[str] = Field(default=None, min_length=4, max_length=32)
+    country_code: Optional[str] = Field(default=None, min_length=2, max_length=2)
     code: Optional[str] = Field(default=None, min_length=4, max_length=10)
 
 
 class MergePhoneSendRequest(BaseModel):
     phone: str = Field(..., min_length=4, max_length=32)
+    country_code: Optional[str] = Field(default=None, min_length=2, max_length=2)
 
 
 class MergePhoneSendResponse(BaseModel):

@@ -178,16 +178,14 @@ def get_supabase() -> Client:
     return _client()
 
 
-def normalize_phone_number(phone: str) -> str:
+def normalize_phone_number(phone: str, *, country_code: str | None = None) -> str:
     """
     Normalize to E.164 for Twilio + Supabase.
 
     Prefer `phonenumbers` when installed (correct national formats).
-    Fallback to digit heuristics only if the dependency is missing (avoids crashing
-    when deploy pip install was skipped).
-
-    Bare digit strings with the heuristic can still produce odd E.164 for some locales
-    (e.g. UK leading 0) — fix by installing `phonenumbers` per requirements.txt.
+    When the client sends a national number without a leading +, pass
+    `country_code` (ISO 3166-1 alpha-2) so parsing uses the user's picker
+    instead of defaulting to US.
     """
     raw = (phone or "").strip()
     if not raw:
@@ -197,7 +195,7 @@ def normalize_phone_number(phone: str) -> str:
     if pn is not None:
         from phonenumbers import NumberParseException, PhoneNumberFormat
 
-        region = _default_phone_region(raw)
+        region = _resolve_phone_region(raw, country_code)
 
         try:
             parsed = pn.parse(raw, None if raw.startswith("+") else region)
@@ -210,6 +208,13 @@ def normalize_phone_number(phone: str) -> str:
         return pn.format_number(parsed, PhoneNumberFormat.E164)
 
     return _legacy_normalize_phone_digits(raw)
+
+
+def _resolve_phone_region(raw: str, country_code: str | None) -> str:
+    clean = (country_code or "").strip().upper()
+    if len(clean) == 2 and clean.isalpha():
+        return clean
+    return _default_phone_region(raw)
 
 
 def _default_phone_region(raw: str) -> str:

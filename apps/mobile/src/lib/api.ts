@@ -677,8 +677,12 @@ export async function resolveExerciseByName(
 
 export async function checkAccountStatus(
   phone: string,
+  countryCode?: string,
 ): Promise<AccountStatusResponse> {
-  const body: AccountStatusRequest = { phone };
+  const body: AccountStatusRequest = {
+    phone,
+    ...(countryCode ? { country_code: countryCode } : {}),
+  };
 
   return request<AccountStatusResponse>("/auth/account-status", {
     method: "POST",
@@ -935,11 +939,15 @@ export async function linkAppleAccount(
 export async function linkPhoneSend(
   accessToken: string,
   phone: string,
+  countryCode?: string,
 ): Promise<LinkPhoneSendResponse> {
   return request<LinkPhoneSendResponse>("/auth/link/phone/send", {
     method: "POST",
     accessToken,
-    body: JSON.stringify({ phone }),
+    body: JSON.stringify({
+      phone,
+      ...(countryCode ? { country_code: countryCode } : {}),
+    }),
   });
 }
 
@@ -947,11 +955,16 @@ export async function linkPhoneVerify(
   accessToken: string,
   phone: string,
   code: string,
+  countryCode?: string,
 ): Promise<LinkMethodResponse> {
   return request<LinkMethodResponse>("/auth/link/phone/verify", {
     method: "POST",
     accessToken,
-    body: JSON.stringify({ phone, code }),
+    body: JSON.stringify({
+      phone,
+      code,
+      ...(countryCode ? { country_code: countryCode } : {}),
+    }),
   });
 }
 
@@ -963,17 +976,22 @@ export interface MergeAccountRequestBody {
   raw_nonce?: string;
   id_token?: string;
   phone?: string;
+  country_code?: string;
   code?: string;
 }
 
 export async function mergePhoneSend(
   accessToken: string,
   phone: string,
+  countryCode?: string,
 ): Promise<MergePhoneSendResponse> {
   return request<MergePhoneSendResponse>("/auth/merge/phone/send", {
     method: "POST",
     accessToken,
-    body: JSON.stringify({ phone }),
+    body: JSON.stringify({
+      phone,
+      ...(countryCode ? { country_code: countryCode } : {}),
+    }),
   });
 }
 

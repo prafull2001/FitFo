@@ -47,8 +47,9 @@ import { isAppleSignInAvailable } from "../lib/appleAuth";
 import { F } from "../lib/fonts";
 import { useHardwareBackHandler } from "../hooks/useHardwareBackHandler";
 import {
-  countryByCode,
+  isValidPhoneNumber,
   parseInitialPhone,
+  phoneValidationMessage,
   toE164,
 } from "../lib/phoneInput";
 import {
@@ -74,6 +75,7 @@ import type {
   OnboardingGoal,
   OnboardingSex,
   SaveOnboardingRequest,
+  PhoneAuthInput,
 } from "../types";
 import {
   DEFAULT_AVAILABLE_EQUIPMENT,
@@ -186,8 +188,8 @@ interface AuthLandingScreenProps {
   onGoogleSignIn?: () => void;
   onChangeIndex: (index: number) => void;
   onCompleteReview?: () => void;
-  onCreateAccount: (fullName: string, phone: string) => void;
-  onLogin: (phone: string) => void;
+  onCreateAccount: (fullName: string, phone: PhoneAuthInput) => void;
+  onLogin: (phone: PhoneAuthInput) => void;
   onEmailSignup?: (fullName: string, email: string, password: string) => void;
   onEmailLogin?: (email: string, password: string) => void;
   onRequestPasswordReset?: (email: string) => void;
@@ -498,8 +500,18 @@ export function AuthLandingScreen({
     if (!phoneNumber.trim()) {
       return initialPhoneNumber?.trim() || "";
     }
-    return toE164(phoneNumber, countryByCode(phoneCountryCode).dial);
+    return toE164(phoneNumber, phoneCountryCode);
   }, [initialPhoneNumber, phoneCountryCode, phoneNumber]);
+
+  const phoneAuthInput = useMemo((): PhoneAuthInput | null => {
+    if (!phoneNumber.trim()) {
+      return null;
+    }
+    return {
+      phone: formattedPhone,
+      country_code: phoneCountryCode,
+    };
+  }, [formattedPhone, phoneCountryCode, phoneNumber]);
   useEffect(() => {
     if (initialProposedUsername === undefined) {
       return;
@@ -756,8 +768,15 @@ export function AuthLandingScreen({
             !isSubmitting &&
             !isPasswordSubmitting
       : authMode === "signup"
-        ? Boolean(fullName.trim() && phoneNumber.trim()) && !isSubmitting
-        : Boolean(phoneNumber.trim()) && !isSubmitting;
+        ? Boolean(
+            fullName.trim() &&
+              phoneNumber.trim() &&
+              isValidPhoneNumber(phoneNumber, phoneCountryCode),
+          ) && !isSubmitting
+        : Boolean(
+            phoneNumber.trim() &&
+              isValidPhoneNumber(phoneNumber, phoneCountryCode),
+          ) && !isSubmitting;
 
   const handleMomentumEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (!width) {
@@ -1098,13 +1117,20 @@ export function AuthLandingScreen({
       onUsernameLogin?.(username, password);
       return;
     }
-    const phone = formattedPhone;
+    const phoneInput = phoneAuthInput;
     const name = fullName.trim();
-    if (authMode === "signup") {
-      onCreateAccount(name, phone);
+    if (!phoneInput) {
       return;
     }
-    onLogin(phone);
+    const validationError = phoneValidationMessage(phoneNumber, phoneCountryCode);
+    if (validationError) {
+      return;
+    }
+    if (authMode === "signup") {
+      onCreateAccount(name, phoneInput);
+      return;
+    }
+    onLogin(phoneInput);
   };
 
   const toggleGoal = (goal: OnboardingGoal) => {

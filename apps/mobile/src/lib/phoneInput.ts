@@ -1,5 +1,9 @@
-/** Country-aware phone input for auth — mirrors web presale E.164 building. */
+/** Country-aware phone input for auth — uses libphonenumber-js for E.164 + validation. */
 
+import {
+  parsePhoneNumberFromString,
+  type CountryCode,
+} from "libphonenumber-js";
 import { getLocales } from "expo-localization";
 
 import {
@@ -30,44 +34,81 @@ export function getDefaultPhoneCountryCode(): string {
   return DEFAULT_PHONE_COUNTRY.code;
 }
 
-function fixDuplicateCountryCode(e164: string): string {
-  const digits = e164.startsWith("+") ? e164.slice(1) : e164;
-  if (digits.length === 12 && digits.startsWith("11")) {
-    return `+1${digits.slice(2)}`;
-  }
-  return e164.startsWith("+") ? e164 : `+${digits}`;
+function asCountryCode(code: string): CountryCode {
+  return code.toUpperCase() as CountryCode;
 }
 
-export function toE164(raw: string, dial: string): string {
+function toInternationalInput(raw: string): string | null {
   const trimmed = raw.trim();
   const compact = trimmed.replace(/[\s-]/g, "");
   if (trimmed.startsWith("+")) {
-    return fixDuplicateCountryCode(`+${trimmed.slice(1).replace(/\D/g, "")}`);
+    return `+${trimmed.slice(1).replace(/\D/g, "")}`;
   }
   if (/^00\d/.test(compact)) {
-    return fixDuplicateCountryCode(
-      `+${compact.replace(/\D/g, "").replace(/^00/, "")}`,
-    );
+    return `+${compact.replace(/\D/g, "").replace(/^00/, "")}`;
   }
-  let digits = trimmed.replace(/\D/g, "");
-  if (dial && digits.startsWith(dial) && digits.length > dial.length + 6) {
-    digits = digits.slice(dial.length);
+  return null;
+}
+
+/** Build E.164 from local or international input using the selected ISO country. */
+export function toE164(raw: string, countryCode: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return "";
   }
-  if (dial === "1" && digits.length === 11 && digits.startsWith("1")) {
-    digits = digits.slice(1);
+
+  const international = toInternationalInput(trimmed);
+  const parsed = international
+    ? parsePhoneNumberFromString(international)
+    : parsePhoneNumberFromString(trimmed, asCountryCode(countryCode));
+
+  if (parsed?.isValid()) {
+    return parsed.format("E.164");
   }
-  if (dial === "61" && digits.startsWith("0") && digits.length === 10) {
-    digits = digits.slice(1);
+  if (parsed) {
+    return parsed.number;
   }
-  if (!trimmed.startsWith("+") && !/^00\d/.test(compact) && digits.startsWith("0")) {
-    digits = digits.slice(1);
+
+  if (international) {
+    return international;
   }
-  return fixDuplicateCountryCode(`+${dial}${digits}`);
+
+  const digits = trimmed.replace(/\D/g, "");
+  const dial = countryByCode(countryCode).dial;
+  return digits ? `+${dial}${digits}` : "";
+}
+
+export function isValidPhoneNumber(raw: string, countryCode: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return false;
+  }
+
+  const international = toInternationalInput(trimmed);
+  const parsed = international
+    ? parsePhoneNumberFromString(international)
+    : parsePhoneNumberFromString(trimmed, asCountryCode(countryCode));
+
+  return parsed?.isValid() ?? false;
+}
+
+export function phoneValidationMessage(
+  raw: string,
+  countryCode: string,
+): string | null {
+  if (!raw.trim()) {
+    return "Enter your phone number.";
+  }
+  if (!isValidPhoneNumber(raw, countryCode)) {
+    const country = countryByCode(countryCode);
+    return `Enter a valid phone number for ${country.name}.`;
+  }
+  return null;
 }
 
 export function isValidE164(value: string): boolean {
-  const digits = value.replace(/\D/g, "");
-  return digits.length >= 8 && digits.length <= 15;
+  const parsed = parsePhoneNumberFromString(value);
+  return parsed?.isValid() ?? false;
 }
 
 export function parseInitialPhone(value: string | undefined | null): {
@@ -79,10 +120,18 @@ export function parseInitialPhone(value: string | undefined | null): {
   if (!raw) {
     return { countryCode: fallbackCountry, localNumber: "" };
   }
-  if (raw.startsWith("+") || /^00\d/.test(raw.replace(/[\s-]/g, ""))) {
-    const digits = raw.startsWith("+")
-      ? raw.slice(1).replace(/\D/g, "")
-      : raw.replace(/\D/g, "").replace(/^00/, "");
+
+  const international = toInternationalInput(raw);
+  if (international) {
+    const parsed = parsePhoneNumberFromString(international);
+    if (parsed?.country) {
+      return {
+        countryCode: parsed.country,
+        localNumber: parsed.nationalNumber,
+      };
+    }
+
+    const digits = international.slice(1);
     const sorted = [...PHONE_COUNTRIES].sort(
       (a, b) => b.dial.length - a.dial.length,
     );
@@ -97,6 +146,7 @@ export function parseInitialPhone(value: string | undefined | null): {
     }
     return { countryCode: fallbackCountry, localNumber: digits };
   }
+
   return {
     countryCode: fallbackCountry,
     localNumber: raw.replace(/\D/g, ""),
@@ -127,6 +177,9 @@ export function phonePlaceholder(countryCode: string): string {
   }
   if (countryCode === "LY") {
     return "91 234 5678";
+  }
+  if (countryCode === "PH") {
+    return "917 123 4567";
   }
   if (countryCode === "US" || countryCode === "CA") {
     return "(555) 000-0000";
