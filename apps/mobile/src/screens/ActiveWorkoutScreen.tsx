@@ -749,7 +749,7 @@ export function ActiveWorkoutScreen({
     });
   }, [cursor]);
 
-  const handleWorkoutBack = useCallback(() => {
+  const handleWorkoutBack = useCallback((): boolean => {
     setRestState(null);
     setShowFinish(false);
     setViewCursor(null);
@@ -758,7 +758,7 @@ export function ActiveWorkoutScreen({
     const previous = findPreviousSetCursor(exercises, current);
     if (!previous) {
       onBack();
-      return;
+      return false;
     }
 
     setExercises((prev) => {
@@ -767,6 +767,7 @@ export function ActiveWorkoutScreen({
       if (!target) return prev;
       return applySetNavigation(prev, target);
     });
+    return true;
   }, [exercises, onBack]);
 
   useHardwareBackHandler(handleWorkoutBack);

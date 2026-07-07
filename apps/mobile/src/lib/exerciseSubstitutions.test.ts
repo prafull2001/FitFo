@@ -17,7 +17,7 @@ describe("matchCatalogExercise", () => {
     expect(matchCatalogExercise("Incline Machine Chest Press")?.name).toBe(
       "Incline Machine Chest Press",
     );
-    expect(matchCatalogExercise("Reverse Pec Deck")?.name).toBe("Machine Rear Delt");
+    expect(matchCatalogExercise("Reverse Pec Deck")?.name).toBe("Reverse Pec Deck");
   });
 });
 

@@ -1650,7 +1650,7 @@ export function getCompletedWorkoutTotalReps(exercises: ActiveExercisePreview[])
   }, 0);
 }
 
-function formatCompletedWorkoutDuration(totalSeconds: number): string {
+export function formatCompletedWorkoutDuration(totalSeconds: number): string {
   if (totalSeconds < 60) {
     return `${totalSeconds}s`;
   }

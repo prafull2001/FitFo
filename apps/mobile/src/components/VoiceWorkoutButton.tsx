@@ -383,15 +383,12 @@ function RecordingOrb({
   );
 }
 
-/**
- * expo-audio's useAudioRecorder constructs the native recorder during render;
- * on Android that throws ERR_MISSING_ACTIVITY when the Activity is briefly
- * unavailable (backgrounding, activity recreation). Contain the failure here
- * so voice input quietly disappears for that render instead of tripping the
- * root error boundary and taking down the whole app. A remount retries fresh.
- */
-export class VoiceWorkoutButton extends Component<
-  VoiceWorkoutButtonProps,
+type VoiceWorkoutRecorderBoundaryProps = VoiceWorkoutButtonProps & {
+  onNativeFailure: () => void;
+};
+
+class VoiceWorkoutRecorderBoundary extends Component<
+  VoiceWorkoutRecorderBoundaryProps,
   { failed: boolean }
 > {
   state = { failed: false };
@@ -401,15 +398,158 @@ export class VoiceWorkoutButton extends Component<
   }
 
   componentDidCatch(error: unknown) {
-    console.warn("[voiceWorkout] voice input disabled after render error:", error);
+    console.warn(
+      "[voiceWorkout] voice input crashed; will retry on next open:",
+      error,
+    );
+    this.props.onNativeFailure();
   }
 
   render() {
     if (this.state.failed) {
       return null;
     }
-    return <VoiceWorkoutButtonInner {...this.props} />;
+    const { onNativeFailure: _onNativeFailure, ...props } = this.props;
+    return <VoiceWorkoutButtonInner {...props} />;
   }
+}
+
+/**
+ * expo-audio's useAudioRecorder constructs the native recorder synchronously
+ * during render, and on Android that throws ERR_MISSING_ACTIVITY whenever the
+ * Activity is briefly unavailable (backgrounding, activity recreation, stale
+ * activity right after a reload). Two layers of defense:
+ *  - the recorder-owning component (VoiceWorkoutButtonInner) only mounts once
+ *    the user actually opens voice input, so merely rendering a screen with
+ *    this button never touches the native module;
+ *  - if construction still fails at open time, the boundary swallows the
+ *    error and unmounts, so the trigger stays usable and the next tap retries
+ *    fresh instead of tripping the root error boundary.
+ * Once opened, the recorder component stays mounted so in-flight work (the
+ * upload, the post-close draft delivery timer) survives the sheet closing.
+ */
+export function VoiceWorkoutButton(props: VoiceWorkoutButtonProps) {
+  const {
+    themeMode = "dark",
+    variant = "icon",
+    label = "Speak workout",
+    labelStyle,
+    sublabel,
+    sublabelStyle,
+    iconWrapStyle,
+    disabled = false,
+    style,
+    hideTrigger = false,
+    open = false,
+    onOpenChange,
+  } = props;
+  const theme = getTheme(themeMode);
+  const { isPro } = useEntitlements();
+  const voiceLocked = !isPro;
+  const styles = useMemo(() => makeStyles(theme), [theme]);
+  const [selfOpen, setSelfOpen] = useState(false);
+  const [recorderMounted, setRecorderMounted] = useState(false);
+
+  const effectiveOpen = hideTrigger ? open : selfOpen;
+
+  useEffect(() => {
+    if (effectiveOpen) {
+      setRecorderMounted(true);
+    }
+  }, [effectiveOpen]);
+
+  const handleOpenChange = useCallback(
+    (next: boolean) => {
+      setSelfOpen(next);
+      onOpenChange?.(next);
+    },
+    [onOpenChange],
+  );
+
+  const handleNativeFailure = useCallback(() => {
+    setRecorderMounted(false);
+    setSelfOpen(false);
+    onOpenChange?.(false);
+  }, [onOpenChange]);
+
+  const openVoiceInput = () => setSelfOpen(true);
+
+  return (
+    <>
+      {!hideTrigger ? (
+        variant === "card" ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            disabled={disabled}
+            onPress={openVoiceInput}
+            style={({ pressed }) => [
+              styles.cardBtn,
+              disabled && styles.disabled,
+              pressed && styles.pressed,
+              style,
+            ]}
+          >
+            <View style={iconWrapStyle}>
+              <Ionicons color={theme.colors.primary} name="mic" size={24} />
+            </View>
+            <View style={styles.labelRow}>
+              <Text style={labelStyle}>{label}</Text>
+              {voiceLocked ? <ProBadge themeMode={themeMode} /> : null}
+            </View>
+            {sublabel ? <Text style={sublabelStyle}>{sublabel}</Text> : null}
+          </Pressable>
+        ) : variant === "pill" ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            disabled={disabled}
+            onPress={openVoiceInput}
+            style={({ pressed }) => [
+              styles.pill,
+              disabled && styles.disabled,
+              pressed && styles.pressed,
+              style,
+            ]}
+          >
+            <Ionicons color={theme.colors.primary} name="mic" size={18} />
+            <Text style={[styles.pillLabel, labelStyle]}>{label}</Text>
+            {voiceLocked ? <ProBadge themeMode={themeMode} /> : null}
+          </Pressable>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            disabled={disabled}
+            onPress={openVoiceInput}
+            style={({ pressed }) => [
+              styles.iconBtn,
+              disabled && styles.disabled,
+              pressed && styles.pressed,
+              style,
+            ]}
+          >
+            <Ionicons color={theme.colors.primary} name="mic" size={22} />
+            {voiceLocked ? (
+              <View style={styles.iconProBadge}>
+                <ProBadge themeMode={themeMode} />
+              </View>
+            ) : null}
+          </Pressable>
+        )
+      ) : null}
+
+      {recorderMounted || effectiveOpen ? (
+        <VoiceWorkoutRecorderBoundary
+          {...props}
+          hideTrigger
+          open={effectiveOpen}
+          onOpenChange={handleOpenChange}
+          onNativeFailure={handleNativeFailure}
+        />
+      ) : null}
+    </>
+  );
 }
 
 function VoiceWorkoutButtonInner({

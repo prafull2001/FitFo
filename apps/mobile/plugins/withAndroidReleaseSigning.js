@@ -54,9 +54,11 @@ function patchAppBuildGradle(contents) {
   );
 
   if (!patched.includes("signingConfigs.release")) {
+    // $1 ends at the debug block's closing brace (8 spaces) so the release
+    // block lands inside signingConfigs; $2 is signingConfigs' own close.
     patched = patched.replace(
-      /(signingConfigs \{\n        debug \{[\s\S]*?\n        \}\n    \})/,
-      `$1\n        ${RELEASE_SIGNING_CONFIG}\n    }`,
+      /(signingConfigs \{\n        debug \{[\s\S]*?\n        \})(\n    \})/,
+      `$1\n        ${RELEASE_SIGNING_CONFIG}$2`,
     );
   }
 
