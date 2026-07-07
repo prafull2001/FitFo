@@ -42,6 +42,8 @@ export interface CatalogExercise {
   defaultRestSec?: number;
   defaultDurationSec?: number;
   isCustom?: boolean;
+  /** ISO timestamp for device-local custom exercises (sorting only). */
+  customCreatedAt?: string;
 }
 
 export interface SwapRecommendation {
@@ -448,8 +450,23 @@ export function coarseGroupForPicker(
   return pickerGroup;
 }
 
+function compareCustomExerciseOrder(
+  left: CatalogExercise,
+  right: CatalogExercise,
+): number {
+  const leftTime = left.customCreatedAt ?? "";
+  const rightTime = right.customCreatedAt ?? "";
+  if (leftTime !== rightTime) {
+    return leftTime.localeCompare(rightTime);
+  }
+  return left.name.localeCompare(right.name);
+}
+
 export function customExerciseToCatalogEntry(
-  record: Pick<LocalCustomExerciseRecord, "id" | "name" | "muscle_group">,
+  record: Pick<
+    LocalCustomExerciseRecord,
+    "id" | "name" | "muscle_group" | "created_at"
+  >,
 ): CatalogExercise {
   const pickerGroup =
     record.muscle_group &&
@@ -468,6 +485,7 @@ export function customExerciseToCatalogEntry(
     primaryMuscleGroup: null,
     aliases: [],
     isCustom: true,
+    customCreatedAt: record.created_at,
   };
 }
 
@@ -522,7 +540,10 @@ export function browseCatalogExercises(options: {
   query?: string;
   excludeNames?: string[];
   limit?: number;
-  customExercises?: Pick<LocalCustomExerciseRecord, "id" | "name" | "muscle_group">[];
+  customExercises?: Pick<
+    LocalCustomExerciseRecord,
+    "id" | "name" | "muscle_group" | "created_at"
+  >[];
 }): CatalogExercise[] {
   const limit = options.limit ?? CATALOG.length + (options.customExercises?.length ?? 0);
   const norm = normalizeName(options.query ?? "");
@@ -550,15 +571,29 @@ export function browseCatalogExercises(options: {
         return { entry, score };
       })
       .filter((item) => item.score >= 0.45)
-      .sort(
-        (left, right) =>
-          right.score - left.score || left.entry.name.localeCompare(right.entry.name),
-      )
+      .sort((left, right) => {
+        if (left.entry.isCustom !== right.entry.isCustom) {
+          return left.entry.isCustom ? 1 : -1;
+        }
+        if (left.entry.isCustom && right.entry.isCustom) {
+          const customOrder = compareCustomExerciseOrder(left.entry, right.entry);
+          if (customOrder !== 0) {
+            return customOrder;
+          }
+        }
+        return (
+          right.score - left.score ||
+          left.entry.name.localeCompare(right.entry.name)
+        );
+      })
       .map((item) => item.entry);
   } else {
     results = [...results].sort((left, right) => {
       if (left.isCustom !== right.isCustom) {
-        return left.isCustom ? -1 : 1;
+        return left.isCustom ? 1 : -1;
+      }
+      if (left.isCustom && right.isCustom) {
+        return compareCustomExerciseOrder(left, right);
       }
       return left.name.localeCompare(right.name);
     });

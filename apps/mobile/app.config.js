@@ -37,7 +37,21 @@ export default {
           "Fitfo uses the camera for profile photos and coach livestreaming.",
         NSMicrophoneUsageDescription:
           "Fitfo uses the microphone for voice workouts and coach livestreaming.",
-        LSApplicationQueriesSchemes: ["instagram", "instagram-stories", "tiktok", "snssdk1180"],
+        NSCalendarsFullAccessUsageDescription:
+          "Fitfo adds your scheduled workouts to your calendar so they show up alongside your other plans.",
+        NSRemindersFullAccessUsageDescription:
+          "Fitfo needs calendar access on your device to add scheduled workouts to your calendar.",
+        NSRemindersUsageDescription:
+          "Fitfo needs calendar access on your device to add scheduled workouts to your calendar.",
+        LSApplicationQueriesSchemes: [
+          "instagram",
+          "instagram-stories",
+          "tiktok",
+          "snssdk1180",
+          "App-Prefs",
+          "prefs",
+          "calshow",
+        ],
       },
     },
     android: {
@@ -119,6 +133,15 @@ export default {
         {
           microphonePermission:
             "Fitfo uses the microphone for voice workouts and coach livestreaming.",
+        },
+      ],
+      [
+        "expo-calendar",
+        {
+          calendarPermission:
+            "Fitfo adds your scheduled workouts to your calendar so they show up alongside your other plans.",
+          remindersPermission:
+            "Fitfo needs calendar access on your device to add scheduled workouts to your calendar.",
         },
       ],
       [

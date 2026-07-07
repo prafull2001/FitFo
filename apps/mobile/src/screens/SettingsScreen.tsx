@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, useEffect, type ReactNode } from "react";
 import {
   ActivityIndicator,
   Modal,
@@ -14,6 +14,8 @@ import { usePostHog } from "posthog-react-native";
 import { useScreenTopInset } from "../lib/appInsets";
 
 import { AppleHealthCard } from "../components/AppleHealthCard";
+import { CalendarSyncCard } from "../components/CalendarSyncCard";
+import { CalendarSettingsScreen } from "./CalendarSettingsScreen";
 import { DeleteAccountConfirmModal } from "../components/DeleteAccountConfirmModal";
 import { SignInMethodsModal } from "../components/SignInMethodsModal";
 import { UsernameEditModal } from "../components/profile/UsernameEditModal";
@@ -45,6 +47,9 @@ interface SettingsScreenProps {
   onProfileUpdated?: (profile: UserProfile) => void;
   /** Called after a CSV import finishes so saved workouts can refresh. */
   onWorkoutsImported?: () => void;
+  /** Opens calendar sync settings immediately when Settings mounts. */
+  openCalendarSettingsOnMount?: boolean;
+  onCalendarSettingsOpened?: () => void;
 }
 
 type SettingsRowProps = {
@@ -233,6 +238,8 @@ export function SettingsScreen({
   accessToken = null,
   onProfileUpdated,
   onWorkoutsImported,
+  openCalendarSettingsOnMount = false,
+  onCalendarSettingsOpened,
 }: SettingsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
   const topInset = useScreenTopInset(4);
@@ -247,9 +254,17 @@ export function SettingsScreen({
   const [isUsernameModalOpen, setIsUsernameModalOpen] = useState(false);
   const [isSignInMethodsOpen, setIsSignInMethodsOpen] = useState(false);
   const [isWorkoutImportOpen, setIsWorkoutImportOpen] = useState(false);
+  const [isCalendarSettingsOpen, setIsCalendarSettingsOpen] = useState(false);
   const [languageChangeError, setLanguageChangeError] = useState<string | null>(
     null,
   );
+
+  useEffect(() => {
+    if (openCalendarSettingsOnMount) {
+      setIsCalendarSettingsOpen(true);
+      onCalendarSettingsOpened?.();
+    }
+  }, [openCalendarSettingsOnMount, onCalendarSettingsOpened]);
 
   const handleSuggestFeatures = () => {
     openFeatureSuggestion((event) => posthog.capture(event));
@@ -276,6 +291,15 @@ export function SettingsScreen({
     SUPPORTED_LANGUAGES[0];
   const showProfileSection =
     Boolean(onUpdateUsername) || Boolean(onEditOnboarding) || Boolean(accessToken);
+
+  if (isCalendarSettingsOpen) {
+    return (
+      <CalendarSettingsScreen
+        onBack={() => setIsCalendarSettingsOpen(false)}
+        themeMode={themeMode}
+      />
+    );
+  }
 
   return (
     <>
@@ -382,6 +406,11 @@ export function SettingsScreen({
 
         <SettingsSection themeMode={themeMode} title="Integrations">
           <AppleHealthCard embedded themeMode={themeMode} />
+          <CalendarSyncCard
+            embedded
+            onOpenSettings={() => setIsCalendarSettingsOpen(true)}
+            themeMode={themeMode}
+          />
 
           {accessToken ? (
             <SettingsRow

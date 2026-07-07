@@ -763,6 +763,8 @@ export interface ScheduledWorkoutRecord {
   meta_right: string | null;
   badge_label: string | null;
   workout_plan: WorkoutPlan | null;
+  /** Device calendar event mirroring this schedule; present after migration `103_scheduled_workouts_calendar_event`. */
+  calendar_event_id?: string | null;
   created_at: string | null;
   updated_at: string | null;
 }
@@ -794,6 +796,7 @@ export interface ScheduledWorkoutUpdateRequest {
   badge_label?: string | null;
   workout_plan?: WorkoutPlan | null;
   source_url?: string | null;
+  calendar_event_id?: string | null;
 }
 
 export interface CompletedWorkoutRecord {

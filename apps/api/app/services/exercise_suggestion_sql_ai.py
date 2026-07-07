@@ -444,3 +444,122 @@ async def autofill_sql_fields(suggestion: Mapping[str, Any]) -> dict[str, Any]:
 def autofill_sql_fields_sync(suggestion: Mapping[str, Any]) -> dict[str, Any]:
     """Sync wrapper for FastAPI admin routes."""
     return asyncio.run(autofill_sql_fields(suggestion))
+
+
+def _split_csv_list(raw: Any) -> list[str]:
+    if isinstance(raw, list):
+        items: list[str] = []
+        for value in raw:
+            clean = str(value or "").strip().lower()
+            if clean and clean not in items:
+                items.append(clean)
+        return items
+    text = str(raw or "").strip()
+    if not text:
+        return []
+    items = []
+    for part in text.split(","):
+        clean = part.strip().lower()
+        if clean and clean not in items:
+            items.append(clean)
+    return items
+
+
+def _steps_json_to_plain(raw: Any) -> str:
+    if isinstance(raw, list):
+        parsed = raw
+    else:
+        text = str(raw or "").strip()
+        if not text:
+            return ""
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError:
+            return text
+    if not isinstance(parsed, list):
+        return ""
+    lines: list[str] = []
+    for index, item in enumerate(parsed):
+        if isinstance(item, dict):
+            text = str(item.get("text") or "").strip()
+            if not text:
+                continue
+            step = item.get("step")
+            if isinstance(step, (int, float)):
+                lines.append(f"{int(step)}. {text}")
+            else:
+                lines.append(f"{index + 1}. {text}")
+        elif isinstance(item, str) and item.strip():
+            lines.append(f"{index + 1}. {item.strip()}")
+    return "\n".join(lines)
+
+
+def _optional_enum_for_form(raw: str) -> Optional[str]:
+    clean = (raw or "").strip()
+    if not clean or clean.upper() == "NONE":
+        return None
+    return clean
+
+
+def _optional_int(raw: str) -> Optional[int]:
+    text = str(raw or "").strip()
+    if not text.isdigit():
+        return None
+    return int(text)
+
+
+def sql_fields_to_form_payload(fields: Mapping[str, str]) -> dict[str, Any]:
+    """Map admin SQL field names to the public suggestion form payload."""
+    duration_raw = str(fields.get("defaultDurationSec") or "").strip().lower()
+    duration_sec: Optional[int] = None
+    if duration_raw not in {"", "null", "none"} and duration_raw.isdigit():
+        duration_sec = int(duration_raw)
+
+    unilateral_raw = str(fields.get("unilateral") or "").strip().lower()
+    unilateral: Optional[bool]
+    if unilateral_raw == "true":
+        unilateral = True
+    elif unilateral_raw == "false":
+        unilateral = False
+    else:
+        unilateral = None
+
+    equipment = [
+        item
+        for item in _split_csv_list(fields.get("equipment"))
+        if item in _EQUIPMENT
+    ]
+
+    return {
+        "name": str(fields.get("exerciseName") or "").strip(),
+        "coarse_group": _optional_enum_for_form(str(fields.get("coarseGroup") or "")),
+        "primary_muscles": _split_csv_list(fields.get("primaryMuscles")),
+        "secondary_muscles": _split_csv_list(fields.get("secondaryMuscles")),
+        "equipment": equipment,
+        "movement": _optional_enum_for_form(str(fields.get("movement") or "")),
+        "unilateral": unilateral,
+        "default_sets": _optional_int(str(fields.get("defaultSets") or "")),
+        "default_reps": _optional_int(str(fields.get("defaultReps") or "")),
+        "default_rest_sec": _optional_int(str(fields.get("defaultRestSec") or "")),
+        "default_duration_sec": duration_sec,
+        "step_instructions": _steps_json_to_plain(fields.get("stepInstructionsJson")),
+        "benefits": str(fields.get("benefits") or "").strip() or None,
+        "common_mistakes": str(fields.get("commonMistakes") or "").strip() or None,
+        "about": _optional_enum_for_form(str(fields.get("about") or "")),
+        "movement_pattern": _optional_enum_for_form(
+            str(fields.get("movementPattern") or "")
+        ),
+        "primary_muscle_group": _optional_enum_for_form(
+            str(fields.get("primaryMuscleGroup") or "")
+        ),
+    }
+
+
+async def autofill_form_fields(suggestion: Mapping[str, Any]) -> dict[str, Any]:
+    """Return snake_case fields for the public exercise-suggestion form."""
+    result = await autofill_sql_fields(suggestion)
+    return {
+        "fields": sql_fields_to_form_payload(result["fields"]),
+        "ai_used": result["ai_used"],
+        "error": result.get("error"),
+    }

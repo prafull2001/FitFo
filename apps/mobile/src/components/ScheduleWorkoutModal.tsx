@@ -19,6 +19,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useDeviceInsets } from "../lib/appInsets";
 
 import { WorkoutSchedulePicker } from "./WorkoutSchedulePicker";
+import { ScheduleDayCalendarPanel } from "./ScheduleDayCalendarPanel";
 import { useDefaultScheduleTimeMinutes } from "./ScheduleTimePicker";
 import { getBrandAccent } from "./WorkoutCard";
 import {
@@ -57,6 +58,8 @@ interface ScheduleWorkoutModalProps {
     scheduledTimeMinutes: number | null,
     target: ScheduleWorkoutTarget,
   ) => void;
+  /** Opens FitFo calendar sync settings (connect flow). */
+  onConnectCalendar?: () => void;
   themeMode?: ThemeMode;
 }
 
@@ -186,6 +189,7 @@ export function ScheduleWorkoutModal({
   error,
   onClose,
   onConfirm,
+  onConnectCalendar,
   themeMode = "light",
 }: ScheduleWorkoutModalProps) {
   const theme = getTheme(themeMode);
@@ -725,19 +729,26 @@ export function ScheduleWorkoutModal({
             ) : null}
 
             {step === "time" ? (
-              <WorkoutSchedulePicker
-                currentScheduledFor={isReschedule ? baselineDate : null}
-                currentScheduledTimeMinutes={
-                  isReschedule ? baselineTimeMinutes : null
-                }
-                embedded
-                mode="time"
-                onDateChange={setSelectedDate}
-                onTimeChange={setScheduledTimeMinutes}
-                scheduledTimeMinutes={scheduledTimeMinutes}
-                selectedDate={selectedDate}
-                themeMode={themeMode}
-              />
+              <View style={styles.timeStepShell}>
+                <WorkoutSchedulePicker
+                  currentScheduledFor={isReschedule ? baselineDate : null}
+                  currentScheduledTimeMinutes={
+                    isReschedule ? baselineTimeMinutes : null
+                  }
+                  embedded
+                  mode="time"
+                  onDateChange={setSelectedDate}
+                  onTimeChange={setScheduledTimeMinutes}
+                  scheduledTimeMinutes={scheduledTimeMinutes}
+                  selectedDate={selectedDate}
+                  themeMode={themeMode}
+                />
+                <ScheduleDayCalendarPanel
+                  onConnectCalendar={onConnectCalendar}
+                  selectedDate={selectedDate}
+                  themeMode={themeMode}
+                />
+              </View>
             ) : null}
 
             {error ? (
@@ -940,6 +951,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     workoutPickerShell: {
       flex: 1,
       gap: 10,
+    },
+    timeStepShell: {
+      flex: 1,
+      gap: 8,
+      justifyContent: "space-between",
     },
     searchBar: {
       alignItems: "center",

@@ -36,6 +36,7 @@ class ScheduledWorkoutUpdateRequest(BaseModel):
     badge_label: Optional[str] = Field(default=None, max_length=60)
     workout_plan: Optional[Dict[str, Any]] = None
     source_url: Optional[str] = Field(default=None, max_length=4096)
+    calendar_event_id: Optional[str] = Field(default=None, max_length=256)
 
 
 class ScheduledWorkoutResponse(BaseModel):
@@ -55,5 +56,6 @@ class ScheduledWorkoutResponse(BaseModel):
     meta_right: Optional[str] = None
     badge_label: Optional[str] = None
     workout_plan: Optional[Dict[str, Any]] = None
+    calendar_event_id: Optional[str] = None
     created_at: Optional[str] = None
     updated_at: Optional[str] = None

@@ -31,6 +31,42 @@ class ExerciseSuggestionSqlAiTests(unittest.TestCase):
         self.assertTrue(fields["stepInstructionsJson"].startswith("[{"))
         self.assertEqual(fields["unilateral"], "false")
 
+    def test_sql_fields_to_form_payload_maps_catalog_fields(self) -> None:
+        payload = ai.sql_fields_to_form_payload(
+            {
+                "exerciseName": "Incline Dumbbell Press",
+                "coarseGroup": "chest",
+                "primaryMuscles": "chest, shoulders",
+                "secondaryMuscles": "triceps",
+                "equipment": "dumbbell, bench",
+                "movement": "compound",
+                "defaultSets": "3",
+                "defaultReps": "10",
+                "defaultRestSec": "90",
+                "defaultDurationSec": "null",
+                "unilateral": "false",
+                "benefits": "Targets upper chest",
+                "commonMistakes": "Bench angle too steep",
+                "about": "NONE",
+                "stepInstructionsJson": '[{"step":1,"text":"Press up."}]',
+                "movementPattern": "horizontal_push",
+                "primaryMuscleGroup": "chest",
+            }
+        )
+        self.assertEqual(payload["name"], "Incline Dumbbell Press")
+        self.assertEqual(payload["coarse_group"], "chest")
+        self.assertEqual(payload["primary_muscles"], ["chest", "shoulders"])
+        self.assertEqual(payload["equipment"], ["dumbbell", "bench"])
+        self.assertEqual(payload["default_sets"], 3)
+        self.assertEqual(payload["step_instructions"], "1. Press up.")
+        self.assertIsNone(payload["about"])
+
+    def test_steps_json_to_plain_handles_numbered_steps(self) -> None:
+        plain = ai._steps_json_to_plain(
+            '[{"step":1,"text":"Set bench."},{"step":2,"text":"Press up."}]'
+        )
+        self.assertEqual(plain, "1. Set bench.\n2. Press up.")
+
     def test_normalize_ai_fields_overlays_model_output(self) -> None:
         fallback = ai.derive_fallback_fields({"name": "Incline Dumbbell Press"})
         merged = ai._normalize_ai_fields(

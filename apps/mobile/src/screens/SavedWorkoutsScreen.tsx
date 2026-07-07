@@ -8,6 +8,7 @@ import {
   type ReactNode,
   } from "react";
 import {
+  Alert,
   Image,
   Platform,
   Pressable,
@@ -84,6 +85,10 @@ interface SavedWorkoutsScreenProps {
   onPullToRefresh?: () => void | Promise<void>;
   onRemoveWorkout: (savedWorkoutId: string) => void;
   onResumeWorkout: () => void;
+  /** Cancels the in-progress session without saving it to history. */
+  onDiscardWorkout?: () => void;
+  /** Opens the active workout finish flow. */
+  onEndWorkout?: () => void;
   onRetry: () => void;
   onScheduleWorkout: (routine: SavedRoutinePreview) => void;
   onRescheduleScheduledWorkout: (routine: SavedRoutinePreview) => void;
@@ -824,6 +829,8 @@ function HubQuickLinksList({
 
 function HubPrimaryActions({
   assignedByCoachName,
+  onDiscardWorkout,
+  onEndWorkout,
   onPressPrimary,
   primaryAccessibilityLabel,
   primaryEyebrow,
@@ -834,6 +841,8 @@ function HubPrimaryActions({
   theme,
 }: {
   assignedByCoachName?: string | null;
+  onDiscardWorkout?: () => void;
+  onEndWorkout?: () => void;
   onPressPrimary: () => void;
   primaryAccessibilityLabel: string;
   primaryEyebrow: string;
@@ -845,38 +854,92 @@ function HubPrimaryActions({
 }) {
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
+  const showInProgressMenu =
+    primaryEyebrow === "IN PROGRESS" &&
+    Boolean(onDiscardWorkout || onEndWorkout);
+
+  const handleInProgressMenuPress = useCallback(() => {
+    const options: {
+      text: string;
+      style?: "cancel" | "destructive";
+      onPress?: () => void;
+    }[] = [];
+
+    if (onEndWorkout) {
+      options.push({ text: "Finish and Save Workout", onPress: onEndWorkout });
+    }
+    if (onDiscardWorkout) {
+      options.push({
+        text: "Discard workout",
+        style: "destructive",
+        onPress: () => {
+          Alert.alert(
+            "Discard workout?",
+            "This removes the in-progress session without saving it to your history.",
+            [
+              { text: "Keep workout", style: "cancel" },
+              {
+                text: "Discard",
+                style: "destructive",
+                onPress: onDiscardWorkout,
+              },
+            ],
+          );
+        },
+      });
+    }
+    options.push({ text: "Cancel", style: "cancel" });
+
+    Alert.alert("Workout options", undefined, options);
+  }, [onDiscardWorkout, onEndWorkout]);
 
   return (
     <View style={styles.hubPrimaryActions}>
-      <Pressable
-        accessibilityLabel={primaryAccessibilityLabel}
-        accessibilityRole="button"
-        onPress={onPressPrimary}
-        style={({ pressed }) => [pressed ? styles.bentoPressed : null]}
-      >
-        <LinearGradient
-          colors={[...hubGradientColors(theme)]}
-          end={{ x: 1, y: 1 }}
-          start={{ x: 0, y: 0 }}
-          style={styles.hubPrimaryGradient}
+      <View style={styles.hubPrimaryCardShell}>
+        <Pressable
+          accessibilityLabel={primaryAccessibilityLabel}
+          accessibilityRole="button"
+          onPress={onPressPrimary}
+          style={({ pressed }) => [pressed ? styles.bentoPressed : null]}
         >
-          <View style={styles.hubPrimaryIconWrap}>
-            <Ionicons color="#FFFFFF" name={primaryIcon} size={22} />
-          </View>
-          <View style={styles.hubPrimaryCopy}>
-            {primaryEyebrow ? (
-              <Text style={styles.hubPrimaryEyebrow}>{primaryEyebrow}</Text>
-            ) : null}
-            <Text numberOfLines={2} style={styles.hubPrimaryTitle}>
-              {primaryTitle}
-            </Text>
-            <Text numberOfLines={2} style={styles.hubPrimarySub}>
-              {primarySubtitle}
-            </Text>
-          </View>
-          <Ionicons color="rgba(255, 255, 255, 0.88)" name="chevron-forward" size={20} />
-        </LinearGradient>
-      </Pressable>
+          <LinearGradient
+            colors={[...hubGradientColors(theme)]}
+            end={{ x: 1, y: 1 }}
+            start={{ x: 0, y: 0 }}
+            style={styles.hubPrimaryGradient}
+          >
+            <View style={styles.hubPrimaryIconWrap}>
+              <Ionicons color="#FFFFFF" name={primaryIcon} size={22} />
+            </View>
+            <View style={styles.hubPrimaryCopy}>
+              {primaryEyebrow ? (
+                <Text style={styles.hubPrimaryEyebrow}>{primaryEyebrow}</Text>
+              ) : null}
+              <Text numberOfLines={2} style={styles.hubPrimaryTitle}>
+                {primaryTitle}
+              </Text>
+              <Text numberOfLines={2} style={styles.hubPrimarySub}>
+                {primarySubtitle}
+              </Text>
+            </View>
+            <Ionicons color="rgba(255, 255, 255, 0.88)" name="chevron-forward" size={20} />
+          </LinearGradient>
+        </Pressable>
+        {showInProgressMenu ? (
+          <Pressable
+            accessibilityLabel="Workout options"
+            accessibilityRole="button"
+            hitSlop={10}
+            onPress={handleInProgressMenuPress}
+            style={({ pressed }) => [
+              styles.hubPrimaryMenuButton,
+              pressed ? styles.hubPrimaryMenuButtonPressed : null,
+            ]}
+          >
+            <Ionicons color="rgba(255, 255, 255, 0.82)" name="ellipsis-horizontal" size={18} />
+          </Pressable>
+        ) : null}
+      </View>
 
       {showAssignedByCoach && assignedByCoachName ? (
         <Text numberOfLines={1} style={styles.hubAssignedByInline} translate={false}>
@@ -915,6 +978,8 @@ export function SavedWorkoutsScreen({
   onPullToRefresh,
   onRemoveWorkout,
   onResumeWorkout,
+  onDiscardWorkout,
+  onEndWorkout,
   onRetry,
   onScheduleWorkout,
   onRescheduleScheduledWorkout,
@@ -1464,6 +1529,8 @@ export function SavedWorkoutsScreen({
         <View style={styles.hubNavBridge}>
           <HubPrimaryActions
             assignedByCoachName={assignedByCoachName}
+            onDiscardWorkout={onDiscardWorkout}
+            onEndWorkout={onEndWorkout}
             onPressPrimary={todayPrimaryAction.onPress}
             primaryAccessibilityLabel={todayPrimaryAction.accessibilityLabel}
             primaryEyebrow={todayPrimaryAction.eyebrow}
@@ -1896,6 +1963,21 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     hubPrimaryActions: {
       gap: 10,
+    },
+    hubPrimaryCardShell: {
+      position: "relative",
+    },
+    hubPrimaryMenuButton: {
+      position: "absolute",
+      top: 10,
+      right: 10,
+      zIndex: 2,
+      alignItems: "center",
+      justifyContent: "center",
+      padding: 2,
+    },
+    hubPrimaryMenuButtonPressed: {
+      opacity: 0.72,
     },
     hubPrimaryGradient: {
       flexDirection: "row",

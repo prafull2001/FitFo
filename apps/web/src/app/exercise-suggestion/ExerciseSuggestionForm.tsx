@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 
 import {
@@ -48,10 +48,151 @@ function asNonNegativeInt(raw: string): number | undefined {
 }
 
 function isOption<T extends readonly string[]>(
-  value: string | null,
+  value: string | null | undefined,
   options: T,
 ): value is T[number] {
   return value != null && (options as readonly string[]).includes(value);
+}
+
+type ExerciseSuggestionAutofillFields = {
+  name?: string;
+  coarse_group?: string | null;
+  primary_muscles?: string[];
+  secondary_muscles?: string[];
+  equipment?: string[];
+  movement?: string | null;
+  unilateral?: boolean | null;
+  default_sets?: number | null;
+  default_reps?: number | null;
+  default_rest_sec?: number | null;
+  default_duration_sec?: number | null;
+  step_instructions?: string | null;
+  benefits?: string | null;
+  common_mistakes?: string | null;
+  about?: string | null;
+  movement_pattern?: string | null;
+  primary_muscle_group?: string | null;
+};
+
+function applyAutofillFields(
+  fields: ExerciseSuggestionAutofillFields,
+  setters: {
+    setName: (value: string) => void;
+    setCoarseGroup: (value: string) => void;
+    setPrimaryMuscles: (value: string) => void;
+    setSecondaryMuscles: (value: string) => void;
+    setEquipment: (value: string[]) => void;
+    setMovement: (value: string) => void;
+    setUnilateral: (value: boolean | null) => void;
+    setSets: (value: string) => void;
+    setReps: (value: string) => void;
+    setRestSec: (value: string) => void;
+    setDurationSec: (value: string) => void;
+    setHowTo: (value: string) => void;
+    setBenefits: (value: string) => void;
+    setMistakes: (value: string) => void;
+    setAbout: (value: string) => void;
+    setMovementPattern: (value: string) => void;
+    setPrimaryMuscleGroup: (value: string) => void;
+  },
+) {
+  if (fields.name?.trim()) {
+    setters.setName(fields.name.trim());
+  }
+  if (isOption(fields.coarse_group, COARSE_GROUPS)) {
+    setters.setCoarseGroup(fields.coarse_group);
+  }
+  if (fields.primary_muscles?.length) {
+    setters.setPrimaryMuscles(fields.primary_muscles.join(", "));
+  }
+  if (fields.secondary_muscles?.length) {
+    setters.setSecondaryMuscles(fields.secondary_muscles.join(", "));
+  }
+  if (fields.equipment?.length) {
+    setters.setEquipment(
+      fields.equipment.filter((item) =>
+        EQUIPMENT.includes(item as (typeof EQUIPMENT)[number]),
+      ),
+    );
+  }
+  if (isOption(fields.movement, MOVEMENTS)) {
+    setters.setMovement(fields.movement);
+  }
+  if (fields.unilateral === true || fields.unilateral === false) {
+    setters.setUnilateral(fields.unilateral);
+  }
+  if (fields.default_sets != null && fields.default_sets > 0) {
+    setters.setSets(String(fields.default_sets));
+  }
+  if (fields.default_reps != null && fields.default_reps > 0) {
+    setters.setReps(String(fields.default_reps));
+  }
+  if (fields.default_rest_sec != null && fields.default_rest_sec >= 0) {
+    setters.setRestSec(String(fields.default_rest_sec));
+  }
+  if (fields.default_duration_sec != null && fields.default_duration_sec > 0) {
+    setters.setDurationSec(String(fields.default_duration_sec));
+  }
+  if (fields.step_instructions?.trim()) {
+    setters.setHowTo(fields.step_instructions.trim());
+  }
+  if (fields.benefits?.trim()) {
+    setters.setBenefits(fields.benefits.trim());
+  }
+  if (fields.common_mistakes?.trim()) {
+    setters.setMistakes(fields.common_mistakes.trim());
+  }
+  if (fields.about?.trim()) {
+    setters.setAbout(fields.about.trim());
+  }
+  if (isOption(fields.movement_pattern, MOVEMENT_PATTERNS)) {
+    setters.setMovementPattern(fields.movement_pattern);
+  }
+  if (isOption(fields.primary_muscle_group, PRIMARY_MUSCLE_GROUPS)) {
+    setters.setPrimaryMuscleGroup(fields.primary_muscle_group);
+  }
+}
+
+function buildAutofillRequest(input: {
+  name: string;
+  coarseGroup: string;
+  primaryMuscles: string;
+  secondaryMuscles: string;
+  equipment: string[];
+  movement: string;
+  unilateral: boolean | null;
+  sets: string;
+  reps: string;
+  restSec: string;
+  durationSec: string;
+  howTo: string;
+  benefits: string;
+  mistakes: string;
+  about: string;
+  movementPattern: string;
+  primaryMuscleGroup: string;
+  mediaUrl: string;
+}) {
+  return {
+    name: input.name.trim(),
+    coarse_group: input.coarseGroup || undefined,
+    primary_muscles: splitCsv(input.primaryMuscles),
+    secondary_muscles: splitCsv(input.secondaryMuscles),
+    equipment: input.equipment,
+    movement: input.movement || undefined,
+    unilateral: input.unilateral ?? undefined,
+    default_sets: asInt(input.sets),
+    default_reps: asInt(input.reps),
+    default_rest_sec: asNonNegativeInt(input.restSec),
+    default_duration_sec: asInt(input.durationSec),
+    step_instructions: input.howTo.trim() || undefined,
+    benefits: input.benefits.trim() || undefined,
+    common_mistakes: input.mistakes.trim() || undefined,
+    about: input.about.trim() || undefined,
+    movement_pattern: input.movementPattern || undefined,
+    primary_muscle_group: input.primaryMuscleGroup || undefined,
+    media_url: input.mediaUrl.trim() || undefined,
+  };
 }
 
 function readEquipmentPrefill(raw: string | null): string[] {
@@ -108,8 +249,82 @@ export function ExerciseSuggestionForm() {
   const [email, setEmail] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
+  const [autofilling, setAutofilling] = useState(false);
+  const [autofillNotice, setAutofillNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const autofillRanFor = useRef<string | null>(null);
+
+  const fieldSetters = useMemo(
+    () => ({
+      setName,
+      setCoarseGroup,
+      setPrimaryMuscles,
+      setSecondaryMuscles,
+      setEquipment,
+      setMovement,
+      setUnilateral,
+      setSets,
+      setReps,
+      setRestSec,
+      setDurationSec,
+      setHowTo,
+      setBenefits,
+      setMistakes,
+      setAbout,
+      setMovementPattern,
+      setPrimaryMuscleGroup,
+    }),
+    [],
+  );
+
+  const runAutofill = useCallback(
+    async (input: Parameters<typeof buildAutofillRequest>[0]) => {
+      const exerciseName = input.name.trim();
+      if (!exerciseName) {
+        return;
+      }
+
+      setAutofilling(true);
+      setAutofillNotice(null);
+      try {
+        const res = await fetch(`${API_BASE}/feedback/exercise-suggestion/autofill`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(buildAutofillRequest(input)),
+        });
+        if (!res.ok) {
+          throw new Error(`Autofill failed (HTTP ${res.status}).`);
+        }
+        const data = (await res.json()) as {
+          fields?: ExerciseSuggestionAutofillFields;
+          ai_used?: boolean;
+          error?: string | null;
+        };
+        if (data.fields) {
+          applyAutofillFields(data.fields, fieldSetters);
+        }
+        if (data.error) {
+          setAutofillNotice(data.error);
+        } else if (data.ai_used) {
+          setAutofillNotice(
+            "We filled in the details with AI — review everything before you submit.",
+          );
+        } else {
+          setAutofillNotice("We filled in what we could — add anything we missed.");
+        }
+      } catch (exc) {
+        setAutofillNotice(
+          exc instanceof Error
+            ? exc.message
+            : "Autofill unavailable — you can still submit manually.",
+        );
+      } finally {
+        setAutofilling(false);
+      }
+    },
+    [fieldSetters],
+  );
 
   useEffect(() => {
     if (prefill.name) {
@@ -146,6 +361,37 @@ export function ExerciseSuggestionForm() {
       setEquipment(prefill.equipment);
     }
   }, [prefill]);
+
+  useEffect(() => {
+    const exerciseName = prefill.name.trim();
+    if (!exerciseName || autofillRanFor.current === exerciseName) {
+      return;
+    }
+    autofillRanFor.current = exerciseName;
+
+    void runAutofill({
+      name: exerciseName,
+      coarseGroup: isOption(prefill.coarseGroup, COARSE_GROUPS) ? prefill.coarseGroup : "",
+      primaryMuscles: prefill.primaryMuscles,
+      secondaryMuscles: "",
+      equipment: prefill.equipment,
+      movement: isOption(prefill.movement, MOVEMENTS) ? prefill.movement : "",
+      unilateral: null,
+      sets: prefill.sets,
+      reps: prefill.reps,
+      restSec: prefill.restSec,
+      durationSec: "",
+      howTo: "",
+      benefits: "",
+      mistakes: "",
+      about: prefill.about,
+      movementPattern: "",
+      primaryMuscleGroup: isOption(prefill.primaryMuscleGroup, PRIMARY_MUSCLE_GROUPS)
+        ? prefill.primaryMuscleGroup
+        : "",
+      mediaUrl: "",
+    });
+  }, [prefill, runAutofill]);
 
   const valid = useMemo(() => name.trim().length > 0, [name]);
 
@@ -268,9 +514,21 @@ export function ExerciseSuggestionForm() {
   return (
     <div className="space-y-6">
       <div className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-muted)] px-4 py-3 text-sm text-[var(--text-secondary)]">
-        Only the exercise name is required. The more you fill in, the faster we
-        can add it — {filledCount} of 18 optional fields completed.
+        {autofilling ? (
+          <>Filling in the details with AI…</>
+        ) : (
+          <>
+            Only the exercise name is required. The more you fill in, the faster we
+            can add it — {filledCount} of 18 optional fields completed.
+          </>
+        )}
       </div>
+
+      {autofillNotice && !autofilling ? (
+        <div className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--text-secondary)]">
+          {autofillNotice}
+        </div>
+      ) : null}
 
       <Section
         title="Exercise name"
@@ -284,6 +542,36 @@ export function ExerciseSuggestionForm() {
           placeholder="e.g. Incline Dumbbell Press"
           maxLength={200}
         />
+        {name.trim() && !autofilling ? (
+          <button
+            type="button"
+            onClick={() =>
+              void runAutofill({
+                name,
+                coarseGroup,
+                primaryMuscles,
+                secondaryMuscles,
+                equipment,
+                movement,
+                unilateral,
+                sets,
+                reps,
+                restSec,
+                durationSec,
+                howTo,
+                benefits,
+                mistakes,
+                about,
+                movementPattern,
+                primaryMuscleGroup,
+                mediaUrl,
+              })
+            }
+            className="mt-3 w-fit rounded-full border border-[var(--border)] px-4 py-2 text-[13px] font-medium text-[var(--text-secondary)] transition hover:border-[var(--primary)] hover:text-[var(--text-primary)]"
+          >
+            Autofill with AI
+          </button>
+        ) : null}
       </Section>
 
       <Section

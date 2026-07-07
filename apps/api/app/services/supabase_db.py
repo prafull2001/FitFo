@@ -1091,7 +1091,7 @@ def delete_saved_workout(saved_workout_id: str, *, user_id: str) -> Dict[str, An
 SCHEDULED_WORKOUT_FIELDS = (
     "id, user_id, source_workout_id, workout_id, job_id, source_url, thumbnail_url, scheduled_for, "
     "scheduled_time_minutes, status, title, description, meta_left, meta_right, badge_label, "
-    "workout_plan, coaching_plan_job_id, created_at, updated_at"
+    "workout_plan, coaching_plan_job_id, calendar_event_id, created_at, updated_at"
 )
 
 
@@ -1177,6 +1177,7 @@ _SCHEDULED_WORKOUT_UPDATABLE_FIELDS = frozenset(
         "badge_label",
         "workout_plan",
         "source_url",
+        "calendar_event_id",
     }
 )
 

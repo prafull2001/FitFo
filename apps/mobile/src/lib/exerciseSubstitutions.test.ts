@@ -101,12 +101,43 @@ describe("browseCatalogExercises", () => {
           id: "abc-123",
           name: "My Cable Thing",
           muscle_group: "back",
+          created_at: "2026-01-01T00:00:00.000Z",
         },
       ],
     });
 
     expect(results.some((entry) => entry.name === "My Cable Thing")).toBe(true);
     expect(results.find((entry) => entry.name === "My Cable Thing")?.isCustom).toBe(true);
+  });
+
+  it("lists saved custom exercises after the catalog", () => {
+    const results = browseCatalogExercises({
+      customExercises: [
+        {
+          id: "older",
+          name: "Alpha Custom",
+          muscle_group: "back",
+          created_at: "2026-01-01T00:00:00.000Z",
+        },
+        {
+          id: "newer",
+          name: "Zulu Custom",
+          muscle_group: "back",
+          created_at: "2026-01-02T00:00:00.000Z",
+        },
+      ],
+    });
+
+    const customIndexes = results
+      .map((entry, index) => (entry.isCustom ? index : -1))
+      .filter((index) => index >= 0);
+    const catalogIndexes = results
+      .map((entry, index) => (!entry.isCustom ? index : -1))
+      .filter((index) => index >= 0);
+
+    expect(customIndexes.length).toBe(2);
+    expect(Math.max(...catalogIndexes)).toBeLessThan(Math.min(...customIndexes));
+    expect(results.at(-1)?.name).toBe("Zulu Custom");
   });
 });
 

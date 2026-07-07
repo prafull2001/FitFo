@@ -15,7 +15,8 @@ export type UpgradePromptKey =
   | "voice_workout"
   | "document_workout"
   | "exercise_limit"
-  | "custom_exercise";
+  | "custom_exercise"
+  | "calendar_sync";
 
 export type ProFeatureId =
   | "imports"
@@ -231,6 +232,15 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
     highlightBody:
       "Name any movement, tag the muscles it hits, and reuse it across workouts — built for lifters whose gym doesn't match our catalog.",
     spotlightIds: ["structure", "library"],
+  },
+  calendar_sync: {
+    title: "Sync workouts to your calendar",
+    subtitle:
+      "Pro automatically adds scheduled workouts to your phone's calendar app.",
+    highlightTitle: "Never miss a session",
+    highlightBody:
+      "Every scheduled workout shows up alongside your other plans in Apple or Google Calendar.",
+    spotlightIds: ["programs", "structure"],
   },
 };
 

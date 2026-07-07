@@ -209,6 +209,14 @@ import * as Application from "expo-application";
 
 import { submitCancelFeedback, type CancelReasonId } from "./src/lib/cancelFeedback";
 import {
+  deleteCalendarEventForScheduledWorkout,
+  getCalendarAddMode,
+  getCalendarSyncStatus,
+  isCalendarSyncSupported,
+  syncScheduledWorkoutToCalendar,
+  updateCalendarEventForScheduledWorkout,
+} from "./src/lib/calendarSyncService";
+import {
   formatScheduleDateAndTime,
   formatScheduleWhen,
   DEFAULT_SCHEDULE_TIME_MINUTES,
@@ -1084,6 +1092,8 @@ export default function App() {
   const activeSessionRef = useRef<ActiveSessionPreview | null>(null);
   const [isAddWorkoutVisible, setIsAddWorkoutVisible] = useState(false);
   const [openManualExercisePicker, setOpenManualExercisePicker] = useState(false);
+  const [openFinishOnActiveWorkout, setOpenFinishOnActiveWorkout] = useState(false);
+  const [openCalendarSettingsOnMount, setOpenCalendarSettingsOnMount] = useState(false);
   const [isExtractSubmitting, setIsExtractSubmitting] = useState(false);
   const [jobId, setJobId] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -3949,6 +3959,92 @@ export default function App() {
     [activationAnalyticsContext, dismissHubQuickAccessSheets, handleStartSession],
   );
 
+  const persistScheduledWorkoutCalendarEventId = useCallback(
+    (scheduledWorkoutId: string, eventId: string) => {
+      if (!accessToken) {
+        return;
+      }
+      void updateScheduledWorkout(accessToken, scheduledWorkoutId, {
+        calendar_event_id: eventId,
+      })
+        .then((updated) => {
+          setScheduledWorkouts((current) =>
+            current.map((item) => (item.id === updated.id ? updated : item)),
+          );
+        })
+        .catch(() => {
+          // Without the persisted id a later reschedule just can't move the
+          // calendar event; not worth surfacing to the user.
+        });
+    },
+    [accessToken],
+  );
+
+  const calendarSyncPromptActiveRef = useRef(false);
+
+  /**
+   * Runs after every new scheduled workout. Respects calendar settings:
+   * sync must be enabled in Settings, and auto-add vs ask-every-time controls
+   * whether we mirror immediately or confirm first.
+   */
+  const handleScheduledWorkoutCreated = useCallback(
+    async (scheduled: ScheduledWorkoutRecord) => {
+      try {
+        if (!isPro || !isCalendarSyncSupported()) {
+          return;
+        }
+        if ((await getCalendarSyncStatus()) !== "connected") {
+          return;
+        }
+
+        const syncAndPersist = async () => {
+          const sync = await syncScheduledWorkoutToCalendar(scheduled);
+          if (sync.result === "synced") {
+            persistScheduledWorkoutCalendarEventId(scheduled.id, sync.eventId);
+          }
+        };
+
+        if ((await getCalendarAddMode()) === "auto") {
+          await syncAndPersist();
+          return;
+        }
+
+        if (calendarSyncPromptActiveRef.current) {
+          return;
+        }
+        calendarSyncPromptActiveRef.current = true;
+        Alert.alert(
+          "Add to your calendar?",
+          `Add "${scheduled.title}" to your calendar?`,
+          [
+            {
+              text: "Not now",
+              style: "cancel",
+              onPress: () => {
+                calendarSyncPromptActiveRef.current = false;
+              },
+            },
+            {
+              text: "Add to calendar",
+              onPress: () => {
+                void (async () => {
+                  try {
+                    await syncAndPersist();
+                  } finally {
+                    calendarSyncPromptActiveRef.current = false;
+                  }
+                })();
+              },
+            },
+          ],
+        );
+      } catch (error) {
+        console.warn("[calendarSync] post-schedule sync failed:", error);
+      }
+    },
+    [isPro, persistScheduledWorkoutCalendarEventId],
+  );
+
   const handleScheduleImportedWorkout = useCallback(
     async (scheduledFor: string, scheduledTimeMinutes: number) => {
       if (!accessToken || !latestImportedRoutine) {
@@ -4018,6 +4114,7 @@ export default function App() {
         void scheduleWorkoutReminder(scheduled);
         // A real schedule means any "pick your next lift" nudge is no longer needed.
         void cancelGymScheduleNudge();
+        void handleScheduledWorkoutCreated(scheduled);
 
         setSavedWorkoutsError(null);
         setScheduledWorkoutsError(null);
@@ -4062,6 +4159,7 @@ export default function App() {
     },
     [
       accessToken,
+      handleScheduledWorkoutCreated,
       isPro,
       isShareDrivenIngest,
       job,
@@ -4341,6 +4439,9 @@ export default function App() {
     const { scheduledWorkoutId, afterConfirm } = unscheduleWorkoutConfirm;
     afterConfirm?.();
 
+    const removedRow = scheduledWorkoutsRef.current.find(
+      (item) => item.id === scheduledWorkoutId,
+    );
     let previous: ScheduledWorkoutRecord[] = [];
     setScheduledWorkouts((current) => {
       previous = current;
@@ -4352,6 +4453,12 @@ export default function App() {
 
     void deleteScheduledWorkout(accessToken, scheduledWorkoutId)
       .then(() => {
+        if (removedRow?.calendar_event_id) {
+          void deleteCalendarEventForScheduledWorkout(
+            removedRow.calendar_event_id,
+            removedRow.id,
+          );
+        }
         setScheduledWorkoutsError(null);
         setUnscheduleWorkoutConfirm(null);
       })
@@ -4670,6 +4777,12 @@ export default function App() {
     setScheduleAgainError(null);
   }, [isSchedulingAgain]);
 
+  const handleConnectCalendarFromSchedule = useCallback(() => {
+    handleCloseScheduleAgain();
+    setOpenCalendarSettingsOnMount(true);
+    setIsSettingsVisible(true);
+  }, [handleCloseScheduleAgain]);
+
   const performScheduleAgain = useCallback(
     async (
       scheduledFor: string,
@@ -4764,6 +4877,12 @@ export default function App() {
             shiftedRows.push(shifted);
             void cancelWorkoutReminder(update.id);
             void scheduleWorkoutReminder(shifted);
+            if (shifted.calendar_event_id) {
+              void updateCalendarEventForScheduledWorkout(
+                shifted.calendar_event_id,
+                shifted,
+              );
+            }
           }
           const shiftedIds = new Set(shiftedRows.map((row) => row.id));
           setScheduledWorkouts((current) => {
@@ -4793,9 +4912,21 @@ export default function App() {
           });
           void cancelWorkoutReminder(scheduledWorkoutId);
           void scheduleWorkoutReminder(scheduled);
+          if (scheduled.calendar_event_id) {
+            void updateCalendarEventForScheduledWorkout(
+              scheduled.calendar_event_id,
+              scheduled,
+            );
+          }
           if (swapped) {
             void cancelWorkoutReminder(swapped.id);
             void scheduleWorkoutReminder(swapped);
+            if (swapped.calendar_event_id) {
+              void updateCalendarEventForScheduledWorkout(
+                swapped.calendar_event_id,
+                swapped,
+              );
+            }
           }
           setScheduledWorkoutsError(null);
           setScheduleAgainTarget(null);
@@ -4902,6 +5033,7 @@ export default function App() {
         });
         void scheduleWorkoutReminder(scheduled);
         void cancelGymScheduleNudge();
+        void handleScheduledWorkoutCreated(scheduled);
 
         setSavedWorkoutsError(null);
         setScheduledWorkoutsError(null);
@@ -4956,7 +5088,14 @@ export default function App() {
         setIsSchedulingAgain(false);
       }
     },
-    [accessToken, isPro, openUpgradePrompt, savedWorkouts, scheduleAgainTarget],
+    [
+      accessToken,
+      handleScheduledWorkoutCreated,
+      isPro,
+      openUpgradePrompt,
+      savedWorkouts,
+      scheduleAgainTarget,
+    ],
   );
 
   const confirmScheduleForTarget = useCallback(
@@ -5312,6 +5451,9 @@ export default function App() {
       for (const row of existingProgramRows) {
         await deleteScheduledWorkout(accessToken, row.id);
         void cancelWorkoutReminder(row.id);
+        if (row.calendar_event_id) {
+          void deleteCalendarEventForScheduledWorkout(row.calendar_event_id, row.id);
+        }
       }
 
       const createdRows: ScheduledWorkoutRecord[] = [];
@@ -5349,6 +5491,9 @@ export default function App() {
       for (const row of createdRows.slice(0, 10)) {
         void scheduleWorkoutReminder(row);
       }
+      for (const row of createdRows) {
+        void handleScheduledWorkoutCreated(row);
+      }
       void cancelGymScheduleNudge();
       setScheduledWorkoutsError(null);
       posthog.capture("custom_program_built", {
@@ -5366,7 +5511,7 @@ export default function App() {
         generationOptions,
       );
     },
-    [accessToken, currentUser],
+    [accessToken, currentUser, handleScheduledWorkoutCreated],
   );
 
   const openCustomProgramBuilder = useCallback(
@@ -5416,6 +5561,9 @@ export default function App() {
         for (const row of rowsToDelete) {
           await deleteScheduledWorkout(accessToken, row.id);
           void cancelWorkoutReminder(row.id);
+          if (row.calendar_event_id) {
+            void deleteCalendarEventForScheduledWorkout(row.calendar_event_id, row.id);
+          }
         }
         await deleteStoredCustomProgramRecord(currentUser.id);
         posthog.capture("custom_program_deleted", {
@@ -6948,6 +7096,14 @@ export default function App() {
     setIsActiveWorkoutVisible(true);
   }, [activeSession]);
 
+  const handleEndWorkoutFromHub = useCallback(() => {
+    if (!activeSession) {
+      return;
+    }
+    setOpenFinishOnActiveWorkout(true);
+    handleResumeActiveWorkout();
+  }, [activeSession, handleResumeActiveWorkout]);
+
   const handleDiscardActiveWorkout = useCallback(() => {
     if (!activeSession) {
       return;
@@ -7359,6 +7515,8 @@ export default function App() {
           onOpenSuggestFeatures={handleOpenSuggestFeaturesFromCoach}
           openExercisePickerOnMount={openManualExercisePicker}
           onExercisePickerOpened={() => setOpenManualExercisePicker(false)}
+          openFinishOnMount={openFinishOnActiveWorkout}
+          onFinishOpened={() => setOpenFinishOnActiveWorkout(false)}
         />
       );
     }
@@ -7599,6 +7757,7 @@ export default function App() {
           onOpenCompletedSession={handleOpenCompletedWorkout}
           onResumeWorkout={handleResumeActiveWorkout}
           onDiscardWorkout={handleDiscardActiveWorkout}
+          onEndWorkout={handleEndWorkoutFromHub}
           onRetry={() => {
             if (accessToken) {
               void loadSavedWorkouts(accessToken);
@@ -8713,6 +8872,8 @@ export default function App() {
                       themeMode={themeMode}
                       accessToken={accessToken}
                       onProfileUpdated={setCurrentUser}
+                      openCalendarSettingsOnMount={openCalendarSettingsOnMount}
+                      onCalendarSettingsOpened={() => setOpenCalendarSettingsOnMount(false)}
                       onWorkoutsImported={() => {
                         if (accessToken) {
                           void loadSavedWorkouts(accessToken);
@@ -9375,6 +9536,7 @@ export default function App() {
         isScheduling={isSchedulingAgain}
         onClose={handleCloseScheduleAgain}
         onConfirm={handleConfirmScheduleAgain}
+        onConnectCalendar={handleConnectCalendarFromSchedule}
         pastWorkoutOptions={schedulePastWorkoutOptions}
         themeMode={themeMode}
         visible={scheduleAgainTarget != null}

@@ -161,6 +161,9 @@ interface ActiveWorkoutScreenProps {
   /** Opens the exercise catalog immediately (empty / manual start). */
   openExercisePickerOnMount?: boolean;
   onExercisePickerOpened?: () => void;
+  /** Opens the finish-workout flow immediately (hub end workout). */
+  openFinishOnMount?: boolean;
+  onFinishOpened?: () => void;
 }
 
 // ─── Helper functions ─────────────────────────────────────────────────────────
@@ -236,6 +239,8 @@ export function ActiveWorkoutScreen({
   onOpenSuggestFeatures,
   openExercisePickerOnMount = false,
   onExercisePickerOpened,
+  openFinishOnMount = false,
+  onFinishOpened,
 }: ActiveWorkoutScreenProps) {
   const insets = useSafeAreaInsets();
   const { isPro, promptUpgrade } = useEntitlements();
@@ -902,6 +907,20 @@ export function ActiveWorkoutScreen({
     setIsExercisePickerVisible(true);
     onExercisePickerOpened?.();
   }, [exercises.length, onExercisePickerOpened, openExercisePickerOnMount]);
+
+  const didAutoOpenFinishRef = useRef(false);
+  useEffect(() => {
+    if (!openFinishOnMount) {
+      didAutoOpenFinishRef.current = false;
+      return;
+    }
+    if (didAutoOpenFinishRef.current) {
+      return;
+    }
+    didAutoOpenFinishRef.current = true;
+    setShowFinish(true);
+    onFinishOpened?.();
+  }, [openFinishOnMount, onFinishOpened]);
 
   const handleExercisePicked = useCallback((exercise: WorkoutExercise) => {
     if (!canAddWorkoutExercise(exercises.length, isPro)) {

@@ -30,6 +30,7 @@ import {
   type PickerMuscleGroup,
 } from "../lib/exerciseSubstitutions";
 import {
+  deleteLocalCustomExercise,
   listLocalCustomExercises,
   saveLocalCustomExercise,
   type LocalCustomExerciseRecord,
@@ -161,6 +162,11 @@ export function ExercisePickerSheet({
     [results],
   );
 
+  const catalogResults = useMemo(
+    () => results.filter((entry) => !entry.isCustom),
+    [results],
+  );
+
   const handleSelectEntry = (entry: CatalogExercise) => {
     const defaults = getCatalogExerciseDefaults(entry);
     setSelectedEntry(entry);
@@ -212,9 +218,7 @@ export function ExercisePickerSheet({
               entry.id !== saved.id &&
               entry.name.toLowerCase() !== saved.name.toLowerCase(),
           );
-          return [...next, saved].sort((left, right) =>
-            left.name.localeCompare(right.name),
-          );
+          return [...next, saved];
         });
         onSelect(
           createCustomWorkoutExercise({
@@ -238,6 +242,69 @@ export function ExercisePickerSheet({
 
   const handleBackFromCustom = () => {
     setSheetMode("browse");
+  };
+
+  const handleDeleteCustom = (entry: CatalogExercise) => {
+    const customId = entry.id.startsWith("custom:")
+      ? entry.id.slice("custom:".length)
+      : "";
+    if (!customId) {
+      return;
+    }
+
+    void deleteLocalCustomExercise(userId, customId).then((removed) => {
+      if (removed) {
+        setCustomExercises((current) =>
+          current.filter((row) => row.id !== customId),
+        );
+      }
+    });
+  };
+
+  const renderExerciseRow = (entry: CatalogExercise) => {
+    const defaults = getCatalogExerciseDefaults(entry);
+    const row = (
+      <Pressable
+        onPress={() => handleSelectEntry(entry)}
+        style={[styles.optionRow, entry.isCustom ? styles.customOptionRow : null]}
+      >
+        <ExerciseThumb
+          exerciseName={entry.name}
+          index={0}
+          size="compact"
+          themeMode={themeMode}
+        />
+        <View style={styles.optionCopy}>
+          <Text style={styles.optionName}>{entry.name}</Text>
+          <Text numberOfLines={1} style={styles.optionReason}>
+            {entry.isCustom ? "Saved on this device · " : ""}
+            {PICKER_MUSCLE_LABELS[entry.pickerGroup]} · {defaults.sets} sets ·{" "}
+            {entry.movement}
+          </Text>
+        </View>
+        {!entry.isCustom ? (
+          <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
+        ) : null}
+      </Pressable>
+    );
+
+    if (!entry.isCustom) {
+      return row;
+    }
+
+    return (
+      <View key={entry.id} style={styles.customRowWrap}>
+        {row}
+        <Pressable
+          accessibilityLabel={`Remove ${entry.name} from saved exercises`}
+          hitSlop={8}
+          onPress={() => handleDeleteCustom(entry)}
+          style={styles.customDeleteBtn}
+        >
+          <Ionicons color={theme.colors.textMuted} name="close" size={16} />
+        </Pressable>
+      </View>
+    );
   };
 
   const renderSteppers = () => (
@@ -549,39 +616,15 @@ export function ExercisePickerSheet({
                     </View>
                   ) : (
                     <>
-                      {!query.trim() && customOnlyResults.length > 0 ? (
-                        <Text style={styles.sectionLabel}>Your exercises</Text>
+                      {catalogResults.map((entry) => (
+                        <View key={entry.id}>{renderExerciseRow(entry)}</View>
+                      ))}
+                      {customOnlyResults.length > 0 ? (
+                        <>
+                          <Text style={styles.sectionLabel}>Your exercises</Text>
+                          {customOnlyResults.map((entry) => renderExerciseRow(entry))}
+                        </>
                       ) : null}
-                      {results.map((entry) => {
-                        const defaults = getCatalogExerciseDefaults(entry);
-                        return (
-                          <Pressable
-                            key={entry.id}
-                            onPress={() => handleSelectEntry(entry)}
-                            style={styles.optionRow}
-                          >
-                            <ExerciseThumb
-                              exerciseName={entry.name}
-                              index={0}
-                              size="compact"
-                              themeMode={themeMode}
-                            />
-                            <View style={styles.optionCopy}>
-                              <Text style={styles.optionName}>{entry.name}</Text>
-                              <Text numberOfLines={1} style={styles.optionReason}>
-                                {entry.isCustom ? "Saved on this device · " : ""}
-                                {PICKER_MUSCLE_LABELS[entry.pickerGroup]} ·{" "}
-                                {defaults.sets} sets · {entry.movement}
-                              </Text>
-                            </View>
-                            <Ionicons
-                              color={theme.colors.textMuted}
-                              name="chevron-forward"
-                              size={16}
-                            />
-                          </Pressable>
-                        );
-                      })}
                     </>
                   )}
 
@@ -769,6 +812,27 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: theme.colors.surfaceMuted,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
+    },
+    customRowWrap: {
+      position: "relative",
+    },
+    customOptionRow: {
+      paddingTop: 14,
+      paddingRight: 40,
+    },
+    customDeleteBtn: {
+      position: "absolute",
+      top: 8,
+      right: 8,
+      width: 28,
+      height: 28,
+      borderRadius: 999,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      zIndex: 1,
     },
     optionCopy: {
       flex: 1,

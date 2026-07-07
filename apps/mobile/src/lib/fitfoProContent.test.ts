@@ -25,6 +25,12 @@ describe("fitfoProContent", () => {
     expect(pitch.spotlightIds).toContain("library");
   });
 
+  it("returns contextual pitch for calendar sync", () => {
+    const pitch = getProPitch("calendar_sync");
+    expect(pitch.title.toLowerCase()).toContain("calendar");
+    expect(pitch.spotlightIds).toContain("programs");
+  });
+
   it("prioritizes spotlight features first", () => {
     const ordered = orderFeatureCards(["coach", "imports"]);
     expect(ordered[0]?.id).toBe("imports");

@@ -203,6 +203,51 @@ class ExerciseSuggestionRequest(BaseModel):
     submitter_email: Optional[str] = Field(None, max_length=320)
 
 
+@router.post("/exercise-suggestion/autofill")
+async def autofill_exercise_suggestion(
+    body: ExerciseSuggestionRequest,
+) -> dict[str, Any]:
+    """AI-fill the public suggestion form from a partial submission (name required)."""
+    from app.services import exercise_suggestion_sql_ai
+
+    suggestion = {
+        "name": body.name.strip(),
+        "coarse_group": (body.coarse_group or "").strip().lower() or None,
+        "primary_muscles": [
+            m.strip().lower()[:60] for m in body.primary_muscles if m.strip()
+        ][:8],
+        "secondary_muscles": [
+            m.strip().lower()[:60] for m in body.secondary_muscles if m.strip()
+        ][:8],
+        "equipment": body.equipment[:10],
+        "movement": (body.movement or "").strip().lower() or None,
+        "unilateral": body.unilateral,
+        "default_sets": body.default_sets,
+        "default_reps": body.default_reps,
+        "default_rest_sec": body.default_rest_sec,
+        "default_duration_sec": body.default_duration_sec,
+        "step_instructions": (body.step_instructions or "").strip() or None,
+        "benefits": (body.benefits or "").strip() or None,
+        "common_mistakes": (body.common_mistakes or "").strip() or None,
+        "about": (body.about or "").strip() or None,
+        "movement_pattern": (body.movement_pattern or "").strip().lower() or None,
+        "primary_muscle_group": (body.primary_muscle_group or "").strip().lower() or None,
+        "media_url": (body.media_url or "").strip() or None,
+    }
+    try:
+        return await exercise_suggestion_sql_ai.autofill_form_fields(suggestion)
+    except Exception as exc:  # noqa: BLE001 - degrade gracefully for the public form
+        _log.exception("exercise suggestion autofill failed")
+        fallback = exercise_suggestion_sql_ai.sql_fields_to_form_payload(
+            exercise_suggestion_sql_ai.derive_fallback_fields(suggestion)
+        )
+        return {
+            "fields": fallback,
+            "ai_used": False,
+            "error": f"Autofill unavailable: {exc}",
+        }
+
+
 @router.post("/exercise-suggestion")
 async def submit_exercise_suggestion(
     body: ExerciseSuggestionRequest, request: Request
