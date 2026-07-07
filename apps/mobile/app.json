@@ -16,7 +16,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.fitfo.mobile",
-      "buildNumber": "84",
+      "buildNumber": "87",
       "icon": "./assets/icon.png",
       "usesAppleSignIn": true,
       "infoPlist": {

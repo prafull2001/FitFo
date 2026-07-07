@@ -19,6 +19,13 @@
 		BB2F792D24A3F905000567C9 /* Expo.plist in Resources */ = {isa = PBXBuildFile; fileRef = BB2F792C24A3F905000567C9 /* Expo.plist */; };
 		F11748422D0307B40044C1D9 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11748412D0307B40044C1D9 /* AppDelegate.swift */; };
 		F300B8C0B395CEDEC96684D7 /* ExpoModulesProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E0F95B230F735DDB01BCFF3 /* ExpoModulesProvider.swift */; };
+		170741DC5FE54538B45D9DD4 /* Satoshi-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FC0C7A45AB824D42A7231420 /* Satoshi-Regular.ttf */; };
+		089B68DB6C594D318F47E0B0 /* Satoshi-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A76691C3280746D09714CA00 /* Satoshi-Medium.ttf */; };
+		5C38BC63E6424E6EB67898D4 /* Satoshi-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 663DAC68FDE24FB28ACD7515 /* Satoshi-Bold.ttf */; };
+		FA4C3DA5035F45319871E702 /* Satoshi-Black.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D2C7CA7F7AE04428963A43B9 /* Satoshi-Black.ttf */; };
+		2978B43E62DC40078038ECDE /* ClashDisplay-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 70BF80D9213545E2BD109A1E /* ClashDisplay-Medium.ttf */; };
+		6479C5E850A14CC8BA463981 /* ClashDisplay-Semibold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = C92C44DDEFB740C999A06FC9 /* ClashDisplay-Semibold.ttf */; };
+		E74D55EDAA274DF9B61EA381 /* ClashDisplay-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 40182E9A3FEF48298F17ABE7 /* ClashDisplay-Bold.ttf */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -65,6 +72,13 @@
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
 		F11748412D0307B40044C1D9 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = FitFo/AppDelegate.swift; sourceTree = "<group>"; };
 		F11748442D0722820044C1D9 /* FitFo-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = "FitFo-Bridging-Header.h"; path = "FitFo/FitFo-Bridging-Header.h"; sourceTree = "<group>"; };
+		FC0C7A45AB824D42A7231420 /* Satoshi-Regular.ttf */ = {isa = PBXFileReference; name = "Satoshi-Regular.ttf"; path = "../assets/fonts/Satoshi-Regular.ttf"; sourceTree = "<group>"; fileEncoding = undefined; lastKnownFileType = unknown; explicitFileType = undefined; includeInIndex = 0; };
+		A76691C3280746D09714CA00 /* Satoshi-Medium.ttf */ = {isa = PBXFileReference; name = "Satoshi-Medium.ttf"; path = "../assets/fonts/Satoshi-Medium.ttf"; sourceTree = "<group>"; fileEncoding = undefined; lastKnownFileType = unknown; explicitFileType = undefined; includeInIndex = 0; };
+		663DAC68FDE24FB28ACD7515 /* Satoshi-Bold.ttf */ = {isa = PBXFileReference; name = "Satoshi-Bold.ttf"; path = "../assets/fonts/Satoshi-Bold.ttf"; sourceTree = "<group>"; fileEncoding = undefined; lastKnownFileType = unknown; explicitFileType = undefined; includeInIndex = 0; };
+		D2C7CA7F7AE04428963A43B9 /* Satoshi-Black.ttf */ = {isa = PBXFileReference; name = "Satoshi-Black.ttf"; path = "../assets/fonts/Satoshi-Black.ttf"; sourceTree = "<group>"; fileEncoding = undefined; lastKnownFileType = unknown; explicitFileType = undefined; includeInIndex = 0; };
+		70BF80D9213545E2BD109A1E /* ClashDisplay-Medium.ttf */ = {isa = PBXFileReference; name = "ClashDisplay-Medium.ttf"; path = "../assets/fonts/ClashDisplay-Medium.ttf"; sourceTree = "<group>"; fileEncoding = undefined; lastKnownFileType = unknown; explicitFileType = undefined; includeInIndex = 0; };
+		C92C44DDEFB740C999A06FC9 /* ClashDisplay-Semibold.ttf */ = {isa = PBXFileReference; name = "ClashDisplay-Semibold.ttf"; path = "../assets/fonts/ClashDisplay-Semibold.ttf"; sourceTree = "<group>"; fileEncoding = undefined; lastKnownFileType = unknown; explicitFileType = undefined; includeInIndex = 0; };
+		40182E9A3FEF48298F17ABE7 /* ClashDisplay-Bold.ttf */ = {isa = PBXFileReference; name = "ClashDisplay-Bold.ttf"; path = "../assets/fonts/ClashDisplay-Bold.ttf"; sourceTree = "<group>"; fileEncoding = undefined; lastKnownFileType = unknown; explicitFileType = undefined; includeInIndex = 0; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -133,6 +147,7 @@
 				B9146049E7944A5880252306 /* fitfoShare */,
 				84B5C081CEF387AA0BDA67F3 /* Pods */,
 				773C1961F3C348CDC35C660E /* ExpoModulesProviders */,
+				C1E916D58F6D4D1E819F764F /* Resources */,
 			);
 			indentWidth = 2;
 			sourceTree = "<group>";
@@ -186,6 +201,21 @@
 			);
 			name = FitFo;
 			sourceTree = "<group>";
+		};
+		C1E916D58F6D4D1E819F764F /* Resources */ = {
+			isa = "PBXGroup";
+			children = (
+				FC0C7A45AB824D42A7231420 /* Satoshi-Regular.ttf */,
+				A76691C3280746D09714CA00 /* Satoshi-Medium.ttf */,
+				663DAC68FDE24FB28ACD7515 /* Satoshi-Bold.ttf */,
+				D2C7CA7F7AE04428963A43B9 /* Satoshi-Black.ttf */,
+				70BF80D9213545E2BD109A1E /* ClashDisplay-Medium.ttf */,
+				C92C44DDEFB740C999A06FC9 /* ClashDisplay-Semibold.ttf */,
+				40182E9A3FEF48298F17ABE7 /* ClashDisplay-Bold.ttf */,
+			);
+			name = Resources;
+			sourceTree = "<group>";
+			path = "";
 		};
 /* End PBXGroup section */
 
@@ -278,6 +308,13 @@
 				13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */,
 				3E461D99554A48A4959DE609 /* SplashScreen.storyboard in Resources */,
 				B25444631488D2AF1CE66822 /* PrivacyInfo.xcprivacy in Resources */,
+				170741DC5FE54538B45D9DD4 /* Satoshi-Regular.ttf in Resources */,
+				089B68DB6C594D318F47E0B0 /* Satoshi-Medium.ttf in Resources */,
+				5C38BC63E6424E6EB67898D4 /* Satoshi-Bold.ttf in Resources */,
+				FA4C3DA5035F45319871E702 /* Satoshi-Black.ttf in Resources */,
+				2978B43E62DC40078038ECDE /* ClashDisplay-Medium.ttf in Resources */,
+				6479C5E850A14CC8BA463981 /* ClashDisplay-Semibold.ttf in Resources */,
+				E74D55EDAA274DF9B61EA381 /* ClashDisplay-Bold.ttf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -527,7 +564,7 @@
 				CODE_SIGN_ENTITLEMENTS = FitFo/FitFo.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 82;
+				CURRENT_PROJECT_VERSION = 87;
 				DEVELOPMENT_TEAM = T4SX5ADN58;
 				ENABLE_BITCODE = NO;
 				GCC_PREPROCESSOR_DEFINITIONS = (
@@ -540,7 +577,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.0.7;
+				MARKETING_VERSION = 2.0.9;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",
@@ -548,7 +585,7 @@
 				);
 				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_DEBUG";
 				PRODUCT_BUNDLE_IDENTIFIER = com.fitfo.mobile;
-				PRODUCT_NAME = FitFo;
+				PRODUCT_NAME = "FitFo";
 				SWIFT_OBJC_BRIDGING_HEADER = "FitFo/FitFo-Bridging-Header.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
@@ -566,7 +603,7 @@
 				CODE_SIGN_ENTITLEMENTS = FitFo/FitFo.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 82;
+				CURRENT_PROJECT_VERSION = 87;
 				DEVELOPMENT_TEAM = T4SX5ADN58;
 				INFOPLIST_FILE = FitFo/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.4;
@@ -574,7 +611,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.0.7;
+				MARKETING_VERSION = 2.0.9;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",
@@ -582,7 +619,7 @@
 				);
 				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_RELEASE";
 				PRODUCT_BUNDLE_IDENTIFIER = com.fitfo.mobile;
-				PRODUCT_NAME = FitFo;
+				PRODUCT_NAME = "FitFo";
 				SWIFT_OBJC_BRIDGING_HEADER = "FitFo/FitFo-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";

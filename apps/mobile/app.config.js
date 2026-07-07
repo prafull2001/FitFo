@@ -24,7 +24,7 @@ export default {
     ios: {
       supportsTablet: true,
       bundleIdentifier: "com.fitfo.mobile",
-      buildNumber: "84",
+      buildNumber: "87",
       icon: "./assets/icon.png",
       usesAppleSignIn: true,
       associatedDomains: [`applinks:${universalLinkHost}`],
@@ -38,6 +38,8 @@ export default {
         NSMicrophoneUsageDescription:
           "Fitfo uses the microphone for voice workouts and coach livestreaming.",
         NSCalendarsFullAccessUsageDescription:
+          "Fitfo adds your scheduled workouts to your calendar so they show up alongside your other plans.",
+        NSCalendarsUsageDescription:
           "Fitfo adds your scheduled workouts to your calendar so they show up alongside your other plans.",
         NSRemindersFullAccessUsageDescription:
           "Fitfo needs calendar access on your device to add scheduled workouts to your calendar.",
