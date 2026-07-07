@@ -55,6 +55,10 @@ export default {
       },
     },
     android: {
+      blockedPermissions: [
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
+      ],
       permissions: [
         "CAMERA",
         "RECORD_AUDIO",
@@ -72,7 +76,7 @@ export default {
       edgeToEdgeEnabled: true,
       predictiveBackGestureEnabled: false,
       package: "com.fitfo.mobile",
-      versionCode: 93,
+      versionCode: 94,
       intentFilters: [
         {
           action: "VIEW",
@@ -127,7 +131,13 @@ export default {
           },
         },
       ],
-      "expo-video",
+      [
+        "expo-video",
+        {
+          supportsBackgroundPlayback: false,
+          supportsPictureInPicture: false,
+        },
+      ],
       [
         "expo-audio",
         {
