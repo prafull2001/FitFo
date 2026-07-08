@@ -57,3 +57,5 @@ create trigger friend_challenges_set_updated_at
 before update on public.friend_challenges
 for each row
 execute function public.set_friend_challenges_updated_at();
+
+alter table public.friend_challenges enable row level security;

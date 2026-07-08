@@ -67,3 +67,6 @@ create trigger body_progress_goals_set_updated_at
 before update on public.body_progress_goals
 for each row
 execute function public.set_body_progress_goals_updated_at();
+
+alter table public.body_waist_entries enable row level security;
+alter table public.body_progress_goals enable row level security;
