@@ -25,6 +25,7 @@ import {
 import {
   previewProgramAiEdit,
   type ClientDeepDive,
+  type PlanReviewClientContext,
   type ProgramAiEditPreview,
   type ProgramWeek,
 } from "@/lib/coachingApi";
@@ -158,6 +159,132 @@ export function deriveClientContext(deep: ClientDeepDive | null | undefined): Cl
     preferences,
     notes,
   };
+}
+
+// ── Exercise conflict warnings ───────────────────────────────────────────────
+
+export interface ExerciseConflictContext {
+  injuriesText: string;
+  avoidExercises: string[];
+  dislikedExercises: string[];
+  painFlags: string[];
+}
+
+const AVOID_EXERCISE_PHRASES: Record<string, { label: string; phrases: string[] }> = {
+  barbell_squat: { label: "barbell squat", phrases: ["barbell squat", "back squat", "bb squat"] },
+  deadlift_rdl: { label: "deadlift / RDL", phrases: ["deadlift", "rdl", "romanian deadlift"] },
+  bench_press: { label: "bench press", phrases: ["bench press", "bb bench", "barbell bench"] },
+  overhead_press: { label: "overhead press", phrases: ["overhead press", "ohp", "military press", "strict press"] },
+  pullups: { label: "pull-ups", phrases: ["pull up", "pull-up", "pullup", "chin up", "chin-up"] },
+  lunges_bulgarian_split_squats: {
+    label: "lunges / split squats",
+    phrases: ["lunge", "bulgarian", "split squat"],
+  },
+  leg_press: { label: "leg press", phrases: ["leg press"] },
+  hack_squat: { label: "hack squat", phrases: ["hack squat"] },
+  dips: { label: "dips", phrases: ["dip", "dips", "chest dip", "tricep dip"] },
+};
+
+const KNEE_SENSITIVE_EXERCISES = ["leg extension"];
+
+function normalizeExercisePhrase(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s(\w+)s\b/g, " $1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function exerciseMatchesPhrase(exerciseName: string, phrase: string): boolean {
+  const ex = normalizeExercisePhrase(exerciseName);
+  const ph = normalizeExercisePhrase(phrase);
+  if (!ex || !ph) return false;
+  if (ex === ph || ex.includes(ph) || ph.includes(ex)) return true;
+  const exWords = ex.split(" ").filter((w) => w.length > 2);
+  const phWords = ph.split(" ").filter((w) => w.length > 2);
+  if (phWords.length >= 1 && phWords.every((w) => ex.includes(w))) return true;
+  if (exWords.length >= 2 && exWords.every((w) => ph.includes(w))) return true;
+  return false;
+}
+
+/** Merge deep-dive + plan-review intake into one conflict-check payload. */
+export function deriveExerciseConflictContext(
+  deep?: ClientDeepDive | null,
+  review?: PlanReviewClientContext | null,
+): ExerciseConflictContext | null {
+  const fromDeep = deriveClientContext(deep);
+  const avoid = new Set<string>();
+  const disliked = new Set<string>();
+  const injuryParts: string[] = [];
+  const painFlags = new Set<string>();
+
+  if (fromDeep?.avoidExercises) fromDeep.avoidExercises.forEach((item) => avoid.add(item));
+  if (fromDeep?.injuries) injuryParts.push(fromDeep.injuries);
+  if (review?.avoid_exercises) review.avoid_exercises.forEach((item) => avoid.add(item));
+  if (review?.injuries?.pain_notes) injuryParts.push(review.injuries.pain_notes);
+  if (review?.disliked_exercises) review.disliked_exercises.forEach((item) => disliked.add(item));
+  if (review?.injuries?.pain_flags) {
+    review.injuries.pain_flags.forEach((flag) => painFlags.add(flag));
+  }
+
+  const injuriesText = injuryParts.filter(Boolean).join(" · ");
+  if (!injuriesText && avoid.size === 0 && disliked.size === 0 && painFlags.size === 0) {
+    return null;
+  }
+
+  return {
+    injuriesText,
+    avoidExercises: [...avoid],
+    dislikedExercises: [...disliked],
+    painFlags: [...painFlags],
+  };
+}
+
+/** Return a coach-facing warning when an exercise conflicts with client intake. */
+export function getExerciseConflictWarning(
+  exerciseName: string,
+  ctx: ExerciseConflictContext | null | undefined,
+): string | null {
+  const name = exerciseName.trim();
+  if (!name || !ctx) return null;
+
+  for (const token of ctx.avoidExercises) {
+    const spec = AVOID_EXERCISE_PHRASES[token];
+    if (spec?.phrases.some((phrase) => exerciseMatchesPhrase(name, phrase))) {
+      return `Client asked to avoid ${spec.label}.`;
+    }
+    if (exerciseMatchesPhrase(name, token.replaceAll("_", " "))) {
+      return `Client asked to avoid ${token.replaceAll("_", " ")}.`;
+    }
+  }
+
+  for (const disliked of ctx.dislikedExercises) {
+    if (exerciseMatchesPhrase(name, disliked.replaceAll("_", " "))) {
+      return `Client marked ${disliked.replaceAll("_", " ")} as a disliked exercise.`;
+    }
+  }
+
+  if (ctx.injuriesText) {
+    const injuriesNorm = normalizeExercisePhrase(ctx.injuriesText);
+    const exNorm = normalizeExercisePhrase(name);
+    if (exNorm.length >= 4 && injuriesNorm.includes(exNorm)) {
+      return `Client noted a limitation with ${name} in their intake.`;
+    }
+    const exWords = exNorm.split(" ").filter((w) => w.length > 2);
+    if (exWords.length >= 2 && exWords.every((w) => injuriesNorm.includes(w))) {
+      return `Client noted a limitation involving ${name} in their intake.`;
+    }
+  }
+
+  if (ctx.painFlags.includes("knee")) {
+    const exNorm = normalizeExercisePhrase(name);
+    if (KNEE_SENSITIVE_EXERCISES.some((item) => exerciseMatchesPhrase(exNorm, item))) {
+      return `Client flagged knee pain — review ${name} carefully.`;
+    }
+  }
+
+  return null;
 }
 
 function ContextRow({ label, value }: { label: string; value: string }) {

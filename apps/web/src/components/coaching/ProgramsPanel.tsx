@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   ArrowRight,
+  AlertTriangle,
   Check,
   GripVertical,
   Loader2,
@@ -42,7 +43,7 @@ import {
 } from "@/lib/coachingApi";
 import { ExerciseCombobox } from "./ExerciseCombobox";
 import { cueForCatalogExercise } from "@/lib/exerciseCues";
-import { AiProgramEditBox, ClientContextPanel } from "./ProgramEditor";
+import { AiProgramEditBox, ClientContextPanel, deriveExerciseConflictContext, getExerciseConflictWarning } from "./ProgramEditor";
 
 // ── Draft model ─────────────────────────────────────────────────────────
 interface DraftExercise {
@@ -2114,6 +2115,10 @@ function BuildStep(props: {
   const wi = Math.min(activeWeek, Math.max(0, draft.weeks.length - 1));
   const week = draft.weeks[wi];
   const hasClientContext = clientDeepLoading || Boolean(clientDeep);
+  const exerciseConflictCtx = useMemo(
+    () => deriveExerciseConflictContext(clientDeep, reviewClientContext),
+    [clientDeep, reviewClientContext],
+  );
   const isPlanReview = Boolean(reviewingJobId && onSendReview);
   const isExistingProgram = Boolean(draft.id && onSaveExisting && !isPlanReview);
   // Exercise currently being dragged by its grip handle (reordered live on dragover).
@@ -2281,9 +2286,11 @@ function BuildStep(props: {
                     <span />
                   </div>
                   <div className="flex flex-col gap-2">
-                    {day.exercises.map((ex, ei) => (
+                    {day.exercises.map((ex, ei) => {
+                      const conflict = getExerciseConflictWarning(ex.name, exerciseConflictCtx);
+                      return (
+                      <div key={ei} className="space-y-1">
                       <div
-                        key={ei}
                         onDragOver={(e) => {
                           const drag = exerciseDragRef.current;
                           if (!drag || drag.wi !== wi || drag.di !== di) return;
@@ -2298,7 +2305,9 @@ function BuildStep(props: {
                           });
                         }}
                         onDrop={(e) => e.preventDefault()}
-                        className="grid grid-cols-1 gap-2 sm:grid-cols-[22px_minmax(0,1fr)_66px_66px_minmax(0,1.3fr)_30px] sm:items-center"
+                        className={`grid grid-cols-1 gap-2 sm:grid-cols-[22px_minmax(0,1fr)_66px_66px_minmax(0,1.3fr)_30px] sm:items-center ${
+                          conflict ? "rounded-xl bg-amber-500/5 ring-1 ring-amber-500/25 px-2 py-1.5" : ""
+                        }`}
                       >
                         <button
                           type="button"
@@ -2390,7 +2399,15 @@ function BuildStep(props: {
                           <X size={16} />
                         </button>
                       </div>
-                    ))}
+                      {conflict ? (
+                        <p className="flex items-start gap-1.5 pl-1 text-[12px] leading-snug text-amber-300/95 sm:pl-7">
+                          <AlertTriangle size={13} className="mt-0.5 shrink-0" />
+                          <span>{conflict}</span>
+                        </p>
+                      ) : null}
+                      </div>
+                      );
+                    })}
                   </div>
                   <button
                     type="button"
