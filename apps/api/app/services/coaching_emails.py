@@ -918,3 +918,84 @@ def send_coach_presale_launch_blast(
     except Exception as exc:  # noqa: BLE001
         _LOG.warning("coach presale launch email failed (%s): %s", buyer_email, exc)
         return False
+
+
+def send_payment_failed_email(
+    *,
+    buyer_email: str,
+    coach_label: Optional[str] = None,
+    amount_label: Optional[str] = None,
+    invoice_url: Optional[str] = None,
+) -> bool:
+    """Dunning email for a coaching subscription whose renewal charge failed.
+
+    ``invoice_url`` should be the Stripe hosted-invoice page for the open
+    invoice (lets the client update their card and pay in one step). Without
+    it the CTA falls back to emailing support. Never raises.
+    """
+    if not buyer_email or "@" not in buyer_email:
+        return False
+    if not email_send.email_configured():
+        _LOG.info("payment failed email skipped: RESEND_API_KEY not configured")
+        return False
+
+    coach = (coach_label or "").strip() or "your coach"
+    coach_esc = _html.escape(coach)
+    amount_sentence = (
+        f"Your {_html.escape(amount_label)} payment for coaching with {coach_esc} didn't go through."
+        if amount_label
+        else f"Your latest payment for coaching with {coach_esc} didn't go through."
+    )
+
+    body_html = (
+        _fitfo_body_paragraph(
+            f"{amount_sentence} This usually means the card on file was declined or expired."
+        )
+        + _fitfo_body_paragraph(
+            "Your coaching access is paused until the payment goes through — "
+            "it takes under a minute to fix."
+        )
+        + (
+            _fitfo_body_html(
+                f'<strong style="color:{_BRAND_TEXT};">Need a hand?</strong> Reply to this email or write '
+                f'<a href="mailto:support@fitfo.app" style="color:{_BRAND_ORANGE_BRIGHT};text-decoration:none;font-weight:600;">support@fitfo.app</a> '
+                "and we'll sort it out with you."
+            )
+        )
+    )
+
+    plain_lines = [
+        (
+            f"Your {amount_label} payment for coaching with {coach} didn't go through."
+            if amount_label
+            else f"Your latest payment for coaching with {coach} didn't go through."
+        ),
+        "This usually means the card on file was declined or expired.",
+        "Your coaching access is paused until the payment goes through.",
+    ]
+    if invoice_url:
+        plain_lines.append(f"Update your card and retry the payment here: {invoice_url}")
+    plain_lines.append("Need a hand? Reply to this email or write support@fitfo.app.")
+
+    html = _fitfo_email_shell(
+        eyebrow="Payment issue",
+        title="We couldn't process your payment",
+        body_html=body_html,
+        cta_href=invoice_url,
+        cta_label="Update card & retry payment" if invoice_url else None,
+        footer=f"FitFo · Coaching with {coach}",
+    )
+
+    try:
+        email_send.send_email(
+            to=buyer_email.strip().lower(),
+            subject=f"Action needed — your payment for {coach} coaching failed",
+            html=html,
+            text="\n\n".join(plain_lines),
+            reply_to="support@fitfo.app",
+        )
+        _LOG.info("payment failed email sent to %s", buyer_email)
+        return True
+    except Exception as exc:  # noqa: BLE001 — dunning mail must never crash the blast
+        _LOG.warning("payment failed email failed (%s): %s", buyer_email, exc)
+        return False

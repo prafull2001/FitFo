@@ -10,7 +10,7 @@ export default {
   expo: {
     name: displayName,
     slug: "fitfo-mobile",
-    version: "2.0.10",
+    version: "3.0.1",
     orientation: "portrait",
     icon: "./assets/icon.png",
     scheme: "fitfo",
@@ -24,14 +24,14 @@ export default {
     ios: {
       supportsTablet: true,
       bundleIdentifier: "com.fitfo.mobile",
-      buildNumber: "88",
+      buildNumber: "89",
       icon: "./assets/icon.png",
       usesAppleSignIn: true,
       associatedDomains: [`applinks:${universalLinkHost}`],
       infoPlist: {
         CFBundleDisplayName: displayName,
         CFBundleName: STORE_DISPLAY_NAME,
-        CFBundleShortVersionString: "2.0.10",
+        CFBundleShortVersionString: "3.0.1",
         ITSAppUsesNonExemptEncryption: false,
         NSCameraUsageDescription:
           "Fitfo uses the camera for profile photos and coach livestreaming.",
@@ -78,7 +78,7 @@ export default {
       edgeToEdgeEnabled: true,
       predictiveBackGestureEnabled: false,
       package: "com.fitfo.mobile",
-      versionCode: 98,
+      versionCode: 99,
       intentFilters: [
         {
           action: "VIEW",

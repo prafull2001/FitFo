@@ -76,11 +76,7 @@ function withHostInfoPlistVersion(config) {
         continue;
       }
       const bs = entry.buildSettings;
-      const productName =
-        typeof bs.PRODUCT_NAME === "string"
-          ? bs.PRODUCT_NAME.replace(/"/g, "")
-          : "";
-      if (productName !== "FitFo") {
+      if (!("MARKETING_VERSION" in bs) && !("CURRENT_PROJECT_VERSION" in bs)) {
         continue;
       }
       bs.MARKETING_VERSION = version;

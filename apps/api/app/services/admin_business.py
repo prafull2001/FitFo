@@ -577,3 +577,120 @@ def get_business_overview() -> Dict[str, Any]:
         "transactions": transactions,
         "leads": leads,
     }
+
+
+# ---------------------------------------------------------------------------
+# Failed payments (past-due subscriptions) — list + dunning email blast
+# ---------------------------------------------------------------------------
+
+
+def list_failed_payments() -> Dict[str, Any]:
+    """Past-due coaching subscriptions with a reachable email, newest first.
+
+    ``status = 'past_due'`` is set by the Stripe webhook on
+    ``invoice.payment_failed``, so this is exactly the set of clients whose
+    renewal charge bounced. Deduped by email (one row per person).
+    """
+    supa = get_coaching_supabase()
+
+    coaches = (
+        supa.table("coaching_coaches")
+        .select("id, name, brand_name, handle")
+        .execute()
+        .data
+        or []
+    )
+    coach_by_id = {str(c["id"]): c for c in coaches}
+
+    rows = fetch_all_rows(
+        lambda: supa.table("coaching_entitlements")
+        .select(
+            "id, coach_id, offer_id, email, status, access_active, "
+            "stripe_customer_id, stripe_subscription_id, current_period_end, "
+            "created_at, updated_at"
+        )
+        .eq("status", "past_due")
+        .order("updated_at", desc=True)
+    )
+
+    seen_emails: set[str] = set()
+    failed: List[Dict[str, Any]] = []
+    for row in rows:
+        email = str(row.get("email") or "").strip().lower()
+        if "@" not in email or email in seen_emails:
+            continue
+        seen_emails.add(email)
+        coach = coach_by_id.get(str(row.get("coach_id") or ""), {})
+        failed.append(
+            {
+                "id": row.get("id"),
+                "email": email,
+                "coach_id": row.get("coach_id"),
+                "coach_name": coach.get("brand_name") or coach.get("name"),
+                "coach_handle": coach.get("handle"),
+                "stripe_subscription_id": row.get("stripe_subscription_id"),
+                "stripe_customer_id": row.get("stripe_customer_id"),
+                "current_period_end": row.get("current_period_end"),
+                "failed_since": row.get("updated_at") or row.get("created_at"),
+            }
+        )
+    return {"failed_payments": failed, "count": len(failed)}
+
+
+def _open_invoice_details(subscription_id: Optional[str]) -> Dict[str, Any]:
+    """Best-effort hosted-invoice link + amount for a past-due subscription.
+
+    The hosted invoice page lets the client update their card and pay the open
+    invoice in one step, so it's the ideal dunning CTA. Anything that goes
+    wrong (Stripe not configured, invoice already paid/voided) just means the
+    email goes out without a link.
+    """
+    if not subscription_id:
+        return {}
+    try:
+        from app.services import stripe_billing
+
+        stripe = stripe_billing.stripe_client()
+        sub = stripe.Subscription.retrieve(subscription_id, expand=["latest_invoice"])
+        invoice = getattr(sub, "latest_invoice", None)
+        if invoice is None or getattr(invoice, "status", None) != "open":
+            return {}
+        details: Dict[str, Any] = {}
+        url = getattr(invoice, "hosted_invoice_url", None)
+        if url:
+            details["invoice_url"] = str(url)
+        amount_due = int(getattr(invoice, "amount_due", 0) or 0)
+        currency = str(getattr(invoice, "currency", "") or "usd")
+        if amount_due > 0:
+            amount = amount_due / 100
+            details["amount_label"] = (
+                f"${amount:,.2f}" if currency.lower() == "usd" else f"{amount:,.2f} {currency.upper()}"
+            )
+        return details
+    except Exception:  # noqa: BLE001 — the link/amount are nice-to-haves
+        return {}
+
+
+def run_failed_payment_email_blast(*, limit: Optional[int] = None) -> Dict[str, Any]:
+    """Send the payment-failed email to every past-due subscriber. Returns counts."""
+    from app.services import coaching_emails
+
+    rows = list_failed_payments()["failed_payments"]
+    if limit is not None:
+        rows = rows[: max(0, limit)]
+
+    sent = 0
+    failed_sends = 0
+    for row in rows:
+        invoice = _open_invoice_details(row.get("stripe_subscription_id"))
+        ok = coaching_emails.send_payment_failed_email(
+            buyer_email=row["email"],
+            coach_label=row.get("coach_name"),
+            amount_label=invoice.get("amount_label"),
+            invoice_url=invoice.get("invoice_url"),
+        )
+        if ok:
+            sent += 1
+        else:
+            failed_sends += 1
+    return {"candidates": len(rows), "sent": sent, "failed": failed_sends}

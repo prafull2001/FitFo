@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.routers.admin_auth import require_admin_users_access
-from app.services.admin_business import get_business_overview
+from app.services import email_send
+from app.services.admin_business import (
+    get_business_overview,
+    list_failed_payments,
+    run_failed_payment_email_blast,
+)
 from app.services.coaching_db import SupabaseNotConfiguredError
+
+_LOG = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/admin/business",
@@ -143,3 +151,56 @@ def issue_business_lead_access_code_by_phone(
 ) -> dict[str, Any]:
     """Mint (or return) an access code matched by phone (manual SMS outreach)."""
     return _issue_access_code_or_http(phone=body.phone, coach_id=body.coach_id)
+
+
+@router.get("/failed-payments")
+def get_failed_payments() -> Dict[str, Any]:
+    """Past-due coaching subscriptions (renewal charge failed) with emails."""
+    try:
+        return list_failed_payments()
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to load failed payments: {exc}"
+        ) from exc
+
+
+class FailedPaymentBlastRequest(BaseModel):
+    dry_run: bool = False
+    limit: int | None = Field(default=None, ge=1, le=500)
+
+
+@router.post("/failed-payments/email-blast")
+def send_failed_payment_email_blast(
+    body: FailedPaymentBlastRequest,
+    background_tasks: BackgroundTasks,
+) -> Dict[str, Any]:
+    """Email every past-due subscriber that their payment failed (Resend)."""
+    try:
+        candidates = list_failed_payments()["count"]
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    if body.limit is not None:
+        candidates = min(candidates, body.limit)
+
+    if body.dry_run:
+        return {"candidates": candidates, "sent": 0, "failed": 0, "dry_run": True, "queued": False}
+
+    if not email_send.email_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="RESEND_API_KEY is not configured — emails cannot send.",
+        )
+
+    background_tasks.add_task(_run_failed_payment_blast_task, limit=body.limit)
+    return {"candidates": candidates, "sent": 0, "failed": 0, "dry_run": False, "queued": True}
+
+
+def _run_failed_payment_blast_task(*, limit: int | None) -> None:
+    try:
+        result = run_failed_payment_email_blast(limit=limit)
+        _LOG.info("failed-payment email blast finished: %s", result)
+    except Exception:
+        _LOG.exception("failed-payment email blast crashed")

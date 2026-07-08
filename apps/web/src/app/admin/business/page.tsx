@@ -121,6 +121,18 @@ interface BusinessLead {
   collected_mrr_cents: number;
 }
 
+interface FailedPayment {
+  id: string;
+  email: string;
+  coach_id: string | null;
+  coach_name: string | null;
+  coach_handle: string | null;
+  stripe_subscription_id: string | null;
+  stripe_customer_id: string | null;
+  current_period_end: string | null;
+  failed_since: string | null;
+}
+
 interface BusinessAppMetrics {
   weekly_active_users: number | null;
   prior_weekly_active_users: number | null;
@@ -1052,6 +1064,19 @@ export default function AdminBusinessPage() {
         </>
       ) : null}
 
+      <FailedPaymentsSection
+        onNotice={(message) => {
+          setTextError(null);
+          setTextNotice(message);
+          window.setTimeout(() => setTextNotice(null), 6000);
+        }}
+        onError={(message) => {
+          setTextNotice(null);
+          setTextError(message);
+          window.setTimeout(() => setTextError(null), 6000);
+        }}
+      />
+
       <section
         id="business-leads"
         className="scroll-mt-24 mt-10 overflow-hidden rounded-2xl border border-border bg-surface/40"
@@ -1230,6 +1255,184 @@ export default function AdminBusinessPage() {
         </div>
       </section>
     </main>
+  );
+}
+
+function FailedPaymentsSection({
+  onNotice,
+  onError,
+}: {
+  onNotice: (message: string) => void;
+  onError: (message: string) => void;
+}) {
+  const [rows, setRows] = useState<FailedPayment[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+
+  const fetchRows = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/business/failed-payments", { cache: "no-store" });
+      if (!res.ok) {
+        throw new Error(res.status === 401 ? "Admin login required." : `Failed (${res.status})`);
+      }
+      const json = (await res.json()) as { failed_payments: FailedPayment[] };
+      setRows(json.failed_payments ?? []);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load failed payments");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    void fetchRows();
+  }, [fetchRows]);
+
+  useEffect(() => {
+    void fetchRows();
+  }, [fetchRows]);
+
+  const sendBlast = useCallback(async () => {
+    if (rows.length === 0 || sending) return;
+    const confirmed = window.confirm(
+      `Email all ${rows.length} ${rows.length === 1 ? "person" : "people"} that their payment failed?\n\n` +
+        "Each email includes a Stripe link to update their card and retry the charge.",
+    );
+    if (!confirmed) return;
+
+    setSending(true);
+    try {
+      const res = await fetch("/api/admin/business/failed-payments/email-blast", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dry_run: false }),
+      });
+      const json = (await res.json().catch(() => null)) as
+        | { candidates?: number; queued?: boolean; detail?: string }
+        | null;
+      if (!res.ok) {
+        throw new Error(json?.detail || `Failed (${res.status})`);
+      }
+      onNotice(
+        `Payment-failed emails queued for ${json?.candidates ?? rows.length} ${
+          (json?.candidates ?? rows.length) === 1 ? "recipient" : "recipients"
+        } — sending in the background.`,
+      );
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Email blast failed");
+    } finally {
+      setSending(false);
+    }
+  }, [rows.length, sending, onNotice, onError]);
+
+  return (
+    <section
+      id="business-failed-payments"
+      className="scroll-mt-24 mt-10 overflow-hidden rounded-2xl border border-border bg-surface/40"
+    >
+      <div className="flex flex-col gap-4 border-b border-border-soft px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+        <div>
+          <h2 className="text-base font-semibold text-text-primary">Failed payments</h2>
+          <p className="mt-0.5 text-xs text-text-muted">
+            {loading ? "Loading…" : `${rows.length} past-due ${rows.length === 1 ? "subscription" : "subscriptions"}`}
+            {" · renewal charge bounced (Stripe invoice.payment_failed)"}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={load}
+            disabled={loading}
+            className="rounded-lg border border-border px-3 py-2 text-xs font-medium text-text-secondary hover:text-text-primary disabled:opacity-50"
+          >
+            Refresh
+          </button>
+          <button
+            type="button"
+            onClick={() => void sendBlast()}
+            disabled={loading || sending || rows.length === 0}
+            className="rounded-lg border border-primary/30 bg-primary/10 px-4 py-2 text-xs font-semibold text-primary hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {sending
+              ? "Queueing…"
+              : `Email all${rows.length > 0 ? ` (${rows.length})` : ""}`}
+          </button>
+        </div>
+      </div>
+
+      {error ? (
+        <div className="px-5 py-4 text-sm text-red-300">{error}</div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[820px] text-left text-sm">
+            <thead>
+              <tr className="border-b border-border-soft text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                <th className="px-5 py-3">Email</th>
+                <th className="px-5 py-3">Coach</th>
+                <th className="px-5 py-3">Failed since</th>
+                <th className="px-5 py-3">Period ended</th>
+                <th className="px-5 py-3">Stripe</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={5} className="px-5 py-10 text-center text-text-muted">
+                    Loading…
+                  </td>
+                </tr>
+              ) : rows.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-5 py-10 text-center text-text-muted">
+                    No failed payments — every subscription is current.
+                  </td>
+                </tr>
+              ) : (
+                rows.map((row) => (
+                  <tr key={row.id} className="border-b border-border-soft/60 last:border-0">
+                    <td className="px-5 py-3 font-medium text-text-primary">{row.email}</td>
+                    <td className="px-5 py-3">
+                      {row.coach_id ? (
+                        <Link
+                          href={`/admin/coaching/${row.coach_id}`}
+                          className="text-primary hover:underline"
+                        >
+                          {row.coach_name || row.coach_handle || "Coach"}
+                        </Link>
+                      ) : (
+                        <span className="text-text-secondary">
+                          {row.coach_name || row.coach_handle || "-"}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-5 py-3 text-xs text-text-secondary">{fmtDate(row.failed_since)}</td>
+                    <td className="px-5 py-3 text-xs text-text-secondary">{fmtDate(row.current_period_end)}</td>
+                    <td className="px-5 py-3 text-xs">
+                      {row.stripe_subscription_id ? (
+                        <a
+                          href={`https://dashboard.stripe.com/subscriptions/${row.stripe_subscription_id}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-text-secondary hover:text-text-primary hover:underline"
+                        >
+                          View subscription ↗
+                        </a>
+                      ) : (
+                        <span className="text-text-muted">-</span>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
 

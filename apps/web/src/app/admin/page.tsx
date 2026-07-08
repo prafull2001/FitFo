@@ -1,47 +1,69 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 
-import { ADMIN_NAV } from "@/components/admin/adminNav";
+import {
+  ADMIN_NAV,
+  ADMIN_NAV_CATEGORIES,
+  type AdminNavItem,
+} from "@/components/admin/adminNav";
 import { AdminPageHeader, ADMIN_PAGE_MAIN_CLASS } from "@/components/admin/AdminPageHeader";
 
+function groupByCategory(items: AdminNavItem[]) {
+  return ADMIN_NAV_CATEGORIES.map((category) => ({
+    category,
+    items: items.filter((item) => item.category === category),
+  })).filter((group) => group.items.length > 0);
+}
+
 export default function AdminHomePage() {
-  // Everything except the Overview entry itself.
-  const tools = ADMIN_NAV.filter((item) => item.href !== "/admin");
+  const groups = groupByCategory(ADMIN_NAV);
 
   return (
-    <div className={`${ADMIN_PAGE_MAIN_CLASS} max-w-5xl`}>
+    <div className={`${ADMIN_PAGE_MAIN_CLASS} max-w-3xl`}>
       <AdminPageHeader
         title="Admin tools"
-        description="Everything you need to run Fitfo. Pick a tool below or use the sidebar."
+        description="Pick a tool to get started."
+        className="border-b-0 pb-4"
       />
 
-      <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {tools.map((item) => {
-          const Icon = item.icon;
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className="group flex flex-col rounded-2xl border border-border-soft bg-surface p-5 transition hover:border-primary/40 hover:bg-surface-muted"
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-soft text-primary-soft-text">
-                  <Icon size={20} className="text-primary" />
-                </div>
-                <ChevronRight
-                  size={18}
-                  className="text-text-muted transition group-hover:translate-x-0.5 group-hover:text-primary"
-                />
-              </div>
-              <h2 className="mt-4 text-base font-bold text-text-primary">
-                {item.label}
-              </h2>
-              <p className="mt-1 text-sm leading-relaxed text-text-secondary">
-                {item.description}
-              </p>
-            </Link>
-          );
-        })}
+      <div className="space-y-8">
+        {groups.map(({ category, items }) => (
+          <section key={category}>
+            <h2 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-text-muted">
+              {category}
+            </h2>
+            <div className="overflow-hidden rounded-xl border border-border-soft bg-surface">
+              {items.map((item, index) => {
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={`group flex items-center gap-3.5 px-4 py-3 transition hover:bg-surface-muted ${
+                      index > 0 ? "border-t border-border-soft" : ""
+                    }`}
+                  >
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
+                      <Icon size={17} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-text-primary">
+                        {item.label}
+                      </p>
+                      <p className="truncate text-xs text-text-secondary">
+                        {item.description}
+                      </p>
+                    </div>
+                    <ChevronRight
+                      size={16}
+                      className="shrink-0 text-text-muted transition group-hover:translate-x-0.5 group-hover:text-primary"
+                    />
+                  </Link>
+                );
+              })}
+            </div>
+          </section>
+        ))}
       </div>
     </div>
   );
