@@ -16,6 +16,10 @@ from app.services.admin_business import (
     run_failed_payment_email_blast,
 )
 from app.services.coaching_db import SupabaseNotConfiguredError
+from app.services.failed_payment_recovery import (
+    run_account_grant_blast,
+    run_account_grant_preview,
+)
 
 _LOG = logging.getLogger(__name__)
 
@@ -204,3 +208,84 @@ def _run_failed_payment_blast_task(*, limit: int | None) -> None:
         _LOG.info("failed-payment email blast finished: %s", result)
     except Exception:
         _LOG.exception("failed-payment email blast crashed")
+
+
+class FailedPaymentAccountBlastRequest(BaseModel):
+    limit: int | None = Field(default=None, ge=1, le=500)
+
+
+class FailedPaymentAccountPreviewRequest(BaseModel):
+    limit: int | None = Field(default=None, ge=1, le=500)
+    to: str | None = Field(default=None, max_length=320)
+
+
+@router.post("/failed-payments/account-blast/preview")
+def preview_failed_payment_account_blast(
+    body: FailedPaymentAccountPreviewRequest,
+) -> Dict[str, Any]:
+    """Render every failed-payment person's account-ready email to an internal inbox.
+
+    No database writes — preview only.
+    """
+    try:
+        candidates = list_failed_payments()["count"]
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    if body.limit is not None:
+        candidates = min(candidates, body.limit)
+
+    if not email_send.email_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="RESEND_API_KEY is not configured — emails cannot send.",
+        )
+
+    try:
+        result = run_account_grant_preview(to=body.to, limit=body.limit)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Account preview blast failed: {exc}"
+        ) from exc
+
+    return {**result, "candidates": candidates, "queued": False}
+
+
+@router.post("/failed-payments/account-blast")
+def send_failed_payment_account_blast(
+    body: FailedPaymentAccountBlastRequest,
+    background_tasks: BackgroundTasks,
+) -> Dict[str, Any]:
+    """Provision accounts for past-due subscribers and email each their access code."""
+    try:
+        candidates = list_failed_payments()["count"]
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    if body.limit is not None:
+        candidates = min(candidates, body.limit)
+
+    if not email_send.email_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="RESEND_API_KEY is not configured — emails cannot send.",
+        )
+
+    background_tasks.add_task(_run_failed_payment_account_blast_task, limit=body.limit)
+    return {
+        "candidates": candidates,
+        "granted": 0,
+        "sent": 0,
+        "failed": 0,
+        "queued": True,
+    }
+
+
+def _run_failed_payment_account_blast_task(*, limit: int | None) -> None:
+    try:
+        result = run_account_grant_blast(limit=limit)
+        _LOG.info("failed-payment account grant blast finished: %s", result)
+    except Exception:
+        _LOG.exception("failed-payment account grant blast crashed")

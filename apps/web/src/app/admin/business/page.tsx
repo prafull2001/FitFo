@@ -1281,6 +1281,8 @@ function FailedPaymentsSection({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
+  const [creatingAccounts, setCreatingAccounts] = useState(false);
 
   const fetchRows = useCallback(async () => {
     try {
@@ -1343,6 +1345,77 @@ function FailedPaymentsSection({
     }
   }, [rows.length, sending, onNotice, onError]);
 
+  const previewAccountBlast = useCallback(async () => {
+    if (rows.length === 0 || previewing) return;
+    const confirmed = window.confirm(
+      `Send preview account-ready emails for all ${rows.length} ${
+        rows.length === 1 ? "person" : "people"
+      } to your inbox?\n\n` +
+        "No accounts are created — this only renders what each person would receive.",
+    );
+    if (!confirmed) return;
+
+    setPreviewing(true);
+    try {
+      const res = await fetch("/api/admin/business/failed-payments/account-blast/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const json = (await res.json().catch(() => null)) as
+        | { candidates?: number; sent?: number; failed?: number; preview_to?: string; detail?: string }
+        | null;
+      if (!res.ok) {
+        throw new Error(json?.detail || `Failed (${res.status})`);
+      }
+      onNotice(
+        `Account preview sent: ${json?.sent ?? 0} of ${json?.candidates ?? rows.length} emails to ${
+          json?.preview_to ?? "your inbox"
+        }.`,
+      );
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Account preview failed");
+    } finally {
+      setPreviewing(false);
+    }
+  }, [rows.length, previewing, onNotice, onError]);
+
+  const createAccounts = useCallback(async () => {
+    if (rows.length === 0 || creatingAccounts) return;
+    const confirmed = window.confirm(
+      `Create accounts and send access codes for all ${rows.length} ${
+        rows.length === 1 ? "person" : "people"
+      }?\n\n` +
+        "This provisions their lead row, marks them paid, mints/reuses their JN- code, " +
+        "reactivates entitlements, and emails each person individually.",
+    );
+    if (!confirmed) return;
+
+    setCreatingAccounts(true);
+    try {
+      const res = await fetch("/api/admin/business/failed-payments/account-blast", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const json = (await res.json().catch(() => null)) as
+        | { candidates?: number; queued?: boolean; detail?: string }
+        | null;
+      if (!res.ok) {
+        throw new Error(json?.detail || `Failed (${res.status})`);
+      }
+      onNotice(
+        `Account creation queued for ${json?.candidates ?? rows.length} ${
+          (json?.candidates ?? rows.length) === 1 ? "person" : "people"
+        } — provisioning and emails run in the background.`,
+      );
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Account creation failed");
+    } finally {
+      setCreatingAccounts(false);
+    }
+  }, [rows.length, creatingAccounts, onNotice, onError]);
+
   return (
     <section
       id="business-failed-payments"
@@ -1363,7 +1436,7 @@ function FailedPaymentsSection({
             <p className="mt-0.5 text-xs text-amber-300/80">Stripe: {stripeError}</p>
           ) : null}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={load}
@@ -1374,13 +1447,31 @@ function FailedPaymentsSection({
           </button>
           <button
             type="button"
+            onClick={() => void previewAccountBlast()}
+            disabled={loading || previewing || creatingAccounts || sending || rows.length === 0}
+            className="rounded-lg border border-border px-3 py-2 text-xs font-medium text-text-secondary hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {previewing ? "Previewing…" : `Preview accounts${rows.length > 0 ? ` (${rows.length})` : ""}`}
+          </button>
+          <button
+            type="button"
+            onClick={() => void createAccounts()}
+            disabled={loading || creatingAccounts || previewing || sending || rows.length === 0}
+            className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {creatingAccounts
+              ? "Queueing…"
+              : `Create accounts${rows.length > 0 ? ` (${rows.length})` : ""}`}
+          </button>
+          <button
+            type="button"
             onClick={() => void sendBlast()}
-            disabled={loading || sending || rows.length === 0}
+            disabled={loading || sending || previewing || creatingAccounts || rows.length === 0}
             className="rounded-lg border border-primary/30 bg-primary/10 px-4 py-2 text-xs font-semibold text-primary hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {sending
               ? "Queueing…"
-              : `Email all${rows.length > 0 ? ` (${rows.length})` : ""}`}
+              : `Email payment failed${rows.length > 0 ? ` (${rows.length})` : ""}`}
           </button>
         </div>
       </div>
