@@ -66,6 +66,18 @@ async function copyText(value: string) {
   }
 }
 
+function formatCommunityOption(community: CommunityOption): string {
+  const name = (community.name || "").trim();
+  const coachName = community.coach?.name?.trim();
+  const handle = community.coach?.handle?.trim();
+  const isGenericName = name.toLowerCase() === "coaching community";
+  if (!isGenericName) {
+    return name || coachName || handle || "Community";
+  }
+  const coachLabel = coachName || (handle ? `@${handle}` : "");
+  return coachLabel ? `${name} — ${coachLabel}` : name;
+}
+
 export default function AdminCodesPage() {
   const [data, setData] = useState<CodesPayload | null>(null);
   const [communities, setCommunities] = useState<CommunityOption[]>([]);
@@ -387,9 +399,7 @@ export default function AdminCodesPage() {
               ) : (
                 communities.map((community) => (
                   <option key={community.id} value={community.id}>
-                    {community.name}
-                    {community.coach?.name ? ` — ${community.coach.name}` : ""}
-                    {community.coach?.handle ? ` (@${community.coach.handle})` : ""}
+                    {formatCommunityOption(community)}
                   </option>
                 ))
               )}
