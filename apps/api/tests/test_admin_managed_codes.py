@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, patch
 
 from app.services import creator_codes, creator_pass
 from app.services.admin_managed_codes import (
+    mint_coaching_claim_code,
     normalize_code,
     pro_trial_redemption_for_code,
 )
@@ -58,3 +59,53 @@ def test_creator_pass_accepts_db_managed_code():
     assert ok is True
     assert code == "VIP2026"
     assert reason is None
+
+
+def test_mint_coaching_claim_code_requires_active_community():
+    with patch(
+        "app.services.coaching_community.get_active_community_by_id",
+        return_value=None,
+    ):
+        try:
+            mint_coaching_claim_code(community_id="community-1")
+        except LookupError as exc:
+            assert "Community not found" in str(exc)
+        else:
+            raise AssertionError("expected LookupError")
+
+
+def test_mint_coaching_claim_code_uses_community_coach():
+    community = {
+        "id": "community-1",
+        "name": "Nuno's Community",
+        "coach_id": "coach-1",
+        "offer_id": None,
+        "status": "active",
+    }
+    coach_row = {"id": "coach-1", "name": "Nuno", "brand_name": "Nuno", "handle": "nuno"}
+    inserted = [{"id": "ent-1", "claim_code": "ABCD1234"}]
+
+    mock_supa = MagicMock()
+    mock_supa.table.return_value.select.return_value.eq.return_value.limit.return_value.execute.return_value.data = [
+        coach_row
+    ]
+    mock_supa.table.return_value.insert.return_value.execute.return_value.data = inserted
+
+    with patch(
+        "app.services.coaching_community.get_active_community_by_id",
+        return_value=community,
+    ), patch(
+        "app.services.admin_managed_codes.get_coaching_supabase",
+        return_value=mock_supa,
+    ), patch(
+        "app.services.admin_managed_codes._unique_claim_code",
+        return_value="ABCD1234",
+    ):
+        result = mint_coaching_claim_code(community_id="community-1")
+
+    assert result["claim_code"] == "ABCD1234"
+    assert result["community"]["name"] == "Nuno's Community"
+    assert result["coach"]["handle"] == "nuno"
+    insert_payload = mock_supa.table.return_value.insert.call_args[0][0]
+    assert insert_payload["community_id"] == "community-1"
+    assert insert_payload["coach_id"] == "coach-1"

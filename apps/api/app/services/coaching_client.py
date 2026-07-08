@@ -1246,7 +1246,7 @@ def claim_entitlement(profile_id: str, code: str) -> Dict[str, Any]:
     supa = get_coaching_supabase()
     ent = (
         supa.table("coaching_entitlements")
-        .select("id, coach_id, offer_id, profile_id, client_id, access_active, email")
+        .select("id, coach_id, offer_id, profile_id, client_id, access_active, email, community_id")
         .eq("claim_code", normalized)
         .limit(1)
         .execute()
@@ -1406,7 +1406,11 @@ def attach_entitlement_to_profile(
         try:
             from app.services import coaching_community
 
-            community = coaching_community.ensure_default_community(str(coach_id))
+            community = coaching_community.resolve_entitlement_community(
+                coach_id=str(coach_id) if coach_id else None,
+                community_id=entitlement.get("community_id"),
+                offer_id=entitlement.get("offer_id"),
+            )
             if community and client_id:
                 coaching_community.add_member(
                     str(community["id"]),

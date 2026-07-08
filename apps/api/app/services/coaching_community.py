@@ -69,6 +69,126 @@ def get_default_community(coach_id: str) -> Optional[Dict[str, Any]]:
     return rows[0] if rows else None
 
 
+def get_community_by_id(community_id: str) -> Optional[Dict[str, Any]]:
+    """Return a community row by id, or None."""
+    cid = str(community_id or "").strip()
+    if not cid:
+        return None
+    supa = get_coaching_supabase()
+    res = (
+        supa.table("coaching_communities")
+        .select("*")
+        .eq("id", cid)
+        .limit(1)
+        .execute()
+    )
+    rows = res.data or []
+    return rows[0] if rows else None
+
+
+def get_active_community_by_id(community_id: str) -> Optional[Dict[str, Any]]:
+    """Return an active community row by id, or None."""
+    row = get_community_by_id(community_id)
+    if not row or str(row.get("status") or "") != "active":
+        return None
+    return row
+
+
+def get_community_by_offer(coach_id: str, offer_id: str) -> Optional[Dict[str, Any]]:
+    """Return the active community linked to a coach offer, if any."""
+    cid = str(coach_id or "").strip()
+    oid = str(offer_id or "").strip()
+    if not cid or not oid:
+        return None
+    supa = get_coaching_supabase()
+    res = (
+        supa.table("coaching_communities")
+        .select("*")
+        .eq("coach_id", cid)
+        .eq("offer_id", oid)
+        .eq("status", "active")
+        .limit(1)
+        .execute()
+    )
+    rows = res.data or []
+    return rows[0] if rows else None
+
+
+def list_active_communities_for_admin() -> List[Dict[str, Any]]:
+    """Active communities with coach metadata for admin claim-code minting."""
+    supa = get_coaching_supabase()
+    rows = (
+        supa.table("coaching_communities")
+        .select("id, name, description, coach_id, offer_id, is_default, status, created_at")
+        .eq("status", "active")
+        .order("name", desc=False)
+        .execute()
+        .data
+        or []
+    )
+    if not rows:
+        return []
+
+    coach_ids = sorted({str(row["coach_id"]) for row in rows if row.get("coach_id")})
+    coaches: dict[str, dict[str, Any]] = {}
+    if coach_ids:
+        coach_rows = (
+            supa.table("coaching_coaches")
+            .select("id, name, brand_name, handle")
+            .in_("id", coach_ids)
+            .execute()
+            .data
+            or []
+        )
+        coaches = {str(c["id"]): c for c in coach_rows}
+
+    out: List[Dict[str, Any]] = []
+    for row in rows:
+        coach = coaches.get(str(row.get("coach_id"))) or {}
+        out.append(
+            {
+                "id": row.get("id"),
+                "name": row.get("name"),
+                "description": row.get("description"),
+                "coach_id": row.get("coach_id"),
+                "offer_id": row.get("offer_id"),
+                "is_default": row.get("is_default"),
+                "status": row.get("status"),
+                "created_at": row.get("created_at"),
+                "coach": {
+                    "id": coach.get("id"),
+                    "name": coach.get("brand_name") or coach.get("name"),
+                    "handle": coach.get("handle"),
+                },
+            }
+        )
+    return out
+
+
+def resolve_entitlement_community(
+    *,
+    coach_id: Optional[str],
+    community_id: Optional[str] = None,
+    offer_id: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Pick the community a claim-code redeem should join."""
+    if community_id:
+        row = get_active_community_by_id(str(community_id))
+        if row:
+            return row
+
+    cid = str(coach_id or "").strip()
+    oid = str(offer_id or "").strip() if offer_id else ""
+    if cid and oid:
+        row = get_community_by_offer(cid, oid)
+        if row:
+            return row
+
+    if cid:
+        return get_default_community(cid) or ensure_default_community(cid)
+    return None
+
+
 def _ensure_default_channels(community_id: str) -> List[Dict[str, Any]]:
     """Create any missing default channels for a community. Idempotent."""
     supa = get_coaching_supabase()
