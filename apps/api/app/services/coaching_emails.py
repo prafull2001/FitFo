@@ -182,7 +182,7 @@ def _fitfo_cta(href: str, label: str) -> str:
     url = _html.escape(href, quote=True)
     text = _html.escape(label)
     return f"""
-        <tr><td style="padding:24px 32px 0 32px;">
+        <tr><td style="padding:36px 32px 0 32px;">
           <a href="{url}" style="display:inline-block;background:{_BRAND_ORANGE};color:{_BRAND_CTA_TEXT};
              text-decoration:none;font-weight:800;font-size:15px;padding:14px 28px;
              border-radius:999px;letter-spacing:-0.2px;">{text}</a>
@@ -221,11 +221,18 @@ def _fitfo_email_shell(
     body_html: str = "",
     cta_href: Optional[str] = None,
     cta_label: Optional[str] = None,
+    post_cta_html: str = "",
     footer: str = "Train smarter. Built for athletes.",
 ) -> str:
     eyebrow_esc = _html.escape(eyebrow)
     title_esc = _html.escape(title)
     cta_block = _fitfo_cta(cta_href, cta_label) if cta_href and cta_label else ""
+    body_bottom_pad = "20px" if cta_block else "0"
+    post_cta_block = (
+        f'<tr><td style="padding:24px 32px 8px 32px;">{post_cta_html}</td></tr>'
+        if post_cta_html
+        else ""
+    )
 
     return f"""<!doctype html>
 <html>
@@ -244,7 +251,7 @@ def _fitfo_email_shell(
         <tr><td align="center" style="padding:32px 32px 0 32px;">
           {_LOGO_IMG}
         </td></tr>
-        <tr><td style="padding:20px 32px 0 32px;">
+        <tr><td style="padding:20px 32px {body_bottom_pad} 32px;">
           <p style="margin:0;font-size:11px;font-weight:700;letter-spacing:0.18em;
                     text-transform:uppercase;color:{_BRAND_ORANGE_BRIGHT};">{eyebrow_esc}</p>
           <h1 style="margin:10px 0 0 0;font-size:26px;line-height:1.2;font-weight:800;letter-spacing:-0.03em;color:{_BRAND_TEXT};">
@@ -253,6 +260,7 @@ def _fitfo_email_shell(
           {body_html}
         </td></tr>
         {cta_block}
+        {post_cta_block}
         {_fitfo_footer(footer)}
       </table>
     </td></tr>
@@ -830,19 +838,19 @@ def send_account_ready_email(
                       border:1px solid {_BRAND_CARD_BORDER};border-radius:12px;padding:16px;text-align:center;">{code}</div>
         </div>"""
 
-    email_esc = _html.escape((buyer_email or "").strip().lower())
     steps_block = f"""
         <div style="margin-top:20px;">
           <p style="margin:0 0 10px 0;font-size:12px;font-weight:700;letter-spacing:0.12em;
                     text-transform:uppercase;color:{_BRAND_ORANGE_BRIGHT};">Get started</p>
           <ol style="margin:0;padding-left:20px;font-size:15px;line-height:1.7;color:{_BRAND_TEXT_SECONDARY};">
             <li>Download the <strong style="color:{_BRAND_TEXT};">FitFo</strong> app from the App Store.</li>
-            <li>Create your account with this email (<strong style="color:{_BRAND_TEXT};">{email_esc}</strong>).</li>
+            <li>Create your account with <strong style="color:{_BRAND_TEXT};">any email or phone</strong>. Use whatever sign-in works best for you.</li>
             <li>Enter your access code to unlock the Jacob &amp; Nuno community.</li>
           </ol>
         </div>"""
 
     pay_block = ""
+    revoke_block = ""
     if invoice_url:
         amount_phrase = (
             f"your {_html.escape(amount_label)} balance"
@@ -851,13 +859,27 @@ def send_account_ready_email(
         )
         pay_block = _fitfo_body_paragraph(
             f'<strong style="color:{_BRAND_TEXT};">Payment.</strong> '
-            f"When you're ready, pay {amount_phrase} using the button below — "
-            "you can update your card on Stripe's secure page if needed."
+            f"Pay {amount_phrase} using the button below when you're ready. "
+            "You can update your card on Stripe's secure page if needed."
         )
+        revoke_block = _fitfo_body_paragraph(
+            f'<strong style="color:{_BRAND_TEXT};">Important.</strong> '
+            "Your access is active while your payment is outstanding, but if the "
+            "balance isn't paid, your account will be revoked and you'll lose access "
+            "to the community until payment clears."
+        )
+
+    questions_html = (
+        f'<div style="margin:0;font-size:15px;line-height:1.65;color:{_BRAND_TEXT_SECONDARY};">'
+        f'<strong style="color:{_BRAND_TEXT};">Questions?</strong> Reply to this email or write '
+        f'<a href="mailto:support@fitfo.app" style="color:{_BRAND_ORANGE_BRIGHT};text-decoration:none;font-weight:600;">support@fitfo.app</a> '
+        "and we'll get you sorted within the hour."
+        f"</div>"
+    )
 
     html = _fitfo_email_shell(
         eyebrow="Account ready",
-        title="Your FitFo account is set up",
+        title="Your 2:1 coaching account is set up",
         body_html=(
             _fitfo_body_paragraph(
                 f"{greeting} your spot in 2:1 Coaching with Jacob &amp; Nuno is locked in "
@@ -866,19 +888,16 @@ def send_account_ready_email(
             + code_block
             + steps_block
             + pay_block
-            + _fitfo_body_html(
-                f'<strong style="color:{_BRAND_TEXT};">Questions?</strong> Reply to this email or write '
-                f'<a href="mailto:support@fitfo.app" style="color:{_BRAND_ORANGE_BRIGHT};text-decoration:none;font-weight:600;">support@fitfo.app</a> '
-                "and we'll get you sorted within the hour."
-            )
+            + revoke_block
         ),
         cta_href=invoice_url or _BRAND_APP_URL,
         cta_label="Pay & update card" if invoice_url else "Get the FitFo app",
-        footer="FitFo · 2:1 Coaching with Jacob & Nuno",
+        post_cta_html=questions_html,
+        footer="FitFo | 2:1 Coaching with Jacob & Nuno",
     )
 
     plain_lines = [
-        f"{greeting.rstrip(',')} — your spot in 2:1 Coaching with Jacob & Nuno is locked in and your account is ready.",
+        f"{greeting.rstrip(',')} your spot in 2:1 Coaching with Jacob & Nuno is locked in and your account is ready.",
     ]
     if (access_code or "").strip():
         plain_lines.append(f"Your access code: {(access_code or '').strip()}")
@@ -886,7 +905,7 @@ def send_account_ready_email(
         [
             "Get started:",
             "1. Download the FitFo app from the App Store.",
-            f"2. Create your account with this email ({(buyer_email or '').strip().lower()}).",
+            "2. Create your account with any email or phone. Use whatever sign-in works best for you.",
             "3. Enter your access code to unlock the Jacob & Nuno community.",
         ]
     )
@@ -895,10 +914,13 @@ def send_account_ready_email(
             plain_lines.append(f"Pay your {amount_label} balance here: {invoice_url}")
         else:
             plain_lines.append(f"Pay your outstanding balance here: {invoice_url}")
+        plain_lines.append(
+            "Important: if your balance isn't paid, your account will be revoked and you'll lose access until payment clears."
+        )
     plain_lines.append("Questions? Reply to this email or write support@fitfo.app.")
 
     recipient = (to_override or "").strip() or buyer_email.strip().lower()
-    subject = f"{subject_prefix}Your FitFo account is ready — access code inside"
+    subject = f"{subject_prefix}Your FitFo account is ready: access code inside"
     try:
         email_send.send_email(
             to=recipient,

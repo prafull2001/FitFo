@@ -29,7 +29,6 @@ thread) and performs **no** database writes.
 from __future__ import annotations
 
 import logging
-import secrets
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Mapping, Optional
 
@@ -303,7 +302,7 @@ def run_account_grant_preview(
 ) -> Dict[str, Any]:
     """Send every person's rendered email to an internal inbox. No DB writes.
 
-    Each preview gets a unique ``[Preview — <client email>]`` subject so an
+    Each preview gets a unique ``[Preview for <client email>]`` subject so an
     inbox that threads by subject (Gmail) shows one message per person.
     """
     recipient = (to or "").strip() or DEFAULT_PREVIEW_RECIPIENT
@@ -337,7 +336,7 @@ def run_account_grant_preview(
             invoice_url=invoice_url,
             amount_label=amount_label,
             to_override=recipient,
-            subject_prefix=f"[Preview — {email} · {secrets.token_hex(2)}] ",
+            subject_prefix=f"[Preview for {email}] ",
         )
         if ok:
             sent += 1
