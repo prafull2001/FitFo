@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Animated,
   Image,
   Modal,
@@ -16,9 +17,10 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../components/LocalizedText";
 import { useBottomSheetDrag } from "../components/HubQuickAccessModal";
+import { UserProfileSheet } from "../components/UserProfileSheet";
 import { getBrandAccent } from "../components/WorkoutCard";
 import { useLeaderboard, refreshStreakLeaderboard } from "../hooks/useLeaderboard";
-import { fetchReferralSummary, type ReferralSummary } from "../lib/api";
+import { ApiError, fetchReferralSummary, type ReferralSummary } from "../lib/api";
 import { formatElapsedDuration } from "../lib/activeWorkoutPresence";
 import { resolvePublicAvatarUrl } from "../lib/avatarUrl";
 import { useFriends } from "../hooks/useFriends";
@@ -937,6 +939,7 @@ function LeaderboardUserSheet({
   isFriend = false,
   friendBusy = false,
   onToggleFriend,
+  onOpenProfile,
 }: {
   entry: LeaderboardEntry | null;
   onClose: () => void;
@@ -946,6 +949,7 @@ function LeaderboardUserSheet({
   isFriend?: boolean;
   friendBusy?: boolean;
   onToggleFriend?: (entry: LeaderboardEntry) => void;
+  onOpenProfile?: (entry: LeaderboardEntry) => void;
 }) {
   const styles = createStyles(theme);
   const visible = entry != null;
@@ -972,16 +976,35 @@ function LeaderboardUserSheet({
           <View style={styles.sheetCard}>
             <View style={styles.sheetHandle} />
             <View style={styles.sheetHeader}>
-              <Avatar entry={entry} size={56} theme={theme} />
-              <View style={styles.sheetHeaderInfo}>
-                <Text numberOfLines={1} style={styles.sheetName} translate={false}>
-                  {displayName(entry)}
-                  {entry.is_current_user ? " · You" : ""}
-                </Text>
-                <Text style={styles.sheetRank} translate={false}>
-                  {formatRankLabel(entry.rank)}
-                </Text>
-              </View>
+              <Pressable
+                accessibilityLabel="View full profile"
+                accessibilityRole="button"
+                disabled={!onOpenProfile}
+                onPress={() => onOpenProfile?.(entry)}
+                style={({ pressed }) => [
+                  styles.sheetHeaderMain,
+                  pressed && onOpenProfile ? styles.pressed : null,
+                ]}
+              >
+                <Avatar entry={entry} size={56} theme={theme} />
+                <View style={styles.sheetHeaderInfo}>
+                  <Text numberOfLines={1} style={styles.sheetName} translate={false}>
+                    {displayName(entry)}
+                    {entry.is_current_user ? " · You" : ""}
+                  </Text>
+                  <Text style={styles.sheetRank} translate={false}>
+                    {formatRankLabel(entry.rank)}
+                    {onOpenProfile ? " · View profile" : ""}
+                  </Text>
+                </View>
+                {onOpenProfile ? (
+                  <Ionicons
+                    color={theme.colors.textMuted}
+                    name="chevron-forward"
+                    size={16}
+                  />
+                ) : null}
+              </Pressable>
               <Pressable
                 accessibilityLabel="Close"
                 accessibilityRole="button"
@@ -1208,6 +1231,7 @@ export function LeaderboardScreen({
   const { friendIds, addFriendEntry, removeFriendEntry } =
     useFriends(accessToken);
   const [friendBusy, setFriendBusy] = useState(false);
+  const [profileUserId, setProfileUserId] = useState<string | null>(null);
   const [referralSummary, setReferralSummary] = useState<ReferralSummary | null>(null);
   const [isSharingInvite, setIsSharingInvite] = useState(false);
   const sheetDrag = useBottomSheetDrag();
@@ -1317,8 +1341,14 @@ export function LeaderboardScreen({
             avatar_url: entry.avatar_url,
           });
         }
-      } catch {
-        // The cache already rolled back; the sheet stays open for a retry.
+      } catch (error) {
+        const message =
+          error instanceof ApiError
+            ? error.message
+            : error instanceof Error
+              ? error.message
+              : "Couldn't update friends. Try again.";
+        Alert.alert("Friends", message);
       } finally {
         setFriendBusy(false);
       }
@@ -1643,6 +1673,14 @@ export function LeaderboardScreen({
         isFriend={selectedEntry ? friendIds.has(selectedEntry.user_id) : false}
         localStreakDays={localStreakDays}
         onClose={() => setSelectedEntry(null)}
+        onOpenProfile={
+          accessToken
+            ? (entry) => {
+                setSelectedEntry(null);
+                setProfileUserId(entry.user_id);
+              }
+            : undefined
+        }
         onToggleFriend={accessToken ? handleToggleFriend : undefined}
         theme={theme}
       />
@@ -1651,6 +1689,13 @@ export function LeaderboardScreen({
         entry={selectedLiveEntry}
         onClose={() => setSelectedLiveEntry(null)}
         theme={theme}
+      />
+      <UserProfileSheet
+        accessToken={accessToken}
+        onClose={() => setProfileUserId(null)}
+        themeMode={theme.mode}
+        userId={profileUserId}
+        viewerUserId={userId}
       />
     </View>
   );
@@ -1967,6 +2012,13 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       flexDirection: "row",
       gap: 12,
       marginBottom: 18,
+    },
+    sheetHeaderMain: {
+      flex: 1,
+      minWidth: 0,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
     },
     sheetHeaderInfo: {
       flex: 1,

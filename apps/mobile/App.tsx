@@ -1762,9 +1762,31 @@ export default function App() {
       void AsyncStorage.setItem(freeAccessStorageKey, "1").catch(() => undefined);
     }
     pendingPostPaywallWelcomeRef.current = true;
-    void revenueCat.refreshCustomerInfo();
     setIsUpgradePaywallVisible(false);
-  }, [freeAccessStorageKey, revenueCat]);
+    void (async () => {
+      const info = await revenueCat.refreshCustomerInfo({ silent: true });
+      if (!accessToken?.trim()) {
+        return;
+      }
+      try {
+        const subscription = info
+          ? buildRevenueCatSyncSubscriptionSnapshot(info)
+          : null;
+        await syncRevenueCatUser(accessToken, subscription);
+        const response = await getCurrentUser(accessToken);
+        setCurrentUser((previous) => {
+          const merged = mergeProfilePreservingIdentity(
+            previous,
+            response.profile,
+          );
+          void storeAuthSession(accessToken, merged);
+          return merged;
+        });
+      } catch {
+        // Non-fatal: entitlements still apply from RevenueCat on this device.
+      }
+    })();
+  }, [accessToken, freeAccessStorageKey, revenueCat]);
 
   const handleCreatorPassRedeemed = useCallback(async () => {
     if (!accessToken?.trim()) {
@@ -9491,7 +9513,29 @@ export default function App() {
             onRestorePurchases={revenueCat.restorePurchases}
             onUnlocked={() => {
               setIsManageProPlansVisible(false);
-              void revenueCat.refreshCustomerInfo();
+              void (async () => {
+                const info = await revenueCat.refreshCustomerInfo({ silent: true });
+                if (!accessToken?.trim()) {
+                  return;
+                }
+                try {
+                  const subscription = info
+                    ? buildRevenueCatSyncSubscriptionSnapshot(info)
+                    : null;
+                  await syncRevenueCatUser(accessToken, subscription);
+                  const response = await getCurrentUser(accessToken);
+                  setCurrentUser((previous) => {
+                    const merged = mergeProfilePreservingIdentity(
+                      previous,
+                      response.profile,
+                    );
+                    void storeAuthSession(accessToken, merged);
+                    return merged;
+                  });
+                } catch {
+                  // Non-fatal: plan change still applies from RevenueCat on device.
+                }
+              })();
             }}
             themeMode={themeMode}
             variant="manage"

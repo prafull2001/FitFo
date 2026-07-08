@@ -34,6 +34,7 @@ import type {
   CsvImportResponse,
   ExerciseFormGuideData,
   ActiveWorkoutPresencePayload,
+  FriendProfileResponse,
   FriendsListResponse,
   LeaderboardResponse,
   LiveWorkoutLeaderboardResponse,
@@ -582,7 +583,23 @@ async function request<T>(path: string, init?: RequestOptions): Promise<T> {
       throw apiError;
     }
 
-    return response.json() as Promise<T>;
+    if (response.status === 204) {
+      return undefined as T;
+    }
+
+    const bodyText = await response.text();
+    if (!bodyText.trim()) {
+      return undefined as T;
+    }
+
+    try {
+      return JSON.parse(bodyText) as T;
+    } catch {
+      throw new ApiError(
+        response.status,
+        "The server returned an unexpected response.",
+      );
+    }
   }
 }
 
@@ -1892,6 +1909,19 @@ export async function fetchFriends(accessToken: string): Promise<FriendsListResp
     method: "GET",
     accessToken,
   });
+}
+
+export async function fetchFriendProfile(
+  accessToken: string,
+  friendUserId: string,
+): Promise<FriendProfileResponse> {
+  return request<FriendProfileResponse>(
+    `/friends/${encodeURIComponent(friendUserId)}/profile`,
+    {
+      method: "GET",
+      accessToken,
+    },
+  );
 }
 
 export async function addFriend(

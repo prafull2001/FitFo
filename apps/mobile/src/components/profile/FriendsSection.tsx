@@ -10,6 +10,7 @@ import { Text } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
 import { ProfileAvatarCircle } from "../ProfileAvatarCircle";
+import { UserProfileSheet } from "../UserProfileSheet";
 import { useFriends } from "../../hooks/useFriends";
 import { resolvePublicAvatarUrl } from "../../lib/avatarUrl";
 import { getTheme, type ThemeMode } from "../../theme";
@@ -19,6 +20,8 @@ import { ProfileSection } from "./ProfileSection";
 interface FriendsSectionProps {
   accessToken: string | null;
   themeMode?: ThemeMode;
+  /** The signed-in user — hides the friend button when viewing yourself. */
+  viewerUserId?: string | null;
 }
 
 function friendDisplayName(friend: FriendEntry): string {
@@ -49,12 +52,14 @@ function friendInitials(friend: FriendEntry): string {
 export function FriendsSection({
   accessToken,
   themeMode = "dark",
+  viewerUserId = null,
 }: FriendsSectionProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const { friends, isLoading, error, removeFriendEntry, refresh } =
     useFriends(accessToken);
   const [removingId, setRemovingId] = useState<string | null>(null);
+  const [viewingFriendId, setViewingFriendId] = useState<string | null>(null);
 
   const confirmRemove = (friend: FriendEntry) => {
     Alert.alert(
@@ -113,8 +118,8 @@ export function FriendsSection({
             />
           </View>
           <Text style={styles.emptyTitle}>No friends yet</Text>
-          <Text style={styles.emptyBody}>
-            Add people from the leaderboard and they'll show up here.
+          <Text numberOfLines={1} style={styles.emptyBody}>
+            Add from the leaderboard.
           </Text>
         </View>
       ) : (
@@ -124,27 +129,38 @@ export function FriendsSection({
               key={friend.user_id}
               style={[styles.row, index > 0 ? styles.rowDivider : null]}
             >
-              <ProfileAvatarCircle
-                diameter={44}
-                fallbackInitials={friendInitials(friend)}
-                initialsBackgroundColor={theme.colors.surfaceMuted}
-                initialsColor={theme.colors.textPrimary}
-                uri={resolvePublicAvatarUrl(friend.avatar_url)}
-              />
-              <View style={styles.rowInfo}>
-                <Text numberOfLines={1} style={styles.rowName} translate={false}>
-                  {friendDisplayName(friend)}
-                </Text>
-                {friend.username?.trim() && friend.full_name?.trim() ? (
-                  <Text
-                    numberOfLines={1}
-                    style={styles.rowDetail}
-                    translate={false}
-                  >
-                    {friend.full_name.trim()}
+              <Pressable
+                accessibilityHint="View their streak and workout history."
+                accessibilityLabel={`View ${friendDisplayName(friend)}'s profile`}
+                accessibilityRole="button"
+                onPress={() => setViewingFriendId(friend.user_id)}
+                style={({ pressed }) => [
+                  styles.rowMain,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <ProfileAvatarCircle
+                  diameter={44}
+                  fallbackInitials={friendInitials(friend)}
+                  initialsBackgroundColor={theme.colors.surfaceMuted}
+                  initialsColor={theme.colors.textPrimary}
+                  uri={resolvePublicAvatarUrl(friend.avatar_url)}
+                />
+                <View style={styles.rowInfo}>
+                  <Text numberOfLines={1} style={styles.rowName} translate={false}>
+                    {friendDisplayName(friend)}
                   </Text>
-                ) : null}
-              </View>
+                  {friend.username?.trim() && friend.full_name?.trim() ? (
+                    <Text
+                      numberOfLines={1}
+                      style={styles.rowDetail}
+                      translate={false}
+                    >
+                      {friend.full_name.trim()}
+                    </Text>
+                  ) : null}
+                </View>
+              </Pressable>
               {removingId === friend.user_id ? (
                 <ActivityIndicator
                   color={theme.colors.textMuted}
@@ -172,6 +188,13 @@ export function FriendsSection({
           ))}
         </View>
       )}
+      <UserProfileSheet
+        accessToken={accessToken}
+        onClose={() => setViewingFriendId(null)}
+        themeMode={themeMode}
+        userId={viewingFriendId}
+        viewerUserId={viewerUserId}
+      />
     </ProfileSection>
   );
 }
@@ -190,6 +213,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       gap: 12,
       paddingVertical: 10,
+    },
+    rowMain: {
+      flex: 1,
+      minWidth: 0,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
     },
     rowDivider: {
       borderTopWidth: StyleSheet.hairlineWidth,

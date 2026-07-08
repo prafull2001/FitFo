@@ -1232,26 +1232,35 @@ function RecoveryStatePickerModal({
 
   return (
     <Modal
-      animationType="fade"
+      animationType="slide"
       transparent
       visible={muscle != null}
       onRequestClose={onClose}
     >
-      <Pressable style={styles.overlay} onPress={onClose}>
-        <Pressable style={styles.card} onPress={() => undefined}>
-          <Pressable onPress={onClose} style={styles.closeButton} hitSlop={8}>
-            <Ionicons color={theme.colors.textMuted} name="close" size={20} />
-          </Pressable>
-          <Text style={styles.eyebrow}>Recovery status</Text>
-          <Text style={styles.title}>
-            {muscle ? RECOVERY_MUSCLE_LABELS[muscle] : ""}
-          </Text>
-          <Text style={styles.subtitle}>
-            Set how recovered this muscle feels. Logging a new set for it will
-            recalculate automatically.
-          </Text>
+      <View style={styles.overlay}>
+        <Pressable
+          accessibilityLabel="Close recovery status"
+          onPress={onClose}
+          style={StyleSheet.absoluteFill}
+        />
+        <View style={styles.sheet}>
+          <View style={styles.handle} />
+          <View style={styles.header}>
+            <Text style={styles.title}>
+              {muscle ? RECOVERY_MUSCLE_LABELS[muscle] : ""}
+            </Text>
+            <Pressable
+              accessibilityLabel="Close"
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={onClose}
+              style={styles.closeButton}
+            >
+              <Ionicons color={theme.colors.textMuted} name="close" size={20} />
+            </Pressable>
+          </View>
           <View style={styles.options}>
-            {RECOVERY_STAGE_ORDER.map((stage) => {
+            {RECOVERY_STAGE_ORDER.map((stage, index) => {
               const meta = RECOVERY_STAGE_META[stage];
               const active = stage === currentStage;
               return (
@@ -1260,28 +1269,31 @@ function RecoveryStatePickerModal({
                   accessibilityRole="button"
                   accessibilityState={{ selected: active }}
                   onPress={() => onSelect(stage)}
-                  style={[styles.option, active ? styles.optionActive : null]}
+                  style={[
+                    styles.option,
+                    index > 0 ? styles.optionDivider : null,
+                    active ? styles.optionActive : null,
+                  ]}
                 >
                   <View
                     style={[styles.optionDot, { backgroundColor: meta.color }]}
                   />
-                  <View style={styles.optionCopy}>
-                    <Text style={styles.optionLabel}>{meta.label}</Text>
-                    <Text style={styles.optionBody}>{meta.body}</Text>
-                  </View>
+                  <Text style={styles.optionLabel}>{meta.label}</Text>
                   {active ? (
                     <Ionicons
                       color={theme.colors.primary}
-                      name="checkmark-circle"
-                      size={20}
+                      name="checkmark"
+                      size={18}
                     />
-                  ) : null}
+                  ) : (
+                    <View style={styles.optionCheckPlaceholder} />
+                  )}
                 </Pressable>
               );
             })}
           </View>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </Modal>
   );
 }
@@ -1866,99 +1878,90 @@ const createStatePickerStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
     overlay: {
       flex: 1,
-      alignItems: "center",
-      justifyContent: "center",
+      justifyContent: "flex-end",
       backgroundColor: theme.colors.overlay,
-      padding: 22,
     },
-    card: {
-      width: "100%",
-      maxWidth: 390,
-      borderRadius: 26,
+    sheet: {
+      borderTopLeftRadius: 24,
+      borderTopRightRadius: 24,
       backgroundColor: theme.colors.surface,
-      padding: 20,
-      gap: 10,
+      paddingBottom: 28,
       borderWidth: 1,
+      borderBottomWidth: 0,
       borderColor:
         theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
-      ...theme.shadows.card,
+    },
+    handle: {
+      alignSelf: "center",
+      width: 36,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: theme.colors.border,
+      marginTop: 10,
+      marginBottom: 6,
+    },
+    header: {
+      flexDirection: "row",
+      alignItems: "center",
+      paddingHorizontal: 20,
+      paddingTop: 4,
+      paddingBottom: 12,
+      gap: 12,
     },
     closeButton: {
-      position: "absolute",
-      right: 14,
-      top: 14,
-      zIndex: 2,
-      width: 34,
-      height: 34,
+      width: 32,
+      height: 32,
       alignItems: "center",
       justifyContent: "center",
     },
-    eyebrow: {
-      color: theme.colors.primary,
-      fontSize: 11,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      letterSpacing: 1.3,
-      textTransform: "uppercase",
-      paddingRight: 34,
-    },
     title: {
+      flex: 1,
       color: theme.colors.textPrimary,
-      fontSize: 24,
-      lineHeight: 29,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      paddingRight: 28,
-    },
-    subtitle: {
-      fontSize: 13,
-      lineHeight: 18,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-      color: theme.colors.textSecondary,
+      fontSize: 20,
+      lineHeight: 24,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+      letterSpacing: -0.3,
     },
     options: {
-      marginTop: 4,
-      gap: 8,
+      marginHorizontal: 20,
+      borderRadius: 16,
+      overflow: "hidden",
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      backgroundColor: theme.colors.surfaceMuted,
     },
     option: {
       flexDirection: "row",
       alignItems: "center",
       gap: 12,
-      minHeight: 60,
-      borderRadius: 16,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      backgroundColor: theme.colors.surfaceMuted,
-      paddingHorizontal: 14,
-      paddingVertical: 10,
+      minHeight: 50,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+    },
+    optionDivider: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: theme.colors.borderSoft,
     },
     optionActive: {
-      borderColor: theme.colors.primary,
       backgroundColor:
         theme.mode === "dark" ? theme.colors.surface : theme.colors.background,
     },
     optionDot: {
-      width: 12,
-      height: 12,
-      borderRadius: 6,
-    },
-    optionCopy: {
-      flex: 1,
-      gap: 2,
+      width: 10,
+      height: 10,
+      borderRadius: 5,
     },
     optionLabel: {
+      flex: 1,
       fontSize: 15,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+      fontWeight: "700",
       color: theme.colors.textPrimary,
+      letterSpacing: -0.2,
     },
-    optionBody: {
-      fontSize: 12,
-      lineHeight: 16,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-      color: theme.colors.textMuted,
+    optionCheckPlaceholder: {
+      width: 18,
     },
   });
 

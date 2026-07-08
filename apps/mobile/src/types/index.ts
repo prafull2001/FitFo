@@ -978,6 +978,29 @@ export interface FriendsListResponse {
   friends: FriendEntry[];
 }
 
+export interface FriendWorkoutSummary {
+  id: string;
+  title: string;
+  completed_at?: string | null;
+  exercise_count?: number;
+}
+
+export interface FriendProfileResponse {
+  user_id: string;
+  username?: string | null;
+  full_name?: string | null;
+  avatar_url?: string | null;
+  rank?: number | null;
+  total_participants?: number;
+  current_streak_days: number;
+  longest_streak_days: number;
+  total_workouts: number;
+  is_friend?: boolean;
+  recent_workouts: FriendWorkoutSummary[];
+  /** completed_at timestamps for the contribution graph (recent first). */
+  workout_dates: string[];
+}
+
 export interface ExerciseFormGuideData {
   id: string;
   name: string;

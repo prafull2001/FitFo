@@ -41,19 +41,28 @@ export function useRevenueCat(profile: UserProfile | null) {
     Boolean(profile?.fitfo_pro_bypass);
   const hasPro = accountBypass || hasFitfoPro(customerInfo);
 
-  const refreshCustomerInfo = useCallback(async () => {
+  const refreshCustomerInfo = useCallback(async (options?: { silent?: boolean }) => {
     if (REVENUECAT_SDK_DISABLED || accountBypass) {
       return null;
     }
     if (!isRevenueCatSdkAvailable()) {
       return null;
     }
-    setIsLoading(true);
+    if (!options?.silent) {
+      setIsLoading(true);
+    }
     setError(null);
 
     try {
       const info = await getCustomerInfo();
-      setCustomerInfo(info);
+      // RevenueCat can briefly return stale entitlements right after purchase.
+      // Keep the local pro grant until the server snapshot catches up.
+      setCustomerInfo((previous) => {
+        if (previous && hasFitfoPro(previous) && !hasFitfoPro(info)) {
+          return previous;
+        }
+        return info;
+      });
       return info;
     } catch (refreshError) {
       setError(
@@ -64,7 +73,9 @@ export function useRevenueCat(profile: UserProfile | null) {
       );
       return null;
     } finally {
-      setIsLoading(false);
+      if (!options?.silent) {
+        setIsLoading(false);
+      }
     }
   }, [accountBypass]);
 
@@ -119,7 +130,16 @@ export function useRevenueCat(profile: UserProfile | null) {
         setIsConfigured(true);
 
         listener = (updatedCustomerInfo: CustomerInfo) => {
-          setCustomerInfo(updatedCustomerInfo);
+          setCustomerInfo((previous) => {
+            if (
+              previous &&
+              hasFitfoPro(previous) &&
+              !hasFitfoPro(updatedCustomerInfo)
+            ) {
+              return previous;
+            }
+            return updatedCustomerInfo;
+          });
         };
         Purchases.addCustomerInfoUpdateListener(listener);
       } catch (setupError) {

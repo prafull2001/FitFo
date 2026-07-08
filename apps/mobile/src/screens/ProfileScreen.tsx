@@ -304,7 +304,11 @@ export function ProfileScreen({
               </View>
             ) : null}
 
-            <FriendsSection accessToken={accessToken} themeMode={themeMode} />
+            <FriendsSection
+              accessToken={accessToken}
+              themeMode={themeMode}
+              viewerUserId={userId}
+            />
 
             {onOpenCreator && onBrowseCreators ? (
               <FollowedCoachesSection

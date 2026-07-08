@@ -96,20 +96,11 @@ interface PaywallScreenProps {
   themeMode?: ThemeMode;
 }
 
-const FALLBACK_ANNUAL_PRICE = "$49.99";
-const FALLBACK_MONTHLY_PRICE = "$9.99";
+const PRO_MONTHLY_USD = 9.99;
+const PRO_ANNUAL_USD = 49.99;
+const DISPLAY_MONTHLY_PRICE = "$9.99";
+const DISPLAY_ANNUAL_PRICE = "$49.99";
 const STICKY_FOOTER_SCROLL_PAD = 196;
-
-function toPriceNumber(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-  if (typeof value === "string") {
-    const n = Number.parseFloat(value);
-    return Number.isFinite(n) ? n : null;
-  }
-  return null;
-}
 
 function formatMoney(amount: number, currencyCode: string): string {
   try {
@@ -122,6 +113,15 @@ function formatMoney(amount: number, currencyCode: string): string {
     return `$${amount.toFixed(2)}`;
   }
 }
+
+const DISPLAY_ANNUAL_MONTHLY_EQUIV = formatMoney(PRO_ANNUAL_USD / 12, "USD");
+const DISPLAY_SAVINGS_PERCENT = Math.max(
+  0,
+  Math.min(
+    99,
+    Math.round((1 - PRO_ANNUAL_USD / (PRO_MONTHLY_USD * 12)) * 100),
+  ),
+);
 
 function formatCampaignExpiry(expiresAt: string | null): string | null {
   if (!expiresAt) {
@@ -194,11 +194,6 @@ export function PaywallScreen({
   const [unlockSuccessKind, setUnlockSuccessKind] =
     useState<UnlockSuccessKind | null>(null);
   const [offeringLoading, setOfferingLoading] = useState(false);
-  const [annualPriceString, setAnnualPriceString] = useState<string | null>(null);
-  const [monthlyPriceString, setMonthlyPriceString] = useState<string | null>(null);
-  const [annualAmount, setAnnualAmount] = useState<number | null>(null);
-  const [monthlyAmount, setMonthlyAmount] = useState<number | null>(null);
-  const [currencyCode, setCurrencyCode] = useState("USD");
   const [annualPackage, setAnnualPackage] = useState<PurchasesPackage | null>(null);
   const [monthlyPackage, setMonthlyPackage] = useState<PurchasesPackage | null>(null);
   const [currentOfferingId, setCurrentOfferingId] = useState<string | null>(null);
@@ -237,30 +232,13 @@ export function PaywallScreen({
         monthlyPackage: nextMonthlyPackage,
       } = await getPaywallPackages({ offeringId });
 
-      const aProduct = nextAnnualPackage?.product as
-        | { priceString?: string; price?: unknown; currencyCode?: string }
-        | undefined;
-      const mProduct = nextMonthlyPackage?.product as
-        | { priceString?: string; price?: unknown; currencyCode?: string }
-        | undefined;
-
       setAnnualPackage(nextAnnualPackage);
       setMonthlyPackage(nextMonthlyPackage);
       setCurrentOfferingId(nextOffering?.identifier ?? offeringId ?? null);
-      setAnnualPriceString(aProduct?.priceString ?? null);
-      setMonthlyPriceString(mProduct?.priceString ?? null);
-      setAnnualAmount(toPriceNumber(aProduct?.price));
-      setMonthlyAmount(toPriceNumber(mProduct?.price));
-      const cc = aProduct?.currencyCode ?? mProduct?.currencyCode ?? "USD";
-      setCurrencyCode(cc);
     } catch {
       setAnnualPackage(null);
       setMonthlyPackage(null);
       setCurrentOfferingId(offeringId ?? null);
-      setAnnualPriceString(null);
-      setMonthlyPriceString(null);
-      setAnnualAmount(null);
-      setMonthlyAmount(null);
     } finally {
       setOfferingLoading(false);
     }
@@ -389,26 +367,8 @@ export function PaywallScreen({
     posthog,
   ]);
 
-  const annualMonthlyEquiv = useMemo(() => {
-    if (annualAmount == null) {
-      return null;
-    }
-    return formatMoney(annualAmount / 12, currencyCode);
-  }, [annualAmount, currencyCode]);
-
-  const savingsPercent = useMemo(() => {
-    if (annualAmount == null || monthlyAmount == null) {
-      return null;
-    }
-    if (annualAmount <= 0 || monthlyAmount <= 0) {
-      return null;
-    }
-    const annualIfMonthly = monthlyAmount * 12;
-    if (annualIfMonthly <= annualAmount) {
-      return null;
-    }
-    return Math.max(0, Math.min(99, Math.round((1 - annualAmount / annualIfMonthly) * 100)));
-  }, [annualAmount, monthlyAmount]);
+  const annualMonthlyEquiv = DISPLAY_ANNUAL_MONTHLY_EQUIV;
+  const savingsPercent = DISPLAY_SAVINGS_PERCENT;
 
   // After the fetch settles, true when neither plan resolved to a real package.
   // Drives the "Pricing unavailable" copy + Retry affordance so users (and
@@ -432,8 +392,6 @@ export function PaywallScreen({
   const selectedPackage =
     selectedPlan === "annual" ? annualPackage : monthlyPackage;
   const selectedPurchaseId = selectedPackage?.identifier ?? selectedPlan;
-  const annualFallbackPrice = FALLBACK_ANNUAL_PRICE;
-  const monthlyFallbackPrice = FALLBACK_MONTHLY_PRICE;
 
   const handlePurchase = async () => {
     if (busy) {
@@ -478,7 +436,7 @@ export function PaywallScreen({
           offering_id: currentOfferingId,
           creator_code: null,
         });
-        setUnlockSuccessKind("purchase");
+        onUnlocked();
       }
     } catch {
       Alert.alert(
@@ -503,7 +461,7 @@ export function PaywallScreen({
       const unlocked = await onRestorePurchases();
       if (unlocked) {
         posthog.capture("subscription_restored");
-        setUnlockSuccessKind("purchase");
+        onUnlocked();
         return;
       }
       Alert.alert(
@@ -556,22 +514,18 @@ export function PaywallScreen({
       return null;
     }
     if (packageHasIntroTrial(selectedPackage)) {
-      if (selectedPlan === "annual" && annualPriceString) {
-        return proIntroTrialStickyExplainer(`${annualPriceString}/year`);
+      if (selectedPlan === "annual") {
+        return proIntroTrialStickyExplainer(`${DISPLAY_ANNUAL_PRICE}/year`);
       }
-      if (selectedPlan === "monthly" && monthlyPriceString) {
-        return proIntroTrialStickyExplainer(`${monthlyPriceString}/month`);
+      if (selectedPlan === "monthly") {
+        return proIntroTrialStickyExplainer(`${DISPLAY_MONTHLY_PRICE}/month`);
       }
       return null;
     }
     if (selectedPlan === "annual") {
-      return annualPriceString
-        ? `${annualPriceString}/year · billed today`
-        : null;
+      return `${DISPLAY_ANNUAL_PRICE}/year · billed today`;
     }
-    return monthlyPriceString
-      ? `${monthlyPriceString}/month · billed today`
-      : null;
+    return `${DISPLAY_MONTHLY_PRICE}/month · billed today`;
   })();
 
   if (unlockSuccessKind) {
@@ -819,29 +773,13 @@ export function PaywallScreen({
             </View>
             <View style={styles.planTextBlock}>
               <Text style={styles.planName}>Annual</Text>
-              {annualPackage && annualMonthlyEquiv && annualPriceString ? (
-                <>
-                  <Text style={styles.planPriceLarge}>
-                    {annualPriceString}
-                    <Text style={styles.planPricePeriod}>/year</Text>
-                  </Text>
-                  <Text style={styles.planSubLabel}>
-                    {annualMonthlyEquiv}/month billed annually
-                  </Text>
-                </>
-              ) : offeringLoading ? (
-                <Text style={styles.planSubLabel}>{`Loading ${STORE_PRICING_NAME} price…`}</Text>
-              ) : (
-                <>
-                  <Text style={styles.planPriceLarge}>
-                    {annualFallbackPrice}
-                    <Text style={styles.planPricePeriod}>/year</Text>
-                  </Text>
-                  <Text style={[styles.planSubLabel, styles.planSubLabelUnavailable]}>
-                    {`Fallback price. Live ${STORE_PRICING_NAME} pricing loads when available.`}
-                  </Text>
-                </>
-              )}
+              <Text style={styles.planPriceLarge}>
+                {DISPLAY_ANNUAL_PRICE}
+                <Text style={styles.planPricePeriod}>/year</Text>
+              </Text>
+              <Text style={styles.planSubLabel}>
+                {annualMonthlyEquiv}/month billed annually
+              </Text>
             </View>
           </View>
         </Pressable>
@@ -865,29 +803,13 @@ export function PaywallScreen({
             </View>
             <View style={styles.planTextBlock}>
               <Text style={styles.planName}>Monthly</Text>
-              {monthlyPackage && monthlyPriceString ? (
-                <>
-                  <Text style={styles.planPriceLarge}>
-                    {monthlyPriceString}
-                    <Text style={styles.planPricePeriod}>/month</Text>
-                  </Text>
-                  <Text style={styles.planSubLabel}>
-                    Billed every month · Cancel anytime
-                  </Text>
-                </>
-              ) : offeringLoading ? (
-                <Text style={styles.planSubLabel}>{`Loading ${STORE_PRICING_NAME} price…`}</Text>
-              ) : (
-                <>
-                  <Text style={styles.planPriceLarge}>
-                    {monthlyFallbackPrice}
-                    <Text style={styles.planPricePeriod}>/month</Text>
-                  </Text>
-                  <Text style={[styles.planSubLabel, styles.planSubLabelUnavailable]}>
-                    {`Fallback price. Live ${STORE_PRICING_NAME} pricing loads when available.`}
-                  </Text>
-                </>
-              )}
+              <Text style={styles.planPriceLarge}>
+                {DISPLAY_MONTHLY_PRICE}
+                <Text style={styles.planPricePeriod}>/month</Text>
+              </Text>
+              <Text style={styles.planSubLabel}>
+                Billed every month · Cancel anytime
+              </Text>
             </View>
           </View>
         </Pressable>
@@ -956,11 +878,9 @@ export function PaywallScreen({
             <Text style={styles.trialPrimary}>
               {packageHasIntroTrial(selectedPackage)
                 ? proIntroTrialCtaLabel()
-                : selectedPlan === "annual" && annualPriceString
-                  ? `${annualPriceString}/year`
-                  : selectedPlan === "monthly" && monthlyPriceString
-                    ? `${monthlyPriceString}/month`
-                    : "Subscription"}
+                : selectedPlan === "annual"
+                  ? `${DISPLAY_ANNUAL_PRICE}/year`
+                  : `${DISPLAY_MONTHLY_PRICE}/month`}
             </Text>
             <Text style={styles.trialSecondary}>
               {packageHasIntroTrial(selectedPackage)

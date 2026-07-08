@@ -542,7 +542,6 @@ export function CreatorWorkoutsScreen({
       <CoachingPageHeader
         eyebrow={isCommunityMember ? "Your community" : "Discover"}
         style={styles.coachingPageHeader}
-        subtitle="Training, nutrition, and community."
         title="Coaches"
         themeMode={themeMode}
       />
