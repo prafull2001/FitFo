@@ -131,6 +131,16 @@ interface FailedPayment {
   stripe_customer_id: string | null;
   current_period_end: string | null;
   failed_since: string | null;
+  amount_label: string | null;
+  invoice_url: string | null;
+  source: "stripe" | "db";
+}
+
+interface FailedPaymentsResponse {
+  failed_payments: FailedPayment[];
+  count: number;
+  source: "stripe" | "db";
+  stripe_error: string | null;
 }
 
 interface BusinessAppMetrics {
@@ -1266,6 +1276,8 @@ function FailedPaymentsSection({
   onError: (message: string) => void;
 }) {
   const [rows, setRows] = useState<FailedPayment[]>([]);
+  const [source, setSource] = useState<"stripe" | "db" | null>(null);
+  const [stripeError, setStripeError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -1276,8 +1288,10 @@ function FailedPaymentsSection({
       if (!res.ok) {
         throw new Error(res.status === 401 ? "Admin login required." : `Failed (${res.status})`);
       }
-      const json = (await res.json()) as { failed_payments: FailedPayment[] };
+      const json = (await res.json()) as FailedPaymentsResponse;
       setRows(json.failed_payments ?? []);
+      setSource(json.source ?? null);
+      setStripeError(json.stripe_error ?? null);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load failed payments");
@@ -1339,8 +1353,15 @@ function FailedPaymentsSection({
           <h2 className="text-base font-semibold text-text-primary">Failed payments</h2>
           <p className="mt-0.5 text-xs text-text-muted">
             {loading ? "Loading…" : `${rows.length} past-due ${rows.length === 1 ? "subscription" : "subscriptions"}`}
-            {" · renewal charge bounced (Stripe invoice.payment_failed)"}
+            {source === "stripe"
+              ? " · live from Stripe (past-due & unpaid subs)"
+              : source === "db"
+                ? " · webhook mirror (Stripe unreachable)"
+                : ""}
           </p>
+          {stripeError ? (
+            <p className="mt-0.5 text-xs text-amber-300/80">Stripe: {stripeError}</p>
+          ) : null}
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -1373,6 +1394,7 @@ function FailedPaymentsSection({
               <tr className="border-b border-border-soft text-[11px] font-semibold uppercase tracking-wide text-text-muted">
                 <th className="px-5 py-3">Email</th>
                 <th className="px-5 py-3">Coach</th>
+                <th className="px-5 py-3 text-right">Amount due</th>
                 <th className="px-5 py-3">Failed since</th>
                 <th className="px-5 py-3">Period ended</th>
                 <th className="px-5 py-3">Stripe</th>
@@ -1381,13 +1403,13 @@ function FailedPaymentsSection({
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="px-5 py-10 text-center text-text-muted">
+                  <td colSpan={6} className="px-5 py-10 text-center text-text-muted">
                     Loading…
                   </td>
                 </tr>
               ) : rows.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-5 py-10 text-center text-text-muted">
+                  <td colSpan={6} className="px-5 py-10 text-center text-text-muted">
                     No failed payments — every subscription is current.
                   </td>
                 </tr>
@@ -1408,6 +1430,9 @@ function FailedPaymentsSection({
                           {row.coach_name || row.coach_handle || "-"}
                         </span>
                       )}
+                    </td>
+                    <td className="px-5 py-3 text-right text-text-primary">
+                      {row.amount_label || <span className="text-text-muted">-</span>}
                     </td>
                     <td className="px-5 py-3 text-xs text-text-secondary">{fmtDate(row.failed_since)}</td>
                     <td className="px-5 py-3 text-xs text-text-secondary">{fmtDate(row.current_period_end)}</td>

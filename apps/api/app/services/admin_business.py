@@ -584,57 +584,212 @@ def get_business_overview() -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-def list_failed_payments() -> Dict[str, Any]:
-    """Past-due coaching subscriptions with a reachable email, newest first.
+def _iso_from_epoch(ts: Any) -> Optional[str]:
+    if not ts:
+        return None
+    from datetime import datetime, timezone
 
-    ``status = 'past_due'`` is set by the Stripe webhook on
-    ``invoice.payment_failed``, so this is exactly the set of clients whose
-    renewal charge bounced. Deduped by email (one row per person).
+    try:
+        return datetime.fromtimestamp(int(ts), tz=timezone.utc).isoformat()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _money_label(amount_cents: int, currency: str) -> Optional[str]:
+    if amount_cents <= 0:
+        return None
+    amount = amount_cents / 100
+    cur = (currency or "usd").lower()
+    return f"${amount:,.2f}" if cur == "usd" else f"{amount:,.2f} {cur.upper()}"
+
+
+def _stripe_past_due_rows() -> tuple[Optional[List[Dict[str, Any]]], Optional[str]]:
+    """Delinquent subscriptions straight from Stripe — the source of truth.
+
+    The DB mirror only knows about failures the webhook matched to an
+    entitlement, so the admin list pulls live from Stripe. Returns
+    ``(None, reason)`` when Stripe is unavailable so the caller can fall back
+    to the DB mirror.
     """
+    try:
+        from app.services import stripe_billing
+
+        stripe = stripe_billing.stripe_client()
+    except Exception as exc:  # noqa: BLE001 — not configured
+        return None, str(exc)[:160]
+
+    rows: List[Dict[str, Any]] = []
+    try:
+        for status in ("past_due", "unpaid"):
+            for sub in stripe.Subscription.list(
+                status=status,
+                limit=100,
+                expand=["data.customer", "data.latest_invoice"],
+            ).auto_paging_iter():
+                customer = sub.get("customer")
+                invoice = sub.get("latest_invoice")
+                invoice = invoice if isinstance(invoice, dict) else {}
+
+                email = ""
+                customer_id: Optional[str] = None
+                if isinstance(customer, dict):
+                    email = str(customer.get("email") or "")
+                    customer_id = customer.get("id")
+                elif customer:
+                    customer_id = str(customer)
+                email = (email or str(invoice.get("customer_email") or "")).strip().lower()
+                if "@" not in email:
+                    continue
+
+                # API version 2025-03-31.basil moved current_period_end onto
+                # the subscription items.
+                items = (sub.get("items") or {}).get("data") or []
+                period_end = sub.get("current_period_end") or (
+                    items[0].get("current_period_end") if items else None
+                )
+
+                rows.append(
+                    {
+                        "id": str(sub.get("id")),
+                        "email": email,
+                        "coach_id": None,
+                        "coach_name": None,
+                        "coach_handle": None,
+                        "stripe_subscription_id": sub.get("id"),
+                        "stripe_customer_id": customer_id,
+                        "current_period_end": _iso_from_epoch(period_end),
+                        "failed_since": _iso_from_epoch(invoice.get("created")),
+                        "amount_label": _money_label(
+                            int(invoice.get("amount_due") or 0),
+                            str(invoice.get("currency") or "usd"),
+                        ),
+                        "invoice_url": (
+                            invoice.get("hosted_invoice_url")
+                            if invoice.get("status") == "open"
+                            else None
+                        ),
+                        "source": "stripe",
+                    }
+                )
+    except Exception as exc:  # noqa: BLE001 — Stripe hiccup mid-listing
+        err = str(exc)[:160]
+        if not rows:
+            return None, err
+        return rows, err
+    return rows, None
+
+
+def _db_past_due_rows() -> List[Dict[str, Any]]:
+    """Past-due entitlements per the webhook mirror (invoice.payment_failed)."""
     supa = get_coaching_supabase()
-
-    coaches = (
-        supa.table("coaching_coaches")
-        .select("id, name, brand_name, handle")
-        .execute()
-        .data
-        or []
-    )
-    coach_by_id = {str(c["id"]): c for c in coaches}
-
     rows = fetch_all_rows(
         lambda: supa.table("coaching_entitlements")
         .select(
-            "id, coach_id, offer_id, email, status, access_active, "
-            "stripe_customer_id, stripe_subscription_id, current_period_end, "
-            "created_at, updated_at"
+            "id, coach_id, email, status, stripe_customer_id, "
+            "stripe_subscription_id, current_period_end, created_at, updated_at"
         )
         .eq("status", "past_due")
         .order("updated_at", desc=True)
     )
-
-    seen_emails: set[str] = set()
-    failed: List[Dict[str, Any]] = []
+    out: List[Dict[str, Any]] = []
     for row in rows:
         email = str(row.get("email") or "").strip().lower()
-        if "@" not in email or email in seen_emails:
+        if "@" not in email:
             continue
-        seen_emails.add(email)
-        coach = coach_by_id.get(str(row.get("coach_id") or ""), {})
-        failed.append(
+        out.append(
             {
-                "id": row.get("id"),
+                "id": str(row.get("id")),
                 "email": email,
                 "coach_id": row.get("coach_id"),
-                "coach_name": coach.get("brand_name") or coach.get("name"),
-                "coach_handle": coach.get("handle"),
+                "coach_name": None,
+                "coach_handle": None,
                 "stripe_subscription_id": row.get("stripe_subscription_id"),
                 "stripe_customer_id": row.get("stripe_customer_id"),
                 "current_period_end": row.get("current_period_end"),
                 "failed_since": row.get("updated_at") or row.get("created_at"),
+                "amount_label": None,
+                "invoice_url": None,
+                "source": "db",
             }
         )
-    return {"failed_payments": failed, "count": len(failed)}
+    return out
+
+
+def _attach_coach_info(rows: List[Dict[str, Any]]) -> None:
+    """Fill coach name/handle, matching Stripe rows to entitlements by sub id."""
+    if not rows:
+        return
+    try:
+        supa = get_coaching_supabase()
+
+        pending = [
+            r for r in rows if not r.get("coach_id") and r.get("stripe_subscription_id")
+        ]
+        sub_ids = sorted({str(r["stripe_subscription_id"]) for r in pending})
+        coach_by_sub: Dict[str, str] = {}
+        for i in range(0, len(sub_ids), 100):
+            batch = (
+                supa.table("coaching_entitlements")
+                .select("coach_id, stripe_subscription_id")
+                .in_("stripe_subscription_id", sub_ids[i : i + 100])
+                .execute()
+                .data
+                or []
+            )
+            for ent in batch:
+                if ent.get("coach_id") and ent.get("stripe_subscription_id"):
+                    coach_by_sub[str(ent["stripe_subscription_id"])] = str(ent["coach_id"])
+        for row in pending:
+            cid = coach_by_sub.get(str(row["stripe_subscription_id"]))
+            if cid:
+                row["coach_id"] = cid
+
+        coach_ids = sorted({str(r["coach_id"]) for r in rows if r.get("coach_id")})
+        if not coach_ids:
+            return
+        coaches = (
+            supa.table("coaching_coaches")
+            .select("id, name, brand_name, handle")
+            .in_("id", coach_ids)
+            .execute()
+            .data
+            or []
+        )
+        coach_by_id = {str(c["id"]): c for c in coaches}
+        for row in rows:
+            coach = coach_by_id.get(str(row.get("coach_id") or ""))
+            if coach:
+                row["coach_name"] = coach.get("brand_name") or coach.get("name")
+                row["coach_handle"] = coach.get("handle")
+    except Exception:  # noqa: BLE001 — coach names are decoration
+        return
+
+
+def list_failed_payments() -> Dict[str, Any]:
+    """Everyone whose subscription payment is currently failing, with email.
+
+    Live Stripe past-due/unpaid subscriptions merged with the webhook's DB
+    mirror (covers anything Stripe can't list), deduped by email.
+    """
+    stripe_rows, stripe_error = _stripe_past_due_rows()
+    db_rows = _db_past_due_rows()
+
+    merged: List[Dict[str, Any]] = []
+    seen_emails: set[str] = set()
+    for row in (stripe_rows or []) + db_rows:
+        if row["email"] in seen_emails:
+            continue
+        seen_emails.add(row["email"])
+        merged.append(row)
+    merged.sort(key=lambda r: r.get("failed_since") or "", reverse=True)
+
+    _attach_coach_info(merged)
+    return {
+        "failed_payments": merged,
+        "count": len(merged),
+        "source": "stripe" if stripe_rows is not None else "db",
+        "stripe_error": stripe_error,
+    }
 
 
 def _open_invoice_details(subscription_id: Optional[str]) -> Dict[str, Any]:
@@ -682,12 +837,17 @@ def run_failed_payment_email_blast(*, limit: Optional[int] = None) -> Dict[str, 
     sent = 0
     failed_sends = 0
     for row in rows:
-        invoice = _open_invoice_details(row.get("stripe_subscription_id"))
+        invoice_url = row.get("invoice_url")
+        amount_label = row.get("amount_label")
+        if not invoice_url:
+            details = _open_invoice_details(row.get("stripe_subscription_id"))
+            invoice_url = details.get("invoice_url")
+            amount_label = amount_label or details.get("amount_label")
         ok = coaching_emails.send_payment_failed_email(
             buyer_email=row["email"],
             coach_label=row.get("coach_name"),
-            amount_label=invoice.get("amount_label"),
-            invoice_url=invoice.get("invoice_url"),
+            amount_label=amount_label,
+            invoice_url=invoice_url,
         )
         if ok:
             sent += 1
