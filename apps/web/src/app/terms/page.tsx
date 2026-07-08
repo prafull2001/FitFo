@@ -40,7 +40,7 @@ export default function TermsPage() {
               creating an account or using the service, you agree to them.
             </p>
             <p className="mt-3 text-[12px] text-[var(--text-muted)]">
-              Effective date: June 29, 2026
+              Effective date: July 7, 2026
             </p>
           </div>
         </section>
@@ -128,11 +128,11 @@ export default function TermsPage() {
               </p>
               <ul>
                 <li>
-                  <strong>Fitfo Monthly:</strong> $5.99 USD per month
+                  <strong>Fitfo Monthly:</strong> $9.99 USD per month
                 </li>
                 <li>
-                  <strong>Fitfo Annual:</strong> $39.99 USD per year
-                  (approximately $3.33 per month)
+                  <strong>Fitfo Annual:</strong> $49.99 USD per year
+                  (approximately $4.17 per month)
                 </li>
               </ul>
               <p>
@@ -143,9 +143,7 @@ export default function TermsPage() {
               <p>
                 <strong>6.2 Billing.</strong> Payment is charged through
                 Apple&apos;s In-App Purchase system at confirmation of
-                purchase. Eligible new subscribers receive a 3-day free trial;
-                cancel at least 24 hours before the trial ends to avoid being
-                charged.
+                purchase. Fitfo Pro does not include a free trial.
               </p>
 
               <p>

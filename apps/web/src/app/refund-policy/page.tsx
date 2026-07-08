@@ -39,7 +39,7 @@ export default function RefundPolicyPage() {
               read the section that applies to your subscription.
             </p>
             <p className="mt-3 text-[12px] text-[var(--text-muted)]">
-              Effective date: June 29, 2026
+              Effective date: July 7, 2026
             </p>
           </div>
         </section>
@@ -53,16 +53,15 @@ export default function RefundPolicyPage() {
               <p>The Fitfo iOS app offers:</p>
               <ul>
                 <li>
-                  <strong>Fitfo Monthly:</strong> $5.99 USD per month
+                  <strong>Fitfo Monthly:</strong> $9.99 USD per month
                 </li>
                 <li>
-                  <strong>Fitfo Annual:</strong> $39.99 USD per year
+                  <strong>Fitfo Annual:</strong> $49.99 USD per year
                 </li>
               </ul>
               <p>
-                Fitfo Pro is billed through Apple&apos;s In-App Purchase
-                system. Eligible new subscribers receive a 3-day free trial;
-                cancel before the trial ends to avoid being charged.
+                Fitfo Pro is billed at purchase through Apple&apos;s In-App
+                Purchase system. There is no free trial.
               </p>
 
               <H3>A2. Automatic renewal</H3>

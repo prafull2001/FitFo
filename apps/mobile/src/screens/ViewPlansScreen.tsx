@@ -38,9 +38,9 @@ import { useScreenTopInset } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
 
 /** Shown when App Store price isn’t loaded yet; replaced by `yearlyPrice` when available. */
-const MARKETING_ANNUAL_PRICE_LINE = "$39.99/year";
-const MARKETING_ANNUAL_USD = 39.99;
-const MARKETING_MONTHLY_PRICE_LINE = "$5.99/month";
+const MARKETING_ANNUAL_PRICE_LINE = "$49.99/year";
+const MARKETING_ANNUAL_USD = 49.99;
+const MARKETING_MONTHLY_PRICE_LINE = "$9.99/month";
 
 function toPriceNumber(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) {

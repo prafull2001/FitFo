@@ -23,11 +23,11 @@ _ACTIVE_SUB_IDS = frozenset(
 _ACTIVE_TRIAL_IDS = frozenset({"active_trials", "trials"})
 
 # FitFo Pro list price used for admin MRR/ARR (paying subs only; trials excluded).
-FITFO_SUBSCRIPTION_MRR_CENTS = 600  # $6/mo
+FITFO_SUBSCRIPTION_MRR_CENTS = 999  # $9.99/mo
 
 _PRODUCT_MRR_CENTS: Dict[str, int] = {
     "fitfo_premium_monthly": FITFO_SUBSCRIPTION_MRR_CENTS,
-    "fitfo_premium_annual": 333,  # $39.99/yr normalized to monthly
+    "fitfo_premium_annual": 417,  # $49.99/yr normalized to monthly
 }
 _DEFAULT_MONTHLY_MRR_CENTS = FITFO_SUBSCRIPTION_MRR_CENTS
 

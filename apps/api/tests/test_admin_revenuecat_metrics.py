@@ -72,8 +72,8 @@ class RevenueCatMetricsTests(unittest.TestCase):
             out = metrics.get_revenuecat_business_metrics()
 
         self.assertTrue(out["available"])
-        self.assertEqual(out["mrr_cents"], 42 * 600)
-        self.assertEqual(out["arr_cents"], 42 * 600 * 12)
+        self.assertEqual(out["mrr_cents"], 42 * metrics.FITFO_SUBSCRIPTION_MRR_CENTS)
+        self.assertEqual(out["arr_cents"], 42 * metrics.FITFO_SUBSCRIPTION_MRR_CENTS * 12)
         self.assertEqual(out["active_subscriptions"], 42)
         self.assertEqual(out["active_trials"], 7)
         self.assertEqual(out["revenue_7d_cents"], 123_456)
@@ -131,8 +131,8 @@ class RevenueCatMetricsTests(unittest.TestCase):
             out = metrics.get_revenuecat_business_metrics()
 
         self.assertEqual(out["active_subscriptions"], 489)
-        self.assertEqual(out["mrr_cents"], 489 * 600)
-        self.assertEqual(out["arr_cents"], 489 * 600 * 12)
+        self.assertEqual(out["mrr_cents"], 489 * metrics.FITFO_SUBSCRIPTION_MRR_CENTS)
+        self.assertEqual(out["arr_cents"], 489 * metrics.FITFO_SUBSCRIPTION_MRR_CENTS * 12)
 
     def test_db_mirror_fallback(self) -> None:
         rows = [
@@ -184,8 +184,8 @@ class RevenueCatMetricsTests(unittest.TestCase):
         self.assertEqual(out["source"], "revenuecat_db_mirror")
         self.assertEqual(out["active_subscriptions"], 1)
         self.assertEqual(out["active_trials"], 1)
-        self.assertEqual(out["mrr_cents"], 600)
-        self.assertEqual(out["arr_cents"], 600 * 12)
+        self.assertEqual(out["mrr_cents"], metrics.FITFO_SUBSCRIPTION_MRR_CENTS)
+        self.assertEqual(out["arr_cents"], metrics.FITFO_SUBSCRIPTION_MRR_CENTS * 12)
 
 
 if __name__ == "__main__":

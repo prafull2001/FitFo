@@ -239,7 +239,12 @@ import {
 import { humanizeIngestError } from "./src/lib/ingestErrors";
 import { openFeatureSuggestion } from "./src/lib/featureSuggestion";
 import { hasBillingBypassForUser } from "./src/lib/billingBypass";
-import { buildRevenueCatSyncSubscriptionSnapshot, REVENUECAT_PRODUCT_IDS } from "./src/lib/revenueCat";
+import {
+  buildRevenueCatSyncSubscriptionSnapshot,
+  getPaywallPackages,
+  packageHasIntroTrial,
+  REVENUECAT_PRODUCT_IDS,
+} from "./src/lib/revenueCat";
 import { LiveWorkoutActivity } from "./src/lib/liveWorkoutActivity";
 import { getWorkoutHubFreezeReferenceMs } from "./src/lib/workoutTimer";
 import { signInWithApple } from "./src/lib/appleAuth";
@@ -1651,6 +1656,32 @@ export default function App() {
     }
     void AsyncStorage.setItem(trialExplainerStorageKey, "1").catch(() => undefined);
   }, [trialExplainerStorageKey]);
+
+  // The explainer promises a free trial, so it must only appear when the store
+  // offering actually carries a free intro offer. Without one (current setup:
+  // no trial), users go straight to the paywall and never see trial copy.
+  const [introTrialAvailable, setIntroTrialAvailable] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { annualPackage, monthlyPackage } = await getPaywallPackages();
+        if (!cancelled) {
+          setIntroTrialAvailable(
+            packageHasIntroTrial(annualPackage) ||
+              packageHasIntroTrial(monthlyPackage),
+          );
+        }
+      } catch {
+        if (!cancelled) {
+          setIntroTrialAvailable(false);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.id]);
 
   const freeAccessStorageKey = currentUser?.id
     ? `@fitfo:free-access-granted:v1:${currentUser.id}`
@@ -6340,6 +6371,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    let isMounted = true;
+
+    const bootstrapAuth = async () => {
       setAuthSubmittingMode("bootstrap");
       let storedSession: Awaited<ReturnType<typeof getStoredAuthSession>> = null;
 
@@ -8446,7 +8480,7 @@ export default function App() {
       return true;
     }
 
-    if (!hasAppAccess && hasSeenTrialExplainer) {
+    if (!hasAppAccess && hasSeenTrialExplainer && introTrialAvailable) {
       handlePaywallBackToExplainer();
       return true;
     }
@@ -8665,6 +8699,7 @@ export default function App() {
     handlePaywallBackToExplainer,
     hasAppAccess,
     hasSeenTrialExplainer,
+    introTrialAvailable,
     hubQuickAccessBaseVisible,
     hubSubpage,
     hubTourStep,
@@ -8993,7 +9028,7 @@ export default function App() {
               ) : null}
             </View>
           ) : !hasAppAccess ? (
-            !hasSeenTrialExplainer ? (
+            introTrialAvailable && !hasSeenTrialExplainer ? (
               <TrialExplainerScreen
                 onContinue={handleAcceptTrialExplainer}
                 onSkip={handleContinueFree}
@@ -9004,7 +9039,9 @@ export default function App() {
                 accessToken={accessToken}
                 error={revenueCat.error}
                 isLoading={revenueCat.isLoading}
-                onBack={handlePaywallBackToExplainer}
+                onBack={
+                  introTrialAvailable ? handlePaywallBackToExplainer : undefined
+                }
                 onContinueFree={handleContinueFree}
                 onCreatorPassRedeemed={handleCreatorPassRedeemed}
                 onManageSubscription={handleManageSubscription}

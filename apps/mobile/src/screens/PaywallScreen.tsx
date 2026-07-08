@@ -96,8 +96,8 @@ interface PaywallScreenProps {
   themeMode?: ThemeMode;
 }
 
-const FALLBACK_ANNUAL_PRICE = "$39.99";
-const FALLBACK_MONTHLY_PRICE = "$5.99";
+const FALLBACK_ANNUAL_PRICE = "$49.99";
+const FALLBACK_MONTHLY_PRICE = "$9.99";
 const STICKY_FOOTER_SCROLL_PAD = 196;
 
 function toPriceNumber(value: unknown): number | null {
