@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from app.routers.deps import require_profile_id
-from app.services import creator_codes, creator_pass, supabase_db
+from app.services import admin_managed_codes, creator_codes, creator_pass, supabase_db
 from app.services.supabase_db import ProfileNotFoundError
 
 router = APIRouter(prefix="/billing", tags=["billing"])
@@ -85,6 +85,8 @@ def redeem_creator_code(
             code=redemption.code,
             reason="unknown",
         )
+    if admin_managed_codes.get_active_pro_trial_row(redemption.code):
+        admin_managed_codes.record_redemption("pro_trial", redemption.code)
     return CreatorCodeRedeemResponse(
         ok=True,
         code=redemption.code,
@@ -108,4 +110,6 @@ def redeem_creator_pass(
             code=normalized,
             reason="unknown",
         )
+    if admin_managed_codes.get_active_pro_pass_row(normalized):
+        admin_managed_codes.record_redemption("pro_pass", normalized)
     return CreatorPassRedeemResponse(ok=True, code=normalized)

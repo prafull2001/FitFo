@@ -25,16 +25,28 @@ def is_creator_pass_code(code: str) -> bool:
     if not normalized:
         return False
     configured = _configured_pass_codes()
-    if not configured:
+    if configured and normalized in configured:
+        return True
+    try:
+        from app.services import admin_managed_codes
+
+        return admin_managed_codes.get_active_pro_pass_row(normalized) is not None
+    except Exception:
         return False
-    return normalized in configured
 
 
 def validate_creator_pass_redeem(code: str) -> tuple[bool, str, Optional[CreatorPassReason]]:
     normalized = normalize_creator_pass_code(code)
     configured = _configured_pass_codes()
+    if configured and normalized in configured:
+        return True, normalized, None
+    try:
+        from app.services import admin_managed_codes
+
+        if admin_managed_codes.get_active_pro_pass_row(normalized):
+            return True, normalized, None
+    except Exception:
+        pass
     if not configured:
         return False, normalized, "not_configured"
-    if normalized not in configured:
-        return False, normalized, "unknown"
-    return True, normalized, None
+    return False, normalized, "unknown"

@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.routers import (
     admin_audience,
     admin_business,
+    admin_codes,
     admin_costs,
     admin_corpus,
     admin_library,
@@ -151,6 +152,7 @@ app.include_router(admin_pipeline.router)
 app.include_router(admin_library.router)
 app.include_router(admin_users.router)
 app.include_router(admin_audience.router)
+app.include_router(admin_codes.router)
 app.include_router(admin_business.router)
 app.include_router(admin_costs.router)
 app.include_router(admin_notifications.router)

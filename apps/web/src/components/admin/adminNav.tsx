@@ -4,6 +4,7 @@ import {
   Clapperboard,
   DollarSign,
   Dumbbell,
+  KeyRound,
   Lightbulb,
   Mail,
   PieChart,
@@ -53,6 +54,12 @@ export const ADMIN_NAV: AdminNavItem[] = [
     href: "/admin/coaching",
     icon: Dumbbell,
     description: "Manage coaches and dashboard passwords.",
+  },
+  {
+    label: "Codes",
+    href: "/admin/codes",
+    icon: KeyRound,
+    description: "Create FitFo Pro codes and coaching claim codes.",
   },
   {
     label: "Subscribers",

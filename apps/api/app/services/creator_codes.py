@@ -63,40 +63,59 @@ def validate_creator_code(
     configured_codes = _configured_codes()
     campaign_expires_at = _parse_expiry(os.environ.get("CREATOR_CODE_EXPIRES_AT") or "")
 
-    if normalized not in configured_codes:
-        return CreatorCodeValidation(
-            valid=False,
-            code=normalized,
-            reason="unknown",
-        )
+    if normalized in configured_codes:
+        if not configured_codes or campaign_expires_at is None:
+            return CreatorCodeValidation(
+                valid=False,
+                code=normalized,
+                reason="not_configured",
+            )
 
-    if not configured_codes or campaign_expires_at is None:
-        return CreatorCodeValidation(
-            valid=False,
-            code=normalized,
-            reason="not_configured",
-        )
+        current = now or datetime.now(timezone.utc)
+        if current.tzinfo is None:
+            current = current.replace(tzinfo=timezone.utc)
+        current = current.astimezone(timezone.utc)
 
-    current = now or datetime.now(timezone.utc)
-    if current.tzinfo is None:
-        current = current.replace(tzinfo=timezone.utc)
-    current = current.astimezone(timezone.utc)
+        campaign_expires_at_iso = campaign_expires_at.isoformat().replace("+00:00", "Z")
+        if current >= campaign_expires_at:
+            return CreatorCodeValidation(
+                valid=False,
+                code=normalized,
+                expires_at=campaign_expires_at_iso,
+                reason="expired",
+            )
 
-    campaign_expires_at_iso = campaign_expires_at.isoformat().replace("+00:00", "Z")
-    if current >= campaign_expires_at:
+        offering_id = (os.environ.get("CREATOR_CODE_OFFERING_ID") or "").strip() or None
         return CreatorCodeValidation(
-            valid=False,
+            valid=True,
             code=normalized,
+            offering_id=offering_id,
             expires_at=campaign_expires_at_iso,
-            reason="expired",
         )
 
-    offering_id = (os.environ.get("CREATOR_CODE_OFFERING_ID") or "").strip() or None
+    try:
+        from app.services import admin_managed_codes
+
+        db_redemption = admin_managed_codes.pro_trial_redemption_for_code(
+            normalized,
+            now=now,
+        )
+    except Exception:
+        db_redemption = None
+
+    if db_redemption:
+        row_expires = db_redemption.get("code_expires_at")
+        return CreatorCodeValidation(
+            valid=True,
+            code=normalized,
+            offering_id=db_redemption.get("offering_id"),
+            expires_at=row_expires,
+        )
+
     return CreatorCodeValidation(
-        valid=True,
+        valid=False,
         code=normalized,
-        offering_id=offering_id,
-        expires_at=campaign_expires_at_iso,
+        reason="unknown",
     )
 
 
@@ -121,6 +140,23 @@ def redeem_creator_code_trial(
             ok=False,
             code=validation.code,
             reason=validation.reason,
+        )
+
+    try:
+        from app.services import admin_managed_codes
+
+        db_redemption = admin_managed_codes.pro_trial_redemption_for_code(
+            validation.code,
+            now=now,
+        )
+    except Exception:
+        db_redemption = None
+
+    if db_redemption:
+        return CreatorCodeRedemption(
+            ok=True,
+            code=validation.code,
+            trial_expires_at=db_redemption["trial_expires_at"],
         )
 
     current = now or datetime.now(timezone.utc)
