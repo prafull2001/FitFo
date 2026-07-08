@@ -1934,139 +1934,151 @@ function Chips(props: {
 
 const prettify = (value: string) => value.replace(/_/g, " ");
 
+/** De-duplicate a list of bullet strings, case-insensitively, preserving order. */
+function dedupeStrings(items: (string | null | undefined)[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of items) {
+    const value = raw == null ? "" : String(raw).trim();
+    if (!value) continue;
+    const key = value.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(value);
+  }
+  return out;
+}
+
+type LogicAccent = "neutral" | "sky" | "amber" | "emerald";
+
+const LOGIC_ACCENT: Record<LogicAccent, { bar: string; title: string }> = {
+  neutral: { bar: "border-l-border-soft", title: "text-text-muted" },
+  sky: { bar: "border-l-sky-400/70", title: "text-sky-300" },
+  amber: { bar: "border-l-amber-400/70", title: "text-amber-300" },
+  emerald: { bar: "border-l-emerald-400/70", title: "text-emerald-300" },
+};
+
+function LogicBox({
+  title,
+  accent = "neutral",
+  children,
+}: {
+  title: string;
+  accent?: LogicAccent;
+  children: ReactNode;
+}) {
+  const a = LOGIC_ACCENT[accent];
+  return (
+    <div className={`rounded-[12px] border border-border-soft border-l-[3px] ${a.bar} bg-bg px-3.5 py-3`}>
+      <p className={`text-[11px] font-semibold uppercase tracking-wide ${a.title}`}>{title}</p>
+      <div className="mt-2 space-y-1.5">{children}</div>
+    </div>
+  );
+}
+
+function LogicRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex flex-wrap gap-x-2 text-[13px] leading-snug">
+      <span className="text-text-muted">{label}:</span>
+      <span className="text-text-secondary">{value}</span>
+    </div>
+  );
+}
+
 function ProgramLogicPanel({ logic }: { logic: NonNullable<PlanReviewDetail["program_logic"]> }) {
-  const rows = [
+  const splitRows = [
     logic.base_template_name ? { label: "Base template", value: logic.base_template_name } : null,
     logic.selected_split_label || logic.selected_split
-      ? { label: "Selected split", value: logic.selected_split_label || prettify(logic.selected_split || "") }
+      ? { label: "Split", value: logic.selected_split_label || prettify(logic.selected_split || "") }
       : null,
     logic.goal_overlay_label || logic.goal_overlay
       ? { label: "Goal overlay", value: logic.goal_overlay_label || logic.goal_overlay || "" }
       : null,
-    logic.why_this_split || logic.match_reason
-      ? { label: "Why this split", value: logic.why_this_split || logic.match_reason || "" }
-      : null,
-    logic.progression_model ? { label: "Progression model", value: prettify(logic.progression_model) } : null,
-    logic.cardio_guidance_summary ? { label: "Cardio plan", value: logic.cardio_guidance_summary } : null,
-    logic.nutrition_pairing_summary ? { label: "Nutrition pairing", value: logic.nutrition_pairing_summary } : null,
-    logic.deload_strategy ? { label: "Deload strategy", value: prettify(logic.deload_strategy) } : null,
+    logic.progression_model ? { label: "Progression", value: prettify(logic.progression_model) } : null,
+    logic.deload_strategy ? { label: "Deload", value: prettify(logic.deload_strategy) } : null,
     logic.native_template_days != null && logic.adapted_days != null
-      ? {
-          label: "Days / week",
-          value: `${logic.adapted_days} (native ${logic.native_template_days})`,
-        }
+      ? { label: "Days / week", value: `${logic.adapted_days} (native ${logic.native_template_days})` }
       : null,
   ].filter(Boolean) as { label: string; value: string }[];
+
+  const whySplit = logic.why_this_split || logic.match_reason || "";
+  const hasCardioNutrition = Boolean(logic.cardio_guidance_summary || logic.nutrition_pairing_summary);
+  // The dynamic builder used to mirror personalization into adaptations, and
+  // legacy programs may still have that. Merge + de-dupe into one list.
+  const adaptations = dedupeStrings([
+    ...(logic.adaptation_summary ?? []),
+    ...(logic.personalization_summary ?? []),
+  ]);
+  const injuryMods = dedupeStrings(logic.injury_modifications ?? []);
+  const warnings = dedupeStrings(logic.warnings ?? []);
 
   return (
     <section className={`${panelCard} space-y-3`}>
       <h3 className="text-[15px] font-semibold text-text-primary">Program logic</h3>
-      {rows.map((r) => (
-        <div key={r.label}>
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">{r.label}</p>
-          <p className="text-[13.5px] text-text-secondary">{r.value}</p>
-        </div>
-      ))}
-      {logic.injury_modifications?.length ? (
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">Injury modifications</p>
-          <ul className="mt-1 list-disc space-y-1 pl-4 text-[13px] text-text-secondary">
-            {logic.injury_modifications.map((item, i) => (
+
+      {splitRows.length || whySplit ? (
+        <LogicBox title="Split & progression" accent="neutral">
+          {splitRows.map((r) => (
+            <LogicRow key={r.label} label={r.label} value={r.value} />
+          ))}
+          {whySplit ? <p className="text-[13px] leading-snug text-text-secondary">{whySplit}</p> : null}
+        </LogicBox>
+      ) : null}
+
+      {hasCardioNutrition ? (
+        <LogicBox title="Cardio & nutrition" accent="sky">
+          {logic.cardio_guidance_summary ? (
+            <LogicRow label="Cardio" value={logic.cardio_guidance_summary} />
+          ) : null}
+          {logic.nutrition_pairing_summary ? (
+            <LogicRow label="Nutrition" value={logic.nutrition_pairing_summary} />
+          ) : null}
+        </LogicBox>
+      ) : null}
+
+      {injuryMods.length ? (
+        <LogicBox title="Injury mods" accent="amber">
+          <ul className="list-disc space-y-1 pl-4 text-[13px] text-text-secondary">
+            {injuryMods.map((item, i) => (
               <li key={`im-${i}`}>{item}</li>
             ))}
           </ul>
-        </div>
+        </LogicBox>
       ) : null}
+
       {logic.substitutions?.length ? (
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">Substitutions</p>
-          <ul className="mt-1 list-disc space-y-1 pl-4 text-[13px] text-text-secondary">
+        <LogicBox title="Substitutions" accent="neutral">
+          <div className="space-y-1">
             {logic.substitutions.map((s, i) => (
-              <li key={`s-${i}`}>
-                {s.replaced} → {s.with}
-                {s.day ? ` (${s.day})` : ""}
-                {s.reason ? ` — ${s.reason}` : ""}
-              </li>
+              <div key={`s-${i}`} className="text-[13px] leading-snug text-text-secondary">
+                <span className="text-text-primary">{s.replaced}</span>
+                <span className="mx-1 text-text-muted">→</span>
+                <span className="text-text-primary">{s.with}</span>
+                {s.day ? <span className="text-text-muted"> ({s.day})</span> : null}
+                {s.reason ? <span className="text-text-muted"> — {s.reason}</span> : null}
+              </div>
             ))}
-          </ul>
-        </div>
+          </div>
+        </LogicBox>
       ) : null}
-      {logic.adaptation_summary?.length ? (
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">Adaptations</p>
-          <ul className="mt-1 list-disc space-y-1 pl-4 text-[13px] text-text-secondary">
-            {logic.adaptation_summary.map((item, i) => (
+
+      {adaptations.length ? (
+        <LogicBox title="Adaptations" accent="emerald">
+          <ul className="list-disc space-y-1 pl-4 text-[13px] text-text-secondary">
+            {adaptations.map((item, i) => (
               <li key={`a-${i}`}>{item}</li>
             ))}
           </ul>
-        </div>
+        </LogicBox>
       ) : null}
-      {logic.personalization_summary?.length ? (
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">Personalization</p>
-          <ul className="mt-1 list-disc space-y-1 pl-4 text-[13px] text-text-secondary">
-            {logic.personalization_summary.map((item, i) => (
-              <li key={`p-${i}`}>{item}</li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-      {logic.warnings?.length ? (
+
+      {warnings.length ? (
         <div className="rounded-[10px] border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-200/90">
-          {logic.warnings.map((w, i) => (
+          {warnings.map((w, i) => (
             <p key={`w-${i}`}>{w}</p>
           ))}
         </div>
       ) : null}
-    </section>
-  );
-}
-
-function ReviewClientContextPanel({ ctx }: { ctx: NonNullable<PlanReviewDetail["client_context"]> }) {
-  const list = (items?: string[]) =>
-    items && items.length ? items.map(prettify).join(", ") : null;
-  const rows = [
-    ctx.goal ? { label: "Goal", value: prettify(ctx.goal) } : null,
-    ctx.goal_detail ? { label: "Goal detail", value: ctx.goal_detail } : null,
-    ctx.experience_level ? { label: "Experience", value: prettify(ctx.experience_level) } : null,
-    ctx.days_per_week != null ? { label: "Days / week", value: String(ctx.days_per_week) } : null,
-    ctx.training_day_names?.length
-      ? { label: "Training days", value: ctx.training_day_names.join(", ") }
-      : null,
-    ctx.session_length_minutes != null
-      ? { label: "Session length", value: `${ctx.session_length_minutes} min` }
-      : null,
-    list(ctx.equipment) ? { label: "Equipment", value: list(ctx.equipment)! } : null,
-    ctx.injuries?.pain_flags?.length
-      ? {
-          label: "Injuries / pain",
-          value:
-            ctx.injuries.pain_flags.map(prettify).join(", ") +
-            (ctx.injuries.pain_notes ? ` — ${ctx.injuries.pain_notes}` : ""),
-        }
-      : null,
-    list(ctx.avoid_exercises) ? { label: "Avoid exercises", value: list(ctx.avoid_exercises)! } : null,
-    list(ctx.weak_points) ? { label: "Weak points", value: list(ctx.weak_points)! } : null,
-    list(ctx.preferred_exercises) ? { label: "Prefers", value: list(ctx.preferred_exercises)! } : null,
-    list(ctx.disliked_exercises) ? { label: "Dislikes", value: list(ctx.disliked_exercises)! } : null,
-    ctx.motivation ? { label: "Motivation", value: ctx.motivation } : null,
-    ctx.cardio_preference ? { label: "Cardio preference", value: prettify(ctx.cardio_preference) } : null,
-    ctx.nutrition_phase ? { label: "Nutrition phase", value: prettify(ctx.nutrition_phase) } : null,
-    ctx.coach_notes?.length ? { label: "Notes", value: ctx.coach_notes.join(" · ") } : null,
-  ].filter(Boolean) as { label: string; value: string }[];
-
-  if (!rows.length) return null;
-  return (
-    <section className={`${panelCard} space-y-3`}>
-      <h3 className="text-[15px] font-semibold text-text-primary">Client context</h3>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {rows.map((r) => (
-          <div key={r.label}>
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">{r.label}</p>
-            <p className="text-[13.5px] text-text-secondary">{r.value}</p>
-          </div>
-        ))}
-      </div>
     </section>
   );
 }
@@ -2126,14 +2138,17 @@ function BuildStep(props: {
 
   return (
     <div className="space-y-3">
-      {reviewingJobId && (reviewClientContext || reviewProgramLogic) ? (
+      {reviewingJobId && (reviewClientContext || reviewProgramLogic || hasClientContext) ? (
         <div className="grid gap-4 lg:grid-cols-2">
-          {reviewClientContext ? <ReviewClientContextPanel ctx={reviewClientContext} /> : null}
+          {reviewClientContext || hasClientContext ? (
+            <ClientContextPanel deep={clientDeep} review={reviewClientContext} loading={clientDeepLoading} />
+          ) : null}
           {reviewProgramLogic ? <ProgramLogicPanel logic={reviewProgramLogic} /> : null}
         </div>
       ) : null}
-      {/* AI agent + client context sit at the very top of the editor. */}
-      <div className={`grid gap-4 ${hasClientContext ? "lg:grid-cols-[1fr_340px]" : ""}`}>
+      {/* AI agent sits at the top of the editor. Outside plan review the client
+          card rides alongside it; during review it lives in the grid above. */}
+      <div className={`grid gap-4 ${!reviewingJobId && hasClientContext ? "lg:grid-cols-[1fr_340px]" : ""}`}>
         <AiProgramEditBox
           source={{
             programId: reviewingJobId ? undefined : draft.id ?? undefined,
@@ -2143,7 +2158,7 @@ function BuildStep(props: {
           }}
           onApply={onApplyAiWeeks}
         />
-        {hasClientContext ? (
+        {!reviewingJobId && hasClientContext ? (
           <ClientContextPanel deep={clientDeep} loading={clientDeepLoading} />
         ) : null}
       </div>

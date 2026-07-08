@@ -1932,7 +1932,10 @@ def build_dynamic_program(
             "reference_library": REFERENCE_LIBRARY,
             # Keys the existing review UI reads as generic fallbacks.
             "match_reason": why_split,
-            "adaptation_summary": list(dict.fromkeys(personalization)),
+            # The dynamic builder does not produce a distinct "adaptations" list —
+            # it only has personalization notes. Leave this empty so the review UI
+            # doesn't render personalization twice (Adaptations == Personalization).
+            "adaptation_summary": [],
             "warnings": list(dict.fromkeys(warnings)),
             "adapted_days": spec.days_per_week,
         }
