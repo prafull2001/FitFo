@@ -79,7 +79,11 @@ export default function WorkoutRestOverlay({
 
   const readTimer = useCallback(() => {
     const endAtMs = computeRestEndAtMs(startedAtMs, targetSeconds);
-    const nowMs = resolveRestTimerNowMs(Date.now(), pauseRef.current);
+    const pause = pauseRef.current;
+    const nowMs = resolveRestTimerNowMs(Date.now(), {
+      isPaused: pause.pausedAtWallMs != null,
+      pausedAtWallMs: pause.pausedAtWallMs,
+    });
     const nextRemaining = computeRestRemainingSeconds(endAtMs, nowMs);
     const nextElapsed = computeRestElapsedSeconds(
       targetSeconds,
@@ -123,6 +127,13 @@ export default function WorkoutRestOverlay({
 
   useEffect(() => {
     hasAutoEndedRef.current = false;
+    tick();
+
+    if (isWorkoutPaused && pausedAtWallMs != null) {
+      stopInterval();
+      return;
+    }
+
     startInterval();
 
     const appStateSub = AppState.addEventListener("change", (nextState) => {
@@ -135,7 +146,15 @@ export default function WorkoutRestOverlay({
       stopInterval();
       appStateSub.remove();
     };
-  }, [startInterval, startedAtMs, stopInterval, targetSeconds, tick]);
+  }, [
+    isWorkoutPaused,
+    pausedAtWallMs,
+    startInterval,
+    startedAtMs,
+    stopInterval,
+    targetSeconds,
+    tick,
+  ]);
 
   // Schedule a local notification for when rest ends so a backgrounded / locked
   // phone still gets pinged. Cancel on unmount (skip, continue, swap, finish).

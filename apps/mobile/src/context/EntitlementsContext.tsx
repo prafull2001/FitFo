@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { Alert } from "react-native";
 
 import {
   FREE_LIMITS,
@@ -83,7 +84,14 @@ export function EntitlementsProvider({
 
   const promptUpgrade = useCallback(
     (promptKey: string) => {
-      if (isPro || isProLoading) {
+      if (isPro) {
+        return;
+      }
+      if (isProLoading) {
+        Alert.alert(
+          "Checking subscription",
+          "One moment while we confirm your Fitfo Pro status.",
+        );
         return;
       }
       onPromptUpgrade(promptKey);
