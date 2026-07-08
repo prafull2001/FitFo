@@ -58,6 +58,12 @@ import {
   trackProgramJoined,
 } from "./src/lib/launchAnalytics";
 import {
+  applySignupAttributionToPostHog,
+  captureSignupAttributionFromUrl,
+  mergePendingSignupAttribution,
+  trackFirstCreatorSelected,
+} from "./src/lib/growthAnalytics";
+import {
   getWorkoutCompletionRatio,
   maybePromptStoreReviewAfterWorkout,
   qualifiesForStoreReviewPrompt,
@@ -2948,6 +2954,12 @@ export default function App() {
           source: "onboarding",
           coach_name: coachName,
         });
+        if (currentUser?.id) {
+          trackFirstCreatorSelected(currentUser.id, {
+            handle: coachName,
+            source: "onboarding_community",
+          });
+        }
         trackProgramJoined({
           user_id: currentUser?.id ?? null,
           source: "onboarding",
@@ -6316,9 +6328,17 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    let isMounted = true;
+    const captureAttribution = (url: string | null | undefined) => {
+      void captureSignupAttributionFromUrl(url);
+    };
+    void Linking.getInitialURL().then(captureAttribution);
+    const subscription = Linking.addEventListener("url", ({ url }) => {
+      captureAttribution(url);
+    });
+    return () => subscription.remove();
+  }, []);
 
-    const bootstrapAuth = async () => {
+  useEffect(() => {
       setAuthSubmittingMode("bootstrap");
       let storedSession: Awaited<ReturnType<typeof getStoredAuthSession>> = null;
 
@@ -6580,6 +6600,7 @@ export default function App() {
           },
         });
         posthog.capture("email_sign_up_completed", { user_id: profile.id });
+        void applySignupAttributionToPostHog(profile.id);
       } catch (error) {
         reportAuthError(
           error,
@@ -6703,6 +6724,7 @@ export default function App() {
           },
         });
         posthog.capture("username_sign_up_completed", { user_id: profile.id });
+        void applySignupAttributionToPostHog(profile.id);
       } catch (error) {
         reportAuthError(
           error,
@@ -6792,7 +6814,11 @@ export default function App() {
       setAuthNotice(null);
       setAuthPrefillFullName(fullName);
       // Hold the code through the OTP step; applied after the account exists.
-      setPendingReferralCode(inviteCode?.trim() ? inviteCode.trim() : null);
+      const trimmedInvite = inviteCode?.trim() ? inviteCode.trim() : null;
+      setPendingReferralCode(trimmedInvite);
+      if (trimmedInvite) {
+        void mergePendingSignupAttribution({ referral_code: trimmedInvite });
+      }
 
       try {
         const response = await checkAccountStatus(phone);
@@ -6880,6 +6906,9 @@ export default function App() {
         });
         if (pendingOtpChallenge.intent === "signup") {
           trackAccountCreated({ user_id: profile.id });
+          void applySignupAttributionToPostHog(profile.id, {
+            referralCode: pendingReferralCode,
+          });
         } else {
           posthog.capture("login_completed", { user_id: profile.id });
         }

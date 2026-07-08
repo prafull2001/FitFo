@@ -28,8 +28,10 @@ import {
   getPackageByProductId,
   isRevenueCatNativePaywallSupported,
   isRevenueCatSdkAvailable,
+  packageHasIntroTrial,
   REVENUECAT_PRODUCT_IDS,
 } from "../lib/revenueCat";
+import { proIntroTrialCtaLabel, proIntroTrialTagline } from "../lib/proTrial";
 import { FitfoProExplainer } from "../components/FitfoProExplainer";
 import { getProPitch } from "../lib/fitfoProContent";
 import { useScreenTopInset } from "../lib/appInsets";
@@ -100,6 +102,7 @@ export function ViewPlansScreen({
   const [currencyCode, setCurrencyCode] = useState("USD");
   const [offeringLoading, setOfferingLoading] = useState(false);
   const [purchasingId, setPurchasingId] = useState<string | null>(null);
+  const [annualHasIntroTrial, setAnnualHasIntroTrial] = useState(false);
 
   const sdkOk = isRevenueCatSdkAvailable();
   const nativeOk = isRevenueCatNativePaywallSupported();
@@ -142,12 +145,14 @@ export function ViewPlansScreen({
         setYearlyAmount(toPriceNumber(yProduct?.price));
         const cc = mProduct?.currencyCode ?? yProduct?.currencyCode ?? "USD";
         setCurrencyCode(cc);
+        setAnnualHasIntroTrial(packageHasIntroTrial(yearlyPkg));
       } catch {
         if (!cancelled) {
           setMonthlyPrice(null);
           setYearlyPrice(null);
           setMonthlyAmount(null);
           setYearlyAmount(null);
+          setAnnualHasIntroTrial(false);
         }
       } finally {
         if (!cancelled) {
@@ -312,6 +317,9 @@ export function ViewPlansScreen({
               : "Choose monthly or annual billing. Apple will prorate any plan change."
             : getProPitch("generic").subtitle}
         </Text>
+        {!isManageVariant && annualHasIntroTrial ? (
+          <Text style={styles.trialTagline}>{proIntroTrialTagline()}</Text>
+        ) : null}
 
         {!isManageVariant ? (
           <FitfoProExplainer
@@ -395,7 +403,9 @@ export function ViewPlansScreen({
               <ActivityIndicator color={theme.colors.surface} style={styles.planSpinner} />
             ) : (
               <View style={styles.planCta}>
-                <Text style={styles.planCtaText}>Subscribe</Text>
+                <Text style={styles.planCtaText}>
+                  {annualHasIntroTrial ? proIntroTrialCtaLabel() : "Subscribe"}
+                </Text>
                 <Ionicons color={theme.colors.surface} name="arrow-forward" size={17} />
               </View>
             )}
@@ -495,6 +505,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 24,
       fontFamily: "Satoshi-Bold",
       fontWeight: "600",
+    },
+    trialTagline: {
+      color: theme.colors.primary,
+      fontSize: 14,
+      lineHeight: 20,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+      marginTop: 8,
     },
     socialProof: {
       flexDirection: "row",

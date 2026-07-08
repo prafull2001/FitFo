@@ -60,8 +60,9 @@ export default function RefundPolicyPage() {
                 </li>
               </ul>
               <p>
-                Fitfo Pro is billed at purchase through Apple&apos;s In-App
-                Purchase system. There is no free trial.
+                Fitfo Pro is billed through Apple&apos;s In-App Purchase
+                system. Eligible new subscribers receive a 3-day free trial;
+                cancel before the trial ends to avoid being charged.
               </p>
 
               <H3>A2. Automatic renewal</H3>

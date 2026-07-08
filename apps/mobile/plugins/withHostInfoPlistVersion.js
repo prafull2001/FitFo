@@ -17,7 +17,7 @@ function ensurePlistString(contents, key, value) {
   return contents;
 }
 
-function patchHostInfoPlist(projectRoot) {
+function patchHostInfoPlist(projectRoot, infoPlist = {}) {
   const plistPath = path.join(projectRoot, "ios", "Fitfo", "Info.plist");
   if (!fs.existsSync(plistPath)) {
     return;
@@ -33,6 +33,26 @@ function patchHostInfoPlist(projectRoot) {
     "CFBundleVersion",
     "$(CURRENT_PROJECT_VERSION)",
   );
+
+  const permissionKeys = [
+    "NSCalendarsUsageDescription",
+    "NSCalendarsFullAccessUsageDescription",
+    "NSCalendarsWriteOnlyAccessUsageDescription",
+    "NSRemindersUsageDescription",
+    "NSRemindersFullAccessUsageDescription",
+    "NSCameraUsageDescription",
+    "NSMicrophoneUsageDescription",
+    "NSPhotoLibraryUsageDescription",
+    "NSHealthShareUsageDescription",
+    "NSHealthUpdateUsageDescription",
+  ];
+  for (const key of permissionKeys) {
+    const value = infoPlist[key];
+    if (typeof value === "string" && value.trim()) {
+      contents = ensurePlistString(contents, key, value);
+    }
+  }
+
   fs.writeFileSync(plistPath, contents);
 }
 
@@ -40,6 +60,7 @@ function withHostInfoPlistVersion(config) {
   config = withInfoPlist(config, (cfg) => {
     cfg.modResults.CFBundleShortVersionString = "$(MARKETING_VERSION)";
     cfg.modResults.CFBundleVersion = "$(CURRENT_PROJECT_VERSION)";
+    patchHostInfoPlist(cfg.modRequest.projectRoot, cfg.modResults);
     return cfg;
   });
 
@@ -66,7 +87,7 @@ function withHostInfoPlistVersion(config) {
       bs.CURRENT_PROJECT_VERSION = buildNumber;
     }
 
-    patchHostInfoPlist(cfg.modRequest.projectRoot);
+    patchHostInfoPlist(cfg.modRequest.projectRoot, cfg.ios?.infoPlist ?? {});
     return cfg;
   });
 

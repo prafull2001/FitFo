@@ -39,6 +39,7 @@ import {
   getPaywallPackages,
   isRevenueCatNativePaywallSupported,
   isRevenueCatSdkAvailable,
+  packageHasIntroTrial,
   setRevenueCatAttributes,
 } from "../lib/revenueCat";
 import { FitfoProExplainer } from "../components/FitfoProExplainer";
@@ -46,6 +47,10 @@ import {
   getProPitch,
   type UpgradePromptKey,
 } from "../lib/fitfoProContent";
+import {
+  proIntroTrialCtaLabel,
+  proIntroTrialStickyExplainer,
+} from "../lib/proTrial";
 import { useFullScreenFooterLayout, useScreenTopInset } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
 
@@ -540,11 +545,23 @@ export function PaywallScreen({
       }
       return "Pricing unavailable";
     }
+    if (packageHasIntroTrial(selectedPackage)) {
+      return proIntroTrialCtaLabel();
+    }
     return "Subscribe now";
   })();
 
   const ctaSubLabel = (() => {
     if (!selectedPackage) {
+      return null;
+    }
+    if (packageHasIntroTrial(selectedPackage)) {
+      if (selectedPlan === "annual" && annualPriceString) {
+        return proIntroTrialStickyExplainer(`${annualPriceString}/year`);
+      }
+      if (selectedPlan === "monthly" && monthlyPriceString) {
+        return proIntroTrialStickyExplainer(`${monthlyPriceString}/month`);
+      }
       return null;
     }
     if (selectedPlan === "annual") {
@@ -937,15 +954,19 @@ export function PaywallScreen({
         {selectedPackage ? (
           <View style={styles.trialBlockCompact}>
             <Text style={styles.trialPrimary}>
-              {selectedPlan === "annual" && annualPriceString
-                ? `${annualPriceString}/year`
-                : selectedPlan === "monthly" && monthlyPriceString
-                  ? `${monthlyPriceString}/month`
-                  : "Subscription"}
+              {packageHasIntroTrial(selectedPackage)
+                ? proIntroTrialCtaLabel()
+                : selectedPlan === "annual" && annualPriceString
+                  ? `${annualPriceString}/year`
+                  : selectedPlan === "monthly" && monthlyPriceString
+                    ? `${monthlyPriceString}/month`
+                    : "Subscription"}
             </Text>
             <Text style={styles.trialSecondary}>
-              Billed today through {BILLED_THROUGH}. Cancel anytime in{" "}
-              {MANAGE_SUBSCRIPTIONS_PATH}.
+              {packageHasIntroTrial(selectedPackage)
+                ? ctaSubLabel ??
+                  `Cancel anytime in ${MANAGE_SUBSCRIPTIONS_PATH} before the trial ends.`
+                : `Billed today through ${BILLED_THROUGH}. Cancel anytime in ${MANAGE_SUBSCRIPTIONS_PATH}.`}
             </Text>
           </View>
         ) : null}

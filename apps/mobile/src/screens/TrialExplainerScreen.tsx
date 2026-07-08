@@ -21,6 +21,12 @@ import {
   BILLED_THROUGH,
   MANAGE_SUBSCRIPTIONS_PATH,
 } from "../lib/storeCopy";
+import {
+  proIntroTrialCancelExplainer,
+  proIntroTrialHeadline,
+  proIntroTrialPaymentExplainer,
+  PRO_INTRO_TRIAL_DAYS,
+} from "../lib/proTrial";
 import { useFullScreenFooterLayout, useScreenTopInset } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
 
@@ -42,9 +48,15 @@ const PRO_TIMELINE: Array<{
 }> = [
   {
     icon: "lock-open-outline",
-    marker: "Subscribe",
-    title: "Unlock Pro instantly.",
-    body: "Import workouts, get AI coaching, and unlimited history as soon as you subscribe.",
+    marker: "Today",
+    title: "Start your free trial.",
+    body: proIntroTrialPaymentExplainer(),
+  },
+  {
+    icon: "notifications-outline",
+    marker: `Day ${Math.max(1, PRO_INTRO_TRIAL_DAYS - 1)}`,
+    title: "We'll remind you before billing.",
+    body: "Apple sends a heads-up so the trial never sneaks up on you.",
   },
   {
     icon: "barbell-outline",
@@ -56,7 +68,7 @@ const PRO_TIMELINE: Array<{
     icon: "card-outline",
     marker: "Billing",
     title: "Cancel anytime.",
-    body: `Manage or cancel your subscription in ${MANAGE_SUBSCRIPTIONS_PATH}.`,
+    body: proIntroTrialCancelExplainer(),
   },
 ];
 
@@ -125,7 +137,7 @@ export function TrialExplainerScreen({
         </View>
 
         <Text style={styles.eyebrow}>Fitfo Pro</Text>
-        <Text style={styles.title}>Unlock the full Fitfo experience.</Text>
+        <Text style={styles.title}>{proIntroTrialHeadline()}</Text>
 
         <View style={styles.benefits}>
           {PRO_TIMELINE.map(({ icon, marker, title, body }) => (
@@ -175,7 +187,7 @@ export function TrialExplainerScreen({
       >
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="See Pro plan and subscribe"
+          accessibilityLabel="Start 3-day free trial"
           onPress={() => {
             posthog.capture("trial_explainer_continue");
             onContinue();
@@ -185,7 +197,7 @@ export function TrialExplainerScreen({
             pressed ? styles.primaryButtonPressed : null,
           ]}
         >
-          <Text style={styles.primaryButtonText}>See Pro plan</Text>
+          <Text style={styles.primaryButtonText}>Start free trial</Text>
           <Ionicons color={theme.colors.surface} name="arrow-forward" size={18} />
         </Pressable>
 

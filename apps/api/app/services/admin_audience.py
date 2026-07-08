@@ -77,8 +77,9 @@ def fetch_audience_rows(supa: Any) -> dict[str, list[dict[str, Any]]]:
     profiles = _page_all(
         lambda: supa.table("profiles")
         .select(
-            "id, created_at, creator_pass_redeemed_at, free_access_started_at, "
-            "instagram_handle"
+            "id, created_at, creator_pass_redeemed_at, creator_pass_code, "
+            "free_access_started_at, creator_code_trial_code, "
+            "instagram_handle, referral_code"
         )
         .order("created_at", desc=True),
         cap=_PROFILE_ROW_CAP,
@@ -109,12 +110,26 @@ def fetch_audience_rows(supa: Any) -> dict[str, list[dict[str, Any]]]:
         cap=_PROFILE_ROW_CAP,
         label="subscription_state",
     )
+    saved_workouts = _safe_page_all(
+        lambda: supa.table("saved_workouts").select("user_id").order("user_id"),
+        cap=_WORKOUT_ROW_CAP,
+        label="saved_workouts",
+    )
+    referrals = _safe_page_all(
+        lambda: supa.table("referrals")
+        .select("code, referred_id")
+        .order("created_at", desc=True),
+        cap=_PROFILE_ROW_CAP,
+        label="referrals",
+    )
     return {
         "profiles": profiles,
         "onboarding": onboarding,
         "workouts": workouts,
         "revenuecat": revenuecat,
         "subscriptions": subscriptions,
+        "saved_workouts": saved_workouts,
+        "referrals": referrals,
     }
 
 
@@ -237,6 +252,50 @@ def _engagement_tier(workout_count: int) -> str:
 
 _DOW_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
+_FUNNEL_STEPS: list[tuple[str, str]] = [
+    ("signed_up", "Signed up"),
+    ("onboarded", "Onboarding complete"),
+    ("plan_generated", "Plan generated"),
+    ("trial_started", "Trial started"),
+    ("first_workout_completed", "First workout completed"),
+    ("second_workout_completed", "Second workout completed"),
+    ("paid_conversion", "Paid conversion"),
+]
+
+
+def _funnel_step(
+    *,
+    step: str,
+    label: str,
+    count: int,
+    start_count: int,
+    previous_count: int,
+) -> dict[str, Any]:
+    return {
+        "step": step,
+        "label": label,
+        "count": count,
+        "rate_from_start": round((count / start_count) * 100, 1) if start_count else 0,
+        "rate_from_previous": round((count / previous_count) * 100, 1)
+        if previous_count
+        else 0,
+    }
+
+
+def _acquisition_channel(
+    profile: dict[str, Any],
+    *,
+    referred_user_ids: set[str],
+) -> str:
+    uid = str(profile.get("id") or "")
+    if profile.get("creator_pass_redeemed_at") or profile.get("creator_pass_code"):
+        return "creator_pass"
+    if profile.get("creator_code_trial_code"):
+        return "creator_code"
+    if uid and uid in referred_user_ids:
+        return "referral"
+    return "organic"
+
 
 def build_audience_insights(
     rows: dict[str, list[dict[str, Any]]],
@@ -250,6 +309,35 @@ def build_audience_insights(
     workout_rows = rows.get("workouts") or []
     rc_rows = rows.get("revenuecat") or []
     sub_rows = rows.get("subscriptions") or []
+    saved_workout_rows = rows.get("saved_workouts") or []
+    referral_rows = rows.get("referrals") or []
+
+    users_with_saved_plan: set[str] = {
+        str(row.get("user_id") or "")
+        for row in saved_workout_rows
+        if row.get("user_id")
+    }
+    referred_user_ids: set[str] = {
+        str(row.get("referred_id") or "")
+        for row in referral_rows
+        if row.get("referred_id")
+    }
+    referral_code_counter: Counter = Counter(
+        str(row.get("code") or "").strip()
+        for row in referral_rows
+        if str(row.get("code") or "").strip()
+    )
+    creator_code_counter: Counter = Counter(
+        str(profile.get("creator_code_trial_code") or "").strip()
+        for profile in profiles
+        if str(profile.get("creator_code_trial_code") or "").strip()
+    )
+    creator_pass_counter: Counter = Counter(
+        str(profile.get("creator_pass_code") or "").strip()
+        for profile in profiles
+        if str(profile.get("creator_pass_code") or "").strip()
+    )
+    acquisition_channel_counter: Counter = Counter()
 
     # ── Signups ──────────────────────────────────────────────────────
     signup_times = [
@@ -381,7 +469,60 @@ def build_audience_insights(
     paying_users = subscription_counter.get("active", 0)
     trialing_users = subscription_counter.get("trialing", 0)
 
+    second_workout_users = sum(
+        1 for count in workouts_per_user.values() if count >= 2
+    )
+    plan_generated_users = sum(
+        1
+        for profile in profiles
+        if str(profile.get("id") or "") in users_with_saved_plan
+    )
+    trial_started_users = sum(
+        1
+        for profile in profiles
+        if (
+            str(profile.get("id") or "")
+            in {
+                uid
+                for uid, entry in sub_by_user.items()
+                if str(entry[1] or "").strip().lower() == "trialing"
+            }
+            or profile.get("creator_code_trial_code")
+            or profile.get("creator_pass_redeemed_at")
+        )
+    )
+
+    for profile in profiles:
+        acquisition_channel_counter[
+            _acquisition_channel(profile, referred_user_ids=referred_user_ids)
+        ] += 1
+
     total_users = len(profiles)
+    funnel_counts = {
+        "signed_up": total_users,
+        "onboarded": onboarded_users,
+        "plan_generated": plan_generated_users,
+        "trial_started": trial_started_users,
+        "first_workout_completed": activated_users,
+        "second_workout_completed": second_workout_users,
+        "paid_conversion": paying_users,
+    }
+    activation_funnel: list[dict[str, Any]] = []
+    previous_count = total_users
+    for step_key, step_label in _FUNNEL_STEPS:
+        count = funnel_counts[step_key]
+        activation_funnel.append(
+            _funnel_step(
+                step=step_key,
+                label=step_label,
+                count=count,
+                start_count=total_users,
+                previous_count=previous_count,
+            )
+        )
+        previous_count = count
+
+    attributed_users = total_users - acquisition_channel_counter.get("organic", 0)
 
     return {
         "available": True,
@@ -429,6 +570,15 @@ def build_audience_insights(
             for hour in range(24)
         ],
         "timezone_label": "ET",
+        "activation_funnel": activation_funnel,
+        "acquisition": {
+            "attributed_users": attributed_users,
+            "unattributed_users": acquisition_channel_counter.get("organic", 0),
+            "channels": _distribution(acquisition_channel_counter),
+            "referral_codes": _distribution(referral_code_counter)[:12],
+            "creator_code_trials": _distribution(creator_code_counter)[:12],
+            "creator_passes": _distribution(creator_pass_counter)[:12],
+        },
     }
 
 

@@ -306,6 +306,17 @@ export function getMonthlyPackage(offering: PurchasesOffering): PurchasesPackage
   );
 }
 
+/** True when the store product includes a free introductory period (e.g. 3-day trial). */
+export function packageHasIntroTrial(
+  packageToCheck: PurchasesPackage | null | undefined,
+): boolean {
+  const intro = packageToCheck?.product?.introPrice;
+  if (!intro) {
+    return false;
+  }
+  return intro.price === 0;
+}
+
 export async function getPaywallPackages(options?: { offeringId?: string | null }) {
   const offering = await getOfferingById(options?.offeringId ?? null);
   return {

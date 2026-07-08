@@ -111,9 +111,6 @@ def _build_converted_copy() -> tuple[str, str]:
 
 def fire_trial_pre_charge_reminders() -> int:
     """Send the 48h pre-charge push to every eligible trial. Returns count sent."""
-    # FitFo Pro no longer offers an intro free trial.
-    return 0
-
     sent = 0
     try:
         candidates = subscription_state.list_trials_in_pre_charge_window()
@@ -252,7 +249,15 @@ def start_scheduler() -> None:
         return
 
     sched = BackgroundScheduler(timezone="UTC", daemon=True)
-    # Pre-charge reminders disabled — FitFo Pro no longer has an intro free trial.
+    sched.add_job(
+        fire_trial_pre_charge_reminders,
+        trigger="interval",
+        minutes=15,
+        id="trial_pre_charge",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=300,
+    )
     sched.add_job(
         fire_trial_converted_confirmations,
         trigger="interval",
@@ -283,7 +288,7 @@ def start_scheduler() -> None:
     sched.start()
     _scheduler = sched
     _LOG.info(
-        "notification scheduler started (converted=5m, plans=5m, engagement=30m)"
+        "notification scheduler started (pre_charge=15m, converted=5m, plans=5m, engagement=30m)"
     )
 
 

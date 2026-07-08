@@ -66,6 +66,25 @@ interface AudienceInsights {
   workouts_by_day: KeyCount[];
   workouts_by_hour: KeyCount[];
   timezone_label: string;
+  activation_funnel: FunnelStep[];
+  acquisition: AcquisitionInsights;
+}
+
+interface FunnelStep {
+  step: string;
+  label: string;
+  count: number;
+  rate_from_start: number;
+  rate_from_previous: number;
+}
+
+interface AcquisitionInsights {
+  attributed_users: number;
+  unattributed_users: number;
+  channels: KeyCount[];
+  referral_codes: KeyCount[];
+  creator_code_trials: KeyCount[];
+  creator_passes: KeyCount[];
 }
 
 // ── Palette (validated via the dataviz six-checks against #151517) ──────
@@ -162,6 +181,15 @@ const EXPERIENCE_LABELS: Record<string, string> = {
   intermediate: "Intermediate",
   advanced: "Advanced",
 };
+
+const ACQUISITION_LABELS: Record<string, string> = {
+  organic: "Organic / unknown",
+  referral: "Friend referral",
+  creator_code: "Creator code trial",
+  creator_pass: "Creator pass",
+};
+
+const FUNNEL_HUE = "#5598e7";
 
 const DAY_FULL: Record<string, string> = {
   Mon: "Monday",
@@ -324,6 +352,48 @@ function Card({
 
 function EmptyNote() {
   return <p className="py-6 text-center text-xs text-text-muted">No data yet.</p>;
+}
+
+function ActivationFunnel({ steps }: { steps: FunnelStep[] }) {
+  const startCount = steps[0]?.count ?? 0;
+  if (startCount <= 0) {
+    return <EmptyNote />;
+  }
+
+  return (
+    <div className="space-y-4">
+      {steps.map((step, index) => {
+        const width = Math.max(4, pct(step.count, startCount));
+        return (
+          <div key={step.step}>
+            <div className="mb-1.5 flex items-baseline justify-between gap-3 text-sm">
+              <span className="text-text-secondary">
+                {index + 1}. {step.label}
+              </span>
+              <span className="shrink-0 tabular-nums text-text-primary">
+                {fmt(step.count)}{" "}
+                <span className="text-text-muted">
+                  ({step.rate_from_start}% of signups
+                  {index > 0 ? ` · ${step.rate_from_previous}% of prior step` : ""})
+                </span>
+              </span>
+            </div>
+            <div className="h-2 overflow-hidden rounded-full bg-white/5">
+              <div
+                className="h-full rounded-full transition-all"
+                style={{ width: `${width}%`, backgroundColor: FUNNEL_HUE }}
+              />
+            </div>
+          </div>
+        );
+      })}
+      <p className="text-[11px] leading-relaxed text-text-muted">
+        Paywall views and micro-step drop-off live in PostHog. This funnel uses
+        app database signals: onboarding, saved plans, trials, workouts, and paid
+        subscriptions.
+      </p>
+    </div>
+  );
 }
 
 // ── Stat tile ────────────────────────────────────────────────────────────
@@ -894,7 +964,43 @@ function buildHighlights(data: AudienceInsights): Highlight[] {
         <>
           <strong>{pct(t.activated_users, t.total_users)}%</strong> of all users have
           logged at least one workout ({fmt(t.activated_users)} of{" "}
-          {fmt(t.total_users)}).
+          {fmt(t.total_users)}). This is the north-star activation metric.
+        </>
+      ),
+    });
+  }
+
+  const firstWorkoutStep = data.activation_funnel?.find(
+    (step) => step.step === "first_workout_completed",
+  );
+  const secondWorkoutStep = data.activation_funnel?.find(
+    (step) => step.step === "second_workout_completed",
+  );
+  if (firstWorkoutStep && secondWorkoutStep && firstWorkoutStep.count > 0) {
+    items.push({
+      icon: TrendingUp,
+      text: (
+        <>
+          Of users who log a first workout,{" "}
+          <strong>
+            {pct(secondWorkoutStep.count, firstWorkoutStep.count)}%
+          </strong>{" "}
+          come back for a second ({fmt(secondWorkoutStep.count)} of{" "}
+          {fmt(firstWorkoutStep.count)}).
+        </>
+      ),
+    });
+  }
+
+  if (data.acquisition && t.total_users > 0) {
+    items.push({
+      icon: Target,
+      text: (
+        <>
+          <strong>{pct(data.acquisition.attributed_users, t.total_users)}%</strong>{" "}
+          of signups have creator or referral attribution (
+          {fmt(data.acquisition.attributed_users)} attributed ·{" "}
+          {fmt(data.acquisition.unattributed_users)} organic).
         </>
       ),
     });
@@ -1169,6 +1275,109 @@ export default function AdminAudiencePage() {
                   );
                 })}
               </ul>
+            </section>
+          ) : null}
+
+          {/* Activation funnel + acquisition */}
+          {data.activation_funnel?.length ? (
+            <section>
+              <h2 className="mb-4 text-[11px] font-bold uppercase tracking-[0.18em] text-text-muted">
+                Activation funnel
+              </h2>
+              <div className="grid gap-4 lg:grid-cols-2">
+                <Card
+                  title="Signup → paid"
+                  hint="database-backed funnel"
+                  table={{
+                    columns: ["Step", "Users"],
+                    rows: data.activation_funnel.map((step) => [
+                      step.label,
+                      `${fmt(step.count)} (${step.rate_from_start}%)`,
+                    ]),
+                  }}
+                >
+                  <ActivationFunnel steps={data.activation_funnel} />
+                </Card>
+                {data.acquisition ? (
+                  <Card
+                    title="Signup sources"
+                    hint={`${fmt(data.acquisition.attributed_users)} attributed`}
+                    table={{
+                      columns: ["Source", "Users"],
+                      rows: data.acquisition.channels.map((row) => [
+                        ACQUISITION_LABELS[row.key] ?? titleCase(row.key),
+                        fmt(row.count),
+                      ]),
+                    }}
+                  >
+                    <BarRows
+                      rows={data.acquisition.channels}
+                      labels={ACQUISITION_LABELS}
+                      color={USERS_HUE}
+                      total={t.total_users}
+                    />
+                  </Card>
+                ) : null}
+              </div>
+            </section>
+          ) : null}
+
+          {data.acquisition ? (
+            <section>
+              <h2 className="mb-4 text-[11px] font-bold uppercase tracking-[0.18em] text-text-muted">
+                Creator attribution
+              </h2>
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                <Card
+                  title="Top referral codes"
+                  hint="friend invites at signup"
+                  table={{
+                    columns: ["Code", "Signups"],
+                    rows: data.acquisition.referral_codes.map((row) => [
+                      row.key,
+                      fmt(row.count),
+                    ]),
+                  }}
+                >
+                  <BarRows
+                    rows={data.acquisition.referral_codes}
+                    color={USERS_HUE}
+                    total={data.acquisition.attributed_users || t.total_users}
+                  />
+                </Card>
+                <Card
+                  title="Top creator code trials"
+                  table={{
+                    columns: ["Code", "Users"],
+                    rows: data.acquisition.creator_code_trials.map((row) => [
+                      row.key,
+                      fmt(row.count),
+                    ]),
+                  }}
+                >
+                  <BarRows
+                    rows={data.acquisition.creator_code_trials}
+                    color={USERS_HUE}
+                    total={t.total_users}
+                  />
+                </Card>
+                <Card
+                  title="Top creator passes"
+                  table={{
+                    columns: ["Code", "Users"],
+                    rows: data.acquisition.creator_passes.map((row) => [
+                      row.key,
+                      fmt(row.count),
+                    ]),
+                  }}
+                >
+                  <BarRows
+                    rows={data.acquisition.creator_passes}
+                    color={USERS_HUE}
+                    total={t.total_users}
+                  />
+                </Card>
+              </div>
             </section>
           ) : null}
 

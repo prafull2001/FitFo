@@ -188,10 +188,70 @@ def test_hour_and_day_histograms_have_fixed_axes():
 
 def test_handles_empty_database():
     insights = build_audience_insights(
-        {"profiles": [], "onboarding": [], "workouts": [], "revenuecat": [], "subscriptions": []},
+        {
+            "profiles": [],
+            "onboarding": [],
+            "workouts": [],
+            "revenuecat": [],
+            "subscriptions": [],
+            "saved_workouts": [],
+            "referrals": [],
+        },
         now=NOW,
     )
     assert insights["totals"]["total_users"] == 0
     assert insights["totals"]["activated_users"] == 0
     assert len(insights["signups_by_week"]) == 12
     assert insights["available"] is True
+    assert len(insights["activation_funnel"]) == 7
+    assert insights["acquisition"]["attributed_users"] == 0
+
+
+def test_activation_funnel_and_acquisition():
+    rows = {
+        "profiles": [
+            _profile("a", 5),
+            _profile("b", 6, creator_code_trial_code="JACOB"),
+            _profile("c", 7),
+        ],
+        "onboarding": [
+            {"user_id": "a", "goals": ["build_muscle"], "experience_level": "beginner"},
+            {"user_id": "b", "goals": ["build_muscle"], "experience_level": "beginner"},
+        ],
+        "workouts": [
+            _workout("a", 2),
+            _workout("a", 3),
+            _workout("b", 1),
+        ],
+        "saved_workouts": [
+            {"user_id": "a"},
+            {"user_id": "b"},
+        ],
+        "referrals": [
+            {"code": "ARJUN-7QK2", "referred_id": "a"},
+        ],
+        "revenuecat": [
+            {"supabase_user_id": "b", "subscription_status": "trialing"},
+        ],
+        "subscriptions": [
+            {"user_id": "c", "status": "active", "updated_at": _iso(1)},
+        ],
+    }
+    insights = build_audience_insights(rows, now=NOW)
+    funnel = {step["step"]: step for step in insights["activation_funnel"]}
+
+    assert funnel["signed_up"]["count"] == 3
+    assert funnel["onboarded"]["count"] == 2
+    assert funnel["plan_generated"]["count"] == 2
+    assert funnel["first_workout_completed"]["count"] == 2
+    assert funnel["second_workout_completed"]["count"] == 1
+    assert funnel["paid_conversion"]["count"] == 1
+    assert funnel["trial_started"]["count"] >= 1
+
+    acquisition = insights["acquisition"]
+    channels = {row["key"]: row["count"] for row in acquisition["channels"]}
+    assert channels["referral"] == 1
+    assert channels["creator_code"] == 1
+    assert channels["organic"] == 1
+    assert acquisition["attributed_users"] == 2
+    assert acquisition["referral_codes"][0]["key"] == "ARJUN-7QK2"

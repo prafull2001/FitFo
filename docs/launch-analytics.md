@@ -92,3 +92,5 @@ Without keys, events no-op safely; pages still work.
 | `first_workout_logged` | `first_exercise_logged` |
 
 PostHog project: **FitFo / Default project** (id 407085) on `us.posthog.com`.
+
+**Growth / activation roadmap** (creator attribution, workout quality, churn, Activation Funnel dashboard): [`activation-analytics-roadmap.md`](./activation-analytics-roadmap.md).
