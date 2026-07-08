@@ -13,6 +13,7 @@ import {
   Volume2,
   VolumeX,
   Heart,
+  Bell,
 } from "lucide-react";
 import {
   ChatElement,
@@ -45,6 +46,12 @@ import {
 import { ClientRosterPicker } from "./ClientRosterPicker";
 import { FitfoChatEmptyState } from "./FitfoChatEmptyState";
 import { hideWhopChatEmptyState, whopChatHasMessages } from "@/lib/whopChatDom";
+import {
+  formatMessageDayDivider,
+  formatMessageTime,
+  messageDayKey,
+} from "@/lib/coachingChatFormat";
+import { useCoachingChatReminders } from "@/lib/coachingChatReminders";
 
 type WhopElementsHandle = ReturnType<typeof loadWhopElements>;
 
@@ -167,6 +174,7 @@ export function CoachMessagesPanel({
   const [showEmptyOverlay, setShowEmptyOverlay] = useState(true);
   const [openingDirectClientId, setOpeningDirectClientId] = useState<string | null>(null);
   const [localDmActivity, setLocalDmActivity] = useState<Map<string, string>>(() => new Map());
+  const { hasReminder, toggleReminder } = useCoachingChatReminders();
   const initialized = useRef(false);
   const openingClientRef = useRef<string | null>(null);
   const chatHostRef = useRef<HTMLDivElement | null>(null);
@@ -493,6 +501,7 @@ export function CoachMessagesPanel({
                       Boolean(room && room.id === activeRoomId);
                     const opening = openingDirectClientId === client.id;
                     const name = clientDisplayName(client);
+                    const reminded = hasReminder(client.id);
                     return (
                       <button
                         key={client.id}
@@ -507,6 +516,13 @@ export function CoachMessagesPanel({
                       >
                         <UserRound size={15} className={active ? "text-primary" : "text-text-muted"} />
                         <span className="flex-1 truncate">{name}</span>
+                        {reminded ? (
+                          <Bell
+                            size={14}
+                            className={`shrink-0 ${active ? "text-primary" : "text-amber-400"}`}
+                            aria-label="Reminder set"
+                          />
+                        ) : null}
                         {(client.unread_message_count ?? 0) > 0 ? (
                           <span className="rounded-full bg-primary px-1.5 py-0.5 text-[11px] font-semibold text-black">
                             {client.unread_message_count}
@@ -542,6 +558,8 @@ export function CoachMessagesPanel({
             }
             onThreadOpened={clearClientUnread}
             onMessageActivity={bumpDirectMessageActivity}
+            hasReminder={hasReminder(activeDirectClientId)}
+            onToggleReminder={() => toggleReminder(activeDirectClientId)}
           />
         ) : activeRoom && activeRoomIsSharedNative ? (
           <NativeRoomChat key={activeRoom.id} room={activeRoom} />
@@ -614,11 +632,16 @@ function roomRules(roomType: CoachChatRoom["room_type"]): string {
   return "Group chat";
 }
 
-function formatMessageTime(value: string | null): string {
-  if (!value) return "";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+function ChatDateDivider({ label }: { label: string }) {
+  return (
+    <div className="flex items-center gap-3 py-1">
+      <div className="h-px flex-1 bg-border-soft" />
+      <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+        {label}
+      </span>
+      <div className="h-px flex-1 bg-border-soft" />
+    </div>
+  );
 }
 
 function MessageLikeButton({
@@ -675,12 +698,16 @@ function DirectClientChat({
   onOpenProgram,
   onThreadOpened,
   onMessageActivity,
+  hasReminder,
+  onToggleReminder,
 }: {
   clientId: string;
   clientName: string;
   onOpenProgram?: () => void;
   onThreadOpened?: (clientId: string) => void;
   onMessageActivity?: (clientId: string) => void;
+  hasReminder: boolean;
+  onToggleReminder: () => void;
 }) {
   const [messages, setMessages] = useState<CoachRoomChatMessage[]>([]);
   const [meId, setMeId] = useState("");
@@ -768,16 +795,36 @@ function DirectClientChat({
               {onOpenProgram ? "Private thread · click name to edit program" : "Private direct thread"}
             </p>
           </div>
-          {onOpenProgram ? (
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
-              onClick={onOpenProgram}
-              className="shrink-0 rounded-full border border-border-soft px-3 py-1.5 text-[12px] font-semibold text-text-secondary transition hover:border-primary/40 hover:text-primary"
+              onClick={onToggleReminder}
+              title={hasReminder ? "Clear reminder" : "Remind me to come back to this thread"}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-semibold transition ${
+                hasReminder
+                  ? "border-amber-400/50 bg-amber-400/10 text-amber-300"
+                  : "border-border-soft text-text-secondary hover:border-amber-400/40 hover:text-amber-300"
+              }`}
             >
-              Edit program
+              <Bell size={13} className={hasReminder ? "fill-current" : undefined} />
+              {hasReminder ? "Reminder on" : "Remind me"}
             </button>
-          ) : null}
+            {onOpenProgram ? (
+              <button
+                type="button"
+                onClick={onOpenProgram}
+                className="rounded-full border border-border-soft px-3 py-1.5 text-[12px] font-semibold text-text-secondary transition hover:border-primary/40 hover:text-primary"
+              >
+                Edit program
+              </button>
+            ) : null}
+          </div>
         </div>
+        {hasReminder ? (
+          <p className="mt-2 text-[12px] text-amber-300/90">
+            Reminder set — come back to this thread when you can.
+          </p>
+        ) : null}
       </div>
 
       {loading ? (
@@ -802,42 +849,50 @@ function DirectClientChat({
               Send a private message — training updates, questions, and check-ins live here.
             </p>
           ) : (
-            messages.map((m) => {
+            messages.map((m, index) => {
               const mine = m.author.id === meId;
               const isCoach = Boolean(m.author.is_coach) || mine;
+              const dayKey = messageDayKey(m.created_at);
+              const prevDayKey = index > 0 ? messageDayKey(messages[index - 1]?.created_at ?? null) : null;
+              const showDivider = dayKey && dayKey !== prevDayKey;
               return (
-                <div key={m.id} className="flex items-start gap-2.5">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-muted text-[12px] font-bold text-text-secondary">
-                    {(m.author.name || "?").slice(0, 1).toUpperCase()}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`text-[13px] font-semibold ${
-                          isCoach ? "text-orange-400" : "text-text-primary"
-                        }`}
-                      >
-                        {mine ? "You" : m.author.name}
-                      </span>
-                      {isCoach ? (
-                        <span className="rounded bg-orange-400/15 px-1.5 py-px text-[9px] font-bold tracking-wider text-orange-400">
-                          COACH
-                        </span>
-                      ) : null}
-                      <span className="text-[11px] text-text-muted">
-                        {formatMessageTime(m.created_at)}
-                      </span>
+                <div key={m.id}>
+                  {showDivider ? (
+                    <ChatDateDivider label={formatMessageDayDivider(m.created_at)} />
+                  ) : null}
+                  <div className="flex items-start gap-2.5">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-muted text-[12px] font-bold text-text-secondary">
+                      {(m.author.name || "?").slice(0, 1).toUpperCase()}
                     </div>
-                    {m.content ? (
-                      <p className="whitespace-pre-wrap text-[14px] leading-relaxed text-text-secondary">
-                        {m.content}
-                      </p>
-                    ) : null}
-                    <div className="mt-1">
-                      <MessageLikeButton
-                        message={m}
-                        onChange={(patch) => patchMessageLike(m.id, patch)}
-                      />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`text-[13px] font-semibold ${
+                            isCoach ? "text-orange-400" : "text-text-primary"
+                          }`}
+                        >
+                          {mine ? "You" : m.author.name}
+                        </span>
+                        {isCoach ? (
+                          <span className="rounded bg-orange-400/15 px-1.5 py-px text-[9px] font-bold tracking-wider text-orange-400">
+                            COACH
+                          </span>
+                        ) : null}
+                        <span className="text-[11px] text-text-muted">
+                          {formatMessageTime(m.created_at)}
+                        </span>
+                      </div>
+                      {m.content ? (
+                        <p className="whitespace-pre-wrap text-[14px] leading-relaxed text-text-secondary">
+                          {m.content}
+                        </p>
+                      ) : null}
+                      <div className="mt-1">
+                        <MessageLikeButton
+                          message={m}
+                          onChange={(patch) => patchMessageLike(m.id, patch)}
+                        />
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1025,13 +1080,20 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
                 : "No messages yet."}
             </p>
           ) : (
-            messages.map((m) => {
+            messages.map((m, index) => {
               const mine = m.author.id === meId;
               const isCoach = Boolean(m.author.is_coach) || mine;
               const clientId = m.author.client_id;
               const isMuted = Boolean(clientId && mutedClientIds.has(clientId));
+              const dayKey = messageDayKey(m.created_at);
+              const prevDayKey = index > 0 ? messageDayKey(messages[index - 1]?.created_at ?? null) : null;
+              const showDivider = dayKey && dayKey !== prevDayKey;
               return (
-                <div key={m.id} className="group flex items-start gap-2.5">
+                <div key={m.id}>
+                  {showDivider ? (
+                    <ChatDateDivider label={formatMessageDayDivider(m.created_at)} />
+                  ) : null}
+                  <div className="group flex items-start gap-2.5">
                   <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-muted text-[12px] font-bold text-text-secondary">
                     {(m.author.name || "?").slice(0, 1).toUpperCase()}
                   </div>
@@ -1132,6 +1194,7 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
                         onChange={(patch) => patchMessageLike(m.id, patch)}
                       />
                     </div>
+                  </div>
                   </div>
                 </div>
               );
