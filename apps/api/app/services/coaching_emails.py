@@ -796,17 +796,19 @@ def send_account_ready_email(
     buyer_email: Optional[str],
     access_code: Optional[str],
     name: Optional[str] = None,
+    invoice_url: Optional[str] = None,
+    amount_label: Optional[str] = None,
     to_override: Optional[str] = None,
     subject_prefix: str = "",
 ) -> bool:
-    """\"Your account is ready\" email — access code + how to sign in and start.
+    """\"Your account is ready\" email — access code + pay link + how to sign in.
 
-    Sent when we comp/provision a 2:1 launch account ahead of the charge (e.g.
-    the Stripe payment is failing but we want the client training now; the card
-    on file gets billed when Stripe collects). ``to_override`` redirects the
-    fully rendered email to an internal inbox for preview; ``subject_prefix``
-    keeps those previews out of a single Gmail thread by making each subject
-    unique. Returns True only when Resend accepted it. Never raises.
+    Sent when we provision a 2:1 launch account for a past-due subscriber: they
+    get in immediately and can settle the open invoice via ``invoice_url`` when
+    ready. ``to_override`` redirects the fully rendered email to an internal
+    inbox for preview; ``subject_prefix`` keeps those previews out of a single
+    Gmail thread by making each subject unique. Returns True only when Resend
+    accepted it. Never raises.
     """
     if not buyer_email:
         return False
@@ -840,6 +842,19 @@ def send_account_ready_email(
           </ol>
         </div>"""
 
+    pay_block = ""
+    if invoice_url:
+        amount_phrase = (
+            f"your {_html.escape(amount_label)} balance"
+            if amount_label
+            else "your outstanding balance"
+        )
+        pay_block = _fitfo_body_paragraph(
+            f'<strong style="color:{_BRAND_TEXT};">Payment.</strong> '
+            f"When you're ready, pay {amount_phrase} using the button below — "
+            "you can update your card on Stripe's secure page if needed."
+        )
+
     html = _fitfo_email_shell(
         eyebrow="Account ready",
         title="Your FitFo account is set up",
@@ -850,20 +865,15 @@ def send_account_ready_email(
             )
             + code_block
             + steps_block
-            + _fitfo_body_paragraph(
-                f'<strong style="color:{_BRAND_TEXT};">Nothing to pay right now.</strong> '
-                "The card you have on file will be billed automatically — "
-                "you don't need to do anything."
-            )
+            + pay_block
             + _fitfo_body_html(
-                f'<strong style="color:{_BRAND_TEXT};">Already in the app?</strong> '
-                "You're all set — your access is active. Questions? Reply to this email or write "
+                f'<strong style="color:{_BRAND_TEXT};">Questions?</strong> Reply to this email or write '
                 f'<a href="mailto:support@fitfo.app" style="color:{_BRAND_ORANGE_BRIGHT};text-decoration:none;font-weight:600;">support@fitfo.app</a> '
                 "and we'll get you sorted within the hour."
             )
         ),
-        cta_href=_BRAND_APP_URL,
-        cta_label="Get the FitFo app",
+        cta_href=invoice_url or _BRAND_APP_URL,
+        cta_label="Pay & update card" if invoice_url else "Get the FitFo app",
         footer="FitFo · 2:1 Coaching with Jacob & Nuno",
     )
 
@@ -878,10 +888,14 @@ def send_account_ready_email(
             "1. Download the FitFo app from the App Store.",
             f"2. Create your account with this email ({(buyer_email or '').strip().lower()}).",
             "3. Enter your access code to unlock the Jacob & Nuno community.",
-            "Nothing to pay right now — the card on file will be billed automatically.",
-            "Questions? Reply to this email or write support@fitfo.app.",
         ]
     )
+    if invoice_url:
+        if amount_label:
+            plain_lines.append(f"Pay your {amount_label} balance here: {invoice_url}")
+        else:
+            plain_lines.append(f"Pay your outstanding balance here: {invoice_url}")
+    plain_lines.append("Questions? Reply to this email or write support@fitfo.app.")
 
     recipient = (to_override or "").strip() or buyer_email.strip().lower()
     subject = f"{subject_prefix}Your FitFo account is ready — access code inside"

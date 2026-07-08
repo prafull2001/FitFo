@@ -143,6 +143,8 @@ interface FailedPaymentsResponse {
   stripe_error: string | null;
 }
 
+const FAILED_PAYMENT_PREVIEW_TO = "arjunpkulkarni@gmail.com";
+
 interface BusinessAppMetrics {
   weekly_active_users: number | null;
   prior_weekly_active_users: number | null;
@@ -1348,10 +1350,10 @@ function FailedPaymentsSection({
   const previewAccountBlast = useCallback(async () => {
     if (rows.length === 0 || previewing) return;
     const confirmed = window.confirm(
-      `Send preview account-ready emails for all ${rows.length} ${
+      `Send preview emails for all ${rows.length} ${
         rows.length === 1 ? "person" : "people"
-      } to your inbox?\n\n` +
-        "No accounts are created — this only renders what each person would receive.",
+      } to ${FAILED_PAYMENT_PREVIEW_TO}?\n\n` +
+        "Each message shows the access code + pay link that person would get. No accounts are created.",
     );
     if (!confirmed) return;
 
@@ -1360,7 +1362,7 @@ function FailedPaymentsSection({
       const res = await fetch("/api/admin/business/failed-payments/account-blast/preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ to: FAILED_PAYMENT_PREVIEW_TO }),
       });
       const json = (await res.json().catch(() => null)) as
         | { candidates?: number; sent?: number; failed?: number; preview_to?: string; detail?: string }
@@ -1369,12 +1371,12 @@ function FailedPaymentsSection({
         throw new Error(json?.detail || `Failed (${res.status})`);
       }
       onNotice(
-        `Account preview sent: ${json?.sent ?? 0} of ${json?.candidates ?? rows.length} emails to ${
-          json?.preview_to ?? "your inbox"
+        `Preview send: ${json?.sent ?? 0} of ${json?.candidates ?? rows.length} emails sent to ${
+          json?.preview_to ?? FAILED_PAYMENT_PREVIEW_TO
         }.`,
       );
     } catch (err) {
-      onError(err instanceof Error ? err.message : "Account preview failed");
+      onError(err instanceof Error ? err.message : "Preview send failed");
     } finally {
       setPreviewing(false);
     }
@@ -1386,8 +1388,8 @@ function FailedPaymentsSection({
       `Create accounts and send access codes for all ${rows.length} ${
         rows.length === 1 ? "person" : "people"
       }?\n\n` +
-        "This provisions their lead row, marks them paid, mints/reuses their JN- code, " +
-        "reactivates entitlements, and emails each person individually.",
+        "Each person gets their access code, app sign-in steps, and a Stripe link to pay their open invoice. " +
+        "When they pay, they drop off this list automatically.",
     );
     if (!confirmed) return;
 
@@ -1435,6 +1437,9 @@ function FailedPaymentsSection({
           {stripeError ? (
             <p className="mt-0.5 text-xs text-amber-300/80">Stripe: {stripeError}</p>
           ) : null}
+          <p className="mt-0.5 text-xs text-text-muted">
+            Preview send delivers one email per row to {FAILED_PAYMENT_PREVIEW_TO}.
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -1449,9 +1454,10 @@ function FailedPaymentsSection({
             type="button"
             onClick={() => void previewAccountBlast()}
             disabled={loading || previewing || creatingAccounts || sending || rows.length === 0}
-            className="rounded-lg border border-border px-3 py-2 text-xs font-medium text-text-secondary hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50"
+            className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+            title={`Sends one preview email per person to ${FAILED_PAYMENT_PREVIEW_TO}`}
           >
-            {previewing ? "Previewing…" : `Preview accounts${rows.length > 0 ? ` (${rows.length})` : ""}`}
+            {previewing ? "Sending preview…" : `Preview send (${rows.length || 0})`}
           </button>
           <button
             type="button"

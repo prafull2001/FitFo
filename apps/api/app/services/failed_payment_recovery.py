@@ -1,8 +1,8 @@
 """Provision accounts for past-due subscribers ahead of the charge.
 
 When Stripe can't collect (card declined, billing hiccup) we don't want the
-client stuck outside the product — we build their account NOW and let the
-subscription's normal retry cycle bill the card on file when Stripe works.
+client stuck outside the product — we build their account NOW and email them
+their access code plus a Stripe hosted-invoice link so they can pay when ready.
 
 For every row in the failed-payments list this grants the full 2:1 launch
 account the paid webhook would have created:
@@ -14,8 +14,12 @@ account the paid webhook would have created:
   * mint / reuse their ``JN-`` community access code
   * flip any past-due/unpaid ``coaching_entitlements`` back to
     ``access_active`` so existing members are let back in immediately
-  * email each person their code + sign-in steps — one email per person, never
-    a shared thread
+  * email each person their code + sign-in steps + pay link — one email per
+    person, never a shared thread
+
+When they pay via the Stripe invoice link, ``invoice.payment_succeeded`` marks
+entitlements active and they drop off the failed-payments list automatically
+(Stripe only lists past-due/unpaid subs).
 
 Preview mode renders the exact same per-person emails but sends every one to
 an internal inbox (unique subjects so Gmail can't collapse them into one
@@ -31,7 +35,7 @@ from typing import Any, Dict, List, Mapping, Optional
 
 from app.services import coaching_2on1_launch as launch
 from app.services import coaching_emails
-from app.services.admin_business import list_failed_payments
+from app.services.admin_business import _open_invoice_details, list_failed_payments
 from app.services.coaching_db import get_coaching_supabase
 
 _LOG = logging.getLogger(__name__)
@@ -52,6 +56,20 @@ _PREVIEW_PLACEHOLDER_CODE = "JN-SAMPLE"
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _invoice_details_for_row(row: Mapping[str, Any]) -> tuple[Optional[str], Optional[str]]:
+    """Hosted invoice URL + amount label for a failed-payment row."""
+    invoice_url = row.get("invoice_url")
+    amount_label = row.get("amount_label")
+    if not invoice_url:
+        details = _open_invoice_details(row.get("stripe_subscription_id"))
+        invoice_url = details.get("invoice_url")
+        amount_label = amount_label or details.get("amount_label")
+    return (
+        str(invoice_url).strip() if invoice_url else None,
+        str(amount_label).strip() if amount_label else None,
+    )
 
 
 def _find_lead(
@@ -245,12 +263,15 @@ def run_account_grant_blast(*, limit: Optional[int] = None) -> Dict[str, Any]:
         outcome = grant_account(row)
         if outcome["granted"]:
             granted += 1
+        invoice_url, amount_label = _invoice_details_for_row(row)
         ok = False
         if outcome["access_code"]:
             ok = coaching_emails.send_account_ready_email(
                 buyer_email=outcome["email"],
                 access_code=outcome["access_code"],
                 name=outcome.get("name"),
+                invoice_url=invoice_url,
+                amount_label=amount_label,
             )
         if ok:
             sent += 1
@@ -301,6 +322,7 @@ def run_account_grant_preview(
     for row in rows:
         email = str(row.get("email") or "").strip().lower()
         subscription_id = (str(row.get("stripe_subscription_id") or "").strip()) or None
+        invoice_url, amount_label = _invoice_details_for_row(row)
         code: Optional[str] = None
         name: Optional[str] = None
         if supa is not None:
@@ -312,6 +334,8 @@ def run_account_grant_preview(
             buyer_email=email,
             access_code=code or _PREVIEW_PLACEHOLDER_CODE,
             name=name,
+            invoice_url=invoice_url,
+            amount_label=amount_label,
             to_override=recipient,
             subject_prefix=f"[Preview — {email} · {secrets.token_hex(2)}] ",
         )

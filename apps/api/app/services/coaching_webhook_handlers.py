@@ -459,6 +459,73 @@ def _release_roster_for_lapsed_subscription(subscription_id: str) -> None:
         )
 
 
+def _reactivate_subscription_after_payment(invoice: Mapping[str, Any]) -> None:
+    """Mark entitlements paid once Stripe collects on a past-due subscription.
+
+    Failed-payments recovery may comp access ahead of the charge; when the client
+    pays via the hosted invoice link, flip DB rows back to active so they leave
+    the admin failed-payments list on the next refresh (Stripe drops past-due
+    subs as soon as the invoice clears).
+    """
+    sub_id = invoice.get("subscription")
+    amount_paid = int(invoice.get("amount_paid") or 0)
+    if not sub_id or amount_paid <= 0:
+        return
+
+    supa = get_coaching_supabase()
+    now = _now_iso()
+    try:
+        supa.table("coaching_entitlements").update(
+            {
+                "status": "active",
+                "access_active": True,
+                "revoked_at": None,
+                "updated_at": now,
+            }
+        ).eq("stripe_subscription_id", sub_id).in_("status", ["past_due", "unpaid"]).execute()
+    except Exception:
+        _LOG.warning(
+            "reactivate after payment failed sub=%s",
+            sub_id,
+            exc_info=True,
+        )
+
+    # Confirm the 2:1 lead row is paid (idempotent with recovery comp).
+    try:
+        rows = (
+            supa.table("coaching_2on1_presale_leads")
+            .select("phone, email")
+            .eq("launch_subscription_id", sub_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if not rows:
+            return
+        from app.services import coaching_2on1_launch as launch
+
+        raw_email = (
+            invoice.get("customer_email")
+            or rows[0].get("email")
+            or ""
+        )
+        email = str(raw_email).strip().lower() or None
+        phone = str(rows[0].get("phone") or "").strip()
+        if len(phone) >= 7:
+            launch.record_launch_paid(
+                phone=phone,
+                subscription_id=str(sub_id),
+                email=email,
+            )
+    except Exception:
+        _LOG.warning(
+            "launch paid stamp after payment failed sub=%s",
+            sub_id,
+            exc_info=True,
+        )
+
+
 def _update_by_subscription(
     subscription: Mapping[str, Any], *, status: str, access_active: bool
 ) -> None:
@@ -628,6 +695,7 @@ def handle_stripe_event(event: Mapping[str, Any]) -> None:
             mapped = stripe_status
         _update_by_subscription(obj, status=mapped, access_active=active)
     elif event_type == "invoice.payment_succeeded":
+        _reactivate_subscription_after_payment(obj)
         # The launch-day charge activates a reservation (and records its money).
         activated = _fulfill_subscription_payment(obj)
         from app.services import coaching_public
