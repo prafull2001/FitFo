@@ -69,6 +69,8 @@ import type {
   WorkoutRow,
   CoachingClientMe,
   CoachingIntakeSubmission,
+  ClientNutrition,
+  NutritionLogEntry,
 } from "../types";
 
 import Constants from "expo-constants";
@@ -1849,6 +1851,70 @@ export async function submitCoachingCheckin(
     accessToken,
     body: JSON.stringify(body),
   });
+}
+
+// ── Nutrition ────────────────────────────────────────────────────────────
+
+export async function getClientNutrition(
+  accessToken: string,
+  opts: { onDate?: string } = {},
+): Promise<ClientNutrition> {
+  const query = opts.onDate ? `?on_date=${encodeURIComponent(opts.onDate)}` : "";
+  return request<ClientNutrition>(`/coaching/client/nutrition${query}`, {
+    method: "GET",
+    accessToken,
+  });
+}
+
+export interface NutritionLogInput {
+  date?: string;
+  meal_name?: string;
+  meal_type?: string;
+  food_id?: string;
+  food_name?: string;
+  portion_g?: number;
+  portion_label?: string;
+  calories?: number;
+  protein_g?: number;
+  carbs_g?: number;
+  fat_g?: number;
+  notes?: string;
+}
+
+export async function logClientNutrition(
+  accessToken: string,
+  entry: NutritionLogInput,
+): Promise<{ ok: boolean; log: NutritionLogEntry }> {
+  return request<{ ok: boolean; log: NutritionLogEntry }>("/coaching/client/nutrition/log", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify(entry),
+  });
+}
+
+export async function deleteClientNutritionLog(
+  accessToken: string,
+  logId: string,
+): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(
+    `/coaching/client/nutrition/log/${encodeURIComponent(logId)}`,
+    {
+      method: "DELETE",
+      accessToken,
+    },
+  );
+}
+
+export async function generateClientMealPlan(
+  accessToken: string,
+): Promise<{ status: string; job_id?: string; reason?: string }> {
+  return request<{ status: string; job_id?: string; reason?: string }>(
+    "/coaching/client/nutrition/generate-plan",
+    {
+      method: "POST",
+      accessToken,
+    },
+  );
 }
 
 export async function fetchLiftLatestSnapshot(

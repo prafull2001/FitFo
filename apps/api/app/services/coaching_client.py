@@ -670,6 +670,19 @@ def get_me(profile_id: str, *, my_username: Optional[str] = None) -> Dict[str, A
         or []
     )
 
+    # Cheap read of persisted daily targets (no compute here — the Nutrition tab
+    # calls /coaching/client/nutrition which lazily computes + persists them).
+    nutrition_targets = (
+        get_coaching_supabase()
+        .table("coaching_nutrition_targets")
+        .select("calories, protein_g, carbs_g, fat_g, water_oz, steps, meals_per_day")
+        .eq("client_id", cid)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+
     return {
         "linked": True,
         "my_username": my_username,
@@ -688,6 +701,7 @@ def get_me(profile_id: str, *, my_username: Optional[str] = None) -> Dict[str, A
         "current_week": _current_week(program),
         "recent_sessions": sessions,
         "recent_checkins": checkins,
+        "nutrition_targets": nutrition_targets[0] if nutrition_targets else None,
     }
 
 
