@@ -516,7 +516,7 @@ const createStyles = (mode: ThemeMode) => {
       paddingTop: COACHING_PAGE.padTop,
       gap: COACHING_PAGE.gap,
     },
-    contentEmbedded: { paddingTop: 0 },
+    contentEmbedded: { paddingTop: 18 },
     center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10 },
     loadingText: { fontFamily: F.medium, fontSize: 13, color: c.textMuted },
     card: {

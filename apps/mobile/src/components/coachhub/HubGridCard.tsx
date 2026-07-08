@@ -214,7 +214,7 @@ function createStyles(mode: ThemeMode) {
       borderColor: "rgba(255,255,255,0.28)",
     },
     title: {
-      fontFamily: F.bold,
+      fontFamily: F.semiBold,
       fontSize: 17,
       letterSpacing: -0.35,
       color: c.textPrimary,

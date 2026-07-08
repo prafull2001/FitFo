@@ -54,6 +54,78 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+_GENERIC_COMMUNITY_NAME = "Coaching Community"
+_LAUNCH_COMMUNITY_NAME = "Jacob & Nuno"
+_DUO_COACH_HANDLES = frozenset({"jacob", "nuno", "jacoboestreichercoaching", "nunoliftz"})
+
+
+def _coach_is_jacob_nuno_duo(coach: Dict[str, Any]) -> bool:
+    handle = (coach.get("handle") or "").strip().lower()
+    return handle in _DUO_COACH_HANDLES
+
+
+def _is_generic_default_community(row: Dict[str, Any]) -> bool:
+    return bool(row.get("is_default")) and (
+        (row.get("name") or "").strip() == _GENERIC_COMMUNITY_NAME
+    )
+
+
+def _community_dedupe_rank(row: Dict[str, Any]) -> tuple[int, str]:
+    """Lower is better when picking one community from a duplicate set."""
+    name = (row.get("name") or "").strip().lower()
+    if name == _LAUNCH_COMMUNITY_NAME.lower():
+        return (0, name)
+    if "&" in name:
+        return (1, name)
+    if not _is_generic_default_community(row):
+        return (2, name)
+    return (3, name)
+
+
+def filter_communities_for_admin_claim_codes(
+    communities: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """Collapse duplicate entrance targets for admin claim-code minting."""
+    if not communities:
+        return []
+
+    by_coach: dict[str, List[Dict[str, Any]]] = {}
+    for row in communities:
+        coach_id = str(row.get("coach_id") or "")
+        by_coach.setdefault(coach_id, []).append(row)
+
+    per_coach_kept: List[Dict[str, Any]] = []
+    for rows in by_coach.values():
+        if len(rows) == 1:
+            per_coach_kept.append(rows[0])
+            continue
+        preferred = [row for row in rows if not _is_generic_default_community(row)]
+        per_coach_kept.extend(preferred or [rows[0]])
+
+    jn_rows = [
+        row for row in per_coach_kept if _coach_is_jacob_nuno_duo(row.get("coach") or {})
+    ]
+    other_rows = [
+        row
+        for row in per_coach_kept
+        if not _coach_is_jacob_nuno_duo(row.get("coach") or {})
+    ]
+
+    if len(jn_rows) <= 1:
+        kept = per_coach_kept
+    else:
+        canonical = min(jn_rows, key=_community_dedupe_rank)
+        kept = other_rows + [canonical]
+
+    kept.sort(
+        key=lambda row: (
+            (row.get("name") or "").lower(),
+            str(row.get("id") or ""),
+        )
+    )
+    return kept
+
+
 def get_default_community(coach_id: str) -> Optional[Dict[str, Any]]:
     """Return the coach's default community, or None if not created yet."""
     supa = get_coaching_supabase()
@@ -162,7 +234,7 @@ def list_active_communities_for_admin() -> List[Dict[str, Any]]:
                 },
             }
         )
-    return out
+    return filter_communities_for_admin_claim_codes(out)
 
 
 def resolve_entitlement_community(

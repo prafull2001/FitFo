@@ -18,6 +18,7 @@ const TRIAL_PRE_CHARGE_NOTIFICATION_KIND = "trial-pre-charge-48h";
 const TRIAL_CONVERTED_NOTIFICATION_KIND = "trial-converted";
 const V2_LAUNCH_WINBACK_NOTIFICATION_KIND = "v2-launch-winback";
 const V2_LAUNCH_BROADCAST_NOTIFICATION_KIND = "v2-launch-broadcast";
+const COACHING_LOG_REMINDER_NOTIFICATION_KIND = "coaching-log-reminder";
 
 type EngagementNotificationScreen = "import" | "workouts" | "library" | "coach";
 
@@ -296,6 +297,17 @@ export function inboxItemFromPushPayload(args: {
       title: title || "Recovery tip",
       body: body || "Stretch, hydrate, and refuel after your session.",
       action: { type: "recovery" },
+    };
+  }
+
+  if (kind === COACHING_LOG_REMINDER_NOTIFICATION_KIND) {
+    return {
+      id: `coaching-log-reminder-${Date.now()}`,
+      dedupeKey: "coaching-log-reminder",
+      category: "workout",
+      title: title || "Log today's workout",
+      body: body || "Log your workout so your coach can see your progress.",
+      action: { type: "tab", tab: "saved" },
     };
   }
 

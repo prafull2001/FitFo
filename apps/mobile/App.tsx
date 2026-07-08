@@ -215,6 +215,7 @@ import {
   sendOtp,
   startFreeAccess,
   submitCoachingIntake,
+  syncDeviceTimezone,
   syncRevenueCatUser,
   logRevenueCatSyncError,
   updateCompletedWorkout,
@@ -292,7 +293,11 @@ import { canSaveMoreWorkouts, FREE_SAVED_WORKOUTS } from "./src/lib/freemium";
 import {
   recordGeneratedWorkoutSignature,
 } from "./src/lib/quickStart/generatedWorkoutHistory";
-import type { GeneratedQuickStartWorkout } from "./src/lib/quickStart/workoutGenerator";
+import {
+  generateQuickStartWorkout,
+  type GeneratedQuickStartWorkout,
+  type QuickStartWorkoutType,
+} from "./src/lib/quickStart/workoutGenerator";
 import { computeFitFoWorkoutScore } from "./src/lib/fitfoWorkoutScore";
 import {
   buildCompletedWorkoutRequest,
@@ -1412,6 +1417,9 @@ export default function App() {
       return;
     }
     void syncExpoPushTokenWithBackend(accessToken);
+    // Sync timezone even when push is denied — the server streak buckets days
+    // by profiles.timezone and falls back to UTC when it's unset.
+    void syncDeviceTimezone(accessToken).catch(() => {});
   }, [isAuthReady, accessToken, currentUser?.id]);
 
   useEffect(() => {
@@ -5710,19 +5718,20 @@ export default function App() {
     [currentUser?.id, handleStartSession, scheduleAddWorkoutCleanup],
   );
 
+  const handleStartQuickStartFromHub = useCallback(
+    (workoutType: QuickStartWorkoutType) => {
+      handleStartGeneratedTodayWorkout(
+        generateQuickStartWorkout({ workoutType }),
+      );
+    },
+    [handleStartGeneratedTodayWorkout],
+  );
+
   const handleStartQuickWorkoutFromHub = useCallback(() => {
-    if (completedWorkouts.length === 0) {
-      handleOpenAddWorkout();
-      return;
-    }
     handleStartGeneratedTodayWorkout(
       buildActivationQuickWorkout(completedWorkouts),
     );
-  }, [
-    completedWorkouts,
-    handleOpenAddWorkout,
-    handleStartGeneratedTodayWorkout,
-  ]);
+  }, [completedWorkouts, handleStartGeneratedTodayWorkout]);
 
   const handleStartNextFromCelebration = useCallback(() => {
     if (!workoutCelebration?.nextWorkoutOffer) {
@@ -7545,12 +7554,14 @@ export default function App() {
     }
 
     const discardedCoachKey = String(activeSession.startedAt);
-    if (currentUser?.id) {
-      void clearStoredActiveSession(currentUser.id);
-    }
+    const userId = currentUser?.id;
+    activeSessionRef.current = null;
     setActiveSession(null);
     setIsActiveWorkoutVisible(false);
     void LiveWorkoutActivity.end();
+    if (userId) {
+      void clearStoredActiveSession(userId);
+    }
     setCoachMessagesByStartedAt((prev) => {
       if (!(discardedCoachKey in prev)) {
         return prev;
@@ -7559,6 +7570,52 @@ export default function App() {
       return rest;
     });
   }, [activeSession, currentUser?.id]);
+
+  const replaceActiveWorkoutWithRoutine = useCallback(
+    (routine: SavedRoutinePreview, source: WorkoutAnalyticsSource) => {
+      if (!activeSession) {
+        return;
+      }
+
+      const discardedCoachKey = String(activeSession.startedAt);
+      activeSessionRef.current = null;
+      if (currentUser?.id) {
+        void clearStoredActiveSession(currentUser.id);
+      }
+      void LiveWorkoutActivity.end();
+      setCoachMessagesByStartedAt((prev) => {
+        if (!(discardedCoachKey in prev)) {
+          return prev;
+        }
+        const { [discardedCoachKey]: _removed, ...rest } = prev;
+        return rest;
+      });
+      handleStartSession(routine, source);
+    },
+    [activeSession, currentUser?.id, handleStartSession],
+  );
+
+  const handleSwapActiveWorkout = useCallback(
+    (routine: SavedRoutinePreview) => {
+      replaceActiveWorkoutWithRoutine(routine, "hub_library");
+    },
+    [replaceActiveWorkoutWithRoutine],
+  );
+
+  const handleSwapToQuickStart = useCallback(
+    (workoutType: QuickStartWorkoutType) => {
+      if (!activeSession) {
+        return;
+      }
+      const generated = generateQuickStartWorkout({ workoutType });
+      void recordGeneratedWorkoutSignature(currentUser?.id, generated.signature);
+      replaceActiveWorkoutWithRoutine(
+        createTodayWorkoutRoutinePreview(generated),
+        "quick_start",
+      );
+    },
+    [activeSession, currentUser?.id, replaceActiveWorkoutWithRoutine],
+  );
 
   useEffect(() => {
     const maybeOpenActiveWorkout = (url: string | null | undefined) => {
@@ -8326,6 +8383,9 @@ export default function App() {
           onResumeWorkout={handleResumeActiveWorkout}
           onDiscardWorkout={handleDiscardActiveWorkout}
           onEndWorkout={handleEndWorkoutFromHub}
+          onSwapWorkout={handleSwapActiveWorkout}
+          onSwapQuickStart={handleSwapToQuickStart}
+          onStartQuickStart={handleStartQuickStartFromHub}
           onRetry={() => {
             if (accessToken) {
               void loadSavedWorkouts(accessToken);
@@ -8614,6 +8674,7 @@ export default function App() {
     if (tab === "charts") {
       return currentUser ? (
         <ProgressChartsScreen
+          accessToken={accessToken}
           bodyWeightError={bodyWeightEntriesError}
           completedWorkouts={completedWorkouts}
           error={bodyWeightEntriesError || completedWorkoutsError}

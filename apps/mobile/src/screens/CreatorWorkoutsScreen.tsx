@@ -756,7 +756,7 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
     coachingListHeaderPad: {
       gap: 14,
       paddingHorizontal: COACHING_PAGE.padH,
-      paddingTop: 2,
+      paddingTop: 18,
       paddingBottom: 2,
     },
     coachingBrowseRow: {

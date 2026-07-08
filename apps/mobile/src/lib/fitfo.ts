@@ -155,6 +155,13 @@ function titleCaseWord(word: string): string {
   return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
 }
 
+function titleCaseToken(token: string): string {
+  return token
+    .split("/")
+    .map((part) => titleCaseWord(part))
+    .join("/");
+}
+
 export function titleCase(value: string | null | undefined): string {
   if (!value) {
     return "";
@@ -163,7 +170,7 @@ export function titleCase(value: string | null | undefined): string {
     .trim()
     .split(/\s+/)
     .filter(Boolean)
-    .map(titleCaseWord)
+    .map(titleCaseToken)
     .join(" ");
 }
 

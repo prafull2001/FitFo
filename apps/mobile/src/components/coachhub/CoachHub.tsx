@@ -610,7 +610,7 @@ function createStyles(mode: ThemeMode) {
       borderColor: c.borderSoft,
     },
     chipActive: { backgroundColor: c.primary, borderColor: c.primary },
-    chipText: { fontFamily: F.bold, fontSize: 13, color: c.textSecondary, maxWidth: 160 },
+    chipText: { fontFamily: F.semiBold, fontSize: 13, color: c.textSecondary, maxWidth: 160 },
     chipTextActive: { color: mode === "dark" ? "#1a1208" : "#fff" },
     gridRow: {
       flexDirection: "row",
@@ -646,7 +646,7 @@ function createStyles(mode: ThemeMode) {
     },
     linkTitle: {
       flex: 1,
-      fontFamily: F.bold,
+      fontFamily: F.semiBold,
       fontSize: 15,
       color: c.textPrimary,
     },
@@ -684,7 +684,7 @@ function createStyles(mode: ThemeMode) {
       backgroundColor: mode === "dark" ? "rgba(255,255,255,0.06)" : "rgba(18,18,18,0.05)",
     },
     membershipText: {
-      fontFamily: F.bold,
+      fontFamily: F.semiBold,
       fontSize: 14,
       color: c.textPrimary,
     },

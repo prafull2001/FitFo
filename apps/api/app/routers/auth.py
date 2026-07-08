@@ -42,6 +42,8 @@ from app.schemas.auth import (
     ResetPasswordRequest,
     RegisterExpoPushTokenRequest,
     RegisterExpoPushTokenResponse,
+    UpdateTimezoneRequest,
+    UpdateTimezoneResponse,
     SaveInstagramHandleRequest,
     SaveInstagramHandleResponse,
     StartFreeAccessResponse,
@@ -1677,6 +1679,26 @@ def register_expo_push_token(
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Failed to register push token: {exc}"
+        ) from exc
+
+
+@router.post("/timezone", response_model=UpdateTimezoneResponse)
+def update_timezone(
+    body: UpdateTimezoneRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> UpdateTimezoneResponse:
+    """Persist the device timezone regardless of push permission so streak
+    day bucketing on the server matches the user's local calendar."""
+    try:
+        supabase_db.update_profile_timezone(profile_id, body.timezone)
+        return UpdateTimezoneResponse(ok=True)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to update timezone: {exc}"
         ) from exc
 
 

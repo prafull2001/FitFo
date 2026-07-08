@@ -56,14 +56,6 @@ const TIMEFRAMES: Choice[] = [
   { label: "No deadline", value: "no_deadline" },
 ];
 
-const PROGRAM_COMMITMENT: Choice[] = [
-  { label: "4 weeks", value: "four_weeks" },
-  { label: "8 weeks", value: "eight_weeks" },
-  { label: "10 weeks", value: "ten_weeks" },
-  { label: "12 weeks", value: "twelve_weeks" },
-  { label: "Ongoing", value: "ongoing_coaching" },
-];
-
 const EXPERIENCE: Choice[] = [
   { label: "New (0–3 months)", value: "zero_to_three_months" },
   { label: "Beginner (3–12 months)", value: "three_to_twelve_months" },
@@ -269,7 +261,7 @@ const SECTION_HUB: {
   sub: string;
   icon: keyof typeof Ionicons.glyphMap;
 }[] = [
-  { label: "Goals", sub: "Main goal, success, timeframe", icon: "flag-outline" },
+  { label: "Goals", sub: "Main goal, success, timeline", icon: "flag-outline" },
   { label: "Training background", sub: "Experience and consistency", icon: "barbell-outline" },
   { label: "Schedule & split", sub: "Days, session length, split", icon: "calendar-outline" },
   { label: "Equipment & exercises", sub: "What you can use and avoid", icon: "construct-outline" },
@@ -279,8 +271,8 @@ const SECTION_HUB: {
 
 const STEP_COPY: { title: string; subtitle: string }[] = [
   {
-    title: "Start with the destination.",
-    subtitle: "These answers give your coach a clear target to program toward.",
+    title: "Your goals",
+    subtitle: "Pick a goal, describe success, and choose a timeline.",
   },
   {
     title: "Your training background.",
@@ -306,6 +298,19 @@ const STEP_COPY: { title: string; subtitle: string }[] = [
 
 function labelFor(choices: Choice[], value: string): string {
   return choices.find((choice) => choice.value === value)?.label ?? value;
+}
+
+function timeframeToProgramCommitment(timeframe: string): string | undefined {
+  switch (timeframe) {
+    case "8_12_weeks":
+      return "twelve_weeks";
+    case "3_6_months":
+    case "6_plus_months":
+    case "no_deadline":
+      return "ongoing_coaching";
+    default:
+      return undefined;
+  }
 }
 
 function ChoiceGrid({
@@ -389,15 +394,17 @@ function QuestionSection({
   optional = false,
   children,
   styles,
+  flat = false,
 }: {
   label?: string;
   hint?: string;
   optional?: boolean;
   children: React.ReactNode;
   styles: ReturnType<typeof createStyles>;
+  flat?: boolean;
 }) {
   return (
-    <View style={styles.questionSection}>
+    <View style={flat ? styles.questionSectionFlat : styles.questionSection}>
       {label ? (
         <View style={styles.questionHeader}>
           <Text style={styles.question}>{label}</Text>
@@ -432,7 +439,7 @@ function Field({
   value: string;
 }) {
   return (
-    <QuestionSection label={label} hint={hint} optional={optional} styles={styles}>
+    <QuestionSection label={label} hint={hint} optional={optional} flat styles={styles}>
       <TextInput
         keyboardType={keyboardType}
         multiline={multiline}
@@ -551,11 +558,24 @@ export function CoachingIntakeCard({
   // the whole wizard.
   const [showHub, setShowHub] = useState(false);
   const [fromHub, setFromHub] = useState(false);
+  // Keep the optional "second focus" collapsed by default so the goals step
+  // isn't a wall of chips; expands on tap or when an answer already exists.
+  const [showSecondFocus, setShowSecondFocus] = useState(false);
   const [form, setForm] = useState<IntakeForm>(EMPTY_FORM);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLoadingIntake, setIsLoadingIntake] = useState(false);
   const didForcePrefillRef = useRef(false);
+  const autoAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearAutoAdvance = () => {
+    if (autoAdvanceTimerRef.current) {
+      clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => () => clearAutoAdvance(), []);
 
   const hydrateForm = async (options: { fromOnboarding: boolean; loadSaved: boolean }) => {
     let next = mergeIntakeFormPrefill(
@@ -619,55 +639,97 @@ export function CoachingIntakeCard({
     }
   };
 
-  const updateForm = <Key extends keyof IntakeForm>(key: Key, value: IntakeForm[Key]) => {
-    setForm((current) => ({ ...current, [key]: value }));
-    setError(null);
+  const updateForm = <Key extends keyof IntakeForm>(
+    key: Key,
+    value: IntakeForm[Key],
+    options?: { autoAdvance?: boolean },
+  ) => {
+    patchForm({ [key]: value } as Partial<IntakeForm>, options);
   };
 
-  const validateStepIndex = (index: number): string | null => {
+  const validateStepIndex = (index: number, formState: IntakeForm = form): string | null => {
     if (index === 0) {
-      if (!form.primaryGoal || !intakeText(form.goalDetail) || !form.goalTimeframe) {
-        return "Tell us your goal, what success looks like, and your timeframe.";
+      if (!formState.primaryGoal) {
+        return "Pick your main goal.";
+      }
+      if (!intakeText(formState.goalDetail)) {
+        return "Describe what success looks like for you.";
+      }
+      if (!formState.goalTimeframe) {
+        return "Pick a timeframe.";
       }
     }
     if (index === 1) {
-      if (!form.experienceLevel) {
+      if (!formState.experienceLevel) {
         return "Choose your training experience level.";
       }
     }
     if (index === 2) {
-      if (form.trainingDays.length === 0 || !form.sessionLength) {
+      if (formState.trainingDays.length === 0 || !formState.sessionLength) {
         return "Choose your available days and session length.";
       }
-      if (!form.currentSplit) {
+      if (!formState.currentSplit) {
         return "Tell us what split you follow now.";
       }
-      if (form.currentSplit === "custom" && !intakeText(form.customSplitNotes)) {
+      if (formState.currentSplit === "custom" && !intakeText(formState.customSplitNotes)) {
         return "Describe your custom split so we can program around it.";
       }
-      if (!form.keepCurrentSplit) {
+      if (!formState.keepCurrentSplit) {
         return "Let us know if you want to keep your current split.";
       }
     }
     if (index === 3) {
-      if (form.equipment.length === 0) {
+      if (formState.equipment.length === 0) {
         return "Choose the equipment you can reliably use.";
       }
     }
     if (index === 4) {
-      const missingSeverity = form.painFlags.filter(
-        (flag) => flag !== "none" && !form.painSeverity[flag],
+      const missingSeverity = formState.painFlags.filter(
+        (flag) => flag !== "none" && !formState.painSeverity[flag],
       );
       if (missingSeverity.length > 0) {
         return "Rate how serious each pain issue is so your program handles it correctly.";
       }
     }
     if (index === 5) {
-      if (!form.cardioPreference) {
+      if (!formState.cardioPreference) {
         return "Choose how you want to handle cardio.";
       }
     }
     return null;
+  };
+
+  const scheduleAutoAdvance = (nextForm: IntakeForm) => {
+    if (fromHub || showHub || isSubmitting) {
+      return;
+    }
+    clearAutoAdvance();
+    autoAdvanceTimerRef.current = setTimeout(() => {
+      if (validateStepIndex(step, nextForm)) {
+        return;
+      }
+      if (step >= 5) {
+        return;
+      }
+      Keyboard.dismiss();
+      let next = step + 1;
+      while (next < 5 && getFirstIncompleteIntakeStep(nextForm) > next) {
+        next += 1;
+      }
+      setStep(next);
+      setError(null);
+    }, 420);
+  };
+
+  const patchForm = (patch: Partial<IntakeForm>, options?: { autoAdvance?: boolean }) => {
+    setForm((current) => {
+      const next = { ...current, ...patch };
+      if (options?.autoAdvance) {
+        scheduleAutoAdvance(next);
+      }
+      return next;
+    });
+    setError(null);
   };
 
   const validateStep = (): string | null => validateStepIndex(step);
@@ -715,7 +777,10 @@ export function CoachingIntakeCard({
         extra_notes: intakeText(form.extraNotes) || undefined,
         extra: {
           secondary_goal: form.secondaryGoal || undefined,
-          program_commitment: form.programCommitment || undefined,
+          program_commitment:
+            form.programCommitment ||
+            timeframeToProgramCommitment(form.goalTimeframe) ||
+            undefined,
           recent_consistency: form.recentConsistency || undefined,
           intensity_comfort: form.intensityComfort || undefined,
           days_per_week: form.daysPerWeek || undefined,
@@ -794,17 +859,17 @@ export function CoachingIntakeCard({
 
   const setTrainingDays = (days: string[]) => {
     setForm((current) => {
-      // Keep the days/week answer in step with the picked days unless the
-      // client explicitly chose a different number.
       const autoSynced =
         !current.daysPerWeek || current.daysPerWeek === String(current.trainingDays.length);
       const clamped = Math.max(2, Math.min(6, days.length));
-      return {
+      const next = {
         ...current,
         trainingDays: days,
         daysPerWeek:
           autoSynced && days.length > 0 ? String(clamped) : current.daysPerWeek,
       };
+      scheduleAutoAdvance(next);
+      return next;
     });
     setError(null);
   };
@@ -815,7 +880,11 @@ export function CoachingIntakeCard({
       const severity = Object.fromEntries(
         Object.entries(current.painSeverity).filter(([flag]) => active.includes(flag)),
       );
-      return { ...current, painFlags: flags, painSeverity: severity };
+      const next = { ...current, painFlags: flags, painSeverity: severity };
+      if (active.length === 0 && flags.includes("none")) {
+        scheduleAutoAdvance(next);
+      }
+      return next;
     });
     setError(null);
   };
@@ -824,62 +893,72 @@ export function CoachingIntakeCard({
     if (step === 0) {
       return (
         <>
-          <QuestionSection label="What's your main goal?" styles={styles}>
+          <QuestionSection label="What's your main goal?" flat styles={styles}>
             <ChoiceGrid
               choices={GOALS}
               onChange={(value) => {
                 const goal = value as string;
-                updateForm("primaryGoal", goal);
-                if (form.secondaryGoal === goal) {
-                  updateForm("secondaryGoal", "");
-                }
+                patchForm({
+                  primaryGoal: goal,
+                  secondaryGoal: form.secondaryGoal === goal ? "" : form.secondaryGoal,
+                });
               }}
               selected={form.primaryGoal}
               styles={styles}
             />
           </QuestionSection>
           {form.primaryGoal ? (
-            <QuestionSection
-              label="Anything else you're chasing?"
-              hint="A second focus shapes your rep ranges and exercise mix."
-              optional
-              styles={styles}
-            >
-              <ChoiceGrid
-                choices={GOALS.filter((g) => g.value !== form.primaryGoal)}
-                onChange={(value) =>
-                  updateForm(
-                    "secondaryGoal",
-                    form.secondaryGoal === value ? "" : (value as string),
-                  )
-                }
-                selected={form.secondaryGoal}
+            showSecondFocus || form.secondaryGoal ? (
+              <QuestionSection
+                label="Anything else you're chasing?"
+                hint="Optional second focus."
+                optional
+                flat
                 styles={styles}
-              />
-            </QuestionSection>
+              >
+                <ChoiceGrid
+                  choices={GOALS.filter((g) => g.value !== form.primaryGoal)}
+                  onChange={(value) =>
+                    updateForm(
+                      "secondaryGoal",
+                      form.secondaryGoal === value ? "" : (value as string),
+                    )
+                  }
+                  selected={form.secondaryGoal}
+                  styles={styles}
+                />
+              </QuestionSection>
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Add a second focus"
+                onPress={() => setShowSecondFocus(true)}
+                style={({ pressed }) => [
+                  styles.addFocusButton,
+                  pressed ? styles.addFocusButtonPressed : null,
+                ]}
+              >
+                <Ionicons color={theme.colors.primary} name="add" size={16} />
+                <Text style={styles.addFocusText}>Add a second focus (optional)</Text>
+              </Pressable>
+            )
           ) : null}
           <Field
-            label="What would success look like for you?"
-            hint="Be specific — numbers, dates, and how you want to look or perform."
+            label="What would success look like?"
+            hint="Numbers, dates, or how you want to look or perform."
             multiline
             onChangeText={(value) => updateForm("goalDetail", value)}
-            placeholder="e.g. hit a 225 lb bench, lose 20 lb by summer, fill out my shirts."
+            placeholder="e.g. 225 lb bench, lose 20 lb by summer, fill out my shirts."
             styles={styles}
             value={form.goalDetail}
           />
-          <QuestionSection label="What's your timeframe?" styles={styles}>
+          <QuestionSection label="When do you want to get there?" flat styles={styles}>
             <ChoiceGrid
               choices={TIMEFRAMES}
-              onChange={(value) => updateForm("goalTimeframe", value as string)}
+              onChange={(value) =>
+                updateForm("goalTimeframe", value as string, { autoAdvance: true })
+              }
               selected={form.goalTimeframe}
-              styles={styles}
-            />
-          </QuestionSection>
-          <QuestionSection label="How long will you commit to a program?" styles={styles}>
-            <ChoiceGrid
-              choices={PROGRAM_COMMITMENT}
-              onChange={(value) => updateForm("programCommitment", value as string)}
-              selected={form.programCommitment}
               styles={styles}
             />
           </QuestionSection>
@@ -889,18 +968,22 @@ export function CoachingIntakeCard({
     if (step === 1) {
       return (
         <>
-          <QuestionSection label="How long have you been training?" styles={styles}>
+          <QuestionSection label="How long have you been training?" flat styles={styles}>
             <ChoiceGrid
               choices={EXPERIENCE}
-              onChange={(value) => updateForm("experienceLevel", value as string)}
+              onChange={(value) =>
+                updateForm("experienceLevel", value as string, { autoAdvance: true })
+              }
               selected={form.experienceLevel}
               styles={styles}
               variant="list"
             />
           </QuestionSection>
           <QuestionSection
-            label="How often have you actually trained lately?"
-            hint="Anywhere counts — not just workouts logged in this app."
+            label="How often have you trained lately?"
+            hint="Anywhere counts — not just workouts logged here."
+            optional
+            flat
             styles={styles}
           >
             <ChoiceGrid
@@ -910,7 +993,7 @@ export function CoachingIntakeCard({
               styles={styles}
             />
           </QuestionSection>
-          <QuestionSection label="How hard can you push a set?" styles={styles}>
+          <QuestionSection label="How hard can you push a set?" optional flat styles={styles}>
             <ChoiceGrid
               choices={INTENSITY_COMFORT}
               onChange={(value) => updateForm("intensityComfort", value as string)}
@@ -923,9 +1006,13 @@ export function CoachingIntakeCard({
       );
     }
     if (step === 2) {
+      const showDaysPerWeek =
+        form.trainingDays.length === 0 ||
+        !form.daysPerWeek ||
+        form.daysPerWeek !== String(Math.max(2, Math.min(6, form.trainingDays.length)));
       return (
         <>
-          <QuestionSection label="Which days can you reliably train?" styles={styles}>
+          <QuestionSection label="Which days can you train?" flat styles={styles}>
             <ChoiceGrid
               choices={DAYS}
               multiselect
@@ -935,16 +1022,18 @@ export function CoachingIntakeCard({
               variant="compact"
             />
           </QuestionSection>
-          <QuestionSection label="How many days per week?" styles={styles}>
-            <ChoiceGrid
-              choices={DAYS_PER_WEEK}
-              onChange={(value) => updateForm("daysPerWeek", value as string)}
-              selected={form.daysPerWeek}
-              styles={styles}
-              variant="compact"
-            />
-          </QuestionSection>
-          <QuestionSection label="Time per session?" styles={styles}>
+          {showDaysPerWeek ? (
+            <QuestionSection label="How many days per week?" flat styles={styles}>
+              <ChoiceGrid
+                choices={DAYS_PER_WEEK}
+                onChange={(value) => updateForm("daysPerWeek", value as string)}
+                selected={form.daysPerWeek}
+                styles={styles}
+                variant="compact"
+              />
+            </QuestionSection>
+          ) : null}
+          <QuestionSection label="How long per session?" flat styles={styles}>
             <ChoiceGrid
               choices={SESSION_LENGTH}
               onChange={(value) => updateForm("sessionLength", value as string)}
@@ -952,7 +1041,7 @@ export function CoachingIntakeCard({
               styles={styles}
             />
           </QuestionSection>
-          <QuestionSection label="What split are you running now?" styles={styles}>
+          <QuestionSection label="What split are you on now?" flat styles={styles}>
             <ChoiceGrid
               choices={TRAINING_SPLIT}
               onChange={(value) => updateForm("currentSplit", value as string)}
@@ -970,10 +1059,12 @@ export function CoachingIntakeCard({
               value={form.customSplitNotes}
             />
           ) : null}
-          <QuestionSection label="Keep this split, or start fresh?" styles={styles}>
+          <QuestionSection label="Keep this split or try something new?" flat styles={styles}>
             <ChoiceGrid
               choices={KEEP_CURRENT_SPLIT}
-              onChange={(value) => updateForm("keepCurrentSplit", value as string)}
+              onChange={(value) =>
+                updateForm("keepCurrentSplit", value as string, { autoAdvance: true })
+              }
               selected={form.keepCurrentSplit}
               styles={styles}
               variant="list"
@@ -985,7 +1076,7 @@ export function CoachingIntakeCard({
     if (step === 3) {
       return (
         <>
-          <QuestionSection label="What equipment can you use consistently?" styles={styles}>
+          <QuestionSection label="What equipment do you have?" flat styles={styles}>
             <ChoiceGrid
               choices={EQUIPMENT}
               multiselect
@@ -995,9 +1086,10 @@ export function CoachingIntakeCard({
             />
           </QuestionSection>
           <QuestionSection
-            label="Any exercises you want to avoid?"
-            hint="We'll program a substitute in the same movement pattern."
+            label="Exercises to avoid?"
+            hint="We'll swap in a similar movement."
             optional
+            flat
             styles={styles}
           >
             <ChoiceGrid
@@ -1014,7 +1106,7 @@ export function CoachingIntakeCard({
     if (step === 4) {
       return (
         <>
-          <QuestionSection label="Body stats" optional styles={styles}>
+          <QuestionSection label="Body stats" optional flat styles={styles}>
             <View style={styles.statRow}>
               <View style={styles.statField}>
                 <Text style={styles.statLabel}>Height (in)</Text>
@@ -1051,7 +1143,7 @@ export function CoachingIntakeCard({
               </View>
             </View>
           </QuestionSection>
-          <QuestionSection label="How much sleep do you get?" styles={styles}>
+          <QuestionSection label="Sleep most nights?" optional flat styles={styles}>
             <ChoiceGrid
               choices={SLEEP}
               onChange={(value) => updateForm("sleep", value as string)}
@@ -1059,7 +1151,7 @@ export function CoachingIntakeCard({
               styles={styles}
             />
           </QuestionSection>
-          <QuestionSection label="Current stress level?" styles={styles}>
+          <QuestionSection label="Stress level?" optional flat styles={styles}>
             <ChoiceGrid
               choices={STRESS}
               onChange={(value) => updateForm("stress", value as string)}
@@ -1067,7 +1159,7 @@ export function CoachingIntakeCard({
               styles={styles}
             />
           </QuestionSection>
-          <QuestionSection label="How does soreness usually treat you?" styles={styles}>
+          <QuestionSection label="Soreness?" optional flat styles={styles}>
             <ChoiceGrid
               choices={SORENESS}
               onChange={(value) => updateForm("soreness", value as string)}
@@ -1075,7 +1167,7 @@ export function CoachingIntakeCard({
               styles={styles}
             />
           </QuestionSection>
-          <QuestionSection label="Any pain or joint issues?" styles={styles}>
+          <QuestionSection label="Any pain or joint issues?" flat styles={styles}>
             <ChoiceGrid
               choices={PAIN_FLAGS}
               multiselect
@@ -1087,8 +1179,8 @@ export function CoachingIntakeCard({
           {selectedPainFlags.map((flag) => (
             <QuestionSection
               key={flag}
-              label={`How serious is the ${labelFor(PAIN_FLAGS, flag).toLowerCase()} issue?`}
-              hint="Mild issues keep the lift with coaching cues; serious ones get a safer variation."
+              label={`${labelFor(PAIN_FLAGS, flag)} — how serious?`}
+              flat
               styles={styles}
             >
               <ChoiceGrid
@@ -1118,9 +1210,10 @@ export function CoachingIntakeCard({
     return (
       <>
         <QuestionSection
-          label="Any weak points to bring up?"
-          hint="Pick up to 3 — they get extra sets and priority placement."
+          label="Weak points to prioritize?"
+          hint="Pick up to 3."
           optional
+          flat
           styles={styles}
         >
           <ChoiceGrid
@@ -1137,15 +1230,17 @@ export function CoachingIntakeCard({
             styles={styles}
           />
         </QuestionSection>
-        <QuestionSection label="Cardio preference?" styles={styles}>
+        <QuestionSection label="Cardio preference?" flat styles={styles}>
           <ChoiceGrid
             choices={CARDIO_PREFERENCE}
-            onChange={(value) => updateForm("cardioPreference", value as string)}
+            onChange={(value) =>
+              updateForm("cardioPreference", value as string, { autoAdvance: false })
+            }
             selected={form.cardioPreference}
             styles={styles}
           />
         </QuestionSection>
-        <QuestionSection label="Steps per day right now?" styles={styles}>
+        <QuestionSection label="Steps per day?" optional flat styles={styles}>
           <ChoiceGrid
             choices={CURRENT_STEPS}
             onChange={(value) => updateForm("currentSteps", value as string)}
@@ -1154,7 +1249,7 @@ export function CoachingIntakeCard({
             variant="compact"
           />
         </QuestionSection>
-        <QuestionSection label="Want nutrition support?" styles={styles}>
+        <QuestionSection label="Nutrition support?" optional flat styles={styles}>
           <ChoiceGrid
             choices={NUTRITION}
             onChange={(value) => updateForm("nutritionSupport", value as string)}
@@ -1196,22 +1291,29 @@ export function CoachingIntakeCard({
     </View>
   );
 
-  const renderStepContent = () => (
+  const renderStepContent = (compact = false) => (
     <>
-      <Text style={styles.modalTitle}>{stepCopy.title}</Text>
-      <Text style={styles.modalSubtitle}>{stepCopy.subtitle}</Text>
+      {!compact ? (
+        <>
+          <Text style={styles.modalTitle}>{stepCopy.title}</Text>
+          <Text style={styles.modalSubtitle}>{stepCopy.subtitle}</Text>
+        </>
+      ) : (
+        <Text style={styles.stepHint}>{stepCopy.subtitle}</Text>
+      )}
       <View style={styles.questions}>{stepBody}</View>
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
     </>
   );
 
   const renderFooter = () => (
     <View
       style={[
-        styles.actions,
+        styles.footerWrap,
         { paddingBottom: Math.max(14, insets.bottom + (Platform.OS === "ios" ? 8 : 0)) },
       ]}
     >
+      {error ? <Text style={styles.errorTextInline}>{error}</Text> : null}
+      <View style={styles.actions}>
       {fromHub ? (
         <Pressable
           accessibilityLabel="Back to all sections"
@@ -1229,6 +1331,7 @@ export function CoachingIntakeCard({
           accessibilityRole="button"
           disabled={isSubmitting}
           onPress={() => {
+            clearAutoAdvance();
             setStep((current) => current - 1);
             setError(null);
           }}
@@ -1269,6 +1372,7 @@ export function CoachingIntakeCard({
           />
         ) : null}
       </Pressable>
+      </View>
     </View>
   );
 
@@ -1342,9 +1446,11 @@ export function CoachingIntakeCard({
         }
         style={styles.completeCard}
       >
-        <View style={styles.completeIcon}>
-          <Ionicons color={theme.colors.surface} name="checkmark" size={21} />
-        </View>
+        {isPlanUpdate ? null : (
+          <View style={styles.completeIcon}>
+            <Ionicons color={theme.colors.surface} name="checkmark" size={21} />
+          </View>
+        )}
         <View style={styles.completeCopy}>
           <Text style={styles.cardEyebrow}>
             {isPlanUpdate ? "UPDATE YOUR PLAN" : "BRIEF RECEIVED"}
@@ -1402,12 +1508,12 @@ export function CoachingIntakeCard({
             {renderProgressRow()}
             <ScrollView
               style={styles.modalScroll}
-              contentContainerStyle={styles.modalBody}
+              contentContainerStyle={styles.modalBodyBlocking}
               keyboardDismissMode="on-drag"
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
             >
-              {renderStepContent()}
+              {renderStepContent(true)}
             </ScrollView>
             {renderFooter()}
           </View>
@@ -1491,7 +1597,7 @@ export function CoachingIntakeCard({
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
             >
-              {showHub ? renderHub() : renderStepContent()}
+              {showHub ? renderHub() : renderStepContent(false)}
             </ScrollView>
             {showHub ? renderHubFooter() : renderFooter()}
           </View>
@@ -1639,7 +1745,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     editButton: {
       marginTop: 14,
-      alignSelf: "flex-start",
+      alignSelf: "flex-end",
       flexDirection: "row",
       alignItems: "center",
       gap: 6,
@@ -1679,6 +1785,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 20,
       color: theme.colors.textSecondary,
       marginTop: 8,
+      marginBottom: 4,
+    },
+    stepHint: {
+      color: theme.colors.textSecondary,
+      fontFamily: F.regular,
+      fontSize: 14,
+      lineHeight: 20,
+      marginTop: 4,
     },
     loadingWrap: {
       flex: 1,
@@ -1737,7 +1851,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       gap: 5,
       paddingHorizontal: 20,
-      marginTop: 16,
+      marginTop: 12,
+      marginBottom: 4,
     },
     progressSegment: {
       flex: 1,
@@ -1750,6 +1865,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingHorizontal: 20,
       paddingTop: 22,
       paddingBottom: 22,
+      gap: 0,
+    },
+    modalBodyBlocking: {
+      paddingHorizontal: 20,
+      paddingTop: 12,
+      paddingBottom: 16,
       gap: 0,
     },
     modalTitle: {
@@ -1769,41 +1890,66 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 20,
       marginTop: 8,
     },
-    questions: { gap: 12, marginTop: 14 },
-    hubList: { gap: 10, marginTop: 16, marginBottom: 12 },
+    questions: { gap: 14, marginTop: 10 },
+    addFocusButton: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      alignSelf: "flex-start",
+      paddingVertical: 8,
+      paddingHorizontal: 12,
+      borderRadius: 10,
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 111, 34, 0.08)" : "rgba(71, 88, 240, 0.06)",
+    },
+    addFocusButtonPressed: { opacity: 0.7 },
+    addFocusText: {
+      color: theme.colors.primary,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+      fontSize: 13,
+    },
+    hubList: { gap: 6, marginTop: 18, marginBottom: 12 },
     hubItem: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 12,
-      borderRadius: 18,
-      padding: 14,
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "rgba(18, 18, 18, 0.06)",
+      gap: 14,
+      borderRadius: 16,
+      paddingVertical: 12,
+      paddingHorizontal: 12,
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.04)" : theme.colors.surface,
     },
-    hubItemPressed: { opacity: 0.85, transform: [{ scale: 0.992 }] },
+    hubItemPressed: {
+      opacity: 0.9,
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.07)" : theme.colors.surfaceMuted,
+    },
     hubIcon: {
-      width: 38,
-      height: 38,
-      borderRadius: 12,
+      width: 36,
+      height: 36,
+      borderRadius: 11,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor:
-        theme.mode === "dark" ? "rgba(255, 111, 34, 0.14)" : "rgba(71, 88, 240, 0.10)",
+        theme.mode === "dark" ? "rgba(255, 111, 34, 0.10)" : "rgba(71, 88, 240, 0.08)",
     },
     hubItemCopy: { flex: 1, gap: 2 },
     hubItemTitle: {
       color: theme.colors.textPrimary,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      fontSize: 15.5,
+      fontWeight: "700",
+      fontSize: 15,
       letterSpacing: -0.2,
     },
     hubItemSub: {
-      color: theme.colors.textSecondary,
+      color: theme.colors.textMuted,
       fontFamily: F.regular,
       fontSize: 12.5,
       lineHeight: 17,
+    },
+    questionSectionFlat: {
+      gap: 8,
     },
     questionSection: {
       borderRadius: 18,
@@ -1941,6 +2087,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     fieldMultiline: { minHeight: 86 },
     fieldPlaceholder: { color: theme.colors.textMuted },
+    errorTextInline: {
+      color: theme.colors.error,
+      fontFamily: F.semiBold,
+      fontSize: 13,
+      lineHeight: 18,
+      paddingHorizontal: 20,
+      paddingBottom: 8,
+    },
     errorText: {
       color: theme.colors.error,
       fontFamily: "Satoshi-Bold",
@@ -1951,16 +2105,19 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderRadius: 14,
       backgroundColor: theme.colors.errorSoft,
     },
+    footerWrap: {
+      flexShrink: 0,
+      borderTopWidth: 1,
+      borderTopColor: theme.mode === "dark" ? theme.colors.borderSoft : "rgba(18, 18, 18, 0.08)",
+    },
     actions: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
       gap: 12,
       flexShrink: 0,
-      borderTopWidth: 1,
-      borderTopColor: theme.mode === "dark" ? theme.colors.borderSoft : "rgba(18, 18, 18, 0.08)",
       paddingHorizontal: 20,
-      paddingTop: 14,
+      paddingTop: 12,
       paddingBottom: Platform.OS === "ios" ? 28 : 18,
     },
     backButton: {

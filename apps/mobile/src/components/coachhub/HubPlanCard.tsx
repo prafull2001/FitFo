@@ -183,7 +183,7 @@ function createStyles(mode: ThemeMode) {
       backgroundColor: mode === "dark" ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.10)",
     },
     title: {
-      fontFamily: F.bold,
+      fontFamily: F.semiBold,
       fontSize: 18,
       letterSpacing: -0.4,
       color: c.textPrimary,

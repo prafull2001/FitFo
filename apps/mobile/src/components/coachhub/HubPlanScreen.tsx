@@ -179,9 +179,6 @@ export function HubPlanScreen({
       >
         {awaitingCoachReview ? (
           <View style={s.waitingCard}>
-            <View style={s.waitingIcon}>
-              <Ionicons name="hourglass-outline" size={22} color={c.primary} />
-            </View>
             <Text style={s.waitingTitle}>
               {planDelivery?.status === "pending_review"
                 ? "Your coach is reviewing your plan"
@@ -191,8 +188,6 @@ export function HubPlanScreen({
               {planDelivery?.status === "pending_review"
                 ? `${coachName} is reviewing your program now. You'll get a notification when it's ready to train.`
                 : `${coachName} is building your program from your questionnaire. Check back soon.`}
-              {" "}
-              Need to change something? Update your questionnaire below — your coach will review the new plan.
             </Text>
           </View>
         ) : null}
@@ -310,13 +305,11 @@ export function HubPlanScreen({
         ) : null}
 
         {onSubmitIntake && onLoadIntake ? (
-          <View style={s.section}>
-            {changePending || awaitingCoachReview ? (
+          <View style={s.intakeSection}>
+            {changePending && !awaitingCoachReview ? (
               <View style={s.pendingNote}>
                 <Ionicons name="time-outline" size={16} color={c.primary} />
-                <Text style={s.pendingText}>
-                  {awaitingCoachReview ? "Waiting for coach approval" : "Update in progress"}
-                </Text>
+                <Text style={s.pendingText}>Update in progress</Text>
               </View>
             ) : null}
             <CoachingIntakeCard
@@ -368,7 +361,7 @@ function createStyles(mode: ThemeMode) {
     container: { flex: 1, backgroundColor: c.background },
     embeddedHeader: {
       paddingHorizontal: COACHING_PAGE.padH,
-      paddingTop: 4,
+      paddingTop: 18,
     },
     header: {
       flexDirection: "row",
@@ -383,13 +376,14 @@ function createStyles(mode: ThemeMode) {
     iconBtn: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
     headerTitle: { flex: 1, textAlign: "center", fontFamily: F.bold, fontSize: 18, color: c.textPrimary },
     scroll: { flex: 1 },
-    content: { paddingHorizontal: COACHING_PAGE.padH, paddingTop: 16, gap: COACHING_PAGE.gap },
-    contentEmbedded: { paddingTop: 0 },
+    content: { paddingHorizontal: COACHING_PAGE.padH, paddingTop: 20, gap: 16 },
+    contentEmbedded: { paddingTop: 4 },
     section: {
       ...shared.card,
       ...shared.cardMuted,
       gap: 14,
     },
+    intakeSection: { gap: 12 },
     sectionHead: { gap: 3 },
     sectionTitleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
     eyebrow: shared.eyebrow,
@@ -497,28 +491,24 @@ function createStyles(mode: ThemeMode) {
     },
     changeError: { fontFamily: F.medium, fontSize: 12, color: c.error },
     waitingCard: {
-      ...shared.card,
-      gap: 10,
+      gap: 5,
       alignItems: "flex-start",
-    },
-    waitingIcon: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
-      backgroundColor: mode === "dark" ? "rgba(255,111,34,0.12)" : "rgba(71,88,240,0.08)",
-      alignItems: "center",
-      justifyContent: "center",
+      borderRadius: 14,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: c.borderSoft,
+      paddingHorizontal: 14,
+      paddingVertical: 13,
     },
     waitingTitle: {
       fontFamily: F.bold,
-      fontSize: 18,
+      fontSize: 14,
       color: c.textPrimary,
     },
     waitingBody: {
       fontFamily: F.regular,
-      fontSize: 14,
-      lineHeight: 21,
-      color: c.textSecondary,
+      fontSize: 12,
+      lineHeight: 17,
+      color: c.textMuted,
     },
     empty: {
       ...shared.card,
