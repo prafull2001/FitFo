@@ -863,10 +863,21 @@ def end_subscription_trial_now(subscription_id: str) -> Dict[str, Any]:
 # ─── Webhook verification (used in Slice 4) ──────────────────────────────
 
 
+def webhook_secret() -> Optional[str]:
+    return _env("COACHING_STRIPE_WEBHOOK_SECRET")
+
+
 def construct_event(payload: bytes, signature: str) -> Dict[str, Any]:
     """Verify a Connect webhook signature and return the parsed event."""
     stripe = _stripe()
-    secret = _env("COACHING_STRIPE_WEBHOOK_SECRET")
+    secret = webhook_secret()
     if not secret:
         raise StripeNotConfiguredError("COACHING_STRIPE_WEBHOOK_SECRET is not set.")
-    return stripe.Webhook.construct_event(payload, signature, secret)
+    event = stripe.Webhook.construct_event(payload, signature, secret)
+    # Handlers expect a plain dict (see test_stripe_construct_event). The Stripe
+    # SDK returns StripeObject instances whose nested fields are also objects.
+    if hasattr(event, "to_dict"):
+        return event.to_dict()
+    if isinstance(event, dict):
+        return event
+    return dict(event)

@@ -182,12 +182,16 @@ def billing_diagnostics() -> Dict[str, Any]:
 
     sk = stripe_billing.secret_key()
     pk = stripe_billing.publishable_key()
+    whsec = stripe_billing.webhook_secret()
     return {
         "configured": stripe_billing.is_configured(),
         "secret_mode": stripe_billing._key_mode(sk),
         "publishable_mode": stripe_billing._key_mode(pk),
         "publishable_last4": _mask(pk),
         "secret_last4": _mask(sk),
+        "webhook_secret_configured": bool(whsec),
+        "webhook_secret_last4": _mask(whsec),
+        "webhook_url": "https://api.fitfo.app/coaching/webhooks/stripe",
         "mode_mismatch": stripe_billing.key_mode_mismatch(),
         "stripe_account_id": stripe_billing.account_id(),
         "api_version": "2025-03-31.basil",

@@ -791,6 +791,115 @@ def send_2on1_launch_welcome(
         return False
 
 
+def send_account_ready_email(
+    *,
+    buyer_email: Optional[str],
+    access_code: Optional[str],
+    name: Optional[str] = None,
+    to_override: Optional[str] = None,
+    subject_prefix: str = "",
+) -> bool:
+    """\"Your account is ready\" email — access code + how to sign in and start.
+
+    Sent when we comp/provision a 2:1 launch account ahead of the charge (e.g.
+    the Stripe payment is failing but we want the client training now; the card
+    on file gets billed when Stripe collects). ``to_override`` redirects the
+    fully rendered email to an internal inbox for preview; ``subject_prefix``
+    keeps those previews out of a single Gmail thread by making each subject
+    unique. Returns True only when Resend accepted it. Never raises.
+    """
+    if not buyer_email:
+        return False
+    if not email_send.email_configured():
+        _LOG.info("account ready email skipped: RESEND_API_KEY not configured")
+        return False
+
+    first = (name or "").strip().split(" ")[0] if name else ""
+    greeting = f"Hey {_html.escape(first)}," if first else "Hey,"
+    code = _html.escape((access_code or "").strip())
+
+    code_block = ""
+    if code:
+        code_block = f"""
+        <div style="margin-top:20px;">
+          <p style="margin:0 0 8px 0;font-size:13px;color:{_BRAND_TEXT_MUTED};">Your access code</p>
+          <div style="font-family:'SF Mono',Menlo,Consolas,monospace;font-size:28px;
+                      font-weight:700;letter-spacing:4px;color:{_BRAND_TEXT};background:{_BRAND_BG};
+                      border:1px solid {_BRAND_CARD_BORDER};border-radius:12px;padding:16px;text-align:center;">{code}</div>
+        </div>"""
+
+    email_esc = _html.escape((buyer_email or "").strip().lower())
+    steps_block = f"""
+        <div style="margin-top:20px;">
+          <p style="margin:0 0 10px 0;font-size:12px;font-weight:700;letter-spacing:0.12em;
+                    text-transform:uppercase;color:{_BRAND_ORANGE_BRIGHT};">Get started</p>
+          <ol style="margin:0;padding-left:20px;font-size:15px;line-height:1.7;color:{_BRAND_TEXT_SECONDARY};">
+            <li>Download the <strong style="color:{_BRAND_TEXT};">FitFo</strong> app from the App Store.</li>
+            <li>Create your account with this email (<strong style="color:{_BRAND_TEXT};">{email_esc}</strong>).</li>
+            <li>Enter your access code to unlock the Jacob &amp; Nuno community.</li>
+          </ol>
+        </div>"""
+
+    html = _fitfo_email_shell(
+        eyebrow="Account ready",
+        title="Your FitFo account is set up",
+        body_html=(
+            _fitfo_body_paragraph(
+                f"{greeting} your spot in 2:1 Coaching with Jacob &amp; Nuno is locked in "
+                "and your account is ready. Here's your access code and how to get started."
+            )
+            + code_block
+            + steps_block
+            + _fitfo_body_paragraph(
+                f'<strong style="color:{_BRAND_TEXT};">Nothing to pay right now.</strong> '
+                "The card you have on file will be billed automatically — "
+                "you don't need to do anything."
+            )
+            + _fitfo_body_html(
+                f'<strong style="color:{_BRAND_TEXT};">Already in the app?</strong> '
+                "You're all set — your access is active. Questions? Reply to this email or write "
+                f'<a href="mailto:support@fitfo.app" style="color:{_BRAND_ORANGE_BRIGHT};text-decoration:none;font-weight:600;">support@fitfo.app</a> '
+                "and we'll get you sorted within the hour."
+            )
+        ),
+        cta_href=_BRAND_APP_URL,
+        cta_label="Get the FitFo app",
+        footer="FitFo · 2:1 Coaching with Jacob & Nuno",
+    )
+
+    plain_lines = [
+        f"{greeting.rstrip(',')} — your spot in 2:1 Coaching with Jacob & Nuno is locked in and your account is ready.",
+    ]
+    if (access_code or "").strip():
+        plain_lines.append(f"Your access code: {(access_code or '').strip()}")
+    plain_lines.extend(
+        [
+            "Get started:",
+            "1. Download the FitFo app from the App Store.",
+            f"2. Create your account with this email ({(buyer_email or '').strip().lower()}).",
+            "3. Enter your access code to unlock the Jacob & Nuno community.",
+            "Nothing to pay right now — the card on file will be billed automatically.",
+            "Questions? Reply to this email or write support@fitfo.app.",
+        ]
+    )
+
+    recipient = (to_override or "").strip() or buyer_email.strip().lower()
+    subject = f"{subject_prefix}Your FitFo account is ready — access code inside"
+    try:
+        email_send.send_email(
+            to=recipient,
+            subject=subject,
+            html=html,
+            text="\n\n".join(plain_lines),
+            reply_to="support@fitfo.app",
+        )
+        _LOG.info("account ready email sent to %s (for %s)", recipient, buyer_email)
+        return True
+    except Exception as exc:  # noqa: BLE001 — one bad address must not stop the blast
+        _LOG.warning("account ready email failed (%s): %s", recipient, exc)
+        return False
+
+
 def send_2on1_presale_confirmation(
     *,
     buyer_email: Optional[str],
