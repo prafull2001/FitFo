@@ -558,6 +558,9 @@ export function CoachingIntakeCard({
   // the whole wizard.
   const [showHub, setShowHub] = useState(false);
   const [fromHub, setFromHub] = useState(false);
+  // Keep the optional "second focus" collapsed by default so the goals step
+  // isn't a wall of chips; expands on tap or when an answer already exists.
+  const [showSecondFocus, setShowSecondFocus] = useState(false);
   const [form, setForm] = useState<IntakeForm>(EMPTY_FORM);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -905,25 +908,40 @@ export function CoachingIntakeCard({
             />
           </QuestionSection>
           {form.primaryGoal ? (
-            <QuestionSection
-              label="Anything else you're chasing?"
-              hint="Optional second focus."
-              optional
-              flat
-              styles={styles}
-            >
-              <ChoiceGrid
-                choices={GOALS.filter((g) => g.value !== form.primaryGoal)}
-                onChange={(value) =>
-                  updateForm(
-                    "secondaryGoal",
-                    form.secondaryGoal === value ? "" : (value as string),
-                  )
-                }
-                selected={form.secondaryGoal}
+            showSecondFocus || form.secondaryGoal ? (
+              <QuestionSection
+                label="Anything else you're chasing?"
+                hint="Optional second focus."
+                optional
+                flat
                 styles={styles}
-              />
-            </QuestionSection>
+              >
+                <ChoiceGrid
+                  choices={GOALS.filter((g) => g.value !== form.primaryGoal)}
+                  onChange={(value) =>
+                    updateForm(
+                      "secondaryGoal",
+                      form.secondaryGoal === value ? "" : (value as string),
+                    )
+                  }
+                  selected={form.secondaryGoal}
+                  styles={styles}
+                />
+              </QuestionSection>
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Add a second focus"
+                onPress={() => setShowSecondFocus(true)}
+                style={({ pressed }) => [
+                  styles.addFocusButton,
+                  pressed ? styles.addFocusButtonPressed : null,
+                ]}
+              >
+                <Ionicons color={theme.colors.primary} name="add" size={16} />
+                <Text style={styles.addFocusText}>Add a second focus (optional)</Text>
+              </Pressable>
+            )
           ) : null}
           <Field
             label="What would success look like?"
@@ -1872,38 +1890,60 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 20,
       marginTop: 8,
     },
-    questions: { gap: 18, marginTop: 10 },
-    hubList: { gap: 10, marginTop: 16, marginBottom: 12 },
+    questions: { gap: 14, marginTop: 10 },
+    addFocusButton: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      alignSelf: "flex-start",
+      paddingVertical: 8,
+      paddingHorizontal: 12,
+      borderRadius: 10,
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 111, 34, 0.08)" : "rgba(71, 88, 240, 0.06)",
+    },
+    addFocusButtonPressed: { opacity: 0.7 },
+    addFocusText: {
+      color: theme.colors.primary,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+      fontSize: 13,
+    },
+    hubList: { gap: 6, marginTop: 18, marginBottom: 12 },
     hubItem: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 12,
-      borderRadius: 18,
-      padding: 14,
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "rgba(18, 18, 18, 0.06)",
+      gap: 14,
+      borderRadius: 16,
+      paddingVertical: 12,
+      paddingHorizontal: 12,
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.04)" : theme.colors.surface,
     },
-    hubItemPressed: { opacity: 0.85, transform: [{ scale: 0.992 }] },
+    hubItemPressed: {
+      opacity: 0.9,
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.07)" : theme.colors.surfaceMuted,
+    },
     hubIcon: {
-      width: 38,
-      height: 38,
-      borderRadius: 12,
+      width: 36,
+      height: 36,
+      borderRadius: 11,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor:
-        theme.mode === "dark" ? "rgba(255, 111, 34, 0.14)" : "rgba(71, 88, 240, 0.10)",
+        theme.mode === "dark" ? "rgba(255, 111, 34, 0.10)" : "rgba(71, 88, 240, 0.08)",
     },
     hubItemCopy: { flex: 1, gap: 2 },
     hubItemTitle: {
       color: theme.colors.textPrimary,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      fontSize: 15.5,
+      fontWeight: "700",
+      fontSize: 15,
       letterSpacing: -0.2,
     },
     hubItemSub: {
-      color: theme.colors.textSecondary,
+      color: theme.colors.textMuted,
       fontFamily: F.regular,
       fontSize: 12.5,
       lineHeight: 17,
