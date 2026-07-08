@@ -203,6 +203,7 @@ import {
   sendOtp,
   startFreeAccess,
   submitCoachingIntake,
+  syncDeviceTimezone,
   syncRevenueCatUser,
   logRevenueCatSyncError,
   updateCompletedWorkout,
@@ -1382,6 +1383,9 @@ export default function App() {
       return;
     }
     void syncExpoPushTokenWithBackend(accessToken);
+    // Sync timezone even when push is denied — the server streak buckets days
+    // by profiles.timezone and falls back to UTC when it's unset.
+    void syncDeviceTimezone(accessToken).catch(() => {});
   }, [isAuthReady, accessToken, currentUser?.id]);
 
   useEffect(() => {
@@ -8425,6 +8429,7 @@ export default function App() {
     if (tab === "charts") {
       return currentUser ? (
         <ProgressChartsScreen
+          accessToken={accessToken}
           bodyWeightError={bodyWeightEntriesError}
           completedWorkouts={completedWorkouts}
           error={bodyWeightEntriesError || completedWorkoutsError}

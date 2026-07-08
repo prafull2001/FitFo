@@ -189,6 +189,36 @@ class RegisterExpoPushTokenResponse(BaseModel):
     ok: bool
 
 
+class UpdateTimezoneRequest(BaseModel):
+    """Device IANA timezone, synced independently of push permission so
+    server-side day bucketing (streaks, quiet hours) matches the device."""
+
+    timezone: str = Field(
+        ...,
+        min_length=1,
+        max_length=64,
+        description="IANA timezone from the device, e.g. Europe/Vilnius.",
+    )
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_timezone(cls, value: str) -> str:
+        raw = (value or "").strip()
+        if not raw:
+            raise ValueError("Timezone is required")
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+        try:
+            ZoneInfo(raw)
+        except (ZoneInfoNotFoundError, KeyError) as exc:
+            raise ValueError("Invalid IANA timezone") from exc
+        return raw
+
+
+class UpdateTimezoneResponse(BaseModel):
+    ok: bool
+
+
 class AppleSignInRequest(BaseModel):
     identity_token: str = Field(..., min_length=1)
     raw_nonce: Optional[str] = None

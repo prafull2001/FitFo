@@ -21,7 +21,7 @@ import { Text, TextInput } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
 import { getCompletedWorkoutSetCount, getCompletedWorkoutVolume } from "../lib/fitfo";
-import { getStreakDays } from "../lib/stats";
+import { useCurrentUserStreak } from "../hooks/useCurrentUserStreak";
 import { useScreenTopInset } from "../lib/appInsets";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
@@ -59,6 +59,7 @@ const SECTION_OPTIONS: { key: ChartsSection; label: string }[] = [
 ];
 
 interface ProgressChartsScreenProps {
+  accessToken?: string | null;
   bodyWeightError: string | null;
   completedWorkouts: CompletedWorkoutRecord[];
   error: string | null;
@@ -2842,6 +2843,7 @@ function strStyles(theme: ReturnType<typeof getTheme>, palette: ChartsPalette) {
 }
 
 export function ProgressChartsScreen({
+  accessToken = null,
   bodyWeightError,
   completedWorkouts,
   error,
@@ -2855,6 +2857,11 @@ export function ProgressChartsScreen({
 }: ProgressChartsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
   const topInset = useScreenTopInset(24);
+  const streakDays = useCurrentUserStreak(
+    accessToken,
+    completedWorkouts,
+    profile.id,
+  );
   const [activeLift, setActiveLift] = useState<LiftKey>("bench");
   const [timeRange, setTimeRange] = useState<ChartsTimeRange>("7d");
   const [activeSection, setActiveSection] = useState<ChartsSection>("overview");
@@ -2902,7 +2909,7 @@ export function ProgressChartsScreen({
     return count + getCompletedWorkoutSetCount(workout.exercises);
   }, 0);
   const consistencyStats = [
-    { label: "DAY STREAK", value: `${getStreakDays(completedWorkouts)}` },
+    { label: "DAY STREAK", value: `${streakDays}` },
     { label: "SESSIONS", value: `${filteredWorkouts.length}` },
     { label: "TOTAL SETS", value: `${totalSets}` },
   ];

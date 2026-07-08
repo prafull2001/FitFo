@@ -361,7 +361,7 @@ function createStyles(mode: ThemeMode) {
     container: { flex: 1, backgroundColor: c.background },
     embeddedHeader: {
       paddingHorizontal: COACHING_PAGE.padH,
-      paddingTop: 4,
+      paddingTop: 18,
     },
     header: {
       flexDirection: "row",

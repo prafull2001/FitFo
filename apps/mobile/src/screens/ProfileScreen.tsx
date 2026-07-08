@@ -15,12 +15,13 @@ import { ProfileAvatarCircle } from "../components/ProfileAvatarCircle";
 import { WorkoutContributionGraph } from "../components/profile/WorkoutContributionGraph";
 import { FollowedCoachesSection } from "../components/profile/FollowedCoachesSection";
 import { FriendsSection } from "../components/profile/FriendsSection";
+import { ProfileSection } from "../components/profile/ProfileSection";
 import { ProfileStatsRow } from "../components/profile/ProfileStatsRow";
+import { CoachDiscoverCard } from "../components/coaching/CoachDiscoverCard";
+import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
 import { FeedbackCard } from "../components/WorkoutCard";
-import {
-  buildContributionWeeks,
-  getStreakDays,
-} from "../lib/stats";
+import { buildContributionWeeks } from "../lib/stats";
+import { useCurrentUserStreak } from "../hooks/useCurrentUserStreak";
 import { USE_DEV_MOCK_DATA } from "../lib/devMockData";
 import { getMockCompletedWorkouts } from "../lib/profileMockData";
 import { getTheme, type ThemeMode } from "../theme";
@@ -115,14 +116,15 @@ export function ProfileScreen({
     [effectiveWorkouts],
   );
 
+  const streakDays = useCurrentUserStreak(accessToken, effectiveWorkouts, userId);
+
   const profileStats = useMemo(() => {
     if (effectiveWorkoutsError) {
       return [{ key: "streak", label: "Streak", value: "-" }];
     }
 
-    const streak = getStreakDays(effectiveWorkouts);
-    return [{ key: "streak", label: "Streak", value: String(streak) }];
-  }, [effectiveWorkouts, effectiveWorkoutsError]);
+    return [{ key: "streak", label: "Streak", value: String(streakDays) }];
+  }, [streakDays, effectiveWorkoutsError]);
 
   const coachingCommunity = useMemo(() => {
     if (!coachingMe?.linked) {
@@ -144,6 +146,15 @@ export function ProfileScreen({
     }
     return { communityName, programLine };
   }, [coachingMe]);
+
+  const { catalog: coachingCatalog } = useCoachingCoaches();
+  const communityCreator = useMemo(() => {
+    const coachId = coachingMe?.coach?.id;
+    if (!coachingMe?.linked || !coachId) {
+      return null;
+    }
+    return coachingCatalog.find((creator) => creator.id === coachId) ?? null;
+  }, [coachingCatalog, coachingMe?.linked, coachingMe?.coach?.id]);
 
   const headerUsername = profile.username
     ? `@${profile.username}`
@@ -294,7 +305,15 @@ export function ProfileScreen({
 
         {activeViewTab === "community" ? (
           <View style={styles.tabPanel}>
-            {coachingCommunity ? (
+            {communityCreator && onOpenCreator ? (
+              <ProfileSection themeMode={themeMode} title="Community" variant="plain">
+                <CoachDiscoverCard
+                  creator={communityCreator}
+                  onPress={() => onOpenCreator(communityCreator)}
+                  themeMode={themeMode}
+                />
+              </ProfileSection>
+            ) : coachingCommunity ? (
               <View style={[styles.communityCard, styles.coachingCommunityBlock]}>
                 <Text style={styles.coachingCommunityLabel}>Community</Text>
                 <Text style={styles.coachingCommunityName}>{coachingCommunity.communityName}</Text>

@@ -1236,6 +1236,26 @@ export async function registerExpoPushToken(
   });
 }
 
+/**
+ * Sync the device IANA timezone to the profile, independent of push
+ * permission. Server-side streak day bucketing uses profiles.timezone; when
+ * it is unset the server falls back to UTC, which drifts from the on-device
+ * streak for non-UTC users. Best-effort: swallow errors.
+ */
+export async function syncDeviceTimezone(
+  accessToken: string,
+): Promise<{ ok: boolean }> {
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone?.trim();
+  if (!timezone) {
+    return { ok: false };
+  }
+  return request<{ ok: boolean }>("/auth/timezone", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify({ timezone }),
+  });
+}
+
 export async function saveOnboarding(
   accessToken: string,
   body: SaveOnboardingRequest,
