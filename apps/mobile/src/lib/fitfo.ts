@@ -1797,9 +1797,10 @@ export function dedupeCompletedWorkouts(
 export function createOptimisticCompletedWorkoutRecord(
   session: ActiveSessionPreview,
   userId: string,
-  difficulty?: string | null,
+  selfGrade?: string | null,
+  fitfoScore?: number | null,
 ): CompletedWorkoutRecord {
-  const request = buildCompletedWorkoutRequest(session, difficulty);
+  const request = buildCompletedWorkoutRequest(session, selfGrade, fitfoScore);
   return {
     id: `optimistic-${session.startedAt}`,
     user_id: userId,
@@ -1825,12 +1826,17 @@ export function createOptimisticCompletedWorkoutRecord(
 
 export function buildCompletedWorkoutRequest(
   session: ActiveSessionPreview,
-  difficulty?: string | null,
+  selfGrade?: string | null,
+  fitfoScore?: number | null,
 ): CompletedWorkoutCreateRequest {
   const tags = [
     session.workoutPlan?.workout_type,
     ...(session.workoutPlan?.equipment || []),
   ].filter((value): value is string => Boolean(value));
+
+  if (fitfoScore != null && Number.isFinite(fitfoScore)) {
+    tags.push(`fitfo_score:${Math.round(clampFitFoScore(fitfoScore))}`);
+  }
 
   return {
     workout_id: session.sourceWorkoutId ?? null,
@@ -1841,12 +1847,16 @@ export function buildCompletedWorkoutRequest(
     summary: null,
     exercises: session.exercises,
     workout_plan: session.workoutPlan ?? null,
-    difficulty: difficulty ?? null,
+    difficulty: selfGrade ?? null,
     average_rest_seconds: session.averageRestSeconds,
     started_at: new Date(session.startedAt).toISOString(),
     completed_at: new Date().toISOString(),
     tags,
   };
+}
+
+function clampFitFoScore(score: number): number {
+  return Math.min(100, Math.max(0, Math.round(score)));
 }
 
 export function getCompletedWorkoutMeta(record: CompletedWorkoutRecord): {

@@ -42,6 +42,79 @@ async function loadShareModule() {
   }
 }
 
+export async function shareCardViewToInstagramStories(
+  captureTarget: RefObject<View | null>,
+): Promise<InstagramShareResult> {
+  if (!isInstagramStoriesShareAvailable()) {
+    return {
+      ok: false,
+      reason: "unavailable",
+      message:
+        "Instagram sharing needs a Fitfo dev or App Store build. It is not available in Expo Go.",
+    };
+  }
+
+  const shareModule = await loadShareModule();
+  if (!shareModule) {
+    return {
+      ok: false,
+      reason: "unavailable",
+      message:
+        "Instagram sharing is not set up in this build yet. Rebuild the app with `npx expo run:ios` or an EAS development build.",
+    };
+  }
+
+  if (!captureTarget.current) {
+    return {
+      ok: false,
+      reason: "capture_failed",
+      message: "Could not prepare your share card.",
+    };
+  }
+
+  let backgroundUri: string;
+  try {
+    backgroundUri = await captureRef(captureTarget, {
+      format: "png",
+      quality: 1,
+      result: "tmpfile",
+    });
+  } catch {
+    return {
+      ok: false,
+      reason: "capture_failed",
+      message: "Could not render your workout card.",
+    };
+  }
+
+  try {
+    await shareModule.default.shareSingle({
+      social: shareModule.Social.InstagramStories,
+      appId: FITFO_BUNDLE_ID,
+      backgroundImage: normalizeFileUri(backgroundUri),
+      attributionURL: Platform.OS === "android" ? PLAY_STORE_URL : APP_STORE_URL,
+    });
+    return { ok: true };
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+
+    if (message.includes("not installed")) {
+      return {
+        ok: false,
+        reason: "not_installed",
+        message: "Install Instagram to share your workout card.",
+      };
+    }
+
+    return {
+      ok: false,
+      reason: "share_failed",
+      message: "Could not open Instagram Stories. Try again in a moment.",
+    };
+  }
+}
+
 export async function shareStickerViewToInstagramStories(
   captureTarget: RefObject<View | null>,
   backgroundImageUri: string,

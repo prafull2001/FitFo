@@ -131,7 +131,22 @@ export async function resetFreeUsage(userId: string | null): Promise<void> {
   }
 }
 
-/** Whether a free user still has a use of `feature` left. */
-export function hasFreeUseLeft(usage: FreeUsage, feature: FreeFeature): boolean {
-  return usage[feature] < FREE_LIMITS[feature];
+/** How many friend challenges a free user can send (receive is unlimited). */
+export const FREE_FRIEND_CHALLENGES_SENT = 3;
+
+export function canSendFriendChallenge(options: {
+  sentCount: number;
+  isPro: boolean;
+}): boolean {
+  return options.isPro || options.sentCount < FREE_FRIEND_CHALLENGES_SENT;
+}
+
+export function remainingFriendChallengeSends(options: {
+  sentCount: number;
+  isPro: boolean;
+}): number | null {
+  if (options.isPro) {
+    return null;
+  }
+  return Math.max(0, FREE_FRIEND_CHALLENGES_SENT - options.sentCount);
 }

@@ -34,6 +34,8 @@ interface UserProfileSheetProps {
   viewerUserId?: string | null;
   themeMode?: ThemeMode;
   onClose: () => void;
+  /** Opens the friend challenge composer for this profile. */
+  onChallengePress?: () => void;
 }
 
 function profileDisplayName(profile: FriendProfileResponse): string {
@@ -94,6 +96,7 @@ export function UserProfileSheet({
   viewerUserId = null,
   themeMode = "dark",
   onClose,
+  onChallengePress,
 }: UserProfileSheetProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -262,33 +265,49 @@ export function UserProfileSheet({
               </View>
 
               {!isSelf && accessToken ? (
-                <Pressable
-                  accessibilityLabel={isFriend ? "Remove friend" : "Add friend"}
-                  accessibilityRole="button"
-                  disabled={friendBusy}
-                  onPress={handleToggleFriend}
-                  style={({ pressed }) => [
-                    styles.friendButton,
-                    isFriend
-                      ? styles.friendButtonAdded
-                      : { backgroundColor: theme.colors.primary },
-                    pressed || friendBusy ? styles.pressed : null,
-                  ]}
-                >
-                  <Ionicons
-                    color={isFriend ? theme.colors.textSecondary : "#FFFFFF"}
-                    name={isFriend ? "checkmark" : "person-add"}
-                    size={16}
-                  />
-                  <Text
-                    style={[
-                      styles.friendButtonText,
-                      isFriend ? styles.friendButtonTextAdded : null,
+                <View style={styles.friendActions}>
+                  <Pressable
+                    accessibilityLabel={isFriend ? "Remove friend" : "Add friend"}
+                    accessibilityRole="button"
+                    disabled={friendBusy}
+                    onPress={handleToggleFriend}
+                    style={({ pressed }) => [
+                      styles.friendButton,
+                      isFriend
+                        ? styles.friendButtonAdded
+                        : { backgroundColor: theme.colors.primary },
+                      pressed || friendBusy ? styles.pressed : null,
                     ]}
                   >
-                    {isFriend ? "Friends" : "Add friend"}
-                  </Text>
-                </Pressable>
+                    <Ionicons
+                      color={isFriend ? theme.colors.textSecondary : "#FFFFFF"}
+                      name={isFriend ? "checkmark" : "person-add"}
+                      size={16}
+                    />
+                    <Text
+                      style={[
+                        styles.friendButtonText,
+                        isFriend ? styles.friendButtonTextAdded : null,
+                      ]}
+                    >
+                      {isFriend ? "Friends" : "Add friend"}
+                    </Text>
+                  </Pressable>
+                  {isFriend && onChallengePress ? (
+                    <Pressable
+                      accessibilityLabel="Challenge friend"
+                      accessibilityRole="button"
+                      onPress={onChallengePress}
+                      style={({ pressed }) => [
+                        styles.challengeButton,
+                        pressed ? styles.pressed : null,
+                      ]}
+                    >
+                      <Ionicons color={theme.colors.primary} name="flash-outline" size={16} />
+                      <Text style={styles.challengeButtonText}>Challenge</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
               ) : null}
 
               <View style={styles.statsRow}>
@@ -511,13 +530,37 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       justifyContent: "center",
       backgroundColor: theme.colors.surfaceMuted,
     },
+    friendActions: {
+      flexDirection: "row",
+      gap: 10,
+      marginBottom: 14,
+    },
     friendButton: {
+      flex: 1,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
       gap: 7,
       borderRadius: 14,
       paddingVertical: 11,
+    },
+    challengeButton: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 7,
+      borderRadius: 14,
+      paddingVertical: 11,
+      borderWidth: 1,
+      borderColor: theme.colors.primary,
+      backgroundColor: `${theme.colors.primary}10`,
+    },
+    challengeButtonText: {
+      color: theme.colors.primary,
+      fontSize: 14,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
     },
     friendButtonAdded: {
       backgroundColor: theme.colors.surface,

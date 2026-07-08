@@ -1,0 +1,331 @@
+import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+
+import { Text } from "../LocalizedText";
+import {
+  challengeDisplayTitle,
+  challengeProgressSummary,
+  challengeStatusLabel,
+  friendChallengeUserLabel,
+} from "../../lib/friendChallenges";
+import { getTheme, type ThemeMode } from "../../theme";
+import type { FriendChallengeRecord } from "../../types";
+
+interface FriendChallengesPanelProps {
+  challenges: FriendChallengeRecord[];
+  viewerUserId: string | null;
+  isLoading?: boolean;
+  error?: string | null;
+  isMutating?: boolean;
+  canSendMore: boolean;
+  sentCount: number;
+  sentLimit?: number | null;
+  onCreatePress: () => void;
+  onAccept: (challengeId: string) => void;
+  onDecline: (challengeId: string) => void;
+  onRefresh?: () => void;
+  themeMode?: ThemeMode;
+}
+
+function opponentLabel(
+  challenge: FriendChallengeRecord,
+  viewerUserId: string | null,
+): string {
+  const isChallenger = viewerUserId === challenge.challenger_user_id;
+  return friendChallengeUserLabel(
+    isChallenger ? challenge.challenged : challenge.challenger,
+  );
+}
+
+export function FriendChallengesPanel({
+  challenges,
+  viewerUserId,
+  isLoading = false,
+  error = null,
+  isMutating = false,
+  canSendMore,
+  sentCount,
+  sentLimit = null,
+  onCreatePress,
+  onAccept,
+  onDecline,
+  onRefresh,
+  themeMode = "light",
+}: FriendChallengesPanelProps) {
+  const theme = getTheme(themeMode);
+  const styles = createStyles(theme);
+
+  const pending = challenges.filter((challenge) => challenge.status === "pending");
+  const active = challenges.filter((challenge) => challenge.status === "active");
+  const finished = challenges.filter((challenge) =>
+    ["completed", "declined", "expired", "cancelled"].includes(challenge.status),
+  );
+
+  if (isLoading && challenges.length === 0) {
+    return (
+      <View style={styles.centered}>
+        <ActivityIndicator color={theme.colors.primary} />
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.wrap}>
+      <View style={styles.headerRow}>
+        <View style={styles.headerCopy}>
+          <Text style={styles.title}>Friend challenges</Text>
+          <Text style={styles.subtitle}>
+            {sentLimit != null
+              ? `${sentCount}/${sentLimit} free challenges sent`
+              : "Unlimited challenges with Pro"}
+          </Text>
+        </View>
+        <Pressable onPress={onCreatePress} style={styles.createButton}>
+          <Ionicons color="#FFFFFF" name={canSendMore ? "add" : "lock-closed"} size={16} />
+          <Text style={styles.createButtonText}>New</Text>
+        </Pressable>
+      </View>
+
+      {error ? (
+        <Pressable onPress={onRefresh} style={styles.errorCard}>
+          <Text style={styles.errorText}>{error}</Text>
+          <Text style={styles.retryText}>Tap to retry</Text>
+        </Pressable>
+      ) : null}
+
+      {pending.length > 0 ? (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Incoming</Text>
+          {pending.map((challenge) =>
+            challenge.viewer_role === "challenged" ? (
+              <View key={challenge.id} style={styles.card}>
+                <Text style={styles.cardTitle}>{challengeDisplayTitle(challenge)}</Text>
+                <Text style={styles.cardMeta}>From {opponentLabel(challenge, viewerUserId)}</Text>
+                <View style={styles.actionRow}>
+                  <Pressable
+                    disabled={isMutating}
+                    onPress={() => onAccept(challenge.id)}
+                    style={styles.acceptButton}
+                  >
+                    <Text style={styles.acceptButtonText}>Accept</Text>
+                  </Pressable>
+                  <Pressable
+                    disabled={isMutating}
+                    onPress={() => onDecline(challenge.id)}
+                    style={styles.declineButton}
+                  >
+                    <Text style={styles.declineButtonText}>Decline</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : (
+              <View key={challenge.id} style={styles.card}>
+                <Text style={styles.cardTitle}>{challengeDisplayTitle(challenge)}</Text>
+                <Text style={styles.cardMeta}>
+                  Waiting for {opponentLabel(challenge, viewerUserId)} to accept
+                </Text>
+              </View>
+            ),
+          )}
+        </View>
+      ) : null}
+
+      {active.length > 0 ? (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Active</Text>
+          {active.map((challenge) => (
+            <View key={challenge.id} style={styles.card}>
+              <View style={styles.cardTop}>
+                <Text style={styles.cardTitle}>{challengeDisplayTitle(challenge)}</Text>
+                <Text style={styles.statusPill}>{challengeStatusLabel(challenge.status)}</Text>
+              </View>
+              <Text style={styles.cardMeta}>vs {opponentLabel(challenge, viewerUserId)}</Text>
+              <Text style={styles.progressText}>
+                {challengeProgressSummary(challenge, viewerUserId)}
+              </Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+
+      {finished.length > 0 ? (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Recent</Text>
+          {finished.slice(0, 8).map((challenge) => (
+            <View key={challenge.id} style={styles.cardMuted}>
+              <Text style={styles.cardTitle}>{challengeDisplayTitle(challenge)}</Text>
+              <Text style={styles.cardMeta}>
+                {challengeStatusLabel(challenge.status)} · vs{" "}
+                {opponentLabel(challenge, viewerUserId)}
+              </Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+
+      {challenges.length === 0 && !error ? (
+        <View style={styles.emptyCard}>
+          <Ionicons color={theme.colors.primary} name="trophy-outline" size={28} />
+          <Text style={styles.emptyTitle}>No challenges yet</Text>
+          <Text style={styles.emptyBody}>
+            Challenge a friend to see who logs more workouts this week or hits a lift goal first.
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const createStyles = (theme: ReturnType<typeof getTheme>) =>
+  StyleSheet.create({
+    wrap: { gap: 16 },
+    centered: { paddingVertical: 40, alignItems: "center" },
+    headerRow: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "flex-start",
+      gap: 12,
+    },
+    headerCopy: { flex: 1, gap: 4 },
+    title: {
+      color: theme.colors.textPrimary,
+      fontSize: 22,
+      fontWeight: "800",
+    },
+    subtitle: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
+    },
+    createButton: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      backgroundColor: theme.colors.primary,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: 999,
+    },
+    createButtonText: {
+      color: "#FFFFFF",
+      fontSize: 13,
+      fontWeight: "700",
+    },
+    section: { gap: 10 },
+    sectionTitle: {
+      color: theme.colors.textSecondary,
+      fontSize: 12,
+      fontWeight: "700",
+      letterSpacing: 0.8,
+      textTransform: "uppercase",
+    },
+    card: {
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      borderRadius: 16,
+      padding: 14,
+      backgroundColor: theme.colors.surface,
+      gap: 6,
+    },
+    cardMuted: {
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      borderRadius: 16,
+      padding: 14,
+      backgroundColor: theme.colors.background,
+      gap: 4,
+      opacity: 0.92,
+    },
+    cardTop: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      gap: 8,
+    },
+    cardTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 16,
+      fontWeight: "700",
+      flex: 1,
+    },
+    cardMeta: {
+      color: theme.colors.textSecondary,
+      fontSize: 13,
+    },
+    progressText: {
+      color: theme.colors.primary,
+      fontSize: 14,
+      fontWeight: "700",
+    },
+    statusPill: {
+      color: theme.colors.primary,
+      fontSize: 11,
+      fontWeight: "700",
+      textTransform: "uppercase",
+    },
+    actionRow: {
+      flexDirection: "row",
+      gap: 8,
+      marginTop: 4,
+    },
+    acceptButton: {
+      flex: 1,
+      backgroundColor: theme.colors.primary,
+      borderRadius: 12,
+      paddingVertical: 10,
+      alignItems: "center",
+    },
+    acceptButtonText: {
+      color: "#FFFFFF",
+      fontWeight: "700",
+    },
+    declineButton: {
+      flex: 1,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      borderRadius: 12,
+      paddingVertical: 10,
+      alignItems: "center",
+      backgroundColor: theme.colors.background,
+    },
+    declineButtonText: {
+      color: theme.colors.textSecondary,
+      fontWeight: "700",
+    },
+    emptyCard: {
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      borderRadius: 18,
+      padding: 20,
+      alignItems: "center",
+      gap: 8,
+      backgroundColor: theme.colors.surface,
+    },
+    emptyTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 18,
+      fontWeight: "700",
+    },
+    emptyBody: {
+      color: theme.colors.textSecondary,
+      fontSize: 14,
+      lineHeight: 20,
+      textAlign: "center",
+    },
+    errorCard: {
+      borderWidth: 1,
+      borderColor: theme.colors.errorSoft,
+      backgroundColor: theme.colors.errorSoft,
+      borderRadius: 14,
+      padding: 12,
+      gap: 4,
+    },
+    errorText: {
+      color: theme.colors.error,
+      fontSize: 13,
+    },
+    retryText: {
+      color: theme.colors.textSecondary,
+      fontSize: 12,
+      fontWeight: "600",
+    },
+  });

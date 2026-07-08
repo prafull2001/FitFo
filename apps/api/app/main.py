@@ -33,6 +33,7 @@ from app.routers import (
     app_config,
     auth,
     billing,
+    body_progress,
     body_weight,
     chat,
     completed_workouts,
@@ -42,6 +43,7 @@ from app.routers import (
     exercises,
     feedback,
     friends,
+    friend_challenges,
     health,
     ingest,
     instagram,
@@ -145,8 +147,10 @@ app.include_router(creator_workouts.router)
 app.include_router(lift_history.router)
 app.include_router(leaderboard.router)
 app.include_router(friends.router)
+app.include_router(friend_challenges.router)
 app.include_router(referrals.router)
 app.include_router(body_weight.router)
+app.include_router(body_progress.router)
 app.include_router(user_custom_exercises.router)
 app.include_router(scheduled_workouts.router)
 app.include_router(admin_corpus.router)

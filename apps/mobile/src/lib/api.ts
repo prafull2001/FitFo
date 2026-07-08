@@ -20,6 +20,10 @@ import type {
   MergePhoneSendResponse,
   BodyWeightEntryCreateRequest,
   BodyWeightEntryRecord,
+  BodyProgressGoalRecord,
+  BodyProgressGoalUpsertRequest,
+  BodyWaistEntryCreateRequest,
+  BodyWaistEntryRecord,
   UserCustomExerciseCreateRequest,
   UserCustomExerciseRecord,
   CompletedWorkoutCreateRequest,
@@ -34,8 +38,12 @@ import type {
   CsvImportResponse,
   ExerciseFormGuideData,
   ActiveWorkoutPresencePayload,
+  FriendChallengeCreateRequest,
+  FriendChallengeListResponse,
+  FriendChallengeRecord,
   FriendProfileResponse,
   FriendsListResponse,
+  WorkoutTogetherInviteRequest,
   LeaderboardResponse,
   LiveWorkoutLeaderboardResponse,
   LiftLatestSetSnapshot,
@@ -1944,6 +1952,63 @@ export async function removeFriend(
   });
 }
 
+export async function fetchFriendChallenges(
+  accessToken: string,
+): Promise<FriendChallengeListResponse> {
+  return request<FriendChallengeListResponse>("/friend-challenges", {
+    method: "GET",
+    accessToken,
+  });
+}
+
+export async function createFriendChallenge(
+  accessToken: string,
+  body: FriendChallengeCreateRequest,
+): Promise<FriendChallengeRecord> {
+  return request<FriendChallengeRecord>("/friend-challenges", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify(body),
+  });
+}
+
+export async function acceptFriendChallenge(
+  accessToken: string,
+  challengeId: string,
+): Promise<FriendChallengeRecord> {
+  return request<FriendChallengeRecord>(
+    `/friend-challenges/${encodeURIComponent(challengeId)}/accept`,
+    {
+      method: "PUT",
+      accessToken,
+    },
+  );
+}
+
+export async function declineFriendChallenge(
+  accessToken: string,
+  challengeId: string,
+): Promise<FriendChallengeRecord> {
+  return request<FriendChallengeRecord>(
+    `/friend-challenges/${encodeURIComponent(challengeId)}/decline`,
+    {
+      method: "PUT",
+      accessToken,
+    },
+  );
+}
+
+export async function inviteFriendsWorkoutTogether(
+  accessToken: string,
+  body: WorkoutTogetherInviteRequest,
+): Promise<void> {
+  await request<void>("/friend-challenges/workout-together/invite", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify(body),
+  });
+}
+
 export async function listBodyWeightEntries(
   accessToken: string,
 ): Promise<BodyWeightEntryRecord[]> {
@@ -1961,6 +2026,56 @@ export async function createBodyWeightEntry(
     method: "POST",
     accessToken,
     body: JSON.stringify(body),
+  });
+}
+
+export async function listBodyWaistEntries(
+  accessToken: string,
+): Promise<BodyWaistEntryRecord[]> {
+  return request<BodyWaistEntryRecord[]>("/body-progress/waist", {
+    method: "GET",
+    accessToken,
+  });
+}
+
+export async function createBodyWaistEntry(
+  accessToken: string,
+  body: BodyWaistEntryCreateRequest,
+): Promise<BodyWaistEntryRecord> {
+  return request<BodyWaistEntryRecord>("/body-progress/waist", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify(body),
+  });
+}
+
+export async function listBodyProgressGoals(
+  accessToken: string,
+): Promise<BodyProgressGoalRecord[]> {
+  return request<BodyProgressGoalRecord[]>("/body-progress/goals", {
+    method: "GET",
+    accessToken,
+  });
+}
+
+export async function upsertBodyProgressGoal(
+  accessToken: string,
+  body: BodyProgressGoalUpsertRequest,
+): Promise<BodyProgressGoalRecord> {
+  return request<BodyProgressGoalRecord>("/body-progress/goals", {
+    method: "PUT",
+    accessToken,
+    body: JSON.stringify(body),
+  });
+}
+
+export async function deleteBodyProgressGoal(
+  accessToken: string,
+  metric: BodyProgressGoalUpsertRequest["metric"],
+): Promise<void> {
+  await request<void>(`/body-progress/goals/${metric}`, {
+    method: "DELETE",
+    accessToken,
   });
 }
 

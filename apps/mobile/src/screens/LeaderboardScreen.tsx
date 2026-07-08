@@ -18,7 +18,10 @@ import { Ionicons } from "@expo/vector-icons";
 import { Text } from "../components/LocalizedText";
 import { useBottomSheetDrag } from "../components/HubQuickAccessModal";
 import { UserProfileSheet } from "../components/UserProfileSheet";
+import { CreateFriendChallengeSheet } from "../components/friends/CreateFriendChallengeSheet";
+import { FriendChallengesPanel } from "../components/friends/FriendChallengesPanel";
 import { getBrandAccent } from "../components/WorkoutCard";
+import { useFriendChallenges } from "../hooks/useFriendChallenges";
 import { useLeaderboard, refreshStreakLeaderboard } from "../hooks/useLeaderboard";
 import { ApiError, fetchReferralSummary, type ReferralSummary } from "../lib/api";
 import { formatElapsedDuration } from "../lib/activeWorkoutPresence";
@@ -694,6 +697,7 @@ function LeaderboardFilterTabs({
   const tabs: { key: LeaderboardMode; label: string }[] = [
     { key: "streak", label: "Streak" },
     { key: "live", label: "Live workout" },
+    { key: "challenges", label: "Challenges" },
   ];
 
   return (
@@ -1228,9 +1232,24 @@ export function LeaderboardScreen({
   const [selectedEntry, setSelectedEntry] = useState<LeaderboardEntry | null>(null);
   const [selectedLiveEntry, setSelectedLiveEntry] =
     useState<LiveWorkoutLeaderboardEntry | null>(null);
-  const { friendIds, addFriendEntry, removeFriendEntry } =
+  const { friendIds, friends, addFriendEntry, removeFriendEntry } =
     useFriends(accessToken);
+  const {
+    challenges,
+    sentCount,
+    sentLimit,
+    canSendMore,
+    isLoading: challengesLoading,
+    error: challengesError,
+    isMutating: challengesMutating,
+    refresh: refreshChallenges,
+    createChallenge,
+    acceptChallenge,
+    declineChallenge,
+  } = useFriendChallenges(accessToken);
   const [friendBusy, setFriendBusy] = useState(false);
+  const [createChallengeVisible, setCreateChallengeVisible] = useState(false);
+  const [challengeFriendId, setChallengeFriendId] = useState<string | null>(null);
   const [profileUserId, setProfileUserId] = useState<string | null>(null);
   const [referralSummary, setReferralSummary] = useState<ReferralSummary | null>(null);
   const [isSharingInvite, setIsSharingInvite] = useState(false);
@@ -1246,6 +1265,10 @@ export function LeaderboardScreen({
   const entries = streakBoard?.entries ?? [];
   const pinnedUser = streakBoard?.current_user_entry ?? null;
   const liveEntries = liveData?.entries ?? [];
+  const liveFriendEntries = useMemo(
+    () => liveEntries.filter((entry) => friendIds.has(entry.user_id)),
+    [friendIds, liveEntries],
+  );
   const pinnedLiveUser = liveData?.current_user_entry ?? null;
   const allRanked = useMemo(
     () => buildAllRanked(entries, pinnedUser),
@@ -1524,12 +1547,14 @@ export function LeaderboardScreen({
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         refreshControl={
+          mode !== "challenges" ? (
           <RefreshControl
             colors={[accent]}
             onRefresh={refresh}
             refreshing={false}
             tintColor={accent}
           />
+          ) : undefined
         }
         showsVerticalScrollIndicator={false}
         style={styles.scroll}
@@ -1560,6 +1585,31 @@ export function LeaderboardScreen({
               <Text style={styles.retryLabel}>Try again</Text>
             </Pressable>
           </View>
+        ) : mode === "challenges" ? (
+          <FriendChallengesPanel
+            canSendMore={canSendMore}
+            challenges={challenges}
+            error={challengesError}
+            isLoading={challengesLoading}
+            isMutating={challengesMutating}
+            onAccept={(challengeId) => {
+              void acceptChallenge(challengeId);
+            }}
+            onCreatePress={() => {
+              setChallengeFriendId(null);
+              setCreateChallengeVisible(true);
+            }}
+            onDecline={(challengeId) => {
+              void declineChallenge(challengeId);
+            }}
+            onRefresh={() => {
+              void refreshChallenges();
+            }}
+            sentCount={sentCount}
+            sentLimit={sentLimit}
+            themeMode={themeMode}
+            viewerUserId={userId}
+          />
         ) : mode === "live" ? (
           liveEntries.length === 0 ? (
             <View style={styles.stateWrap}>
@@ -1569,6 +1619,23 @@ export function LeaderboardScreen({
             </View>
           ) : (
             <>
+              {liveFriendEntries.length > 0 ? (
+                <View style={styles.pinnedSection}>
+                  <Text style={styles.pinnedLabel}>Friends training now</Text>
+                  <View style={styles.listCard}>
+                    {liveFriendEntries.map((entry, index) => (
+                      <LiveLeaderboardRow
+                        key={`friend-${entry.user_id}`}
+                        entry={entry}
+                        onPress={setSelectedLiveEntry}
+                        showDivider={index > 0}
+                        styles={styles}
+                        theme={theme}
+                      />
+                    ))}
+                  </View>
+                </View>
+              ) : null}
               <View style={styles.listCard}>
                 {liveEntries.map((entry, index) => (
                   <LiveLeaderboardRow
@@ -1692,10 +1759,33 @@ export function LeaderboardScreen({
       />
       <UserProfileSheet
         accessToken={accessToken}
+        onChallengePress={
+          profileUserId
+            ? () => {
+                setChallengeFriendId(profileUserId);
+                setCreateChallengeVisible(true);
+                setProfileUserId(null);
+              }
+            : undefined
+        }
         onClose={() => setProfileUserId(null)}
         themeMode={theme.mode}
         userId={profileUserId}
         viewerUserId={userId}
+      />
+      <CreateFriendChallengeSheet
+        canSendMore={canSendMore}
+        friends={friends}
+        isSubmitting={challengesMutating}
+        onDismiss={() => {
+          setCreateChallengeVisible(false);
+          setChallengeFriendId(null);
+        }}
+        onSubmit={createChallenge}
+        preselectedFriendId={challengeFriendId}
+        sentCount={sentCount}
+        themeMode={themeMode}
+        visible={createChallengeVisible}
       />
     </View>
   );

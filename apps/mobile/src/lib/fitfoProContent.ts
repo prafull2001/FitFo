@@ -16,7 +16,12 @@ export type UpgradePromptKey =
   | "document_workout"
   | "exercise_limit"
   | "custom_exercise"
-  | "calendar_sync";
+  | "calendar_sync"
+  | "workout_share"
+  | "warmup_calculator"
+  | "workout_score"
+  | "body_progress"
+  | "friend_challenges";
 
 export type ProFeatureId =
   | "imports"
@@ -242,6 +247,51 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
     highlightBody:
       "Every scheduled workout shows up alongside your other plans in Apple or Google Calendar.",
     spotlightIds: ["programs", "structure"],
+  },
+  workout_share: {
+    title: "Unlock Pro share cards",
+    subtitle:
+      "Free includes one workout share card. Pro unlocks muscle maps, radar charts, and full customization.",
+    highlightTitle: "Share like a pro",
+    highlightBody:
+      "Pick from multiple card styles, customize every stat, and post your best sessions to Stories.",
+    spotlightIds: ["progress", "structure"],
+  },
+  warmup_calculator: {
+    title: "Warm up smarter",
+    subtitle:
+      "Pro builds percentage-based warm-up sets from your working weight and inserts them in one tap.",
+    highlightTitle: "Warm-up calculator",
+    highlightBody:
+      "Customize your ramp formula, get plate-friendly weights, and add warm-up sets to any lift.",
+    spotlightIds: ["structure", "progress"],
+  },
+  workout_score: {
+    title: "See your FitFo Score",
+    subtitle:
+      "Pro unlocks an algorithmic session score with a breakdown of overload, effort, PRs, and consistency.",
+    highlightTitle: "FitFo Score",
+    highlightBody:
+      "Get a history-aware workout score plus a tap-to-explain breakdown after every session.",
+    spotlightIds: ["progress", "structure"],
+  },
+  body_progress: {
+    title: "Track the metrics that matter",
+    subtitle:
+      "Pro unlocks weight, BMI, and waist trends with goals and periodic check-ins.",
+    highlightTitle: "Body progress over time",
+    highlightBody:
+      "Set targets, see trends, and get a friendly check-in every 15 workouts.",
+    spotlightIds: ["progress", "structure"],
+  },
+  friend_challenges: {
+    title: "Send unlimited friend challenges",
+    subtitle:
+      "Free includes 3 challenges you can send. Pro unlocks unlimited head-to-head goals.",
+    highlightTitle: "Compete with friends",
+    highlightBody:
+      "Race on weekly workouts, PR milestones, and lift targets — receiving challenges stays free.",
+    spotlightIds: ["progress", "structure"],
   },
 };
 

@@ -1,6 +1,7 @@
 import { useState, useEffect, type ReactNode } from "react";
 import {
   ActivityIndicator,
+  Linking,
   Modal,
   Pressable,
   ScrollView,
@@ -24,6 +25,10 @@ import { WorkoutImportModal } from "../components/WorkoutImportModal";
 
 import { openFeatureSuggestion } from "../lib/featureSuggestion";
 import { openHelpEmail } from "../lib/helpEmail";
+import {
+  getRecoveryTipsNotificationsEnabled,
+  setRecoveryTipsNotificationsEnabled,
+} from "../lib/notifications";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
 import type { UserProfile } from "../types";
@@ -257,9 +262,23 @@ export function SettingsScreen({
   const [isSignInMethodsOpen, setIsSignInMethodsOpen] = useState(false);
   const [isWorkoutImportOpen, setIsWorkoutImportOpen] = useState(false);
   const [isCalendarSettingsOpen, setIsCalendarSettingsOpen] = useState(false);
+  const [recoveryTipsNotificationsEnabled, setRecoveryTipsNotificationsEnabledState] =
+    useState(true);
   const [languageChangeError, setLanguageChangeError] = useState<string | null>(
     null,
   );
+
+  useEffect(() => {
+    let isMounted = true;
+    void getRecoveryTipsNotificationsEnabled().then((enabled) => {
+      if (isMounted) {
+        setRecoveryTipsNotificationsEnabledState(enabled);
+      }
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!openCalendarSettingsOnMount) {
@@ -409,6 +428,54 @@ export function SettingsScreen({
               }
             />
           ) : null}
+        </SettingsSection>
+
+        <SettingsSection themeMode={themeMode} title="Notifications">
+          <SettingsRow
+            divider
+            icon="leaf-outline"
+            themeMode={themeMode}
+            title="Recovery tips"
+            value="Stretch, nutrition, and hydration after workouts"
+            trailing={
+              <Switch
+                accessibilityHint="Sends reminders with recovery tips after you log a workout."
+                accessibilityLabel="Recovery tips notifications"
+                accessibilityRole="switch"
+                ios_backgroundColor={theme.colors.track}
+                onValueChange={(enabled) => {
+                  setRecoveryTipsNotificationsEnabledState(enabled);
+                  void setRecoveryTipsNotificationsEnabled(enabled);
+                  posthog.capture("notification_preference_changed", {
+                    preference: "recovery_tips",
+                    enabled,
+                  });
+                }}
+                thumbColor={
+                  theme.mode === "dark" ? theme.colors.surfaceStrong : "#FFFFFF"
+                }
+                trackColor={{
+                  false: theme.colors.track,
+                  true:
+                    theme.mode === "dark"
+                      ? theme.colors.primary
+                      : theme.colors.primaryBright,
+                }}
+                value={recoveryTipsNotificationsEnabled}
+              />
+            }
+          />
+
+          <SettingsRow
+            divider={false}
+            icon="notifications-outline"
+            onPress={() => {
+              void Linking.openSettings();
+            }}
+            themeMode={themeMode}
+            title="System notification settings"
+            value="Workout reminders and other alerts"
+          />
         </SettingsSection>
 
         <SettingsSection themeMode={themeMode} title="Integrations">

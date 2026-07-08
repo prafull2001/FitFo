@@ -18,13 +18,17 @@ import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { FitFoScoreCard } from "../components/workout/FitFoScoreCard";
+import { FitFoScoreBreakdownSheet } from "../components/workout/FitFoScoreBreakdownSheet";
+import { PostWorkoutRecoveryCard } from "../components/workout/PostWorkoutRecoveryCard";
 import {
   ShareCustomizerModal,
   type ShareCustomizerSelection,
+  shareSelectedWorkoutCard,
 } from "../components/workout/ShareCustomizerModal";
+import { useEntitlements } from "../context/EntitlementsContext";
 import {
   isInstagramStoriesShareAvailable,
-  shareStickerViewToInstagramStories,
 } from "../lib/shareToInstagramStories";
 import {
   buildWorkoutProgressInsights,
@@ -35,8 +39,10 @@ import {
   type WorkoutShareStats,
 } from "../lib/workoutShareStats";
 import { F } from "../lib/fonts";
+import { recomputeFitFoWorkoutScoreForRecord } from "../lib/fitfoWorkoutScore";
 import { type NextWorkoutOffer } from "../lib/firstWorkoutFlow";
 import { type NextSessionSummary } from "../lib/stats";
+import { buildPostWorkoutRecoveryPlan } from "../lib/workoutRecoveryTips";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
   CompletedWorkoutRecord,
@@ -65,11 +71,13 @@ interface WorkoutCelebrationScreenProps {
   nextSession?: NextSessionSummary | null;
   nextWorkoutOffer?: NextWorkoutOffer | null;
   onDone: () => void;
+  onOpenRecovery?: () => void;
   onScheduleAgain?: () => void;
   onStartNextWorkout?: () => void;
   priorWorkouts?: readonly CompletedWorkoutRecord[];
   streakDays?: number;
   themeMode?: ThemeMode;
+  username?: string | null;
 }
 
 export function WorkoutCelebrationScreen({
@@ -79,18 +87,22 @@ export function WorkoutCelebrationScreen({
   nextSession = null,
   nextWorkoutOffer = null,
   onDone,
+  onOpenRecovery,
   onScheduleAgain,
   onStartNextWorkout,
   priorWorkouts = [],
   streakDays = 0,
   themeMode = "dark",
+  username = null,
 }: WorkoutCelebrationScreenProps) {
   const posthog = usePostHog();
+  const { isPro, promptUpgrade } = useEntitlements();
   const theme = getTheme(themeMode);
   const insets = useSafeAreaInsets();
   const styles = createStyles(theme, insets.bottom);
   const [isSharing, setIsSharing] = useState(false);
   const [isShareCustomizerVisible, setIsShareCustomizerVisible] = useState(false);
+  const [isScoreBreakdownVisible, setIsScoreBreakdownVisible] = useState(false);
   const instagramShareAvailable = isInstagramStoriesShareAvailable();
 
   const stats: WorkoutShareStats = useMemo(
@@ -106,6 +118,22 @@ export function WorkoutCelebrationScreen({
         liftSnapshots,
       }),
     [liftSnapshots, priorWorkouts, workout],
+  );
+
+  const fitfoScore = useMemo(
+    () =>
+      recomputeFitFoWorkoutScoreForRecord(
+        workout,
+        priorWorkouts,
+        liftSnapshots,
+        durationSec,
+      ),
+    [durationSec, liftSnapshots, priorWorkouts, workout],
+  );
+
+  const recoveryPlan = useMemo(
+    () => buildPostWorkoutRecoveryPlan(workout, durationSec),
+    [durationSec, workout],
   );
 
   useEffect(() => {
@@ -132,7 +160,6 @@ export function WorkoutCelebrationScreen({
   const handleShare = async (
     captureRef: RefObject<View | null>,
     selection: ShareCustomizerSelection,
-    backgroundImageUri: string,
   ) => {
     if (isSharing || !instagramShareAvailable) {
       return;
@@ -144,16 +171,13 @@ export function WorkoutCelebrationScreen({
       workout_id: workout.id,
       has_top_lift: Boolean(stats.topLift),
       has_pr: stats.hasPersonalRecord,
-      has_background_photo: true,
-      selected_metrics: ["volume", "duration"],
-      hero_metric: "volume",
+      template_id: selection.templateId,
+      selected_metrics: selection.visibleFields,
       has_highlighted_set: Boolean(selection.highlightedSetId),
+      is_pro: isPro,
     });
 
-    const result = await shareStickerViewToInstagramStories(
-      captureRef,
-      backgroundImageUri,
-    );
+    const result = await shareSelectedWorkoutCard(captureRef);
     setIsSharing(false);
 
     if (result.ok) {
@@ -161,8 +185,8 @@ export function WorkoutCelebrationScreen({
       posthog.capture("workout_share_completed", {
         workout_id: workout.id,
         destination: "instagram_stories",
-        selected_metrics: ["volume", "duration"],
-        hero_metric: "volume",
+        template_id: selection.templateId,
+        selected_metrics: selection.visibleFields,
         has_highlighted_set: Boolean(selection.highlightedSetId),
       });
       return;
@@ -170,7 +194,7 @@ export function WorkoutCelebrationScreen({
 
     posthog.capture("workout_share_failed", {
       workout_id: workout.id,
-      reason: result.reason,
+      reason: "share_failed",
     });
 
     Alert.alert("Could not share", result.message);
@@ -246,6 +270,15 @@ export function WorkoutCelebrationScreen({
           {stats.volumeLabel || stats.topLift ? ` · ${stats.setsLabel}` : null}
         </Text>
 
+        <FitFoScoreCard
+          fitfoScore={fitfoScore}
+          isPro={isPro}
+          onOpenBreakdown={() => setIsScoreBreakdownVisible(true)}
+          onPromptUpgrade={() => promptUpgrade("workout_score")}
+          selfGrade={workout.difficulty}
+          themeMode={themeMode}
+        />
+
         {progressInsights.length > 0 ? (
           <View style={styles.progressCard}>
             <Text style={styles.progressEyebrow}>TODAY&apos;S PROGRESS</Text>
@@ -261,6 +294,14 @@ export function WorkoutCelebrationScreen({
             ))}
           </View>
         ) : null}
+
+        <View style={styles.recoveryCardWrap}>
+          <PostWorkoutRecoveryCard
+            onOpenRecovery={onOpenRecovery}
+            plan={recoveryPlan}
+            themeMode={themeMode}
+          />
+        </View>
 
         {nextWorkoutOffer && onStartNextWorkout ? (
           <View style={styles.loopCard}>
@@ -335,14 +376,14 @@ export function WorkoutCelebrationScreen({
 
       <View style={styles.shareSheet}>
         <Text style={styles.shareHint}>
-          choose the win you want up front. tag{" "}
+          swipe through share cards after your workout. tag{" "}
           <Text style={styles.shareHintAccent}>@fitfo.app</Text>
-          {" "}if you feel like it. might repost.
+          {" "}if you feel like it.
         </Text>
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Share workout to Instagram Stories"
+          accessibilityLabel="Share workout"
           disabled={isSharing || !instagramShareAvailable}
           onPress={() => {
             setIsShareCustomizerVisible(true);
@@ -359,9 +400,9 @@ export function WorkoutCelebrationScreen({
             <ActivityIndicator color="#fff" size="small" />
           ) : (
             <>
-              <Ionicons color="#fff" name="logo-instagram" size={20} />
+              <Ionicons color="#fff" name="share-outline" size={20} />
               <Text style={styles.shareButtonText}>
-                {instagramShareAvailable ? "Share to Instagram" : "Share (dev build only)"}
+                {instagramShareAvailable ? "Share workout" : "Share (dev build only)"}
               </Text>
             </>
           )}
@@ -384,15 +425,26 @@ export function WorkoutCelebrationScreen({
       </View>
 
       <ShareCustomizerModal
+        exercises={workout.exercises}
+        isPro={isPro}
         isSharing={isSharing}
         onClose={() => {
           if (!isSharing) {
             setIsShareCustomizerVisible(false);
           }
         }}
+        onPromptUpgrade={() => promptUpgrade("workout_share")}
         onShare={handleShare}
         stats={stats}
+        username={username}
         visible={isShareCustomizerVisible}
+      />
+
+      <FitFoScoreBreakdownSheet
+        onClose={() => setIsScoreBreakdownVisible(false)}
+        score={fitfoScore}
+        themeMode={themeMode}
+        visible={isScoreBreakdownVisible}
       />
     </View>
   );
@@ -525,6 +577,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>, bottomInset: number) =
       fontSize: 14,
       lineHeight: 20,
       color: theme.colors.textPrimary,
+    },
+    recoveryCardWrap: {
+      width: "100%",
+      maxWidth: 360,
     },
     loopCard: {
       width: "100%",

@@ -25,8 +25,16 @@ import { useScreenTopInset } from "../lib/appInsets";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StrengthProgressionSection } from "./ProgressChartsScreen";
+import { BodyProgressSection } from "../components/progress/BodyProgressSection";
 import { getTheme, type ThemeMode } from "../theme";
-import type { ActiveSessionPreview, CompletedWorkoutRecord } from "../types";
+import type {
+  ActiveSessionPreview,
+  BodyProgressGoalRecord,
+  BodyWaistEntryRecord,
+  BodyWeightEntryRecord,
+  CompletedWorkoutRecord,
+  UserProfile,
+} from "../types";
 import {
   getWorkoutElapsedReferenceMs,
   getWorkoutElapsedSeconds,
@@ -51,6 +59,12 @@ interface LogsScreenProps {
   themeMode?: ThemeMode;
   /** Hub modal: title + coach icon header, charts only. */
   variant?: "default" | "modal";
+  weightEntries?: BodyWeightEntryRecord[];
+  waistEntries?: BodyWaistEntryRecord[];
+  bodyProgressGoals?: BodyProgressGoalRecord[];
+  profile?: UserProfile | null;
+  isBodyProgressSubmitting?: boolean;
+  onOpenBodyProgressLog?: () => void;
 }
 
 function formatElapsedSeconds(elapsedSeconds: number) {
@@ -83,6 +97,12 @@ export function LogsScreen({
   workouts,
   themeMode = "light",
   variant = "default",
+  weightEntries = [],
+  waistEntries = [],
+  bodyProgressGoals = [],
+  profile = null,
+  isBodyProgressSubmitting = false,
+  onOpenBodyProgressLog,
 }: LogsScreenProps) {
   const isModalVariant = variant === "modal";
   const { isPro, promptUpgrade } = useEntitlements();
@@ -268,6 +288,25 @@ export function LogsScreen({
           <ProLock
             locked={!isPro}
             themeMode={themeMode}
+            onUnlock={() => promptUpgrade("body_progress")}
+            title="Track body progress"
+            subtitle="Go Pro for weight, BMI, and waist trends with goals."
+            minHeight={280}
+          >
+            <BodyProgressSection
+              completedWorkoutCount={chartWorkouts.length}
+              goals={bodyProgressGoals}
+              heightInches={profile?.onboarding?.height_inches ?? null}
+              isSubmitting={isBodyProgressSubmitting}
+              onLogPress={() => onOpenBodyProgressLog?.()}
+              themeMode={themeMode}
+              waistEntries={waistEntries}
+              weightEntries={weightEntries}
+            />
+          </ProLock>
+          <ProLock
+            locked={!isPro}
+            themeMode={themeMode}
             onUnlock={() => promptUpgrade("history")}
             title="Unlock your strength charts"
             subtitle="Go Pro for strength charts and volume trends."
@@ -411,24 +450,42 @@ export function LogsScreen({
           ) : null}
         </View>
       ) : (
-        <ProLock
-          locked={!isPro}
-          themeMode={themeMode}
-          onUnlock={() => promptUpgrade("history")}
-          title="Unlock your strength charts"
-          subtitle="Go Pro for strength charts and volume trends."
-          minHeight={240}
-        >
+        <>
+          <ProLock
+            locked={!isPro}
+            themeMode={themeMode}
+            onUnlock={() => promptUpgrade("body_progress")}
+            title="Track body progress"
+            subtitle="Go Pro for weight, BMI, and waist trends with goals."
+            minHeight={280}
+          >
+            <BodyProgressSection
+              completedWorkoutCount={chartWorkouts.length}
+              goals={bodyProgressGoals}
+              heightInches={profile?.onboarding?.height_inches ?? null}
+              isSubmitting={isBodyProgressSubmitting}
+              onLogPress={() => onOpenBodyProgressLog?.()}
+              themeMode={themeMode}
+              waistEntries={waistEntries}
+              weightEntries={weightEntries}
+            />
+          </ProLock>
+          <ProLock
+            locked={!isPro}
+            themeMode={themeMode}
+            onUnlock={() => promptUpgrade("history")}
+            title="Unlock your strength charts"
+            subtitle="Go Pro for strength charts and volume trends."
+            minHeight={240}
+          >
           <StrengthProgressionSection
             completedWorkouts={chartWorkouts}
             themeMode={themeMode}
           />
-        </ProLock>
-      )}
-      </View>
-
+          </ProLock>
         </>
       )}
+      </View>
     </ScrollView>
 
     </>

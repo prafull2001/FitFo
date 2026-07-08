@@ -63,6 +63,10 @@ function fetchAndCache(
     return Promise.reject(new Error("Sign in to view the leaderboard."));
   }
 
+  if (mode === "challenges") {
+    return Promise.resolve(null as unknown as LeaderboardData["data"]);
+  }
+
   const request =
     mode === "live"
       ? fetchLiveWorkoutLeaderboard(accessToken, { limit: LEADERBOARD_TOP_LIMIT })
@@ -150,6 +154,13 @@ export function useLeaderboard(
   }, []);
 
   useEffect(() => {
+    if (mode === "challenges") {
+      setData(null);
+      setIsLoading(false);
+      setError(null);
+      return;
+    }
+
     if (!accessToken && !USE_DEV_MOCK_DATA) {
       setData(null);
       setIsLoading(false);

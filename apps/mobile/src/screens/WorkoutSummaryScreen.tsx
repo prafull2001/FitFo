@@ -1,5 +1,4 @@
-import {
-  useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Alert,
   Image,
@@ -14,18 +13,26 @@ import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
 
 import { DeleteHistoryWorkoutConfirmModal } from "../components/DeleteHistoryWorkoutConfirmModal";
+import { FitFoScoreBreakdownSheet } from "../components/workout/FitFoScoreBreakdownSheet";
+import { FitFoScoreCard } from "../components/workout/FitFoScoreCard";
+import { PostWorkoutRecoveryCard } from "../components/workout/PostWorkoutRecoveryCard";
 import { InlineEditableText } from "../components/InlineEditableText";
 import { LogDateEditModal } from "../components/LogDateEditModal";
 import { ExerciseThumb } from "../components/workout/ExerciseThumb";
 import { CoachNotesCard } from "../components/workout/CoachNotesCard";
 import {
   formatCompletedWorkoutDate,
+  getCompletedWorkoutDurationSeconds,
   getCompletedWorkoutMeta,
   getCreatorDisplayLabel,
   getRoutineDisplayTitle,
   canReplayCompletedSession,
   titleCase,
 } from "../lib/fitfo";
+import { recomputeFitFoWorkoutScoreForRecord } from "../lib/fitfoWorkoutScore";
+import { buildPostWorkoutRecoveryPlan } from "../lib/workoutRecoveryTips";
+import { formatStoredWorkoutGrade } from "../lib/workoutGrades";
+import { useEntitlements } from "../context/EntitlementsContext";
 import {
   getImportSourceIconColor,
   getImportSourceLinkIconName,
@@ -33,10 +40,11 @@ import {
 } from "../lib/importSource";
 import { useScreenTopInset } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
-import type { ActiveSetPreview, CompletedWorkoutRecord, CompletedWorkoutUpdateRequest } from "../types";
+import type { ActiveSetPreview, CompletedWorkoutRecord, CompletedWorkoutUpdateRequest, LiftLatestSetSnapshot } from "../types";
 
 interface WorkoutSummaryScreenProps {
   onBack: () => void;
+  onOpenRecovery?: () => void;
   onRepeatWorkout?: () => void;
   onDeleteWorkout?: () => Promise<void>;
   onEditWorkout?: () => void;
@@ -44,6 +52,8 @@ interface WorkoutSummaryScreenProps {
   isDeleting?: boolean;
   isUpdating?: boolean;
   workout: CompletedWorkoutRecord;
+  priorWorkouts?: readonly CompletedWorkoutRecord[];
+  liftSnapshots?: readonly LiftLatestSetSnapshot[];
   themeMode?: ThemeMode;
 }
 
@@ -154,6 +164,7 @@ function shiftStartedAtForCompletedDate(
 
 export function WorkoutSummaryScreen({
   onBack,
+  onOpenRecovery,
   onRepeatWorkout,
   onDeleteWorkout,
   onEditWorkout,
@@ -161,11 +172,15 @@ export function WorkoutSummaryScreen({
   isDeleting = false,
   isUpdating = false,
   workout,
+  priorWorkouts = [],
+  liftSnapshots = [],
   themeMode = "light",
 }: WorkoutSummaryScreenProps) {
   const [expandedSetIds, setExpandedSetIds] = useState<Set<string>>(() => new Set());
   const [isDateEditorVisible, setIsDateEditorVisible] = useState(false);
   const [isDeleteConfirmVisible, setIsDeleteConfirmVisible] = useState(false);
+  const [isScoreBreakdownVisible, setIsScoreBreakdownVisible] = useState(false);
+  const { isPro, promptUpgrade } = useEntitlements();
   const posthog = usePostHog();
   const topInset = useScreenTopInset(12);
   const theme = getTheme(themeMode);
@@ -184,10 +199,25 @@ export function WorkoutSummaryScreen({
     theme.colors.primary,
   );
   const detailChips = [
-    workout.difficulty ? `Difficulty: ${workout.difficulty}` : null,
+    formatStoredWorkoutGrade(workout.difficulty)
+      ? `Your grade: ${formatStoredWorkoutGrade(workout.difficulty)}`
+      : null,
     workout.calories != null ? `${workout.calories} cal` : null,
-    
   ].filter((value): value is string => Boolean(value));
+  const fitfoScore = useMemo(
+    () =>
+      recomputeFitFoWorkoutScoreForRecord(
+        workout,
+        priorWorkouts,
+        liftSnapshots,
+        getCompletedWorkoutDurationSeconds(workout) ?? undefined,
+      ),
+    [liftSnapshots, priorWorkouts, workout],
+  );
+  const recoveryPlan = useMemo(() => {
+    const durationSec = getCompletedWorkoutDurationSeconds(workout) ?? 45 * 60;
+    return buildPostWorkoutRecoveryPlan(workout, durationSec);
+  }, [workout]);
   const toggleSetDetails = (setId: string) => {
     setExpandedSetIds((previous) => {
       const next = new Set(previous);
@@ -317,6 +347,21 @@ export function WorkoutSummaryScreen({
           </View>
         </View>
       </View>
+
+      <FitFoScoreCard
+        fitfoScore={fitfoScore}
+        isPro={isPro}
+        onOpenBreakdown={() => setIsScoreBreakdownVisible(true)}
+        onPromptUpgrade={() => promptUpgrade("workout_score")}
+        selfGrade={workout.difficulty}
+        themeMode={themeMode}
+      />
+
+      <PostWorkoutRecoveryCard
+        onOpenRecovery={onOpenRecovery}
+        plan={recoveryPlan}
+        themeMode={themeMode}
+      />
 
       {onRepeatWorkout ? (
           <Pressable
@@ -553,6 +598,13 @@ export function WorkoutSummaryScreen({
       themeMode={themeMode}
       visible={isDeleteConfirmVisible}
       workoutTitle={workout.title}
+    />
+
+    <FitFoScoreBreakdownSheet
+      onClose={() => setIsScoreBreakdownVisible(false)}
+      score={fitfoScore}
+      themeMode={themeMode}
+      visible={isScoreBreakdownVisible}
     />
     </>
   );

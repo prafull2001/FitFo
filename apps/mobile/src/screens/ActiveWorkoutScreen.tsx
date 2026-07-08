@@ -90,6 +90,10 @@ import WorkoutEditSheet from "../components/workout/WorkoutEditSheet";
 import WorkoutOverviewSheet from "../components/workout/WorkoutOverviewSheet";
 import WorkoutSwapSheet from "../components/workout/WorkoutSwapSheet";
 import WorkoutFinishModal from "../components/workout/WorkoutFinishModal";
+import { WarmUpCalculatorSheet } from "../components/workout/WarmUpCalculatorSheet";
+import { PlateCalculatorBar } from "../components/workout/PlateCalculatorBar";
+import { isPlateLoadedExercise } from "../lib/plateCalculator";
+import { isWeightBasedExercise } from "../lib/warmUpCalculator";
 import {
   addDislikedExercise,
   loadDislikedExercises,
@@ -164,6 +168,8 @@ interface ActiveWorkoutScreenProps {
   /** Opens the finish-workout flow immediately (hub end workout). */
   openFinishOnMount?: boolean;
   onFinishOpened?: () => void;
+  /** Opens the invite-friends sheet for a shared workout session. */
+  onInviteFriends?: () => void;
 }
 
 // ─── Helper functions ─────────────────────────────────────────────────────────
@@ -241,6 +247,7 @@ export function ActiveWorkoutScreen({
   onExercisePickerOpened,
   openFinishOnMount = false,
   onFinishOpened,
+  onInviteFriends,
 }: ActiveWorkoutScreenProps) {
   const insets = useSafeAreaInsets();
   const { isPro, promptUpgrade } = useEntitlements();
@@ -299,6 +306,7 @@ export function ActiveWorkoutScreen({
     DEFAULT_REST_BETWEEN_SETS_SEC,
   );
   const [editingExerciseId, setEditingExerciseId] = useState<string | null>(null);
+  const [warmUpExerciseId, setWarmUpExerciseId] = useState<string | null>(null);
   const [swappingExerciseId, setSwappingExerciseId] = useState<string | null>(null);
   const [showOverview, setShowOverview] = useState(false);
   const [isExercisePickerVisible, setIsExercisePickerVisible] = useState(false);
@@ -828,6 +836,32 @@ export function ActiveWorkoutScreen({
     [exercises, editingExerciseId],
   );
 
+  const warmUpExercise = useMemo(
+    () => exercises.find((e) => e.id === warmUpExerciseId) ?? null,
+    [exercises, warmUpExerciseId],
+  );
+
+  const openWarmUpCalculator = useCallback((exerciseId: string) => {
+    setWarmUpExerciseId(exerciseId);
+  }, []);
+
+  const handleWarmUpInsert = useCallback(
+    (updatedExercise: ActiveExercisePreview) => {
+      setExercises((prev) =>
+        prev.map((exercise) =>
+          exercise.id === updatedExercise.id ? updatedExercise : exercise,
+        ),
+      );
+      setWarmUpExerciseId(null);
+      setEditingExerciseId(null);
+      setViewCursor({
+        exerciseIndex: exercises.findIndex((exercise) => exercise.id === updatedExercise.id),
+        setIndex: 0,
+      });
+    },
+    [exercises],
+  );
+
   const swappingExercise = useMemo(
     () => exercises.find((e) => e.id === swappingExerciseId) ?? null,
     [exercises, swappingExerciseId],
@@ -947,6 +981,19 @@ export function ActiveWorkoutScreen({
     [exercises],
   );
 
+  const currentExercise = useMemo(
+    () => (cursor ? exercises[cursor.exerciseIndex] ?? null : null),
+    [cursor, exercises],
+  );
+  const showPlateCalculator = Boolean(
+    currentExercise &&
+      isPlateLoadedExercise(currentExercise) &&
+      !restState,
+  );
+  const suggestedPlateTotal = cursor
+    ? exercises[cursor.exerciseIndex]?.sets[cursor.setIndex]?.loggedWeight?.trim() || null
+    : null;
+
   const C = darkColors;
 
   return (
@@ -954,6 +1001,7 @@ export function ActiveWorkoutScreen({
       style={[styles.screen, { paddingTop: topInset }]}
       onPress={Keyboard.dismiss}
     >
+      <View style={styles.mainColumn}>
       {/* Top bar */}
       <WorkoutTopBar
         title={session.title}
@@ -1068,6 +1116,16 @@ export function ActiveWorkoutScreen({
                         ? () => setFormGuideExercise(item.exercise.name)
                         : () => {}
                     }
+                    onOpenWarmUpCalculator={
+                      isTop
+                        ? () => openWarmUpCalculator(item.exercise.id)
+                        : undefined
+                    }
+                    showWarmUpCalculator={
+                      isTop &&
+                      item.setIndex === 0 &&
+                      isWeightBasedExercise(item.exercise)
+                    }
                     lastLiftLabel={
                       resolveLastLiftLabel
                         ? resolveLastLiftLabel(item.exercise.name, item.setIndex + 1)
@@ -1087,6 +1145,15 @@ export function ActiveWorkoutScreen({
         ) : (
           <FinishedHero onFinish={() => setShowFinish(true)} />
         )}
+      </View>
+
+      {showPlateCalculator ? (
+        <PlateCalculatorBar
+          suggestedTotalWeight={suggestedPlateTotal}
+          unit={preferredWeightUnit}
+          userId={userId}
+        />
+      ) : null}
       </View>
 
       {/* Rest overlay */}
@@ -1130,7 +1197,13 @@ export function ActiveWorkoutScreen({
       {editingExercise ? (
         <WorkoutEditSheet
           exercise={editingExercise}
+          canUseWarmUpCalculator={isPro}
           onClose={() => setEditingExerciseId(null)}
+          onOpenWarmUpCalculator={() => {
+            if (editingExerciseId) {
+              openWarmUpCalculator(editingExerciseId);
+            }
+          }}
           onUpdate={(updated) => {
             setExercises((prev) =>
               prev.map((e) => (e.id === updated.id ? updated : e)),
@@ -1178,6 +1251,14 @@ export function ActiveWorkoutScreen({
           }}
           onRename={(next) => onRenameWorkout?.(next)}
           onDiscard={onDiscard}
+          onInviteFriends={
+            onInviteFriends
+              ? () => {
+                  setShowOverview(false);
+                  onInviteFriends();
+                }
+              : undefined
+          }
           onReorder={setExercises}
           onBrowseExercises={handleBrowseExercises}
           canAddExercise={canAddExercise}
@@ -1283,6 +1364,17 @@ export function ActiveWorkoutScreen({
         visible={formGuideExercise !== null}
         onClose={() => setFormGuideExercise(null)}
         workoutId={session.sourceWorkoutId ?? undefined}
+      />
+
+      <WarmUpCalculatorSheet
+        exercise={warmUpExercise}
+        isPro={isPro}
+        onClose={() => setWarmUpExerciseId(null)}
+        onInsert={handleWarmUpInsert}
+        onPromptUpgrade={() => promptUpgrade("warmup_calculator")}
+        userId={userId}
+        visible={warmUpExerciseId != null}
+        weightUnit={preferredWeightUnit}
       />
     </Pressable>
   );
@@ -1407,6 +1499,9 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: darkColors.background,
+  },
+  mainColumn: {
+    flex: 1,
   },
   strip: {
     marginTop: 4,

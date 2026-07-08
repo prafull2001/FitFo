@@ -5,7 +5,11 @@ import * as Notifications from "expo-notifications";
 
 import { registerExpoPushToken as registerExpoPushTokenApi } from "./api";
 import { getCreatorDisplayLabel } from "./fitfo";
-import type { ScheduledWorkoutRecord } from "../types";
+import {
+  pickRecoveryNotificationTip,
+  recoveryTipNotificationTitle,
+} from "./workoutRecoveryTips";
+import type { CompletedWorkoutRecord, ScheduledWorkoutRecord } from "../types";
 
 // One storage key maps scheduled_workout_id -> expo notification ids so we can
 // cancel local notifications when the user unschedules without keeping a DB column.
@@ -14,6 +18,8 @@ const NOTIFICATION_MAP_STORAGE_KEY = "@fitfo:scheduled-workout-notification-map"
 // Persists the user's "always notify me when an import is taking long" choice
 // so we can auto-promote slow imports to background mode without re-asking.
 const AUTO_NOTIFY_IMPORTS_STORAGE_KEY = "@fitfo:auto-notify-imports";
+const RECOVERY_TIPS_NOTIFICATIONS_STORAGE_KEY =
+  "@fitfo:recovery-tips-notifications-enabled";
 
 // Fallback reminder times when a scheduled workout has no time-of-day set.
 const DAY_BEFORE_REMINDER_HOUR_24H = 19;
@@ -1012,6 +1018,18 @@ export const FRIEND_LIVE_NOTIFICATION_KIND = "friend-live";
 /** A friend you added just passed you on the streak board — tap opens the leaderboard. */
 export const FRIEND_PASSED_NOTIFICATION_KIND = "friend-passed";
 
+export const FRIEND_CHALLENGE_NOTIFICATION_KIND = "friend-challenge";
+
+export const FRIEND_WORKOUT_TOGETHER_NOTIFICATION_KIND = "friend-workout-together";
+
+/** Local reminder with stretch / nutrition / hydration tips after a logged workout. */
+export const POST_WORKOUT_RECOVERY_NOTIFICATION_KIND = "post-workout-recovery";
+
+const POST_WORKOUT_RECOVERY_IDS_KEY = "@fitfo:post-workout-recovery-notification-ids";
+const POST_WORKOUT_RECOVERY_SOON_MINUTES = 45;
+const POST_WORKOUT_RECOVERY_MORNING_HOUR = 8;
+const POST_WORKOUT_RECOVERY_MORNING_MINUTE = 30;
+
 export type EngagementNotificationScreen = "import" | "workouts" | "library" | "coach";
 
 export interface NotifyWorkoutReadyArgs {
@@ -1074,6 +1092,163 @@ export async function setAutoNotifyImportsPreference(
     }
   } catch {
     // Best-effort — failing to persist just means we'll re-ask next time.
+  }
+}
+
+/**
+ * Recovery tip reminders (hydrate / nutrition / stretch) after logged workouts.
+ * Defaults to enabled when unset.
+ */
+export async function getRecoveryTipsNotificationsEnabled(): Promise<boolean> {
+  try {
+    const raw = await AsyncStorage.getItem(RECOVERY_TIPS_NOTIFICATIONS_STORAGE_KEY);
+    if (raw == null) {
+      return true;
+    }
+    return raw !== "false";
+  } catch {
+    return true;
+  }
+}
+
+export async function setRecoveryTipsNotificationsEnabled(
+  value: boolean,
+): Promise<void> {
+  try {
+    await AsyncStorage.setItem(
+      RECOVERY_TIPS_NOTIFICATIONS_STORAGE_KEY,
+      value ? "true" : "false",
+    );
+    if (!value) {
+      await cancelPostWorkoutRecoveryReminders();
+    }
+  } catch {
+    // Best-effort.
+  }
+}
+
+async function readPostWorkoutRecoveryNotificationIds(): Promise<string[]> {
+  try {
+    const raw = await AsyncStorage.getItem(POST_WORKOUT_RECOVERY_IDS_KEY);
+    if (!raw) {
+      return [];
+    }
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed.filter((value): value is string => typeof value === "string");
+  } catch {
+    return [];
+  }
+}
+
+async function writePostWorkoutRecoveryNotificationIds(ids: string[]): Promise<void> {
+  try {
+    await AsyncStorage.setItem(POST_WORKOUT_RECOVERY_IDS_KEY, JSON.stringify(ids));
+  } catch {
+    // Non-fatal.
+  }
+}
+
+export async function cancelPostWorkoutRecoveryReminders(): Promise<void> {
+  try {
+    const ids = await readPostWorkoutRecoveryNotificationIds();
+    await Promise.all(
+      ids.map((id) => Notifications.cancelScheduledNotificationAsync(id)),
+    );
+    await writePostWorkoutRecoveryNotificationIds([]);
+  } catch {
+    // Non-fatal.
+  }
+}
+
+function computeNextMorningRecoveryReminder(): Date | null {
+  const now = new Date();
+  const fireAt = new Date(now);
+  fireAt.setDate(fireAt.getDate() + 1);
+  fireAt.setHours(POST_WORKOUT_RECOVERY_MORNING_HOUR, POST_WORKOUT_RECOVERY_MORNING_MINUTE, 0, 0);
+  if (fireAt.getTime() <= now.getTime()) {
+    return null;
+  }
+  return fireAt;
+}
+
+/**
+ * Schedules gentle recovery reminders after a completed workout:
+ * ~45 minutes later (hydrate / nutrition) and next morning (stretch / mobility).
+ */
+export async function schedulePostWorkoutRecoveryReminders(args: {
+  workout: CompletedWorkoutRecord;
+  durationSec: number;
+  requestPermission?: boolean;
+}): Promise<void> {
+  try {
+    if (!(await getRecoveryTipsNotificationsEnabled())) {
+      await cancelPostWorkoutRecoveryReminders();
+      return;
+    }
+
+    const granted = args.requestPermission
+      ? await requestNotificationPermission()
+      : (await Notifications.getPermissionsAsync()).granted;
+    if (!granted) {
+      await cancelPostWorkoutRecoveryReminders();
+      return;
+    }
+
+    await ensureReminderNotificationChannel();
+    await cancelPostWorkoutRecoveryReminders();
+
+    const soonTip = pickRecoveryNotificationTip(args.workout, args.durationSec, "soon");
+    const morningTip = pickRecoveryNotificationTip(args.workout, args.durationSec, "morning");
+    const workoutTitle = args.workout.title?.trim() || null;
+
+    const soonAt = new Date(Date.now() + POST_WORKOUT_RECOVERY_SOON_MINUTES * 60 * 1000);
+    const morningAt = computeNextMorningRecoveryReminder();
+    const scheduledIds: string[] = [];
+
+    const soonId = await Notifications.scheduleNotificationAsync({
+      content: {
+        title: recoveryTipNotificationTitle(soonTip, workoutTitle),
+        body: soonTip.body,
+        sound: "default",
+        data: {
+          kind: POST_WORKOUT_RECOVERY_NOTIFICATION_KIND,
+          slot: "soon",
+          workoutId: args.workout.id,
+        },
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
+        date: soonAt,
+      },
+    });
+    scheduledIds.push(soonId);
+
+    if (morningAt) {
+      const morningId = await Notifications.scheduleNotificationAsync({
+        content: {
+          title: "Morning recovery check-in",
+          body: morningTip.body,
+          sound: "default",
+          data: {
+            kind: POST_WORKOUT_RECOVERY_NOTIFICATION_KIND,
+            slot: "morning",
+            workoutId: args.workout.id,
+          },
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          date: morningAt,
+        },
+      });
+      scheduledIds.push(morningId);
+    }
+
+    await writePostWorkoutRecoveryNotificationIds(scheduledIds);
+  } catch {
+    // Non-fatal: scheduling APIs can fail on simulators / permission edge cases.
   }
 }
 
