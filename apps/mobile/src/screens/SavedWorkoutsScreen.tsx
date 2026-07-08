@@ -9,6 +9,8 @@ import {
   } from "react";
 import {
   Alert,
+  Animated,
+  Easing,
   FlatList,
   Image,
   Platform,
@@ -95,6 +97,8 @@ interface SavedWorkoutsScreenProps {
   onStartSession: (routine?: SavedRoutinePreview) => void;
   /** Starts a generated quick workout when nothing is scheduled for today. */
   onStartQuickWorkout?: () => void;
+  /** One-tap start for the first-workout row — goes straight into the session, no preview. */
+  onQuickStartWorkout?: (routine: SavedRoutinePreview) => void;
   onUnschedule: (scheduledWorkoutId: string) => void;
   onWorkoutCardViewed?: (workout: WorkoutEventContext) => void;
   scheduledError: string | null;
@@ -835,6 +839,7 @@ function HubPrimaryActions({
   primaryAccessibilityLabel,
   primaryEyebrow,
   primaryIcon,
+  primaryPulse = false,
   primarySubtitle,
   primaryTitle,
   showAssignedByCoach,
@@ -847,6 +852,8 @@ function HubPrimaryActions({
   primaryAccessibilityLabel: string;
   primaryEyebrow: string;
   primaryIcon: keyof typeof Ionicons.glyphMap;
+  /** Loops a breathing glow + scale pulse to pull the eye to the row. */
+  primaryPulse?: boolean;
   primarySubtitle: string;
   primaryTitle: string;
   showAssignedByCoach: boolean;
@@ -854,6 +861,46 @@ function HubPrimaryActions({
 }) {
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
+  const pulseAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!primaryPulse) {
+      pulseAnim.stopAnimation();
+      pulseAnim.setValue(0);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim, {
+          toValue: 1,
+          duration: 850,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulseAnim, {
+          toValue: 0,
+          duration: 850,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [primaryPulse, pulseAnim]);
+
+  const pulseCardScale = pulseAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 1.02],
+  });
+  const pulseRingOpacity = pulseAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, 0.65],
+  });
+  const pulseRingScale = pulseAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 1.035],
+  });
   const showInProgressMenu =
     primaryEyebrow === "IN PROGRESS" &&
     Boolean(onDiscardWorkout || onEndWorkout);
@@ -896,6 +943,22 @@ function HubPrimaryActions({
   return (
     <View style={styles.hubPrimaryActions}>
       <View style={styles.hubPrimaryCardShell}>
+        {primaryPulse ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.hubPrimaryPulseRing,
+              {
+                borderColor: accent,
+                opacity: pulseRingOpacity,
+                transform: [{ scale: pulseRingScale }],
+              },
+            ]}
+          />
+        ) : null}
+        <Animated.View
+          style={primaryPulse ? { transform: [{ scale: pulseCardScale }] } : null}
+        >
         <Pressable
           accessibilityLabel={primaryAccessibilityLabel}
           accessibilityRole="button"
@@ -925,6 +988,7 @@ function HubPrimaryActions({
             <Ionicons color="rgba(255, 255, 255, 0.88)" name="chevron-forward" size={20} />
           </LinearGradient>
         </Pressable>
+        </Animated.View>
         {showInProgressMenu ? (
           <Pressable
             accessibilityLabel="Workout options"
@@ -985,6 +1049,7 @@ export function SavedWorkoutsScreen({
   onRescheduleScheduledWorkout,
   onStartSession,
   onStartQuickWorkout,
+  onQuickStartWorkout,
   onUnschedule,
   onWorkoutCardViewed,
   scheduledError,
@@ -1251,7 +1316,16 @@ export function SavedWorkoutsScreen({
 
   const showHubBottomPanel = true;
 
-  const todayPrimaryAction = useMemo(() => {
+  const todayPrimaryAction = useMemo<{
+    accessibilityLabel: string;
+    eyebrow: string;
+    icon: keyof typeof Ionicons.glyphMap;
+    onPress: () => void;
+    /** Loops an attention pulse on the primary row (first-workout activation). */
+    pulse?: boolean;
+    subtitle: string;
+    title: string;
+  }>(() => {
     if (activeWorkout) {
       const totalSets = activeWorkout.exercises.reduce(
         (count, exercise) => count + exercise.sets.length,
@@ -1296,6 +1370,24 @@ export function SavedWorkoutsScreen({
         title: todayScheduledWorkout.title,
       };
     }
+    // Biggest activation leak is saved plan → first workout: surface the most
+    // recently saved plan as a one-tap start (no preview screen in between).
+    const latestSavedPlan = importedWorkouts[0];
+    if (
+      latestSavedPlan &&
+      completedWorkouts.length === 0 &&
+      onQuickStartWorkout
+    ) {
+      return {
+        accessibilityLabel: `Start your first workout: ${latestSavedPlan.title}`,
+        eyebrow: "YOUR FIRST WORKOUT",
+        icon: "play" as const,
+        onPress: () => onQuickStartWorkout(latestSavedPlan),
+        pulse: true,
+        subtitle: `${latestSavedPlan.metaLeft} · ${latestSavedPlan.metaRight}`,
+        title: latestSavedPlan.title,
+      };
+    }
     if (onStartQuickWorkout) {
       const focus = recommendTodayWorkoutFocus(completedWorkouts);
       const focusLabel =
@@ -1326,8 +1418,10 @@ export function SavedWorkoutsScreen({
   }, [
     activeWorkout,
     completedWorkouts,
+    importedWorkouts,
     onAddWorkout,
     onOpenCompletedSession,
+    onQuickStartWorkout,
     onResumeWorkout,
     onStartQuickWorkout,
     onStartSession,
@@ -1561,6 +1655,7 @@ export function SavedWorkoutsScreen({
             primaryAccessibilityLabel={todayPrimaryAction.accessibilityLabel}
             primaryEyebrow={todayPrimaryAction.eyebrow}
             primaryIcon={todayPrimaryAction.icon}
+            primaryPulse={Boolean(todayPrimaryAction.pulse)}
             primarySubtitle={todayPrimaryAction.subtitle}
             primaryTitle={todayPrimaryAction.title}
             showAssignedByCoach={showAssignedByCoach}
@@ -1992,6 +2087,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     hubPrimaryCardShell: {
       position: "relative",
+    },
+    hubPrimaryPulseRing: {
+      position: "absolute",
+      top: -5,
+      left: -5,
+      right: -5,
+      bottom: -5,
+      borderRadius: theme.radii.large + 6,
+      borderWidth: 2.5,
     },
     hubPrimaryMenuButton: {
       position: "absolute",

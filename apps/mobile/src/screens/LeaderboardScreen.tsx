@@ -233,7 +233,18 @@ function initialsFor(entry: ProfileEntry): string {
   return `${first}${last}`.toUpperCase();
 }
 
-function streakDetailLine(entry: LeaderboardEntry): string {
+function displayStreakDays(
+  entry: LeaderboardEntry,
+  localStreakDays: number,
+): number {
+  return entry.is_current_user ? localStreakDays : entry.current_streak_days;
+}
+
+function streakDetailLine(
+  entry: LeaderboardEntry,
+  localStreakDays: number,
+): string {
+  const currentStreak = displayStreakDays(entry, localStreakDays);
   const lastTitle = entry.last_workout_title?.trim();
   if (lastTitle) {
     const when = formatRelativeCompletedAt(entry.last_workout_completed_at);
@@ -242,7 +253,7 @@ function streakDetailLine(entry: LeaderboardEntry): string {
   const workouts = `${entry.total_workouts} workout${
     entry.total_workouts === 1 ? "" : "s"
   }`;
-  if (entry.longest_streak_days > entry.current_streak_days) {
+  if (entry.longest_streak_days > currentStreak) {
     return `Best ${entry.longest_streak_days} days · ${workouts}`;
   }
   return workouts;
@@ -354,11 +365,11 @@ function buildRankHeroContent(
   interactive: boolean;
 } {
   if (user && isTopTierRank(user.rank)) {
-    const headline = competitiveHeadline(user, allRanked);
+    const headline = competitiveHeadline(user, allRanked, localStreakDays);
     return {
       title: formatRankLabel(user.rank),
       detail: headline.detail,
-      streakDays: user.current_streak_days,
+      streakDays: localStreakDays,
       interactive: true,
     };
   }
@@ -368,7 +379,7 @@ function buildRankHeroContent(
     const leader = entryByRank(allRanked, 1);
     const gapToLeader =
       leader != null
-        ? Math.max(0, leader.current_streak_days - user.current_streak_days)
+        ? Math.max(0, leader.current_streak_days - localStreakDays)
         : 0;
     return {
       title: `Rank #${user.rank.toLocaleString()}`,
@@ -376,12 +387,12 @@ function buildRankHeroContent(
         gapToLeader > 0
           ? `${spotsOutside.toLocaleString()} spots outside the top 1,000 · ${gapToLeader} day${gapToLeader === 1 ? "" : "s"} behind #1`
           : `${spotsOutside.toLocaleString()} spots outside the top 1,000`,
-      streakDays: user.current_streak_days,
+      streakDays: localStreakDays,
       interactive: true,
     };
   }
 
-  const streakDays = user?.current_streak_days ?? localStreakDays;
+  const streakDays = localStreakDays;
   const workoutCount = user?.total_workouts ?? localWorkoutCount;
   const weakestTopTen = topEntries[topEntries.length - 1] ?? null;
 
@@ -417,8 +428,10 @@ function buildRankHeroContent(
 function competitiveHeadline(
   user: LeaderboardEntry,
   allRanked: LeaderboardEntry[],
+  localStreakDays: number,
 ): { title: string; detail: string } {
-  if (user.current_streak_days <= 0) {
+  const streak = localStreakDays;
+  if (streak <= 0) {
     return {
       title: "Start your streak today",
       detail: "Complete a workout to join the board.",
@@ -433,7 +446,7 @@ function competitiveHeadline(
         detail: "Train today to keep the top spot.",
       };
     }
-    const cushion = user.current_streak_days - challenger.current_streak_days;
+    const cushion = streak - challenger.current_streak_days;
     if (cushion <= 0) {
       return {
         title: `${formatRankLabel(user.rank)} — tied with ${displayName(challenger)}`,
@@ -449,11 +462,9 @@ function competitiveHeadline(
   const leader = entryByRank(allRanked, 1);
   const above = entryByRank(allRanked, user.rank - 1);
   const gapToAbove =
-    above != null ? Math.max(0, above.current_streak_days - user.current_streak_days) : 0;
+    above != null ? Math.max(0, above.current_streak_days - streak) : 0;
   const gapToLeader =
-    leader != null
-      ? Math.max(0, leader.current_streak_days - user.current_streak_days)
-      : 0;
+    leader != null ? Math.max(0, leader.current_streak_days - streak) : 0;
 
   if (gapToAbove === 0 && above) {
     return {
@@ -768,12 +779,14 @@ function PodiumCard({
   theme,
   styles,
   accent,
+  localStreakDays,
 }: {
   entry: LeaderboardEntry;
   onPress: (entry: LeaderboardEntry) => void;
   theme: ReturnType<typeof getTheme>;
   styles: ReturnType<typeof createStyles>;
   accent: string;
+  localStreakDays: number;
 }) {
   const medal = MEDAL_COLORS[entry.rank - 1];
   return (
@@ -799,7 +812,11 @@ function PodiumCard({
         {displayName(entry)}
         {entry.is_current_user ? " · You" : ""}
       </Text>
-      <StreakBadge accent={accent} days={entry.current_streak_days} large />
+      <StreakBadge
+        accent={accent}
+        days={displayStreakDays(entry, localStreakDays)}
+        large
+      />
     </Pressable>
   );
 }
@@ -811,6 +828,7 @@ function LeaderboardRow({
   theme,
   styles,
   accent,
+  localStreakDays,
 }: {
   entry: LeaderboardEntry;
   onPress: (entry: LeaderboardEntry) => void;
@@ -818,6 +836,7 @@ function LeaderboardRow({
   theme: ReturnType<typeof getTheme>;
   styles: ReturnType<typeof createStyles>;
   accent: string;
+  localStreakDays: number;
 }) {
   const medal = entry.rank <= 3 ? MEDAL_COLORS[entry.rank - 1] : undefined;
   return (
@@ -847,11 +866,14 @@ function LeaderboardRow({
           {entry.is_current_user ? " · You" : ""}
         </Text>
         <Text numberOfLines={1} style={styles.rowDetail} translate={false}>
-          {streakDetailLine(entry)}
+          {streakDetailLine(entry, localStreakDays)}
         </Text>
       </View>
       {entry.is_live ? <LiveBadge /> : null}
-      <StreakBadge accent={accent} days={entry.current_streak_days} />
+      <StreakBadge
+        accent={accent}
+        days={displayStreakDays(entry, localStreakDays)}
+      />
       <Ionicons
         color={theme.colors.textMuted}
         name="chevron-forward"
@@ -925,11 +947,13 @@ function LeaderboardUserSheet({
   onClose,
   theme,
   accent,
+  localStreakDays,
 }: {
   entry: LeaderboardEntry | null;
   onClose: () => void;
   theme: ReturnType<typeof getTheme>;
   accent: string;
+  localStreakDays: number;
 }) {
   const styles = createStyles(theme);
   const visible = entry != null;
@@ -983,7 +1007,11 @@ function LeaderboardUserSheet({
 
             <View style={styles.sheetStatsRow}>
               <View style={styles.sheetStat}>
-                <StreakBadge accent={accent} days={entry.current_streak_days} large />
+                <StreakBadge
+                  accent={accent}
+                  days={displayStreakDays(entry, localStreakDays)}
+                  large
+                />
                 <Text style={styles.sheetStatLabel}>Active streak</Text>
               </View>
               <View style={styles.sheetStat}>
@@ -1504,6 +1532,7 @@ export function LeaderboardScreen({
                     key={entry.user_id}
                     accent={accent}
                     entry={entry}
+                    localStreakDays={localStreakDays}
                     onPress={setSelectedEntry}
                     styles={styles}
                     theme={theme}
@@ -1519,6 +1548,7 @@ export function LeaderboardScreen({
                     key={entry.user_id}
                     accent={accent}
                     entry={entry}
+                    localStreakDays={localStreakDays}
                     onPress={setSelectedEntry}
                     showDivider={index > 0}
                     styles={styles}
@@ -1535,6 +1565,7 @@ export function LeaderboardScreen({
                   <LeaderboardRow
                     accent={accent}
                     entry={pinnedUser}
+                    localStreakDays={localStreakDays}
                     onPress={setSelectedEntry}
                     showDivider={false}
                     styles={styles}
@@ -1554,6 +1585,7 @@ export function LeaderboardScreen({
       <LeaderboardUserSheet
         accent={accent}
         entry={selectedEntry}
+        localStreakDays={localStreakDays}
         onClose={() => setSelectedEntry(null)}
         theme={theme}
       />

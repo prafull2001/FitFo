@@ -136,7 +136,7 @@ export function CoachScreen({
     const now = new Date().toISOString();
     const newConv: CoachConversation = {
       id,
-      title: `Chat - ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}`,
+      title: "New chat",
       lastMessagePreview: "",
       updatedAt: now,
       messages: [],

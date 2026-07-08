@@ -4,11 +4,11 @@ import {
   useRef,
   useState,
   type Dispatch,
+  type ReactNode,
   type SetStateAction,
 } from "react";
 import {
   ActivityIndicator,
-  Animated,
   Linking,
   Platform,
   Pressable,
@@ -111,6 +111,44 @@ function renderFeatureFeedbackBody(
   );
 }
 
+function CoachAvatar({
+  styles,
+  size = "md",
+}: {
+  styles: ReturnType<typeof createStyles>;
+  size?: "md" | "sm";
+}) {
+  return (
+    <View style={size === "sm" ? styles.coachAvatarSmall : styles.coachAvatar}>
+      <Ionicons name="barbell-outline" size={size === "sm" ? 14 : 16} color="#FFFFFF" />
+    </View>
+  );
+}
+
+function AssistantMessageShell({
+  children,
+  label,
+  styles,
+  onLayout,
+  bubbleStyle,
+}: {
+  children: ReactNode;
+  label?: string;
+  styles: ReturnType<typeof createStyles>;
+  onLayout?: (event: { nativeEvent: { layout: { y: number } } }) => void;
+  bubbleStyle?: object | object[] | null;
+}) {
+  return (
+    <View style={styles.assistantRow} onLayout={onLayout}>
+      <CoachAvatar styles={styles} size="sm" />
+      <View style={styles.assistantContent}>
+        {label ? <Text style={styles.coachLabel}>{label}</Text> : null}
+        <View style={[styles.assistantBubble, bubbleStyle]}>{children}</View>
+      </View>
+    </View>
+  );
+}
+
 export default function CoachChatView({
   workout,
   messages,
@@ -157,34 +195,9 @@ export default function CoachChatView({
     [workout],
   );
 
-  const coachStatusBlink = useRef(new Animated.Value(1)).current;
-  useEffect(() => {
-    if (!isActive) {
-      coachStatusBlink.setValue(1);
-      return;
-    }
-
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(coachStatusBlink, {
-          toValue: 0.28,
-          duration: 600,
-          useNativeDriver: true,
-        }),
-        Animated.timing(coachStatusBlink, {
-          toValue: 1,
-          duration: 600,
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-
-    loop.start();
-    return () => {
-      loop.stop();
-      coachStatusBlink.setValue(1);
-    };
-  }, [isActive, coachStatusBlink]);
+  const introMessage = workout
+    ? "I'm here for this session — form, weight, swaps, whatever you need."
+    : "Hey — what can I help with today? Form, programming, recovery — ask anything or tap a starter below.";
 
   useEffect(() => {
     const wasActive = previousActiveRef.current;
@@ -446,11 +459,6 @@ export default function CoachChatView({
     );
   };
 
-  const emptyTitle = workout ? "Ask anything in this workout." : "Ask me anything.";
-  const emptySub = workout
-    ? "Form cues, weight selection, swaps, programming. Tap a quick prompt below or type your own question."
-    : "Training plans, exercise technique, programming. Type a question or tap a prompt below.";
-
   return (
     <>
       <ScrollView
@@ -472,15 +480,9 @@ export default function CoachChatView({
         }}
       >
         {messages.length === 0 && !pending && (
-          <View style={styles.emptyState}>
-            <View style={styles.statusDotRow}>
-              <Animated.View
-                style={[styles.statusDot, { opacity: coachStatusBlink }]}
-              />
-              <Text style={styles.emptyTitle}>{emptyTitle}</Text>
-            </View>
-            <Text style={styles.emptySub}>{emptySub}</Text>
-          </View>
+          <AssistantMessageShell styles={styles} label="Coach">
+            <Text style={styles.assistantText}>{introMessage}</Text>
+          </AssistantMessageShell>
         )}
 
         {messages.map((message, idx) => {
@@ -512,36 +514,31 @@ export default function CoachChatView({
               : [];
           if (message.variant === "feature_feedback") {
             return (
-              <View
+              <AssistantMessageShell
                 key={idx}
+                styles={styles}
+                label="Coach"
+                bubbleStyle={styles.featureFeedbackBubble}
                 onLayout={(event) => {
                   messagePositionsRef.current[idx] = event.nativeEvent.layout.y;
                 }}
-                style={styles.assistantRow}
               >
-                <View
-                  style={[
-                    styles.assistantBubble,
-                    styles.featureFeedbackBubble,
-                  ]}
-                >
-                  {onOpenSuggestFeatures
-                    ? renderFeatureFeedbackBody(
-                        message.content,
-                        COACH_FEATURE_FEEDBACK_LINK_LABEL,
-                        () => {
-                          posthog.capture("coach_feature_feedback_tapped");
-                          onOpenSuggestFeatures();
-                        },
-                        styles,
-                      )
-                    : (
-                      <Text style={styles.assistantText}>
-                        {message.content}
-                      </Text>
-                    )}
-                </View>
-              </View>
+                {onOpenSuggestFeatures
+                  ? renderFeatureFeedbackBody(
+                      message.content,
+                      COACH_FEATURE_FEEDBACK_LINK_LABEL,
+                      () => {
+                        posthog.capture("coach_feature_feedback_tapped");
+                        onOpenSuggestFeatures();
+                      },
+                      styles,
+                    )
+                  : (
+                    <Text style={styles.assistantText}>
+                      {message.content}
+                    </Text>
+                  )}
+              </AssistantMessageShell>
             );
           }
 
@@ -554,79 +551,79 @@ export default function CoachChatView({
                 }}
                 style={styles.assistantRow}
               >
-                <Text style={styles.setRecommendationLabel}>Next set</Text>
-                <View style={[styles.assistantBubble, styles.setRecommendationBubble]}>
-                  {renderMarkdown(
-                    message.content,
-                    `m${idx}`,
-                    displayedAssistantCitations,
-                  )}
-                  {displayedAssistantCitations.length > 0 ? (
-                    <CoachReferences
-                      citations={displayedAssistantCitations}
-                      onOpenReference={(citationIndex, tapUrl) => {
-                        posthog.capture("coach_reference_open", {
-                          citation_index: citationIndex,
-                          source: "list",
-                        });
-                        void Linking.openURL(tapUrl);
-                      }}
-                      sourceUrl={workoutRef.current?.source_url}
-                      styles={styles}
-                      theme={theme}
-                    />
-                  ) : null}
+                <CoachAvatar styles={styles} size="sm" />
+                <View style={styles.assistantContent}>
+                  <Text style={styles.setRecommendationLabel}>Next set</Text>
+                  <View style={[styles.assistantBubble, styles.setRecommendationBubble]}>
+                    {renderMarkdown(
+                      message.content,
+                      `m${idx}`,
+                      displayedAssistantCitations,
+                    )}
+                    {displayedAssistantCitations.length > 0 ? (
+                      <CoachReferences
+                        citations={displayedAssistantCitations}
+                        onOpenReference={(citationIndex, tapUrl) => {
+                          posthog.capture("coach_reference_open", {
+                            citation_index: citationIndex,
+                            source: "list",
+                          });
+                          void Linking.openURL(tapUrl);
+                        }}
+                        sourceUrl={workoutRef.current?.source_url}
+                        styles={styles}
+                        theme={theme}
+                      />
+                    ) : null}
+                  </View>
                 </View>
               </View>
             );
           }
 
           return (
-            <View
+            <AssistantMessageShell
               key={idx}
+              styles={styles}
+              label="Coach"
               onLayout={(event) => {
                 messagePositionsRef.current[idx] = event.nativeEvent.layout.y;
               }}
-              style={styles.assistantRow}
             >
-              <View style={styles.assistantBubble}>
-                {renderMarkdown(
-                  message.content,
-                  `m${idx}`,
-                  displayedAssistantCitations,
-                )}
-                {displayedAssistantCitations.length > 0 ? (
-                  <CoachReferences
-                    citations={displayedAssistantCitations}
-                    onOpenReference={(citationIndex, tapUrl) => {
-                      posthog.capture("coach_reference_open", {
-                        citation_index: citationIndex,
-                        source: "list",
-                      });
-                      void Linking.openURL(tapUrl);
-                    }}
-                    sourceUrl={workoutRef.current?.source_url}
-                    styles={styles}
-                    theme={theme}
-                  />
-                ) : null}
-              </View>
-            </View>
+              {renderMarkdown(
+                message.content,
+                `m${idx}`,
+                displayedAssistantCitations,
+              )}
+              {displayedAssistantCitations.length > 0 ? (
+                <CoachReferences
+                  citations={displayedAssistantCitations}
+                  onOpenReference={(citationIndex, tapUrl) => {
+                    posthog.capture("coach_reference_open", {
+                      citation_index: citationIndex,
+                      source: "list",
+                    });
+                    void Linking.openURL(tapUrl);
+                  }}
+                  sourceUrl={workoutRef.current?.source_url}
+                  styles={styles}
+                  theme={theme}
+                />
+              ) : null}
+            </AssistantMessageShell>
           );
         })}
 
         {pending && (
-          <View style={styles.assistantRow}>
-            <View style={styles.assistantBubble}>
-              <View style={styles.thinking}>
-                <ActivityIndicator
-                  size="small"
-                  color={theme.colors.textSecondary}
-                />
-                <Text style={styles.thinkingText}>Thinking…</Text>
-              </View>
+          <AssistantMessageShell styles={styles} label="Coach">
+            <View style={styles.thinking}>
+              <ActivityIndicator
+                size="small"
+                color={theme.colors.textSecondary}
+              />
+              <Text style={styles.thinkingText}>One sec…</Text>
             </View>
-          </View>
+          </AssistantMessageShell>
         )}
 
         {error && (
@@ -637,7 +634,12 @@ export default function CoachChatView({
       </ScrollView>
 
       {!pending && quickPrompts.length > 0 ? (
-        <View style={styles.quickPromptRow}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.quickPromptRow}
+          keyboardShouldPersistTaps="handled"
+        >
           {quickPrompts.map((prompt) => (
             <Pressable
               key={prompt.label}
@@ -653,37 +655,39 @@ export default function CoachChatView({
               ]}
               disabled={pending}
             >
-              <Text style={styles.quickPromptText} numberOfLines={2}>
+              <Text style={styles.quickPromptText} numberOfLines={1}>
                 {prompt.label}
               </Text>
             </Pressable>
           ))}
-        </View>
+        </ScrollView>
       ) : null}
 
-      <View style={styles.inputRow}>
-        <TextInput
-          value={input}
-          onChangeText={setInput}
-          placeholder="Ask the coach…"
-          placeholderTextColor={theme.colors.textMuted}
-          style={styles.input}
-          editable={!pending}
-          multiline
-          onSubmitEditing={() => send()}
-          returnKeyType="send"
-          blurOnSubmit
-        />
-        <Pressable
-          onPress={() => send()}
-          disabled={pending || !input.trim()}
-          style={[
-            styles.sendButton,
-            (pending || !input.trim()) && styles.sendButtonDisabled,
-          ]}
-        >
-          <Ionicons name="arrow-up" size={20} color="#FFFFFF" />
-        </Pressable>
+      <View style={styles.composer}>
+        <View style={styles.inputRow}>
+          <TextInput
+            value={input}
+            onChangeText={setInput}
+            placeholder="Message…"
+            placeholderTextColor={theme.colors.textMuted}
+            style={styles.input}
+            editable={!pending}
+            multiline
+            onSubmitEditing={() => send()}
+            returnKeyType="send"
+            blurOnSubmit
+          />
+          <Pressable
+            onPress={() => send()}
+            disabled={pending || !input.trim()}
+            style={[
+              styles.sendButton,
+              (pending || !input.trim()) && styles.sendButtonDisabled,
+            ]}
+          >
+            <Ionicons name="arrow-up" size={18} color="#FFFFFF" />
+          </Pressable>
+        </View>
       </View>
     </>
   );
@@ -781,16 +785,29 @@ function CoachReferences({
 function createStyles(theme: ReturnType<typeof getTheme>, composerBottomInset: number) {
   const { colors } = theme;
   return StyleSheet.create({
-    statusDotRow: {
-      flexDirection: "row",
+    coachAvatar: {
+      width: 32,
+      height: 32,
+      borderRadius: 16,
+      backgroundColor: colors.primary,
       alignItems: "center",
-      gap: 8,
+      justifyContent: "center",
     },
-    statusDot: {
-      width: 7,
-      height: 7,
-      borderRadius: 4,
-      backgroundColor: colors.success,
+    coachAvatarSmall: {
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      backgroundColor: colors.primary,
+      alignItems: "center",
+      justifyContent: "center",
+      marginTop: 2,
+    },
+    coachLabel: {
+      color: colors.textMuted,
+      fontSize: 11,
+      fontFamily: F.semiBold,
+      letterSpacing: 0.1,
+      marginLeft: 2,
     },
     messages: {
       flex: 1,
@@ -799,73 +816,40 @@ function createStyles(theme: ReturnType<typeof getTheme>, composerBottomInset: n
       flexGrow: 1,
       justifyContent: "flex-end",
       paddingHorizontal: 16,
-      paddingTop: 8,
-      paddingBottom: 4,
-      gap: 10,
+      paddingTop: 12,
+      paddingBottom: 8,
+      gap: 14,
     },
     /** Without chat history we don't consume the full viewport — tighter intro layout. */
     messagesContentIntro: {
       flexGrow: 0,
       justifyContent: "flex-start",
-      paddingBottom: 12,
-    },
-    emptyState: {
-      paddingVertical: 6,
-      gap: 8,
-      width: "100%",
-    },
-    emptyTitle: {
-      color: colors.textPrimary,
-      fontSize: 15,
-      fontFamily: F.semiBold,
-      letterSpacing: -0.1,
-    },
-    emptySub: {
-      color: colors.textSecondary,
-      fontSize: 13,
-      lineHeight: 18,
-      fontFamily: F.regular,
+      paddingBottom: 16,
     },
     quickPromptRow: {
       flexDirection: "row",
-      alignItems: "stretch",
+      alignItems: "center",
       gap: 8,
-      paddingHorizontal: 14,
-      paddingTop: 6,
-      paddingBottom: 14,
+      paddingHorizontal: 16,
+      paddingBottom: 10,
     },
     quickPromptChip: {
-      flex: 1,
-      minHeight: 40,
-      paddingHorizontal: 6,
-      paddingVertical: 10,
-      borderRadius: radii.medium,
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.06)"
-          : colors.surfaceMuted,
+      paddingHorizontal: 14,
+      paddingVertical: 9,
+      borderRadius: 999,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.borderSoft,
-      alignItems: "center",
-      justifyContent: "center",
+      backgroundColor: "transparent",
     },
     quickPromptChipPressed: {
-      opacity: 0.82,
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.14)"
-          : "rgba(255, 111, 34, 0.08)",
-      borderColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.45)"
-          : colors.primary,
+      opacity: 0.75,
+      borderColor: colors.primary,
     },
     quickPromptText: {
-      color: colors.textPrimary,
-      fontSize: 11,
-      lineHeight: 14,
-      fontFamily: F.semiBold,
-      textAlign: "center",
+      color: colors.textSecondary,
+      fontSize: 13,
+      lineHeight: 16,
+      fontFamily: F.medium,
     },
     userRow: {
       alignItems: "flex-end",
@@ -911,17 +895,28 @@ function createStyles(theme: ReturnType<typeof getTheme>, composerBottomInset: n
     },
     assistantRow: {
       alignItems: "flex-start",
-      gap: 6,
+      flexDirection: "row",
+      gap: 10,
       width: "100%",
     },
+    assistantContent: {
+      flex: 1,
+      gap: 4,
+      minWidth: 0,
+    },
     assistantBubble: {
-      backgroundColor: colors.surfaceMuted,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.05)"
+          : colors.surfaceMuted,
       paddingHorizontal: 14,
       paddingVertical: 11,
       borderRadius: 18,
       borderTopLeftRadius: 6,
       alignSelf: "stretch",
       maxWidth: "100%",
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.borderSoft,
     },
     assistantText: {
       color: colors.textPrimary,
@@ -1097,34 +1092,34 @@ function createStyles(theme: ReturnType<typeof getTheme>, composerBottomInset: n
       fontSize: 12,
       fontFamily: F.medium,
     },
+    composer: {
+      borderTopColor: colors.borderSoft,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      paddingTop: 8,
+    },
     inputRow: {
       flexDirection: "row",
       alignItems: "flex-end",
       gap: 8,
-      paddingHorizontal: 14,
-      paddingTop: 4,
+      paddingHorizontal: 16,
       paddingBottom: composerBottomInset,
       flexShrink: 0,
-      borderTopColor: colors.borderSoft,
-      borderTopWidth: StyleSheet.hairlineWidth,
     },
     input: {
       flex: 1,
-      backgroundColor: colors.surfaceMuted,
-      borderRadius: 22,
-      paddingHorizontal: 14,
-      paddingVertical: 11,
+      backgroundColor: "transparent",
+      borderRadius: 20,
+      paddingHorizontal: 4,
+      paddingVertical: 10,
       color: colors.textPrimary,
-      fontSize: 14,
+      fontSize: 15,
       maxHeight: 120,
       fontFamily: F.regular,
-      borderWidth: 1,
-      borderColor: colors.borderSoft,
     },
     sendButton: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
+      width: 36,
+      height: 36,
+      borderRadius: 18,
       backgroundColor: colors.primary,
       alignItems: "center",
       justifyContent: "center",

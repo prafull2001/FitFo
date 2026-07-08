@@ -257,6 +257,39 @@ def test_activation_funnel_and_acquisition():
     assert acquisition["referral_codes"][0]["key"] == "ARJUN-7QK2"
 
 
+def test_activity_today_and_icp_payload():
+    rows = {
+        "profiles": [
+            _profile("power", 40),
+            _profile("ghost", 10),
+        ],
+        "onboarding": [
+            {
+                "user_id": "power",
+                "experience_level": "beginner",
+                "goals": ["build_muscle"],
+                "training_split": "ppl",
+                "days_per_week": 4,
+            },
+        ],
+        "workouts": [_workout("power", n * 0.5) for n in range(1, 12)],
+        "referrals": [],
+        "revenuecat": [],
+        "subscriptions": [],
+    }
+    insights = build_audience_insights(rows, now=NOW)
+    activity = insights["activity"]
+    icp = insights["icp"]
+
+    assert "today" in activity
+    assert "d7" in activity
+    assert activity["d7"]["workouts"] == 11
+    assert icp["sample_size"] == 1
+    assert icp["share_of_users_pct"] == 50.0
+    assert icp["top_goals"][0]["key"] == "build_muscle"
+    assert len(icp["optimize_for"]) >= 2
+
+
 def test_activation_intel_timing_and_segments():
     rows = {
         "profiles": [

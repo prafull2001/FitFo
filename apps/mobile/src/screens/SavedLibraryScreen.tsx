@@ -66,6 +66,7 @@ interface SavedLibraryScreenProps {
   onRemoveWorkout: (savedWorkoutId: string) => void;
   onRetryHistory: () => void;
   onRetrySaved: () => void;
+  onSavePastSession?: (workout: CompletedWorkoutRecord) => Promise<void>;
   onScheduleAgain?: (workout: CompletedWorkoutRecord) => void;
   onScheduleWorkout: (routine: SavedRoutinePreview) => void;
   onStartFromCompleted?: (workout: CompletedWorkoutRecord) => void;
@@ -74,6 +75,8 @@ interface SavedLibraryScreenProps {
   onStarterDemoCardMeasured?: (rect: SavedLibraryMeasureRect | null) => void;
   savedError: string | null;
   savedIsLoading: boolean;
+  savedPastSessionIds?: ReadonlySet<string>;
+  savingCompletedWorkoutId?: string | null;
   schedulingWorkoutId?: string | null;
   scheduledWorkouts: SavedRoutinePreview[];
   /** Normalized against saved row titles for demo highlight measurement. */
@@ -516,6 +519,7 @@ export function SavedLibraryScreen({
   onRemoveWorkout,
   onRetryHistory,
   onRetrySaved,
+  onSavePastSession,
   onScheduleAgain,
   onScheduleWorkout,
   onStartFromCompleted,
@@ -523,6 +527,8 @@ export function SavedLibraryScreen({
   onStarterDemoCardMeasured,
   savedError,
   savedIsLoading,
+  savedPastSessionIds,
+  savingCompletedWorkoutId = null,
   schedulingWorkoutId = null,
   scheduledWorkouts,
   starterDemoTitle,
@@ -664,9 +670,6 @@ export function SavedLibraryScreen({
 
         <View style={styles.titleBlock}>
           <Text style={styles.title}>Library</Text>
-          <Text style={styles.subtitle}>
-            Saved routines and completed sessions.
-          </Text>
         </View>
 
         {!isLibraryFullyEmpty ? (
@@ -808,7 +811,7 @@ export function SavedLibraryScreen({
             )}
 
             {!savedIsLoading && !savedError ? (
-              <View style={styles.sectionBlock}>
+              <View style={styles.sectionContainerPlain}>
                 <Text style={styles.sectionLabel}>Saved workouts</Text>
                 {importedWorkouts.length === 0 ? (
                   <Text style={styles.sectionEmptyHint}>
@@ -819,7 +822,8 @@ export function SavedLibraryScreen({
                     No saved workouts match your search.
                   </Text>
                 ) : (
-                  filteredWorkouts.map((routine) => {
+                  <View style={styles.sectionList}>
+                    {filteredWorkouts.map((routine) => {
                     const key =
                       routine.savedWorkoutId || routine.workoutId || routine.id;
                     const scheduleLabel = key
@@ -854,13 +858,14 @@ export function SavedLibraryScreen({
                         />
                       </View>
                     );
-                  })
+                  })}
+                  </View>
                 )}
               </View>
             ) : null}
 
             {!historyIsLoading && !historyError ? (
-              <View style={styles.sectionBlock}>
+              <View style={styles.sectionContainerPlain}>
                 <Text style={styles.sectionLabel}>Past sessions</Text>
                 {completedWorkouts.length === 0 ? (
                   <Text style={styles.sectionEmptyHint}>
@@ -871,8 +876,12 @@ export function SavedLibraryScreen({
                     deletingCompletedWorkoutId={deletingCompletedWorkoutId}
                     onDeleteCompletedSession={onDeleteCompletedSession}
                     onOpenWorkout={onOpenCompletedWorkout}
+                    onSavePastSession={onSavePastSession}
                     onScheduleAgain={onScheduleAgain}
                     onStartFromCompleted={onStartFromCompleted}
+                    savedPastSessionIds={savedPastSessionIds}
+                    savedWorkouts={importedWorkouts}
+                    savingCompletedWorkoutId={savingCompletedWorkoutId}
                     schedulingWorkoutId={schedulingWorkoutId}
                     searchQuery={searchQuery}
                     themeMode={themeMode}
@@ -897,12 +906,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     topSection: {
       paddingHorizontal: 20,
-      paddingTop: 16,
+      paddingTop: 12,
+      paddingBottom: 4,
       gap: 16,
     },
     workoutListRoundCap: {
-      borderTopLeftRadius: 28,
-      borderTopRightRadius: 28,
       flex: 1,
       overflow: "hidden",
     },
@@ -911,9 +919,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     workoutListContent: {
       flexGrow: 1,
-      gap: 12,
+      gap: 28,
       paddingHorizontal: 20,
-      paddingTop: 20,
+      paddingTop: 24,
     },
     headerNav: {
       flexDirection: "row",
@@ -927,18 +935,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       justifyContent: "center",
     },
     iconRoundButton: {
-      width: 40,
-      height: 40,
-      borderRadius: 999,
+      width: 36,
+      height: 36,
+      borderRadius: 10,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: theme.colors.surface,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor:
+      backgroundColor:
         theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.10)"
-          : "rgba(20, 32, 85, 0.10)",
-      ...theme.shadows.softCard,
+          ? "rgba(255, 111, 34, 0.14)"
+          : "rgba(71, 88, 240, 0.08)",
     },
     actionPressed: {
       opacity: 0.85,
@@ -946,23 +951,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
 
     titleBlock: {
-      gap: 4,
       paddingHorizontal: 2,
     },
     title: {
       color: theme.colors.textPrimary,
-      fontSize: 28,
-      lineHeight: 32,
+      fontSize: 24,
+      lineHeight: 28,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: -1,
-    },
-    subtitle: {
-      color: theme.colors.textSecondary,
-      fontSize: 14,
-      lineHeight: 20,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
+      letterSpacing: -0.8,
     },
 
     statsRow: {
@@ -1027,20 +1024,22 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
 
     searchFilterBlock: {
-      gap: 8,
+      gap: 10,
     },
     searchBar: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 12,
-      borderRadius: 999,
-      backgroundColor: theme.colors.surface,
-      minHeight: 48,
-      paddingVertical: 12,
-      paddingHorizontal: 16,
-      borderWidth: theme.mode === "dark" ? 1 : 0,
+      gap: 10,
+      borderRadius: 12,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.04)"
+          : theme.colors.surfaceMuted,
+      minHeight: 42,
+      paddingVertical: 10,
+      paddingHorizontal: 12,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: theme.colors.borderSoft,
-      ...theme.shadows.softCard,
     },
     searchIcon: {
       marginRight: 2,
@@ -1414,24 +1413,27 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
     },
-    sectionBlock: {
+    sectionContainerPlain: {
+      gap: 12,
+      padding: 0,
+    },
+    sectionList: {
       gap: 10,
-      marginTop: 4,
     },
     sectionLabel: {
-      color: theme.colors.textPrimary,
-      fontSize: 16,
+      color: theme.colors.textMuted,
+      fontSize: 12,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.3,
+      fontWeight: "700",
+      letterSpacing: 0.6,
+      textTransform: "uppercase",
     },
     sectionEmptyHint: {
       color: theme.colors.textMuted,
-      fontSize: 14,
+      fontSize: 13,
       lineHeight: 20,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
-      paddingBottom: 4,
     },
     libraryEmpty: {
       alignItems: "center",

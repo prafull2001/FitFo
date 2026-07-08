@@ -295,6 +295,7 @@ import {
   CUSTOM_DRAFT_WORKOUT_TITLE,
   createEmptyCustomWorkoutPlan,
   getCompletedWorkoutMeta,
+  isCompletedWorkoutSavedInLibrary,
   isManualWorkoutInProgress,
   MANUAL_WORKOUT_IN_PROGRESS_BADGE,
   resolveManualWorkoutStatusFields,
@@ -1192,6 +1193,11 @@ export default function App() {
   );
   const [deletingCompletedWorkoutId, setDeletingCompletedWorkoutId] =
     useState<string | null>(null);
+  const [savingCompletedWorkoutId, setSavingCompletedWorkoutId] =
+    useState<string | null>(null);
+  const [savedPastSessionIds, setSavedPastSessionIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [updatingCompletedWorkoutId, setUpdatingCompletedWorkoutId] =
     useState<string | null>(null);
   // Coaching (client side)
@@ -4055,6 +4061,15 @@ export default function App() {
     [activationAnalyticsContext, dismissHubQuickAccessSheets, handleStartSession],
   );
 
+  /** Hub first-workout row: one tap goes straight into the session, no preview. */
+  const handleQuickStartSavedWorkout = useCallback(
+    (routine: SavedRoutinePreview) => {
+      dismissHubQuickAccessSheets();
+      handleStartSession(routine, inferWorkoutSource(routine));
+    },
+    [dismissHubQuickAccessSheets, handleStartSession],
+  );
+
   const persistScheduledWorkoutCalendarEventId = useCallback(
     (scheduledWorkoutId: string, eventId: string) => {
       if (!accessToken) {
@@ -4762,6 +4777,83 @@ export default function App() {
     [],
   );
 
+  const handleSaveCompletedWorkoutToLibrary = useCallback(
+    async (record: CompletedWorkoutRecord) => {
+      if (!accessToken) {
+        return;
+      }
+
+      const routine = createRoutinePreviewFromCompletedWorkout(record);
+      if (
+        savedPastSessionIds.has(record.id) ||
+        isCompletedWorkoutSavedInLibrary(record, savedWorkouts)
+      ) {
+        return;
+      }
+
+      if (!canSaveMoreWorkouts(savedWorkouts.length, isPro)) {
+        openUpgradePrompt("save_limit");
+        return;
+      }
+
+      setSavingCompletedWorkoutId(record.id);
+      try {
+        const saved = await saveWorkoutForLater(accessToken, {
+          workout_id: record.workout_id,
+          job_id: record.job_id,
+          source_url: record.source_url,
+          thumbnail_url: null,
+          title: routine.title,
+          description: routine.description,
+          meta_left: routine.metaLeft,
+          meta_right: routine.metaRight,
+          badge_label: "Saved",
+          workout_plan: routine.workoutPlan ?? null,
+        });
+        const savedPreview = createSavedRoutinePreviewFromRecord(saved);
+        setSavedWorkouts((current) => {
+          const withoutDuplicate = current.filter(
+            (item) => item.id !== savedPreview.id,
+          );
+          return [savedPreview, ...withoutDuplicate];
+        });
+
+        posthog.capture("workout_saved", {
+          saved_workout_id: savedPreview.id,
+          title: savedPreview.title ?? null,
+          source_url: savedPreview.sourceUrl ?? null,
+          origin: "past_session",
+        });
+        void scheduleNextWorkoutNudgeIfNeeded({
+          rows: scheduledWorkoutsRef.current,
+          reason: "saved_workout",
+          workoutTitle: savedPreview.title,
+          requestPermission: true,
+        });
+        setSavedWorkoutsError(null);
+        setSavedPastSessionIds((current) => {
+          const next = new Set(current);
+          next.add(record.id);
+          return next;
+        });
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 402) {
+          openUpgradePrompt("save_limit");
+          return;
+        }
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Unable to save this workout right now.";
+        Alert.alert("Couldn't save workout", message);
+        throw error;
+      } finally {
+        setSavingCompletedWorkoutId(null);
+      }
+    },
+    [accessToken, isPro, openUpgradePrompt, savedPastSessionIds, savedWorkouts],
+  );
+
   const handleScheduleTomorrowFromCompleted = useCallback(
     (record: CompletedWorkoutRecord) => {
       const meta = getCompletedWorkoutMeta(record);
@@ -5370,7 +5462,7 @@ export default function App() {
     const preview: SavedRoutinePreview = {
       id: `empty-${Date.now()}`,
       title: "Workout",
-      description: "Add exercises as you go.",
+      description: "",
       metaLeft: "",
       metaRight: "",
       workoutPlan: plan,
@@ -5902,6 +5994,7 @@ export default function App() {
           streakDays,
           requestPermission: true,
         });
+        refreshLeaderboardCaches(accessToken);
 
         const coachingCtx = session.coachingContext;
         if (coachingCtx && accessToken) {
@@ -7739,9 +7832,6 @@ export default function App() {
           onRepeatWorkout={() =>
             handleReplayCompletedWorkoutWithPreview(selectedCompletedWorkout)
           }
-          onScheduleAgain={() =>
-            handleRequestScheduleAgainForCompleted(selectedCompletedWorkout)
-          }
           onDeleteWorkout={() =>
             handleDeleteCompletedWorkoutRecord(selectedCompletedWorkout)
           }
@@ -7753,10 +7843,6 @@ export default function App() {
           }
           isUpdating={
             updatingCompletedWorkoutId === selectedCompletedWorkout.id
-          }
-          isSchedulingAgain={
-            isSchedulingAgain &&
-            scheduleAgainTarget?.id === selectedCompletedWorkout.id
           }
           themeMode={themeMode}
         />
@@ -7935,6 +8021,7 @@ export default function App() {
           onRescheduleScheduledWorkout={handleRequestRescheduleScheduledWorkout}
           onStartSession={handleStartSessionWithPreview}
           onStartQuickWorkout={handleStartQuickWorkoutFromHub}
+          onQuickStartWorkout={handleQuickStartSavedWorkout}
           onUnschedule={handleUnscheduleWorkout}
           onWorkoutCardViewed={(workout) =>
             trackWorkoutCardViewed(workout, activationAnalyticsContext)
@@ -9447,7 +9534,10 @@ export default function App() {
               void loadSavedWorkouts(accessToken);
             }
           }}
+          onSavePastSession={handleSaveCompletedWorkoutToLibrary}
           onScheduleAgain={handleRequestScheduleAgainForCompleted}
+          savedPastSessionIds={savedPastSessionIds}
+          savingCompletedWorkoutId={savingCompletedWorkoutId}
           onScheduleWorkout={handleRequestScheduleSavedWorkout}
           onStartFromCompleted={handleReplayCompletedWorkoutWithPreview}
           onStartSession={handleStartSessionWithPreview}

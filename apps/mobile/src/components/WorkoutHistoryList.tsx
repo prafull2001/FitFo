@@ -1,6 +1,5 @@
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   Pressable,
   StyleSheet,
@@ -12,18 +11,10 @@ import { Ionicons } from "@expo/vector-icons";
 import { DeleteHistoryWorkoutConfirmModal } from "./DeleteHistoryWorkoutConfirmModal";
 import { useEntitlements } from "../context/EntitlementsContext";
 import { FREE_HISTORY_SESSIONS } from "../lib/freemium";
-import {
-  canReplayCompletedSession,
-  getRoutineDisplayTitle,
-} from "../lib/fitfo";
-import {
-  getImportSourceIconColor,
-  getImportSourceIconName,
-  getImportSourcePlatform,
-  getImportSourceShortLabel,
-} from "../lib/importSource";
+import { getRoutineDisplayTitle } from "../lib/fitfo";
+import { getImportSourceShortLabel, getImportSourcePlatform } from "../lib/importSource";
 import { getTheme, type ThemeMode } from "../theme";
-import type { CompletedWorkoutRecord } from "../types";
+import type { CompletedWorkoutRecord, SavedRoutinePreview } from "../types";
 
 export type WorkoutHistoryMeasureRect = {
   x: number;
@@ -36,15 +27,21 @@ interface WorkoutHistoryListProps {
   deletingCompletedWorkoutId?: string | null;
   onDeleteCompletedSession?: (workout: CompletedWorkoutRecord) => Promise<void>;
   onOpenWorkout: (workout: CompletedWorkoutRecord) => void;
+  onSavePastSession?: (workout: CompletedWorkoutRecord) => Promise<void>;
   onScheduleAgain?: (workout: CompletedWorkoutRecord) => void;
   onStartFromCompleted?: (workout: CompletedWorkoutRecord) => void;
   onStarterDemoStartMeasured?: (rect: WorkoutHistoryMeasureRect | null) => void;
+  savedWorkouts?: SavedRoutinePreview[];
+  savedPastSessionIds?: ReadonlySet<string>;
+  savingCompletedWorkoutId?: string | null;
   schedulingWorkoutId?: string | null;
   searchQuery?: string;
   starterDemoTitle?: string | null;
   themeMode?: ThemeMode;
   workouts: CompletedWorkoutRecord[];
 }
+
+const ROW_HEIGHT = 52;
 
 function completedWorkoutSourceLabel(
   url: string | null | undefined,
@@ -63,53 +60,15 @@ function completedWorkoutDayShort(completedAt: string): string {
   });
 }
 
-function MeasuredTarget({
-  children,
-  onMeasured,
-}: {
-  children: ReactNode;
-  onMeasured?: (rect: WorkoutHistoryMeasureRect | null) => void;
-}) {
-  const ref = useRef<View | null>(null);
-  const report = () => {
-    if (!onMeasured) {
-      return;
-    }
-    ref.current?.measureInWindow?.((x, y, width, height) => {
-      if (
-        !Number.isFinite(x) ||
-        !Number.isFinite(y) ||
-        !Number.isFinite(width) ||
-        !Number.isFinite(height)
-      ) {
-        onMeasured(null);
-        return;
-      }
-      onMeasured({ x, y, width, height });
-    });
-  };
-  return (
-    <View
-      collapsable={false}
-      ref={(node) => {
-        ref.current = node;
-      }}
-      onLayout={report}
-    >
-      {children}
-    </View>
-  );
-}
-
 function formatSessionExerciseNames(
   exercises: CompletedWorkoutRecord["exercises"],
 ): string | null {
   if (exercises.length === 0) {
     return null;
   }
-  const preview = exercises.slice(0, 3).map((exercise) => exercise.name);
-  if (exercises.length > 3) {
-    return `${preview.join(", ")} +${exercises.length - 3}`;
+  const preview = exercises.slice(0, 4).map((exercise) => exercise.name);
+  if (exercises.length > 4) {
+    return `${preview.join(", ")} +${exercises.length - 4} more`;
   }
   return preview.join(", ");
 }
@@ -118,12 +77,7 @@ export function WorkoutHistoryList({
   deletingCompletedWorkoutId = null,
   onDeleteCompletedSession,
   onOpenWorkout,
-  onScheduleAgain,
-  onStartFromCompleted,
-  onStarterDemoStartMeasured,
-  schedulingWorkoutId = null,
   searchQuery = "",
-  starterDemoTitle,
   themeMode = "light",
   workouts,
 }: WorkoutHistoryListProps) {
@@ -132,8 +86,6 @@ export function WorkoutHistoryList({
   const styles = createStyles(theme);
   const [pendingDeleteWorkout, setPendingDeleteWorkout] =
     useState<CompletedWorkoutRecord | null>(null);
-
-  const starterKey = starterDemoTitle?.trim().toLowerCase() ?? "";
 
   const filteredWorkouts = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -201,141 +153,36 @@ export function WorkoutHistoryList({
 
   return (
     <>
-      <View style={styles.sessionList}>
-        {visibleSessions.map((item) => {
+      <View style={styles.list}>
+        {visibleSessions.map((item, index) => {
           const displayTitle = getRoutineDisplayTitle({
             sourceUrl: item.source_url,
             title: item.title,
             workoutPlan: item.workout_plan,
           });
-          const isStarterRow =
-            starterKey.length > 0 &&
-            displayTitle.trim().toLowerCase() === starterKey;
-          const confirmDeletePastSession = () => {
-            if (!onDeleteCompletedSession) return;
-            setPendingDeleteWorkout(item);
-          };
-          const isSchedulingThis = schedulingWorkoutId === item.id;
-          const sourcePlatform = getImportSourcePlatform(item.source_url);
-          const sourceTag = completedWorkoutSourceLabel(item.source_url);
-          const dayShort = completedWorkoutDayShort(item.completed_at);
-          const metaLine = [dayShort, sourceTag].filter(Boolean).join(" · ");
-          const sessionIconName = getImportSourceIconName(sourcePlatform);
-          const sessionIconColor = getImportSourceIconColor(
-            sourcePlatform,
-            theme.colors.primary,
-          );
-          const exerciseNameLine = formatSessionExerciseNames(item.exercises);
+          const isLast = index === visibleSessions.length - 1;
 
           return (
-            <View key={item.id} style={styles.sessionCard}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Open workout log: ${displayTitle}`}
-                onPress={() => onOpenWorkout(item)}
-                style={({ pressed }) => [
-                  styles.sessionMainPressable,
-                  pressed && styles.pressed,
-                ]}
-              >
-                {!exerciseNameLine ? (
-                  <View style={styles.sessionIcon}>
-                    <Ionicons
-                      color={sessionIconColor}
-                      name={sessionIconName}
-                      size={17}
-                    />
-                  </View>
-                ) : null}
-                <View style={styles.sessionCopy}>
-                  <Text numberOfLines={1} style={styles.sessionTitle}>
-                    {displayTitle}
-                  </Text>
-                  {metaLine ? (
-                    <Text numberOfLines={1} style={styles.sessionMeta}>
-                      {metaLine}
-                    </Text>
-                  ) : null}
-                  {exerciseNameLine ? (
-                    <Text numberOfLines={2} style={styles.sessionExerciseHint}>
-                      {exerciseNameLine}
-                    </Text>
-                  ) : null}
-                </View>
-              </Pressable>
-
-              {onStartFromCompleted ? (
-                <MeasuredTarget
-                  onMeasured={
-                    isStarterRow ? onStarterDemoStartMeasured : undefined
-                  }
-                >
-                  <Pressable
-                    disabled={!canReplayCompletedSession(item)}
-                    onPress={() => onStartFromCompleted(item)}
-                    style={({ pressed }) => [
-                      styles.startBtn,
-                      !canReplayCompletedSession(item) && styles.startBtnMuted,
-                      pressed &&
-                        canReplayCompletedSession(item) &&
-                        styles.pressed,
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Start ${displayTitle}`}
-                  >
-                    <Ionicons color="#fff" name="play" size={11} />
-                    <Text style={styles.startBtnText}>Start</Text>
-                  </Pressable>
-                </MeasuredTarget>
-              ) : null}
-
-              {onScheduleAgain ? (
-                <Pressable
-                  disabled={isSchedulingThis}
-                  onPress={() => onScheduleAgain(item)}
-                  style={({ pressed }) => [
-                    styles.iconCircleBtn,
-                    pressed && styles.pressed,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Schedule ${displayTitle} again`}
-                >
-                  {isSchedulingThis ? (
-                    <ActivityIndicator color={theme.colors.primary} size="small" />
-                  ) : (
-                    <Ionicons
-                      color={theme.colors.primary}
-                      name="calendar-outline"
-                      size={15}
-                    />
-                  )}
-                </Pressable>
-              ) : null}
-
-              {onDeleteCompletedSession ? (
-                <Pressable
-                  disabled={deletingCompletedWorkoutId === item.id}
-                  hitSlop={12}
-                  onPress={confirmDeletePastSession}
-                  style={({ pressed }) => [
-                    styles.closeBtn,
-                    pressed && styles.pressed,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Delete ${displayTitle}`}
-                >
-                  {deletingCompletedWorkoutId === item.id ? (
-                    <ActivityIndicator color={theme.colors.textMuted} size="small" />
-                  ) : (
-                    <Ionicons
-                      color={theme.colors.textMuted}
-                      name="close"
-                      size={18}
-                    />
-                  )}
-                </Pressable>
-              ) : null}
-            </View>
+            <Pressable
+              key={item.id}
+              accessibilityRole="button"
+              accessibilityLabel={`Open workout log: ${displayTitle}`}
+              onPress={() => onOpenWorkout(item)}
+              style={({ pressed }) => [
+                styles.row,
+                !isLast ? styles.rowBorder : null,
+                pressed ? styles.pressed : null,
+              ]}
+            >
+              <Text numberOfLines={1} style={styles.rowTitle}>
+                {displayTitle}
+              </Text>
+              <Ionicons
+                color={theme.colors.textMuted}
+                name="chevron-forward"
+                size={14}
+              />
+            </Pressable>
           );
         })}
       </View>
@@ -385,8 +232,15 @@ export function WorkoutHistoryList({
 
 const createStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
-    sessionList: {
-      gap: 12,
+    list: {
+      borderRadius: 12,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.03)"
+          : theme.colors.surfaceMuted,
+      borderColor: theme.colors.borderSoft,
+      borderWidth: StyleSheet.hairlineWidth,
+      overflow: "hidden",
     },
     noMatchText: {
       color: theme.colors.textSecondary,
@@ -396,106 +250,28 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 19,
       textAlign: "center",
     },
-    sessionCard: {
-      flexDirection: "row",
+    row: {
       alignItems: "center",
-      borderRadius: theme.radii.small,
-      backgroundColor: theme.colors.surface,
+      flexDirection: "row",
+      gap: 8,
+      minHeight: ROW_HEIGHT,
       paddingHorizontal: 14,
       paddingVertical: 12,
-      gap: 10,
-      borderWidth: theme.mode === "dark" ? 1 : 0,
-      borderColor: theme.colors.borderSoft,
-      ...theme.shadows.softCard,
     },
-    sessionMainPressable: {
-      flex: 1,
-      minWidth: 0,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 10,
-    },
-    sessionIcon: {
-      width: 40,
-      height: 40,
-      borderRadius: 10,
-      alignItems: "center",
-      justifyContent: "center",
-      flexShrink: 0,
-      backgroundColor:
+    rowBorder: {
+      borderBottomColor:
         theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.12)"
-          : theme.colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.22)"
+          ? "rgba(255, 255, 255, 0.06)"
           : theme.colors.borderSoft,
+      borderBottomWidth: StyleSheet.hairlineWidth,
     },
-    sessionCopy: {
-      flex: 1,
-      minWidth: 0,
-      gap: 2,
-    },
-    sessionTitle: {
+    rowTitle: {
       color: theme.colors.textPrimary,
+      flex: 1,
+      fontFamily: "Satoshi-Medium",
       fontSize: 15,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.3,
-      lineHeight: 19,
-    },
-    sessionMeta: {
-      color: theme.colors.textMuted,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-      fontSize: 12,
-      lineHeight: 15,
-    },
-    sessionExerciseHint: {
-      color: theme.colors.textSecondary,
-      fontFamily: "Satoshi-Medium",
-      fontSize: 12,
-      lineHeight: 16,
-    },
-    startBtn: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 4,
-      paddingHorizontal: 12,
-      paddingVertical: 8,
-      borderRadius: 999,
-      backgroundColor: theme.colors.primary,
-      flexShrink: 0,
-      shadowColor: theme.colors.primary,
-      shadowOpacity: 0.35,
-      shadowRadius: 8,
-      shadowOffset: { width: 0, height: 3 },
-    },
-    startBtnMuted: { opacity: 0.45 },
-    startBtnText: {
-      color: "#fff",
-      fontSize: 13,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-    },
-    iconCircleBtn: {
-      width: 34,
-      height: 34,
-      borderRadius: 999,
-      alignItems: "center",
-      justifyContent: "center",
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      backgroundColor: theme.colors.surface,
-      flexShrink: 0,
-    },
-    closeBtn: {
-      width: 34,
-      height: 34,
-      alignItems: "center",
-      justifyContent: "center",
-      flexShrink: 0,
+      fontWeight: "600",
+      letterSpacing: -0.2,
     },
     pressed: {
       opacity: 0.85,

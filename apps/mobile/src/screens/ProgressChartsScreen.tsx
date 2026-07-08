@@ -20,10 +20,8 @@ import {
 import { Text, TextInput } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
-import {
-  getCompletedWorkoutSetCount,
-  getCompletedWorkoutVolume,
-} from "../lib/fitfo";
+import { getCompletedWorkoutSetCount, getCompletedWorkoutVolume } from "../lib/fitfo";
+import { getStreakDays } from "../lib/stats";
 import { useScreenTopInset } from "../lib/appInsets";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
@@ -41,6 +39,24 @@ import { buildExercisePrStats } from "../lib/strengthPrStats";
 import { StrengthPrHero } from "../components/strength/StrengthPrHero";
 
 type LiftKey = "bench" | "squat" | "deadlift" | "ohp";
+type ChartsTimeRange = "today" | "7d" | "30d" | "90d" | "all";
+type ChartsSection = "overview" | "lifts" | "volume" | "body" | "strength";
+
+const TIME_RANGE_OPTIONS: { key: ChartsTimeRange; label: string }[] = [
+  { key: "today", label: "Today" },
+  { key: "7d", label: "7D" },
+  { key: "30d", label: "30D" },
+  { key: "90d", label: "90D" },
+  { key: "all", label: "All" },
+];
+
+const SECTION_OPTIONS: { key: ChartsSection; label: string }[] = [
+  { key: "overview", label: "Overview" },
+  { key: "lifts", label: "Lifts" },
+  { key: "volume", label: "Volume" },
+  { key: "body", label: "Body" },
+  { key: "strength", label: "Strength" },
+];
 
 interface ProgressChartsScreenProps {
   bodyWeightError: string | null;
@@ -655,6 +671,65 @@ function createStyles(
       letterSpacing: 0.7,
       textAlign: "center",
     },
+    filterBar: {
+      gap: 10,
+      marginBottom: 4,
+    },
+    filterLabel: {
+      color: theme.colors.textMuted,
+      fontSize: 11,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 0.6,
+      textTransform: "uppercase",
+    },
+    filterPillRow: {
+      flexDirection: "row",
+      gap: 8,
+      paddingVertical: 2,
+    },
+    filterPill: {
+      paddingHorizontal: 14,
+      paddingVertical: 9,
+      borderRadius: 999,
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+    },
+    filterPillActive: {
+      backgroundColor: theme.colors.primaryBright,
+      borderColor: theme.colors.primaryBright,
+    },
+    filterPillText: {
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      color: theme.colors.textSecondary,
+    },
+    filterPillTextActive: {
+      color: "#FFFFFF",
+    },
+    todayWorkoutRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingVertical: 10,
+      borderBottomWidth: 1,
+      borderBottomColor: theme.colors.borderSoft,
+      gap: 12,
+    },
+    todayWorkoutTitle: {
+      flex: 1,
+      color: theme.colors.textPrimary,
+      fontSize: 14,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+    },
+    todayWorkoutMeta: {
+      color: theme.colors.textMuted,
+      fontSize: 12,
+      fontFamily: "Satoshi-Medium",
+    },
     modalOverlay: {
       flex: 1,
       justifyContent: "center",
@@ -1152,6 +1227,232 @@ function formatWeekLabel(date: Date) {
   });
 }
 
+function startOfLocalDay(date: Date) {
+  const next = new Date(date);
+  next.setHours(0, 0, 0, 0);
+  return next;
+}
+
+function formatHourLabel(hour: number) {
+  if (hour === 0) {
+    return "12a";
+  }
+  if (hour < 12) {
+    return `${hour}a`;
+  }
+  if (hour === 12) {
+    return "12p";
+  }
+  return `${hour - 12}p`;
+}
+
+function isWorkoutOnLocalDay(workout: CompletedWorkoutRecord, day: Date) {
+  const completedAt = new Date(workout.completed_at);
+  if (Number.isNaN(completedAt.getTime())) {
+    return false;
+  }
+  return formatLocalDateKey(completedAt) === formatLocalDateKey(day);
+}
+
+function filterWorkoutsByRange(
+  workouts: CompletedWorkoutRecord[],
+  range: ChartsTimeRange,
+  now = new Date(),
+): CompletedWorkoutRecord[] {
+  if (range === "all") {
+    return workouts;
+  }
+
+  const todayStart = startOfLocalDay(now);
+  if (range === "today") {
+    return workouts.filter((workout) => isWorkoutOnLocalDay(workout, todayStart));
+  }
+
+  const dayOffsets: Record<Exclude<ChartsTimeRange, "today" | "all">, number> = {
+    "7d": 6,
+    "30d": 29,
+    "90d": 89,
+  };
+  const cutoff = addDays(todayStart, -dayOffsets[range]);
+  return workouts.filter((workout) => {
+    const completedAt = new Date(workout.completed_at);
+    return !Number.isNaN(completedAt.getTime()) && completedAt >= cutoff;
+  });
+}
+
+function filterWeightEntriesByRange(
+  entries: BodyWeightEntryRecord[],
+  range: ChartsTimeRange,
+  now = new Date(),
+): BodyWeightEntryRecord[] {
+  if (range === "all") {
+    return entries;
+  }
+
+  const todayStart = startOfLocalDay(now);
+  if (range === "today") {
+    return entries.filter((entry) => {
+      const recordedAt = new Date(entry.recorded_at);
+      return (
+        !Number.isNaN(recordedAt.getTime()) &&
+        formatLocalDateKey(recordedAt) === formatLocalDateKey(todayStart)
+      );
+    });
+  }
+
+  const dayOffsets: Record<Exclude<ChartsTimeRange, "today" | "all">, number> = {
+    "7d": 6,
+    "30d": 29,
+    "90d": 89,
+  };
+  const cutoff = addDays(todayStart, -dayOffsets[range]);
+  return entries.filter((entry) => {
+    const recordedAt = new Date(entry.recorded_at);
+    return !Number.isNaN(recordedAt.getTime()) && recordedAt >= cutoff;
+  });
+}
+
+function buildTodaySummary(workouts: CompletedWorkoutRecord[], now = new Date()) {
+  const todayWorkouts = workouts.filter((workout) =>
+    isWorkoutOnLocalDay(workout, now),
+  );
+  const sets = todayWorkouts.reduce(
+    (count, workout) => count + getCompletedWorkoutSetCount(workout.exercises),
+    0,
+  );
+  const volume = todayWorkouts.reduce(
+    (total, workout) => total + getCompletedWorkoutVolume(workout.exercises),
+    0,
+  );
+
+  return {
+    workouts: todayWorkouts,
+    count: todayWorkouts.length,
+    sets,
+    volume: Math.round(volume),
+  };
+}
+
+function buildTodayHourlySeries(
+  workouts: CompletedWorkoutRecord[],
+  now = new Date(),
+): ChartSeries {
+  const todayKey = formatLocalDateKey(now);
+  const volumeByHour = Array.from({ length: 24 }, () => 0);
+
+  for (const workout of workouts) {
+    const completedAt = new Date(workout.completed_at);
+    if (Number.isNaN(completedAt.getTime())) {
+      continue;
+    }
+    if (formatLocalDateKey(completedAt) !== todayKey) {
+      continue;
+    }
+    volumeByHour[completedAt.getHours()] += getCompletedWorkoutVolume(
+      workout.exercises,
+    );
+  }
+
+  const activeHours = volumeByHour
+    .map((value, hour) => ({ hour, value }))
+    .filter((entry) => entry.value > 0);
+  if (activeHours.length === 0) {
+    return { labels: [], values: [], yTicks: [] };
+  }
+
+  const startHour = Math.max(0, activeHours[0].hour - 1);
+  const endHour = Math.min(23, activeHours[activeHours.length - 1].hour + 1);
+  const hours = Array.from(
+    { length: endHour - startHour + 1 },
+    (_, index) => startHour + index,
+  );
+  const values = hours.map((hour) => Math.round(volumeByHour[hour]));
+
+  return {
+    labels: hours.map(formatHourLabel),
+    values,
+    yTicks: buildTicks(values, getVolumeMinimumStep(values)),
+  };
+}
+
+function buildDailyVolumeSeries(
+  workouts: CompletedWorkoutRecord[],
+  dayCount: number,
+  now = new Date(),
+): ChartSeries {
+  const todayStart = startOfLocalDay(now);
+  const days = Array.from({ length: dayCount }, (_, index) => {
+    return addDays(todayStart, index - dayCount + 1);
+  });
+  const volumeByDay = new Map<string, number>(
+    days.map((day) => [formatLocalDateKey(day), 0]),
+  );
+
+  for (const workout of workouts) {
+    const completedAt = new Date(workout.completed_at);
+    if (Number.isNaN(completedAt.getTime())) {
+      continue;
+    }
+    const key = formatLocalDateKey(completedAt);
+    if (!volumeByDay.has(key)) {
+      continue;
+    }
+    volumeByDay.set(
+      key,
+      (volumeByDay.get(key) ?? 0) + getCompletedWorkoutVolume(workout.exercises),
+    );
+  }
+
+  const values = days.map((day) => {
+    return Math.round(volumeByDay.get(formatLocalDateKey(day)) ?? 0);
+  });
+  if (!values.some((value) => value > 0)) {
+    return { labels: [], values: [], yTicks: [] };
+  }
+
+  return {
+    labels: days.map((day, index) =>
+      dayCount <= 7 || index % Math.ceil(dayCount / 6) === 0
+        ? formatWeekLabel(day)
+        : "",
+    ),
+    values,
+    yTicks: buildTicks(values, getVolumeMinimumStep(values)),
+  };
+}
+
+function buildVolumeSeriesForRange(
+  workouts: CompletedWorkoutRecord[],
+  range: ChartsTimeRange,
+  now = new Date(),
+): ChartSeries {
+  if (range === "today") {
+    return buildTodayHourlySeries(workouts, now);
+  }
+  if (range === "7d") {
+    return buildDailyVolumeSeries(workouts, 7, now);
+  }
+  if (range === "30d") {
+    return buildDailyVolumeSeries(workouts, 30, now);
+  }
+  return buildWeeklyVolumeSeries(workouts, now, range === "90d" ? 13 : 8);
+}
+
+function volumeSeriesTitle(range: ChartsTimeRange): string {
+  switch (range) {
+    case "today":
+      return "Today by hour";
+    case "7d":
+      return "Daily volume · 7 days";
+    case "30d":
+      return "Daily volume · 30 days";
+    case "90d":
+      return "Weekly volume · 90 days";
+    default:
+      return "Weekly volume";
+  }
+}
+
 function getVolumeMinimumStep(values: number[]) {
   const max = Math.max(...values, 0);
   if (max >= 100_000) {
@@ -1175,8 +1476,8 @@ function getVolumeMinimumStep(values: number[]) {
 function buildWeeklyVolumeSeries(
   workouts: CompletedWorkoutRecord[],
   now = new Date(),
+  weekCount = 8,
 ): ChartSeries {
-  const weekCount = 8;
   const currentWeekStart = startOfLocalWeek(now);
   const weeks = Array.from({ length: weekCount }, (_, index) => {
     return addDays(currentWeekStart, (index - weekCount + 1) * 7);
@@ -1221,45 +1522,270 @@ function buildWeeklyVolumeSeries(
   };
 }
 
-function buildDayStreak(workouts: CompletedWorkoutRecord[]) {
-  if (!workouts.length) {
-    return 0;
-  }
 
-  const uniqueDays = Array.from(
-    new Set(
-      workouts.map((workout) => {
-        const date = new Date(workout.completed_at);
-        const month = `${date.getMonth() + 1}`.padStart(2, "0");
-        const day = `${date.getDate()}`.padStart(2, "0");
-        return `${date.getFullYear()}-${month}-${day}`;
-      }),
-    ),
-  ).sort((left, right) => {
-    return new Date(right).getTime() - new Date(left).getTime();
-  });
-
-  let streak = 1;
-  for (let index = 1; index < uniqueDays.length; index += 1) {
-    const previous = new Date(uniqueDays[index - 1]);
-    const current = new Date(uniqueDays[index]);
-    const difference = Math.round(
-      (previous.getTime() - current.getTime()) / (1000 * 60 * 60 * 24),
-    );
-
-    if (difference !== 1) {
-      break;
-    }
-
-    streak += 1;
-  }
-
-  return streak;
+function SectionHeader({ title, hint }: { title: string; hint?: string }) {
+  const { styles } = useChartsTheme();
+  return (
+    <View style={{ marginBottom: hint ? 4 : 14 }}>
+      <Text style={[styles.sectionTitle, hint ? { marginBottom: 4 } : null]}>
+        {title}
+      </Text>
+      {hint ? (
+        <Text
+          style={{
+            color: styles.statLabel.color,
+            fontSize: 12,
+            fontFamily: "Satoshi-Medium",
+            marginBottom: 10,
+          }}
+        >
+          {hint}
+        </Text>
+      ) : null}
+    </View>
+  );
 }
 
-function SectionHeader({ title }: { title: string }) {
+function ChartsFilterBar({
+  activeRange,
+  onChangeRange,
+}: {
+  activeRange: ChartsTimeRange;
+  onChangeRange: (range: ChartsTimeRange) => void;
+}) {
   const { styles } = useChartsTheme();
-  return <Text style={styles.sectionTitle}>{title}</Text>;
+  return (
+    <View style={styles.filterBar}>
+      <Text style={styles.filterLabel}>Time range</Text>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.filterPillRow}
+      >
+        {TIME_RANGE_OPTIONS.map((option) => {
+          const isActive = option.key === activeRange;
+          return (
+            <Pressable
+              key={option.key}
+              onPress={() => onChangeRange(option.key)}
+              style={[styles.filterPill, isActive ? styles.filterPillActive : null]}
+            >
+              <Text
+                style={[
+                  styles.filterPillText,
+                  isActive ? styles.filterPillTextActive : null,
+                ]}
+              >
+                {option.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    </View>
+  );
+}
+
+function ChartsSectionNav({
+  activeSection,
+  onChangeSection,
+}: {
+  activeSection: ChartsSection;
+  onChangeSection: (section: ChartsSection) => void;
+}) {
+  const { styles } = useChartsTheme();
+  return (
+    <View style={styles.filterBar}>
+      <Text style={styles.filterLabel}>View</Text>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.filterPillRow}
+      >
+        {SECTION_OPTIONS.map((option) => {
+          const isActive = option.key === activeSection;
+          return (
+            <Pressable
+              key={option.key}
+              onPress={() => onChangeSection(option.key)}
+              style={[styles.filterPill, isActive ? styles.filterPillActive : null]}
+            >
+              <Text
+                style={[
+                  styles.filterPillText,
+                  isActive ? styles.filterPillTextActive : null,
+                ]}
+              >
+                {option.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    </View>
+  );
+}
+
+function TodayActivityCard({
+  summary,
+  hourlySeries,
+}: {
+  summary: ReturnType<typeof buildTodaySummary>;
+  hourlySeries: ChartSeries;
+}) {
+  const { palette, styles, theme } = useChartsTheme();
+  const todayLabel = new Date().toLocaleDateString(undefined, {
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+  });
+
+  return (
+    <ChartCard>
+      <View style={styles.weightHeader}>
+        <View style={styles.weightCopy}>
+          <Text style={styles.weightLabel}>WORKOUTS TODAY</Text>
+          <View style={styles.weightValueRow}>
+            <Text style={styles.weightValue}>{summary.count}</Text>
+            <Text style={styles.weightUnit}>
+              {summary.count === 1 ? "session" : "sessions"}
+            </Text>
+          </View>
+        </View>
+        <View style={styles.weightHeaderActions}>
+          <View style={[styles.weightPill, { backgroundColor: palette.volumePill }]}>
+            <Text style={[styles.weightPillText, { color: palette.volumePillText }]}>
+              {formatVolume(summary.volume)} lb · {summary.sets} sets
+            </Text>
+          </View>
+        </View>
+      </View>
+
+      <AreaLineChart
+        emptyBody="Finish a workout today and your hourly volume chart will show up here."
+        emptyTitle="No workouts logged today"
+        fillColor={palette.volumeFill}
+        formatYAxisLabel={(value) => `${formatCompactVolume(value)} lb`}
+        gridColor={palette.volumeGrid}
+        height={150}
+        labels={hourlySeries.labels}
+        lineColor={palette.volumeLine}
+        pointFill={palette.volumeLine}
+        pointStroke={theme.colors.surface}
+        values={hourlySeries.values}
+        yTicks={hourlySeries.yTicks}
+      />
+
+      {summary.workouts.length > 0 ? (
+        <View style={{ marginTop: 14 }}>
+          {summary.workouts.map((workout, index) => {
+            const completedAt = new Date(workout.completed_at);
+            const timeLabel = Number.isNaN(completedAt.getTime())
+              ? ""
+              : completedAt.toLocaleTimeString(undefined, {
+                  hour: "numeric",
+                  minute: "2-digit",
+                });
+            const sets = getCompletedWorkoutSetCount(workout.exercises);
+            return (
+              <View
+                key={workout.id}
+                style={[
+                  styles.todayWorkoutRow,
+                  index === summary.workouts.length - 1
+                    ? { borderBottomWidth: 0 }
+                    : null,
+                ]}
+              >
+                <Text numberOfLines={1} style={styles.todayWorkoutTitle}>
+                  {workout.title?.trim() || "Workout"}
+                </Text>
+                <Text style={styles.todayWorkoutMeta}>
+                  {timeLabel ? `${timeLabel} · ` : ""}
+                  {sets} sets
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
+
+      <Text style={[styles.todayWorkoutMeta, { marginTop: 10 }]}>{todayLabel}</Text>
+    </ChartCard>
+  );
+}
+
+function PeriodVolumeCard({
+  range,
+  series,
+  currentVolume,
+  previousVolume,
+}: {
+  range: ChartsTimeRange;
+  series: ChartSeries;
+  currentVolume: number;
+  previousVolume: number;
+}) {
+  const { palette, styles, theme } = useChartsTheme();
+  const delta = currentVolume - previousVolume;
+  let deltaText = "No volume in this range";
+  if (previousVolume > 0) {
+    deltaText = `${delta >= 0 ? "+" : "-"}${formatCompactVolume(Math.abs(delta))} lb vs prior period`;
+  } else if (currentVolume > 0) {
+    deltaText = "First logged period";
+  }
+
+  const headline =
+    range === "today"
+      ? "TODAY'S VOLUME"
+      : range === "7d"
+        ? "LAST 7 DAYS"
+        : range === "30d"
+          ? "LAST 30 DAYS"
+          : "IN THIS RANGE";
+
+  return (
+    <ChartCard>
+      <View style={styles.weightHeader}>
+        <View style={styles.weightCopy}>
+          <Text style={styles.weightLabel}>{headline}</Text>
+          <View style={styles.weightValueRow}>
+            <Text
+              adjustsFontSizeToFit
+              minimumFontScale={0.62}
+              numberOfLines={1}
+              style={styles.weightValue}
+            >
+              {formatVolume(currentVolume)}
+            </Text>
+            <Text style={styles.weightUnit}>lb</Text>
+          </View>
+        </View>
+        <View style={styles.weightHeaderActions}>
+          <View style={[styles.weightPill, { backgroundColor: palette.volumePill }]}>
+            <Text style={[styles.weightPillText, { color: palette.volumePillText }]}>
+              {deltaText}
+            </Text>
+          </View>
+        </View>
+      </View>
+
+      <AreaLineChart
+        emptyBody="Log completed sets with weight and reps to build your volume trend."
+        emptyTitle="No volume in this range"
+        fillColor={palette.volumeFill}
+        formatYAxisLabel={(value) => `${formatCompactVolume(value)} lb`}
+        gridColor={palette.volumeGrid}
+        height={160}
+        labels={series.labels}
+        lineColor={palette.volumeLine}
+        pointFill={palette.volumeLine}
+        pointStroke={theme.colors.surface}
+        values={series.values}
+        yTicks={series.yTicks}
+      />
+    </ChartCard>
+  );
 }
 
 function ChartCard({
@@ -2330,33 +2856,54 @@ export function ProgressChartsScreen({
   const tabBarScrollPad = useTabBarScrollPadding();
   const topInset = useScreenTopInset(24);
   const [activeLift, setActiveLift] = useState<LiftKey>("bench");
+  const [timeRange, setTimeRange] = useState<ChartsTimeRange>("7d");
+  const [activeSection, setActiveSection] = useState<ChartsSection>("overview");
   const [isAddWeightVisible, setIsAddWeightVisible] = useState(false);
   const theme = themeMode === "dark" ? DARK_THEME : LIGHT_THEME;
   const palette = themeMode === "dark" ? DARK_PALETTE : LIGHT_PALETTE;
   const styles = themeMode === "dark" ? DARK_STYLES : LIGHT_STYLES;
 
-  const liftPoints = buildLiftPoints(completedWorkouts);
-  const personalRecords = buildPersonalRecords(liftPoints);
+  const filteredWorkouts = useMemo(
+    () => filterWorkoutsByRange(completedWorkouts, timeRange),
+    [completedWorkouts, timeRange],
+  );
+  const filteredWeightEntries = useMemo(() => {
+    const history = buildWeightHistory(weightEntries, profile);
+    return filterWeightEntriesByRange(history, timeRange);
+  }, [profile, timeRange, weightEntries]);
+
+  const todaySummary = useMemo(
+    () => buildTodaySummary(completedWorkouts),
+    [completedWorkouts],
+  );
+  const todayHourlySeries = useMemo(
+    () => buildTodayHourlySeries(completedWorkouts),
+    [completedWorkouts],
+  );
+
+  const liftPoints = buildLiftPoints(filteredWorkouts);
+  const personalRecords = buildPersonalRecords(buildLiftPoints(completedWorkouts));
   const activeLiftSeries = buildLiftChartSeries(liftPoints[activeLift]);
-  const weeklyVolumeSeries = buildWeeklyVolumeSeries(completedWorkouts);
-  const weeklyVolumeValues = weeklyVolumeSeries.values;
-  const currentWeekVolume =
-    weeklyVolumeValues.length > 0
-      ? weeklyVolumeValues[weeklyVolumeValues.length - 1]
-      : 0;
-  const previousWeekVolume =
-    weeklyVolumeValues.length > 1
-      ? weeklyVolumeValues[weeklyVolumeValues.length - 2]
-      : 0;
-  const resolvedWeightHistory = buildWeightHistory(weightEntries, profile);
-  const weightSeries = buildWeightChartSeries(resolvedWeightHistory);
-  const weightChange = buildWeightChange(resolvedWeightHistory);
-  const totalSets = completedWorkouts.reduce((count, workout) => {
+  const volumeSeries = useMemo(
+    () => buildVolumeSeriesForRange(filteredWorkouts, timeRange),
+    [filteredWorkouts, timeRange],
+  );
+  const volumeValues = volumeSeries.values;
+  const currentPeriodVolume =
+    timeRange === "today"
+      ? todaySummary.volume
+      : volumeValues.reduce((total, value) => total + value, 0);
+  const previousPeriodVolume =
+    volumeValues.length > 1 ? volumeValues[volumeValues.length - 2] : 0;
+
+  const weightSeries = buildWeightChartSeries(filteredWeightEntries);
+  const weightChange = buildWeightChange(filteredWeightEntries);
+  const totalSets = filteredWorkouts.reduce((count, workout) => {
     return count + getCompletedWorkoutSetCount(workout.exercises);
   }, 0);
   const consistencyStats = [
-    { label: "DAY STREAK", value: `${buildDayStreak(completedWorkouts)}` },
-    { label: "SESSIONS", value: `${completedWorkouts.length}` },
+    { label: "DAY STREAK", value: `${getStreakDays(completedWorkouts)}` },
+    { label: "SESSIONS", value: `${filteredWorkouts.length}` },
     { label: "TOTAL SETS", value: `${totalSets}` },
   ];
 
@@ -2372,14 +2919,21 @@ export function ProgressChartsScreen({
           style={styles.container}
         >
           <View style={styles.header}>
-            
-
             <Text style={styles.eyebrow}>PROGRESS</Text>
             <Text style={styles.pageTitle}>
               Your <Text style={styles.pageTitleAccent}>Charts.</Text>
             </Text>
           </View>
 
+          {!isLoading ? (
+            <View style={styles.section}>
+              <ChartsFilterBar activeRange={timeRange} onChangeRange={setTimeRange} />
+              <ChartsSectionNav
+                activeSection={activeSection}
+                onChangeSection={setActiveSection}
+              />
+            </View>
+          ) : null}
 
           {isLoading ? (
             <View style={styles.section}>
@@ -2402,60 +2956,98 @@ export function ProgressChartsScreen({
             </View>
           ) : null}
 
-          <View style={styles.section}>
-            <SectionHeader title="Your Best PRs" />
-            <View style={styles.prGrid}>
-              {LIFT_META.map((lift) => (
-                <PRCard key={lift.key} {...personalRecords[lift.key]} />
-              ))}
+          {!isLoading && activeSection === "overview" ? (
+            <>
+              <View style={styles.section}>
+                <SectionHeader
+                  hint="Always reflects today, no matter which time filter is selected."
+                  title="Today"
+                />
+                <TodayActivityCard
+                  hourlySeries={todayHourlySeries}
+                  summary={todaySummary}
+                />
+              </View>
+
+              <View style={styles.section}>
+                <SectionHeader title="In this range" />
+                <View style={styles.statRow}>
+                  {consistencyStats.map((stat) => (
+                    <StatCard key={stat.label} label={stat.label} value={stat.value} />
+                  ))}
+                </View>
+              </View>
+
+              {timeRange !== "today" ? (
+                <View style={styles.section}>
+                  <SectionHeader title={volumeSeriesTitle(timeRange)} />
+                  <PeriodVolumeCard
+                    currentVolume={currentPeriodVolume}
+                    previousVolume={previousPeriodVolume}
+                    range={timeRange}
+                    series={volumeSeries}
+                  />
+                </View>
+              ) : null}
+            </>
+          ) : null}
+
+          {!isLoading && activeSection === "lifts" ? (
+            <>
+              <View style={styles.section}>
+                <SectionHeader title="Your Best PRs" hint="All-time bests" />
+                <View style={styles.prGrid}>
+                  {LIFT_META.map((lift) => (
+                    <PRCard key={lift.key} {...personalRecords[lift.key]} />
+                  ))}
+                </View>
+              </View>
+
+              <View style={styles.section}>
+                <SectionHeader title="Lift Progress" />
+                <LiftProgressCard
+                  activeLift={activeLift}
+                  onChangeLift={setActiveLift}
+                  series={activeLiftSeries}
+                />
+              </View>
+            </>
+          ) : null}
+
+          {!isLoading && activeSection === "volume" ? (
+            <View style={styles.section}>
+              <SectionHeader title={volumeSeriesTitle(timeRange)} />
+              <PeriodVolumeCard
+                currentVolume={currentPeriodVolume}
+                previousVolume={previousPeriodVolume}
+                range={timeRange}
+                series={volumeSeries}
+              />
             </View>
-          </View>
+          ) : null}
 
-          <View style={styles.section}>
-            <SectionHeader title="Lift Progress" />
-            <LiftProgressCard
-              activeLift={activeLift}
-              onChangeLift={setActiveLift}
-              series={activeLiftSeries}
-            />
-          </View>
-
-          <View style={styles.section}>
-            <SectionHeader title="Weekly Volume" />
-            <WeeklyVolumeCard
-              currentWeekVolume={currentWeekVolume}
-              previousWeekVolume={previousWeekVolume}
-              series={weeklyVolumeSeries}
-            />
-          </View>
-
-          <View style={styles.section}>
-            <SectionHeader title="Weight Tracking" />
-            <WeightTrackingCard
-              currentWeight={weightChange?.current ?? null}
-              delta={weightChange?.delta ?? null}
-              isSubmitting={isSubmittingWeightEntry}
-              onAddPointPress={() => setIsAddWeightVisible(true)}
-              series={weightSeries}
-            />
-          </View>
-
-          <View style={styles.section}>
-            <SectionHeader title="Strength Progression" />
-            <StrengthProgressionSection
-              completedWorkouts={completedWorkouts}
-              themeMode={themeMode}
-            />
-          </View>
-
-          <View style={styles.section}>
-            <SectionHeader title="Consistency" />
-            <View style={styles.statRow}>
-              {consistencyStats.map((stat) => (
-                <StatCard key={stat.label} label={stat.label} value={stat.value} />
-              ))}
+          {!isLoading && activeSection === "body" ? (
+            <View style={styles.section}>
+              <SectionHeader title="Weight Tracking" />
+              <WeightTrackingCard
+                currentWeight={weightChange?.current ?? null}
+                delta={weightChange?.delta ?? null}
+                isSubmitting={isSubmittingWeightEntry}
+                onAddPointPress={() => setIsAddWeightVisible(true)}
+                series={weightSeries}
+              />
             </View>
-          </View>
+          ) : null}
+
+          {!isLoading && activeSection === "strength" ? (
+            <View style={styles.section}>
+              <SectionHeader title="Strength Progression" />
+              <StrengthProgressionSection
+                completedWorkouts={filteredWorkouts}
+                themeMode={themeMode}
+              />
+            </View>
+          ) : null}
         </ScrollView>
 
         <AddWeightPointModal

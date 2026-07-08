@@ -241,40 +241,44 @@ export function LogsScreen({
       ) : null}
 
       {isModalVariant ? (
-        <ProLock
-          locked={!isPro}
-          themeMode={themeMode}
-          onUnlock={() => promptUpgrade("history")}
-          title="Unlock your strength charts"
-          subtitle="Go Pro for strength charts and volume trends."
-          minHeight={240}
-        >
-          <StrengthProgressionSection
-            completedWorkouts={chartWorkouts}
-            themeMode={themeMode}
-          />
+        <View style={styles.modalBody}>
           {onOpenWorkoutHistory ? (
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel="View previous workouts"
               onPress={onOpenWorkoutHistory}
               style={({ pressed }) => [
-                styles.historyEntryCard,
+                styles.historyLinkBtn,
                 pressed ? styles.pressed : null,
               ]}
             >
-              <View style={styles.historyEntryIcon}>
-                <Ionicons color={theme.colors.primary} name="time-outline" size={20} />
-              </View>
-              <View style={styles.historyEntryCopy}>
-                <Text style={styles.historyEntryTitle}>View previous workouts</Text>
-                <Text style={styles.historyEntrySub}>
-                  Timeline of every session, with full edit controls
-                </Text>
-              </View>
-              <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
+              <Ionicons
+                color={theme.colors.textSecondary}
+                name="time-outline"
+                size={14}
+              />
+              <Text style={styles.historyLinkText}>Previous workouts</Text>
+              <Ionicons
+                color={theme.colors.textMuted}
+                name="chevron-forward"
+                size={14}
+              />
             </Pressable>
           ) : null}
-        </ProLock>
+          <ProLock
+            locked={!isPro}
+            themeMode={themeMode}
+            onUnlock={() => promptUpgrade("history")}
+            title="Unlock your strength charts"
+            subtitle="Go Pro for strength charts and volume trends."
+            minHeight={240}
+          >
+            <StrengthProgressionSection
+              completedWorkouts={chartWorkouts}
+              themeMode={themeMode}
+            />
+          </ProLock>
+        </View>
       ) : (
         <>
       <View style={styles.titleBlock}>
@@ -464,6 +468,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
       letterSpacing: -0.2,
       textAlign: "center",
+    },
+    modalBody: {
+      gap: 10,
     },
     header: {
       flexDirection: "row",
@@ -1007,43 +1014,22 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       width: 36,
     },
     pressed: { opacity: 0.72 },
-    historyEntryCard: {
+    historyLinkBtn: {
+      alignSelf: "flex-start",
       alignItems: "center",
-      backgroundColor: theme.colors.surface,
       borderColor: theme.colors.borderSoft,
-      borderRadius: theme.radii.large,
-      borderWidth: 1,
+      borderRadius: 10,
+      borderWidth: StyleSheet.hairlineWidth,
       flexDirection: "row",
-      gap: 12,
-      marginTop: 8,
-      paddingHorizontal: 14,
-      paddingVertical: 14,
-      ...theme.shadows.softCard,
+      gap: 6,
+      paddingHorizontal: 10,
+      paddingVertical: 7,
     },
-    historyEntryIcon: {
-      alignItems: "center",
-      backgroundColor:
-        theme.mode === "dark" ? "rgba(255, 111, 34, 0.12)" : "rgba(71, 88, 240, 0.08)",
-      borderRadius: 12,
-      height: 40,
-      justifyContent: "center",
-      width: 40,
-    },
-    historyEntryCopy: {
-      flex: 1,
-      gap: 2,
-      minWidth: 0,
-    },
-    historyEntryTitle: {
-      color: theme.colors.textPrimary,
-      fontFamily: "Satoshi-Bold",
-      fontSize: 15,
-      fontWeight: "800",
-    },
-    historyEntrySub: {
-      color: theme.colors.textMuted,
+    historyLinkText: {
+      color: theme.colors.textSecondary,
       fontFamily: "Satoshi-Medium",
-      fontSize: 12,
+      fontSize: 13,
+      fontWeight: "600",
       lineHeight: 16,
     },
   });

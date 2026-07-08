@@ -1454,8 +1454,7 @@ export function createDefaultActiveSession(overrides?: {
 }): ActiveSessionPreview {
   return {
     title: overrides?.title || "Workout Session",
-    description:
-      overrides?.description || "Add exercises to this workout to begin logging sets.",
+    description: overrides?.description ?? "",
     startedAt: Date.now(),
     averageRestSeconds: null,
     exercises: [],
@@ -1887,6 +1886,19 @@ export function getCompletedWorkoutMeta(record: CompletedWorkoutRecord): {
     heroStatLeftLabel,
     heroStatRightLabel: "Sets",
   };
+}
+
+export function isCompletedWorkoutSavedInLibrary(
+  record: CompletedWorkoutRecord,
+  savedWorkouts: SavedRoutinePreview[],
+): boolean {
+  if (record.workout_id) {
+    return savedWorkouts.some((item) => item.workoutId === record.workout_id);
+  }
+  if (record.job_id) {
+    return savedWorkouts.some((item) => item.jobId === record.job_id);
+  }
+  return false;
 }
 
 export function getCompletedWorkoutDisplaySummary(

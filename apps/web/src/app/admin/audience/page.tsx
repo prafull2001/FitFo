@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
+  ArrowLeft,
   CalendarClock,
+  ChevronRight,
   Flame,
   RefreshCw,
   Sparkles,
@@ -70,7 +72,116 @@ interface AudienceInsights {
   activation_funnel: FunnelStep[];
   acquisition: AcquisitionInsights;
   activation_intel?: ActivationIntel;
+  activity?: Record<AudienceTimeRange, ActivitySnapshot>;
+  icp?: IcpProfile;
 }
+
+interface ActivityDayPoint {
+  key: string;
+  label: string;
+  count: number;
+}
+
+interface ActivitySnapshot {
+  workouts: number;
+  workouts_prev_period: number;
+  active_users: number;
+  active_users_prev_period: number;
+  signups: number;
+  signups_prev_period: number;
+  by_hour: KeyCount[];
+  by_day: ActivityDayPoint[];
+}
+
+interface IcpBestSegment {
+  dimension: string;
+  key: string;
+  label: string;
+  activation_rate: number;
+  users: number;
+}
+
+interface IcpProfile {
+  headline: string;
+  sample_size: number;
+  share_of_users_pct: number;
+  share_of_workouts_pct: number;
+  avg_workouts: number;
+  top_goals: KeyCount[];
+  top_experience: KeyCount[];
+  top_splits: KeyCount[];
+  top_planned_days: KeyCount[];
+  top_channels: KeyCount[];
+  best_activation_segments: IcpBestSegment[];
+  not_icp: ProfileTraits;
+  optimize_for: string[];
+}
+
+type AudienceTimeRange = "today" | "d7" | "d30" | "all";
+type AudienceSection =
+  | "overview"
+  | "activation"
+  | "icp"
+  | "activity"
+  | "demographics"
+  | "acquisition";
+
+const TIME_RANGE_OPTIONS: { key: AudienceTimeRange; label: string }[] = [
+  { key: "today", label: "Today" },
+  { key: "d7", label: "7D" },
+  { key: "d30", label: "30D" },
+  { key: "all", label: "All" },
+];
+
+const SECTION_NAV: {
+  key: Exclude<AudienceSection, "overview">;
+  icon: React.ComponentType<{ size?: number; className?: string }>;
+  title: string;
+  description: string;
+  iconClass: string;
+  iconBg: string;
+}[] = [
+  {
+    key: "activation",
+    icon: Zap,
+    title: "Activation",
+    description: "Signup → first workout, leaks, and best segments",
+    iconClass: "text-[#5598e7]",
+    iconBg: "bg-[#5598e7]/15",
+  },
+  {
+    key: "icp",
+    icon: Target,
+    title: "Ideal customer profile",
+    description: "Who power users are and how to find more",
+    iconClass: "text-[#86b6ef]",
+    iconBg: "bg-[#86b6ef]/15",
+  },
+  {
+    key: "activity",
+    icon: Activity,
+    title: "Live activity",
+    description: "Workouts today, hourly patterns, and trends",
+    iconClass: "text-[#d95926]",
+    iconBg: "bg-[#d95926]/15",
+  },
+  {
+    key: "demographics",
+    icon: Users,
+    title: "Demographics",
+    description: "Goals, experience, age, and training split",
+    iconClass: "text-[#3987e5]",
+    iconBg: "bg-[#3987e5]/15",
+  },
+  {
+    key: "acquisition",
+    icon: TrendingUp,
+    title: "Acquisition",
+    description: "Funnel, referrals, creators, and revenue mix",
+    iconClass: "text-[#199e70]",
+    iconBg: "bg-[#199e70]/15",
+  },
+];
 
 interface FunnelStep {
   step: string;
@@ -333,6 +444,32 @@ function segmentLabel(
   if (labels?.[key]) return labels[key];
   if (/^\d+$/.test(key)) return `${key} days / week`;
   return titleCase(key);
+}
+
+function activityPeriodLabel(range: AudienceTimeRange): string {
+  switch (range) {
+    case "today":
+      return "Today";
+    case "d7":
+      return "Last 7 days";
+    case "d30":
+      return "Last 30 days";
+    default:
+      return "All time";
+  }
+}
+
+function activityDeltaLabel(range: AudienceTimeRange): string {
+  switch (range) {
+    case "today":
+      return "vs yesterday";
+    case "d7":
+      return "vs prior 7 days";
+    case "d30":
+      return "vs prior 30 days";
+    default:
+      return "vs prior 30 days";
+  }
 }
 
 function niceMax(maxValue: number): number {
@@ -1587,12 +1724,272 @@ function buildHighlights(data: AudienceInsights): Highlight[] {
   return items.slice(0, 8);
 }
 
+function AudienceSectionHeader({
+  title,
+  onBack,
+  timeRange,
+  onTimeRangeChange,
+  showTimeRange = false,
+}: {
+  title: string;
+  onBack: () => void;
+  timeRange?: AudienceTimeRange;
+  onTimeRangeChange?: (range: AudienceTimeRange) => void;
+  showTimeRange?: boolean;
+}) {
+  return (
+    <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={onBack}
+          className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm text-text-secondary transition hover:bg-surface-muted hover:text-text-primary"
+        >
+          <ArrowLeft size={16} />
+          Audience
+        </button>
+        <h2 className="text-base font-semibold text-text-primary">{title}</h2>
+      </div>
+      {showTimeRange && timeRange && onTimeRangeChange ? (
+        <div className="flex gap-0.5 rounded-xl border border-border-soft bg-surface/60 p-1">
+          {TIME_RANGE_OPTIONS.map((option) => (
+            <button
+              key={option.key}
+              type="button"
+              onClick={() => onTimeRangeChange(option.key)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                timeRange === option.key
+                  ? "bg-surface-raised text-text-primary shadow-sm"
+                  : "text-text-muted hover:text-text-secondary"
+              }`}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function AudienceHub({
+  totals,
+  todaySnap,
+  activationRate,
+  onOpenSection,
+}: {
+  totals: AudienceTotals;
+  todaySnap?: ActivitySnapshot;
+  activationRate: number;
+  onOpenSection: (section: Exclude<AudienceSection, "overview">) => void;
+}) {
+  return (
+    <div className="space-y-6">
+      <section className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <StatTile
+          label="Total users"
+          value={compact(totals.total_users)}
+          delta={totals.new_users_7d}
+          deltaLabel="new this week"
+          accent={USERS_HUE}
+        />
+        <StatTile
+          label="Workouts today"
+          value={compact(todaySnap?.workouts ?? 0)}
+          delta={
+            todaySnap
+              ? todaySnap.workouts - todaySnap.workouts_prev_period
+              : undefined
+          }
+          deltaLabel="vs yesterday"
+          accent={WORKOUTS_HUE}
+        />
+        <StatTile
+          label="Active today"
+          value={compact(todaySnap?.active_users ?? 0)}
+          sub="logged a workout"
+        />
+        <StatTile
+          label="Activation"
+          value={`${activationRate}%`}
+          sub="signup → first workout"
+          accent={FUNNEL_HUE}
+        />
+      </section>
+
+      <section className="grid gap-2">
+        {SECTION_NAV.map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => onOpenSection(item.key)}
+              className="flex w-full items-center gap-3 rounded-2xl border border-border-soft bg-surface/60 p-4 text-left transition hover:bg-surface-muted"
+            >
+              <div
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${item.iconBg}`}
+              >
+                <Icon size={20} className={item.iconClass} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-text-primary">{item.title}</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-text-muted">
+                  {item.description}
+                </p>
+              </div>
+              <ChevronRight size={18} className="shrink-0 text-text-muted" />
+            </button>
+          );
+        })}
+      </section>
+    </div>
+  );
+}
+
+function IcpPanel({
+  icp,
+  totalUsers,
+}: {
+  icp: IcpProfile;
+  totalUsers: number;
+}) {
+  return (
+    <div className="space-y-6">
+      <p className="text-sm leading-relaxed text-text-secondary">{icp.headline}</p>
+
+      <section className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <StatTile
+          label="Power users"
+          value={compact(icp.sample_size)}
+          sub={`${icp.share_of_users_pct}% of ${fmt(totalUsers)} users`}
+          accent={TIER_COLORS.power}
+        />
+        <StatTile
+          label="Share of workouts"
+          value={`${icp.share_of_workouts_pct}%`}
+          sub="logged by power users"
+          accent={WORKOUTS_HUE}
+        />
+        <StatTile
+          label="Avg workouts"
+          value={String(icp.avg_workouts)}
+          sub="per power user"
+        />
+        <StatTile
+          label="Best segments"
+          value={String(icp.best_activation_segments.length)}
+          sub="50+ users, ranked by activation"
+        />
+      </section>
+
+      {icp.optimize_for.length > 0 ? (
+        <section className="rounded-2xl border border-border-soft bg-surface/60 p-5">
+          <h3 className="text-sm font-medium text-text-primary">Optimize for</h3>
+          <ul className="mt-3 grid gap-2 md:grid-cols-2">
+            {icp.optimize_for.map((line) => (
+              <li
+                key={line}
+                className="flex items-start gap-2 text-sm leading-relaxed text-text-secondary"
+              >
+                <Sparkles size={14} className="mt-0.5 shrink-0 text-primary" />
+                <span>{line}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      <section className="grid gap-4 lg:grid-cols-2">
+        <Card title="ICP traits" hint="power users (10+ workouts)">
+          <ProfileTraitsCard
+            profile={{
+              count: icp.sample_size,
+              share_of_users_pct: icp.share_of_users_pct,
+              share_of_workouts_pct: icp.share_of_workouts_pct,
+              avg_workouts: icp.avg_workouts,
+              top_goals: icp.top_goals,
+              top_splits: icp.top_splits,
+              top_experience: icp.top_experience,
+            }}
+            accent={TIER_COLORS.power}
+            goalLabels={GOAL_LABELS}
+            splitLabels={SPLIT_LABELS}
+            experienceLabels={EXPERIENCE_LABELS}
+          />
+          {icp.top_planned_days.length > 0 ? (
+            <div className="mt-4 border-t border-border-soft pt-4">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-text-muted">
+                Planned days / week
+              </p>
+              <BarRows
+                rows={icp.top_planned_days}
+                color={TIER_COLORS.power}
+                total={icp.sample_size}
+              />
+            </div>
+          ) : null}
+          {icp.top_channels.length > 0 ? (
+            <div className="mt-4 border-t border-border-soft pt-4">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-text-muted">
+                Acquisition channels
+              </p>
+              <BarRows
+                rows={icp.top_channels}
+                labels={ACQUISITION_LABELS}
+                color={USERS_HUE}
+                total={icp.sample_size}
+              />
+            </div>
+          ) : null}
+        </Card>
+        <Card title="Not ICP" hint="never started (0 workouts)">
+          <ProfileTraitsCard
+            profile={icp.not_icp}
+            accent={TIER_COLORS.never_started}
+            goalLabels={GOAL_LABELS}
+            splitLabels={SPLIT_LABELS}
+            experienceLabels={EXPERIENCE_LABELS}
+          />
+        </Card>
+      </section>
+
+      {icp.best_activation_segments.length > 0 ? (
+        <section>
+          <Card
+            title="Best activation segments"
+            hint="segments with 50+ users"
+            table={{
+              columns: ["Segment", "Activation"],
+              rows: icp.best_activation_segments.map((row) => [
+                row.label,
+                `${row.activation_rate}% (${fmt(row.users)} users)`,
+              ]),
+            }}
+          >
+            <ActivationRateBars
+              rows={icp.best_activation_segments.map((row) => ({
+                key: row.key,
+                users: row.users,
+                activated: Math.round((row.activation_rate / 100) * row.users),
+                activation_rate: row.activation_rate,
+              }))}
+            />
+          </Card>
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
 // ── Page ─────────────────────────────────────────────────────────────────
 
 export default function AdminAudiencePage() {
   const [data, setData] = useState<AudienceInsights | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [timeRange, setTimeRange] = useState<AudienceTimeRange>("today");
+  const [section, setSection] = useState<AudienceSection>("overview");
 
   // No synchronous setState here: the mount effect relies on the initial
   // isLoading=true, and the Refresh/Retry buttons flip it in their handlers.
@@ -1630,7 +2027,25 @@ export default function AdminAudiencePage() {
 
   const highlights = useMemo(() => (data ? buildHighlights(data) : []), [data]);
 
+  const activitySnap = useMemo(
+    () => data?.activity?.[timeRange],
+    [data, timeRange],
+  );
+
+  const todaySnap = useMemo(() => data?.activity?.today, [data]);
+
+  const activityDayLabels = useMemo(() => {
+    if (!activitySnap?.by_day?.length) return {};
+    return Object.fromEntries(
+      activitySnap.by_day.map((row) => [row.key, row.label]),
+    );
+  }, [activitySnap]);
+
   const t = data?.totals;
+
+  const activationRate =
+    data?.activation_intel?.north_star.activation_rate ??
+    (t ? pct(t.activated_users, t.total_users) : 0);
 
   const subscriptionSegments: Segment[] = useMemo(() => {
     if (!data) return [];
@@ -1671,7 +2086,7 @@ export default function AdminAudiencePage() {
     <main className={ADMIN_PAGE_MAIN_CLASS}>
       <AdminPageHeader
         title="Audience"
-        description="Activation intelligence first — who converts to a first workout, where they leak, and which segments to optimize for."
+        description="Who activates, who sticks, and what's happening today."
         actions={
           <div className="flex items-center gap-3">
             {updatedAt ? (
@@ -1712,55 +2127,44 @@ export default function AdminAudiencePage() {
       {data && t ? (
         // Refetch keeps the frame: previous render dims, no skeleton flash.
         <div className={`mt-8 space-y-10 transition-opacity ${isLoading ? "opacity-60" : ""}`}>
-          {/* KPI row */}
-          <section className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-            <StatTile
-              label="Total users"
-              value={compact(t.total_users)}
-              delta={t.new_users_30d}
-              deltaLabel="last 30 days"
-              spark={data.signups_by_week.map((p) => p.count)}
-              accent={USERS_HUE}
+          {section === "overview" ? (
+            <AudienceHub
+              totals={t}
+              todaySnap={todaySnap}
+              activationRate={activationRate}
+              onOpenSection={setSection}
             />
-            <StatTile
-              label="New this week"
-              value={compact(t.new_users_7d)}
-              delta={t.new_users_7d - t.new_users_prev_7d}
-              deltaLabel="vs prior week"
-            />
-            <StatTile
-              label="Active this week"
-              value={compact(t.active_users_7d)}
-              delta={t.active_users_7d - t.active_users_prev_7d}
-              deltaLabel="vs prior week"
-              sub="users who logged a workout"
-            />
-            <StatTile
-              label="Workouts this week"
-              value={compact(t.workouts_7d)}
-              delta={t.workouts_7d - t.workouts_prev_7d}
-              deltaLabel="vs prior week"
-              spark={data.workouts_by_week.map((p) => p.count)}
-              accent={WORKOUTS_HUE}
-            />
-            <StatTile
-              label="Paying"
-              value={compact(t.paying_users)}
-              sub={`${fmt(t.trialing_users)} on trial`}
-            />
-            <StatTile
-              label="Activation"
-              value={`${pct(t.activated_users, t.total_users)}%`}
-              sub="logged at least 1 workout"
-            />
-          </section>
+          ) : null}
 
-          {data.activation_intel ? (
+          {section === "activation" && data.activation_intel ? (
             <>
+              <AudienceSectionHeader
+                title="Activation"
+                onBack={() => setSection("overview")}
+              />
+              {highlights.length > 0 ? (
+                <section className="mb-8 rounded-2xl border border-border-soft bg-surface/60 p-5">
+                  <div className="mb-3 flex items-center gap-2">
+                    <Sparkles size={15} className="text-primary" />
+                    <h3 className="text-sm font-medium text-text-primary">Highlights</h3>
+                  </div>
+                  <ul className="space-y-2">
+                    {highlights.slice(0, 4).map((item, index) => {
+                      const Icon = item.icon;
+                      return (
+                        <li
+                          key={index}
+                          className="flex items-start gap-2.5 text-sm leading-relaxed text-text-secondary"
+                        >
+                          <Icon size={15} className="mt-0.5 shrink-0 text-text-muted" />
+                          <span>{item.text}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              ) : null}
               <section>
-                <h2 className="mb-4 text-[11px] font-bold uppercase tracking-[0.18em] text-text-muted">
-                  Activation intelligence
-                </h2>
                 <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
                   <StatTile
                     label="Activation rate"
@@ -1924,9 +2328,6 @@ export default function AdminAudiencePage() {
               </section>
 
               <section>
-                <h2 className="mb-4 text-[11px] font-bold uppercase tracking-[0.18em] text-text-muted">
-                  Who activates best
-                </h2>
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                   <Card
                     title="By experience"
@@ -2016,33 +2417,202 @@ export default function AdminAudiencePage() {
             </>
           ) : null}
 
-          {/* Auto-written insights */}
-          {highlights.length > 0 ? (
-            <section className="rounded-2xl border border-border-soft bg-surface/60 p-5">
-              <div className="mb-4 flex items-center gap-2">
-                <Sparkles size={15} className="text-primary" />
-                <h2 className="text-sm font-medium text-text-primary">Highlights</h2>
+          {section === "icp" && data.icp ? (
+            <>
+              <AudienceSectionHeader
+                title="Ideal customer profile"
+                onBack={() => setSection("overview")}
+              />
+              <IcpPanel icp={data.icp} totalUsers={t.total_users} />
+            </>
+          ) : null}
+
+          {section === "activity" && activitySnap ? (
+            <section className="space-y-6">
+              <AudienceSectionHeader
+                title="Live activity"
+                onBack={() => setSection("overview")}
+                timeRange={timeRange}
+                onTimeRangeChange={setTimeRange}
+                showTimeRange
+              />
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                <StatTile
+                  label="Workouts"
+                  value={compact(activitySnap.workouts)}
+                  delta={activitySnap.workouts - activitySnap.workouts_prev_period}
+                  deltaLabel={activityDeltaLabel(timeRange)}
+                  accent={WORKOUTS_HUE}
+                />
+                <StatTile
+                  label="Active users"
+                  value={compact(activitySnap.active_users)}
+                  delta={activitySnap.active_users - activitySnap.active_users_prev_period}
+                  deltaLabel={activityDeltaLabel(timeRange)}
+                />
+                <StatTile
+                  label="Signups"
+                  value={compact(activitySnap.signups)}
+                  delta={activitySnap.signups - activitySnap.signups_prev_period}
+                  deltaLabel={activityDeltaLabel(timeRange)}
+                  accent={USERS_HUE}
+                />
+                <StatTile
+                  label="Timezone"
+                  value={data.timezone_label}
+                  sub="charts use Eastern wall clock"
+                />
               </div>
-              <ul className="grid gap-x-8 gap-y-3 md:grid-cols-2">
-                {highlights.map((item, index) => {
-                  const Icon = item.icon;
-                  return (
-                    <li key={index} className="flex items-start gap-2.5 text-sm leading-relaxed text-text-secondary">
-                      <Icon size={15} className="mt-0.5 shrink-0 text-text-muted" />
-                      <span>{item.text}</span>
-                    </li>
-                  );
-                })}
-              </ul>
+              <div className="grid gap-4 lg:grid-cols-2">
+                <Card
+                  title={
+                    timeRange === "today"
+                      ? "Workouts by hour"
+                      : timeRange === "all"
+                        ? "Workouts per week"
+                        : "Workouts by day"
+                  }
+                  hint={data.timezone_label}
+                  table={{
+                    columns: ["Period", "Workouts"],
+                    rows:
+                      timeRange === "today"
+                        ? activitySnap.by_hour.map((row) => [
+                            hourLabel(row.key),
+                            fmt(row.count),
+                          ])
+                        : timeRange === "all"
+                          ? data.workouts_by_week.map((row) => [
+                              weekLabel(row.week_start),
+                              fmt(row.count),
+                            ])
+                          : activitySnap.by_day.map((row) => [row.label, fmt(row.count)]),
+                  }}
+                >
+                  {timeRange === "today" ? (
+                    <Columns
+                      rows={activitySnap.by_hour}
+                      color={WORKOUTS_HUE}
+                      formatLabel={hourLabel}
+                      labelEvery={2}
+                      tooltipTitle={(key) => `${hourLabel(key)} (${data.timezone_label})`}
+                    />
+                  ) : timeRange === "all" ? (
+                    <AreaTrend
+                      series={data.workouts_by_week}
+                      color={WORKOUTS_HUE}
+                      unit="workouts"
+                    />
+                  ) : (
+                    <Columns
+                      rows={activitySnap.by_day.map((row) => ({
+                        key: row.key,
+                        count: row.count,
+                      }))}
+                      color={WORKOUTS_HUE}
+                      formatLabel={(key) => activityDayLabels[key] ?? key}
+                      labelEvery={timeRange === "d30" ? 4 : 1}
+                      tooltipTitle={(key) =>
+                        `${activityDayLabels[key] ?? key} (${data.timezone_label})`
+                      }
+                    />
+                  )}
+                </Card>
+                {timeRange === "all" ? (
+                  <Card
+                    title="Workouts by hour"
+                    hint={`all time · ${data.timezone_label}`}
+                    table={{
+                      columns: ["Hour", "Workouts"],
+                      rows: activitySnap.by_hour.map((row) => [
+                        hourLabel(row.key),
+                        fmt(row.count),
+                      ]),
+                    }}
+                  >
+                    <Columns
+                      rows={activitySnap.by_hour}
+                      color={WORKOUTS_HUE}
+                      formatLabel={hourLabel}
+                      labelEvery={4}
+                      tooltipTitle={(key) => `${hourLabel(key)} (${data.timezone_label})`}
+                    />
+                  </Card>
+                ) : timeRange === "today" ? (
+                  <Card
+                    title="Signups today"
+                    hint="new accounts"
+                    table={{
+                      columns: ["Metric", "Count"],
+                      rows: [["Signups", fmt(activitySnap.signups)]],
+                    }}
+                  >
+                    <p className="py-8 text-center text-3xl font-semibold tabular-nums text-text-primary">
+                      {fmt(activitySnap.signups)}
+                    </p>
+                  </Card>
+                ) : (
+                  <Card
+                    title="Workouts by hour"
+                    hint={`${activityPeriodLabel(timeRange)} · ${data.timezone_label}`}
+                    table={{
+                      columns: ["Hour", "Workouts"],
+                      rows: activitySnap.by_hour.map((row) => [
+                        hourLabel(row.key),
+                        fmt(row.count),
+                      ]),
+                    }}
+                  >
+                    <Columns
+                      rows={activitySnap.by_hour}
+                      color={WORKOUTS_HUE}
+                      formatLabel={hourLabel}
+                      labelEvery={4}
+                      tooltipTitle={(key) => `${hourLabel(key)} (${data.timezone_label})`}
+                    />
+                  </Card>
+                )}
+              </div>
+              <section className="grid gap-4 lg:grid-cols-2">
+                <Card
+                  title="Signups per week"
+                  hint="last 12 weeks"
+                  table={{
+                    columns: ["Week of", "Signups"],
+                    rows: data.signups_by_week.map((p) => [
+                      weekLabel(p.week_start),
+                      fmt(p.count),
+                    ]),
+                  }}
+                >
+                  <AreaTrend series={data.signups_by_week} color={USERS_HUE} unit="signups" />
+                </Card>
+                <Card
+                  title="Workouts per week"
+                  hint="last 12 weeks"
+                  table={{
+                    columns: ["Week of", "Workouts"],
+                    rows: data.workouts_by_week.map((p) => [
+                      weekLabel(p.week_start),
+                      fmt(p.count),
+                    ]),
+                  }}
+                >
+                  <AreaTrend series={data.workouts_by_week} color={WORKOUTS_HUE} unit="workouts" />
+                </Card>
+              </section>
             </section>
           ) : null}
 
+          {section === "acquisition" ? (
+          <>
+              <AudienceSectionHeader
+                title="Acquisition"
+                onBack={() => setSection("overview")}
+              />
           {/* Activation funnel + acquisition */}
           {data.activation_funnel?.length ? (
             <section>
-              <h2 className="mb-4 text-[11px] font-bold uppercase tracking-[0.18em] text-text-muted">
-                Activation funnel
-              </h2>
               <div className="grid gap-4 lg:grid-cols-2">
                 <Card
                   title="Signup → paid"
@@ -2083,9 +2653,6 @@ export default function AdminAudiencePage() {
 
           {data.acquisition ? (
             <section>
-              <h2 className="mb-4 text-[11px] font-bold uppercase tracking-[0.18em] text-text-muted">
-                Creator attribution
-              </h2>
               <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                 <Card
                   title="Top referral codes"
@@ -2140,35 +2707,41 @@ export default function AdminAudiencePage() {
             </section>
           ) : null}
 
-          {/* Growth trends */}
-          <section className="grid gap-4 lg:grid-cols-2">
-            <Card
-              title="Signups per week"
-              hint="last 12 weeks"
-              table={{
-                columns: ["Week of", "Signups"],
-                rows: data.signups_by_week.map((p) => [weekLabel(p.week_start), fmt(p.count)]),
-              }}
-            >
-              <AreaTrend series={data.signups_by_week} color={USERS_HUE} unit="signups" />
-            </Card>
-            <Card
-              title="Workouts per week"
-              hint="last 12 weeks"
-              table={{
-                columns: ["Week of", "Workouts"],
-                rows: data.workouts_by_week.map((p) => [weekLabel(p.week_start), fmt(p.count)]),
-              }}
-            >
-              <AreaTrend series={data.workouts_by_week} color={WORKOUTS_HUE} unit="workouts" />
-            </Card>
+          <section>
+            <div className="grid gap-4 lg:grid-cols-2">
+              <Card
+                title="Engagement tiers"
+                hint="by lifetime workouts"
+                table={{
+                  columns: ["Tier", "Users"],
+                  rows: tierSegments.map((s) => [s.label, fmt(s.count)]),
+                }}
+              >
+                <StackedBar segments={tierSegments} total={t.total_users} />
+              </Card>
+              <Card
+                title="Subscription mix"
+                hint="resolved like /admin/users"
+                table={{
+                  columns: ["Status", "Users"],
+                  rows: subscriptionSegments.filter((s) => s.count > 0).map((s) => [s.label, fmt(s.count)]),
+                }}
+              >
+                <StackedBar segments={subscriptionSegments} total={t.total_users} />
+              </Card>
+            </div>
           </section>
+          </>
+          ) : null}
 
+          {section === "demographics" ? (
+          <>
+              <AudienceSectionHeader
+                title="Demographics"
+                onBack={() => setSection("overview")}
+              />
           {/* Who they are */}
           <section>
-            <h2 className="mb-4 text-[11px] font-bold uppercase tracking-[0.18em] text-text-muted">
-              Who they are
-            </h2>
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               <Card
                 title="Goals"
@@ -2231,9 +2804,6 @@ export default function AdminAudiencePage() {
 
           {/* When they train */}
           <section>
-            <h2 className="mb-4 text-[11px] font-bold uppercase tracking-[0.18em] text-text-muted">
-              When they train
-            </h2>
             <div className="grid gap-4 lg:grid-cols-2">
               <Card
                 title="Workouts by day"
@@ -2268,35 +2838,8 @@ export default function AdminAudiencePage() {
               </Card>
             </div>
           </section>
-
-          {/* Engagement & revenue */}
-          <section>
-            <h2 className="mb-4 text-[11px] font-bold uppercase tracking-[0.18em] text-text-muted">
-              Engagement & revenue
-            </h2>
-            <div className="grid gap-4 lg:grid-cols-2">
-              <Card
-                title="Engagement tiers"
-                hint="by lifetime workouts"
-                table={{
-                  columns: ["Tier", "Users"],
-                  rows: tierSegments.map((s) => [s.label, fmt(s.count)]),
-                }}
-              >
-                <StackedBar segments={tierSegments} total={t.total_users} />
-              </Card>
-              <Card
-                title="Subscription mix"
-                hint="resolved like /admin/users"
-                table={{
-                  columns: ["Status", "Users"],
-                  rows: subscriptionSegments.filter((s) => s.count > 0).map((s) => [s.label, fmt(s.count)]),
-                }}
-              >
-                <StackedBar segments={subscriptionSegments} total={t.total_users} />
-              </Card>
-            </div>
-          </section>
+          </>
+          ) : null}
         </div>
       ) : null}
     </main>

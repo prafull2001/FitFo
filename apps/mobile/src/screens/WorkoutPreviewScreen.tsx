@@ -146,6 +146,9 @@ function shouldShowDescription(description: string): boolean {
   if (/practice session restarted from your log/i.test(trimmed)) {
     return false;
   }
+  if (/^add exercises/i.test(trimmed)) {
+    return false;
+  }
   return true;
 }
 

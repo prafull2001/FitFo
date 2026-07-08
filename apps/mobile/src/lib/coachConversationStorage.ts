@@ -19,7 +19,8 @@ export function normalizeConversationTitle(title: string): string {
 }
 
 export function isDefaultChatTitle(title: string): boolean {
-  return /^Chat\s*[\u2014\u2013-]\s/.test(title.trim());
+  const trimmed = title.trim();
+  return trimmed === "New chat" || /^Chat\s*[\u2014\u2013-]\s/.test(trimmed);
 }
 
 export function normalizeCoachConversations(

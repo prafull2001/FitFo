@@ -686,6 +686,307 @@ def _build_activation_intel(
     }
 
 
+def _insights_local_midnight_utc(moment: datetime) -> datetime:
+    local = moment.astimezone(_INSIGHTS_TZ)
+    midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    return midnight.astimezone(timezone.utc)
+
+
+def _activity_window_bounds(
+    range_key: str,
+    *,
+    now: datetime,
+) -> tuple[datetime, datetime, datetime, datetime]:
+    """Return (start, end, prev_start, prev_end) in UTC for the selected range."""
+    day = timedelta(days=1)
+    if range_key == "today":
+        start = _insights_local_midnight_utc(now)
+        end = now
+        prev_start = start - day
+        prev_end = start
+        return start, end, prev_start, prev_end
+    if range_key == "d7":
+        start = now - 7 * day
+        end = now
+        prev_start = now - 14 * day
+        prev_end = now - 7 * day
+        return start, end, prev_start, prev_end
+    if range_key == "d30":
+        start = now - 30 * day
+        end = now
+        prev_start = now - 60 * day
+        prev_end = now - 30 * day
+        return start, end, prev_start, prev_end
+    # all time — compare last 30d vs prior 30d for deltas
+    start = datetime.min.replace(tzinfo=timezone.utc)
+    end = now
+    prev_start = now - 60 * day
+    prev_end = now - 30 * day
+    return start, end, prev_start, prev_end
+
+
+def _build_activity_snapshot(
+    *,
+    workout_rows: list[dict[str, Any]],
+    signup_times: list[datetime],
+    now: datetime,
+    range_key: str,
+) -> dict[str, Any]:
+    start, end, prev_start, prev_end = _activity_window_bounds(range_key, now=now)
+    day = timedelta(days=1)
+
+    workouts = 0
+    workouts_prev = 0
+    active_users: set[str] = set()
+    active_users_prev: set[str] = set()
+    signups = 0
+    signups_prev = 0
+    by_hour: Counter = Counter()
+    by_day: Counter = Counter()
+
+    day_keys: list[str] = []
+    if range_key == "today":
+        day_keys = [_format_insights_date_key(now.astimezone(_INSIGHTS_TZ).date())]
+    elif range_key in {"d7", "d30"}:
+        span = 7 if range_key == "d7" else 30
+        local_today = now.astimezone(_INSIGHTS_TZ).date()
+        for offset in range(span - 1, -1, -1):
+            day_date = local_today - timedelta(days=offset)
+            day_keys.append(_format_insights_date_key(day_date))
+
+    for row in workout_rows:
+        uid = str(row.get("user_id") or "")
+        moment = _parse_dt(row.get("completed_at")) or _parse_dt(row.get("created_at"))
+        if moment is None:
+            continue
+        local = moment.astimezone(_INSIGHTS_TZ)
+        if start <= moment < end:
+            workouts += 1
+            by_hour[local.hour] += 1
+            by_day[_format_insights_date_key(local.date())] += 1
+            if uid:
+                active_users.add(uid)
+        elif prev_start <= moment < prev_end:
+            workouts_prev += 1
+            if uid:
+                active_users_prev.add(uid)
+
+    for moment in signup_times:
+        if start <= moment < end:
+            signups += 1
+        elif prev_start <= moment < prev_end:
+            signups_prev += 1
+
+    by_day_rows = [
+        {
+            "key": key,
+            "label": _format_insights_day_label(key),
+            "count": by_day.get(key, 0),
+        }
+        for key in day_keys
+    ]
+
+    return {
+        "workouts": workouts,
+        "workouts_prev_period": workouts_prev,
+        "active_users": len(active_users),
+        "active_users_prev_period": len(active_users_prev),
+        "signups": signups,
+        "signups_prev_period": signups_prev,
+        "by_hour": [
+            {"key": f"{hour:02d}", "count": by_hour.get(hour, 0)} for hour in range(24)
+        ],
+        "by_day": by_day_rows,
+    }
+
+
+def _format_insights_date_key(day: Any) -> str:
+    if hasattr(day, "year"):
+        return f"{day.year:04d}-{day.month:02d}-{day.day:02d}"
+    return str(day)
+
+
+def _format_insights_day_label(key: str) -> str:
+    try:
+        parsed = datetime.fromisoformat(f"{key}T12:00:00").replace(tzinfo=_INSIGHTS_TZ)
+    except ValueError:
+        return key
+    return parsed.strftime("%b %d")
+
+
+def _label_for_trait(
+    dimension: str,
+    key: str,
+) -> str:
+    labels = {
+        "goal": {
+            "build_muscle": "Build muscle",
+            "lose_fat": "Lose fat",
+            "get_stronger": "Get stronger",
+            "improve_cardio": "Improve cardio",
+            "stay_active": "Stay active",
+            "athletic_performance": "Athletic performance",
+        },
+        "experience": {
+            "beginner": "Beginner",
+            "intermediate": "Intermediate",
+            "advanced": "Advanced",
+        },
+        "training_split": {
+            "ppl": "Push / Pull / Legs",
+            "upper_lower": "Upper / Lower",
+            "bro_split": "Bro split",
+            "full_body": "Full body",
+            "five_three_one": "5/3/1",
+            "arnold_split": "Arnold split",
+            "custom": "Custom",
+        },
+        "acquisition_channel": {
+            "organic": "Organic",
+            "referral": "Referral",
+            "creator_code": "Creator code",
+            "creator_pass": "Creator pass",
+        },
+    }
+    if dimension == "planned_days":
+        return f"{key} days / week"
+    return labels.get(dimension, {}).get(key, key.replace("_", " ").title())
+
+
+def _build_icp_profile(
+    *,
+    profiles: list[dict[str, Any]],
+    onboarding_rows: list[dict[str, Any]],
+    workouts_per_user: Counter,
+    referred_user_ids: set[str],
+    activation_intel: dict[str, Any],
+    total_users: int,
+    total_workouts: int,
+) -> dict[str, Any]:
+    onboarding_by_user: dict[str, dict[str, Any]] = {
+        str(row.get("user_id") or ""): row
+        for row in onboarding_rows
+        if row.get("user_id")
+    }
+    power_ids = {
+        uid for uid, count in workouts_per_user.items() if count >= 10
+    }
+    activated_ids = {
+        uid for uid, count in workouts_per_user.items() if count >= 1
+    }
+    power_workouts = sum(workouts_per_user.get(uid, 0) for uid in power_ids)
+
+    top_goal = _top_onboarding_traits(
+        power_ids, onboarding_by_user, field="goals", multi=True, limit=1
+    )
+    top_exp = _top_onboarding_traits(
+        power_ids, onboarding_by_user, field="experience_level", limit=1
+    )
+    top_split = _top_onboarding_traits(
+        power_ids, onboarding_by_user, field="training_split", limit=1
+    )
+    top_days = _top_onboarding_traits(
+        power_ids, onboarding_by_user, field="days_per_week", limit=1
+    )
+
+    channel_counter: Counter = Counter()
+    for profile in profiles:
+        uid = str(profile.get("id") or "")
+        if uid in power_ids:
+            channel_counter[
+                _acquisition_channel(profile, referred_user_ids=referred_user_ids)
+            ] += 1
+
+    best_segments: list[dict[str, Any]] = []
+    segment_sources = [
+        ("goal", activation_intel.get("activation_by_segment", {}).get("goals") or []),
+        (
+            "experience",
+            activation_intel.get("activation_by_segment", {}).get("experience") or [],
+        ),
+        (
+            "acquisition_channel",
+            activation_intel.get("activation_by_segment", {}).get("acquisition_channel")
+            or [],
+        ),
+    ]
+    for dimension, rows in segment_sources:
+        for row in rows[:3]:
+            if row.get("users", 0) < 50:
+                continue
+            best_segments.append(
+                {
+                    "dimension": dimension,
+                    "key": row["key"],
+                    "label": _label_for_trait(dimension, row["key"]),
+                    "activation_rate": row["activation_rate"],
+                    "users": row["users"],
+                }
+            )
+    best_segments.sort(
+        key=lambda row: (-row["activation_rate"], -row["users"], row["key"])
+    )
+    best_segments = best_segments[:5]
+
+    goal_key = top_goal[0]["key"] if top_goal else None
+    exp_key = top_exp[0]["key"] if top_exp else None
+    split_key = top_split[0]["key"] if top_split else None
+    days_key = top_days[0]["key"] if top_days else None
+
+    headline_parts = [
+        _label_for_trait("experience", exp_key) if exp_key else None,
+        f"aiming to {_label_for_trait('goal', goal_key).lower()}" if goal_key else None,
+        f"on {_label_for_trait('training_split', split_key)}" if split_key else None,
+        f"{days_key} days/week" if days_key else None,
+    ]
+    headline = ", ".join(part for part in headline_parts if part) or "Power users (10+ workouts)"
+
+    power_counts = [float(workouts_per_user[uid]) for uid in power_ids]
+    optimize_for = [
+        f"Activation north star is {_pct(len(activated_ids), total_users)}% — design onboarding for first workout, not signup volume.",
+        f"Power users are {_pct(len(power_ids), total_users)}% of users but log {_pct(power_workouts, total_workouts)}% of workouts.",
+    ]
+    if best_segments:
+        best = best_segments[0]
+        optimize_for.append(
+            f"Highest activation: {best['label']} at {best['activation_rate']}% ({best['users']} users)"
+        )
+    leaks = activation_intel.get("leaks") or []
+    if leaks:
+        optimize_for.append(
+            f"Biggest leak: {leaks[0]['label']} — {leaks[0]['lost']} users lost."
+        )
+
+    return {
+        "headline": headline,
+        "sample_size": len(power_ids),
+        "share_of_users_pct": _pct(len(power_ids), total_users),
+        "share_of_workouts_pct": _pct(power_workouts, total_workouts),
+        "avg_workouts": round(sum(power_counts) / len(power_counts), 1)
+        if power_counts
+        else 0,
+        "top_goals": _top_onboarding_traits(
+            power_ids, onboarding_by_user, field="goals", multi=True
+        ),
+        "top_experience": _top_onboarding_traits(
+            power_ids, onboarding_by_user, field="experience_level"
+        ),
+        "top_splits": _top_onboarding_traits(
+            power_ids, onboarding_by_user, field="training_split"
+        ),
+        "top_planned_days": _top_onboarding_traits(
+            power_ids, onboarding_by_user, field="days_per_week"
+        ),
+        "top_channels": [
+            {"key": key, "count": count}
+            for key, count in channel_counter.most_common(5)
+        ],
+        "best_activation_segments": best_segments,
+        "not_icp": activation_intel.get("never_started") or {},
+        "optimize_for": optimize_for[:4],
+    }
+
+
 def build_audience_insights(
     rows: dict[str, list[dict[str, Any]]],
     *,
@@ -929,6 +1230,43 @@ def build_audience_insights(
         now=now,
     )
 
+    activity = {
+        "today": _build_activity_snapshot(
+            workout_rows=workout_rows,
+            signup_times=signup_times,
+            now=now,
+            range_key="today",
+        ),
+        "d7": _build_activity_snapshot(
+            workout_rows=workout_rows,
+            signup_times=signup_times,
+            now=now,
+            range_key="d7",
+        ),
+        "d30": _build_activity_snapshot(
+            workout_rows=workout_rows,
+            signup_times=signup_times,
+            now=now,
+            range_key="d30",
+        ),
+        "all": _build_activity_snapshot(
+            workout_rows=workout_rows,
+            signup_times=signup_times,
+            now=now,
+            range_key="all",
+        ),
+    }
+
+    icp = _build_icp_profile(
+        profiles=profiles,
+        onboarding_rows=onboarding_rows,
+        workouts_per_user=workouts_per_user,
+        referred_user_ids=referred_user_ids,
+        activation_intel=activation_intel,
+        total_users=total_users,
+        total_workouts=len(workout_rows),
+    )
+
     return {
         "available": True,
         "generated_at": now.isoformat(),
@@ -985,6 +1323,8 @@ def build_audience_insights(
             "creator_passes": _distribution(creator_pass_counter)[:12],
         },
         "activation_intel": activation_intel,
+        "activity": activity,
+        "icp": icp,
     }
 
 

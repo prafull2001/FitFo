@@ -1,7 +1,6 @@
 import {
   useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   Image,
   Linking,
@@ -39,13 +38,11 @@ import type { ActiveSetPreview, CompletedWorkoutRecord, CompletedWorkoutUpdateRe
 interface WorkoutSummaryScreenProps {
   onBack: () => void;
   onRepeatWorkout?: () => void;
-  onScheduleAgain?: () => void;
   onDeleteWorkout?: () => Promise<void>;
   onEditWorkout?: () => void;
   onUpdateWorkout?: (patch: CompletedWorkoutUpdateRequest) => Promise<void>;
   isDeleting?: boolean;
   isUpdating?: boolean;
-  isSchedulingAgain?: boolean;
   workout: CompletedWorkoutRecord;
   themeMode?: ThemeMode;
 }
@@ -158,13 +155,11 @@ function shiftStartedAtForCompletedDate(
 export function WorkoutSummaryScreen({
   onBack,
   onRepeatWorkout,
-  onScheduleAgain,
   onDeleteWorkout,
   onEditWorkout,
   onUpdateWorkout,
   isDeleting = false,
   isUpdating = false,
-  isSchedulingAgain = false,
   workout,
   themeMode = "light",
 }: WorkoutSummaryScreenProps) {
@@ -276,104 +271,71 @@ export function WorkoutSummaryScreen({
         <View style={styles.headerSpacer} />
       </View>
 
-      <View style={styles.heroCard}>
-        <Text style={styles.eyebrow}>Workout Summary</Text>
-        {onUpdateWorkout ? (
-          <InlineEditableText
-            containerStyle={styles.titleEditor}
-            disabled={isUpdating}
-            hideHint
-            maxLength={200}
-            onSave={(next) => {
-              void handleSaveTitle(next);
-            }}
-            textStyle={styles.title}
-            themeMode={themeMode}
-            value={workout.title}
-          />
-        ) : (
-          <Text style={styles.title}>{displayTitle}</Text>
-        )}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Change workout date"
-          disabled={!onUpdateWorkout || isUpdating}
-          onPress={() => setIsDateEditorVisible(true)}
-          style={({ pressed }) => [
-            styles.completedAtRow,
-            pressed && onUpdateWorkout ? styles.pressed : null,
-          ]}
-        >
-          <Text style={styles.completedAt}>
-            Completed {formatCompletedWorkoutDate(workout.completed_at)}
-          </Text>
+      <View style={styles.heroSection}>
+        <View style={styles.heroHeader}>
+          <Text style={styles.eyebrow}>Workout Summary</Text>
           {onUpdateWorkout ? (
-            <Ionicons color={theme.colors.textMuted} name="calendar-outline" size={14} />
-          ) : null}
-        </Pressable>
-        <Text style={styles.summary}>
-          {workout.summary || workout.description || "Your completed workout is saved to your account."}
-        </Text>
+            <InlineEditableText
+              containerStyle={styles.titleEditor}
+              disabled={isUpdating}
+              hideHint
+              maxLength={200}
+              onSave={(next) => {
+                void handleSaveTitle(next);
+              }}
+              textStyle={styles.title}
+              themeMode={themeMode}
+              value={workout.title}
+            />
+          ) : (
+            <Text style={styles.title}>{displayTitle}</Text>
+          )}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Change workout date"
+            disabled={!onUpdateWorkout || isUpdating}
+            onPress={() => setIsDateEditorVisible(true)}
+            style={({ pressed }) => [
+              styles.completedAtRow,
+              pressed && onUpdateWorkout ? styles.pressed : null,
+            ]}
+          >
+            <Text style={styles.completedAt}>
+              Completed {formatCompletedWorkoutDate(workout.completed_at)}
+            </Text>
+          </Pressable>
+        </View>
 
-        <View style={styles.heroStats}>
-          <View style={styles.heroStatCard}>
+        <View style={styles.heroStatsColumn}>
+          <View style={styles.heroStatBox}>
             <Text style={styles.heroStatLabel}>{meta.heroStatLeftLabel}</Text>
             <Text style={styles.heroStatValue}>{meta.metaLeft}</Text>
           </View>
-          <View style={styles.heroStatCard}>
+          <View style={styles.heroStatBox}>
             <Text style={styles.heroStatLabel}>{meta.heroStatRightLabel}</Text>
             <Text style={styles.heroStatValue}>{meta.metaRight}</Text>
           </View>
         </View>
       </View>
 
-      {(onRepeatWorkout || onScheduleAgain) ? (
-        <View style={styles.actionStack}>
-          {onRepeatWorkout ? (
-            <Pressable
-              accessibilityHint="Begins a new practice session using this workout"
-              accessibilityLabel="Start this workout again"
-              disabled={!canReplaySession}
-              onPress={() => {
-                posthog.capture("workout_repeated", { workout_id: workout.id });
-                onRepeatWorkout?.();
-              }}
-              style={({ pressed }) => [
-                styles.startWorkoutButton,
-                !canReplaySession ? styles.startWorkoutButtonDisabled : null,
-                pressed && canReplaySession ? styles.startWorkoutButtonPressed : null,
-              ]}
-            >
-              <Ionicons color="#FFFFFF" name="play-circle" size={18} />
-              <Text style={styles.startWorkoutButtonText}>Start this workout again</Text>
-            </Pressable>
-          ) : null}
-          {onScheduleAgain ? (
-            <Pressable
-              disabled={isSchedulingAgain}
-              onPress={onScheduleAgain}
-              style={({ pressed }) => [
-                styles.scheduleOutlineButton,
-                isSchedulingAgain ? styles.scheduleOutlineButtonDisabled : null,
-                pressed && !isSchedulingAgain ? styles.scheduleOutlineButtonPressed : null,
-              ]}
-            >
-              {isSchedulingAgain ? (
-                <>
-                  <ActivityIndicator color={theme.colors.primary} size="small" />
-                  <Text style={styles.scheduleOutlineButtonText}>Scheduling...</Text>
-                </>
-              ) : (
-                <>
-                  <Ionicons color={theme.colors.primary} name="calendar" size={16} />
-                  <Text style={styles.scheduleOutlineButtonText}>
-                    Schedule This Workout Again
-                  </Text>
-                </>
-              )}
-            </Pressable>
-          ) : null}
-        </View>
+      {onRepeatWorkout ? (
+          <Pressable
+            accessibilityHint="Begins a new practice session using this workout"
+            accessibilityLabel="Start this workout again"
+            disabled={!canReplaySession}
+            onPress={() => {
+              posthog.capture("workout_repeated", { workout_id: workout.id });
+              onRepeatWorkout?.();
+            }}
+            style={({ pressed }) => [
+              styles.startWorkoutButton,
+              !canReplaySession ? styles.startWorkoutButtonDisabled : null,
+              pressed && canReplaySession ? styles.startWorkoutButtonPressed : null,
+            ]}
+          >
+            <Ionicons color="#FFFFFF" name="play-circle" size={18} />
+            <Text style={styles.startWorkoutButtonText}>Start this workout again</Text>
+          </Pressable>
       ) : null}
 
       {onDeleteWorkout || onEditWorkout || onUpdateWorkout ? (
@@ -390,9 +352,6 @@ export function WorkoutSummaryScreen({
               <Ionicons color={theme.colors.primary} name="create-outline" size={18} />
               <View style={styles.manageCopy}>
                 <Text style={styles.manageTitle}>Edit workout</Text>
-                <Text style={styles.manageHint}>
-                  Change date, time, duration, exercises, sets, and notes
-                </Text>
               </View>
               <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
             </Pressable>
@@ -410,9 +369,6 @@ export function WorkoutSummaryScreen({
               <Ionicons color={theme.colors.primary} name="calendar-outline" size={18} />
               <View style={styles.manageCopy}>
                 <Text style={styles.manageTitle}>Move to another day</Text>
-                <Text style={styles.manageHint}>
-                  Log this workout on a past date in your history
-                </Text>
               </View>
               <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
             </Pressable>
@@ -433,7 +389,6 @@ export function WorkoutSummaryScreen({
                 <Text style={[styles.manageTitle, styles.manageTitleDanger]}>
                   Delete workout
                 </Text>
-                <Text style={styles.manageHint}>Remove this session from your logs</Text>
               </View>
             </Pressable>
           ) : null}
@@ -613,7 +568,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingHorizontal: 12,
       paddingTop: 12,
       paddingBottom: 132,
-      gap: 28,
+      gap: 16,
     },
     header: {
       flexDirection: "row",
@@ -632,36 +587,34 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       ...theme.shadows.softCard,
     },
     brandLogo: {
-      width: 60,
-      height: 60,
+      width: 28,
+      height: 28,
     },
     headerSpacer: {
       width: 36,
       height: 36,
     },
-    heroCard: {
-      borderRadius: theme.radii.xlarge,
-      backgroundColor: theme.colors.surface,
-      padding: 22,
-      gap: 10,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      ...theme.shadows.card,
+    heroSection: {
+      gap: 16,
     },
     eyebrow: {
       color: theme.colors.primary,
       fontSize: 10,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: 1.2,
+      letterSpacing: 1,
       textTransform: "uppercase",
+    },
+    heroHeader: {
+      gap: 6,
     },
     title: {
       color: theme.colors.textPrimary,
-      fontSize: 34,
+      fontSize: 30,
+      lineHeight: 34,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
-      letterSpacing: -1.2,
+      letterSpacing: -0.8,
     },
     titleEditor: {
       alignSelf: "stretch",
@@ -678,44 +631,36 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Medium",
       fontWeight: "600",
     },
-    summary: {
-      color: theme.colors.textSecondary,
-      fontSize: 15,
-      lineHeight: 22,
-      fontFamily: "Satoshi-Regular",
-      fontWeight: "400",
+    heroStatsColumn: {
+      gap: 8,
     },
-    heroStats: {
-      flexDirection: "row",
-      gap: 10,
-      marginTop: 4,
-    },
-    heroStatCard: {
-      flex: 1,
-      borderRadius: theme.radii.large,
-      backgroundColor: theme.colors.surfaceMuted,
-      padding: 14,
-      gap: 4,
-      borderWidth: 1,
+    heroStatBox: {
+      alignItems: "center",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.04)"
+          : theme.colors.surfaceMuted,
       borderColor: theme.colors.borderSoft,
+      borderRadius: 14,
+      borderWidth: StyleSheet.hairlineWidth,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      paddingHorizontal: 14,
+      paddingVertical: 14,
     },
     heroStatLabel: {
       color: theme.colors.textMuted,
       fontSize: 11,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
+      letterSpacing: 0.5,
       textTransform: "uppercase",
-      letterSpacing: 0.8,
     },
     heroStatValue: {
       color: theme.colors.textPrimary,
-      fontSize: 15,
+      fontSize: 16,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-    },
-    actionStack: {
-      gap: 12,
-      marginTop: -14,
     },
     manageCard: {
       borderRadius: theme.radii.large,
@@ -730,7 +675,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       gap: 12,
       paddingHorizontal: 16,
-      paddingVertical: 14,
+      paddingVertical: 16,
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: theme.colors.borderSoft,
     },
@@ -750,12 +695,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     manageTitleDanger: {
       color: theme.colors.error,
     },
-    manageHint: {
-      color: theme.colors.textMuted,
-      fontFamily: "Satoshi-Medium",
-      fontSize: 12,
-      lineHeight: 17,
-    },
     pressed: {
       opacity: 0.88,
     },
@@ -764,8 +703,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       justifyContent: "center",
       gap: 10,
-      minHeight: 56,
-      borderRadius: 20,
+      minHeight: 52,
+      borderRadius: 12,
       backgroundColor: theme.colors.primary,
       paddingHorizontal: 20,
     },
@@ -782,31 +721,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
       letterSpacing: 0.2,
     },
-    scheduleOutlineButton: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 10,
-      minHeight: 56,
-      borderRadius: 20,
-      paddingHorizontal: 20,
-      backgroundColor: theme.colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-    },
-    scheduleOutlineButtonDisabled: {
-      opacity: 0.65,
-    },
-    scheduleOutlineButtonPressed: {
-      opacity: 0.88,
-    },
-    scheduleOutlineButtonText: {
-      color: theme.colors.primary,
-      fontSize: 16,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: 0.2,
-    },
     helperMuted: {
       color: theme.colors.textMuted,
       fontSize: 13,
@@ -816,11 +730,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       textAlign: "center",
     },
     section: {
-      gap: 14,
+      gap: 16,
     },
     sectionHeader: {
-      gap: 10,
-      paddingTop: 4,
+      gap: 8,
     },
     sectionAccent: {
       height: 1,
@@ -919,13 +832,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
     },
     exerciseList: {
-      gap: 12,
+      gap: 16,
     },
     exerciseCard: {
       borderRadius: theme.radii.large,
       backgroundColor: theme.colors.surface,
-      padding: 18,
-      gap: 14,
+      padding: 16,
+      gap: 16,
       borderWidth: 1,
       borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
       ...theme.shadows.card,
