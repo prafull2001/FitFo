@@ -1007,6 +1007,10 @@ export const V2_LAUNCH_WINBACK_NOTIFICATION_KIND = "v2-launch-winback";
 export const V2_LAUNCH_BROADCAST_NOTIFICATION_KIND = "v2-launch-broadcast";
 /** Server-driven onboarding drip + idle re-engagement pushes. */
 export const ENGAGEMENT_NOTIFICATION_KIND = "engagement";
+/** A friend you added just started a workout — tap opens the leaderboard. */
+export const FRIEND_LIVE_NOTIFICATION_KIND = "friend-live";
+/** A friend you added just passed you on the streak board — tap opens the leaderboard. */
+export const FRIEND_PASSED_NOTIFICATION_KIND = "friend-passed";
 
 export type EngagementNotificationScreen = "import" | "workouts" | "library" | "coach";
 

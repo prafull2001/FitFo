@@ -14,6 +14,7 @@ import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { ProfileAvatarCircle } from "../components/ProfileAvatarCircle";
 import { WorkoutContributionGraph } from "../components/profile/WorkoutContributionGraph";
 import { FollowedCoachesSection } from "../components/profile/FollowedCoachesSection";
+import { FriendsSection } from "../components/profile/FriendsSection";
 import { ProfileStatsRow } from "../components/profile/ProfileStatsRow";
 import { FeedbackCard } from "../components/WorkoutCard";
 import {
@@ -62,12 +63,12 @@ interface ProfileScreenProps {
   profile: UserProfile;
   themeMode?: ThemeMode;
   userId?: string | null;
+  accessToken?: string | null;
   onOpenCreator?: (creator: CreatorWorkoutCatalog) => void;
   onBrowseCreators?: () => void;
   /** Opens the dedicated referral screen (Invite Friends card). */
   onOpenReferrals?: () => void;
   coachingMe?: CoachingClientMe | null;
-  onOpenCoaching?: () => void;
 }
 
 export function ProfileScreen({
@@ -80,11 +81,11 @@ export function ProfileScreen({
   profile,
   themeMode = "dark",
   userId = null,
+  accessToken = null,
   onOpenCreator,
   onBrowseCreators,
   onOpenReferrals,
   coachingMe = null,
-  onOpenCoaching,
 }: ProfileScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
   const topInset = useScreenTopInset(8);
@@ -301,28 +302,9 @@ export function ProfileScreen({
                   <Text style={styles.coachingProgramLine}>{coachingCommunity.programLine}</Text>
                 ) : null}
               </View>
-            ) : onOpenCoaching && coachingMe && !coachingMe.linked ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={onOpenCoaching}
-                style={({ pressed }) => [
-                  styles.coachingCta,
-                  styles.communityCard,
-                  pressed ? styles.coachingCtaPressed : null,
-                ]}
-              >
-                <View style={styles.coachingCtaIconWrap}>
-                  <Ionicons color={theme.colors.textPrimary} name="people-outline" size={20} />
-                </View>
-                <View style={styles.coachingCtaTextWrap}>
-                  <Text style={styles.coachingCtaTitle}>Find a coach</Text>
-                  <Text numberOfLines={2} style={styles.coachingCtaBody}>
-                    Browse coaching communities.
-                  </Text>
-                </View>
-                <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={20} />
-              </Pressable>
             ) : null}
+
+            <FriendsSection accessToken={accessToken} themeMode={themeMode} />
 
             {onOpenCreator && onBrowseCreators ? (
               <FollowedCoachesSection
@@ -549,47 +531,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
       textAlign: "left",
-    },
-    coachingCta: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 14,
-      padding: 14,
-      backgroundColor:
-        theme.mode === "dark" ? "rgba(255, 111, 34, 0.08)" : "rgba(71, 88, 240, 0.06)",
-    },
-    coachingCtaPressed: {
-      opacity: 0.82,
-    },
-    coachingCtaIconWrap: {
-      width: 44,
-      height: 44,
-      borderRadius: 13,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.06)"
-          : theme.colors.surfaceMuted,
-    },
-    coachingCtaTextWrap: {
-      flex: 1,
-      gap: 3,
-      minWidth: 0,
-    },
-    coachingCtaTitle: {
-      color: theme.colors.textPrimary,
-      fontSize: 16,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.3,
-    },
-    coachingCtaBody: {
-      color: theme.colors.textSecondary,
-      fontSize: 13,
-      lineHeight: 18,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
     },
     inviteCard: {
       flexDirection: "row",

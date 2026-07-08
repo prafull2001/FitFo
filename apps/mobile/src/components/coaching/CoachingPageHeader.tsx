@@ -33,6 +33,9 @@ export function CoachingPageHeader({
           <Text style={s.title} numberOfLines={2}>
             {title}
           </Text>
+          {subtitle && !statusLabel ? (
+            <Text style={s.subtitle}>{subtitle}</Text>
+          ) : null}
           {statusLabel ? (
             <View style={s.statusRow}>
               <View style={s.statusDot} />
@@ -41,9 +44,6 @@ export function CoachingPageHeader({
           ) : null}
         </View>
       </View>
-      {subtitle && !statusLabel ? (
-        <Text style={s.subtitle}>{subtitle}</Text>
-      ) : null}
     </View>
   );
 }

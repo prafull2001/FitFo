@@ -13,16 +13,45 @@ import { Text, TextInput } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
 import { ApiError, checkUsernameAvailability } from "../../lib/api";
+import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 
 const USERNAME_RE = /^[a-z0-9](?:[a-z0-9_]{1,18}[a-z0-9])$/;
 const USERNAME_DEBOUNCE_MS = 350;
 const USERNAME_COOLDOWN_DAYS = 7;
+const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
 
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.message;
   if (error instanceof Error) return error.message;
   return "Something went wrong. Try again.";
+}
+
+function usernameHintText(
+  draftUsername: string,
+  cleanDraftUsername: string,
+  isUsernameFormatValid: boolean,
+  usernameAvailability: "idle" | "checking" | "available" | "taken" | "error",
+): string | null {
+  if (usernameAvailability === "checking") {
+    return "Checking availability…";
+  }
+  if (usernameAvailability === "taken") {
+    return "Already taken";
+  }
+  if (usernameAvailability === "available") {
+    return "Available";
+  }
+  if (usernameAvailability === "error") {
+    return "Couldn't verify right now";
+  }
+  if (!isUsernameFormatValid && draftUsername.length > 0) {
+    return "3–20 characters, letters, numbers, underscores";
+  }
+  if (cleanDraftUsername.length > 0) {
+    return null;
+  }
+  return null;
 }
 
 export function UsernameEditModal({
@@ -66,7 +95,7 @@ export function UsernameEditModal({
   const isUsernameCooledDown = cooldownDaysLeft > 0;
   const usernameCooldownLabel =
     cooldownDaysLeft === 1 ? "1 day" : `${cooldownDaysLeft} days`;
-  const usernameCooldownMessage = `You can change your username in ${usernameCooldownLabel}.`;
+  const usernameCooldownMessage = `Available again in ${usernameCooldownLabel}`;
 
   const cleanDraftUsername = draftUsername.trim().toLowerCase();
   const isUsernameFormatValid = USERNAME_RE.test(cleanDraftUsername);
@@ -113,6 +142,18 @@ export function UsernameEditModal({
     }
   };
 
+  const hintText = usernameHintText(
+    draftUsername,
+    cleanDraftUsername,
+    isUsernameFormatValid,
+    usernameAvailability,
+  );
+  const hintIsPositive = usernameAvailability === "available";
+  const hintIsNegative =
+    usernameAvailability === "taken" ||
+    usernameAvailability === "error" ||
+    (!isUsernameFormatValid && draftUsername.length > 0);
+
   return (
     <Modal
       animationType="fade"
@@ -133,14 +174,16 @@ export function UsernameEditModal({
           style={styles.modalRoot}
         >
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Your username</Text>
-            {isUsernameCooledDown ? (
-              <Text style={styles.cooldownNotice}>{usernameCooldownMessage}</Text>
-            ) : (
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalEyebrow}>Profile</Text>
+              <Text style={styles.modalTitle}>Username</Text>
               <Text style={styles.modalCaption}>
-                Usernames must be unique. You can change yours once every 7 days.
+                {isUsernameCooledDown
+                  ? usernameCooldownMessage
+                  : "Unique · change once every 7 days"}
               </Text>
-            )}
+            </View>
+
             <View style={styles.usernameInputShell}>
               <Text style={styles.usernameAt}>@</Text>
               <TextInput
@@ -153,56 +196,60 @@ export function UsernameEditModal({
                 onChangeText={(value) =>
                   setDraftUsername(value.toLowerCase().replace(/[^a-z0-9_]/g, ""))
                 }
-                placeholder="fitfo_lifter"
-                placeholderTextColor={theme.colors.textMuted}
+                placeholder="username"
+                placeholderTextColor={
+                  theme.mode === "dark" ? "rgba(255, 248, 245, 0.22)" : "rgba(22, 40, 103, 0.28)"
+                }
                 selectionColor={theme.colors.primary}
                 style={styles.usernameInput}
                 translatePlaceholder={false}
                 value={draftUsername}
               />
               {usernameAvailability === "checking" ? (
-                <ActivityIndicator color={theme.colors.primary} size="small" />
+                <ActivityIndicator color={theme.colors.textMuted} size="small" />
               ) : usernameAvailability === "available" ? (
-                <Ionicons color={theme.colors.success} name="checkmark-circle" size={20} />
+                <Ionicons color={theme.colors.success} name="checkmark" size={18} />
               ) : usernameAvailability === "taken" ? (
-                <Ionicons color={theme.colors.error} name="close-circle" size={20} />
+                <Ionicons color={theme.colors.error} name="close" size={18} />
               ) : null}
             </View>
-            {usernameAvailability === "taken" ? (
-              <Text style={styles.usernameHintError}>That username is already taken.</Text>
-            ) : usernameAvailability === "available" ? (
-              <Text style={styles.usernameHintOk}>@{cleanDraftUsername} is available!</Text>
-            ) : !isUsernameFormatValid && draftUsername.length > 0 ? (
-              <Text style={styles.usernameHintError}>
-                3-20 chars, letters, numbers, underscores. Must start and end with a letter or
-                number.
+
+            {hintText ? (
+              <Text
+                style={[
+                  styles.usernameHint,
+                  hintIsPositive ? styles.usernameHintOk : null,
+                  hintIsNegative ? styles.usernameHintError : null,
+                ]}
+              >
+                {hintText}
               </Text>
-            ) : null}
+            ) : (
+              <View style={styles.usernameHintSpacer} />
+            )}
+
             <View style={styles.modalActions}>
               <Pressable
-                disabled={isSavingUsername}
-                hitSlop={8}
-                onPress={onClose}
-                style={styles.modalButtonGhost}
-              >
-                <Text style={styles.modalButtonGhostText}>Cancel</Text>
-              </Pressable>
-              <Pressable
                 disabled={isSavingUsername || !canSaveUsername}
-                hitSlop={8}
                 onPress={() => {
                   void handleSaveUsername();
                 }}
-                style={[
+                style={({ pressed }) => [
                   styles.modalButtonPrimary,
                   !canSaveUsername || isSavingUsername
                     ? styles.modalButtonPrimaryDisabled
                     : null,
                   isUsernameCooledDown ? styles.modalButtonCooldown : null,
+                  pressed && canSaveUsername && !isSavingUsername
+                    ? styles.modalButtonPressed
+                    : null,
                 ]}
               >
                 {isSavingUsername ? (
-                  <ActivityIndicator color={theme.colors.surface} size="small" />
+                  <ActivityIndicator
+                    color={theme.mode === "dark" ? "#150803" : "#FFFFFF"}
+                    size="small"
+                  />
                 ) : (
                   <Text
                     style={[
@@ -213,6 +260,18 @@ export function UsernameEditModal({
                     {isUsernameCooledDown ? `Wait ${usernameCooldownLabel}` : "Save"}
                   </Text>
                 )}
+              </Pressable>
+
+              <Pressable
+                disabled={isSavingUsername}
+                hitSlop={8}
+                onPress={onClose}
+                style={({ pressed }) => [
+                  styles.modalButtonGhost,
+                  pressed ? styles.modalButtonGhostPressed : null,
+                ]}
+              >
+                <Text style={styles.modalButtonGhostText}>Cancel</Text>
               </Pressable>
             </View>
           </View>
@@ -230,129 +289,134 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     modalRoot: {
       flex: 1,
       justifyContent: "center",
-      paddingHorizontal: 24,
+      paddingHorizontal: 28,
     },
     modalBackdrop: {
       ...StyleSheet.absoluteFillObject,
-      backgroundColor: "rgba(0, 0, 0, 0.55)",
+      backgroundColor: theme.mode === "dark" ? "rgba(0, 0, 0, 0.72)" : "rgba(18, 25, 48, 0.32)",
     },
     modalCard: {
-      borderRadius: 22,
-      backgroundColor: theme.colors.surface,
-      padding: 22,
-      gap: 14,
-      borderWidth: 1,
-      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
-      ...theme.shadows.card,
+      borderRadius: 28,
+      backgroundColor: theme.mode === "dark" ? "#111111" : theme.colors.surface,
+      paddingHorizontal: 24,
+      paddingTop: 28,
+      paddingBottom: 22,
+      gap: 22,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.08)" : "rgba(22, 40, 103, 0.08)",
+    },
+    modalHeader: {
+      gap: 8,
+    },
+    modalEyebrow: {
+      color: theme.colors.primary,
+      fontSize: 10,
+      fontFamily: MONO,
+      letterSpacing: 2.2,
+      textTransform: "uppercase",
+      opacity: 0.8,
     },
     modalTitle: {
       color: theme.colors.textPrimary,
-      fontSize: 22,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.5,
+      fontSize: 32,
+      lineHeight: 36,
+      fontFamily: F.display,
+      letterSpacing: -1.1,
     },
     modalCaption: {
-      color: theme.colors.textSecondary,
-      fontSize: 14,
-      fontFamily: "Satoshi-Regular",
-      fontWeight: "400",
-      lineHeight: 20,
-      marginTop: -6,
-    },
-    cooldownNotice: {
       color: theme.colors.textMuted,
       fontSize: 13,
+      fontFamily: F.regular,
       lineHeight: 18,
-      marginBottom: 4,
     },
     usernameInputShell: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 6,
-      minHeight: 52,
-      borderRadius: 14,
-      borderWidth: 1.5,
-      borderColor: theme.colors.borderSoft,
-      backgroundColor: theme.colors.surface,
-      paddingHorizontal: 14,
-      paddingVertical: 10,
-      marginBottom: 6,
+      gap: 4,
+      minHeight: 54,
+      borderRadius: 16,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.14)" : "rgba(22, 40, 103, 0.14)",
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.03)" : "rgba(255, 255, 255, 0.72)",
+      paddingHorizontal: 16,
     },
     usernameAt: {
-      fontSize: 18,
+      fontSize: 20,
       lineHeight: 24,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+      fontFamily: F.display,
       color: theme.colors.textMuted,
     },
     usernameInput: {
       flex: 1,
       minWidth: 0,
-      fontSize: 18,
+      fontSize: 20,
       lineHeight: 24,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+      fontFamily: F.display,
       color: theme.colors.textPrimary,
       paddingVertical: 0,
+      letterSpacing: -0.3,
+    },
+    usernameHint: {
+      fontSize: 12,
+      fontFamily: F.medium,
+      color: theme.colors.textMuted,
+      textAlign: "center",
+      marginTop: -10,
+    },
+    usernameHintSpacer: {
+      height: 2,
+      marginTop: -10,
     },
     usernameHintOk: {
-      fontSize: 12,
       color: theme.colors.success,
-      fontFamily: "Satoshi-Medium",
-      marginBottom: 4,
     },
     usernameHintError: {
-      fontSize: 12,
       color: theme.colors.error,
-      fontFamily: "Satoshi-Medium",
-      marginBottom: 4,
     },
     modalActions: {
-      flexDirection: "row",
-      justifyContent: "flex-end",
       gap: 10,
-      marginTop: 6,
-    },
-    modalButtonGhost: {
-      minHeight: 48,
-      paddingHorizontal: 18,
-      borderRadius: 16,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    modalButtonGhostText: {
-      color: theme.colors.textSecondary,
-      fontSize: 16,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
     },
     modalButtonPrimary: {
-      minHeight: 48,
-      minWidth: 100,
-      paddingHorizontal: 20,
-      borderRadius: 16,
+      minHeight: 50,
+      borderRadius: 999,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: theme.colors.primary,
-      ...theme.shadows.primary,
+    },
+    modalButtonPressed: {
+      opacity: 0.88,
+      transform: [{ scale: 0.992 }],
     },
     modalButtonPrimaryDisabled: {
-      opacity: 0.45,
+      opacity: 0.34,
     },
     modalButtonCooldown: {
       backgroundColor: theme.colors.surfaceMuted,
-      shadowOpacity: 0,
-      elevation: 0,
     },
     modalButtonPrimaryText: {
-      color: theme.colors.surface,
-      fontSize: 16,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+      color: theme.mode === "dark" ? "#150803" : "#FFFFFF",
+      fontSize: 15,
+      fontFamily: F.bold,
+      letterSpacing: 0.1,
     },
     modalButtonCooldownText: {
       color: theme.colors.textMuted,
+    },
+    modalButtonGhost: {
+      minHeight: 40,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    modalButtonGhostPressed: {
+      opacity: 0.65,
+    },
+    modalButtonGhostText: {
+      color: theme.colors.textMuted,
+      fontSize: 14,
+      fontFamily: F.medium,
     },
   });
 }

@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, Optional
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 
 from app.routers.deps import require_profile_id
 from app.schemas.leaderboard import (
@@ -8,9 +11,41 @@ from app.schemas.leaderboard import (
     LiveWorkoutLeaderboardEntry,
     LiveWorkoutLeaderboardResponse,
 )
-from app.services import leaderboard_showcase, supabase_db
+from app.services import friend_notifications, leaderboard_showcase, supabase_db
 
 router = APIRouter(prefix="/leaderboard", tags=["leaderboard"])
+
+# Mirrors live_workout_leaderboard's staleness rule: a heartbeat this old means
+# the previous session ended and the next heartbeat is a fresh one.
+_PRESENCE_STALE = timedelta(minutes=20)
+
+
+def _parse_presence_iso(value: Any) -> Optional[datetime]:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def _is_new_live_session(
+    existing: Optional[Dict[str, Any]],
+    new_started_at: str,
+) -> bool:
+    if existing is None:
+        return True
+    last_seen = _parse_presence_iso(existing.get("last_seen_at"))
+    if last_seen is None or datetime.now(timezone.utc) - last_seen > _PRESENCE_STALE:
+        return True
+    previous_start = _parse_presence_iso(existing.get("started_at"))
+    new_start = _parse_presence_iso(new_started_at)
+    if previous_start is None or new_start is None:
+        return str(existing.get("started_at") or "") != new_started_at
+    return previous_start != new_start
 
 
 def _split_leaderboard_rows(
@@ -101,9 +136,14 @@ def get_live_workout_leaderboard(
 @router.put("/presence", status_code=status.HTTP_204_NO_CONTENT)
 def upsert_active_workout_presence(
     body: ActiveWorkoutPresenceRequest,
+    background_tasks: BackgroundTasks,
     profile_id: str = Depends(require_profile_id),
 ) -> None:
     try:
+        went_live = _is_new_live_session(
+            supabase_db.fetch_active_workout_presence(profile_id),
+            body.started_at,
+        )
         supabase_db.upsert_active_workout_presence(
             profile_id,
             title=body.title.strip(),
@@ -113,6 +153,13 @@ def upsert_active_workout_presence(
             completed_set_count=body.completed_set_count,
             total_set_count=body.total_set_count,
         )
+        if went_live:
+            background_tasks.add_task(
+                friend_notifications.notify_friends_workout_started,
+                profile_id,
+                workout_title=body.title.strip(),
+                started_at=body.started_at,
+            )
     except supabase_db.SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:

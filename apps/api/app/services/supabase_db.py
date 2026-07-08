@@ -1496,6 +1496,265 @@ def fetch_total_user_count() -> int:
     return int(result.count or 0)
 
 
+def list_user_friends(user_id: str) -> List[Dict[str, Any]]:
+    """Friends this user added, newest first, with profile display fields."""
+    supa = get_supabase()
+    result = (
+        supa.table("user_friends")
+        .select("friend_user_id, created_at")
+        .eq("user_id", user_id)
+        .order("created_at", desc=True)
+        .execute()
+    )
+    links = [row for row in (result.data or []) if isinstance(row, dict)]
+    friend_ids = [
+        str(row["friend_user_id"]) for row in links if row.get("friend_user_id")
+    ]
+    if not friend_ids:
+        return []
+
+    profiles_result = (
+        supa.table("profiles")
+        .select("id, username, full_name, avatar_url")
+        .in_("id", friend_ids)
+        .execute()
+    )
+    profiles_by_id: Dict[str, Dict[str, Any]] = {
+        str(profile["id"]): profile
+        for profile in (profiles_result.data or [])
+        if isinstance(profile, dict) and profile.get("id")
+    }
+
+    friends: List[Dict[str, Any]] = []
+    for row in links:
+        friend_id = str(row.get("friend_user_id") or "")
+        profile = profiles_by_id.get(friend_id)
+        if profile is None:
+            continue
+        friends.append(
+            {
+                "user_id": friend_id,
+                "username": profile.get("username"),
+                "full_name": profile.get("full_name"),
+                "avatar_url": profile.get("avatar_url"),
+                "created_at": row.get("created_at"),
+            }
+        )
+    return friends
+
+
+def is_user_friend(user_id: str, friend_user_id: str) -> bool:
+    """Whether user_id has added friend_user_id as a friend."""
+    supa = get_supabase()
+    result = (
+        supa.table("user_friends")
+        .select("friend_user_id")
+        .eq("user_id", user_id)
+        .eq("friend_user_id", friend_user_id)
+        .limit(1)
+        .execute()
+    )
+    return bool(result.data)
+
+
+def list_completed_workout_summaries(
+    user_id: str,
+    *,
+    limit: int = 20,
+) -> List[Dict[str, Any]]:
+    """Public-safe history rows (title/date/exercise count) for a friend profile."""
+    supa = get_supabase()
+    result = (
+        supa.table("completed_workouts")
+        .select("id, title, completed_at, exercises")
+        .eq("user_id", user_id)
+        .not_.is_("completed_at", "null")
+        .order("completed_at", desc=True)
+        .limit(limit)
+        .execute()
+    )
+    summaries: List[Dict[str, Any]] = []
+    for row in result.data or []:
+        if not isinstance(row, dict) or not row.get("id"):
+            continue
+        exercises = row.get("exercises")
+        summaries.append(
+            {
+                "id": str(row["id"]),
+                "title": str(row.get("title") or "Workout"),
+                "completed_at": row.get("completed_at"),
+                "exercise_count": len(exercises) if isinstance(exercises, list) else 0,
+            }
+        )
+    return summaries
+
+
+def list_completed_workout_dates(
+    user_id: str,
+    *,
+    since_iso: str,
+    limit: int = 500,
+) -> List[str]:
+    """completed_at timestamps since the cutoff (for the contribution graph)."""
+    supa = get_supabase()
+    result = (
+        supa.table("completed_workouts")
+        .select("completed_at")
+        .eq("user_id", user_id)
+        .gte("completed_at", since_iso)
+        .order("completed_at", desc=True)
+        .limit(limit)
+        .execute()
+    )
+    return [
+        str(row["completed_at"])
+        for row in (result.data or [])
+        if isinstance(row, dict) and row.get("completed_at")
+    ]
+
+
+def list_friend_follower_ids(user_id: str) -> List[str]:
+    """Users who added user_id as a friend (recipients for activity pushes)."""
+    supa = get_supabase()
+    result = (
+        supa.table("user_friends")
+        .select("user_id")
+        .eq("friend_user_id", user_id)
+        .execute()
+    )
+    seen: set[str] = set()
+    out: List[str] = []
+    for row in result.data or []:
+        follower_id = str(row.get("user_id") or "").strip()
+        if follower_id and follower_id not in seen:
+            seen.add(follower_id)
+            out.append(follower_id)
+    return out
+
+
+def list_profile_timezones_for_users(user_ids: List[str]) -> Dict[str, Optional[str]]:
+    """Bulk profile timezones for quiet-hours checks; missing/blank -> None."""
+    ids = [str(u).strip() for u in user_ids if u and str(u).strip()]
+    if not ids:
+        return {}
+    supa = get_supabase()
+    out: Dict[str, Optional[str]] = {}
+    chunk_size = 200
+    for offset in range(0, len(ids), chunk_size):
+        chunk = ids[offset : offset + chunk_size]
+        result = (
+            supa.table("profiles").select("id, timezone").in_("id", chunk).execute()
+        )
+        for row in result.data or []:
+            uid = str(row.get("id") or "").strip()
+            if not uid:
+                continue
+            tz = row.get("timezone")
+            out[uid] = tz.strip() if isinstance(tz, str) and tz.strip() else None
+    return out
+
+
+def list_recent_friend_notification_recipient_ids(
+    friend_user_id: str,
+    *,
+    kind: str,
+    since_iso: str,
+) -> set[str]:
+    """Recipients already pinged about this friend+kind since the cutoff."""
+    supa = get_supabase()
+    result = (
+        supa.table("friend_notification_log")
+        .select("recipient_user_id")
+        .eq("friend_user_id", friend_user_id)
+        .eq("kind", kind)
+        .gte("sent_at", since_iso)
+        .execute()
+    )
+    return {
+        str(row.get("recipient_user_id") or "").strip()
+        for row in (result.data or [])
+        if row.get("recipient_user_id")
+    }
+
+
+def claim_friend_notification_recipients(
+    friend_user_id: str,
+    *,
+    kind: str,
+    dedupe_key: str,
+    recipient_ids: List[str],
+) -> List[str]:
+    """Insert send-log rows first and only push to the rows actually inserted,
+    so concurrent workers racing on the same event can never double-send."""
+    ids = [str(u).strip() for u in recipient_ids if u and str(u).strip()]
+    if not ids:
+        return []
+    supa = get_supabase()
+    rows = [
+        {
+            "recipient_user_id": recipient_id,
+            "friend_user_id": friend_user_id,
+            "kind": kind,
+            "dedupe_key": dedupe_key,
+        }
+        for recipient_id in ids
+    ]
+    result = (
+        supa.table("friend_notification_log")
+        .upsert(
+            rows,
+            on_conflict="recipient_user_id,friend_user_id,kind,dedupe_key",
+            ignore_duplicates=True,
+        )
+        .execute()
+    )
+    return [
+        str(row.get("recipient_user_id") or "").strip()
+        for row in (result.data or [])
+        if row.get("recipient_user_id")
+    ]
+
+
+def fetch_friend_streak_overtakes(user_id: str) -> List[Dict[str, Any]]:
+    """Followers just overtaken by user_id's latest workout (rank flips only)."""
+    supa = get_supabase()
+    result = supa.rpc("friend_streak_overtakes", {"p_user_id": user_id}).execute()
+    return [row for row in (result.data or []) if isinstance(row, dict)]
+
+
+def fetch_active_workout_presence(user_id: str) -> Optional[Dict[str, Any]]:
+    """Current heartbeat row for one user, if any (pk lookup)."""
+    supa = get_supabase()
+    result = (
+        supa.table("active_workout_sessions")
+        .select("user_id, started_at, last_seen_at")
+        .eq("user_id", user_id)
+        .limit(1)
+        .execute()
+    )
+    rows = result.data or []
+    return rows[0] if rows and isinstance(rows[0], dict) else None
+
+
+def add_user_friend(user_id: str, friend_user_id: str) -> None:
+    supa = get_supabase()
+    supa.table("user_friends").upsert(
+        {"user_id": user_id, "friend_user_id": friend_user_id},
+        on_conflict="user_id,friend_user_id",
+    ).execute()
+
+
+def remove_user_friend(user_id: str, friend_user_id: str) -> None:
+    supa = get_supabase()
+    (
+        supa.table("user_friends")
+        .delete()
+        .eq("user_id", user_id)
+        .eq("friend_user_id", friend_user_id)
+        .execute()
+    )
+
+
 def upsert_active_workout_presence(
     user_id: str,
     *,

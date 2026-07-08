@@ -360,6 +360,8 @@ import {
   V2_LAUNCH_WINBACK_NOTIFICATION_KIND,
   V2_LAUNCH_BROADCAST_NOTIFICATION_KIND,
   ENGAGEMENT_NOTIFICATION_KIND,
+  FRIEND_LIVE_NOTIFICATION_KIND,
+  FRIEND_PASSED_NOTIFICATION_KIND,
   type EngagementNotificationScreen,
 } from "./src/lib/notifications";
 import { ActiveWorkoutScreen } from "./src/screens/ActiveWorkoutScreen";
@@ -454,7 +456,6 @@ import {
 import { SavedLibraryScreen } from "./src/screens/SavedLibraryScreen";
 import { SavedWorkoutsScreen } from "./src/screens/SavedWorkoutsScreen";
 import { LeaderboardScreen } from "./src/screens/LeaderboardScreen";
-import { LeaderboardFab } from "./src/components/LeaderboardFab";
 import { refreshLeaderboardCaches } from "./src/hooks/useLeaderboard";
 import { refetchCoachingCoaches } from "./src/hooks/useCoachingCoaches";
 import { CreatorWorkoutsScreen } from "./src/screens/CreatorWorkoutsScreen";
@@ -2403,6 +2404,12 @@ export default function App() {
     setPendingPublicLive(true);
   }, []);
 
+  // Friend-activity pushes (live / passed you) land on the leaderboard sheet.
+  const openLeaderboardFromNotification = useCallback(() => {
+    setActiveTab("saved");
+    setHubSubpage("leaderboard");
+  }, []);
+
   const handleInboxNotificationAction = useCallback(
     (action: InboxNotificationAction) => {
       setIsNotificationsVisible(false);
@@ -2438,6 +2445,9 @@ export default function App() {
           setIsCreatorWorkoutsVisible(true);
           setSelectedCreator(null);
           return;
+        case "leaderboard":
+          openLeaderboardFromNotification();
+          return;
         case "settings":
           setIsSettingsVisible(true);
           return;
@@ -2446,7 +2456,11 @@ export default function App() {
           return;
       }
     },
-    [handleOpenAddWorkout, handleReopenImportFromNotification],
+    [
+      handleOpenAddWorkout,
+      handleReopenImportFromNotification,
+      openLeaderboardFromNotification,
+    ],
   );
 
   const handleOpenInboxNotification = useCallback(
@@ -2553,6 +2567,14 @@ export default function App() {
         const sessionId =
           typeof raw.sessionId === "string" ? raw.sessionId.trim() : null;
         openLiveFromNotification(sessionId);
+        return;
+      }
+      if (
+        raw?.kind === FRIEND_LIVE_NOTIFICATION_KIND ||
+        raw?.kind === FRIEND_PASSED_NOTIFICATION_KIND
+      ) {
+        handledImportLaunchNotificationRef.current = true;
+        openLeaderboardFromNotification();
       }
     })();
     return () => {
@@ -2566,6 +2588,7 @@ export default function App() {
     handleEngagementFromNotification,
     openCoachingChatFromNotification,
     openLiveFromNotification,
+    openLeaderboardFromNotification,
     recordInboxFromPush,
     revenueCat,
   ]);
@@ -2625,6 +2648,13 @@ export default function App() {
         }
         if (data?.kind === COACHING_CHAT_NOTIFICATION_KIND) {
           openCoachingChatFromNotification(data as Record<string, unknown>);
+          return;
+        }
+        if (
+          data?.kind === FRIEND_LIVE_NOTIFICATION_KIND ||
+          data?.kind === FRIEND_PASSED_NOTIFICATION_KIND
+        ) {
+          openLeaderboardFromNotification();
         }
       },
     );
@@ -2634,6 +2664,7 @@ export default function App() {
     handleEngagementFromNotification,
     openCoachingChatFromNotification,
     openLiveFromNotification,
+    openLeaderboardFromNotification,
     recordInboxFromPush,
     revenueCat,
   ]);
@@ -8038,12 +8069,8 @@ export default function App() {
           }
           accessToken={accessToken}
           onOpenPublicLives={openPublicLives}
-        />
-        <LeaderboardFab
-          onDragRefresh={() => refreshLeaderboardCaches(accessToken)}
-          onPress={() => setHubSubpage("leaderboard")}
-          showBadge={!storedCustomProgram}
-          themeMode={themeMode}
+          onOpenLeaderboard={() => setHubSubpage("leaderboard")}
+          userId={currentUser?.id ?? null}
         />
         </View>
       );
@@ -8280,6 +8307,7 @@ export default function App() {
             profile={currentUser}
             themeMode={themeMode}
             userId={currentUser.id}
+            accessToken={accessToken}
             onOpenCreator={(creator) => {
               setActiveTab("saved");
               setSelectedCreator(creator);
@@ -8292,7 +8320,6 @@ export default function App() {
             }}
             onOpenReferrals={() => setIsReferralsVisible(true)}
             coachingMe={coachingMe}
-            onOpenCoaching={() => setActiveTab("coaching")}
           />
         );
       }

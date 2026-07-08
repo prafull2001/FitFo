@@ -11,7 +11,6 @@ import {
   Alert,
   Animated,
   Easing,
-  FlatList,
   Image,
   Platform,
   Pressable,
@@ -41,6 +40,7 @@ import {
 } from "../lib/fitfo";
 import { NotificationBellButton } from "../components/NotificationBellButton";
 import { PublicLiveBanner } from "../components/coachhub/PublicLiveBanner";
+import { LeaderboardRankBanner } from "../components/LeaderboardRankBanner";
 import { DEFAULT_SCHEDULE_TIME_MINUTES, formatScheduleTimeMinutes } from "../lib/scheduleTime";
 import { scheduledWorkoutToTimestamp } from "../lib/stats";
 import { useHubHeaderLayout, useTabBarScrollPadding } from "../lib/tabBarLayout";
@@ -110,6 +110,9 @@ interface SavedWorkoutsScreenProps {
   /** Coach display name when today's workout is from their program. */
   assignedByCoachName?: string | null;
   accessToken?: string | null;
+  /** Opens the streak leaderboard subpage. */
+  onOpenLeaderboard?: () => void;
+  userId?: string | null;
   /** Opens the app-level public live viewer (same banner as Coaching tab). */
   onOpenPublicLives?: () => void;
 }
@@ -552,10 +555,6 @@ function normalizeScheduledDateKey(raw: string): string {
   return raw;
 }
 
-const CALENDAR_DAYS_BACK = 45;
-const CALENDAR_DAYS_FORWARD = 45;
-const CALENDAR_TOTAL_DAYS = CALENDAR_DAYS_BACK + 1 + CALENDAR_DAYS_FORWARD;
-
 function nextScheduledWorkout(
   workouts: readonly SavedRoutinePreview[],
   options?: { todayIso?: string },
@@ -588,13 +587,6 @@ function nextScheduledWorkout(
       : sorted.filter((entry) => entry.dateKey >= todayIso);
 
   return pool[0]?.routine ?? null;
-}
-
-function addDays(date: Date, offset: number): Date {
-  const next = new Date(date);
-  next.setDate(date.getDate() + offset);
-  next.setHours(0, 0, 0, 0);
-  return next;
 }
 
 function formatReadableDate(date: Date): string {
@@ -1057,6 +1049,8 @@ export function SavedWorkoutsScreen({
   themeMode = "light",
   assignedByCoachName = null,
   accessToken = null,
+  onOpenLeaderboard,
+  userId = null,
   onOpenPublicLives,
 }: SavedWorkoutsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
@@ -1079,15 +1073,8 @@ export function SavedWorkoutsScreen({
     today.setHours(0, 0, 0, 0);
     return toIsoDate(today);
   }, []);
-  const todayDate = useMemo(() => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    return today;
-  }, []);
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
-  const hubBottomPanelMinHeight = Math.round(Math.max(280, screenHeight * 0.38));
-  const hubBottomInset = tabBarScrollPad + 8;
-  const calendarStripRef = useRef<FlatList<Date>>(null);
+  const hubBottomInset = tabBarScrollPad + 16;
   const [selectedDate, setSelectedDate] = useState<string>(todayIso);
 
   const handlePullToRefresh = () => {
@@ -1165,119 +1152,11 @@ export function SavedWorkoutsScreen({
     });
   }, [onWorkoutCardViewed, todayScheduledWorkout]);
 
-  const calendarStripItemWidth = Math.floor((screenWidth - 40) / 7);
-
-  const allCalendarDays = useMemo(() => {
-    return Array.from({ length: CALENDAR_TOTAL_DAYS }, (_, i) =>
-      addDays(todayDate, i - CALENDAR_DAYS_BACK),
-    );
-  }, [todayDate]);
-
-  useEffect(() => {
-    const x = (CALENDAR_DAYS_BACK - 1) * calendarStripItemWidth;
-    const id = setTimeout(() => {
-      calendarStripRef.current?.scrollToOffset({ offset: x, animated: false });
-    }, 80);
-    return () => clearTimeout(id);
-  }, [calendarStripItemWidth]);
-
-  const scrollCalendarToIso = useCallback(
-    (iso: string, animated: boolean) => {
-      const dayIndex = allCalendarDays.findIndex((day) => toIsoDate(day) === iso);
-      if (dayIndex < 0) {
-        return;
-      }
-      calendarStripRef.current?.scrollToIndex({
-        index: Math.max(0, dayIndex - 3),
-        animated,
-        viewPosition: 0,
-      });
-    },
-    [allCalendarDays],
-  );
-
-  const getCalendarDayLayout = useCallback(
-    (_: ArrayLike<Date> | null | undefined, index: number) => ({
-      length: calendarStripItemWidth,
-      offset: calendarStripItemWidth * index,
-      index,
-    }),
-    [calendarStripItemWidth],
-  );
-
-  const renderCalendarDay = useCallback(
-    ({ item: day }: { item: Date }) => {
-      const iso = toIsoDate(day);
-      const isSelected = selectedDate === iso;
-      const isToday = iso === todayIso;
-      const hasWorkout =
-        (scheduledByDate.get(iso) || []).length > 0 ||
-        (completedByDate.get(iso) || []).length > 0;
-      return (
-        <Pressable
-          onPress={() => setSelectedDate(iso)}
-          accessibilityRole="button"
-          style={[styles.stripDayButton, { width: calendarStripItemWidth }]}
-        >
-          <Text
-            style={[
-              styles.stripDayLetter,
-              isToday && styles.stripDayLetterToday,
-              isSelected && styles.stripDayLetterSelected,
-            ]}
-          >
-            {DAY_LABELS[day.getDay()][0]}
-          </Text>
-          <View
-            style={[
-              styles.stripDayCircle,
-              isToday && styles.stripDayCircleToday,
-              isSelected && { backgroundColor: accent },
-            ]}
-          >
-            <Text
-              style={[
-                styles.stripDayNumber,
-                isToday && styles.stripDayNumberToday,
-                isSelected && styles.stripDayNumberSelected,
-              ]}
-            >
-              {day.getDate()}
-            </Text>
-          </View>
-          {isSelected || hasWorkout ? (
-            <View
-              style={[
-                styles.stripDayDot,
-                {
-                  backgroundColor: isSelected ? accent : theme.colors.textMuted,
-                },
-              ]}
-            />
-          ) : (
-            <View style={styles.stripDayDotPlaceholder} />
-          )}
-        </Pressable>
-      );
-    },
-    [
-      accent,
-      completedByDate,
-      calendarStripItemWidth,
-      scheduledByDate,
-      selectedDate,
-      styles,
-      theme.colors.textMuted,
-      todayIso,
-    ],
-  );
-
   const isViewingToday = selectedDate === todayIso;
 
   const handleGoToToday = useCallback(() => {
     setSelectedDate(todayIso);
-    scrollCalendarToIso(todayIso, true);
-  }, [scrollCalendarToIso, todayIso]);
+  }, [todayIso]);
 
   const selectedDateObject = useMemo(() => {
     const [year, month, day] = selectedDate.split("-").map(Number);
@@ -1608,29 +1487,14 @@ export function SavedWorkoutsScreen({
             </View>
           </View>
 
-          <View style={styles.calendarCluster}>
-            <FlatList
-              ref={calendarStripRef}
-              horizontal
-              data={allCalendarDays}
-              keyExtractor={(day) => toIsoDate(day)}
-              renderItem={renderCalendarDay}
-              getItemLayout={getCalendarDayLayout}
-              initialNumToRender={14}
-              maxToRenderPerBatch={14}
-              windowSize={7}
-              removeClippedSubviews={Platform.OS === "android"}
-              showsHorizontalScrollIndicator={false}
-              style={styles.calendarStrip}
-              contentContainerStyle={styles.calendarStripContent}
-              onScrollToIndexFailed={({ index }) => {
-                calendarStripRef.current?.scrollToOffset({
-                  offset: index * calendarStripItemWidth,
-                  animated: false,
-                });
-              }}
+          {onOpenLeaderboard ? (
+            <LeaderboardRankBanner
+              accessToken={accessToken}
+              onPress={onOpenLeaderboard}
+              themeMode={themeMode}
+              userId={userId}
             />
-          </View>
+          ) : null}
         </View>
       </View>
 
@@ -1669,7 +1533,6 @@ export function SavedWorkoutsScreen({
           style={[
             styles.hubBottomPanel,
             {
-              minHeight: hubBottomPanelMinHeight,
               paddingBottom: hubBottomInset,
             },
           ]}
@@ -2079,7 +1942,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingBottom: 0,
     },
     hubNavBridge: {
-      marginVertical: 12,
+      marginTop: 12,
+      marginBottom: 16,
       flexShrink: 0,
     },
     hubPrimaryActions: {
@@ -2177,9 +2041,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     hubQuickLinkRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 16,
-      paddingVertical: 14,
-      paddingHorizontal: 2,
+      gap: 14,
+      paddingVertical: 16,
+      paddingHorizontal: 4,
     },
     hubQuickLinkIcon: {
       width: 44,
@@ -2205,7 +2069,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexShrink: 0,
       alignSelf: "stretch",
       marginHorizontal: -20,
-      paddingTop: 22,
+      paddingTop: 10,
       paddingHorizontal: 20,
       borderTopLeftRadius: 32,
       borderTopRightRadius: 32,
@@ -2225,6 +2089,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     hubBottomPanelInner: {
       gap: 14,
+      paddingBottom: 4,
     },
     hubBottomSurfaceBleed: {
       flexGrow: 1,
@@ -2261,7 +2126,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 8,
     },
     hubLinksList: {
-      marginTop: 0,
+      paddingTop: 6,
+      paddingBottom: 16,
+      paddingHorizontal: 2,
     },
     hubIconRow: {
       flexDirection: "row",
@@ -2426,7 +2293,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     listRowDivider: {
       height: StyleSheet.hairlineWidth,
       backgroundColor: theme.colors.borderSoft,
-      marginLeft: 34,
+      marginLeft: 58,
+      marginRight: 4,
     },
 
     dateHeaderRow: {
@@ -2494,72 +2362,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 12,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-    },
-
-    calendarCluster: {
-      marginTop: -10,
-    },
-    calendarStrip: {
-      marginHorizontal: -2,
-    },
-    calendarStripContent: {
-      flexDirection: "row",
-      paddingHorizontal: 2,
-    },
-    stripDayButton: {
-      alignItems: "center",
-      gap: 3,
-      paddingVertical: 2,
-    },
-    stripDayLetter: {
-      color: theme.colors.textMuted,
-      fontSize: 11,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
-      letterSpacing: 0.4,
-    },
-    stripDayLetterToday: {
-      color: getBrandAccent(theme),
-    },
-    stripDayLetterSelected: {
-      color: theme.colors.textPrimary,
-    },
-    stripDayCircle: {
-      width: 32,
-      height: 32,
-      borderRadius: 16,
-      alignItems: "center",
-      justifyContent: "center",
-      borderWidth: 1,
-      borderColor: "transparent",
-    },
-    stripDayCircleToday: {
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.1)"
-          : "rgba(255, 111, 34, 0.12)",
-      borderColor: getBrandAccent(theme),
-    },
-    stripDayNumber: {
-      color: theme.colors.textPrimary,
-      fontSize: 16,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-    },
-    stripDayNumberToday: {
-      color: getBrandAccent(theme),
-    },
-    stripDayNumberSelected: {
-      color: "#FFFFFF",
-    },
-    stripDayDot: {
-      width: 4,
-      height: 4,
-      borderRadius: 2,
-    },
-    stripDayDotPlaceholder: {
-      width: 4,
-      height: 4,
     },
 
     libraryBento: {

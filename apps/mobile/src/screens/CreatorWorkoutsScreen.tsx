@@ -540,8 +540,9 @@ export function CreatorWorkoutsScreen({
   const coachingTopHeader = (
     <View style={styles.coachingListHeaderPad}>
       <CoachingPageHeader
-        eyebrow="Your community"
+        eyebrow={isCommunityMember ? "Your community" : "Discover"}
         style={styles.coachingPageHeader}
+        subtitle="Training, nutrition, and community."
         title="Coaches"
         themeMode={themeMode}
       />
@@ -751,23 +752,26 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
     coachingBrowseListContent: {
       flexGrow: 1,
       backgroundColor: browseBg,
+      paddingTop: 4,
     },
     coachingListHeaderPad: {
-      gap: 12,
+      gap: 14,
       paddingHorizontal: COACHING_PAGE.padH,
+      paddingTop: 2,
+      paddingBottom: 2,
     },
     coachingBrowseRow: {
       paddingHorizontal: COACHING_PAGE.padH,
     },
     coachingBrowseSeparator: {
-      height: 8,
+      height: 14,
     },
     coachingBrowseEmpty: {
       alignItems: "center",
       flexGrow: 1,
-      gap: 8,
+      gap: 10,
       paddingHorizontal: COACHING_PAGE.padH,
-      paddingVertical: 28,
+      paddingVertical: 56,
     },
     coachingBrowseFooterFill: {
       flexGrow: 1,
@@ -821,7 +825,7 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
     },
     coachingBrowseShell: {
       flex: 1,
-      marginTop: 8,
+      marginTop: 12,
       alignSelf: "stretch",
       borderTopLeftRadius: 28,
       borderTopRightRadius: 28,
@@ -829,10 +833,11 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       backgroundColor: browseBg,
     },
     coachingBrowseLowerPad: {
-      paddingHorizontal: 16,
+      paddingHorizontal: COACHING_PAGE.padH,
       paddingTop: 20,
-      paddingBottom: 20,
+      paddingBottom: 16,
       gap: 12,
+      backgroundColor: browseBg,
     },
     coachingDiscoverHeaderRow: {
       flexDirection: "row",
@@ -841,11 +846,12 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       gap: 12,
     },
     coachingDiscoverTitle: {
-      color: theme.colors.textPrimary,
-      fontSize: 16,
+      color: theme.colors.textMuted,
+      fontSize: 11,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: -0.3,
+      letterSpacing: 1.2,
+      textTransform: "uppercase",
     },
     sectionDivider: {
       height: StyleSheet.hairlineWidth,

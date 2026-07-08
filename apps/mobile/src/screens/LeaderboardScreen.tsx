@@ -20,6 +20,8 @@ import { getBrandAccent } from "../components/WorkoutCard";
 import { useLeaderboard, refreshStreakLeaderboard } from "../hooks/useLeaderboard";
 import { fetchReferralSummary, type ReferralSummary } from "../lib/api";
 import { formatElapsedDuration } from "../lib/activeWorkoutPresence";
+import { resolvePublicAvatarUrl } from "../lib/avatarUrl";
+import { useFriends } from "../hooks/useFriends";
 import { F } from "../lib/fonts";
 import { getStreakDays } from "../lib/stats";
 import { getTheme, type ThemeMode } from "../theme";
@@ -510,22 +512,6 @@ function competitiveHeadline(
   };
 }
 
-function resolveLeaderboardAvatarUrl(url: string | null | undefined): string {
-  const trimmed = (url ?? "").trim();
-  if (!trimmed) {
-    return "";
-  }
-  if (/^https?:\/\//i.test(trimmed)) {
-    return trimmed;
-  }
-  const base = (process.env.EXPO_PUBLIC_WEB_URL || "https://fitfo.app").replace(
-    /\/+$/,
-    "",
-  );
-  const path = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
-  return `${base}${path}`;
-}
-
 function Avatar({
   entry,
   size,
@@ -539,7 +525,7 @@ function Avatar({
 }) {
   const radius = size / 2;
   const [imageFailed, setImageFailed] = useState(false);
-  const resolvedUrl = resolveLeaderboardAvatarUrl(entry.avatar_url);
+  const resolvedUrl = resolvePublicAvatarUrl(entry.avatar_url);
   const showImage = Boolean(resolvedUrl) && !imageFailed;
 
   const placeholder = (
@@ -948,17 +934,26 @@ function LeaderboardUserSheet({
   theme,
   accent,
   localStreakDays,
+  isFriend = false,
+  friendBusy = false,
+  onToggleFriend,
 }: {
   entry: LeaderboardEntry | null;
   onClose: () => void;
   theme: ReturnType<typeof getTheme>;
   accent: string;
   localStreakDays: number;
+  isFriend?: boolean;
+  friendBusy?: boolean;
+  onToggleFriend?: (entry: LeaderboardEntry) => void;
 }) {
   const styles = createStyles(theme);
   const visible = entry != null;
   const lastTitle = entry?.last_workout_title?.trim();
   const exerciseCount = entry?.last_workout_exercise_count ?? 0;
+  const showFriendButton = Boolean(
+    entry && !entry.is_current_user && onToggleFriend,
+  );
 
   return (
     <Modal
@@ -1004,6 +999,36 @@ function LeaderboardUserSheet({
                 />
               </Pressable>
             </View>
+
+            {showFriendButton ? (
+              <Pressable
+                accessibilityLabel={isFriend ? "Remove friend" : "Add friend"}
+                accessibilityRole="button"
+                disabled={friendBusy}
+                onPress={() => onToggleFriend?.(entry)}
+                style={({ pressed }) => [
+                  styles.friendButton,
+                  isFriend
+                    ? styles.friendButtonAdded
+                    : { backgroundColor: accent },
+                  pressed || friendBusy ? styles.pressed : null,
+                ]}
+              >
+                <Ionicons
+                  color={isFriend ? theme.colors.textSecondary : "#FFFFFF"}
+                  name={isFriend ? "checkmark" : "person-add"}
+                  size={16}
+                />
+                <Text
+                  style={[
+                    styles.friendButtonText,
+                    isFriend ? styles.friendButtonTextAdded : null,
+                  ]}
+                >
+                  {isFriend ? "Friends" : "Add friend"}
+                </Text>
+              </Pressable>
+            ) : null}
 
             <View style={styles.sheetStatsRow}>
               <View style={styles.sheetStat}>
@@ -1180,6 +1205,9 @@ export function LeaderboardScreen({
   const [selectedEntry, setSelectedEntry] = useState<LeaderboardEntry | null>(null);
   const [selectedLiveEntry, setSelectedLiveEntry] =
     useState<LiveWorkoutLeaderboardEntry | null>(null);
+  const { friendIds, addFriendEntry, removeFriendEntry } =
+    useFriends(accessToken);
+  const [friendBusy, setFriendBusy] = useState(false);
   const [referralSummary, setReferralSummary] = useState<ReferralSummary | null>(null);
   const [isSharingInvite, setIsSharingInvite] = useState(false);
   const sheetDrag = useBottomSheetDrag();
@@ -1271,6 +1299,32 @@ export function LeaderboardScreen({
       cancelled = true;
     };
   }, [accessToken]);
+
+  const handleToggleFriend = useCallback(
+    async (entry: LeaderboardEntry) => {
+      if (friendBusy) {
+        return;
+      }
+      setFriendBusy(true);
+      try {
+        if (friendIds.has(entry.user_id)) {
+          await removeFriendEntry(entry.user_id);
+        } else {
+          await addFriendEntry({
+            user_id: entry.user_id,
+            username: entry.username,
+            full_name: entry.full_name,
+            avatar_url: entry.avatar_url,
+          });
+        }
+      } catch {
+        // The cache already rolled back; the sheet stays open for a retry.
+      } finally {
+        setFriendBusy(false);
+      }
+    },
+    [addFriendEntry, friendBusy, friendIds, removeFriendEntry],
+  );
 
   const onInviteFriends = useCallback(async () => {
     if (isSharingInvite) {
@@ -1560,7 +1614,7 @@ export function LeaderboardScreen({
 
             {showPinnedUser && pinnedUser ? (
               <View style={styles.pinnedSection}>
-                <Text style={styles.pinnedLabel}>Your rank</Text>
+                <Text style={styles.pinnedLabel}>Your FitFo rank</Text>
                 <View style={styles.listCard}>
                   <LeaderboardRow
                     accent={accent}
@@ -1585,8 +1639,11 @@ export function LeaderboardScreen({
       <LeaderboardUserSheet
         accent={accent}
         entry={selectedEntry}
+        friendBusy={friendBusy}
+        isFriend={selectedEntry ? friendIds.has(selectedEntry.user_id) : false}
         localStreakDays={localStreakDays}
         onClose={() => setSelectedEntry(null)}
+        onToggleFriend={accessToken ? handleToggleFriend : undefined}
         theme={theme}
       />
       <LiveUserSheet
@@ -1933,6 +1990,28 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       height: 32,
       justifyContent: "center",
       width: 32,
+    },
+    friendButton: {
+      alignItems: "center",
+      borderRadius: theme.radii.large,
+      flexDirection: "row",
+      gap: 7,
+      justifyContent: "center",
+      marginBottom: 18,
+      paddingVertical: 11,
+    },
+    friendButtonAdded: {
+      backgroundColor: theme.colors.surface,
+      borderColor: theme.colors.borderSoft,
+      borderWidth: 1,
+    },
+    friendButtonText: {
+      color: "#FFFFFF",
+      fontFamily: F.bold,
+      fontSize: 14,
+    },
+    friendButtonTextAdded: {
+      color: theme.colors.textSecondary,
     },
     sheetStatsRow: {
       flexDirection: "row",

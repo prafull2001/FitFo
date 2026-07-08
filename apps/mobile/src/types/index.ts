@@ -966,6 +966,18 @@ export interface LeaderboardResponse {
   total_users?: number;
 }
 
+export interface FriendEntry {
+  user_id: string;
+  username?: string | null;
+  full_name?: string | null;
+  avatar_url?: string | null;
+  created_at?: string | null;
+}
+
+export interface FriendsListResponse {
+  friends: FriendEntry[];
+}
+
 export interface ExerciseFormGuideData {
   id: string;
   name: string;

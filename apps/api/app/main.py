@@ -41,6 +41,7 @@ from app.routers import (
     document_workouts,
     exercises,
     feedback,
+    friends,
     health,
     ingest,
     instagram,
@@ -143,6 +144,7 @@ app.include_router(coaching_live.router)
 app.include_router(creator_workouts.router)
 app.include_router(lift_history.router)
 app.include_router(leaderboard.router)
+app.include_router(friends.router)
 app.include_router(referrals.router)
 app.include_router(body_weight.router)
 app.include_router(user_custom_exercises.router)

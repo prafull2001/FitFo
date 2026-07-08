@@ -71,10 +71,11 @@ export function createCoachingPageStyles(theme: ReturnType<typeof getTheme>) {
       fontFamily: F.medium,
       fontSize: 13,
       lineHeight: 18,
-      color: theme.colors.textSecondary,
+      color: theme.colors.textMuted,
+      maxWidth: 300,
     },
     titleBlock: {
-      gap: 2,
+      gap: 4,
     },
     statusRow: {
       flexDirection: "row",

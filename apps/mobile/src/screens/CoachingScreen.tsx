@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,9 +13,11 @@ import {
 import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
+import * as Clipboard from "expo-clipboard";
 import * as FileSystem from "expo-file-system/legacy";
 
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
+import { F } from "../lib/fonts";
 import { getCoachingIntake } from "../lib/api";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import {
@@ -33,6 +36,8 @@ import { CoachingIntakeCard } from "../components/coaching/CoachingIntakeCard";
 import { CoachHub } from "../components/coachhub/CoachHub";
 import { PlanExerciseNotes } from "../components/coachhub/PlanExerciseNotes";
 import { useCoachingHub } from "../hooks/useCoachingHub";
+
+const COACHING_CONTACT_EMAIL = "coaching@fitfo.app";
 
 interface CoachingScreenProps {
   me: CoachingClientMe | null;
@@ -77,6 +82,7 @@ export function CoachingScreen({
   const [claimCode, setClaimCode] = useState("");
   const [claimBusy, setClaimBusy] = useState(false);
   const [claimError, setClaimError] = useState<string | null>(null);
+  const [usernameCopied, setUsernameCopied] = useState(false);
   const { catalog: coachingCoaches } = useCoachingCoaches();
   const coachName = me?.coach?.brand_name || me?.coach?.name || "Your coach";
   const needsIntakeGate = Boolean(me?.client?.id) && !me?.client?.intake_completed_at;
@@ -107,6 +113,25 @@ export function CoachingScreen({
     } finally {
       setClaimBusy(false);
     }
+  };
+
+  const copyUsername = async () => {
+    const handle = me?.my_username?.trim();
+    if (!handle) return;
+    try {
+      await Clipboard.setStringAsync(`@${handle}`);
+      setUsernameCopied(true);
+      setTimeout(() => setUsernameCopied(false), 2000);
+    } catch {
+      // Non-fatal — user can still read the handle on screen.
+    }
+  };
+
+  const openCoachingContact = () => {
+    const mailto = `mailto:${COACHING_CONTACT_EMAIL}?subject=${encodeURIComponent("Coaching question")}`;
+    Linking.openURL(mailto).catch(() => {
+      Alert.alert("Email unavailable", `Reach us at ${COACHING_CONTACT_EMAIL}`);
+    });
   };
 
   const weekIndex = Math.max(0, (me?.current_week ?? 1) - 1);
@@ -253,20 +278,21 @@ export function CoachingScreen({
           </Pressable>
         </View>
       ) : !me?.linked ? (
-        <View style={styles.emptyCard}>
-          <View style={styles.emptyCopy}>
-            <Text style={styles.emptyTitle}>Have an access code?</Text>
-            <Text style={styles.emptyBody}>
-              Enter the code from your coaching purchase to unlock your program.
-            </Text>
-          </View>
+        <View style={styles.emptySection}>
+          <View style={styles.emptyMain}>
+            <View style={styles.codeBlock}>
+            <View style={styles.codeCopy}>
+              <Text style={styles.codeLabel}>Access code</Text>
+              <Text style={styles.codeHint}>From your coaching purchase</Text>
+            </View>
 
-          <View style={styles.claimRow}>
             <TextInput
               value={claimCode}
               onChangeText={(t) => setClaimCode(t.toUpperCase())}
               placeholder="XXXX-XXXX"
-              placeholderTextColor={theme.colors.textMuted}
+              placeholderTextColor={
+                theme.mode === "dark" ? "rgba(255, 248, 245, 0.22)" : "rgba(22, 40, 103, 0.28)"
+              }
               autoCapitalize="characters"
               autoCorrect={false}
               editable={!claimBusy}
@@ -274,33 +300,71 @@ export function CoachingScreen({
               onSubmitEditing={() => void submitClaim()}
               returnKeyType="done"
             />
+
             <Pressable
               disabled={claimBusy || !claimCode.trim()}
               onPress={() => void submitClaim()}
-              style={[
+              style={({ pressed }) => [
                 styles.claimBtn,
                 claimBusy || !claimCode.trim() ? styles.claimBtnDisabled : null,
+                pressed && claimCode.trim() && !claimBusy ? styles.claimBtnPressed : null,
               ]}
             >
               {claimBusy ? (
-                <ActivityIndicator color={theme.colors.surface} size="small" />
+                <ActivityIndicator
+                  color={theme.mode === "dark" ? "#150803" : "#FFFFFF"}
+                  size="small"
+                />
               ) : (
                 <Text style={styles.claimBtnText}>Unlock</Text>
               )}
             </Pressable>
-          </View>
-          {claimError ? <Text style={styles.claimError}>{claimError}</Text> : null}
 
-          <Text style={styles.claimDivider}>or share your username with your coach</Text>
+            {claimError ? <Text style={styles.claimError}>{claimError}</Text> : null}
+          </View>
+
           {me?.my_username ? (
-            <View style={styles.usernameBox}>
-              <Text style={styles.usernameLabel}>Your username</Text>
-              <Text style={styles.usernameValue}>@{me.my_username}</Text>
-            </View>
+            <>
+              <View style={styles.orRow}>
+                <View style={styles.orLine} />
+                <Text style={styles.orText}>or</Text>
+                <View style={styles.orLine} />
+              </View>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Copy your username"
+                onPress={() => void copyUsername()}
+                style={({ pressed }) => [
+                  styles.usernameBlock,
+                  pressed ? styles.usernameBlockPressed : null,
+                ]}
+              >
+                <Text style={styles.usernameLabel}>Share with your coach</Text>
+                <Text style={styles.usernameValue}>@{me.my_username}</Text>
+                <Text style={styles.usernameAction}>
+                  {usernameCopied ? "Copied" : "Tap to copy"}
+                </Text>
+              </Pressable>
+            </>
           ) : null}
+          </View>
+
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel={`Email ${COACHING_CONTACT_EMAIL}`}
+            onPress={openCoachingContact}
+            style={({ pressed }) => [
+              styles.contactCta,
+              pressed ? styles.contactCtaPressed : null,
+            ]}
+          >
+            <Text style={styles.contactLabel}>Any questions? Contact</Text>
+            <Text style={styles.contactEmail}>{COACHING_CONTACT_EMAIL}</Text>
+          </Pressable>
         </View>
       ) : (
-        <>
+        <View style={styles.linkedBody}>
           {!me.program && !planDelivery ? (
             <CoachingIntakeCard
               clientId={me.client?.id}
@@ -447,7 +511,7 @@ export function CoachingScreen({
               </View>
             </View>
           ) : null}
-        </>
+        </View>
       )}
     </ScrollView>
   );
@@ -608,7 +672,11 @@ function PlanMacro({
 const createStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: theme.colors.background },
-    content: { paddingHorizontal: 20, paddingTop: 24, gap: 16 },
+    content: {
+      flexGrow: 1,
+      paddingHorizontal: 28,
+      paddingTop: 8,
+    },
     header: {
       paddingHorizontal: 2,
       marginTop: 4,
@@ -620,8 +688,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     eyebrow: {
       color: theme.colors.primary,
       fontSize: 11,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+      fontFamily: F.bold,
       letterSpacing: 1.4,
       textTransform: "uppercase",
     },
@@ -629,104 +696,145 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textPrimary,
       fontSize: 34,
       lineHeight: 38,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+      fontFamily: F.bold,
       letterSpacing: -1.4,
     },
-    center: { paddingVertical: 48, alignItems: "center" },
-    emptyCard: {
-      borderRadius: 22,
-      backgroundColor: theme.colors.surface,
-      padding: 18,
-      gap: 14,
-      borderWidth: 1,
-      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
-      ...theme.shadows.softCard,
+    center: { flex: 1, paddingVertical: 48, alignItems: "center", justifyContent: "center" },
+    emptySection: {
+      flex: 1,
+      paddingBottom: 48,
+      minHeight: 360,
     },
-    emptyCopy: {
+    emptyMain: {
+      flex: 1,
+      justifyContent: "center",
+      gap: 36,
+    },
+    codeBlock: {
+      gap: 20,
+    },
+    codeCopy: {
       gap: 6,
     },
-    emptyTitle: {
+    codeLabel: {
       color: theme.colors.textPrimary,
-      fontSize: 16,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+      fontSize: 15,
+      fontFamily: F.medium,
       letterSpacing: -0.2,
     },
-    emptyBody: {
+    codeHint: {
       color: theme.colors.textMuted,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
+      fontFamily: F.regular,
       fontSize: 13,
       lineHeight: 18,
     },
-    claimRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 10,
-    },
     claimInput: {
-      flex: 1,
-      height: 48,
-      borderRadius: 14,
-      backgroundColor: theme.colors.surfaceMuted,
-      paddingHorizontal: 14,
+      height: 58,
+      borderRadius: 16,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.14)" : "rgba(22, 40, 103, 0.14)",
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.03)" : "rgba(255, 255, 255, 0.72)",
+      paddingHorizontal: 18,
       color: theme.colors.textPrimary,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      fontSize: 16,
-      letterSpacing: 2,
+      fontFamily: F.display,
+      fontSize: 22,
+      letterSpacing: 5,
+      textAlign: "center",
     },
     claimBtn: {
-      height: 48,
-      borderRadius: 14,
+      height: 52,
+      borderRadius: 999,
       backgroundColor: theme.colors.primary,
-      paddingHorizontal: 18,
       alignItems: "center",
       justifyContent: "center",
-      minWidth: 88,
     },
-    claimBtnDisabled: { opacity: 0.4 },
+    claimBtnPressed: {
+      opacity: 0.88,
+      transform: [{ scale: 0.992 }],
+    },
+    claimBtnDisabled: { opacity: 0.34 },
     claimBtnText: {
-      color: theme.colors.surface,
-      fontSize: 14,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+      color: theme.mode === "dark" ? "#150803" : "#FFFFFF",
+      fontSize: 15,
+      fontFamily: F.bold,
+      letterSpacing: 0.2,
     },
     claimError: {
       color: theme.colors.error,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-      fontSize: 12,
-    },
-    claimDivider: {
-      color: theme.colors.textMuted,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
+      fontFamily: F.medium,
       fontSize: 12,
       textAlign: "center",
+      lineHeight: 17,
     },
-    usernameBox: {
-      borderRadius: 16,
-      backgroundColor: theme.colors.surfaceMuted,
-      paddingHorizontal: 14,
-      paddingVertical: 12,
-      gap: 4,
+    orRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 14,
+    },
+    orLine: {
+      flex: 1,
+      height: StyleSheet.hairlineWidth,
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.1)" : "rgba(22, 40, 103, 0.1)",
+    },
+    orText: {
+      color: theme.colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 11,
+      letterSpacing: 1.2,
+      textTransform: "lowercase",
+    },
+    usernameBlock: {
+      alignItems: "center",
+      gap: 8,
+      paddingVertical: 4,
+    },
+    usernameBlockPressed: {
+      opacity: 0.72,
     },
     usernameLabel: {
       color: theme.colors.textMuted,
-      fontSize: 10,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+      fontSize: 11,
+      fontFamily: F.medium,
       letterSpacing: 1.1,
       textTransform: "uppercase",
     },
     usernameValue: {
       color: theme.colors.textPrimary,
-      fontSize: 16,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.2,
+      fontSize: 20,
+      fontFamily: F.display,
+      letterSpacing: -0.4,
+    },
+    usernameAction: {
+      color: theme.colors.primary,
+      fontSize: 12,
+      fontFamily: F.medium,
+      opacity: 0.78,
+    },
+    contactCta: {
+      alignItems: "center",
+      gap: 4,
+      paddingTop: 8,
+    },
+    contactCtaPressed: {
+      opacity: 0.72,
+    },
+    contactLabel: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
+      fontFamily: F.regular,
+      textAlign: "center",
+    },
+    contactEmail: {
+      color: theme.colors.primary,
+      fontSize: 14,
+      fontFamily: F.medium,
+      textAlign: "center",
+    },
+    linkedBody: {
+      gap: 16,
     },
     stateCard: {
       borderRadius: 22,

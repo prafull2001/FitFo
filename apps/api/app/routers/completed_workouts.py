@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
 
 from app.routers.deps import require_profile_id
 from app.schemas.workout_persistence import (
@@ -6,7 +6,7 @@ from app.schemas.workout_persistence import (
     CompletedWorkoutResponse,
     CompletedWorkoutUpdateRequest,
 )
-from app.services import supabase_db
+from app.services import friend_notifications, supabase_db
 
 router = APIRouter(prefix="/completed-workouts", tags=["completed-workouts"])
 
@@ -44,6 +44,7 @@ def get_completed_workout(
 @router.post("", response_model=CompletedWorkoutResponse, status_code=status.HTTP_201_CREATED)
 def create_completed_workout(
     body: CompletedWorkoutCreateRequest,
+    background_tasks: BackgroundTasks,
     profile_id: str = Depends(require_profile_id),
 ) -> CompletedWorkoutResponse:
     try:
@@ -65,6 +66,9 @@ def create_completed_workout(
             average_rest_seconds=body.average_rest_seconds,
             started_at=body.started_at,
             completed_at=body.completed_at,
+        )
+        background_tasks.add_task(
+            friend_notifications.notify_friends_streak_passed, profile_id
         )
         return CompletedWorkoutResponse(**row)
     except supabase_db.SupabaseNotConfiguredError as exc:

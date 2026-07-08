@@ -9,6 +9,8 @@ const WELCOME_DEDUPE_KEY = "welcome-inbox-v1";
 
 const INGESTION_READY_NOTIFICATION_KIND = "ingestion-ready";
 const ENGAGEMENT_NOTIFICATION_KIND = "engagement";
+const FRIEND_LIVE_NOTIFICATION_KIND = "friend-live";
+const FRIEND_PASSED_NOTIFICATION_KIND = "friend-passed";
 const TRIAL_PRE_CHARGE_NOTIFICATION_KIND = "trial-pre-charge-48h";
 const TRIAL_CONVERTED_NOTIFICATION_KIND = "trial-converted";
 const V2_LAUNCH_WINBACK_NOTIFICATION_KIND = "v2-launch-winback";
@@ -26,6 +28,7 @@ export type InboxNotificationAction =
   | { type: "coaching" }
   | { type: "coaching_chat"; coachId: string; chatKind: string }
   | { type: "creator_workouts" }
+  | { type: "leaderboard" }
   | { type: "settings" }
   | { type: "none" };
 
@@ -251,6 +254,26 @@ export function inboxItemFromPushPayload(args: {
       title: title || "Welcome to Fitfo Pro",
       body: body || "Your subscription is active.",
       action: { type: "none" },
+    };
+  }
+
+  if (
+    kind === FRIEND_LIVE_NOTIFICATION_KIND ||
+    kind === FRIEND_PASSED_NOTIFICATION_KIND
+  ) {
+    const friendUserId =
+      typeof data.friendUserId === "string" ? data.friendUserId.trim() : "";
+    const dedupeKey =
+      typeof data.dedupeKey === "string" && data.dedupeKey.trim()
+        ? data.dedupeKey.trim()
+        : null;
+    return {
+      id: dedupeKey ?? `${kind}-${friendUserId || "friend"}-${Date.now()}`,
+      dedupeKey,
+      category: "social",
+      title: title || "Friend activity",
+      body,
+      action: { type: "leaderboard" },
     };
   }
 

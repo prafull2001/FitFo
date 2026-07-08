@@ -34,6 +34,7 @@ import type {
   CsvImportResponse,
   ExerciseFormGuideData,
   ActiveWorkoutPresencePayload,
+  FriendsListResponse,
   LeaderboardResponse,
   LiveWorkoutLeaderboardResponse,
   LiftLatestSetSnapshot,
@@ -1881,6 +1882,33 @@ export async function upsertActiveWorkoutPresence(
 
 export async function clearActiveWorkoutPresence(accessToken: string): Promise<void> {
   await request<void>("/leaderboard/presence", {
+    method: "DELETE",
+    accessToken,
+  });
+}
+
+export async function fetchFriends(accessToken: string): Promise<FriendsListResponse> {
+  return request<FriendsListResponse>("/friends", {
+    method: "GET",
+    accessToken,
+  });
+}
+
+export async function addFriend(
+  accessToken: string,
+  friendUserId: string,
+): Promise<void> {
+  await request<void>(`/friends/${encodeURIComponent(friendUserId)}`, {
+    method: "PUT",
+    accessToken,
+  });
+}
+
+export async function removeFriend(
+  accessToken: string,
+  friendUserId: string,
+): Promise<void> {
+  await request<void>(`/friends/${encodeURIComponent(friendUserId)}`, {
     method: "DELETE",
     accessToken,
   });
