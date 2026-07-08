@@ -159,8 +159,12 @@ def _is_reviewer_request(normalized_phone: str, code: Optional[str] = None) -> b
     return code == expected_code
 
 
-def _normalize_and_lookup(phone: str) -> Tuple[str, Optional[Dict[str, Any]]]:
-    canonical = supabase_db.normalize_phone_number(phone)
+def _normalize_and_lookup(
+    phone: str,
+    *,
+    country_code: str | None = None,
+) -> Tuple[str, Optional[Dict[str, Any]]]:
+    canonical = supabase_db.normalize_phone_number(phone, country_code=country_code)
     # Pass raw input so lookups can fall back to legacy profile.phone keys when needed.
     profile = supabase_db.get_profile_by_phone(phone)
     return canonical, profile
@@ -304,7 +308,10 @@ def account_status(body: AccountStatusRequest) -> AccountStatusResponse:
     try:
         t_decode = time.perf_counter()
         try:
-            normalized_phone = supabase_db.normalize_phone_number(body.phone)
+            normalized_phone = supabase_db.normalize_phone_number(
+                body.phone,
+                country_code=body.country_code,
+            )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         logger.info(
@@ -378,7 +385,10 @@ def send_otp(body: SendOtpRequest, request: Request) -> SendOtpResponse:
 
     phone_hint: Optional[str] = None
     try:
-        normalized_phone, existing = _normalize_and_lookup(body.phone)
+        normalized_phone, existing = _normalize_and_lookup(
+            body.phone,
+            country_code=body.country_code,
+        )
         phone_hint = _phone_log_hint(normalized_phone)
         logger.info(
             "send_otp lookup intent=%s phone_hint=%s profile_exists=%s",
@@ -487,7 +497,10 @@ def send_otp(body: SendOtpRequest, request: Request) -> SendOtpResponse:
 def verify_otp(body: VerifyOtpRequest) -> VerifyOtpResponse:
     normalized_phone: Optional[str] = None
     try:
-        normalized_phone, existing = _normalize_and_lookup(body.phone)
+        normalized_phone, existing = _normalize_and_lookup(
+            body.phone,
+            country_code=body.country_code,
+        )
 
         # Apple App Review demo bypass — compare against the env-configured
         # reviewer code first so we never round-trip to Twilio for the demo
@@ -1047,7 +1060,10 @@ def _resolve_merge_source_profile(body: MergeAccountRequest) -> Dict[str, Any]:
         return profile
 
     if method == "phone":
-        normalized_phone, profile = _normalize_and_lookup(body.phone or "")
+        normalized_phone, profile = _normalize_and_lookup(
+            body.phone or "",
+            country_code=body.country_code,
+        )
         verification_check = twilio_verify.check_sms_otp(
             normalized_phone, body.code or ""
         )
@@ -1205,7 +1221,10 @@ def link_phone_send(
     """Start OTP verification for attaching a phone number to this account."""
     try:
         _require_own_profile(profile_id)
-        normalized_phone, existing = _normalize_and_lookup(body.phone)
+        normalized_phone, existing = _normalize_and_lookup(
+            body.phone,
+            country_code=body.country_code,
+        )
         if existing is not None and str(existing["id"]) != profile_id:
             raise _identity_conflict(
                 "phone",
@@ -1252,7 +1271,10 @@ def link_phone_verify(
     """Verify the OTP and attach the phone number to the calling profile."""
     try:
         _require_own_profile(profile_id)
-        normalized_phone, existing = _normalize_and_lookup(body.phone)
+        normalized_phone, existing = _normalize_and_lookup(
+            body.phone,
+            country_code=body.country_code,
+        )
         if existing is not None and str(existing["id"]) != profile_id:
             raise _identity_conflict(
                 "phone",
@@ -1309,7 +1331,10 @@ def merge_phone_send(
     ownership before merging."""
     try:
         _require_own_profile(profile_id)
-        normalized_phone, existing = _normalize_and_lookup(body.phone)
+        normalized_phone, existing = _normalize_and_lookup(
+            body.phone,
+            country_code=body.country_code,
+        )
         if existing is None:
             raise HTTPException(
                 status_code=404,

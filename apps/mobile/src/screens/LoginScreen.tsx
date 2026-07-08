@@ -19,14 +19,16 @@ import { Ionicons } from "@expo/vector-icons";
 import { AppleSignInButton } from "../components/AppleSignInButton";
 import { PhoneNumberField } from "../components/PhoneNumberField";
 import {
-  countryByCode,
+  isValidPhoneNumber,
   parseInitialPhone,
+  phoneValidationMessage,
   toE164,
 } from "../lib/phoneInput";
+import type { PhoneAuthInput } from "../types";
 import { getTheme, type ThemeMode } from "../theme";
 
 interface LoginScreenProps {
-  onLogin: (phone: string) => void;
+  onLogin: (phone: PhoneAuthInput) => void;
   onAppleSignIn: () => void;
   onSwitchToSignUp: () => void;
   notice?: string | null;
@@ -66,8 +68,22 @@ export function LoginScreen({
     if (!phoneNumber.trim()) {
       return "";
     }
-    return toE164(phoneNumber, countryByCode(phoneCountryCode).dial);
+    return toE164(phoneNumber, phoneCountryCode);
   }, [phoneCountryCode, phoneNumber]);
+
+  const phoneAuthInput = useMemo((): PhoneAuthInput | null => {
+    if (!phoneNumber.trim()) {
+      return null;
+    }
+    return {
+      phone: formattedPhone,
+      country_code: phoneCountryCode,
+    };
+  }, [formattedPhone, phoneCountryCode, phoneNumber]);
+
+  const canSubmit =
+    Boolean(phoneAuthInput && isValidPhoneNumber(phoneNumber, phoneCountryCode)) &&
+    !isSubmitting;
 
   return (
     <KeyboardAvoidingView
@@ -139,11 +155,19 @@ export function LoginScreen({
           ) : null}
 
           <Pressable
-            disabled={!formattedPhone || isSubmitting}
-            onPress={() => onLogin(formattedPhone)}
+            disabled={!canSubmit}
+            onPress={() => {
+              if (!phoneAuthInput) {
+                return;
+              }
+              if (phoneValidationMessage(phoneNumber, phoneCountryCode)) {
+                return;
+              }
+              onLogin(phoneAuthInput);
+            }}
             style={({ pressed }) => [
               styles.primaryButton,
-              (!formattedPhone || isSubmitting) ? styles.primaryButtonDisabled : null,
+              !canSubmit ? styles.primaryButtonDisabled : null,
               pressed ? styles.primaryButtonPressed : null,
             ]}
           >

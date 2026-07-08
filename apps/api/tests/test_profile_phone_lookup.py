@@ -26,6 +26,20 @@ class ProfilePhoneLookupTests(unittest.TestCase):
         normalized = supabase_db.normalize_phone_number("0912345678")
         self.assertEqual(normalized, "+218912345678")
 
+    def test_uk_mobile_normalizes_with_country_code(self) -> None:
+        normalized = supabase_db.normalize_phone_number(
+            "07911123456",
+            country_code="GB",
+        )
+        self.assertEqual(normalized, "+447911123456")
+
+    def test_philippines_mobile_normalizes_with_country_code(self) -> None:
+        normalized = supabase_db.normalize_phone_number(
+            "9171234567",
+            country_code="PH",
+        )
+        self.assertEqual(normalized, "+639171234567")
+
 
 class OnboardingSanitizeTests(unittest.TestCase):
     def test_sanitize_coerces_invalid_legacy_values(self) -> None:

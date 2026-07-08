@@ -478,6 +478,7 @@ import type {
   OnboardingGoal,
   OtpIntent,
   PendingOtpChallenge,
+  PhoneAuthInput,
   SaveOnboardingRequest,
   SavedRoutinePreview,
   ScheduledWorkoutRecord,
@@ -6466,12 +6467,18 @@ export default function App() {
       intent,
       phone,
       fullName,
+      countryCode,
     }: {
       intent: OtpIntent;
       phone: string;
       fullName: string | null;
+      countryCode?: string | null;
     }) => {
-      const body: SendOtpRequest = { phone, intent };
+      const body: SendOtpRequest = {
+        phone,
+        intent,
+        ...(countryCode ? { country_code: countryCode } : {}),
+      };
       if (intent === "signup") {
         body.full_name = (fullName ?? "").trim();
       }
@@ -6480,6 +6487,7 @@ export default function App() {
       setPendingOtpChallenge({
         intent,
         phone: response.normalized_phone,
+        countryCode: countryCode ?? null,
         fullName: intent === "signup" ? (fullName ?? "").trim() || null : null,
         sentAt: Date.now(),
       });
@@ -6771,14 +6779,14 @@ export default function App() {
   );
 
   const handleLogin = useCallback(
-    async (phone: string) => {
+    async ({ phone, country_code }: PhoneAuthInput) => {
       setAuthSubmittingMode("login");
       setAuthError(null);
       setAuthNotice(null);
       setAuthPrefillPhone(phone);
 
       try {
-        const response = await checkAccountStatus(phone);
+        const response = await checkAccountStatus(phone, country_code);
         setAuthPrefillPhone(response.normalized_phone);
 
         if (!response.exists) {
@@ -6791,6 +6799,7 @@ export default function App() {
           intent: "login",
           phone: response.normalized_phone,
           fullName: null,
+          countryCode: country_code,
         });
         posthog.capture("login_initiated");
       } catch (error) {
@@ -6808,7 +6817,11 @@ export default function App() {
   );
 
   const handleCreateAccount = useCallback(
-    async (fullName: string, phone: string, inviteCode?: string) => {
+    async (
+      fullName: string,
+      { phone, country_code }: PhoneAuthInput,
+      inviteCode?: string,
+    ) => {
       setAuthSubmittingMode("signup");
       setAuthError(null);
       setAuthNotice(null);
@@ -6821,7 +6834,7 @@ export default function App() {
       }
 
       try {
-        const response = await checkAccountStatus(phone);
+        const response = await checkAccountStatus(phone, country_code);
         setAuthPrefillPhone(response.normalized_phone);
 
         if (response.exists) {
@@ -6836,6 +6849,7 @@ export default function App() {
           intent: "signup",
           phone: response.normalized_phone,
           fullName,
+          countryCode: country_code,
         });
         posthog.capture("sign_up_initiated");
       } catch (error) {
@@ -6849,7 +6863,7 @@ export default function App() {
         setAuthSubmittingMode(null);
       }
     },
-    [beginOtpChallenge, handleShowLogin],
+    [beginOtpChallenge, handleShowLogin, posthog],
   );
 
   const handleVerifyOtp = useCallback(
@@ -6866,6 +6880,9 @@ export default function App() {
           phone: pendingOtpChallenge.phone,
           code,
           intent: pendingOtpChallenge.intent,
+          ...(pendingOtpChallenge.countryCode
+            ? { country_code: pendingOtpChallenge.countryCode }
+            : {}),
           ...(pendingOtpChallenge.fullName
             ? { full_name: pendingOtpChallenge.fullName }
             : {}),
@@ -6939,6 +6956,7 @@ export default function App() {
         intent: pendingOtpChallenge.intent,
         phone: pendingOtpChallenge.phone,
         fullName: pendingOtpChallenge.fullName,
+        countryCode: pendingOtpChallenge.countryCode,
       });
     } catch (error) {
       reportAuthError(

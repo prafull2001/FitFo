@@ -30,8 +30,8 @@ import {
 } from "../lib/googleAuth";
 import { PhoneNumberField } from "./PhoneNumberField";
 import {
-  countryByCode,
   getDefaultPhoneCountryCode,
+  phoneValidationMessage,
   toE164,
 } from "../lib/phoneInput";
 import { useDeviceInsets } from "../lib/appInsets";
@@ -60,6 +60,7 @@ type PendingMerge =
   | {
       method: "phone";
       phone: string;
+      countryCode?: string;
       code?: string;
     };
 
@@ -169,8 +170,16 @@ export function SignInMethodsModal({
     try {
       if (pendingMerge.method === "phone" && !pendingMerge.code) {
         setBusy("merge-phone-send");
-        const response = await mergePhoneSend(accessToken, pendingMerge.phone);
-        setPendingMerge({ method: "phone", phone: response.normalized_phone });
+        const response = await mergePhoneSend(
+          accessToken,
+          pendingMerge.phone,
+          pendingMerge.countryCode,
+        );
+        setPendingMerge({
+          method: "phone",
+          phone: response.normalized_phone,
+          countryCode: pendingMerge.countryCode,
+        });
         setOtpPhone(response.normalized_phone);
         setNotice(response.message);
         setIsMergeConfirmOpen(false);
@@ -184,6 +193,8 @@ export function SignInMethodsModal({
         raw_nonce: pendingMerge.method === "apple" ? pendingMerge.rawNonce : undefined,
         id_token: pendingMerge.method === "google" ? pendingMerge.idToken : undefined,
         phone: pendingMerge.method === "phone" ? pendingMerge.phone : undefined,
+        country_code:
+          pendingMerge.method === "phone" ? pendingMerge.countryCode : undefined,
         code: pendingMerge.method === "phone" ? pendingMerge.code : undefined,
       });
       await handleMergeSuccess(response.profile, response.message);
@@ -258,24 +269,27 @@ export function SignInMethodsModal({
   }, [accessToken, loadMethods, onProfileUpdated]);
 
   const handleSendPhoneCode = useCallback(async () => {
-    const phone = phoneInput.trim()
-      ? toE164(phoneInput, countryByCode(phoneCountryCode).dial)
-      : "";
-    if (!phone) {
+    if (!phoneInput.trim()) {
       setFlowError("Enter your phone number first.");
       return;
     }
+    const validationError = phoneValidationMessage(phoneInput, phoneCountryCode);
+    if (validationError) {
+      setFlowError(validationError);
+      return;
+    }
+    const phone = toE164(phoneInput, phoneCountryCode);
     setBusy("phone-send");
     setFlowError(null);
     setNotice(null);
     setPendingMerge(null);
     try {
-      const response = await linkPhoneSend(accessToken, phone);
+      const response = await linkPhoneSend(accessToken, phone, phoneCountryCode);
       setOtpPhone(response.normalized_phone);
       setNotice(response.message);
     } catch (error) {
       if (isIdentityConflictError(error)) {
-        setPendingMerge({ method: "phone", phone });
+        setPendingMerge({ method: "phone", phone, countryCode: phoneCountryCode });
         setFlowError(error.message);
       } else {
         setFlowError(
@@ -296,7 +310,12 @@ export function SignInMethodsModal({
     setBusy("phone-verify");
     setFlowError(null);
     try {
-      const response = await linkPhoneVerify(accessToken, otpPhone, code);
+      const response = await linkPhoneVerify(
+        accessToken,
+        otpPhone,
+        code,
+        phoneCountryCode,
+      );
       setNotice(response.message);
       onProfileUpdated?.(response.profile);
       setIsPhoneFormOpen(false);
@@ -307,7 +326,7 @@ export function SignInMethodsModal({
       await loadMethods();
     } catch (error) {
       if (isIdentityConflictError(error)) {
-        setPendingMerge({ method: "phone", phone: otpPhone, code });
+        setPendingMerge({ method: "phone", phone: otpPhone, countryCode: phoneCountryCode, code });
         setFlowError(error.message);
       } else {
         setFlowError(errorMessage(error, "That code didn't work. Try again."));
@@ -315,7 +334,7 @@ export function SignInMethodsModal({
     } finally {
       setBusy(null);
     }
-  }, [accessToken, codeInput, loadMethods, onProfileUpdated, otpPhone]);
+  }, [accessToken, codeInput, loadMethods, onProfileUpdated, otpPhone, phoneCountryCode]);
 
   const handlePreparePhoneMerge = useCallback(async () => {
     if (!pendingMerge || pendingMerge.method !== "phone") {
@@ -323,12 +342,17 @@ export function SignInMethodsModal({
     }
     const code = codeInput.trim();
     if (otpPhone && code) {
-      setPendingMerge({ method: "phone", phone: otpPhone, code });
+      setPendingMerge({
+        method: "phone",
+        phone: otpPhone,
+        countryCode: pendingMerge.countryCode ?? phoneCountryCode,
+        code,
+      });
       setIsMergeConfirmOpen(true);
       return;
     }
     setIsMergeConfirmOpen(true);
-  }, [codeInput, otpPhone, pendingMerge]);
+  }, [codeInput, otpPhone, pendingMerge, phoneCountryCode]);
 
   const renderStatusPill = (linked: boolean) => (
     <View style={[styles.statusPill, linked ? styles.statusPillLinked : null]}>

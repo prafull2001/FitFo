@@ -19,14 +19,20 @@ import { Ionicons } from "@expo/vector-icons";
 import { AppleSignInButton } from "../components/AppleSignInButton";
 import { PhoneNumberField } from "../components/PhoneNumberField";
 import {
-  countryByCode,
+  isValidPhoneNumber,
   parseInitialPhone,
+  phoneValidationMessage,
   toE164,
 } from "../lib/phoneInput";
+import type { PhoneAuthInput } from "../types";
 import { getTheme, type ThemeMode } from "../theme";
 
 interface SignUpScreenProps {
-  onCreateAccount: (fullName: string, phone: string, inviteCode?: string) => void;
+  onCreateAccount: (
+    fullName: string,
+    phone: PhoneAuthInput,
+    inviteCode?: string,
+  ) => void;
   onAppleSignIn: () => void;
   onSwitchToLogin: () => void;
   error?: string | null;
@@ -69,9 +75,26 @@ export function SignUpScreen({
     if (!phoneNumber.trim()) {
       return "";
     }
-    return toE164(phoneNumber, countryByCode(phoneCountryCode).dial);
+    return toE164(phoneNumber, phoneCountryCode);
   }, [phoneCountryCode, phoneNumber]);
-  const canSubmit = fullName.trim() && formattedPhone && agreed && !isSubmitting;
+
+  const phoneAuthInput = useMemo((): PhoneAuthInput | null => {
+    if (!phoneNumber.trim()) {
+      return null;
+    }
+    return {
+      phone: formattedPhone,
+      country_code: phoneCountryCode,
+    };
+  }, [formattedPhone, phoneCountryCode, phoneNumber]);
+
+  const canSubmit =
+    Boolean(
+      fullName.trim() &&
+        phoneAuthInput &&
+        isValidPhoneNumber(phoneNumber, phoneCountryCode) &&
+        agreed,
+    ) && !isSubmitting;
 
   useEffect(() => {
     setFullName(initialFullName || "");
@@ -213,13 +236,19 @@ export function SignUpScreen({
 
           <Pressable
             disabled={!canSubmit}
-            onPress={() =>
+            onPress={() => {
+              if (!phoneAuthInput) {
+                return;
+              }
+              if (phoneValidationMessage(phoneNumber, phoneCountryCode)) {
+                return;
+              }
               onCreateAccount(
                 fullName.trim(),
-                formattedPhone,
+                phoneAuthInput,
                 inviteCode.trim() || undefined,
-              )
-            }
+              );
+            }}
             style={({ pressed }) => [
               styles.primaryButton,
               !canSubmit ? styles.primaryButtonDisabled : null,

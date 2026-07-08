@@ -140,6 +140,7 @@ export interface UserOnboarding {
 
 export interface AccountStatusRequest {
   phone: string;
+  country_code?: string;
 }
 
 export interface AccountStatusResponse {
@@ -147,6 +148,11 @@ export interface AccountStatusResponse {
   exists: boolean;
   normalized_phone: string;
   message: string;
+}
+
+export interface PhoneAuthInput {
+  phone: string;
+  country_code: string;
 }
 
 export interface CreatorCodeValidateRequest {
@@ -184,6 +190,7 @@ export interface CreatorPassRedeemResponse {
 
 export interface SendOtpRequest {
   phone: string;
+  country_code?: string;
   intent: OtpIntent;
   full_name?: string;
 }
@@ -319,6 +326,7 @@ export type OtpIntent = "login" | "signup";
 
 export interface VerifyOtpRequest {
   phone: string;
+  country_code?: string;
   code: string;
   intent: OtpIntent;
   full_name?: string;
@@ -554,6 +562,7 @@ export interface UserCustomExerciseCreateRequest {
 export interface PendingOtpChallenge {
   intent: OtpIntent;
   phone: string;
+  countryCode: string | null;
   fullName: string | null;
   sentAt: number;
 }
