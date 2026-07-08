@@ -709,7 +709,8 @@ export function CoachingIntakeCard({
         training_days: form.trainingDays,
         time_per_session: minutes,
         equipment: form.equipment,
-        nutrition_support: "no_nutrition_guidance",
+        nutrition_support: form.nutritionSupport || "no_nutrition_guidance",
+        food_restrictions: intakeText(form.foodRestrictions) || undefined,
         injuries: intakeText(form.painNotes) || undefined,
         extra_notes: intakeText(form.extraNotes) || undefined,
         extra: {
@@ -731,6 +732,8 @@ export function CoachingIntakeCard({
           weak_points: form.weakPoints.length ? form.weakPoints : undefined,
           cardio_preference: form.cardioPreference || undefined,
           current_steps: form.currentSteps || undefined,
+          nutrition_support: form.nutritionSupport || undefined,
+          food_restrictions: intakeText(form.foodRestrictions) || undefined,
         },
       });
       setIsOpen(false);
@@ -1151,6 +1154,22 @@ export function CoachingIntakeCard({
             variant="compact"
           />
         </QuestionSection>
+        <QuestionSection label="Want nutrition support?" styles={styles}>
+          <ChoiceGrid
+            choices={NUTRITION}
+            onChange={(value) => updateForm("nutritionSupport", value as string)}
+            selected={form.nutritionSupport}
+            styles={styles}
+          />
+        </QuestionSection>
+        <Field
+          label="Any food restrictions or allergies?"
+          optional
+          onChangeText={(value) => updateForm("foodRestrictions", value)}
+          placeholder="e.g. vegetarian, dairy-free, no shellfish"
+          styles={styles}
+          value={form.foodRestrictions}
+        />
         <Field
           label="Anything else your coach should know?"
           optional

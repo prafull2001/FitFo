@@ -6,7 +6,7 @@ import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import { COACHING_PAGE } from "./coachingTabStyles";
 
-export type CoachingSection = "hub" | "plan" | "discover";
+export type CoachingSection = "hub" | "plan" | "nutrition" | "discover";
 
 interface CoachingSectionNavProps {
   section: CoachingSection;
@@ -22,6 +22,7 @@ const SECTIONS: {
 }[] = [
   { key: "hub", label: "Hub", icon: "grid-outline", activeIcon: "grid" },
   { key: "plan", label: "Plan", icon: "calendar-outline", activeIcon: "calendar" },
+  { key: "nutrition", label: "Nutrition", icon: "nutrition-outline", activeIcon: "nutrition" },
   { key: "discover", label: "Discover", icon: "compass-outline", activeIcon: "compass" },
 ];
 
