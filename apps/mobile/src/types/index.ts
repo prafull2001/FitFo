@@ -98,6 +98,8 @@ export interface UserProfile {
   updated_at: string | null;
   /** When true, API grants Pro (server allowlist); client should treat as paid tier. */
   fitfo_pro_bypass?: boolean;
+  /** When true, server confirms Pro (bypass paths or active IAP subscription). */
+  has_fitfo_pro_access?: boolean;
 }
 
 export type OnboardingGoal =

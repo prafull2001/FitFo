@@ -59,12 +59,26 @@ class FitfoProBypassTests(unittest.TestCase):
         profile = {"id": "u", "email": "u@x.com"}
         out = fitfo_pro_access.embed_fitfo_pro_bypass(profile)
         self.assertTrue(out["fitfo_pro_bypass"])
+        self.assertTrue(out["has_fitfo_pro_access"])
         self.assertNotIn("fitfo_pro_bypass", profile)
 
     def test_embed_adds_false_when_not_listed(self) -> None:
         profile = {"id": "u", "email": "u@x.com"}
         out = fitfo_pro_access.embed_fitfo_pro_bypass(profile)
         self.assertFalse(out["fitfo_pro_bypass"])
+        self.assertFalse(out["has_fitfo_pro_access"])
+
+    def test_active_subscription_grants_access_not_bypass(self) -> None:
+        profile = {"id": "subscriber-1", "email": "sub@x.com"}
+        with patch(
+            "app.services.fitfo_pro_access.subscription_state.user_has_active_pro",
+            return_value=True,
+        ):
+            self.assertFalse(fitfo_pro_access.profile_has_fitfo_pro_bypass(profile))
+            self.assertTrue(fitfo_pro_access.profile_has_fitfo_pro_access(profile))
+            out = fitfo_pro_access.embed_fitfo_pro_bypass(profile)
+            self.assertFalse(out["fitfo_pro_bypass"])
+            self.assertTrue(out["has_fitfo_pro_access"])
 
     def test_active_creator_code_trial_grants_bypass(self) -> None:
         profile = {

@@ -66,8 +66,9 @@ export function DocumentWorkoutImportButton({
   sublabelStyle,
 }: DocumentWorkoutImportButtonProps) {
   const theme = getTheme(themeMode);
-  const { isPro, promptUpgrade } = useEntitlements();
-  const importLocked = !isPro;
+  const { isPro, isProLoading, promptUpgrade } = useEntitlements();
+  const importLocked = !isPro && !isProLoading;
+  const importPending = isProLoading;
   const accent = theme.colors.primary;
   const styles = createStyles(theme);
   const [isImporting, setIsImporting] = useState(false);
@@ -158,7 +159,7 @@ export function DocumentWorkoutImportButton({
   }, [runImport]);
 
   const openPicker = useCallback(() => {
-    if (disabled || isImporting) {
+    if (disabled || isImporting || isProLoading) {
       return;
     }
     if (importLocked) {
@@ -166,7 +167,7 @@ export function DocumentWorkoutImportButton({
       return;
     }
     setPickerVisible(true);
-  }, [disabled, importLocked, isImporting, promptUpgrade]);
+  }, [disabled, importLocked, isImporting, isProLoading, promptUpgrade]);
 
   const handlePickerSelect = useCallback(
     (source: DocumentWorkoutImportSource) => {
@@ -191,17 +192,17 @@ export function DocumentWorkoutImportButton({
       <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      disabled={disabled || isImporting}
+      disabled={disabled || isImporting || importPending}
       onPress={openPicker}
       style={({ pressed }) => [
         styles.button,
-        disabled || isImporting ? styles.buttonDisabled : null,
-        pressed && !disabled && !isImporting ? styles.buttonPressed : null,
+        disabled || isImporting || importPending ? styles.buttonDisabled : null,
+        pressed && !disabled && !isImporting && !importPending ? styles.buttonPressed : null,
         style,
       ]}
     >
       <View style={styles.iconWrap}>
-        {isImporting ? (
+        {isImporting || importPending ? (
           <ActivityIndicator color={accent} size="small" />
         ) : (
           <Ionicons color={accent} name="document-text-outline" size={18} />
@@ -210,13 +211,17 @@ export function DocumentWorkoutImportButton({
       <View style={styles.copy}>
         <View style={styles.labelRow}>
           <Text style={[styles.label, labelStyle]}>
-            {isImporting ? "Reading your workout…" : label}
+            {isImporting
+              ? "Reading your workout…"
+              : importPending
+                ? "Checking Pro access…"
+                : label}
           </Text>
           {importLocked ? <ProBadge themeMode={themeMode} /> : null}
         </View>
         <Text style={[styles.sublabel, sublabelStyle]}>{sublabel}</Text>
       </View>
-      {!isImporting ? (
+      {!isImporting && !importPending ? (
         <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
       ) : null}
     </Pressable>

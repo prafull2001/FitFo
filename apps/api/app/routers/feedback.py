@@ -459,3 +459,98 @@ async def submit_community_moderator_application(
 
     row = (result.data or [{}])[0] if result.data else {}
     return {"ok": True, "id": row.get("id")}
+
+
+class CoachPartnerApplicationRequest(BaseModel):
+    """Public coach/creator partner application — bring your community to FitFo."""
+
+    full_name: str = Field(..., min_length=1, max_length=200)
+    email: str = Field(..., min_length=3, max_length=320)
+    phone: Optional[str] = Field(None, max_length=60)
+    instagram: str = Field(..., min_length=2, max_length=200)
+    tiktok: Optional[str] = Field(None, max_length=200)
+    youtube: Optional[str] = Field(None, max_length=500)
+    website_url: Optional[str] = Field(None, max_length=1000)
+    niche: str = Field(..., min_length=2, max_length=500)
+    community_size: str = Field(..., min_length=1, max_length=120)
+    current_monetization: Optional[str] = Field(None, max_length=500)
+    why_fitfo: str = Field(..., min_length=20, max_length=4000)
+    community_plan: str = Field(..., min_length=20, max_length=4000)
+    anything_else: Optional[str] = Field(None, max_length=4000)
+    agree_terms: bool = Field(...)
+
+
+def _find_recent_coach_partner_application(email: str) -> Optional[dict[str, Any]]:
+    clean = email.strip().lower()
+    if not clean:
+        return None
+    try:
+        rows = (
+            get_supabase()
+            .table("coach_partner_applications")
+            .select("id, status, created_at")
+            .ilike("email", clean)
+            .in_("status", ["new", "reviewing"])
+            .order("created_at", desc=True)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        _log.exception("coach partner application duplicate check failed")
+        return None
+    return rows[0] if rows else None
+
+
+@router.post("/coach-partner-application")
+async def submit_coach_partner_application(
+    body: CoachPartnerApplicationRequest, request: Request
+) -> dict[str, Any]:
+    """Store one coach/creator partner application for FitFo admin review."""
+    if not body.agree_terms:
+        raise HTTPException(
+            status_code=422,
+            detail="You must agree to be contacted about your application.",
+        )
+
+    email = body.email.strip().lower()
+    duplicate = _find_recent_coach_partner_application(email)
+    if duplicate:
+        raise HTTPException(
+            status_code=409,
+            detail="We already have your application on file. Our team will reach out if it's a fit.",
+        )
+
+    payload = {
+        "full_name": body.full_name.strip(),
+        "email": email,
+        "phone": (body.phone or "").strip() or None,
+        "instagram": body.instagram.strip(),
+        "tiktok": (body.tiktok or "").strip() or None,
+        "youtube": (body.youtube or "").strip() or None,
+        "website_url": (body.website_url or "").strip() or None,
+        "niche": body.niche.strip(),
+        "community_size": body.community_size.strip(),
+        "current_monetization": (body.current_monetization or "").strip() or None,
+        "why_fitfo": body.why_fitfo.strip(),
+        "community_plan": body.community_plan.strip(),
+        "anything_else": (body.anything_else or "").strip() or None,
+        "agree_terms": body.agree_terms,
+        "user_agent": (request.headers.get("user-agent") or "")[:500] or None,
+    }
+    try:
+        result = (
+            get_supabase()
+            .table("coach_partner_applications")
+            .insert(payload)
+            .execute()
+        )
+    except Exception as exc:  # noqa: BLE001
+        _log.exception("coach partner application insert failed")
+        raise HTTPException(
+            status_code=500, detail="Could not submit right now. Please try again."
+        ) from exc
+
+    row = (result.data or [{}])[0] if result.data else {}
+    return {"ok": True, "id": row.get("id")}
