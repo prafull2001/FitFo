@@ -1285,6 +1285,7 @@ function FailedPaymentsSection({
   const [sending, setSending] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [creatingAccounts, setCreatingAccounts] = useState(false);
+  const [showLegacyActions, setShowLegacyActions] = useState(false);
 
   const fetchRows = useCallback(async () => {
     try {
@@ -1317,8 +1318,12 @@ function FailedPaymentsSection({
   const sendBlast = useCallback(async () => {
     if (rows.length === 0 || sending) return;
     const confirmed = window.confirm(
-      `Email all ${rows.length} ${rows.length === 1 ? "person" : "people"} that their payment failed?\n\n` +
-        "Each email includes a Stripe link to update their card and retry the charge.",
+      `Send the LEGACY payment-failed email to all ${rows.length} ${
+        rows.length === 1 ? "person" : "people"
+      }?\n\n` +
+        "This is NOT the account-ready email. It does not include an access code or app setup steps — " +
+        "only a Stripe pay link and a message that access is paused.\n\n" +
+        "For failed-payment recovery, use Preview send / Create accounts instead.",
     );
     if (!confirmed) return;
 
@@ -1336,7 +1341,7 @@ function FailedPaymentsSection({
         throw new Error(json?.detail || `Failed (${res.status})`);
       }
       onNotice(
-        `Payment-failed emails queued for ${json?.candidates ?? rows.length} ${
+        `Legacy dunning emails queued for ${json?.candidates ?? rows.length} ${
           (json?.candidates ?? rows.length) === 1 ? "recipient" : "recipients"
         } — sending in the background.`,
       );
@@ -1438,7 +1443,7 @@ function FailedPaymentsSection({
             <p className="mt-0.5 text-xs text-amber-300/80">Stripe: {stripeError}</p>
           ) : null}
           <p className="mt-0.5 text-xs text-text-muted">
-            Preview send delivers one email per row to {FAILED_PAYMENT_PREVIEW_TO}.
+            Use Preview send, then Create accounts. Each person gets their access code, app steps, and pay link.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -1471,14 +1476,26 @@ function FailedPaymentsSection({
           </button>
           <button
             type="button"
-            onClick={() => void sendBlast()}
-            disabled={loading || sending || previewing || creatingAccounts || rows.length === 0}
-            className="rounded-lg border border-primary/30 bg-primary/10 px-4 py-2 text-xs font-semibold text-primary hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
+            onClick={() => setShowLegacyActions((open) => !open)}
+            disabled={loading || rows.length === 0}
+            className="rounded-lg border border-border px-3 py-2 text-xs font-medium text-text-muted hover:text-text-secondary disabled:cursor-not-allowed disabled:opacity-50"
+            aria-expanded={showLegacyActions}
           >
-            {sending
-              ? "Queueing…"
-              : `Email payment failed${rows.length > 0 ? ` (${rows.length})` : ""}`}
+            {showLegacyActions ? "Hide legacy" : "More…"}
           </button>
+          {showLegacyActions ? (
+            <button
+              type="button"
+              onClick={() => void sendBlast()}
+              disabled={loading || sending || previewing || creatingAccounts || rows.length === 0}
+              className="rounded-lg border border-red-500/20 bg-red-500/5 px-4 py-2 text-xs font-semibold text-red-300/90 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-50"
+              title="Legacy dunning only — no access code. Use Create accounts for recovery."
+            >
+              {sending
+                ? "Queueing…"
+                : `Legacy dunning only (${rows.length || 0})`}
+            </button>
+          ) : null}
         </div>
       </div>
 
