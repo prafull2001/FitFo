@@ -1,0 +1,34 @@
+"""Local-time send windows for server-driven push notifications."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+# Inclusive start, exclusive end — 10:00–19:59 local.
+SEND_WINDOW_START_HOUR = 10
+SEND_WINDOW_END_HOUR = 20
+
+_FALLBACK_TZ = ZoneInfo("UTC")
+
+
+def normalize_timezone_name(timezone_name: str | None) -> ZoneInfo:
+    raw = (timezone_name or "").strip()
+    if not raw:
+        return _FALLBACK_TZ
+    try:
+        return ZoneInfo(raw)
+    except (ZoneInfoNotFoundError, KeyError):
+        return _FALLBACK_TZ
+
+
+def local_hour(*, moment: datetime, timezone_name: str | None) -> int:
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    tz = normalize_timezone_name(timezone_name)
+    return moment.astimezone(tz).hour
+
+
+def is_local_daytime(*, moment: datetime, timezone_name: str | None) -> bool:
+    hour = local_hour(moment=moment, timezone_name=timezone_name)
+    return SEND_WINDOW_START_HOUR <= hour < SEND_WINDOW_END_HOUR

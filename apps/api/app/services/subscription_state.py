@@ -96,13 +96,13 @@ def upsert_subscription_state(
 
 def list_trials_in_pre_charge_window(
     *,
-    window_lower_hours: float = 47.0,
+    window_lower_hours: float = 38.0,
     window_upper_hours: float = 49.0,
 ) -> List[Dict[str, Any]]:
     """Find trials whose ``trial_end_at`` falls within the configurable window.
 
-    The default 47–49h window is intentionally wide so the 15-minute scheduler
-    tick can't miss a trial. Idempotency is enforced by notification_log.
+    The default 38–49h window leaves room for daytime-only delivery while still
+    landing ~2 days before renewal. Idempotency is enforced by notification_log.
     """
     now = datetime.now(timezone.utc)
     lower = now + timedelta(hours=window_lower_hours)

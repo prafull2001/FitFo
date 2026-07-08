@@ -1,6 +1,6 @@
 from typing import List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 AuthIntent = Literal["login", "signup"]
@@ -162,6 +162,27 @@ class RegisterExpoPushTokenRequest(BaseModel):
     """Expo device push token from Notifications.getExpoPushTokenAsync."""
 
     expo_push_token: str = Field(..., min_length=16, max_length=512)
+    timezone: Optional[str] = Field(
+        default=None,
+        max_length=64,
+        description="IANA timezone from the device, e.g. Europe/Vilnius.",
+    )
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_timezone(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        raw = value.strip()
+        if not raw:
+            return None
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+        try:
+            ZoneInfo(raw)
+        except (ZoneInfoNotFoundError, KeyError) as exc:
+            raise ValueError("Invalid IANA timezone") from exc
+        return raw
 
 
 class RegisterExpoPushTokenResponse(BaseModel):
