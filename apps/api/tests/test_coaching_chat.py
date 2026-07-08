@@ -79,6 +79,17 @@ def _announcement_room(coach_id: str = "coach-1"):
     }
 
 
+def _ask_room():
+    return {
+        "id": "room-ask",
+        "coach_id": "coach-1",
+        "client_id": None,
+        "name": "Ask",
+        "room_type": "ask",
+        "archived_at": None,
+    }
+
+
 class CoachChatServiceTests(unittest.TestCase):
     def test_private_room_uses_the_direct_room(self) -> None:
         from app.services import coaching_chat
@@ -163,6 +174,37 @@ class CoachChatServiceTests(unittest.TestCase):
         assert out["room"]["kind"] == "general"
         assert len(out["messages"]) == 1
         assert out["messages"][0]["content"] == "welcome everyone"
+
+    def test_coach_ask_allows_media_and_general_does_not(self) -> None:
+        from app.services import coaching_chat
+
+        db = _db(rooms=[_ask_room(), _general_room()])
+        with _wired(db), patch(
+            "app.services.coaching_chat_store.upload_chat_media",
+            return_value="https://cdn.example/chat/form.mp4",
+        ) as upload:
+            sent = coaching_chat.send_room_message_with_media_for_coach(
+                "coach-1",
+                "room-ask",
+                content="check this form",
+                media_bytes=b"fake-video",
+                media_filename="form.mp4",
+                media_content_type="video/mp4",
+            )
+            with self.assertRaises(PermissionError):
+                coaching_chat.send_room_message_with_media_for_coach(
+                    "coach-1",
+                    "room-general",
+                    content="",
+                    media_bytes=b"fake-video",
+                    media_filename="form.mp4",
+                    media_content_type="video/mp4",
+                )
+
+        upload.assert_called_once()
+        assert sent["message_type"] == "video"
+        assert sent["attachments"][0]["url"] == "https://cdn.example/chat/form.mp4"
+        assert sent["content"] == "check this form"
 
     def test_room_messages_label_client_authors(self) -> None:
         from app.services import coaching_chat

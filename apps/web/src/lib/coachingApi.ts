@@ -824,6 +824,39 @@ export async function sendRoomMessage(
   return res.message;
 }
 
+/** Post a pic or form video to Ask as the coach. */
+export async function sendRoomMessageWithMedia(
+  roomId: string,
+  file: File,
+  content = "",
+): Promise<CoachRoomChatMessage> {
+  const token = getCoachToken();
+  const form = new FormData();
+  form.append("content", content);
+  form.append("file", file);
+  const res = await fetch(
+    coachingRequestUrl(`/me/chat/rooms/${encodeURIComponent(roomId)}/messages/media`),
+    {
+      method: "POST",
+      credentials: "include",
+      headers: token ? { "X-Coach-Token": token } : {},
+      body: form,
+    },
+  );
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let message = `HTTP ${res.status}`;
+    try {
+      message = JSON.parse(text).detail || message;
+    } catch {
+      if (text) message = text;
+    }
+    throw new CoachingApiError(res.status, message);
+  }
+  const data = (await res.json()) as { message: CoachRoomChatMessage };
+  return data.message;
+}
+
 /** Moderation: remove a message from one of the coach's rooms. */
 export function deleteRoomMessage(roomId: string, messageId: string): Promise<void> {
   return request<void>(

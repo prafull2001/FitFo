@@ -10,10 +10,10 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
-from app.services import coaching_chat, whop_chat
+from app.services import coaching_chat, coaching_chat_media, whop_chat
 from app.services.coaching_auth import require_coach
 from app.services.coaching_db import SupabaseNotConfiguredError
 
@@ -130,9 +130,50 @@ def send_room_message(
         )
         return {"message": message}
     except PermissionError as exc:
+        detail = str(exc)
+        if detail == "uploads_not_allowed":
+            raise HTTPException(status_code=403, detail=detail) from exc
         raise HTTPException(status_code=404, detail="room_not_found") from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise _handle_chat_error(exc) from exc
+
+
+@router.post("/rooms/{room_id}/messages/media", status_code=201)
+async def send_room_message_with_media(
+    room_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+    content: str = Form(default=""),
+    file: UploadFile = File(...),
+) -> Dict[str, Any]:
+    try:
+        raw = await file.read()
+        media_type, filename, _is_video = coaching_chat_media.validate_chat_media(
+            raw,
+            content_type=file.content_type,
+            filename=file.filename,
+        )
+        message = coaching_chat.send_room_message_with_media_for_coach(
+            str(coach["id"]),
+            room_id,
+            content=content,
+            media_bytes=raw,
+            media_filename=filename,
+            media_content_type=media_type,
+        )
+        return {"message": message}
+    except PermissionError as exc:
+        detail = str(exc)
+        if detail == "uploads_not_allowed":
+            raise HTTPException(status_code=403, detail=detail) from exc
+        raise HTTPException(status_code=404, detail="room_not_found") from exc
+    except ValueError as exc:
+        if str(exc) in {"empty_message", "unsupported_media_type", "media_too_large", "empty_media"}:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail="invalid_message") from exc
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001

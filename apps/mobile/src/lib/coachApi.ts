@@ -951,6 +951,84 @@ export async function sendRoomMessage(
   return res.message;
 }
 
+/** Post a pic or form video to Ask as the coach. */
+export async function sendRoomMessageWithMedia(
+  token: string,
+  roomId: string,
+  content: string,
+  asset: { uri: string; mimeType?: string | null; kind: "image" | "video" },
+): Promise<CoachChatMessage> {
+  const mime =
+    asset.mimeType?.trim() ||
+    (asset.kind === "video" ? guessVideoMimeFromUri(asset.uri) : guessImageMimeFromUri(asset.uri));
+  const name =
+    asset.kind === "video"
+      ? mime === "video/quicktime"
+        ? "form.mov"
+        : "form.mp4"
+      : mime === "image/png"
+        ? "progress.png"
+        : mime === "image/webp"
+          ? "progress.webp"
+          : "progress.jpg";
+
+  const form = new FormData();
+  form.append("content", content);
+  form.append(
+    "file",
+    {
+      uri: asset.uri,
+      name,
+      type: mime,
+    } as unknown as Blob,
+  );
+
+  let res: Response;
+  try {
+    res = await fetch(
+      `${COACHING_API_BASE}/me/chat/rooms/${encodeURIComponent(roomId)}/messages/media`,
+      {
+        method: "POST",
+        headers: { "X-Coach-Token": token },
+        body: form,
+      },
+    );
+  } catch {
+    throw new CoachApiError(0, "Network connection lost. Check your connection and try again.");
+  }
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let detail = `HTTP ${res.status}`;
+    try {
+      const parsed = JSON.parse(text) as { detail?: unknown };
+      if (typeof parsed.detail === "string" && parsed.detail.trim()) {
+        detail = parsed.detail;
+      }
+    } catch {
+      if (text) detail = text;
+    }
+    throw new CoachApiError(res.status, detail);
+  }
+
+  const data = (await res.json()) as { message: CoachChatMessage };
+  return data.message;
+}
+
+function guessImageMimeFromUri(uri: string): string {
+  const lower = uri.split("?")[0]?.toLowerCase() ?? "";
+  if (lower.endsWith(".png")) return "image/png";
+  if (lower.endsWith(".webp")) return "image/webp";
+  return "image/jpeg";
+}
+
+function guessVideoMimeFromUri(uri: string): string {
+  const lower = uri.split("?")[0]?.toLowerCase() ?? "";
+  if (lower.endsWith(".mov")) return "video/quicktime";
+  if (lower.endsWith(".m4v")) return "video/mp4";
+  return "video/mp4";
+}
+
 /** Moderation: remove a message from one of the coach's rooms. */
 export function deleteRoomMessage(
   token: string,

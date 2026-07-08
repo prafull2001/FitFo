@@ -14,6 +14,8 @@ import {
   VolumeX,
   Heart,
   Bell,
+  Paperclip,
+  X,
 } from "lucide-react";
 import {
   ChatElement,
@@ -34,6 +36,7 @@ import {
   listChatRooms,
   sendClientDirectMessage,
   sendRoomMessage,
+  sendRoomMessageWithMedia,
   setMemberMute,
   toggleCoachChatMessageLike,
   type CoachChatConfig,
@@ -49,6 +52,8 @@ import { hideWhopChatEmptyState, whopChatHasMessages } from "@/lib/whopChatDom";
 import {
   formatMessageDayDivider,
   formatMessageTime,
+  isChatImageAttachment,
+  isChatVideoAttachment,
   messageDayKey,
 } from "@/lib/coachingChatFormat";
 import { useCoachingChatReminders } from "@/lib/coachingChatReminders";
@@ -632,6 +637,40 @@ function roomRules(roomType: CoachChatRoom["room_type"]): string {
   return "Group chat";
 }
 
+function ChatMessageAttachments({
+  attachments,
+  messageType,
+}: {
+  attachments: CoachRoomChatMessage["attachments"];
+  messageType?: string;
+}) {
+  return attachments.map((a) => {
+    if (isChatVideoAttachment(a, messageType)) {
+      return (
+        <video
+          key={a.id}
+          src={a.url}
+          controls
+          playsInline
+          className="mt-1.5 max-h-80 max-w-sm rounded-xl"
+        />
+      );
+    }
+    if (isChatImageAttachment(a, messageType)) {
+      return (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          key={a.id}
+          src={a.url}
+          alt={a.filename || "Photo"}
+          className="mt-1.5 max-h-80 max-w-sm rounded-xl object-cover"
+        />
+      );
+    }
+    return null;
+  });
+}
+
 function ChatDateDivider({ label }: { label: string }) {
   return (
     <div className="flex items-center gap-3 py-1">
@@ -941,12 +980,16 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
   const [messages, setMessages] = useState<CoachRoomChatMessage[]>([]);
   const [meId, setMeId] = useState("");
   const [mutes, setMutes] = useState<CoachMemberMute[]>([]);
+  const [allowUploads, setAllowUploads] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [pendingPreviewUrl, setPendingPreviewUrl] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [muteMenuFor, setMuteMenuFor] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const patchMessageLike = useCallback(
     (messageId: string, patch: Pick<CoachRoomChatMessage, "like_count" | "liked_by_me">) => {
@@ -967,6 +1010,7 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
         setMeId(thread.current_user_id);
         setMessages(thread.messages);
         setMutes(thread.member_mutes ?? []);
+        setAllowUploads(thread.allow_uploads);
         setError(null);
       } catch (e) {
         if (initial) {
@@ -990,22 +1034,49 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages.length, loading]);
 
+  useEffect(() => {
+    if (!pendingFile) {
+      setPendingPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(pendingFile);
+    setPendingPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [pendingFile]);
+
+  const clearPendingFile = useCallback(() => {
+    setPendingFile(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }, []);
+
+  const onPickFile = useCallback((file: File | null) => {
+    if (!file) return;
+    setPendingFile(file);
+    setError(null);
+  }, []);
+
   const send = useCallback(async () => {
     const text = draft.trim();
-    if (!text || sending) return;
+    if ((!text && !pendingFile) || sending) return;
     setSending(true);
+    const savedDraft = draft;
+    const savedFile = pendingFile;
     setDraft("");
+    clearPendingFile();
     try {
-      const message = await sendRoomMessage(room.id, text);
+      const message = savedFile
+        ? await sendRoomMessageWithMedia(room.id, savedFile, text)
+        : await sendRoomMessage(room.id, text);
       setMessages((prev) => [...prev, message]);
       setError(null);
     } catch (e) {
-      setDraft(text);
+      setDraft(savedDraft);
+      if (savedFile) setPendingFile(savedFile);
       setError(e instanceof CoachingApiError ? e.message : "Couldn’t send. Try again.");
     } finally {
       setSending(false);
     }
-  }, [draft, room.id, sending]);
+  }, [clearPendingFile, draft, pendingFile, room.id, sending]);
 
   const removeMessage = useCallback(
     async (messageId: string) => {
@@ -1165,24 +1236,12 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
                         ) : null}
                       </div>
                     </div>
-                    {m.attachments.map((a) =>
-                      a.content_type.startsWith("image/") ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          key={a.id}
-                          src={a.url}
-                          alt={a.filename || "Attachment"}
-                          className="mt-1.5 max-h-56 max-w-xs rounded-xl object-cover"
-                        />
-                      ) : a.content_type.startsWith("video/") ? (
-                        <video
-                          key={a.id}
-                          src={a.url}
-                          controls
-                          className="mt-1.5 max-h-56 max-w-xs rounded-xl"
-                        />
-                      ) : null,
-                    )}
+                    {m.attachments.length > 0 ? (
+                      <ChatMessageAttachments
+                        attachments={m.attachments}
+                        messageType={m.message_type}
+                      />
+                    ) : null}
                     {m.content ? (
                       <p className="whitespace-pre-wrap text-[14px] leading-relaxed text-text-secondary">
                         {m.content}
@@ -1207,7 +1266,62 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
         <p className="px-4 py-1.5 text-center text-[12px] text-red-400">{error}</p>
       ) : null}
 
+      {pendingFile ? (
+        <div className="border-t border-border-soft px-4 py-2">
+          <div className="flex items-center gap-3 rounded-xl border border-border-soft bg-surface-muted px-3 py-2">
+            {pendingPreviewUrl && pendingFile.type.startsWith("image/") ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={pendingPreviewUrl}
+                alt=""
+                className="h-12 w-12 shrink-0 rounded-lg object-cover"
+              />
+            ) : (
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-surface text-text-muted">
+                <Paperclip size={18} />
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[13px] font-medium text-text-primary">
+                {pendingFile.name}
+              </p>
+              <p className="text-[11px] text-text-muted">
+                {pendingFile.type.startsWith("video/") ? "Form video" : "Photo"} ready to send
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={clearPendingFile}
+              className="rounded-lg p-1.5 text-text-muted transition hover:bg-surface hover:text-text-primary"
+              aria-label="Remove attachment"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       <div className="flex items-end gap-2 border-t border-border-soft px-4 py-3">
+        {allowUploads ? (
+          <>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/heic,image/heif,video/mp4,video/quicktime,video/x-m4v"
+              className="hidden"
+              onChange={(e) => onPickFile(e.target.files?.[0] ?? null)}
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={sending}
+              title="Attach a photo or form video"
+              className="inline-flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl border border-border-soft text-text-secondary transition hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Paperclip size={18} />
+            </button>
+          </>
+        ) : null}
         <textarea
           rows={1}
           value={draft}
@@ -1219,13 +1333,17 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
             }
           }}
           placeholder={
-            room.room_type === "announcement" ? "Post an announcement…" : "Message…"
+            allowUploads
+              ? "Message or attach a photo or video…"
+              : room.room_type === "announcement"
+                ? "Post an announcement…"
+                : "Message…"
           }
           className="max-h-32 min-h-[42px] flex-1 resize-none rounded-xl border border-border-soft bg-surface-muted px-3.5 py-2.5 text-[14px] text-text-primary outline-none focus:border-primary"
         />
         <button
           type="button"
-          disabled={!draft.trim() || sending}
+          disabled={(!draft.trim() && !pendingFile) || sending}
           onClick={() => void send()}
           className="inline-flex h-[42px] w-[42px] items-center justify-center rounded-xl bg-primary text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
         >

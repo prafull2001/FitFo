@@ -47,3 +47,25 @@ export function messageDayKey(value: string | null): string {
   if (!d) return "";
   return d.toDateString();
 }
+
+export function isChatVideoAttachment(
+  attachment: { url: string; content_type?: string },
+  messageType?: string,
+): boolean {
+  return (
+    messageType === "video" ||
+    (attachment.content_type?.startsWith("video/") ?? false) ||
+    /\.(mp4|mov|m4v)(\?|$)/i.test(attachment.url)
+  );
+}
+
+export function isChatImageAttachment(
+  attachment: { url: string; content_type?: string },
+  messageType?: string,
+): boolean {
+  return (
+    messageType === "image" ||
+    (attachment.content_type?.startsWith("image/") ?? false) ||
+    /\.(jpe?g|png|webp|gif|heic|heif)(\?|$)/i.test(attachment.url)
+  );
+}

@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import { VideoView, useVideoPlayer } from "expo-video";
 
 import { Text, TextInput } from "../../components/LocalizedText";
 import { HiddenInputAccessory, hiddenInputAccessoryProps } from "../../components/HiddenInputAccessory";
@@ -22,6 +23,7 @@ import {
   deleteRoomMessage,
   getRoomMessages,
   sendRoomMessage,
+  sendRoomMessageWithMedia,
   setMemberMute,
   type CoachChatMessage,
   type CoachChatRoom,
@@ -29,6 +31,15 @@ import {
   type CoachMuteDuration,
   type CoachSession,
 } from "../../lib/coachApi";
+import {
+  pickAskChatMediaFromLibrary,
+  takeAskChatPhotoFromCamera,
+  type PickedAskChatMedia,
+} from "../../lib/pickAskChatMedia";
+import {
+  ChatMediaPickerModal,
+  type ChatMediaSource,
+} from "../../components/coachhub/ChatMediaPickerModal";
 
 type Theme = ReturnType<typeof getTheme>;
 
@@ -62,6 +73,54 @@ const MUTE_OPTIONS: { label: string; duration: CoachMuteDuration }[] = [
   { label: "Mute forever", duration: "forever" },
 ];
 
+function ChatVideoAttachment({ uri, style }: { uri: string; style: object }) {
+  const player = useVideoPlayer(uri, (instance) => {
+    instance.loop = false;
+  });
+  return (
+    <VideoView
+      player={player}
+      style={style}
+      nativeControls
+      contentFit="cover"
+    />
+  );
+}
+
+function MessageAttachment({
+  attachment,
+  messageType,
+  styles,
+}: {
+  attachment: CoachChatMessage["attachments"][number];
+  messageType: string;
+  styles: ReturnType<typeof createStyles>;
+}) {
+  const isVideo =
+    messageType === "video" ||
+    attachment.content_type?.startsWith("video/") ||
+    /\.(mp4|mov|m4v)(\?|$)/i.test(attachment.url);
+
+  if (isVideo) {
+    return <ChatVideoAttachment uri={attachment.url} style={styles.attachmentVideo} />;
+  }
+
+  const isImage =
+    messageType === "image" ||
+    attachment.content_type?.startsWith("image/") ||
+    /\.(jpe?g|png|webp|gif|heic|heif)(\?|$)/i.test(attachment.url);
+
+  if (isImage) {
+    return <Image source={{ uri: attachment.url }} style={styles.attachment} />;
+  }
+
+  return (
+    <Text style={styles.msgText}>
+      📎 {attachment.filename || "Attachment"}
+    </Text>
+  );
+}
+
 /**
  * Coach's native view of a shared room (announcements/general/ask) with
  * moderation: long-press a message to delete it or mute its author.
@@ -80,9 +139,12 @@ export function CoachRoomChatScreen({
   const [messages, setMessages] = useState<CoachChatMessage[]>([]);
   const [meId, setMeId] = useState<string>("");
   const [mutes, setMutes] = useState<CoachMemberMute[]>([]);
+  const [allowUploads, setAllowUploads] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [pendingMedia, setPendingMedia] = useState<PickedAskChatMedia | null>(null);
+  const [mediaPickerVisible, setMediaPickerVisible] = useState(false);
   const [sending, setSending] = useState(false);
 
   const mutedClientIds = useMemo(
@@ -98,6 +160,7 @@ export function CoachRoomChatScreen({
         setMeId(thread.current_user_id);
         setMessages(thread.messages);
         setMutes(thread.member_mutes ?? []);
+        setAllowUploads(thread.allow_uploads);
         setError(null);
       } catch (err) {
         if (initial) {
@@ -123,20 +186,40 @@ export function CoachRoomChatScreen({
 
   const send = async () => {
     const text = draft.trim();
-    if (!text || sending) return;
+    if ((!text && !pendingMedia) || sending) return;
     setSending(true);
+    const savedDraft = draft;
+    const savedMedia = pendingMedia;
     setDraft("");
+    setPendingMedia(null);
     try {
-      const message = await sendRoomMessage(session.token, room.id, text);
+      const message = savedMedia
+        ? await sendRoomMessageWithMedia(session.token, room.id, text, savedMedia)
+        : await sendRoomMessage(session.token, room.id, text);
       setMessages((prev) => [...prev, message]);
       setError(null);
     } catch (err) {
-      setDraft(text); // restore so the coach doesn't lose the message
+      setDraft(savedDraft);
+      if (savedMedia) setPendingMedia(savedMedia);
       setError(err instanceof CoachApiError ? err.message : "Couldn’t send. Try again.");
     } finally {
       setSending(false);
     }
   };
+
+  const chooseMedia = () => {
+    setMediaPickerVisible(true);
+  };
+
+  const handleMediaSource = (source: ChatMediaSource) => {
+    setMediaPickerVisible(false);
+    const pick = source === "library" ? pickAskChatMediaFromLibrary : takeAskChatPhotoFromCamera;
+    void pick().then((picked) => {
+      if (picked) setPendingMedia(picked);
+    });
+  };
+
+  const canSend = Boolean(draft.trim() || pendingMedia);
 
   const removeMessage = useCallback(
     (message: CoachChatMessage) => {
@@ -326,15 +409,14 @@ export function CoachRoomChatScreen({
                       pressed ? styles.bubblePressed : null,
                     ]}
                   >
-                    {m.attachments.map((a) =>
-                      a.content_type.startsWith("image/") ? (
-                        <Image key={a.id} source={{ uri: a.url }} style={styles.attachment} />
-                      ) : (
-                        <Text key={a.id} style={[styles.msgText, mine ? styles.msgTextMine : null]}>
-                          📎 {a.filename || "Attachment"}
-                        </Text>
-                      ),
-                    )}
+                    {m.attachments.map((a) => (
+                      <MessageAttachment
+                        key={a.id}
+                        attachment={a}
+                        messageType={m.message_type}
+                        styles={styles}
+                      />
+                    ))}
                     {m.content ? (
                       <Text style={[styles.msgText, mine ? styles.msgTextMine : null]}>{m.content}</Text>
                     ) : null}
@@ -351,23 +433,63 @@ export function CoachRoomChatScreen({
 
       {error && messages.length > 0 ? <Text style={styles.inlineError}>{error}</Text> : null}
 
+      {pendingMedia ? (
+        <View style={styles.pendingMediaRow}>
+          {pendingMedia.kind === "video" ? (
+            <View style={styles.pendingVideoBadge}>
+              <Ionicons name="videocam" size={18} color={theme.colors.textPrimary} />
+            </View>
+          ) : (
+            <Image source={{ uri: pendingMedia.uri }} style={styles.pendingThumb} />
+          )}
+          <Text style={styles.pendingLabel}>
+            {pendingMedia.kind === "video" ? "Form video attached" : "Photo attached"}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Remove attachment"
+            onPress={() => setPendingMedia(null)}
+            style={styles.pendingRemove}
+          >
+            <Ionicons name="close" size={16} color={theme.colors.textSecondary} />
+          </Pressable>
+        </View>
+      ) : null}
+
       <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom + 16, 28) }]}>
+        {allowUploads ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Add photo or video"
+            disabled={sending}
+            onPress={chooseMedia}
+            style={styles.attachButton}
+          >
+            <Ionicons name="image-outline" size={20} color={theme.colors.textSecondary} />
+          </Pressable>
+        ) : null}
         <TextInput
           {...hiddenInputAccessoryProps()}
           keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
           multiline
           onChangeText={setDraft}
-          placeholder={room.room_type === "announcement" ? "Post an announcement…" : "Message…"}
+          placeholder={
+            allowUploads
+              ? "Message or attach a photo or video…"
+              : room.room_type === "announcement"
+                ? "Post an announcement…"
+                : "Message…"
+          }
           placeholderTextColor={theme.colors.textMuted}
           style={styles.input}
           value={draft}
         />
         <Pressable
-          disabled={!draft.trim() || sending}
+          disabled={!canSend || sending}
           onPress={send}
           style={({ pressed }) => [
             styles.sendBtn,
-            !draft.trim() || sending ? styles.sendBtnDisabled : null,
+            !canSend || sending ? styles.sendBtnDisabled : null,
             pressed ? styles.pressed : null,
           ]}
         >
@@ -378,6 +500,12 @@ export function CoachRoomChatScreen({
           )}
         </Pressable>
       </View>
+      <ChatMediaPickerModal
+        visible={mediaPickerVisible}
+        onClose={() => setMediaPickerVisible(false)}
+        onSelect={handleMediaSource}
+        themeMode={themeMode}
+      />
       <HiddenInputAccessory />
     </KeyboardAvoidingView>
   );
@@ -463,6 +591,36 @@ function createStyles(theme: Theme) {
     msgTime: { color: colors.textMuted, fontFamily: F.medium, fontSize: 10 },
     msgTimeMine: { color: colors.background, opacity: 0.8 },
     attachment: { borderRadius: 10, height: 180, width: 220 },
+    attachmentVideo: { backgroundColor: "#111", borderRadius: 10, height: 180, width: 220 },
+    attachButton: {
+      alignItems: "center",
+      borderColor: colors.borderSoft,
+      borderRadius: 20,
+      borderWidth: 1,
+      height: 40,
+      justifyContent: "center",
+      width: 40,
+    },
+    pendingMediaRow: {
+      alignItems: "center",
+      borderTopColor: colors.borderSoft,
+      borderTopWidth: 1,
+      flexDirection: "row",
+      gap: 10,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+    },
+    pendingThumb: { borderRadius: 8, height: 44, width: 44 },
+    pendingVideoBadge: {
+      alignItems: "center",
+      backgroundColor: colors.surface,
+      borderRadius: 8,
+      height: 44,
+      justifyContent: "center",
+      width: 44,
+    },
+    pendingLabel: { color: colors.textSecondary, flex: 1, fontFamily: F.medium, fontSize: 13 },
+    pendingRemove: { padding: 4 },
     composer: {
       alignItems: "flex-end",
       borderTopColor: colors.borderSoft,

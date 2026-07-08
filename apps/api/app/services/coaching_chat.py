@@ -386,6 +386,51 @@ def send_room_message_for_coach(
     text = (content or "").strip()
     if not text:
         raise ValueError("empty_message")
+    return _insert_coach_room_message(coach_id, room_id, content=text)
+
+
+def send_room_message_with_media_for_coach(
+    coach_id: str,
+    room_id: str,
+    *,
+    content: str,
+    media_bytes: bytes,
+    media_filename: str,
+    media_content_type: str,
+) -> Dict[str, Any]:
+    """Post a pic or form video to Ask as the coach."""
+    room = _get_room_for_coach(coach_id, room_id)
+    kind = _room_chat_kind(room)
+    if kind != "ask":
+        raise PermissionError("uploads_not_allowed")
+    media_url = coaching_chat_store.upload_chat_media(
+        coach_id,
+        media_bytes,
+        content_type=media_content_type or "application/octet-stream",
+        filename=media_filename,
+    )
+    clean_content = (content or "").strip()
+    if not clean_content and not media_url:
+        raise ValueError("empty_message")
+    return _insert_coach_room_message(
+        coach_id,
+        room_id,
+        content=clean_content,
+        media_url=media_url,
+        media_type=media_content_type if media_url else None,
+        media_filename=media_filename if media_url else None,
+    )
+
+
+def _insert_coach_room_message(
+    coach_id: str,
+    room_id: str,
+    *,
+    content: str,
+    media_url: Optional[str] = None,
+    media_type: Optional[str] = None,
+    media_filename: Optional[str] = None,
+) -> Dict[str, Any]:
     room = _get_room_for_coach(coach_id, room_id)
     kind = _room_chat_kind(room)
     if kind not in coaching_chat_store.CHAT_KINDS:
@@ -396,7 +441,10 @@ def send_room_message_for_coach(
         kind=kind,
         client_id=client_id,
         sender_is_coach=True,
-        content=text,
+        content=content,
+        media_url=media_url,
+        media_type=media_type,
+        media_filename=media_filename,
     )
     message = coaching_chat_store.to_chat_messages([row], coach_id=coach_id)[0]
     formatted = format_chat_message(message)
@@ -407,10 +455,11 @@ def send_room_message_for_coach(
             coach_id=str(coach_id),
             chat_kind=kind,
             author_name=_coach_chat_display_name(_coach_row(coach_id)),
-            content=text,
+            content=content,
             message_id=str(formatted.get("id") or ""),
             sender_is_coach=True,
             client_id=client_id,
+            has_attachments=bool(media_url),
         )
     except Exception:  # noqa: BLE001 — never fail the send
         pass
