@@ -18,7 +18,9 @@ from app.services.engagement_notifications import (
     SIGNUP_MILESTONE_WINDOWS,
     EngagementMessage,
 )
+from app.services.push_send_window import is_local_daytime
 from app.services.supabase_db import (
+    get_profile_timezone,
     list_expo_push_tokens_for_user,
     list_profile_ids_created_between,
     list_user_ids_with_push_tokens,
@@ -79,8 +81,17 @@ def _record_send(
         _LOG.warning("engagement: failed to write notification_log user=%s: %s", user_id, exc)
 
 
-def _send_engagement_message(*, user_id: str, message: EngagementMessage) -> bool:
+def _send_engagement_message(
+    *,
+    user_id: str,
+    message: EngagementMessage,
+    now: datetime,
+) -> bool:
     if _already_sent(user_id=user_id, kind=message.kind):
+        return False
+
+    profile_tz = get_profile_timezone(user_id)
+    if not is_local_daytime(moment=now, timezone_name=profile_tz):
         return False
 
     tokens = list_expo_push_tokens_for_user(user_id)
@@ -136,7 +147,7 @@ def _fire_signup_milestone(
     for user_id in candidates:
         ctx = user_activity.build_engagement_context(user_id)
         message = builder(ctx)
-        if _send_engagement_message(user_id=user_id, message=message):
+        if _send_engagement_message(user_id=user_id, message=message, now=now):
             sent += 1
     return sent
 
@@ -169,7 +180,7 @@ def _fire_idle_milestone(
             continue
 
         message = builder(ctx)
-        if _send_engagement_message(user_id=user_id, message=message):
+        if _send_engagement_message(user_id=user_id, message=message, now=now):
             sent += 1
     return sent
 

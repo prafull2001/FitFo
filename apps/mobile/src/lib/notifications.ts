@@ -17,7 +17,7 @@ const AUTO_NOTIFY_IMPORTS_STORAGE_KEY = "@fitfo:auto-notify-imports";
 
 // Fallback reminder times when a scheduled workout has no time-of-day set.
 const DAY_BEFORE_REMINDER_HOUR_24H = 19;
-const DAY_OF_REMINDER_HOUR_24H = 7;
+const DAY_OF_REMINDER_HOUR_24H = 12;
 
 // Expo local notifications on Android require a channel. Without one, scheduled
 // notifications can be created but never visibly delivered.
@@ -28,6 +28,15 @@ const REMINDER_NOTIFICATION_CHANNEL_ID = "default";
 const REMINDER_NOTIFICATION_CHANNEL_NAME = "Fitfo workout reminders";
 
 let permissionState: "unknown" | "granted" | "denied" = "unknown";
+
+function getDeviceTimezone(): string | undefined {
+  try {
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone?.trim();
+    return timezone || undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 type NotificationMap = Record<string, string[]>;
 
@@ -88,7 +97,7 @@ function askUserBeforeSystemPrompt(): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
     Alert.alert(
       "Turn on Fitfo alerts?",
-        "Fitfo sends local alerts: reminders the evening before and morning of each workout you schedule, a quick ping when an imported workout finishes building, and, if your calendar has no upcoming workouts, a gentle nudge after 24 hours to schedule your next session. No marketing, no ads. You can turn them off anytime in iOS Settings.",
+        "Fitfo sends local alerts: reminders the evening before and around midday on each workout you schedule, a quick ping when an imported workout finishes building, and, if your calendar has no upcoming workouts, a gentle nudge after 24 hours to schedule your next session. No marketing, no ads. You can turn them off anytime in iOS Settings.",
       [
         {
           text: "Not now",
@@ -177,7 +186,7 @@ export async function requestNotificationPermissionForOnboarding(): Promise<bool
     const userAgreed = await new Promise<boolean>((resolve) => {
       Alert.alert(
         "Get workout reminders?",
-        "We'll remind you the evening before and the morning of each workout you schedule, nudge you after 24 hours if nothing is on your calendar, and, if an import takes a bit, let you know when your workout is ready to save. You can turn this off anytime in Settings.",
+        "We'll remind you the evening before and around midday on each workout you schedule, nudge you after 24 hours if nothing is on your calendar, and, if an import takes a bit, let you know when your workout is ready to save. You can turn this off anytime in Settings.",
         [
           { text: "Not now", style: "cancel", onPress: () => resolve(false) },
           { text: "Allow", onPress: () => resolve(true) },
@@ -1101,7 +1110,7 @@ export async function syncExpoPushTokenWithBackend(
     if (!token) {
       return;
     }
-    await registerExpoPushTokenApi(accessToken, token);
+    await registerExpoPushTokenApi(accessToken, token, getDeviceTimezone());
   } catch {
     // Missing projectId, Expo Go limitations, etc.
   }

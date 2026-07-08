@@ -292,22 +292,23 @@ IDLE_MILESTONE_BUILDERS = {
 }
 
 # (kind, min_hours_after_signup, max_hours_after_signup)
+# Max windows include extra slack so deferred daytime sends still qualify.
 SIGNUP_MILESTONE_WINDOWS: tuple[tuple[str, float, float], ...] = (
-    ("engagement-welcome", 2, 8),
-    ("engagement-day-1", 20, 28),
-    ("engagement-day-2", 44, 52),
-    ("engagement-day-3", 68, 76),
-    ("engagement-day-5", 116, 124),
-    ("engagement-day-7", 164, 172),
-    ("engagement-day-10", 236, 244),
-    ("engagement-day-14", 332, 340),
-    ("engagement-day-21", 500, 508),
-    ("engagement-day-30", 716, 724),
+    ("engagement-welcome", 2, 32),
+    ("engagement-day-1", 20, 52),
+    ("engagement-day-2", 44, 76),
+    ("engagement-day-3", 68, 100),
+    ("engagement-day-5", 116, 148),
+    ("engagement-day-7", 164, 196),
+    ("engagement-day-10", 236, 268),
+    ("engagement-day-14", 332, 364),
+    ("engagement-day-21", 500, 532),
+    ("engagement-day-30", 716, 748),
 )
 
 # (kind, idle_days, window_hours)
 IDLE_MILESTONE_WINDOWS: tuple[tuple[str, int, float], ...] = (
-    ("engagement-idle-3d", 3, 12),
-    ("engagement-idle-7d", 7, 12),
-    ("engagement-idle-14d", 14, 12),
+    ("engagement-idle-3d", 3, 36),
+    ("engagement-idle-7d", 7, 36),
+    ("engagement-idle-14d", 14, 36),
 )

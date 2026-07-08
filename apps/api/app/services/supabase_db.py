@@ -403,7 +403,12 @@ def merge_provider_meta(existing: Optional[Dict[str, Any]], updates: Dict[str, A
     return base
 
 
-def upsert_expo_push_token(user_id: str, expo_push_token: str) -> None:
+def upsert_expo_push_token(
+    user_id: str,
+    expo_push_token: str,
+    *,
+    timezone: str | None = None,
+) -> None:
     """Register or refresh an Expo push token for this profile."""
     supa = get_supabase()
     token = (expo_push_token or "").strip()
@@ -422,14 +427,50 @@ def upsert_expo_push_token(user_id: str, expo_push_token: str) -> None:
         supa.table("user_push_tokens").update({"updated_at": patch_time}).eq(
             "user_id", user_id
         ).eq("expo_push_token", token).execute()
+    else:
+        supa.table("user_push_tokens").insert(
+            {
+                "user_id": user_id,
+                "expo_push_token": token,
+                "updated_at": patch_time,
+            }
+        ).execute()
+
+    if timezone:
+        update_profile_timezone(user_id, timezone)
+
+
+def update_profile_timezone(user_id: str, timezone_name: str) -> None:
+    """Persist the user's IANA timezone for local-time push scheduling."""
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    raw = (timezone_name or "").strip()
+    if not raw or len(raw) > 64:
         return
-    supa.table("user_push_tokens").insert(
-        {
-            "user_id": user_id,
-            "expo_push_token": token,
-            "updated_at": patch_time,
-        }
-    ).execute()
+    try:
+        ZoneInfo(raw)
+    except (ZoneInfoNotFoundError, KeyError):
+        return
+
+    supa = get_supabase()
+    supa.table("profiles").update(
+        {"timezone": raw, "updated_at": _utc_now_iso()}
+    ).eq("id", user_id).execute()
+
+
+def get_profile_timezone(user_id: str) -> Optional[str]:
+    supa = get_supabase()
+    result = (
+        supa.table("profiles")
+        .select("timezone")
+        .eq("id", user_id)
+        .limit(1)
+        .execute()
+    )
+    if not result.data:
+        return None
+    value = result.data[0].get("timezone")
+    return value.strip() if isinstance(value, str) and value.strip() else None
 
 
 def list_expo_push_tokens_for_user(user_id: str) -> List[str]:

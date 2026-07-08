@@ -1200,15 +1200,19 @@ export async function syncRevenueCatUser(
   });
 }
 
-/** Register device for server-driven "import ready" push notifications. */
+/** Register device for server-driven push notifications. */
 export async function registerExpoPushToken(
   accessToken: string,
   expoPushToken: string,
+  timezone?: string,
 ): Promise<{ ok: boolean }> {
   return request<{ ok: boolean }>("/auth/expo-push-token", {
     method: "POST",
     accessToken,
-    body: JSON.stringify({ expo_push_token: expoPushToken }),
+    body: JSON.stringify({
+      expo_push_token: expoPushToken,
+      ...(timezone ? { timezone } : {}),
+    }),
   });
 }
 

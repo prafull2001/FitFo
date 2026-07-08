@@ -255,3 +255,58 @@ def test_activation_funnel_and_acquisition():
     assert channels["organic"] == 1
     assert acquisition["attributed_users"] == 2
     assert acquisition["referral_codes"][0]["key"] == "ARJUN-7QK2"
+
+
+def test_activation_intel_timing_and_segments():
+    rows = {
+        "profiles": [
+            _profile("fast", 10),
+            _profile("slow", 10),
+            _profile("ghost", 10),
+        ],
+        "onboarding": [
+            {
+                "user_id": "fast",
+                "experience_level": "beginner",
+                "goals": ["build_muscle"],
+                "training_split": "ppl",
+                "days_per_week": 4,
+            },
+            {
+                "user_id": "slow",
+                "experience_level": "advanced",
+                "goals": ["lose_fat"],
+                "training_split": "full_body",
+                "days_per_week": 3,
+            },
+        ],
+        "workouts": [
+            {
+                "user_id": "fast",
+                "completed_at": (NOW - timedelta(days=10, hours=12)).isoformat(),
+                "created_at": (NOW - timedelta(days=10, hours=12)).isoformat(),
+            },
+            {
+                "user_id": "slow",
+                "completed_at": (NOW - timedelta(days=3)).isoformat(),
+                "created_at": (NOW - timedelta(days=3)).isoformat(),
+            },
+        ],
+        "saved_workouts": [{"user_id": "fast"}],
+        "referrals": [],
+        "revenuecat": [],
+        "subscriptions": [],
+    }
+    insights = build_audience_insights(rows, now=NOW)
+    intel = insights["activation_intel"]
+
+    assert intel["north_star"]["activation_rate"] == 66.7
+    assert intel["north_star"]["onboarded_never_worked_out"] == 0
+    assert intel["never_started"]["count"] == 1
+    assert intel["leaks"][0]["lost"] >= 1
+    by_exp = {
+        row["key"]: row["activation_rate"]
+        for row in intel["activation_by_segment"]["experience"]
+    }
+    assert by_exp["beginner"] == 100.0
+    assert by_exp["advanced"] == 100.0

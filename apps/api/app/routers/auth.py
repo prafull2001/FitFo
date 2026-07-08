@@ -1664,7 +1664,11 @@ def register_expo_push_token(
 ) -> RegisterExpoPushTokenResponse:
     """Persist Expo push token so the API can notify when imports finish."""
     try:
-        supabase_db.upsert_expo_push_token(profile_id, body.expo_push_token)
+        supabase_db.upsert_expo_push_token(
+            profile_id,
+            body.expo_push_token,
+            timezone=body.timezone,
+        )
         return RegisterExpoPushTokenResponse(ok=True)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

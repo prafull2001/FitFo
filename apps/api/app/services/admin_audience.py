@@ -297,6 +297,395 @@ def _acquisition_channel(
     return "organic"
 
 
+def _acquisition_channel(
+    profile: dict[str, Any],
+    *,
+    referred_user_ids: set[str],
+) -> str:
+    uid = str(profile.get("id") or "")
+    if profile.get("creator_pass_redeemed_at") or profile.get("creator_pass_code"):
+        return "creator_pass"
+    if profile.get("creator_code_trial_code"):
+        return "creator_code"
+    if uid and uid in referred_user_ids:
+        return "referral"
+    return "organic"
+
+
+def _pct(part: int, whole: int) -> float:
+    return round((part / whole) * 100, 1) if whole else 0.0
+
+
+def _median(values: list[float]) -> Optional[float]:
+    if not values:
+        return None
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    if len(ordered) % 2:
+        return round(ordered[mid], 1)
+    return round((ordered[mid - 1] + ordered[mid]) / 2, 1)
+
+
+_TIME_TO_FIRST_ORDER = [
+    ("within_24h", "Same day / <24h"),
+    ("day_1_3", "1–3 days"),
+    ("day_4_7", "4–7 days"),
+    ("week_2", "8–14 days"),
+    ("week_3_4", "15–30 days"),
+    ("after_30d", "30+ days"),
+    ("never", "Never activated"),
+]
+
+
+def _time_to_first_bucket(delta: timedelta) -> str:
+    hours = delta.total_seconds() / 3600
+    if hours <= 24:
+        return "within_24h"
+    days = delta.total_seconds() / 86400
+    if days <= 3:
+        return "day_1_3"
+    if days <= 7:
+        return "day_4_7"
+    if days <= 14:
+        return "week_2"
+    if days <= 30:
+        return "week_3_4"
+    return "after_30d"
+
+
+def _segment_activation_rows(
+    segment_users: dict[str, set[str]],
+    workouts_per_user: Counter,
+    *,
+    order: Optional[list[str]] = None,
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    keys = order if order is not None else sorted(segment_users.keys())
+    for key in keys:
+        user_ids = segment_users.get(key) or set()
+        users = len(user_ids)
+        activated = sum(1 for uid in user_ids if workouts_per_user.get(uid, 0) >= 1)
+        rows.append(
+            {
+                "key": key,
+                "users": users,
+                "activated": activated,
+                "activation_rate": _pct(activated, users),
+            }
+        )
+    rows.sort(key=lambda row: (-row["activation_rate"], -row["users"], row["key"]))
+    return rows
+
+
+def _top_onboarding_traits(
+    user_ids: set[str],
+    onboarding_by_user: dict[str, dict[str, Any]],
+    *,
+    field: str,
+    multi: bool = False,
+    limit: int = 5,
+) -> list[dict[str, Any]]:
+    counter: Counter = Counter()
+    for uid in user_ids:
+        row = onboarding_by_user.get(uid)
+        if not row:
+            continue
+        if multi:
+            values = row.get(field)
+            if isinstance(values, str):
+                values = [part.strip() for part in values.split(",") if part.strip()]
+            if isinstance(values, list):
+                for value in values:
+                    if isinstance(value, str) and value.strip():
+                        counter[value.strip()] += 1
+            continue
+        value = row.get(field)
+        if isinstance(value, str) and value.strip():
+            counter[value.strip()] += 1
+        elif isinstance(value, (int, float)) and not multi:
+            counter[str(int(value))] += 1
+    return [{"key": key, "count": count} for key, count in counter.most_common(limit)]
+
+
+def _build_activation_intel(
+    *,
+    profiles: list[dict[str, Any]],
+    onboarding_rows: list[dict[str, Any]],
+    workouts_per_user: Counter,
+    workout_rows: list[dict[str, Any]],
+    users_with_saved_plan: set[str],
+    referred_user_ids: set[str],
+    total_users: int,
+    onboarded_users: int,
+    activated_users: int,
+    second_workout_users: int,
+    plan_generated_users: int,
+    funnel_counts: dict[str, int],
+    now: datetime,
+) -> dict[str, Any]:
+    signup_at: dict[str, datetime] = {}
+    for profile in profiles:
+        uid = str(profile.get("id") or "")
+        moment = _parse_dt(profile.get("created_at"))
+        if uid and moment:
+            signup_at[uid] = moment
+
+    first_workout_at: dict[str, datetime] = {}
+    for row in workout_rows:
+        uid = str(row.get("user_id") or "")
+        moment = _parse_dt(row.get("completed_at")) or _parse_dt(row.get("created_at"))
+        if not uid or moment is None:
+            continue
+        current = first_workout_at.get(uid)
+        if current is None or moment < current:
+            first_workout_at[uid] = moment
+
+    onboarding_by_user: dict[str, dict[str, Any]] = {
+        str(row.get("user_id") or ""): row
+        for row in onboarding_rows
+        if row.get("user_id")
+    }
+    onboarded_ids = set(onboarding_by_user.keys())
+
+    time_to_first_counter: Counter = Counter()
+    hours_to_first: list[float] = []
+    activated_within_24h = 0
+    activated_within_7d = 0
+
+    for uid, signed_up in signup_at.items():
+        first = first_workout_at.get(uid)
+        if first is None:
+            time_to_first_counter["never"] += 1
+            continue
+        delta = first - signed_up
+        if delta.total_seconds() < 0:
+            delta = timedelta(0)
+        bucket = _time_to_first_bucket(delta)
+        time_to_first_counter[bucket] += 1
+        hours_to_first.append(delta.total_seconds() / 3600)
+        if delta <= timedelta(hours=24):
+            activated_within_24h += 1
+        if delta <= timedelta(days=7):
+            activated_within_7d += 1
+
+    onboarded_never_worked = sum(
+        1
+        for uid in onboarded_ids
+        if workouts_per_user.get(uid, 0) == 0 and uid in signup_at
+    )
+    never_onboarded = max(total_users - onboarded_users, 0)
+
+    leaks = [
+        {
+            "key": "signup_to_onboarding",
+            "label": "Signup → onboarding",
+            "entered": funnel_counts["signed_up"],
+            "converted": funnel_counts["onboarded"],
+            "lost": max(funnel_counts["signed_up"] - funnel_counts["onboarded"], 0),
+            "conversion_rate": _pct(
+                funnel_counts["onboarded"], funnel_counts["signed_up"]
+            ),
+        },
+        {
+            "key": "onboarding_to_plan",
+            "label": "Onboarding → saved plan",
+            "entered": funnel_counts["onboarded"],
+            "converted": funnel_counts["plan_generated"],
+            "lost": max(funnel_counts["onboarded"] - funnel_counts["plan_generated"], 0),
+            "conversion_rate": _pct(
+                funnel_counts["plan_generated"], funnel_counts["onboarded"]
+            ),
+        },
+        {
+            "key": "plan_to_first_workout",
+            "label": "Saved plan → first workout",
+            "entered": funnel_counts["plan_generated"],
+            "converted": funnel_counts["first_workout_completed"],
+            "lost": max(
+                funnel_counts["plan_generated"] - funnel_counts["first_workout_completed"],
+                0,
+            ),
+            "conversion_rate": _pct(
+                funnel_counts["first_workout_completed"],
+                funnel_counts["plan_generated"],
+            ),
+        },
+        {
+            "key": "first_to_second_workout",
+            "label": "First workout → second workout",
+            "entered": funnel_counts["first_workout_completed"],
+            "converted": funnel_counts["second_workout_completed"],
+            "lost": max(
+                funnel_counts["first_workout_completed"]
+                - funnel_counts["second_workout_completed"],
+                0,
+            ),
+            "conversion_rate": _pct(
+                funnel_counts["second_workout_completed"],
+                funnel_counts["first_workout_completed"],
+            ),
+        },
+    ]
+    leaks.sort(key=lambda row: (-row["lost"], row["key"]))
+
+    experience_users: dict[str, set[str]] = {}
+    goal_users: dict[str, set[str]] = {}
+    split_users: dict[str, set[str]] = {}
+    planned_days_users: dict[str, set[str]] = {}
+    for uid, row in onboarding_by_user.items():
+        if uid not in signup_at:
+            continue
+        experience = row.get("experience_level")
+        if isinstance(experience, str) and experience.strip():
+            experience_users.setdefault(experience.strip(), set()).add(uid)
+        goals = row.get("goals")
+        if isinstance(goals, str):
+            goals = [part.strip() for part in goals.split(",") if part.strip()]
+        if isinstance(goals, list):
+            for goal in goals:
+                if isinstance(goal, str) and goal.strip():
+                    goal_users.setdefault(goal.strip(), set()).add(uid)
+        split = row.get("training_split")
+        if isinstance(split, str) and split.strip():
+            split_users.setdefault(split.strip(), set()).add(uid)
+        days = row.get("days_per_week")
+        if isinstance(days, (int, float)) and 1 <= days <= 7:
+            planned_days_users.setdefault(str(int(days)), set()).add(uid)
+
+    channel_users: dict[str, set[str]] = {}
+    for profile in profiles:
+        uid = str(profile.get("id") or "")
+        if not uid:
+            continue
+        channel = _acquisition_channel(profile, referred_user_ids=referred_user_ids)
+        channel_users.setdefault(channel, set()).add(uid)
+
+    power_ids = {
+        uid for uid, count in workouts_per_user.items() if count >= 10
+    }
+    never_ids = {
+        str(profile.get("id") or "")
+        for profile in profiles
+        if workouts_per_user.get(str(profile.get("id") or ""), 0) == 0
+    }
+    power_workouts = sum(workouts_per_user.get(uid, 0) for uid in power_ids)
+    total_workouts = sum(workouts_per_user.values())
+    activated_counts = [
+        float(workouts_per_user.get(uid, 0))
+        for uid in signup_at
+        if workouts_per_user.get(uid, 0) >= 1
+    ]
+    power_counts = [float(workouts_per_user[uid]) for uid in power_ids]
+
+    cohort_weeks = _trend_week_starts(now)[-8:]
+    cohort_activation: list[dict[str, Any]] = []
+    for week_start in cohort_weeks:
+        week_dt = datetime.fromisoformat(week_start).replace(tzinfo=_INSIGHTS_TZ)
+        week_end = week_dt + timedelta(days=7)
+        cohort_ids = [
+            uid
+            for uid, signed_up in signup_at.items()
+            if week_dt <= signed_up.astimezone(_INSIGHTS_TZ) < week_end
+        ]
+        activated_fast = sum(
+            1
+            for uid in cohort_ids
+            if (first := first_workout_at.get(uid)) is not None
+            and first - signup_at[uid] <= timedelta(days=7)
+        )
+        cohort_activation.append(
+            {
+                "week_start": week_start,
+                "signups": len(cohort_ids),
+                "activated_within_7d": activated_fast,
+                "activation_rate": _pct(activated_fast, len(cohort_ids)),
+            }
+        )
+
+    return {
+        "north_star": {
+            "activation_rate": _pct(activated_users, total_users),
+            "activated_users": activated_users,
+            "total_users": total_users,
+            "onboarding_rate": _pct(onboarded_users, total_users),
+            "onboarded_users": onboarded_users,
+            "onboarded_never_worked_out": onboarded_never_worked,
+            "never_onboarded": never_onboarded,
+            "median_hours_to_first_workout": _median(hours_to_first),
+            "pct_first_workout_within_24h": _pct(activated_within_24h, total_users),
+            "pct_first_workout_within_7d": _pct(activated_within_7d, total_users),
+            "second_workout_rate": _pct(second_workout_users, activated_users),
+        },
+        "leaks": leaks,
+        "time_to_first_workout": [
+            {
+                "key": key,
+                "label": label,
+                "count": time_to_first_counter.get(key, 0),
+            }
+            for key, label in _TIME_TO_FIRST_ORDER
+        ],
+        "activation_by_segment": {
+            "experience": _segment_activation_rows(
+                experience_users,
+                workouts_per_user,
+                order=["beginner", "intermediate", "advanced"],
+            ),
+            "goals": _segment_activation_rows(goal_users, workouts_per_user)[:8],
+            "training_split": _segment_activation_rows(split_users, workouts_per_user)[:8],
+            "planned_days": _segment_activation_rows(
+                planned_days_users,
+                workouts_per_user,
+                order=[str(n) for n in range(1, 8)],
+            ),
+            "acquisition_channel": _segment_activation_rows(
+                channel_users,
+                workouts_per_user,
+                order=["organic", "referral", "creator_code", "creator_pass"],
+            ),
+        },
+        "power_users": {
+            "count": len(power_ids),
+            "share_of_users_pct": _pct(len(power_ids), total_users),
+            "share_of_workouts_pct": _pct(power_workouts, total_workouts),
+            "avg_workouts": round(sum(power_counts) / len(power_counts), 1)
+            if power_counts
+            else 0,
+            "median_workouts": _median(power_counts) or 0,
+            "top_goals": _top_onboarding_traits(
+                power_ids, onboarding_by_user, field="goals", multi=True
+            ),
+            "top_splits": _top_onboarding_traits(
+                power_ids, onboarding_by_user, field="training_split"
+            ),
+            "top_experience": _top_onboarding_traits(
+                power_ids, onboarding_by_user, field="experience_level"
+            ),
+        },
+        "never_started": {
+            "count": len(never_ids),
+            "onboarded_count": sum(1 for uid in never_ids if uid in onboarded_ids),
+            "top_goals": _top_onboarding_traits(
+                never_ids, onboarding_by_user, field="goals", multi=True
+            ),
+            "top_experience": _top_onboarding_traits(
+                never_ids, onboarding_by_user, field="experience_level"
+            ),
+        },
+        "cohort_activation": cohort_activation,
+        "engagement_depth": {
+            "avg_workouts_per_activated_user": round(
+                sum(activated_counts) / len(activated_counts), 1
+            )
+            if activated_counts
+            else 0,
+            "median_workouts_per_activated_user": _median(activated_counts) or 0,
+            "workouts_from_power_users": power_workouts,
+            "workouts_from_others": max(total_workouts - power_workouts, 0),
+        },
+    }
+
+
 def build_audience_insights(
     rows: dict[str, list[dict[str, Any]]],
     *,
@@ -524,6 +913,22 @@ def build_audience_insights(
 
     attributed_users = total_users - acquisition_channel_counter.get("organic", 0)
 
+    activation_intel = _build_activation_intel(
+        profiles=profiles,
+        onboarding_rows=onboarding_rows,
+        workouts_per_user=workouts_per_user,
+        workout_rows=workout_rows,
+        users_with_saved_plan=users_with_saved_plan,
+        referred_user_ids=referred_user_ids,
+        total_users=total_users,
+        onboarded_users=onboarded_users,
+        activated_users=activated_users,
+        second_workout_users=second_workout_users,
+        plan_generated_users=plan_generated_users,
+        funnel_counts=funnel_counts,
+        now=now,
+    )
+
     return {
         "available": True,
         "generated_at": now.isoformat(),
@@ -579,6 +984,7 @@ def build_audience_insights(
             "creator_code_trials": _distribution(creator_code_counter)[:12],
             "creator_passes": _distribution(creator_pass_counter)[:12],
         },
+        "activation_intel": activation_intel,
     }
 
 

@@ -9,6 +9,7 @@ import {
   Sparkles,
   Target,
   TrendingUp,
+  Users,
   Zap,
 } from "lucide-react";
 
@@ -68,6 +69,7 @@ interface AudienceInsights {
   timezone_label: string;
   activation_funnel: FunnelStep[];
   acquisition: AcquisitionInsights;
+  activation_intel?: ActivationIntel;
 }
 
 interface FunnelStep {
@@ -85,6 +87,81 @@ interface AcquisitionInsights {
   referral_codes: KeyCount[];
   creator_code_trials: KeyCount[];
   creator_passes: KeyCount[];
+}
+
+interface ActivationSegmentRow {
+  key: string;
+  users: number;
+  activated: number;
+  activation_rate: number;
+}
+
+interface ActivationLeak {
+  key: string;
+  label: string;
+  entered: number;
+  converted: number;
+  lost: number;
+  conversion_rate: number;
+}
+
+interface TimeToFirstRow {
+  key: string;
+  label: string;
+  count: number;
+}
+
+interface CohortActivationRow {
+  week_start: string;
+  signups: number;
+  activated_within_7d: number;
+  activation_rate: number;
+}
+
+interface ProfileTraits {
+  count: number;
+  onboarded_count?: number;
+  share_of_users_pct?: number;
+  share_of_workouts_pct?: number;
+  avg_workouts?: number;
+  median_workouts?: number;
+  top_goals: KeyCount[];
+  top_splits?: KeyCount[];
+  top_experience: KeyCount[];
+}
+
+interface ActivationIntel {
+  north_star: {
+    activation_rate: number;
+    activated_users: number;
+    total_users: number;
+    onboarding_rate: number;
+    onboarded_users: number;
+    onboarded_never_worked_out: number;
+    never_onboarded: number;
+    median_hours_to_first_workout: number | null;
+    pct_first_workout_within_24h: number;
+    pct_first_workout_within_7d: number;
+    second_workout_rate: number;
+  };
+  leaks: ActivationLeak[];
+  time_to_first_workout: TimeToFirstRow[];
+  activation_by_segment: {
+    experience: ActivationSegmentRow[];
+    goals: ActivationSegmentRow[];
+    training_split: ActivationSegmentRow[];
+    planned_days: ActivationSegmentRow[];
+    acquisition_channel: ActivationSegmentRow[];
+  };
+  power_users: ProfileTraits;
+  never_started: ProfileTraits;
+  cohort_activation: CohortActivationRow[];
+  engagement_depth: {
+    avg_workouts_per_activated_user: number;
+    median_workouts_per_activated_user: number;
+    workouts_from_power_users: number;
+    workouts_from_others: number;
+  };
 }
 
 // ── Palette (validated via the dataviz six-checks against #151517) ──────
@@ -240,6 +317,22 @@ function hourLabel(key: string): string {
   if (h < 12) return `${h}a`;
   if (h === 12) return "12p";
   return `${h - 12}p`;
+}
+
+function formatHoursToActivate(hours: number | null | undefined): string {
+  if (hours == null || hours <= 0) return "—";
+  if (hours < 24) return `${Math.round(hours)}h`;
+  if (hours < 168) return `${(hours / 24).toFixed(1)}d`;
+  return `${Math.round(hours / 24)}d`;
+}
+
+function segmentLabel(
+  key: string,
+  labels?: Record<string, string>,
+): string {
+  if (labels?.[key]) return labels[key];
+  if (/^\d+$/.test(key)) return `${key} days / week`;
+  return titleCase(key);
 }
 
 function niceMax(maxValue: number): number {
@@ -946,6 +1039,339 @@ function Columns({
   );
 }
 
+// ── Activation intelligence ───────────────────────────────────────────────
+
+function ActivationRateBars({
+  rows,
+  labels,
+  minUsers = 0,
+}: {
+  rows: ActivationSegmentRow[];
+  labels?: Record<string, string>;
+  minUsers?: number;
+}) {
+  const [tip, setTip] = useState<TooltipState | null>(null);
+  const visible = rows.filter((row) => row.users >= minUsers);
+  if (visible.length === 0) return <EmptyNote />;
+
+  return (
+    <div className="relative space-y-2.5">
+      <ChartTooltip tip={tip} />
+      {visible.map((row) => {
+        const label = segmentLabel(row.key, labels);
+        return (
+          <div
+            key={row.key}
+            tabIndex={0}
+            aria-label={`${label}: ${row.activation_rate}% activation (${fmt(row.activated)} of ${fmt(row.users)})`}
+            className="group flex items-center gap-3 rounded outline-none focus-visible:ring-1 focus-visible:ring-white/30"
+            onPointerMove={(event) => {
+              const host = event.currentTarget.parentElement;
+              if (!host) return;
+              const hostRect = host.getBoundingClientRect();
+              const rowRect = event.currentTarget.getBoundingClientRect();
+              setTip({
+                left: event.clientX - hostRect.left,
+                top: rowRect.top - hostRect.top,
+                title: label,
+                value: `${row.activation_rate}% · ${fmt(row.activated)}/${fmt(row.users)}`,
+                swatch: FUNNEL_HUE,
+              });
+            }}
+            onPointerLeave={() => setTip(null)}
+            onFocus={(event) => {
+              const host = event.currentTarget.parentElement;
+              if (!host) return;
+              const rowRect = event.currentTarget.getBoundingClientRect();
+              const hostRect = host.getBoundingClientRect();
+              setTip({
+                left: rowRect.left - hostRect.left + 120,
+                top: rowRect.top - hostRect.top,
+                title: label,
+                value: `${row.activation_rate}% · ${fmt(row.activated)}/${fmt(row.users)}`,
+                swatch: FUNNEL_HUE,
+              });
+            }}
+            onBlur={() => setTip(null)}
+          >
+            <span className="w-32 shrink-0 truncate text-xs text-text-secondary">
+              {label}
+            </span>
+            <span className="relative h-3.5 flex-1">
+              <span
+                className="absolute inset-y-0 left-0 rounded-r-[4px] transition group-hover:brightness-110"
+                style={{
+                  width: `${Math.max(row.activation_rate, row.activated > 0 ? 1.5 : 0)}%`,
+                  backgroundColor: FUNNEL_HUE,
+                }}
+              />
+            </span>
+            <span className="w-14 shrink-0 text-right text-xs tabular-nums text-text-primary">
+              {row.activation_rate}%
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function LeakTable({ leaks }: { leaks: ActivationLeak[] }) {
+  if (leaks.length === 0) return <EmptyNote />;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-xs">
+        <thead>
+          <tr className="text-left text-[11px] text-text-muted">
+            <th className="pb-2 font-medium">Step</th>
+            <th className="pb-2 text-right font-medium">Entered</th>
+            <th className="pb-2 text-right font-medium">Converted</th>
+            <th className="pb-2 text-right font-medium">Lost</th>
+            <th className="pb-2 text-right font-medium">Rate</th>
+          </tr>
+        </thead>
+        <tbody>
+          {leaks.map((leak) => (
+            <tr key={leak.key} className="border-t border-border-soft/60">
+              <td className="py-2 text-text-secondary">{leak.label}</td>
+              <td className="py-2 text-right tabular-nums text-text-primary">
+                {fmt(leak.entered)}
+              </td>
+              <td className="py-2 text-right tabular-nums text-text-primary">
+                {fmt(leak.converted)}
+              </td>
+              <td className="py-2 text-right tabular-nums text-red-300">
+                {fmt(leak.lost)}
+              </td>
+              <td className="py-2 text-right tabular-nums text-text-primary">
+                {leak.conversion_rate}%
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function ProfileTraitsCard({
+  profile,
+  accent,
+  goalLabels,
+  splitLabels,
+  experienceLabels,
+}: {
+  profile: ProfileTraits;
+  accent: string;
+  goalLabels: Record<string, string>;
+  splitLabels: Record<string, string>;
+  experienceLabels: Record<string, string>;
+}) {
+  if (profile.count <= 0) return <EmptyNote />;
+
+  const statLine = [
+    profile.share_of_users_pct != null
+      ? `${profile.share_of_users_pct}% of users`
+      : null,
+    profile.share_of_workouts_pct != null
+      ? `${profile.share_of_workouts_pct}% of workouts`
+      : null,
+    profile.avg_workouts != null ? `avg ${profile.avg_workouts} workouts` : null,
+    profile.onboarded_count != null
+      ? `${fmt(profile.onboarded_count)} onboarded`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const traitList = (
+    items: KeyCount[],
+    labels?: Record<string, string>,
+  ) =>
+    items.length > 0 ? (
+      <ul className="mt-2 space-y-1">
+        {items.map((row) => (
+          <li
+            key={row.key}
+            className="flex items-center justify-between gap-2 text-xs text-text-secondary"
+          >
+            <span>{labels?.[row.key] ?? titleCase(row.key)}</span>
+            <span className="tabular-nums text-text-primary">{fmt(row.count)}</span>
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <p className="mt-2 text-xs text-text-muted">No onboarding data yet.</p>
+    );
+
+  return (
+    <div>
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-[11px] font-medium uppercase tracking-wide text-text-muted">
+          Total users
+        </p>
+        <p className="text-lg font-semibold tabular-nums" style={{ color: accent }}>
+          {fmt(profile.count)}
+        </p>
+      </div>
+      {statLine ? <p className="mt-1 text-[11px] text-text-muted">{statLine}</p> : null}
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <div>
+          <p className="text-[11px] font-medium uppercase tracking-wide text-text-muted">
+            Top goals
+          </p>
+          {traitList(profile.top_goals, goalLabels)}
+        </div>
+        <div>
+          <p className="text-[11px] font-medium uppercase tracking-wide text-text-muted">
+            Experience
+          </p>
+          {traitList(profile.top_experience, experienceLabels)}
+        </div>
+      </div>
+      {profile.top_splits && profile.top_splits.length > 0 ? (
+        <div className="mt-4">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-text-muted">
+            Top splits
+          </p>
+          {traitList(profile.top_splits, splitLabels)}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function CohortActivationChart({ rows }: { rows: CohortActivationRow[] }) {
+  const { ref, width } = useMeasuredWidth<HTMLDivElement>();
+  const [hover, setHover] = useState<number | null>(null);
+
+  const visible = rows.filter((row) => row.signups > 0);
+  const H = 190;
+  const PAD = { top: 12, right: 16, bottom: 24, left: 34 };
+  const plotW = Math.max(width - PAD.left - PAD.right, 0);
+  const plotH = H - PAD.top - PAD.bottom;
+  const max = 100;
+
+  const x = (i: number) =>
+    PAD.left +
+    (visible.length > 1 ? (i / (visible.length - 1)) * plotW : plotW / 2);
+  const y = (rate: number) => PAD.top + plotH - (rate / max) * plotH;
+
+  const linePath = visible
+    .map((row, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(row.activation_rate).toFixed(1)}`)
+    .join(" ");
+
+  const handleMove = useCallback(
+    (event: React.PointerEvent<SVGRectElement>) => {
+      const rect = event.currentTarget.getBoundingClientRect();
+      const px = event.clientX - rect.left;
+      const idx =
+        visible.length > 1
+          ? Math.round((px / Math.max(plotW, 1)) * (visible.length - 1))
+          : 0;
+      setHover(Math.max(0, Math.min(visible.length - 1, idx)));
+    },
+    [plotW, visible.length],
+  );
+
+  const tip: TooltipState | null =
+    hover !== null && visible[hover]
+      ? {
+          left: x(hover),
+          top: y(visible[hover].activation_rate),
+          title: `Week of ${weekLabel(visible[hover].week_start)}`,
+          value: `${visible[hover].activation_rate}% · ${fmt(visible[hover].activated_within_7d)}/${fmt(visible[hover].signups)} in 7d`,
+          swatch: FUNNEL_HUE,
+        }
+      : null;
+
+  if (visible.length === 0) return <EmptyNote />;
+
+  return (
+    <div ref={ref} className="relative">
+      <ChartTooltip tip={tip} />
+      {width > 0 ? (
+        <svg width={width} height={H} role="img" aria-label="7-day activation rate by signup week">
+          {[0, 25, 50, 75, 100].map((tick) => (
+            <g key={tick}>
+              <line
+                x1={PAD.left}
+                x2={PAD.left + plotW}
+                y1={y(tick)}
+                y2={y(tick)}
+                stroke={tick === 0 ? INK.axis : INK.grid}
+                strokeWidth={1}
+              />
+              <text
+                x={PAD.left - 6}
+                y={y(tick) + 3}
+                textAnchor="end"
+                fontSize={10}
+                fill={INK.muted}
+              >
+                {tick}%
+              </text>
+            </g>
+          ))}
+          {visible.map((row, i) =>
+            i % 2 === 0 ? (
+              <text
+                key={row.week_start}
+                x={x(i)}
+                y={H - 8}
+                textAnchor="middle"
+                fontSize={10}
+                fill={INK.muted}
+              >
+                {weekLabel(row.week_start)}
+              </text>
+            ) : null,
+          )}
+          <path
+            d={linePath}
+            fill="none"
+            stroke={FUNNEL_HUE}
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {hover !== null ? (
+            <>
+              <line
+                x1={x(hover)}
+                x2={x(hover)}
+                y1={PAD.top}
+                y2={PAD.top + plotH}
+                stroke={INK.axis}
+                strokeWidth={1}
+              />
+              <circle
+                cx={x(hover)}
+                cy={y(visible[hover].activation_rate)}
+                r={4}
+                fill={FUNNEL_HUE}
+                stroke={INK.surface}
+                strokeWidth={2}
+              />
+            </>
+          ) : null}
+          <rect
+            x={PAD.left}
+            y={PAD.top}
+            width={plotW}
+            height={plotH}
+            fill="transparent"
+            onPointerMove={handleMove}
+            onPointerLeave={() => setHover(null)}
+          />
+        </svg>
+      ) : (
+        <div style={{ height: H }} />
+      )}
+    </div>
+  );
+}
+
 // ── Highlights (auto-written insights) ───────────────────────────────────
 
 interface Highlight {
@@ -955,6 +1381,7 @@ interface Highlight {
 
 function buildHighlights(data: AudienceInsights): Highlight[] {
   const t = data.totals;
+  const intel = data.activation_intel;
   const items: Highlight[] = [];
 
   if (t.total_users > 0) {
@@ -964,129 +1391,200 @@ function buildHighlights(data: AudienceInsights): Highlight[] {
         <>
           <strong>{pct(t.activated_users, t.total_users)}%</strong> of all users have
           logged at least one workout ({fmt(t.activated_users)} of{" "}
-          {fmt(t.total_users)}). This is the north-star activation metric.
+          {fmt(t.total_users)}). This is the north-star activation metric — optimize
+          everything for this.
         </>
       ),
     });
   }
 
-  const firstWorkoutStep = data.activation_funnel?.find(
-    (step) => step.step === "first_workout_completed",
-  );
-  const secondWorkoutStep = data.activation_funnel?.find(
-    (step) => step.step === "second_workout_completed",
-  );
-  if (firstWorkoutStep && secondWorkoutStep && firstWorkoutStep.count > 0) {
-    items.push({
-      icon: TrendingUp,
-      text: (
-        <>
-          Of users who log a first workout,{" "}
-          <strong>
-            {pct(secondWorkoutStep.count, firstWorkoutStep.count)}%
-          </strong>{" "}
-          come back for a second ({fmt(secondWorkoutStep.count)} of{" "}
-          {fmt(firstWorkoutStep.count)}).
-        </>
-      ),
-    });
+  if (intel) {
+    const topLeak = intel.leaks[0];
+    if (topLeak && topLeak.lost > 0) {
+      items.push({
+        icon: Target,
+        text: (
+          <>
+            Biggest leak: <strong>{topLeak.label}</strong> — {fmt(topLeak.lost)} users
+            lost ({topLeak.conversion_rate}% convert). Fix this step first.
+          </>
+        ),
+      });
+    }
+
+    if (intel.north_star.onboarded_never_worked_out > 0) {
+      items.push({
+        icon: Activity,
+        text: (
+          <>
+            <strong>{fmt(intel.north_star.onboarded_never_worked_out)}</strong> users
+            finished onboarding but never logged a workout — the plan → first session
+            handoff is broken.
+          </>
+        ),
+      });
+    }
+
+    if (intel.north_star.never_onboarded > 0) {
+      items.push({
+        icon: Users,
+        text: (
+          <>
+            <strong>{fmt(intel.north_star.never_onboarded)}</strong> signed up but never
+            finished onboarding ({intel.north_star.onboarding_rate}% onboarding rate).
+          </>
+        ),
+      });
+    }
+
+    const expRows = intel.activation_by_segment.experience.filter(
+      (row) => row.users >= 50,
+    );
+    if (expRows.length >= 2) {
+      const best = expRows[0];
+      const worst = expRows[expRows.length - 1];
+      if (best.activation_rate !== worst.activation_rate) {
+        items.push({
+          icon: TrendingUp,
+          text: (
+            <>
+              <strong>
+                {EXPERIENCE_LABELS[best.key] ?? titleCase(best.key)}
+              </strong>{" "}
+              activates at {best.activation_rate}% vs{" "}
+              <strong>
+                {EXPERIENCE_LABELS[worst.key] ?? titleCase(worst.key)}
+              </strong>{" "}
+              at {worst.activation_rate}% — tailor onboarding and first workout for
+              the weaker segment.
+            </>
+          ),
+        });
+      }
+    }
+
+    const channelRows = intel.activation_by_segment.acquisition_channel.filter(
+      (row) => row.users >= 50,
+    );
+    if (channelRows.length >= 2) {
+      const best = channelRows[0];
+      const worst = channelRows[channelRows.length - 1];
+      if (best.activation_rate !== worst.activation_rate) {
+        items.push({
+          icon: Target,
+          text: (
+            <>
+              Best channel:{" "}
+              <strong>
+                {ACQUISITION_LABELS[best.key] ?? titleCase(best.key)}
+              </strong>{" "}
+              ({best.activation_rate}% activation). Weakest:{" "}
+              <strong>
+                {ACQUISITION_LABELS[worst.key] ?? titleCase(worst.key)}
+              </strong>{" "}
+              ({worst.activation_rate}%).
+            </>
+          ),
+        });
+      }
+    }
+
+    if (intel.power_users.count > 0) {
+      items.push({
+        icon: Flame,
+        text: (
+          <>
+            <strong>{intel.power_users.share_of_users_pct}%</strong> are power users
+            (10+ workouts) but log{" "}
+            <strong>{intel.power_users.share_of_workouts_pct}%</strong> of all workouts
+            — a tiny core drives most training volume.
+          </>
+        ),
+      });
+    }
+
+    if (intel.north_star.median_hours_to_first_workout != null) {
+      items.push({
+        icon: CalendarClock,
+        text: (
+          <>
+            Median time to first workout:{" "}
+            <strong>
+              {formatHoursToActivate(intel.north_star.median_hours_to_first_workout)}
+            </strong>
+            . <strong>{intel.north_star.pct_first_workout_within_24h}%</strong> of all
+            signups activate within 24h;{" "}
+            <strong>{intel.north_star.pct_first_workout_within_7d}%</strong> within 7
+            days.
+          </>
+        ),
+      });
+    }
+
+    const cohorts = intel.cohort_activation.filter((row) => row.signups >= 20);
+    if (cohorts.length >= 2) {
+      const latest = cohorts[cohorts.length - 1];
+      const prev = cohorts[cohorts.length - 2];
+      const delta = latest.activation_rate - prev.activation_rate;
+      items.push({
+        icon: TrendingUp,
+        text: (
+          <>
+            Latest signup cohort ({weekLabel(latest.week_start)}):{" "}
+            <strong>{latest.activation_rate}%</strong> activated within 7 days
+            {delta !== 0 ? (
+              <>
+                {" "}
+                (
+                <strong className={delta >= 0 ? "text-emerald-300" : "text-red-300"}>
+                  {delta >= 0 ? "+" : ""}
+                  {delta} pts
+                </strong>{" "}
+                vs prior week)
+              </>
+            ) : null}
+            .
+          </>
+        ),
+      });
+    }
+
+    if (intel.north_star.second_workout_rate > 0 && t.activated_users > 0) {
+      items.push({
+        icon: TrendingUp,
+        text: (
+          <>
+            Of activated users, <strong>{intel.north_star.second_workout_rate}%</strong>{" "}
+            log a second workout — retention after activation matters too.
+          </>
+        ),
+      });
+    }
+  } else {
+    const firstWorkoutStep = data.activation_funnel?.find(
+      (step) => step.step === "first_workout_completed",
+    );
+    const secondWorkoutStep = data.activation_funnel?.find(
+      (step) => step.step === "second_workout_completed",
+    );
+    if (firstWorkoutStep && secondWorkoutStep && firstWorkoutStep.count > 0) {
+      items.push({
+        icon: TrendingUp,
+        text: (
+          <>
+            Of users who log a first workout,{" "}
+            <strong>
+              {pct(secondWorkoutStep.count, firstWorkoutStep.count)}%
+            </strong>{" "}
+            come back for a second ({fmt(secondWorkoutStep.count)} of{" "}
+            {fmt(firstWorkoutStep.count)}).
+          </>
+        ),
+      });
+    }
   }
 
-  if (data.acquisition && t.total_users > 0) {
-    items.push({
-      icon: Target,
-      text: (
-        <>
-          <strong>{pct(data.acquisition.attributed_users, t.total_users)}%</strong>{" "}
-          of signups have creator or referral attribution (
-          {fmt(data.acquisition.attributed_users)} attributed ·{" "}
-          {fmt(data.acquisition.unattributed_users)} organic).
-        </>
-      ),
-    });
-  }
-
-  if (t.active_users_30d > 0) {
-    items.push({
-      icon: Activity,
-      text: (
-        <>
-          Stickiness is <strong>{pct(t.active_users_7d, t.active_users_30d)}%</strong>{" "}
-          — of the {fmt(t.active_users_30d)} users who trained this month,{" "}
-          {fmt(t.active_users_7d)} also trained this week.
-        </>
-      ),
-    });
-  }
-
-  const topGoal = data.goals[0];
-  if (topGoal && t.onboarded_users > 0) {
-    items.push({
-      icon: Target,
-      text: (
-        <>
-          <strong>{GOAL_LABELS[topGoal.key] ?? titleCase(topGoal.key)}</strong> is the
-          #1 goal — picked by {pct(topGoal.count, t.onboarded_users)}% of onboarded
-          users.
-        </>
-      ),
-    });
-  }
-
-  const peakDay = data.workouts_by_day.reduce(
-    (best, row) => (row.count > best.count ? row : best),
-    { key: "", count: 0 },
-  );
-  const peakHour = data.workouts_by_hour.reduce(
-    (best, row) => (row.count > best.count ? row : best),
-    { key: "", count: 0 },
-  );
-  if (peakDay.count > 0 && peakHour.count > 0) {
-    items.push({
-      icon: CalendarClock,
-      text: (
-        <>
-          Training peaks on <strong>{DAY_FULL[peakDay.key] ?? peakDay.key}s</strong>{" "}
-          around <strong>{hourLabel(peakHour.key)}</strong> ({data.timezone_label}) —
-          plan pushes and drops accordingly.
-        </>
-      ),
-    });
-  }
-
-  const committed = data.days_per_week
-    .filter((row) => parseInt(row.key, 10) >= 4)
-    .reduce((sum, row) => sum + row.count, 0);
-  if (t.onboarded_users > 0 && committed > 0) {
-    items.push({
-      icon: Flame,
-      text: (
-        <>
-          <strong>{pct(committed, t.onboarded_users)}%</strong> plan to train 4+ days a
-          week — a high-intent audience.
-        </>
-      ),
-    });
-  }
-
-  if (t.total_users > 0 && t.new_users_30d + t.new_users_prev_30d > 0) {
-    const delta = t.new_users_30d - t.new_users_prev_30d;
-    items.push({
-      icon: TrendingUp,
-      text: (
-        <>
-          {fmt(t.new_users_30d)} signups in the last 30 days,{" "}
-          <strong className={delta >= 0 ? "text-emerald-300" : "text-red-300"}>
-            {delta >= 0 ? "+" : ""}
-            {fmt(delta)}
-          </strong>{" "}
-          vs the 30 days before.
-        </>
-      ),
-    });
-  }
-
-  return items.slice(0, 6);
+  return items.slice(0, 8);
 }
 
 // ── Page ─────────────────────────────────────────────────────────────────
@@ -1173,7 +1671,7 @@ export default function AdminAudiencePage() {
     <main className={ADMIN_PAGE_MAIN_CLASS}>
       <AdminPageHeader
         title="Audience"
-        description="Who FitFo's users are and how they train — demographics, engagement, and growth, straight from the app database."
+        description="Activation intelligence first — who converts to a first workout, where they leak, and which segments to optimize for."
         actions={
           <div className="flex items-center gap-3">
             {updatedAt ? (
@@ -1256,6 +1754,267 @@ export default function AdminAudiencePage() {
               sub="logged at least 1 workout"
             />
           </section>
+
+          {data.activation_intel ? (
+            <>
+              <section>
+                <h2 className="mb-4 text-[11px] font-bold uppercase tracking-[0.18em] text-text-muted">
+                  Activation intelligence
+                </h2>
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+                  <StatTile
+                    label="Activation rate"
+                    value={`${data.activation_intel.north_star.activation_rate}%`}
+                    sub={`${fmt(data.activation_intel.north_star.activated_users)} of ${fmt(data.activation_intel.north_star.total_users)}`}
+                    accent={FUNNEL_HUE}
+                  />
+                  <StatTile
+                    label="Onboarding rate"
+                    value={`${data.activation_intel.north_star.onboarding_rate}%`}
+                    sub={`${fmt(data.activation_intel.north_star.onboarded_users)} onboarded`}
+                  />
+                  <StatTile
+                    label="Onboarded, no workout"
+                    value={compact(data.activation_intel.north_star.onboarded_never_worked_out)}
+                    sub="finished onboarding, 0 workouts"
+                  />
+                  <StatTile
+                    label="Median time to activate"
+                    value={formatHoursToActivate(
+                      data.activation_intel.north_star.median_hours_to_first_workout,
+                    )}
+                    sub="signup → first workout"
+                  />
+                  <StatTile
+                    label="Activate in 7 days"
+                    value={`${data.activation_intel.north_star.pct_first_workout_within_7d}%`}
+                    sub={`${data.activation_intel.north_star.pct_first_workout_within_24h}% within 24h`}
+                  />
+                  <StatTile
+                    label="Second workout rate"
+                    value={`${data.activation_intel.north_star.second_workout_rate}%`}
+                    sub="of activated users"
+                  />
+                </div>
+              </section>
+
+              <section className="grid gap-4 lg:grid-cols-2">
+                <Card
+                  title="Where users leak"
+                  hint="sorted by users lost"
+                  table={{
+                    columns: ["Step", "Lost"],
+                    rows: data.activation_intel.leaks.map((leak) => [
+                      leak.label,
+                      `${fmt(leak.lost)} (${leak.conversion_rate}% convert)`,
+                    ]),
+                  }}
+                >
+                  <LeakTable leaks={data.activation_intel.leaks} />
+                </Card>
+                <Card
+                  title="Time to first workout"
+                  hint="from signup"
+                  table={{
+                    columns: ["Window", "Users"],
+                    rows: data.activation_intel.time_to_first_workout.map((row) => [
+                      row.label,
+                      fmt(row.count),
+                    ]),
+                  }}
+                >
+                  <BarRows
+                    rows={data.activation_intel.time_to_first_workout.map((row) => ({
+                      key: row.key,
+                      count: row.count,
+                    }))}
+                    labels={Object.fromEntries(
+                      data.activation_intel.time_to_first_workout.map((row) => [
+                        row.key,
+                        row.label,
+                      ]),
+                    )}
+                    color={FUNNEL_HUE}
+                    total={t.total_users}
+                  />
+                </Card>
+              </section>
+
+              <section className="grid gap-4 lg:grid-cols-2">
+                <Card title="Power users" hint="10+ lifetime workouts">
+                  <ProfileTraitsCard
+                    profile={data.activation_intel.power_users}
+                    accent={TIER_COLORS.power}
+                    goalLabels={GOAL_LABELS}
+                    splitLabels={SPLIT_LABELS}
+                    experienceLabels={EXPERIENCE_LABELS}
+                  />
+                </Card>
+                <Card title="Never started" hint="0 lifetime workouts">
+                  <ProfileTraitsCard
+                    profile={data.activation_intel.never_started}
+                    accent={TIER_COLORS.never_started}
+                    goalLabels={GOAL_LABELS}
+                    splitLabels={SPLIT_LABELS}
+                    experienceLabels={EXPERIENCE_LABELS}
+                  />
+                </Card>
+              </section>
+
+              <section className="grid gap-4 lg:grid-cols-2">
+                <Card
+                  title="7-day activation by signup week"
+                  hint="last 8 cohorts"
+                  table={{
+                    columns: ["Week", "7d activation"],
+                    rows: data.activation_intel.cohort_activation.map((row) => [
+                      weekLabel(row.week_start),
+                      `${row.activation_rate}% (${fmt(row.activated_within_7d)}/${fmt(row.signups)})`,
+                    ]),
+                  }}
+                >
+                  <CohortActivationChart rows={data.activation_intel.cohort_activation} />
+                </Card>
+                <Card
+                  title="Engagement depth"
+                  hint="among activated users"
+                  table={{
+                    columns: ["Metric", "Value"],
+                    rows: [
+                      [
+                        "Avg workouts / activated user",
+                        String(data.activation_intel.engagement_depth.avg_workouts_per_activated_user),
+                      ],
+                      [
+                        "Median workouts / activated user",
+                        String(data.activation_intel.engagement_depth.median_workouts_per_activated_user),
+                      ],
+                      [
+                        "Workouts from power users",
+                        fmt(data.activation_intel.engagement_depth.workouts_from_power_users),
+                      ],
+                      [
+                        "Workouts from everyone else",
+                        fmt(data.activation_intel.engagement_depth.workouts_from_others),
+                      ],
+                    ],
+                  }}
+                >
+                  <StackedBar
+                    segments={[
+                      {
+                        key: "power",
+                        label: "Power users (10+)",
+                        count: data.activation_intel.engagement_depth.workouts_from_power_users,
+                        color: TIER_COLORS.power,
+                      },
+                      {
+                        key: "others",
+                        label: "Everyone else",
+                        count: data.activation_intel.engagement_depth.workouts_from_others,
+                        color: TIER_COLORS.sampled,
+                      },
+                    ]}
+                    total={
+                      data.activation_intel.engagement_depth.workouts_from_power_users +
+                      data.activation_intel.engagement_depth.workouts_from_others
+                    }
+                  />
+                </Card>
+              </section>
+
+              <section>
+                <h2 className="mb-4 text-[11px] font-bold uppercase tracking-[0.18em] text-text-muted">
+                  Who activates best
+                </h2>
+                <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  <Card
+                    title="By experience"
+                    hint="activation rate"
+                    table={{
+                      columns: ["Segment", "Rate"],
+                      rows: data.activation_intel.activation_by_segment.experience.map(
+                        (row) => [
+                          EXPERIENCE_LABELS[row.key] ?? titleCase(row.key),
+                          `${row.activation_rate}% (${fmt(row.activated)}/${fmt(row.users)})`,
+                        ],
+                      ),
+                    }}
+                  >
+                    <ActivationRateBars
+                      rows={data.activation_intel.activation_by_segment.experience}
+                      labels={EXPERIENCE_LABELS}
+                    />
+                  </Card>
+                  <Card
+                    title="By acquisition channel"
+                    table={{
+                      columns: ["Channel", "Rate"],
+                      rows: data.activation_intel.activation_by_segment.acquisition_channel.map(
+                        (row) => [
+                          ACQUISITION_LABELS[row.key] ?? titleCase(row.key),
+                          `${row.activation_rate}% (${fmt(row.activated)}/${fmt(row.users)})`,
+                        ],
+                      ),
+                    }}
+                  >
+                    <ActivationRateBars
+                      rows={data.activation_intel.activation_by_segment.acquisition_channel}
+                      labels={ACQUISITION_LABELS}
+                    />
+                  </Card>
+                  <Card
+                    title="By goal"
+                    table={{
+                      columns: ["Goal", "Rate"],
+                      rows: data.activation_intel.activation_by_segment.goals.map((row) => [
+                        GOAL_LABELS[row.key] ?? titleCase(row.key),
+                        `${row.activation_rate}% (${fmt(row.activated)}/${fmt(row.users)})`,
+                      ]),
+                    }}
+                  >
+                    <ActivationRateBars
+                      rows={data.activation_intel.activation_by_segment.goals}
+                      labels={GOAL_LABELS}
+                    />
+                  </Card>
+                  <Card
+                    title="By training split"
+                    table={{
+                      columns: ["Split", "Rate"],
+                      rows: data.activation_intel.activation_by_segment.training_split.map(
+                        (row) => [
+                          SPLIT_LABELS[row.key] ?? titleCase(row.key),
+                          `${row.activation_rate}% (${fmt(row.activated)}/${fmt(row.users)})`,
+                        ],
+                      ),
+                    }}
+                  >
+                    <ActivationRateBars
+                      rows={data.activation_intel.activation_by_segment.training_split}
+                      labels={SPLIT_LABELS}
+                    />
+                  </Card>
+                  <Card
+                    title="By planned days / week"
+                    table={{
+                      columns: ["Days", "Rate"],
+                      rows: data.activation_intel.activation_by_segment.planned_days.map(
+                        (row) => [
+                          `${row.key} days`,
+                          `${row.activation_rate}% (${fmt(row.activated)}/${fmt(row.users)})`,
+                        ],
+                      ),
+                    }}
+                  >
+                    <ActivationRateBars
+                      rows={data.activation_intel.activation_by_segment.planned_days}
+                    />
+                  </Card>
+                </div>
+              </section>
+            </>
+          ) : null}
 
           {/* Auto-written insights */}
           {highlights.length > 0 ? (

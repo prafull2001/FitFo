@@ -22,7 +22,8 @@ from typing import Any, Dict, Mapping, Optional
 
 from app.services import coaching_plan_delivery, expo_push, subscription_state, user_activity
 from app.services.engagement_scheduler import fire_engagement_notifications
-from app.services.supabase_db import list_expo_push_tokens_for_user
+from app.services.push_send_window import is_local_daytime
+from app.services.supabase_db import get_profile_timezone, list_expo_push_tokens_for_user
 
 _LOG = logging.getLogger(__name__)
 
@@ -127,6 +128,13 @@ def fire_trial_pre_charge_reminders() -> int:
             user_id=user_id,
             kind=expo_push.TRIAL_PRE_CHARGE_KIND,
             subscription_state_id=state_id,
+        ):
+            continue
+
+        profile_tz = get_profile_timezone(user_id)
+        if not is_local_daytime(
+            moment=datetime.now(timezone.utc),
+            timezone_name=profile_tz,
         ):
             continue
 

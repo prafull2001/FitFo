@@ -125,6 +125,16 @@ class TrialPreChargeReminderTests(unittest.TestCase):
                 "count_completed_workouts_since",
                 return_value=0,
             ),
+            patch.object(
+                notification_scheduler,
+                "get_profile_timezone",
+                return_value="UTC",
+            ),
+            patch.object(
+                notification_scheduler,
+                "is_local_daytime",
+                return_value=True,
+            ),
         ]
         for p in self._patches:
             p.start()
@@ -219,6 +229,23 @@ class TrialPreChargeReminderTests(unittest.TestCase):
             self.recorder.log_inserts[0]["sent_payload"].get("skipped"),
             "no_push_tokens",
         )
+
+    def test_pre_charge_defers_outside_local_daytime(self) -> None:
+        self.recorder.tokens_by_user["user-1"] = ["ExponentPushToken[abc]"]
+        with patch.object(
+            notification_scheduler.subscription_state,
+            "list_trials_in_pre_charge_window",
+            return_value=[_trial_row()],
+        ), patch.object(
+            notification_scheduler,
+            "is_local_daytime",
+            return_value=False,
+        ):
+            sent = notification_scheduler.fire_trial_pre_charge_reminders()
+
+        self.assertEqual(sent, 0)
+        self.assertEqual(len(self.recorder.push_sends), 0)
+        self.assertEqual(len(self.recorder.log_inserts), 0)
 
 
 class TrialConvertedConfirmationTests(unittest.TestCase):
