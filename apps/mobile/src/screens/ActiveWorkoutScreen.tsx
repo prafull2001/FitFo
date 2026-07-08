@@ -8,7 +8,6 @@ import {
   type SetStateAction,
   } from "react";
 import {
-  Keyboard,
   AppState,
   Linking,
   Platform,
@@ -114,6 +113,8 @@ interface LiveActivityProgress {
 interface RestState {
   targetSeconds: number;
   startedAt: number;
+  /** Monotonic id so each rest period remounts the overlay cleanly. */
+  id: number;
 }
 
 interface ActiveWorkoutScreenProps {
@@ -343,6 +344,7 @@ export function ActiveWorkoutScreen({
   // ── Refs ────────────────────────────────────────────────────────────────────
   const coachRecRequestIdRef = useRef(0);
   const liveActivityLastPayloadRef = useRef<string | null>(null);
+  const restPeriodIdRef = useRef(0);
 
   // ── Reset on new session ────────────────────────────────────────────────────
   useEffect(() => {
@@ -352,6 +354,16 @@ export function ActiveWorkoutScreen({
     setPausedAtWallMs(session.workoutPausedAtWallMs ?? null);
     setPausedAccumulatorMs(session.workoutPausedAccumulatorMs ?? 0);
   }, [session.startedAt]);
+
+  // Keep pause clock aligned when the parent session is reconciled from disk.
+  useEffect(() => {
+    setIsPaused(session.workoutPausedAtWallMs != null);
+    setPausedAtWallMs(session.workoutPausedAtWallMs ?? null);
+    setPausedAccumulatorMs(session.workoutPausedAccumulatorMs ?? 0);
+  }, [
+    session.workoutPausedAccumulatorMs,
+    session.workoutPausedAtWallMs,
+  ]);
 
   useEffect(() => {
     let cancelled = false;
@@ -409,7 +421,15 @@ export function ActiveWorkoutScreen({
       return;
     }
     const id = setInterval(update, 1000);
-    return () => clearInterval(id);
+    const appStateSub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        update();
+      }
+    });
+    return () => {
+      clearInterval(id);
+      appStateSub.remove();
+    };
   }, [session.startedAt, pausedAtWallMs, pausedAccumulatorMs]);
 
   // ── Rest elapsed timer (for Live Activity) ──────────────────────────────────
@@ -452,7 +472,11 @@ export function ActiveWorkoutScreen({
   // pausedAccumulatorMs on resume so the elapsed clock looks continuous.
   const handleRestDone = useCallback(() => {
     setRestState(null);
-  }, []);
+    // Rest is over — resume the workout clock if the athlete had paused mid-rest.
+    if (pausedAtWallMs != null) {
+      resumeWorkoutClock();
+    }
+  }, [pausedAtWallMs, resumeWorkoutClock]);
 
   const handleAdjustRest = useCallback((deltaSeconds: number) => {
     setRestState((current) => {
@@ -667,7 +691,12 @@ export function ActiveWorkoutScreen({
       if (pausedAtWallMs != null) {
         resumeWorkoutClock();
       }
-      setRestState({ targetSeconds: exerciseRestSeconds, startedAt: Date.now() });
+      restPeriodIdRef.current += 1;
+      setRestState({
+        targetSeconds: exerciseRestSeconds,
+        startedAt: Date.now(),
+        id: restPeriodIdRef.current,
+      });
     }
 
     const requestId = ++coachRecRequestIdRef.current;
@@ -922,13 +951,16 @@ export function ActiveWorkoutScreen({
   }, []);
 
   const handleBrowseExercises = useCallback(() => {
+    if (restState) {
+      return;
+    }
     if (!canAddExercise) {
       handleExerciseLimitReached();
       return;
     }
     setShowOverview(false);
     setIsExercisePickerVisible(true);
-  }, [canAddExercise, handleExerciseLimitReached]);
+  }, [canAddExercise, handleExerciseLimitReached, restState]);
 
   useEffect(() => {
     if (
@@ -997,9 +1029,9 @@ export function ActiveWorkoutScreen({
   const C = darkColors;
 
   return (
-    <Pressable
+    <View
       style={[styles.screen, { paddingTop: topInset }]}
-      onPress={Keyboard.dismiss}
+      pointerEvents="box-none"
     >
       <View style={styles.mainColumn}>
       {/* Top bar */}
@@ -1159,7 +1191,7 @@ export function ActiveWorkoutScreen({
       {/* Rest overlay */}
       {restState ? (
         <WorkoutRestOverlay
-          key={restState.startedAt}
+          key={restState.id}
           startedAtMs={restState.startedAt}
           targetSeconds={restState.targetSeconds}
           exerciseName={restExerciseName}
@@ -1376,7 +1408,7 @@ export function ActiveWorkoutScreen({
         visible={warmUpExerciseId != null}
         weightUnit={preferredWeightUnit}
       />
-    </Pressable>
+    </View>
   );
 }
 

@@ -253,16 +253,24 @@ def _unique_claim_code() -> str:
 
 def mint_coaching_claim_code(
     *,
-    coach_id: str,
+    community_id: str,
     email: Optional[str] = None,
-    offer_id: Optional[str] = None,
     notes: Optional[str] = None,
 ) -> dict[str, Any]:
     """Create an unclaimed coaching entitlement with a short app redeem code."""
+    from app.services import coaching_community
+
+    community = coaching_community.get_active_community_by_id(community_id)
+    if not community:
+        raise LookupError("Community not found or not active.")
+
     try:
         supa = get_coaching_supabase()
     except SupabaseNotConfiguredError as exc:
         raise RuntimeError("Coaching database is not configured.") from exc
+
+    coach_id = str(community.get("coach_id") or "")
+    offer_id = community.get("offer_id")
 
     coach = (
         supa.table("coaching_coaches")
@@ -274,21 +282,7 @@ def mint_coaching_claim_code(
         or []
     )
     if not coach:
-        raise LookupError("Coach not found.")
-
-    if offer_id:
-        offer = (
-            supa.table("coaching_offers")
-            .select("id")
-            .eq("id", offer_id)
-            .eq("coach_id", coach_id)
-            .limit(1)
-            .execute()
-            .data
-            or []
-        )
-        if not offer:
-            raise LookupError("Offer not found for this coach.")
+        raise LookupError("Coach not found for this community.")
 
     normalized_email = (email or "").strip().lower()
     if not normalized_email:
@@ -299,6 +293,7 @@ def mint_coaching_claim_code(
 
     payload = {
         "coach_id": coach_id,
+        "community_id": community_id,
         "offer_id": offer_id,
         "email": normalized_email,
         "access_active": True,
@@ -317,6 +312,10 @@ def mint_coaching_claim_code(
     return {
         "entitlement_id": row.get("id"),
         "claim_code": claim_code,
+        "community": {
+            "id": community.get("id"),
+            "name": community.get("name"),
+        },
         "coach": {
             "id": coach_row.get("id"),
             "name": coach_row.get("brand_name") or coach_row.get("name"),
@@ -324,6 +323,7 @@ def mint_coaching_claim_code(
         },
         "email": normalized_email,
         "offer_id": offer_id,
+        "notes": notes,
         "created_at": now,
     }
 
@@ -338,7 +338,7 @@ def list_recent_coaching_claim_codes(*, limit: int = 50) -> list[dict[str, Any]]
     rows = (
         supa.table("coaching_entitlements")
         .select(
-            "id, claim_code, email, coach_id, offer_id, claimed_at, "
+            "id, claim_code, email, coach_id, community_id, offer_id, claimed_at, "
             "profile_id, access_active, status, created_at"
         )
         .not_.is_("claim_code", "null")
@@ -352,7 +352,11 @@ def list_recent_coaching_claim_codes(*, limit: int = 50) -> list[dict[str, Any]]
         return []
 
     coach_ids = sorted({str(row.get("coach_id") or "") for row in rows if row.get("coach_id")})
+    community_ids = sorted(
+        {str(row.get("community_id") or "") for row in rows if row.get("community_id")}
+    )
     coaches: dict[str, dict[str, Any]] = {}
+    communities: dict[str, dict[str, Any]] = {}
     if coach_ids:
         coach_rows = (
             supa.table("coaching_coaches")
@@ -363,11 +367,23 @@ def list_recent_coaching_claim_codes(*, limit: int = 50) -> list[dict[str, Any]]
             or []
         )
         coaches = {str(c["id"]): c for c in coach_rows}
+    if community_ids:
+        community_rows = (
+            supa.table("coaching_communities")
+            .select("id, name")
+            .in_("id", community_ids)
+            .execute()
+            .data
+            or []
+        )
+        communities = {str(c["id"]): c for c in community_rows}
 
     out: list[dict[str, Any]] = []
     for row in rows:
         coach_id = str(row.get("coach_id") or "")
+        community_id = str(row.get("community_id") or "")
         coach = coaches.get(coach_id) or {}
+        community = communities.get(community_id) or {}
         out.append(
             {
                 "entitlement_id": row.get("id"),
@@ -381,6 +397,10 @@ def list_recent_coaching_claim_codes(*, limit: int = 50) -> list[dict[str, Any]]
                 "source": "admin"
                 if str(row.get("email") or "").startswith("admin-code+")
                 else "checkout",
+                "community": {
+                    "id": community_id or None,
+                    "name": community.get("name"),
+                },
                 "coach": {
                     "id": coach_id or None,
                     "name": coach.get("brand_name") or coach.get("name"),

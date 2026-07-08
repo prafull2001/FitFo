@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { Alert } from "react-native";
 
 import {
   FREE_LIMITS,
@@ -32,6 +33,8 @@ const EMPTY_USAGE: FreeUsage = {
 
 export type EntitlementsContextValue = {
   isPro: boolean;
+  /** True while subscription status is still resolving — don't show upgrade prompts yet. */
+  isProLoading: boolean;
   usage: FreeUsage;
   /** True when the user may use the feature now (Pro, or has a free use left). */
   canUse: (feature: FreeFeature) => boolean;
@@ -50,11 +53,13 @@ const EntitlementsContext = createContext<EntitlementsContextValue | null>(null)
 export function EntitlementsProvider({
   children,
   isPro,
+  isProLoading = false,
   userId,
   onPromptUpgrade,
 }: {
   children: ReactNode;
   isPro: boolean;
+  isProLoading?: boolean;
   userId: string | null;
   onPromptUpgrade: (promptKey: string) => void;
 }) {
@@ -82,9 +87,16 @@ export function EntitlementsProvider({
       if (isPro) {
         return;
       }
+      if (isProLoading) {
+        Alert.alert(
+          "Checking subscription",
+          "One moment while we confirm your Fitfo Pro status.",
+        );
+        return;
+      }
       onPromptUpgrade(promptKey);
     },
-    [isPro, onPromptUpgrade],
+    [isPro, isProLoading, onPromptUpgrade],
   );
 
   const consume = useCallback(
@@ -104,8 +116,8 @@ export function EntitlementsProvider({
   );
 
   const value = useMemo<EntitlementsContextValue>(
-    () => ({ isPro, usage, canUse, consume, promptUpgrade }),
-    [isPro, usage, canUse, consume, promptUpgrade],
+    () => ({ isPro, isProLoading, usage, canUse, consume, promptUpgrade }),
+    [isPro, isProLoading, usage, canUse, consume, promptUpgrade],
   );
 
   return (
@@ -126,6 +138,7 @@ export function useEntitlements(): EntitlementsContextValue {
   }
   return {
     isPro: true,
+    isProLoading: false,
     usage: EMPTY_USAGE,
     canUse: () => true,
     consume: () => true,

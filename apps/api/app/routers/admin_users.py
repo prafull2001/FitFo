@@ -1162,6 +1162,80 @@ def review_moderator_application(
     return {"application": rows[0]}
 
 
+_COACH_PARTNER_APPLICATION_SELECT = (
+    "id, full_name, email, phone, instagram, tiktok, youtube, website_url, "
+    "niche, community_size, current_monetization, why_fitfo, community_plan, "
+    "anything_else, agree_terms, status, admin_notes, reviewed_at, reviewed_by, "
+    "user_agent, created_at"
+)
+_COACH_PARTNER_STATUSES = ("new", "reviewing", "approved", "rejected")
+
+
+class CoachPartnerApplicationReviewRequest(BaseModel):
+    status: Literal["new", "reviewing", "approved", "rejected"]
+    admin_notes: Optional[str] = Field(None, max_length=4000)
+    reviewed_by: Optional[str] = Field(None, max_length=200)
+
+
+@router.get(
+    "/coach-partner-applications",
+    dependencies=[Depends(require_admin_users_access)],
+)
+def list_coach_partner_applications(
+    limit: int = Query(200, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+    status: Optional[Literal["new", "reviewing", "approved", "rejected"]] = Query(
+        None
+    ),
+) -> dict[str, Any]:
+    """Coach/creator partner applications from the public /coaching/apply form."""
+    supa = get_supabase()
+    base = supa.table("coach_partner_applications").select(
+        _COACH_PARTNER_APPLICATION_SELECT
+    )
+    if status:
+        base = base.eq("status", status)
+    rows = _safe_rows(
+        base.order("created_at", desc=True).range(offset, offset + limit - 1)
+    )
+    return {
+        "applications": rows,
+        "total": len(rows),
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+@router.patch(
+    "/coach-partner-applications/{application_id}",
+    dependencies=[Depends(require_admin_users_access)],
+)
+def review_coach_partner_application(
+    application_id: str,
+    body: CoachPartnerApplicationReviewRequest,
+) -> dict[str, Any]:
+    """Update review status and admin notes for one coach partner application."""
+    if body.status not in _COACH_PARTNER_STATUSES:
+        raise HTTPException(status_code=422, detail="Invalid status")
+
+    patch: dict[str, Any] = {
+        "status": body.status,
+        "admin_notes": (body.admin_notes or "").strip() or None,
+        "reviewed_at": datetime.now(timezone.utc).isoformat(),
+        "reviewed_by": (body.reviewed_by or "").strip() or None,
+    }
+    rows = _safe_rows(
+        get_supabase()
+        .table("coach_partner_applications")
+        .update(patch)
+        .eq("id", application_id.strip())
+        .select(_COACH_PARTNER_APPLICATION_SELECT)
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="Application not found")
+    return {"application": rows[0]}
+
+
 @router.get("/{user_id}", dependencies=[Depends(require_admin_users_access)])
 def get_user_detail(user_id: str) -> dict[str, Any]:
     supa = get_supabase()

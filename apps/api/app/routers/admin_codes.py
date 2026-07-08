@@ -36,9 +36,8 @@ class ProPassCreateRequest(BaseModel):
 
 
 class CoachingClaimCreateRequest(BaseModel):
-    coach_id: str = Field(..., min_length=8)
+    community_id: str = Field(..., min_length=8)
     email: Optional[str] = Field(default=None, max_length=320)
-    offer_id: Optional[str] = Field(default=None, min_length=8)
     notes: Optional[str] = Field(default=None, max_length=500)
 
 
@@ -112,9 +111,8 @@ def update_code_active(code_id: str, body: CodeActiveRequest) -> dict[str, Any]:
 def create_coaching_claim_code(body: CoachingClaimCreateRequest) -> dict[str, Any]:
     try:
         result = admin_managed_codes.mint_coaching_claim_code(
-            coach_id=body.coach_id,
+            community_id=body.community_id,
             email=body.email,
-            offer_id=body.offer_id,
             notes=body.notes,
         )
     except Exception as exc:

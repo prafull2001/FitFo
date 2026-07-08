@@ -267,12 +267,32 @@ export function ViewPlansScreen({
   };
 
   const isManageVariant = variant === "manage";
-  const currentPlanLabel =
-    currentProductId === REVENUECAT_PRODUCT_IDS.yearly
-      ? "Annual"
-      : currentProductId === REVENUECAT_PRODUCT_IDS.monthly
-        ? "Monthly"
-        : null;
+  const isYearlyCurrent =
+    currentProductId === REVENUECAT_PRODUCT_IDS.yearly;
+  const isMonthlyCurrent =
+    currentProductId === REVENUECAT_PRODUCT_IDS.monthly;
+  const currentPlanLabel = isYearlyCurrent
+    ? "Annual"
+    : isMonthlyCurrent
+      ? "Monthly"
+      : null;
+
+  const manageSubhead = currentPlanLabel
+    ? `You're on ${currentPlanLabel.toLowerCase()}. Apple prorates when you switch.`
+    : "Choose monthly or annual. Apple prorates plan changes.";
+
+  const planActionLabel = (
+    productId: string,
+    fallback: string,
+  ): string => {
+    if (!isManageVariant) {
+      return fallback;
+    }
+    if (productId === REVENUECAT_PRODUCT_IDS.yearly) {
+      return isYearlyCurrent ? "Current plan" : "Switch to annual";
+    }
+    return isMonthlyCurrent ? "Current plan" : "Switch to monthly";
+  };
 
   return (
     <View style={styles.root}>
@@ -305,17 +325,11 @@ export function ViewPlansScreen({
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <Text style={styles.headline}>
-          {isManageVariant
-            ? "Switch your billing period"
-            : getProPitch("generic").title}
+        <Text style={[styles.headline, isManageVariant && styles.headlineManage]}>
+          {isManageVariant ? "Billing" : getProPitch("generic").title}
         </Text>
-        <Text style={styles.subhead}>
-          {isManageVariant
-            ? currentPlanLabel
-              ? `You're on the ${currentPlanLabel.toLowerCase()} plan. Choose the other option to switch through Apple.`
-              : "Choose monthly or annual billing. Apple will prorate any plan change."
-            : getProPitch("generic").subtitle}
+        <Text style={[styles.subhead, isManageVariant && styles.subheadManage]}>
+          {isManageVariant ? manageSubhead : getProPitch("generic").subtitle}
         </Text>
         {!isManageVariant && annualHasIntroTrial ? (
           <Text style={styles.trialTagline}>{proIntroTrialTagline()}</Text>
@@ -326,14 +340,7 @@ export function ViewPlansScreen({
             pitch={getProPitch("generic")}
             themeMode={themeMode}
           />
-        ) : (
-          <View style={styles.socialProof}>
-            <Ionicons color={theme.colors.primary} name="people" size={16} />
-            <Text style={styles.socialProofText}>
-              10,000+ workouts imported · Built for lifters who finish what they save
-            </Text>
-          </View>
-        )}
+        ) : null}
 
         {!isManageVariant ? (
           <View style={styles.urgencyStrip}>
@@ -365,73 +372,148 @@ export function ViewPlansScreen({
           </View>
         ) : null}
 
-        <Text style={styles.sectionLabel}>Pick your plan</Text>
+        {!isManageVariant ? (
+          <Text style={styles.sectionLabel}>Pick your plan</Text>
+        ) : null}
 
-        <View style={styles.plans}>
+        <View style={[styles.plans, isManageVariant && styles.plansManage]}>
           <Pressable
-            disabled={busy}
+            disabled={busy || (isManageVariant && isYearlyCurrent)}
             onPress={() => void handlePurchase(REVENUECAT_PRODUCT_IDS.yearly)}
             style={({ pressed }) => [
               styles.planCard,
-              styles.planCardFeatured,
+              isManageVariant ? styles.planCardManage : styles.planCardFeatured,
+              isManageVariant && isYearlyCurrent && styles.planCardCurrent,
               pressed && styles.planCardPressed,
               busy && styles.planCardDisabled,
             ]}
           >
-            <View style={styles.badgeRow}>
-              <View style={styles.badge}>
-                <Ionicons color={theme.colors.primary} name="flame" size={12} />
-                <Text style={styles.badgeText}>Best value</Text>
-              </View>
-              {priceMeta.savingsPercent != null ? (
-                <View style={styles.savingsPill}>
-                  <Text style={styles.savingsPillText}>
-                    Save {priceMeta.savingsPercent}%
-                  </Text>
+            {!isManageVariant ? (
+              <View style={styles.badgeRow}>
+                <View style={styles.badge}>
+                  <Ionicons color={theme.colors.primary} name="flame" size={12} />
+                  <Text style={styles.badgeText}>Best value</Text>
                 </View>
-              ) : null}
-            </View>
+                {priceMeta.savingsPercent != null ? (
+                  <View style={styles.savingsPill}>
+                    <Text style={styles.savingsPillText}>
+                      Save {priceMeta.savingsPercent}%
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+            ) : isYearlyCurrent ? (
+              <View style={styles.currentBadge}>
+                <Text style={styles.currentBadgeText}>Current</Text>
+              </View>
+            ) : null}
             <Text style={styles.planName}>Annual</Text>
-            <Text style={styles.planPriceLarge}>
+            <Text style={[styles.planPriceLarge, isManageVariant && styles.planPriceManage]}>
               {yearlyPrice ?? MARKETING_ANNUAL_PRICE_LINE}
             </Text>
-            <Text style={styles.planPeriodMuted}>Billed once per year</Text>
-            <Text style={styles.anchorLine}>
-              Just {annualMonthlyEquivLine}/mo equivalent
+            <Text style={styles.planPeriodMuted}>
+              {isManageVariant
+                ? `${annualMonthlyEquivLine}/mo · billed yearly`
+                : "Billed once per year"}
             </Text>
+            {!isManageVariant ? (
+              <Text style={styles.anchorLine}>
+                Just {annualMonthlyEquivLine}/mo equivalent
+              </Text>
+            ) : null}
             {purchasingId === REVENUECAT_PRODUCT_IDS.yearly ? (
-              <ActivityIndicator color={theme.colors.surface} style={styles.planSpinner} />
-            ) : (
-              <View style={styles.planCta}>
-                <Text style={styles.planCtaText}>
-                  {annualHasIntroTrial ? proIntroTrialCtaLabel() : "Subscribe"}
+              <ActivityIndicator
+                color={isManageVariant ? theme.colors.primary : theme.colors.surface}
+                style={styles.planSpinner}
+              />
+            ) : isManageVariant && isYearlyCurrent ? null : (
+              <View
+                style={[
+                  isManageVariant ? styles.planCtaManage : styles.planCta,
+                  isManageVariant &&
+                    !isYearlyCurrent &&
+                    styles.planCtaManagePrimary,
+                ]}
+              >
+                <Text
+                  style={
+                    isManageVariant && !isYearlyCurrent
+                      ? styles.planCtaManagePrimaryText
+                      : isManageVariant
+                        ? styles.planCtaManageText
+                        : styles.planCtaText
+                  }
+                >
+                  {planActionLabel(
+                    REVENUECAT_PRODUCT_IDS.yearly,
+                    annualHasIntroTrial ? proIntroTrialCtaLabel() : "Subscribe",
+                  )}
                 </Text>
-                <Ionicons color={theme.colors.surface} name="arrow-forward" size={17} />
+                {!isManageVariant || !isYearlyCurrent ? (
+                  <Ionicons
+                    color={
+                      isManageVariant && !isYearlyCurrent
+                        ? theme.colors.surface
+                        : isManageVariant
+                          ? theme.colors.primary
+                          : theme.colors.surface
+                    }
+                    name="arrow-forward"
+                    size={16}
+                  />
+                ) : null}
               </View>
             )}
           </Pressable>
 
           <Pressable
-            disabled={busy}
+            disabled={busy || (isManageVariant && isMonthlyCurrent)}
             onPress={() => void handlePurchase(REVENUECAT_PRODUCT_IDS.monthly)}
             style={({ pressed }) => [
               styles.planCard,
-              styles.planCardSecondary,
+              isManageVariant ? styles.planCardManage : styles.planCardSecondary,
+              isManageVariant && isMonthlyCurrent && styles.planCardCurrent,
               pressed && styles.planCardPressed,
               busy && styles.planCardDisabled,
             ]}
           >
+            {isManageVariant && isMonthlyCurrent ? (
+              <View style={styles.currentBadge}>
+                <Text style={styles.currentBadgeText}>Current</Text>
+              </View>
+            ) : null}
             <Text style={styles.planName}>Monthly</Text>
-            <Text style={styles.planPriceLarge}>
+            <Text style={[styles.planPriceLarge, isManageVariant && styles.planPriceManage]}>
               {monthlyPrice ?? MARKETING_MONTHLY_PRICE_LINE}
             </Text>
-            <Text style={styles.planPeriodMuted}>Billed every month · Cancel anytime</Text>
+            <Text style={styles.planPeriodMuted}>
+              {isManageVariant ? "Billed monthly · cancel anytime" : "Billed every month · Cancel anytime"}
+            </Text>
             {purchasingId === REVENUECAT_PRODUCT_IDS.monthly ? (
               <ActivityIndicator color={theme.colors.primary} style={styles.planSpinner} />
-            ) : (
-              <View style={styles.planCtaSecondary}>
-                <Text style={styles.planCtaSecondaryText}>Try monthly</Text>
-                <Ionicons color={theme.colors.primary} name="arrow-forward" size={17} />
+            ) : isManageVariant && isMonthlyCurrent ? null : (
+              <View
+                style={[
+                  isManageVariant ? styles.planCtaManage : styles.planCtaSecondary,
+                  isManageVariant &&
+                    !isMonthlyCurrent &&
+                    styles.planCtaManageOutline,
+                ]}
+              >
+                <Text
+                  style={
+                    isManageVariant
+                      ? isMonthlyCurrent
+                        ? styles.planCtaManageText
+                        : styles.planCtaSecondaryText
+                      : styles.planCtaSecondaryText
+                  }
+                >
+                  {planActionLabel(REVENUECAT_PRODUCT_IDS.monthly, "Try monthly")}
+                </Text>
+                {!isManageVariant || !isMonthlyCurrent ? (
+                  <Ionicons color={theme.colors.primary} name="arrow-forward" size={16} />
+                ) : null}
               </View>
             )}
           </Pressable>
@@ -491,6 +573,16 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingBottom: 36,
       gap: 14,
     },
+    headlineManage: {
+      fontSize: 26,
+      lineHeight: 30,
+      letterSpacing: -0.6,
+    },
+    subheadManage: {
+      fontSize: 15,
+      lineHeight: 22,
+      marginBottom: 4,
+    },
     headline: {
       color: theme.colors.textPrimary,
       fontSize: 30,
@@ -513,27 +605,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
       marginTop: 8,
-    },
-    socialProof: {
-      flexDirection: "row",
-      alignItems: "flex-start",
-      gap: 10,
-      paddingVertical: 10,
-      paddingHorizontal: 12,
-      borderRadius: 14,
-      backgroundColor:
-        theme.mode === "dark" ? "rgba(255, 111, 34, 0.1)" : "rgba(71, 88, 240, 0.08)",
-      borderWidth: 1,
-      borderColor:
-        theme.mode === "dark" ? "rgba(255, 111, 34, 0.22)" : "rgba(71, 88, 240, 0.2)",
-    },
-    socialProofText: {
-      flex: 1,
-      color: theme.colors.textPrimary,
-      fontSize: 13,
-      lineHeight: 19,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
     },
     urgencyStrip: {
       flexDirection: "row",
@@ -597,6 +668,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     plans: {
       gap: 16,
     },
+    plansManage: {
+      gap: 12,
+      marginTop: 4,
+    },
     planCard: {
       borderRadius: 22,
       borderWidth: 1,
@@ -605,6 +680,19 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       padding: 22,
       gap: 6,
       ...theme.shadows.softCard,
+    },
+    planCardManage: {
+      borderRadius: 18,
+      padding: 18,
+      gap: 4,
+      backgroundColor: theme.colors.surface,
+      ...theme.shadows.softCard,
+    },
+    planCardCurrent: {
+      borderColor:
+        theme.mode === "dark" ? "rgba(255, 111, 34, 0.45)" : "rgba(71, 88, 240, 0.4)",
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.04)" : "rgba(71, 88, 240, 0.04)",
     },
     planCardFeatured: {
       borderWidth: 2,
@@ -622,6 +710,23 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     planCardDisabled: {
       opacity: 0.55,
+    },
+    currentBadge: {
+      alignSelf: "flex-start",
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 111, 34, 0.18)" : "rgba(71, 88, 240, 0.12)",
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 999,
+      marginBottom: 2,
+    },
+    currentBadgeText: {
+      color: theme.colors.primary,
+      fontSize: 11,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 0.6,
+      textTransform: "uppercase",
     },
     badgeRow: {
       flexDirection: "row",
@@ -677,6 +782,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "900",
       letterSpacing: -0.6,
     },
+    planPriceManage: {
+      fontSize: 26,
+      letterSpacing: -0.4,
+    },
     planPeriodMuted: {
       color: theme.colors.textSecondary,
       fontSize: 14,
@@ -694,6 +803,37 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     planSpinner: {
       alignSelf: "flex-start",
       marginTop: 8,
+    },
+    planCtaManage: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
+      alignSelf: "stretch",
+      paddingVertical: 12,
+      borderRadius: 14,
+      marginTop: 10,
+    },
+    planCtaManagePrimary: {
+      backgroundColor: theme.colors.primary,
+      ...theme.shadows.primary,
+    },
+    planCtaManageOutline: {
+      borderWidth: 1.5,
+      borderColor: theme.colors.borderSoft,
+      backgroundColor: "transparent",
+    },
+    planCtaManageText: {
+      color: theme.colors.textSecondary,
+      fontSize: 15,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+    },
+    planCtaManagePrimaryText: {
+      color: theme.colors.surface,
+      fontSize: 15,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
     },
     planCta: {
       flexDirection: "row",

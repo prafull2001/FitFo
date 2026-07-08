@@ -9,7 +9,7 @@ import {
 } from "@/components/admin/AdminPageHeader";
 
 const CODES_API = "/api/admin/codes";
-const COACHES_API = "/api/admin/coaching/coaches";
+const COMMUNITIES_API = "/api/admin/coaching/communities";
 
 interface ProCode {
   id: string;
@@ -35,14 +35,14 @@ interface CoachingClaim {
   status: string | null;
   created_at: string | null;
   source: string | null;
+  community: { id: string | null; name: string | null };
   coach: { id: string | null; name: string | null; handle: string | null };
 }
 
-interface CoachOption {
+interface CommunityOption {
   id: string;
-  name?: string | null;
-  brand_name?: string | null;
-  handle?: string | null;
+  name: string;
+  coach?: { id?: string | null; name?: string | null; handle?: string | null };
 }
 
 interface CodesPayload {
@@ -68,7 +68,7 @@ async function copyText(value: string) {
 
 export default function AdminCodesPage() {
   const [data, setData] = useState<CodesPayload | null>(null);
-  const [coaches, setCoaches] = useState<CoachOption[]>([]);
+  const [communities, setCommunities] = useState<CommunityOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -82,7 +82,7 @@ export default function AdminCodesPage() {
   const [passCode, setPassCode] = useState("");
   const [passLabel, setPassLabel] = useState("");
 
-  const [coachId, setCoachId] = useState("");
+  const [communityId, setCommunityId] = useState("");
   const [claimEmail, setClaimEmail] = useState("");
   const [claimNotes, setClaimNotes] = useState("");
 
@@ -90,22 +90,23 @@ export default function AdminCodesPage() {
     setLoading(true);
     setError(null);
     try {
-      const [codesRes, coachesRes] = await Promise.all([
+      const [codesRes, communitiesRes] = await Promise.all([
         fetch(CODES_API, { cache: "no-store" }),
-        fetch(COACHES_API, { cache: "no-store" }),
+        fetch(COMMUNITIES_API, { cache: "no-store" }),
       ]);
       if (!codesRes.ok) {
         throw new Error(`Codes request failed (${codesRes.status})`);
       }
       const payload = (await codesRes.json()) as CodesPayload;
       setData(payload);
-        if (coachesRes.ok) {
-        const coachPayload = await coachesRes.json();
-        const loaded = Array.isArray(coachPayload)
-          ? (coachPayload as CoachOption[])
-          : ((coachPayload as { coaches?: CoachOption[] }).coaches ?? []);
-        setCoaches(loaded);
-        setCoachId((current) => current || loaded[0]?.id || "");
+      if (communitiesRes.ok) {
+        const communityPayload = await communitiesRes.json();
+        const loaded = Array.isArray(communityPayload)
+          ? (communityPayload as CommunityOption[])
+          : ((communityPayload as { communities?: CommunityOption[] }).communities ??
+            []);
+        setCommunities(loaded);
+        setCommunityId((current) => current || loaded[0]?.id || "");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load codes.");
@@ -184,8 +185,8 @@ export default function AdminCodesPage() {
   };
 
   const createCoachingClaim = async () => {
-    if (!coachId) {
-      setError("Pick a coach first.");
+    if (!communityId) {
+      setError("Pick a community first.");
       return;
     }
     setBusy("coaching-claim");
@@ -195,7 +196,7 @@ export default function AdminCodesPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          coach_id: coachId,
+          community_id: communityId,
           email: claimEmail.trim() || null,
           notes: claimNotes.trim() || null,
         }),
@@ -372,21 +373,23 @@ export default function AdminCodesPage() {
             <h2 className="text-sm font-medium text-text-primary">Coaching claim code</h2>
           </div>
           <p className="mb-4 text-xs text-text-muted">
-            Short code the athlete enters in the app under “Have an access code?”
+            Short code the athlete enters in the app under “Have an access code?” Only
+            active communities are listed — codes grant entrance to that community.
           </p>
           <div className="space-y-3">
             <select
-              value={coachId}
-              onChange={(e) => setCoachId(e.target.value)}
+              value={communityId}
+              onChange={(e) => setCommunityId(e.target.value)}
               className="w-full rounded-lg border border-border-soft bg-surface px-3 py-2 text-sm"
             >
-              {coaches.length === 0 ? (
-                <option value="">No coaches loaded</option>
+              {communities.length === 0 ? (
+                <option value="">No active communities</option>
               ) : (
-                coaches.map((coach) => (
-                  <option key={coach.id} value={coach.id}>
-                    {coach.brand_name || coach.name}
-                    {coach.handle ? ` (@${coach.handle})` : ""}
+                communities.map((community) => (
+                  <option key={community.id} value={community.id}>
+                    {community.name}
+                    {community.coach?.name ? ` — ${community.coach.name}` : ""}
+                    {community.coach?.handle ? ` (@${community.coach.handle})` : ""}
                   </option>
                 ))
               )}
@@ -405,7 +408,7 @@ export default function AdminCodesPage() {
             />
             <button
               type="button"
-              disabled={busy === "coaching-claim" || !coachId}
+              disabled={busy === "coaching-claim" || !communityId}
               onClick={() => void createCoachingClaim()}
               className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
             >
@@ -529,6 +532,7 @@ function CoachingClaimTable({ claims }: { claims: CoachingClaim[] }) {
             <thead className="text-text-muted">
               <tr>
                 <th className="py-2 pr-3 font-medium">Code</th>
+                <th className="py-2 pr-3 font-medium">Community</th>
                 <th className="py-2 pr-3 font-medium">Coach</th>
                 <th className="py-2 pr-3 font-medium">Email</th>
                 <th className="py-2 pr-3 font-medium">Claimed</th>
@@ -541,6 +545,9 @@ function CoachingClaimTable({ claims }: { claims: CoachingClaim[] }) {
                 <tr key={row.entitlement_id} className="border-t border-border-soft/70">
                   <td className="py-2 pr-3 font-mono text-text-primary">
                     {row.claim_code}
+                  </td>
+                  <td className="py-2 pr-3 text-text-secondary">
+                    {row.community?.name || "—"}
                   </td>
                   <td className="py-2 pr-3 text-text-secondary">
                     {row.coach?.name || row.coach?.handle || "—"}

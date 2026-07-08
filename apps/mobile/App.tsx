@@ -1448,6 +1448,17 @@ export default function App() {
       if (next === "active" && isAuthReady && accessToken?.trim() && currentUser?.id) {
         void syncExpoPushTokenWithBackend(accessToken);
         void syncGymScheduleNudgeIfNeeded(scheduledWorkoutsRef.current);
+        void revenueCat.refreshCustomerInfo({ silent: true });
+        void (async () => {
+          try {
+            const response = await getCurrentUser(accessToken);
+            setCurrentUser((previous) =>
+              mergeProfilePreservingIdentity(previous, response.profile),
+            );
+          } catch {
+            // Non-fatal: cached profile + RevenueCat still apply.
+          }
+        })();
         if (!isBillingCheckPending && hasProAccess) {
           const userId = currentUser.id;
           void (async () => {
@@ -1508,11 +1519,18 @@ export default function App() {
   ]);
 
   const isAccountBillingBypass = hasBillingBypassForUser(currentUser);
-  const isServerProBypass = currentUser?.fitfo_pro_bypass === true;
+  const isServerProAccess = currentUser?.has_fitfo_pro_access === true;
   const hasProAccess =
     isAccountBillingBypass ||
-    isServerProBypass ||
+    isServerProAccess ||
     revenueCat.hasPro;
+  const isProEntitlementLoading =
+    Boolean(currentUser?.id) &&
+    !isAccountBillingBypass &&
+    !isServerProAccess &&
+    !revenueCat.hasPro &&
+    (revenueCat.isLoading ||
+      (!revenueCat.isConfigured && !revenueCat.error));
   // `hasProAccess` / `hasBillingAccess` gate premium features. Main app entry
   // requires finishing onboarding steps, then Pro (or an explicit "continue free").
   const isPro = hasProAccess;
@@ -1629,7 +1647,7 @@ export default function App() {
     Boolean(currentUser && userPastOnboarding) &&
     !needsUsername &&
     !isAccountBillingBypass &&
-    !isServerProBypass;
+    !isServerProAccess;
 
   const isBillingCheckStalled =
     needsBillingVerification &&
@@ -1839,7 +1857,7 @@ export default function App() {
    */
   const openUpgradePrompt = useCallback(
     (key: UpgradePromptKey = "generic") => {
-      if (isPro) {
+      if (isPro || isProEntitlementLoading) {
         return;
       }
       // Hub sheets and builder modals sit in native Modal layers above the
@@ -1855,7 +1873,7 @@ export default function App() {
       setIsUpgradePaywallVisible(true);
       posthog.capture("upgrade_prompt_shown", { reason: key });
     },
-    [isPro, posthog],
+    [isPro, isProEntitlementLoading, posthog],
   );
 
   const handleDismissPostPaywallWelcome = useCallback(async () => {
@@ -9211,6 +9229,7 @@ export default function App() {
     <GestureHandlerRootView style={styles.flexRoot}>
     <EntitlementsProvider
       isPro={isPro}
+      isProLoading={isProEntitlementLoading}
       userId={currentUser?.id ?? null}
       onPromptUpgrade={(key) => openUpgradePrompt(key as UpgradePromptKey)}
     >

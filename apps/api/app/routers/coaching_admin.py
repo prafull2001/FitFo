@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from app.routers.admin_auth import require_admin_users_access
 from app.services import coaching_public, email_send, supabase_db, twilio_sms
 from app.services.coaching_auth import hash_password
+from app.services.coaching_community import list_active_communities_for_admin
 from app.services.coaching_db import SupabaseNotConfiguredError, get_coaching_supabase
 
 _LOG = logging.getLogger(__name__)
@@ -213,6 +214,19 @@ def list_coaches() -> List[Dict[str, Any]]:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to list coaches: {exc}") from exc
+
+
+@router.get("/communities")
+def list_communities() -> List[Dict[str, Any]]:
+    """Active coaching communities for admin claim-code minting."""
+    try:
+        return list_active_communities_for_admin()
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to list communities: {exc}"
+        ) from exc
 
 
 @router.get("/coaches/{coach_id}")

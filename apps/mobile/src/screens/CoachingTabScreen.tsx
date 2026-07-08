@@ -5,6 +5,7 @@ import * as FileSystem from "expo-file-system/legacy";
 import { Text } from "../components/LocalizedText";
 import { CoachHub } from "../components/coachhub/CoachHub";
 import { HubPlanScreen } from "../components/coachhub/HubPlanScreen";
+import { HubNutritionScreen } from "../components/coachhub/HubNutritionScreen";
 import { PublicLiveBanner } from "../components/coachhub/PublicLiveBanner";
 import {
   CoachingSectionNav,
@@ -338,6 +339,17 @@ export function CoachingTabScreen({
     );
   };
 
+  const renderNutrition = () => {
+    return (
+      <HubNutritionScreen
+        accessToken={accessToken}
+        themeMode={themeMode}
+        embedded
+        active={tabActive && section === "nutrition"}
+      />
+    );
+  };
+
   const renderDiscover = () => {
     const memberCommunityName = formatCoachingCommunityName({
       communityName: hub?.communities?.[0]?.name,
@@ -408,6 +420,9 @@ export function CoachingTabScreen({
         ) : null}
         {section === "plan" ? (
           <View style={styles.sectionPane}>{renderPlan()}</View>
+        ) : null}
+        {section === "nutrition" ? (
+          <View style={styles.sectionPane}>{renderNutrition()}</View>
         ) : null}
         {section === "discover" ? (
           <View style={styles.sectionPane}>{renderDiscover()}</View>

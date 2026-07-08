@@ -670,6 +670,19 @@ def get_me(profile_id: str, *, my_username: Optional[str] = None) -> Dict[str, A
         or []
     )
 
+    # Cheap read of persisted daily targets (no compute here — the Nutrition tab
+    # calls /coaching/client/nutrition which lazily computes + persists them).
+    nutrition_targets = (
+        get_coaching_supabase()
+        .table("coaching_nutrition_targets")
+        .select("calories, protein_g, carbs_g, fat_g, water_oz, steps, meals_per_day")
+        .eq("client_id", cid)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+
     return {
         "linked": True,
         "my_username": my_username,
@@ -688,6 +701,7 @@ def get_me(profile_id: str, *, my_username: Optional[str] = None) -> Dict[str, A
         "current_week": _current_week(program),
         "recent_sessions": sessions,
         "recent_checkins": checkins,
+        "nutrition_targets": nutrition_targets[0] if nutrition_targets else None,
     }
 
 
@@ -1246,7 +1260,7 @@ def claim_entitlement(profile_id: str, code: str) -> Dict[str, Any]:
     supa = get_coaching_supabase()
     ent = (
         supa.table("coaching_entitlements")
-        .select("id, coach_id, offer_id, profile_id, client_id, access_active, email")
+        .select("id, coach_id, offer_id, profile_id, client_id, access_active, email, community_id")
         .eq("claim_code", normalized)
         .limit(1)
         .execute()
@@ -1406,7 +1420,11 @@ def attach_entitlement_to_profile(
         try:
             from app.services import coaching_community
 
-            community = coaching_community.ensure_default_community(str(coach_id))
+            community = coaching_community.resolve_entitlement_community(
+                coach_id=str(coach_id) if coach_id else None,
+                community_id=entitlement.get("community_id"),
+                offer_id=entitlement.get("offer_id"),
+            )
             if community and client_id:
                 coaching_community.add_member(
                     str(community["id"]),

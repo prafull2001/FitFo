@@ -160,9 +160,10 @@ def profile_has_fitfo_pro_bypass(profile: Mapping[str, Any]) -> bool:
 
 
 def embed_fitfo_pro_bypass(profile: Mapping[str, Any]) -> dict[str, Any]:
-    """Shallow copy with computed ``fitfo_pro_bypass`` for API responses."""
+    """Shallow copy with computed Pro flags for API responses."""
     out = dict(profile)
     out["fitfo_pro_bypass"] = profile_has_fitfo_pro_bypass(profile)
+    out["has_fitfo_pro_access"] = profile_has_fitfo_pro_access(profile)
     return out
 
 

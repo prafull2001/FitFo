@@ -98,6 +98,8 @@ export interface UserProfile {
   updated_at: string | null;
   /** When true, API grants Pro (server allowlist); client should treat as paid tier. */
   fitfo_pro_bypass?: boolean;
+  /** When true, server confirms Pro (bypass paths or active IAP subscription). */
+  has_fitfo_pro_access?: boolean;
 }
 
 export type OnboardingGoal =
@@ -273,6 +275,7 @@ export interface CoachingClientMe {
   } | null;
   program?: CoachingProgram | null;
   plan_delivery?: CoachingPlanDelivery | null;
+  nutrition_targets?: NutritionTargets | null;
   current_week?: number | null;
   recent_sessions?: { id: string; day?: number | null; completed_at: string | null; notes?: string | null }[];
   recent_checkins?: {
@@ -297,6 +300,83 @@ export interface CoachingIntakeSubmission {
   injuries?: string;
   extra_notes?: string;
   extra?: Record<string, unknown>;
+}
+
+// ── Nutrition (client Nutrition tab) ─────────────────────────────────────
+export interface NutritionTargets {
+  calories?: number | null;
+  protein_g?: number | null;
+  carbs_g?: number | null;
+  fat_g?: number | null;
+  water_oz?: number | null;
+  steps?: number | null;
+  meals_per_day?: number | null;
+}
+
+export interface NutritionLogEntry {
+  id: string;
+  date?: string | null;
+  meal_name?: string | null;
+  meal_type?: string | null;
+  food_name?: string | null;
+  portion_g?: number | null;
+  portion_label?: string | null;
+  calories?: number | null;
+  protein_g?: number | null;
+  carbs_g?: number | null;
+  fat_g?: number | null;
+  notes?: string | null;
+  logged_at?: string | null;
+}
+
+export interface NutritionMealRecipe {
+  name?: string;
+  ingredients?: { item: string; amount: number; unit: string }[];
+  instructions?: string[];
+  servings?: number;
+}
+
+export interface NutritionMealPlanMeal {
+  meal_id: string;
+  slot: string;
+  recipe?: NutritionMealRecipe | null;
+  nutrition?: {
+    calories?: number;
+    protein_g?: number;
+    carbs_g?: number;
+    fat_g?: number;
+  } | null;
+}
+
+export interface NutritionMealPlanDay {
+  week_start?: string;
+  day: string;
+  meals: NutritionMealPlanMeal[];
+}
+
+export interface NutritionMealPlan {
+  generated_at?: string;
+  days: NutritionMealPlanDay[];
+}
+
+export interface NutritionTotals {
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+}
+
+export interface ClientNutrition {
+  enabled: boolean;
+  wants_meal_plan: boolean;
+  targets: NutritionTargets | null;
+  meals_per_day?: number | null;
+  meal_plan?: NutritionMealPlan | null;
+  today: {
+    date: string;
+    totals: NutritionTotals;
+    logs: NutritionLogEntry[];
+  };
 }
 
 import type { ChatCitation } from "../lib/chat";

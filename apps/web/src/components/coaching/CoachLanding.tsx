@@ -104,16 +104,16 @@ export function CoachLanding() {
 
           <div className="mt-12 flex flex-col items-center gap-3 sm:flex-row sm:justify-center sm:gap-5">
             <Link
-              href="/coaching/join"
+              href="/coaching/apply"
               className="inline-flex min-h-[48px] items-center justify-center rounded-lg bg-primary px-6 text-[15px] font-bold text-black transition hover:bg-primary-bright"
             >
-              Claim your username
+              Apply to bring your community
             </Link>
             <Link
-              href="/#team"
+              href="/coaching/join"
               className="text-[14px] font-medium text-text-secondary underline-offset-4 transition hover:text-text-primary hover:underline"
             >
-              See how creators use FitFo
+              Already invited? Claim your username
             </Link>
           </div>
         </div>

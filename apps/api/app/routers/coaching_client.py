@@ -17,6 +17,7 @@ from app.services import (
     coaching_client,
     coaching_client_testimonials,
     coaching_hub,
+    coaching_nutrition_service,
     coaching_plan_delivery,
     coaching_programs,
     coaching_subscription,
@@ -129,6 +130,21 @@ class ReactivateSubscriptionRequest(BaseModel):
 class SubmitTestimonialRequest(BaseModel):
     coach_id: str = Field(..., min_length=1)
     quote: str = Field(..., min_length=3, max_length=500)
+
+
+class NutritionLogRequest(BaseModel):
+    date: Optional[str] = None
+    meal_name: Optional[str] = Field(default=None, max_length=200)
+    meal_type: Optional[str] = Field(default=None, max_length=20)
+    food_id: Optional[str] = Field(default=None, max_length=200)
+    food_name: Optional[str] = Field(default=None, max_length=200)
+    portion_g: Optional[float] = Field(default=None, ge=0, le=100000)
+    portion_label: Optional[str] = Field(default=None, max_length=200)
+    calories: Optional[int] = Field(default=None, ge=0, le=20000)
+    protein_g: Optional[int] = Field(default=None, ge=0, le=2000)
+    carbs_g: Optional[int] = Field(default=None, ge=0, le=2000)
+    fat_g: Optional[int] = Field(default=None, ge=0, le=2000)
+    notes: Optional[str] = Field(default=None, max_length=500)
 
 
 @router.get("/me")
@@ -413,6 +429,101 @@ def download_nutrition_plan(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not download nutrition plan: {exc}") from exc
+
+
+@router.get("/nutrition")
+def get_nutrition(
+    on_date: Optional[str] = Query(default=None, max_length=10),
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Daily targets, today's logged meals + totals, and any weekly meal plan."""
+    try:
+        client = coaching_client.get_client_by_profile(profile_id)
+        if not client:
+            raise HTTPException(status_code=403, detail="not_linked")
+        return coaching_nutrition_service.get_client_nutrition(str(client["id"]), on_date=on_date)
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not load nutrition: {exc}") from exc
+
+
+@router.post("/nutrition/log")
+def log_nutrition(
+    body: NutritionLogRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Record a food/meal entry for the day."""
+    try:
+        client = coaching_client.get_client_by_profile(profile_id)
+        if not client:
+            raise HTTPException(status_code=403, detail="not_linked")
+        entry = coaching_nutrition_service.log_meal(
+            str(client["id"]), body.model_dump(exclude_none=True)
+        )
+        return {"ok": True, "log": entry}
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not log meal: {exc}") from exc
+
+
+@router.delete("/nutrition/log/{log_id}")
+def delete_nutrition_log(
+    log_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Delete one of the caller's logged meals."""
+    try:
+        client = coaching_client.get_client_by_profile(profile_id)
+        if not client:
+            raise HTTPException(status_code=403, detail="not_linked")
+        deleted = coaching_nutrition_service.delete_log(str(client["id"]), log_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="log_not_found")
+        return {"ok": True}
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not delete log: {exc}") from exc
+
+
+@router.post("/nutrition/generate-plan")
+def generate_nutrition_meal_plan(
+    background_tasks: BackgroundTasks,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Kick off (best-effort) weekly meal-plan generation via fitfo-planner."""
+    try:
+        client = coaching_client.get_client_by_profile(profile_id)
+        if not client:
+            raise HTTPException(status_code=403, detail="not_linked")
+        client_id = str(client["id"])
+        result = coaching_nutrition_service.generate_meal_plan(client_id)
+        job_id = result.get("job_id")
+        if result.get("status") == "queued" and job_id:
+            background_tasks.add_task(_await_and_store_meal_plan, client_id, job_id)
+        return result
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not generate meal plan: {exc}") from exc
+
+
+def _await_and_store_meal_plan(client_id: str, job_id: str) -> None:
+    from app.services import fitfo_planner
+
+    result = fitfo_planner.wait_for_plan(job_id)
+    if result:
+        coaching_nutrition_service.store_meal_plan_result(client_id, result)
 
 
 @router.post("/checkin")
