@@ -603,6 +603,18 @@ def _money_label(amount_cents: int, currency: str) -> Optional[str]:
     return f"${amount:,.2f}" if cur == "usd" else f"{amount:,.2f} {cur.upper()}"
 
 
+def _stripe_field(obj: Any, key: str, default: Any = None) -> Any:
+    """Read a field from a Stripe object or plain dict."""
+    if obj is None:
+        return default
+    if isinstance(obj, dict):
+        return obj.get(key, default)
+    getter = getattr(obj, "get", None)
+    if callable(getter):
+        return getter(key, default)
+    return getattr(obj, key, default)
+
+
 def _stripe_past_due_rows() -> tuple[Optional[List[Dict[str, Any]]], Optional[str]]:
     """Delinquent subscriptions straight from Stripe — the source of truth.
 
@@ -626,46 +638,49 @@ def _stripe_past_due_rows() -> tuple[Optional[List[Dict[str, Any]]], Optional[st
                 limit=100,
                 expand=["data.customer", "data.latest_invoice"],
             ).auto_paging_iter():
-                customer = sub.get("customer")
-                invoice = sub.get("latest_invoice")
-                invoice = invoice if isinstance(invoice, dict) else {}
+                customer = _stripe_field(sub, "customer")
+                invoice = _stripe_field(sub, "latest_invoice")
 
                 email = ""
                 customer_id: Optional[str] = None
-                if isinstance(customer, dict):
-                    email = str(customer.get("email") or "")
-                    customer_id = customer.get("id")
+                if customer and not isinstance(customer, str):
+                    email = str(_stripe_field(customer, "email") or "")
+                    customer_id = _stripe_field(customer, "id")
                 elif customer:
                     customer_id = str(customer)
-                email = (email or str(invoice.get("customer_email") or "")).strip().lower()
+                email = (
+                    email or str(_stripe_field(invoice, "customer_email") or "")
+                ).strip().lower()
                 if "@" not in email:
                     continue
 
                 # API version 2025-03-31.basil moved current_period_end onto
                 # the subscription items.
-                items = (sub.get("items") or {}).get("data") or []
-                period_end = sub.get("current_period_end") or (
-                    items[0].get("current_period_end") if items else None
+                items_obj = _stripe_field(sub, "items") or {}
+                items = _stripe_field(items_obj, "data") or []
+                period_end = _stripe_field(sub, "current_period_end") or (
+                    _stripe_field(items[0], "current_period_end") if items else None
                 )
+                invoice_status = _stripe_field(invoice, "status")
 
                 rows.append(
                     {
-                        "id": str(sub.get("id")),
+                        "id": str(_stripe_field(sub, "id")),
                         "email": email,
                         "coach_id": None,
                         "coach_name": None,
                         "coach_handle": None,
-                        "stripe_subscription_id": sub.get("id"),
+                        "stripe_subscription_id": _stripe_field(sub, "id"),
                         "stripe_customer_id": customer_id,
                         "current_period_end": _iso_from_epoch(period_end),
-                        "failed_since": _iso_from_epoch(invoice.get("created")),
+                        "failed_since": _iso_from_epoch(_stripe_field(invoice, "created")),
                         "amount_label": _money_label(
-                            int(invoice.get("amount_due") or 0),
-                            str(invoice.get("currency") or "usd"),
+                            int(_stripe_field(invoice, "amount_due") or 0),
+                            str(_stripe_field(invoice, "currency") or "usd"),
                         ),
                         "invoice_url": (
-                            invoice.get("hosted_invoice_url")
-                            if invoice.get("status") == "open"
+                            _stripe_field(invoice, "hosted_invoice_url")
+                            if invoice_status == "open"
                             else None
                         ),
                         "source": "stripe",
