@@ -1428,9 +1428,11 @@ export function CoachingIntakeCard({
         }
         style={styles.completeCard}
       >
-        <View style={styles.completeIcon}>
-          <Ionicons color={theme.colors.surface} name="checkmark" size={21} />
-        </View>
+        {isPlanUpdate ? null : (
+          <View style={styles.completeIcon}>
+            <Ionicons color={theme.colors.surface} name="checkmark" size={21} />
+          </View>
+        )}
         <View style={styles.completeCopy}>
           <Text style={styles.cardEyebrow}>
             {isPlanUpdate ? "UPDATE YOUR PLAN" : "BRIEF RECEIVED"}
@@ -1725,7 +1727,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     editButton: {
       marginTop: 14,
-      alignSelf: "flex-start",
+      alignSelf: "flex-end",
       flexDirection: "row",
       alignItems: "center",
       gap: 6,

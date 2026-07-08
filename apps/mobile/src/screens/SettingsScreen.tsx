@@ -207,9 +207,9 @@ function settingsRowStyles(theme: ReturnType<typeof getTheme>) {
     },
     title: {
       color: theme.colors.textPrimary,
-      fontFamily: "Satoshi-Bold",
+      fontFamily: "Satoshi-Medium",
       fontSize: 15,
-      fontWeight: "700",
+      fontWeight: "500",
       letterSpacing: -0.2,
     },
     value: {

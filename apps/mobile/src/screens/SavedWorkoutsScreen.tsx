@@ -31,6 +31,7 @@ import {
   WorkoutCard,
   getBrandAccent,
 } from "../components/WorkoutCard";
+import { WorkoutOptionsSheet } from "../components/workout/WorkoutOptionsSheet";
 import { formatClock } from "../components/workout/workoutUtils";
 import {
   formatCompletedWorkoutDate,
@@ -44,6 +45,10 @@ import { LeaderboardRankBanner } from "../components/LeaderboardRankBanner";
 import { DEFAULT_SCHEDULE_TIME_MINUTES, formatScheduleTimeMinutes } from "../lib/scheduleTime";
 import { scheduledWorkoutToTimestamp } from "../lib/stats";
 import { useHubHeaderLayout, useTabBarScrollPadding } from "../lib/tabBarLayout";
+import {
+  getHubSuggestionDismissedForDay,
+  setHubSuggestionDismissedForDay,
+} from "../lib/hubSuggestionStorage";
 import { MONTH_LABELS_LONG } from "../lib/workoutCalendarDates";
 import { coachingCardBorder } from "../components/coaching/coachingTabStyles";
 import { getTheme, type ThemeMode } from "../theme";
@@ -58,6 +63,7 @@ import {
   recommendTodayWorkoutFocus,
   TODAY_WORKOUT_FOCUSES,
 } from "../lib/generateTodayWorkout";
+import type { QuickStartWorkoutType } from "../lib/quickStart/workoutGenerator";
 
 interface SavedWorkoutsScreenProps {
   activeWorkout?: ActiveSessionPreview | null;
@@ -91,6 +97,12 @@ interface SavedWorkoutsScreenProps {
   onDiscardWorkout?: () => void;
   /** Opens the active workout finish flow. */
   onEndWorkout?: () => void;
+  /** Replace the in-progress session with a saved workout. */
+  onSwapWorkout?: (routine: SavedRoutinePreview) => void;
+  /** Replace the in-progress session with a generated quick-start workout. */
+  onSwapQuickStart?: (focus: QuickStartWorkoutType) => void;
+  /** Start a generated quick-start workout (no active session). */
+  onStartQuickStart?: (focus: QuickStartWorkoutType) => void;
   onRetry: () => void;
   onScheduleWorkout: (routine: SavedRoutinePreview) => void;
   onRescheduleScheduledWorkout: (routine: SavedRoutinePreview) => void;
@@ -131,15 +143,31 @@ function isCoachingProgramWorkout(routine: SavedRoutinePreview): boolean {
 
 function ResumeWorkoutRow({
   activeWorkout,
+  onDiscardWorkout,
+  onEndWorkout,
   onPress,
+  onSwapQuickStart,
+  onSwapWorkout,
+  recommendedQuickStart,
+  savedWorkouts,
+  scheduledWorkouts,
   theme,
 }: {
   activeWorkout: ActiveSessionPreview;
+  onDiscardWorkout?: () => void;
+  onEndWorkout?: () => void;
   onPress: () => void;
+  onSwapQuickStart?: (focus: QuickStartWorkoutType) => void;
+  onSwapWorkout?: (routine: SavedRoutinePreview) => void;
+  recommendedQuickStart?: QuickStartWorkoutType;
+  savedWorkouts: SavedRoutinePreview[];
+  scheduledWorkouts: SavedRoutinePreview[];
   theme: ReturnType<typeof getTheme>;
 }) {
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
+  const isDark = theme.mode === "dark";
+  const [optionsVisible, setOptionsVisible] = useState(false);
 
   const totalSets = activeWorkout.exercises.reduce(
     (count, exercise) => count + exercise.sets.length,
@@ -153,46 +181,81 @@ function ResumeWorkoutRow({
   const progressRatio = totalSets > 0 ? loggedSets / totalSets : 0;
 
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Resume current workout"
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.resumeWorkoutCard,
-        { borderColor: accent, shadowColor: accent },
-        pressed ? styles.bentoPressed : null,
-      ]}
-    >
-      <View style={styles.resumeWorkoutMainRow}>
-        <View style={[styles.resumeWorkoutPlayButton, { backgroundColor: accent }]}>
-          <Ionicons color="#FFFFFF" name="play" size={18} />
-        </View>
-        <View style={styles.resumeWorkoutCopy}>
-          <Text numberOfLines={1} style={styles.resumeWorkoutTitle}>
-            {activeWorkout.title}
-          </Text>
-          <Text numberOfLines={1} style={styles.resumeWorkoutMeta}>
-            {loggedSets}/{totalSets} sets logged
-          </Text>
-        </View>
-        <View style={[styles.resumeWorkoutCta, { backgroundColor: accent }]}>
-          <Text style={styles.resumeWorkoutCtaText}>Resume</Text>
-          <Ionicons color="#FFFFFF" name="chevron-forward" size={14} />
-        </View>
+    <>
+      <View style={styles.resumeWorkoutShell}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Resume current workout"
+          onPress={onPress}
+          style={({ pressed }) => [
+            styles.resumeWorkoutCard,
+            pressed ? styles.resumeWorkoutCardPressed : null,
+          ]}
+        >
+          <View style={styles.resumeWorkoutBody}>
+            <View style={styles.resumeWorkoutIconWrap}>
+              <Ionicons
+                color={isDark ? "#150803" : "#FFFFFF"}
+                name="play"
+                size={18}
+              />
+            </View>
+            <View style={styles.resumeWorkoutCopy}>
+              <Text style={styles.resumeWorkoutEyebrow}>In progress</Text>
+              <Text numberOfLines={1} style={styles.resumeWorkoutTitle}>
+                {activeWorkout.title}
+              </Text>
+              <Text numberOfLines={1} style={styles.resumeWorkoutMeta} translate={false}>
+                {loggedSets}/{totalSets} Sets Logged
+              </Text>
+              <View style={styles.resumeWorkoutProgressTrack}>
+                <View
+                  style={[
+                    styles.resumeWorkoutProgressFill,
+                    {
+                      backgroundColor: accent,
+                      width: `${Math.max(progressRatio * 100, progressRatio > 0 ? 8 : 0)}%`,
+                    },
+                  ]}
+                />
+              </View>
+            </View>
+          </View>
+          <Ionicons
+            color={theme.colors.textPrimary}
+            name="chevron-forward"
+            size={18}
+            style={styles.resumeWorkoutChevron}
+          />
+        </Pressable>
+        <Pressable
+          accessibilityLabel="Workout options"
+          accessibilityRole="button"
+          hitSlop={10}
+          onPress={() => setOptionsVisible(true)}
+          style={({ pressed }) => [
+            styles.resumeWorkoutMenuButton,
+            pressed ? styles.resumeWorkoutMenuButtonPressed : null,
+          ]}
+        >
+          <Ionicons color={theme.colors.textMuted} name="ellipsis-horizontal" size={18} />
+        </Pressable>
       </View>
 
-      <View style={styles.resumeWorkoutProgressTrack}>
-        <View
-          style={[
-            styles.resumeWorkoutProgressFill,
-            {
-              backgroundColor: accent,
-              width: `${Math.max(progressRatio * 100, progressRatio > 0 ? 8 : 0)}%`,
-            },
-          ]}
-        />
-      </View>
-    </Pressable>
+      <WorkoutOptionsSheet
+        onClose={() => setOptionsVisible(false)}
+        onDiscard={() => onDiscardWorkout?.()}
+        onFinish={() => onEndWorkout?.()}
+        onPickSwapQuickStart={(focus) => onSwapQuickStart?.(focus)}
+        onPickSwapWorkout={(routine) => onSwapWorkout?.(routine)}
+        recommendedQuickStart={recommendedQuickStart}
+        savedWorkouts={savedWorkouts}
+        scheduledWorkouts={scheduledWorkouts}
+        themeMode={theme.mode}
+        visible={optionsVisible}
+        workoutTitle={activeWorkout.title}
+      />
+    </>
   );
 }
 
@@ -823,10 +886,69 @@ function HubQuickLinksList({
   );
 }
 
+function TodayHubCleanEmpty({
+  onAddWorkout,
+  onOpenSavedList,
+  onOpenScheduleWorkout,
+  theme,
+}: {
+  onAddWorkout: () => void;
+  onOpenSavedList: () => void;
+  onOpenScheduleWorkout: () => void;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  const styles = createStyles(theme);
+
+  return (
+    <View style={styles.cleanEmptyCard}>
+      <View style={styles.cleanEmptyHeader}>
+        <Text style={styles.cleanEmptySubtitle}>Nothing planned for today</Text>
+        <Text style={styles.cleanEmptyTitle}>No workout picked</Text>
+      </View>
+      <View style={styles.hubPrimarySecondaryRow}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={onAddWorkout}
+          style={({ pressed }) => [
+            styles.hubPrimarySecondaryButton,
+            pressed ? styles.hubPrimarySecondaryButtonPressed : null,
+          ]}
+        >
+          <Ionicons color={theme.colors.textSecondary} name="add" size={15} />
+          <Text style={styles.hubPrimarySecondaryLabel}>Create</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          onPress={onOpenSavedList}
+          style={({ pressed }) => [
+            styles.hubPrimarySecondaryButton,
+            pressed ? styles.hubPrimarySecondaryButtonPressed : null,
+          ]}
+        >
+          <Ionicons color={theme.colors.textSecondary} name="folder-outline" size={15} />
+          <Text style={styles.hubPrimarySecondaryLabel}>Library</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          onPress={onOpenScheduleWorkout}
+          style={({ pressed }) => [
+            styles.hubPrimarySecondaryButton,
+            pressed ? styles.hubPrimarySecondaryButtonPressed : null,
+          ]}
+        >
+          <Ionicons color={theme.colors.textSecondary} name="calendar-outline" size={15} />
+          <Text style={styles.hubPrimarySecondaryLabel}>Schedule</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 function HubPrimaryActions({
   assignedByCoachName,
   onDiscardWorkout,
   onEndWorkout,
+  onOpenOptions,
   onPressPrimary,
   primaryAccessibilityLabel,
   primaryEyebrow,
@@ -834,12 +956,14 @@ function HubPrimaryActions({
   primaryPulse = false,
   primarySubtitle,
   primaryTitle,
+  secondaryActions,
   showAssignedByCoach,
   theme,
 }: {
   assignedByCoachName?: string | null;
   onDiscardWorkout?: () => void;
   onEndWorkout?: () => void;
+  onOpenOptions?: () => void;
   onPressPrimary: () => void;
   primaryAccessibilityLabel: string;
   primaryEyebrow: string;
@@ -848,6 +972,11 @@ function HubPrimaryActions({
   primaryPulse?: boolean;
   primarySubtitle: string;
   primaryTitle: string;
+  secondaryActions?: Array<{
+    icon: keyof typeof Ionicons.glyphMap;
+    label: string;
+    onPress: () => void;
+  }>;
   showAssignedByCoach: boolean;
   theme: ReturnType<typeof getTheme>;
 }) {
@@ -963,25 +1092,45 @@ function HubPrimaryActions({
             start={{ x: 0, y: 0 }}
             style={styles.hubPrimaryGradient}
           >
-            <View style={styles.hubPrimaryIconWrap}>
-              <Ionicons color="#FFFFFF" name={primaryIcon} size={22} />
+            <View style={styles.hubPrimaryBody}>
+              <View style={styles.hubPrimaryIconWrap}>
+                <Ionicons color="#FFFFFF" name={primaryIcon} size={22} />
+              </View>
+              <View style={styles.hubPrimaryCopy}>
+                {primaryEyebrow ? (
+                  <Text style={styles.hubPrimaryEyebrow}>{primaryEyebrow}</Text>
+                ) : null}
+                <Text numberOfLines={2} style={styles.hubPrimaryTitle}>
+                  {primaryTitle}
+                </Text>
+                <Text numberOfLines={2} style={styles.hubPrimarySub}>
+                  {primarySubtitle}
+                </Text>
+              </View>
             </View>
-            <View style={styles.hubPrimaryCopy}>
-              {primaryEyebrow ? (
-                <Text style={styles.hubPrimaryEyebrow}>{primaryEyebrow}</Text>
-              ) : null}
-              <Text numberOfLines={2} style={styles.hubPrimaryTitle}>
-                {primaryTitle}
-              </Text>
-              <Text numberOfLines={2} style={styles.hubPrimarySub}>
-                {primarySubtitle}
-              </Text>
-            </View>
-            <Ionicons color="rgba(255, 255, 255, 0.88)" name="chevron-forward" size={20} />
+            <Ionicons
+              color="rgba(255, 255, 255, 0.88)"
+              name="chevron-forward"
+              size={20}
+              style={styles.hubPrimaryChevron}
+            />
           </LinearGradient>
         </Pressable>
         </Animated.View>
-        {showInProgressMenu ? (
+        {onOpenOptions ? (
+          <Pressable
+            accessibilityLabel="Workout options"
+            accessibilityRole="button"
+            hitSlop={10}
+            onPress={onOpenOptions}
+            style={({ pressed }) => [
+              styles.hubPrimaryMenuButton,
+              pressed ? styles.hubPrimaryMenuButtonPressed : null,
+            ]}
+          >
+            <Ionicons color="rgba(255, 255, 255, 0.82)" name="ellipsis-horizontal" size={18} />
+          </Pressable>
+        ) : showInProgressMenu ? (
           <Pressable
             accessibilityLabel="Workout options"
             accessibilityRole="button"
@@ -1005,6 +1154,25 @@ function HubPrimaryActions({
           </Text>
           {" · let's go"}
         </Text>
+      ) : null}
+
+      {secondaryActions && secondaryActions.length > 0 ? (
+        <View style={styles.hubPrimarySecondaryRow}>
+          {secondaryActions.map((action) => (
+            <Pressable
+              key={action.label}
+              accessibilityRole="button"
+              onPress={action.onPress}
+              style={({ pressed }) => [
+                styles.hubPrimarySecondaryButton,
+                pressed ? styles.hubPrimarySecondaryButtonPressed : null,
+              ]}
+            >
+              <Ionicons color={theme.colors.textSecondary} name={action.icon} size={15} />
+              <Text style={styles.hubPrimarySecondaryLabel}>{action.label}</Text>
+            </Pressable>
+          ))}
+        </View>
       ) : null}
     </View>
   );
@@ -1036,6 +1204,9 @@ export function SavedWorkoutsScreen({
   onResumeWorkout,
   onDiscardWorkout,
   onEndWorkout,
+  onSwapWorkout,
+  onSwapQuickStart,
+  onStartQuickStart,
   onRetry,
   onScheduleWorkout,
   onRescheduleScheduledWorkout,
@@ -1060,6 +1231,13 @@ export function SavedWorkoutsScreen({
   const accent = getBrandAccent(theme);
   const scrollViewRef = useRef<ScrollView | null>(null);
   const [pullRefreshing, setPullRefreshing] = useState(false);
+  const [hubSuggestionDismissed, setHubSuggestionDismissed] = useState(false);
+  const [suggestionSheetVisible, setSuggestionSheetVisible] = useState(false);
+  const [suggestionSheetStep, setSuggestionSheetStep] = useState<"menu" | "swap">("menu");
+  const [suggestedFocusOverride, setSuggestedFocusOverride] =
+    useState<QuickStartWorkoutType | null>(null);
+  const [suggestedSavedOverride, setSuggestedSavedOverride] =
+    useState<SavedRoutinePreview | null>(null);
 
   const historyLoadBlocked =
     Boolean(completedWorkoutsError) && completedWorkouts.length === 0;
@@ -1073,6 +1251,22 @@ export function SavedWorkoutsScreen({
     today.setHours(0, 0, 0, 0);
     return toIsoDate(today);
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setHubSuggestionDismissed(false);
+    setSuggestedFocusOverride(null);
+    setSuggestedSavedOverride(null);
+    void getHubSuggestionDismissedForDay(userId, todayIso).then((dismissed) => {
+      if (!cancelled && dismissed) {
+        setHubSuggestionDismissed(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [todayIso, userId]);
+
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const hubBottomInset = tabBarScrollPad + 16;
   const [selectedDate, setSelectedDate] = useState<string>(todayIso);
@@ -1195,6 +1389,90 @@ export function SavedWorkoutsScreen({
 
   const showHubBottomPanel = true;
 
+  const showTodaySecondaryActions = useMemo(() => {
+    if (activeWorkout) {
+      return false;
+    }
+    if (todayCompletedWorkout) {
+      return false;
+    }
+    if (todayScheduledWorkout) {
+      return false;
+    }
+    const latestSavedPlan = importedWorkouts[0];
+    if (
+      latestSavedPlan &&
+      completedWorkouts.length === 0 &&
+      onQuickStartWorkout
+    ) {
+      return false;
+    }
+    return true;
+  }, [
+    activeWorkout,
+    completedWorkouts.length,
+    importedWorkouts,
+    onQuickStartWorkout,
+    todayCompletedWorkout,
+    todayScheduledWorkout,
+  ]);
+
+  const showTodaySuggestionCard =
+    showTodaySecondaryActions && !hubSuggestionDismissed;
+
+  const todaySuggestionTitle = useMemo(() => {
+    if (suggestedSavedOverride) {
+      return suggestedSavedOverride.title;
+    }
+    const focus = suggestedFocusOverride ?? recommendTodayWorkoutFocus(completedWorkouts);
+    const focusLabel =
+      TODAY_WORKOUT_FOCUSES.find((option) => option.id === focus)?.label ?? "Push";
+    if (suggestedFocusOverride) {
+      return `Start ${focusLabel}`;
+    }
+    return completedWorkouts.length === 0 ? "Start your first workout" : `Start ${focusLabel}`;
+  }, [completedWorkouts, suggestedFocusOverride, suggestedSavedOverride]);
+
+  const openSuggestionSheet = useCallback((step: "menu" | "swap" = "menu") => {
+    setSuggestionSheetStep(step);
+    setSuggestionSheetVisible(true);
+  }, []);
+
+  const closeSuggestionSheet = useCallback(() => {
+    setSuggestionSheetVisible(false);
+    setSuggestionSheetStep("menu");
+  }, []);
+
+  const handleDismissTodaySuggestion = useCallback(() => {
+    setHubSuggestionDismissed(true);
+    void setHubSuggestionDismissedForDay(userId, todayIso);
+    closeSuggestionSheet();
+  }, [closeSuggestionSheet, todayIso, userId]);
+
+  const handlePickQuickStartFromSuggestion = useCallback(
+    (focus: QuickStartWorkoutType) => {
+      closeSuggestionSheet();
+      setHubSuggestionDismissed(false);
+      void setHubSuggestionDismissedForDay(userId, "");
+      // Swapping just updates the queued suggestion — don't drop the user
+      // straight into the workout. They start it by tapping the hub card.
+      setSuggestedSavedOverride(null);
+      setSuggestedFocusOverride(focus);
+    },
+    [closeSuggestionSheet, userId],
+  );
+
+  const handlePickSavedFromSuggestion = useCallback(
+    (routine: SavedRoutinePreview) => {
+      closeSuggestionSheet();
+      setHubSuggestionDismissed(false);
+      void setHubSuggestionDismissedForDay(userId, "");
+      setSuggestedFocusOverride(null);
+      setSuggestedSavedOverride(routine);
+    },
+    [closeSuggestionSheet, userId],
+  );
+
   const todayPrimaryAction = useMemo<{
     accessibilityLabel: string;
     eyebrow: string;
@@ -1267,6 +1545,29 @@ export function SavedWorkoutsScreen({
         title: latestSavedPlan.title,
       };
     }
+    if (suggestedSavedOverride) {
+      return {
+        accessibilityLabel: `Start ${suggestedSavedOverride.title}`,
+        eyebrow: "READY TO GO",
+        icon: "play" as const,
+        onPress: () => onStartSession(suggestedSavedOverride),
+        subtitle: `${suggestedSavedOverride.metaLeft} · ${suggestedSavedOverride.metaRight}`,
+        title: suggestedSavedOverride.title,
+      };
+    }
+    if (suggestedFocusOverride && onStartQuickStart) {
+      const focusLabel =
+        TODAY_WORKOUT_FOCUSES.find((option) => option.id === suggestedFocusOverride)
+          ?.label ?? "Push";
+      return {
+        accessibilityLabel: `Start ${focusLabel} workout`,
+        eyebrow: "READY TO GO",
+        icon: "play" as const,
+        onPress: () => onStartQuickStart(suggestedFocusOverride),
+        subtitle: `${focusLabel} workout is ready`,
+        title: `Start ${focusLabel}`,
+      };
+    }
     if (onStartQuickWorkout) {
       const focus = recommendTodayWorkoutFocus(completedWorkouts);
       const focusLabel =
@@ -1302,11 +1603,19 @@ export function SavedWorkoutsScreen({
     onOpenCompletedSession,
     onQuickStartWorkout,
     onResumeWorkout,
+    onStartQuickStart,
     onStartQuickWorkout,
     onStartSession,
+    suggestedFocusOverride,
+    suggestedSavedOverride,
     todayCompletedWorkout,
     todayScheduledWorkout,
   ]);
+
+  const recommendedQuickStart = useMemo(
+    () => recommendTodayWorkoutFocus(completedWorkouts),
+    [completedWorkouts],
+  );
 
   const hubQuickLinks = useMemo(() => {
     const links: HubQuickLink[] = [
@@ -1511,22 +1820,64 @@ export function SavedWorkoutsScreen({
 
       {isViewingToday ? (
         <View style={styles.hubNavBridge}>
-          <HubPrimaryActions
-            assignedByCoachName={assignedByCoachName}
-            onDiscardWorkout={onDiscardWorkout}
-            onEndWorkout={onEndWorkout}
-            onPressPrimary={todayPrimaryAction.onPress}
-            primaryAccessibilityLabel={todayPrimaryAction.accessibilityLabel}
-            primaryEyebrow={todayPrimaryAction.eyebrow}
-            primaryIcon={todayPrimaryAction.icon}
-            primaryPulse={Boolean(todayPrimaryAction.pulse)}
-            primarySubtitle={todayPrimaryAction.subtitle}
-            primaryTitle={todayPrimaryAction.title}
-            showAssignedByCoach={showAssignedByCoach}
-            theme={theme}
-          />
+          {activeWorkout ? (
+            <ResumeWorkoutRow
+              activeWorkout={activeWorkout}
+              onDiscardWorkout={onDiscardWorkout}
+              onEndWorkout={onEndWorkout}
+              onPress={onResumeWorkout}
+              onSwapQuickStart={onSwapQuickStart}
+              onSwapWorkout={onSwapWorkout}
+              recommendedQuickStart={recommendedQuickStart}
+              savedWorkouts={importedWorkouts}
+              scheduledWorkouts={scheduledWorkouts}
+              theme={theme}
+            />
+          ) : showTodaySecondaryActions && hubSuggestionDismissed ? (
+            <TodayHubCleanEmpty
+              onAddWorkout={onAddWorkout}
+              onOpenSavedList={onOpenSavedList}
+              onOpenScheduleWorkout={() => onOpenScheduleWorkout()}
+              theme={theme}
+            />
+          ) : (
+            <HubPrimaryActions
+              assignedByCoachName={assignedByCoachName}
+              onDiscardWorkout={onDiscardWorkout}
+              onEndWorkout={onEndWorkout}
+              onOpenOptions={
+                showTodaySuggestionCard ? () => openSuggestionSheet("menu") : undefined
+              }
+              onPressPrimary={todayPrimaryAction.onPress}
+              primaryAccessibilityLabel={todayPrimaryAction.accessibilityLabel}
+              primaryEyebrow={todayPrimaryAction.eyebrow}
+              primaryIcon={todayPrimaryAction.icon}
+              primaryPulse={Boolean(todayPrimaryAction.pulse)}
+              primarySubtitle={todayPrimaryAction.subtitle}
+              primaryTitle={todayPrimaryAction.title}
+              showAssignedByCoach={showAssignedByCoach}
+              theme={theme}
+            />
+          )}
         </View>
       ) : null}
+
+      <WorkoutOptionsSheet
+        initialStep={suggestionSheetStep}
+        mode="suggestion"
+        onClose={closeSuggestionSheet}
+        onDiscard={handleDismissTodaySuggestion}
+        onPickSwapQuickStart={
+          onStartQuickStart ? handlePickQuickStartFromSuggestion : undefined
+        }
+        onPickSwapWorkout={handlePickSavedFromSuggestion}
+        recommendedQuickStart={recommendedQuickStart}
+        savedWorkouts={importedWorkouts}
+        scheduledWorkouts={scheduledWorkouts}
+        themeMode={theme.mode}
+        visible={suggestionSheetVisible}
+        workoutTitle={todaySuggestionTitle}
+      />
 
       {showHubBottomPanel ? (
         <View
@@ -1734,70 +2085,97 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 13,
     },
 
+    resumeWorkoutShell: {
+      position: "relative",
+    },
     resumeWorkoutCard: {
-      borderRadius: 22,
-      padding: 16,
-      gap: 14,
-      borderWidth: 1.5,
+      position: "relative",
+      borderRadius: 16,
+      paddingHorizontal: 14,
+      paddingTop: 13,
+      paddingBottom: 12,
+      paddingRight: 36,
       backgroundColor:
+        theme.mode === "dark" ? "#1A1A1A" : theme.colors.surface,
+      borderWidth: 1.5,
+      borderColor:
         theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.14)"
-          : "rgba(71, 88, 240, 0.08)",
-      ...theme.shadows.primary,
+          ? "rgba(255, 111, 34, 0.42)"
+          : theme.colors.border,
+      ...theme.shadows.softCard,
     },
-    resumeWorkoutMainRow: {
+    resumeWorkoutCardPressed: {
+      opacity: 0.9,
+      transform: [{ scale: 0.992 }],
+    },
+    resumeWorkoutBody: {
       flexDirection: "row",
-      alignItems: "center",
+      alignItems: "flex-start",
       gap: 12,
+      paddingRight: 18,
     },
-    resumeWorkoutPlayButton: {
-      width: 44,
-      height: 44,
-      borderRadius: 14,
+    resumeWorkoutChevron: {
+      position: "absolute",
+      right: 16,
+      bottom: 16,
+    },
+    resumeWorkoutIconWrap: {
+      width: 40,
+      height: 40,
+      borderRadius: 12,
       alignItems: "center",
       justifyContent: "center",
+      backgroundColor: theme.colors.primary,
       flexShrink: 0,
+      ...theme.shadows.primary,
     },
     resumeWorkoutCopy: {
       flex: 1,
       minWidth: 0,
-      gap: 3,
+      gap: 2,
+    },
+    resumeWorkoutEyebrow: {
+      color: theme.colors.primaryBright,
+      fontSize: 10,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 1.2,
+      textTransform: "uppercase",
     },
     resumeWorkoutTitle: {
       color: theme.colors.textPrimary,
-      fontSize: 18,
+      fontSize: 17,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
-      letterSpacing: -0.4,
+      letterSpacing: -0.35,
     },
     resumeWorkoutMeta: {
       color: theme.colors.textSecondary,
-      fontSize: 13,
+      fontSize: 12,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
+      marginTop: 1,
     },
-    resumeWorkoutCta: {
-      flexDirection: "row",
+    resumeWorkoutMenuButton: {
+      position: "absolute",
+      top: 12,
+      right: 12,
+      zIndex: 2,
       alignItems: "center",
-      gap: 2,
-      borderRadius: 999,
-      paddingHorizontal: 12,
-      paddingVertical: 8,
-      flexShrink: 0,
+      justifyContent: "center",
+      padding: 4,
     },
-    resumeWorkoutCtaText: {
-      color: "#FFFFFF",
-      fontSize: 13,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+    resumeWorkoutMenuButtonPressed: {
+      opacity: 0.72,
     },
     resumeWorkoutProgressTrack: {
-      height: 6,
+      height: 4,
       borderRadius: 999,
       overflow: "hidden",
+      marginTop: 8,
       backgroundColor:
         theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.1)"
+          ? "rgba(255, 255, 255, 0.08)"
           : "rgba(22, 40, 103, 0.08)",
     },
     resumeWorkoutProgressFill: {
@@ -1806,6 +2184,34 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       minWidth: 0,
     },
 
+    cleanEmptyCard: {
+      borderRadius: 18,
+      paddingHorizontal: 18,
+      paddingVertical: 22,
+      backgroundColor: "transparent",
+      borderWidth: 1.5,
+      borderColor: theme.colors.borderSoft,
+      borderStyle: "dashed",
+      gap: 16,
+      alignItems: "flex-start",
+    },
+    cleanEmptyHeader: {
+      alignItems: "flex-start",
+      gap: 3,
+    },
+    cleanEmptySubtitle: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+    cleanEmptyTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 20,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.35,
+    },
     todayWorkoutCard: {
       borderRadius: 22,
       padding: 16,
@@ -1949,6 +2355,31 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     hubPrimaryActions: {
       gap: 10,
     },
+    hubPrimarySecondaryRow: {
+      flexDirection: "row",
+      gap: 8,
+    },
+    hubPrimarySecondaryButton: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
+      borderRadius: 12,
+      paddingVertical: 10,
+      backgroundColor: theme.colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.colors.borderSoft,
+    },
+    hubPrimarySecondaryButtonPressed: {
+      opacity: 0.82,
+    },
+    hubPrimarySecondaryLabel: {
+      color: theme.colors.textSecondary,
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+    },
     hubPrimaryCardShell: {
       position: "relative",
     },
@@ -1963,24 +2394,35 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     hubPrimaryMenuButton: {
       position: "absolute",
-      top: 10,
-      right: 10,
+      top: 14,
+      right: 14,
       zIndex: 2,
       alignItems: "center",
       justifyContent: "center",
-      padding: 2,
+      padding: 4,
     },
     hubPrimaryMenuButtonPressed: {
       opacity: 0.72,
     },
     hubPrimaryGradient: {
+      position: "relative",
+      paddingVertical: 16,
+      paddingHorizontal: 16,
+      paddingRight: 40,
+      paddingBottom: 18,
+      borderRadius: theme.radii.large,
+      overflow: "hidden",
+    },
+    hubPrimaryBody: {
       flexDirection: "row",
       alignItems: "center",
       gap: 14,
-      paddingVertical: 16,
-      paddingHorizontal: 16,
-      borderRadius: theme.radii.large,
-      overflow: "hidden",
+      paddingRight: 18,
+    },
+    hubPrimaryChevron: {
+      position: "absolute",
+      right: 16,
+      bottom: 16,
     },
     hubPrimaryIconWrap: {
       width: 46,
