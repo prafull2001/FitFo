@@ -10,7 +10,7 @@
  * which is then saved through the normal PATCH / approve / publish paths.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   Check,
@@ -25,6 +25,7 @@ import {
 import {
   previewProgramAiEdit,
   type ClientDeepDive,
+  type PlanReviewClientContext,
   type ProgramAiEditPreview,
   type ProgramWeek,
 } from "@/lib/coachingApi";
@@ -44,14 +45,44 @@ export interface ClientContextFields {
   goal?: string | null;
   experience?: string | null;
   daysPerWeek?: string | null;
+  sessionLength?: string | null;
   age?: string | null;
   height?: string | null;
   weight?: string | null;
   injuries?: string | null;
   avoidExercises: string[];
+  weakPoints: string[];
   equipment: string[];
-  preferences: { label: string; value: string }[];
+  trainingDays: string[];
+  goalDetail?: string | null;
+  cardioPreference?: string | null;
+  nutritionPhase?: string | null;
+  preferredSplit?: string | null;
   notes: string[];
+}
+
+const prettify = (value: string) => value.replace(/_/g, " ").trim();
+
+/**
+ * Collapse a set of free-text fragments into a de-duplicated list.
+ *
+ * Intake data often stores the same sentence in multiple places
+ * (`intake.injuries`, `pain_notes`, `pain_flags`), which previously rendered
+ * the same text two or three times. We drop exact case-insensitive duplicates
+ * and any fragment already contained within a longer kept fragment.
+ */
+function dedupeParts(parts: (string | null | undefined)[]): string[] {
+  const cleaned = parts.map((p) => (p == null ? "" : String(p).trim())).filter(Boolean);
+  const kept: string[] = [];
+  for (const part of cleaned) {
+    const lower = part.toLowerCase();
+    if (kept.some((k) => k.toLowerCase().includes(lower))) continue;
+    for (let i = kept.length - 1; i >= 0; i--) {
+      if (lower.includes(kept[i].toLowerCase())) kept.splice(i, 1);
+    }
+    kept.push(part);
+  }
+  return kept;
 }
 
 function toList(value: unknown): string[] {
@@ -107,13 +138,21 @@ function deriveBodyMetrics(deep: ClientDeepDive): {
   };
 }
 
-/** Flatten a coach deep-dive payload into the fields the context panel shows. */
-export function deriveClientContext(deep: ClientDeepDive | null | undefined): ClientContextFields | null {
-  if (!deep) return null;
-  const client = (deep.client ?? {}) as Record<string, unknown>;
-  const intake = deep.intake ?? undefined;
+/**
+ * Flatten a coach deep-dive payload (and, during plan review, the structured
+ * plan-review client context) into the single set of fields the context panel
+ * shows. When both sources are present the structured review context wins for
+ * overlapping fields; the deep dive fills in body metrics and free-text notes.
+ */
+export function deriveClientContext(
+  deep: ClientDeepDive | null | undefined,
+  review?: PlanReviewClientContext | null,
+): ClientContextFields | null {
+  if (!deep && !review) return null;
+  const client = (deep?.client ?? {}) as Record<string, unknown>;
+  const intake = deep?.intake ?? undefined;
   const extra = (intake?.extra ?? {}) as Record<string, unknown>;
-  const mobile = deep.mobile ?? undefined;
+  const mobile = deep?.mobile ?? undefined;
   const onboarding = (mobile?.onboarding ?? {}) as Record<string, unknown>;
   const profile = (mobile?.profile ?? {}) as Record<string, unknown>;
 
@@ -124,62 +163,274 @@ export function deriveClientContext(deep: ClientDeepDive | null | undefined): Cl
     str(client.email) ||
     "Client";
 
-  const injuries = [str(intake?.injuries), str(extra.pain_notes), toList(extra.pain_flags).join(", ") || null]
-    .filter(Boolean)
-    .join(" · ");
+  const injuries =
+    dedupeParts([
+      str(intake?.injuries),
+      str(extra.pain_notes),
+      ...toList(extra.pain_flags).map(prettify),
+      str(review?.injuries?.pain_notes),
+      ...(review?.injuries?.pain_flags ?? []).map(prettify),
+    ]).join(" · ") || null;
 
-  const preferences: { label: string; value: string }[] = [];
-  const sessionLength = str(intake?.time_per_session) || str(extra.session_length);
-  if (sessionLength) preferences.push({ label: "Session length", value: `${sessionLength}` });
-  const split = str(onboarding.training_split);
-  if (split) preferences.push({ label: "Preferred split", value: split });
-  const trainingDays = toList(extra.training_days);
-  if (trainingDays.length) preferences.push({ label: "Training days", value: trainingDays.join(", ") });
-  const motivation = str(intake?.motivation) || str(extra.goal_detail);
-  if (motivation) preferences.push({ label: "Motivation", value: motivation });
-  const nutrition = str(extra.nutrition_support);
-  if (nutrition) preferences.push({ label: "Nutrition", value: nutrition });
+  const equipmentRaw = toList(intake?.equipment).length
+    ? toList(intake?.equipment)
+    : toList(onboarding.available_equipment);
 
-  const notes = [str(extra.extra_notes), str(onboarding.custom_split_notes)].filter(Boolean) as string[];
+  const sessionLength =
+    review?.session_length_minutes != null
+      ? `${review.session_length_minutes} min`
+      : str(intake?.time_per_session) || str(extra.session_length);
 
-  const body = deriveBodyMetrics(deep);
+  const body = deep
+    ? deriveBodyMetrics(deep)
+    : { age: null, height: null, weight: null };
 
   return {
     name,
-    goal: str(intake?.primary_goal) || str(client.goal_statement),
-    experience: str(intake?.experience_level) || str(onboarding.experience_level),
-    daysPerWeek: str(intake?.sessions_per_week) || str(onboarding.days_per_week),
+    goal: (review?.goal ? prettify(review.goal) : null) || str(intake?.primary_goal) || str(client.goal_statement),
+    experience:
+      (review?.experience_level ? prettify(review.experience_level) : null) ||
+      str(intake?.experience_level) ||
+      str(onboarding.experience_level),
+    daysPerWeek:
+      review?.days_per_week != null
+        ? String(review.days_per_week)
+        : str(intake?.sessions_per_week) || str(onboarding.days_per_week),
+    sessionLength: sessionLength ?? null,
     age: body.age,
     height: body.height,
     weight: body.weight,
-    injuries: injuries || null,
-    avoidExercises: toList(extra.avoid_exercises),
-    equipment: toList(intake?.equipment).length ? toList(intake?.equipment) : toList(onboarding.available_equipment),
-    preferences,
-    notes,
+    injuries,
+    avoidExercises: dedupeParts([
+      ...toList(extra.avoid_exercises).map(prettify),
+      ...(review?.avoid_exercises ?? []).map(prettify),
+    ]),
+    weakPoints: (review?.weak_points ?? []).map(prettify),
+    equipment: dedupeParts([...(review?.equipment ?? []).map(prettify), ...equipmentRaw.map(prettify)]),
+    trainingDays: review?.training_day_names?.length ? review.training_day_names : toList(extra.training_days),
+    goalDetail: str(review?.goal_detail) || str(intake?.motivation) || str(extra.goal_detail),
+    cardioPreference: review?.cardio_preference ? prettify(review.cardio_preference) : null,
+    nutritionPhase:
+      (review?.nutrition_phase ? prettify(review.nutrition_phase) : null) || str(extra.nutrition_support),
+    preferredSplit: str(onboarding.training_split),
+    notes: dedupeParts([
+      ...(review?.coach_notes ?? []),
+      str(extra.extra_notes),
+      str(onboarding.custom_split_notes),
+    ]),
   };
 }
 
-function ContextRow({ label, value }: { label: string; value: string }) {
+// ── Exercise conflict warnings ───────────────────────────────────────────────
+
+export interface ExerciseConflictContext {
+  injuriesText: string;
+  avoidExercises: string[];
+  dislikedExercises: string[];
+  painFlags: string[];
+}
+
+const AVOID_EXERCISE_PHRASES: Record<string, { label: string; phrases: string[] }> = {
+  barbell_squat: { label: "barbell squat", phrases: ["barbell squat", "back squat", "bb squat"] },
+  deadlift_rdl: { label: "deadlift / RDL", phrases: ["deadlift", "rdl", "romanian deadlift"] },
+  bench_press: { label: "bench press", phrases: ["bench press", "bb bench", "barbell bench"] },
+  overhead_press: { label: "overhead press", phrases: ["overhead press", "ohp", "military press", "strict press"] },
+  pullups: { label: "pull-ups", phrases: ["pull up", "pull-up", "pullup", "chin up", "chin-up"] },
+  lunges_bulgarian_split_squats: {
+    label: "lunges / split squats",
+    phrases: ["lunge", "bulgarian", "split squat"],
+  },
+  leg_press: { label: "leg press", phrases: ["leg press"] },
+  hack_squat: { label: "hack squat", phrases: ["hack squat"] },
+  dips: { label: "dips", phrases: ["dip", "dips", "chest dip", "tricep dip"] },
+};
+
+const KNEE_SENSITIVE_EXERCISES = ["leg extension"];
+
+function normalizeExercisePhrase(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s(\w+)s\b/g, " $1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function exerciseMatchesPhrase(exerciseName: string, phrase: string): boolean {
+  const ex = normalizeExercisePhrase(exerciseName);
+  const ph = normalizeExercisePhrase(phrase);
+  if (!ex || !ph) return false;
+  if (ex === ph || ex.includes(ph) || ph.includes(ex)) return true;
+  const exWords = ex.split(" ").filter((w) => w.length > 2);
+  const phWords = ph.split(" ").filter((w) => w.length > 2);
+  if (phWords.length >= 1 && phWords.every((w) => ex.includes(w))) return true;
+  if (exWords.length >= 2 && exWords.every((w) => ph.includes(w))) return true;
+  return false;
+}
+
+/** Merge deep-dive + plan-review intake into one conflict-check payload. */
+export function deriveExerciseConflictContext(
+  deep?: ClientDeepDive | null,
+  review?: PlanReviewClientContext | null,
+): ExerciseConflictContext | null {
+  const fromDeep = deriveClientContext(deep);
+  const avoid = new Set<string>();
+  const disliked = new Set<string>();
+  const injuryParts: string[] = [];
+  const painFlags = new Set<string>();
+
+  if (fromDeep?.avoidExercises) fromDeep.avoidExercises.forEach((item) => avoid.add(item));
+  if (fromDeep?.injuries) injuryParts.push(fromDeep.injuries);
+  if (review?.avoid_exercises) review.avoid_exercises.forEach((item) => avoid.add(item));
+  if (review?.injuries?.pain_notes) injuryParts.push(review.injuries.pain_notes);
+  if (review?.disliked_exercises) review.disliked_exercises.forEach((item) => disliked.add(item));
+  if (review?.injuries?.pain_flags) {
+    review.injuries.pain_flags.forEach((flag) => painFlags.add(flag));
+  }
+
+  const injuriesText = injuryParts.filter(Boolean).join(" · ");
+  if (!injuriesText && avoid.size === 0 && disliked.size === 0 && painFlags.size === 0) {
+    return null;
+  }
+
+  return {
+    injuriesText,
+    avoidExercises: [...avoid],
+    dislikedExercises: [...disliked],
+    painFlags: [...painFlags],
+  };
+}
+
+/** Return a coach-facing warning when an exercise conflicts with client intake. */
+export function getExerciseConflictWarning(
+  exerciseName: string,
+  ctx: ExerciseConflictContext | null | undefined,
+): string | null {
+  const name = exerciseName.trim();
+  if (!name || !ctx) return null;
+
+  for (const token of ctx.avoidExercises) {
+    const spec = AVOID_EXERCISE_PHRASES[token];
+    if (spec?.phrases.some((phrase) => exerciseMatchesPhrase(name, phrase))) {
+      return `Client asked to avoid ${spec.label}.`;
+    }
+    if (exerciseMatchesPhrase(name, token.replaceAll("_", " "))) {
+      return `Client asked to avoid ${token.replaceAll("_", " ")}.`;
+    }
+  }
+
+  for (const disliked of ctx.dislikedExercises) {
+    if (exerciseMatchesPhrase(name, disliked.replaceAll("_", " "))) {
+      return `Client marked ${disliked.replaceAll("_", " ")} as a disliked exercise.`;
+    }
+  }
+
+  if (ctx.injuriesText) {
+    const injuriesNorm = normalizeExercisePhrase(ctx.injuriesText);
+    const exNorm = normalizeExercisePhrase(name);
+    if (exNorm.length >= 4 && injuriesNorm.includes(exNorm)) {
+      return `Client noted a limitation with ${name} in their intake.`;
+    }
+    const exWords = exNorm.split(" ").filter((w) => w.length > 2);
+    if (exWords.length >= 2 && exWords.every((w) => injuriesNorm.includes(w))) {
+      return `Client noted a limitation involving ${name} in their intake.`;
+    }
+  }
+
+  if (ctx.painFlags.includes("knee")) {
+    const exNorm = normalizeExercisePhrase(name);
+    if (KNEE_SENSITIVE_EXERCISES.some((item) => exerciseMatchesPhrase(exNorm, item))) {
+      return `Client flagged knee pain — review ${name} carefully.`;
+    }
+  }
+
+  return null;
+}
+
+function FactPill({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex flex-col gap-0.5">
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-border-soft bg-surface-muted px-3 py-1.5 text-[12.5px]">
+      <span className="text-text-muted">{label}</span>
+      <span className="font-semibold text-text-primary">{value}</span>
+    </span>
+  );
+}
+
+function Chip({ children, tone = "default" }: { children: ReactNode; tone?: "default" | "avoid" }) {
+  const toneClass =
+    tone === "avoid"
+      ? "border-red-500/30 bg-red-500/10 text-red-200/90"
+      : "border-border-soft bg-surface-muted text-text-secondary";
+  return (
+    <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[12px] font-medium ${toneClass}`}>
+      {children}
+    </span>
+  );
+}
+
+function ChipGroup({
+  label,
+  items,
+  tone,
+}: {
+  label: string;
+  items: string[];
+  tone?: "default" | "avoid";
+}) {
+  if (!items.length) return null;
+  return (
+    <div className="space-y-1.5">
       <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">{label}</span>
-      <span className="text-[13.5px] leading-snug text-text-secondary">{value}</span>
+      <div className="flex flex-wrap gap-1.5">
+        {items.map((item, i) => (
+          <Chip key={`${label}-${i}`} tone={tone}>
+            {item}
+          </Chip>
+        ))}
+      </div>
     </div>
   );
 }
 
-/** Read-only side panel showing the client's intake / onboarding context. */
+/** Long free-text (goal detail / motivation) clamped to a few lines with a toggle. */
+function ExpandableText({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const isLong = text.length > 160;
+  return (
+    <div>
+      <p className={`text-[13px] leading-snug text-text-secondary ${!expanded && isLong ? "line-clamp-3" : ""}`}>
+        {text}
+      </p>
+      {isLong ? (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="mt-1 text-[11.5px] font-semibold text-primary-bright hover:underline"
+        >
+          {expanded ? "Show less" : "Show more"}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Read-only card showing the client's intake / onboarding context. During plan
+ * review, pass `review` as well — the structured review context is merged into
+ * this single card so the coach doesn't see the same fields in two places.
+ */
 export function ClientContextPanel({
   deep,
+  review,
   loading,
   className,
 }: {
   deep: ClientDeepDive | null;
+  review?: PlanReviewClientContext | null;
   loading?: boolean;
   className?: string;
 }) {
-  const ctx = useMemo(() => deriveClientContext(deep), [deep]);
+  const ctx = useMemo(() => deriveClientContext(deep, review), [deep, review]);
 
   if (loading) {
     return (
@@ -198,36 +449,49 @@ export function ClientContextPanel({
         </span>
         <div>
           <h3 className="text-[15px] font-semibold text-text-primary">{ctx.name}</h3>
-          <p className="text-[12px] text-text-muted">Intake & onboarding</p>
+          <p className="text-[12px] text-text-muted">Intake &amp; onboarding</p>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        {ctx.goal ? <ContextRow label="Goal" value={ctx.goal} /> : null}
-        {ctx.experience ? <ContextRow label="Experience" value={ctx.experience} /> : null}
-        {ctx.daysPerWeek ? <ContextRow label="Days / week" value={ctx.daysPerWeek} /> : null}
-        {ctx.age ? <ContextRow label="Age" value={ctx.age} /> : null}
-        {ctx.height ? <ContextRow label="Height" value={ctx.height} /> : null}
-        {ctx.weight ? <ContextRow label="Weight" value={ctx.weight} /> : null}
-        {ctx.equipment.length ? <ContextRow label="Equipment" value={ctx.equipment.join(", ")} /> : null}
+      <div className="flex flex-wrap gap-1.5">
+        {ctx.goal ? <FactPill label="Goal" value={ctx.goal} /> : null}
+        {ctx.experience ? <FactPill label="Exp" value={ctx.experience} /> : null}
+        {ctx.daysPerWeek ? <FactPill label="Days" value={`${ctx.daysPerWeek}/wk`} /> : null}
+        {ctx.sessionLength ? <FactPill label="Session" value={ctx.sessionLength} /> : null}
+        {ctx.age ? <FactPill label="Age" value={ctx.age} /> : null}
+        {ctx.height ? <FactPill label="Height" value={ctx.height} /> : null}
+        {ctx.weight ? <FactPill label="Weight" value={ctx.weight} /> : null}
+        {ctx.preferredSplit ? <FactPill label="Split" value={ctx.preferredSplit} /> : null}
       </div>
+
+      <ChipGroup label="Equipment" items={ctx.equipment} />
 
       {ctx.injuries ? (
         <div className="rounded-[12px] border border-amber-500/30 bg-amber-500/10 px-3 py-2.5">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-amber-300">Injuries / limits</span>
-          <p className="mt-0.5 text-[13px] leading-snug text-amber-100/90">{ctx.injuries}</p>
+          <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-amber-300">
+            <AlertTriangle size={12} /> Injuries / limits
+          </span>
+          <p className="mt-1 text-[13px] leading-snug text-amber-100/90">{ctx.injuries}</p>
         </div>
       ) : null}
 
-      {ctx.avoidExercises.length ? (
-        <ContextRow label="Avoid" value={ctx.avoidExercises.join(", ")} />
+      <ChipGroup label="Avoid" items={ctx.avoidExercises} tone="avoid" />
+      <ChipGroup label="Weak points" items={ctx.weakPoints} />
+      <ChipGroup label="Training days" items={ctx.trainingDays} />
+
+      {ctx.cardioPreference || ctx.nutritionPhase ? (
+        <div className="flex flex-wrap gap-1.5">
+          {ctx.cardioPreference ? <FactPill label="Cardio" value={ctx.cardioPreference} /> : null}
+          {ctx.nutritionPhase ? <FactPill label="Nutrition" value={ctx.nutritionPhase} /> : null}
+        </div>
       ) : null}
 
-      {ctx.preferences.length ? (
-        <div className="space-y-2 border-t border-border-soft pt-3">
-          {ctx.preferences.map((p) => (
-            <ContextRow key={p.label} label={p.label} value={p.value} />
-          ))}
+      {ctx.goalDetail ? (
+        <div className="rounded-[12px] border border-border-soft bg-bg px-3 py-2.5">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">Goal detail</span>
+          <div className="mt-1">
+            <ExpandableText text={ctx.goalDetail} />
+          </div>
         </div>
       ) : null}
 
