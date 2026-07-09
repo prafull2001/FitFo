@@ -532,7 +532,7 @@ export function AddWorkoutModal({
               !useCreateWorkoutSheet && Platform.OS === "android"
                 ? { paddingBottom: (isCompactPhone ? 40 : 48) + insets.bottom }
                 : null,
-              useCreateWorkoutSheet ? { paddingBottom: 36 } : null,
+              useCreateWorkoutSheet ? { paddingBottom: 8 } : null,
             ]}
             keyboardShouldPersistTaps="handled"
             nestedScrollEnabled
@@ -641,7 +641,7 @@ export function AddWorkoutModal({
             ) : !hasImportedWorkout ? (
               <>
                 {onStartGeneratedToday ? (
-                  <>
+                  <View style={styles.createWorkoutHeroLayout}>
                     <GenerateTodayWorkoutSection
                       completedWorkouts={completedWorkouts}
                       layout="hero"
@@ -757,6 +757,7 @@ export function AddWorkoutModal({
                               accessToken={accessToken as string}
                               onWorkoutDraftCreated={onVoiceWorkoutDraft}
                               source="create_modal"
+                              style={styles.importBentoFillRow}
                               themeMode={themeMode}
                               variant="bento"
                             />
@@ -764,7 +765,7 @@ export function AddWorkoutModal({
                         ) : null}
                       </View>
                     </View>
-                  </>
+                  </View>
                 ) : (
                   <View style={styles.formShell}>
                     <Text style={[styles.title, isCompactPhone ? styles.titleCompact : null]}>
@@ -1238,9 +1239,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     createSheetContent: {
       flexGrow: 1,
       gap: 4,
-      paddingBottom: 40,
+      paddingBottom: 8,
       paddingHorizontal: 20,
       paddingTop: 8,
+    },
+    createWorkoutHeroLayout: {
+      flex: 1,
+      width: "100%",
     },
     pageSafeArea: {
       flex: 1,
@@ -1342,7 +1347,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       ...theme.shadows.softCard,
     },
     createWorkoutAltActions: {
-      marginTop: 20,
+      flex: 1,
+      marginTop: 16,
+      minHeight: 0,
     },
     documentImportButton: {
       backgroundColor:
@@ -1452,12 +1459,18 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
           : theme.colors.borderSoft,
       borderRadius: 12,
       borderWidth: 1,
+      flex: 1,
       overflow: "hidden",
+    },
+    importBentoFillRow: {
+      flex: 1,
     },
     importBentoRowCell: {
       alignItems: "center",
+      flex: 1,
       flexDirection: "row",
       gap: 12,
+      justifyContent: "center",
       minHeight: 56,
       paddingHorizontal: 14,
       paddingVertical: 12,
@@ -1479,13 +1492,16 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       width: "100%",
     },
     importBentoSplitRow: {
+      flex: 1,
       flexDirection: "row",
     },
     importBentoSplitCell: {
       alignItems: "center",
+      alignSelf: "stretch",
       flex: 1,
       flexDirection: "row",
       gap: 10,
+      justifyContent: "center",
       minHeight: 56,
       minWidth: 0,
       paddingHorizontal: 14,
