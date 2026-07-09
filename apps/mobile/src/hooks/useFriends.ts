@@ -98,17 +98,12 @@ export function useFriends(accessToken: string | null): {
       if (!accessToken) {
         throw new Error("Sign in to add friends.");
       }
-      const previous = _cache ?? [];
-      _cache = [
-        entry,
-        ...previous.filter((friend) => friend.user_id !== entry.user_id),
-      ];
-      notifySubscribers();
       try {
         await addFriend(accessToken, entry.user_id);
-      } catch (err) {
-        _cache = previous;
+        const refreshed = await fetchFriends(accessToken);
+        _cache = refreshed.friends ?? [];
         notifySubscribers();
+      } catch (err) {
         throw err;
       }
     },

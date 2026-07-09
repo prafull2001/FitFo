@@ -327,7 +327,8 @@ PROFILE_SELECT_FIELDS = (
     "avatar_url, free_access_started_at, creator_pass_code, "
     "creator_pass_redeemed_at, creator_code_trial_code, "
     "creator_code_trial_expires_at, referral_code, pro_bonus_expires_at, "
-    "pro_bonus_source, password_set_at, created_at, updated_at"
+    "pro_bonus_source, password_set_at, show_on_live_leaderboard, "
+    "created_at, updated_at"
 )
 PROFILE_ONBOARDING_SELECT_FIELDS = (
     "user_id, goals, sex, training_split, custom_split_notes, days_per_week, weight_lbs, "
@@ -336,6 +337,19 @@ PROFILE_ONBOARDING_SELECT_FIELDS = (
 )
 BODY_WEIGHT_ENTRY_SELECT_FIELDS = (
     "id, user_id, weight_lbs, source, recorded_at, created_at, updated_at"
+)
+BODY_WAIST_ENTRY_SELECT_FIELDS = (
+    "id, user_id, waist_in, source, recorded_at, created_at, updated_at"
+)
+BODY_PROGRESS_GOAL_SELECT_FIELDS = (
+    "id, user_id, metric, target_value, created_at, updated_at"
+)
+FRIEND_CHALLENGE_SELECT_FIELDS = (
+    "id, challenger_user_id, challenged_user_id, challenge_type, status, "
+    "exercise_name, target_weight_lbs, target_percent_increase, "
+    "challenger_baseline_weight_lbs, challenged_baseline_weight_lbs, "
+    "challenger_progress, challenged_progress, winner_user_id, message, "
+    "starts_at, ends_at, completed_at, created_at, updated_at"
 )
 USER_CUSTOM_EXERCISE_SELECT_FIELDS = (
     "id, user_id, name, muscle_group, created_at, updated_at"
@@ -456,6 +470,37 @@ def update_profile_timezone(user_id: str, timezone_name: str) -> None:
     supa.table("profiles").update(
         {"timezone": raw, "updated_at": _utc_now_iso()}
     ).eq("id", user_id).execute()
+
+
+def profile_show_on_live_leaderboard(user_id: str) -> bool:
+    profile = get_profile_by_id(user_id)
+    if profile is None:
+        return True
+    value = profile.get("show_on_live_leaderboard")
+    if value is None:
+        return True
+    return bool(value)
+
+
+def update_profile_show_on_live_leaderboard(user_id: str, *, visible: bool) -> bool:
+    supa = get_supabase()
+    result = (
+        supa.table("profiles")
+        .update(
+            {
+                "show_on_live_leaderboard": visible,
+                "updated_at": _utc_now_iso(),
+            }
+        )
+        .eq("id", user_id)
+        .execute()
+    )
+    if not result.data:
+        raise ProfileNotFoundError(f"Profile {user_id} not found")
+    _PROFILE_CACHE.invalidate(user_id)
+    if not visible:
+        clear_active_workout_presence(user_id)
+    return visible
 
 
 def get_profile_timezone(user_id: str) -> Optional[str]:
@@ -1753,6 +1798,249 @@ def remove_user_friend(user_id: str, friend_user_id: str) -> None:
         .eq("friend_user_id", friend_user_id)
         .execute()
     )
+    (
+        supa.table("user_friends")
+        .delete()
+        .eq("user_id", friend_user_id)
+        .eq("friend_user_id", user_id)
+        .execute()
+    )
+
+
+def _friend_request_profile_fields(profile: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    if not profile:
+        return {
+            "username": None,
+            "full_name": None,
+            "avatar_url": None,
+        }
+    return {
+        "username": profile.get("username"),
+        "full_name": profile.get("full_name"),
+        "avatar_url": profile.get("avatar_url"),
+    }
+
+
+def get_friend_relationship_status(user_id: str, other_user_id: str) -> str:
+    """none | friends | request_sent | request_received"""
+    if is_user_friend(user_id, other_user_id):
+        return "friends"
+    supa = get_supabase()
+    outgoing = (
+        supa.table("friend_requests")
+        .select("id")
+        .eq("from_user_id", user_id)
+        .eq("to_user_id", other_user_id)
+        .eq("status", "pending")
+        .limit(1)
+        .execute()
+    )
+    if outgoing.data:
+        return "request_sent"
+    incoming = (
+        supa.table("friend_requests")
+        .select("id")
+        .eq("from_user_id", other_user_id)
+        .eq("to_user_id", user_id)
+        .eq("status", "pending")
+        .limit(1)
+        .execute()
+    )
+    if incoming.data:
+        return "request_received"
+    return "none"
+
+
+def create_friend_request(from_user_id: str, to_user_id: str) -> Dict[str, Any]:
+    status = get_friend_relationship_status(from_user_id, to_user_id)
+    if status == "friends":
+        return {"status": "friends"}
+    if status == "request_sent":
+        return {"status": "request_sent"}
+    if status == "request_received":
+        accept_friend_request(to_user_id=from_user_id, from_user_id=to_user_id)
+        return {"status": "friends"}
+
+    supa = get_supabase()
+    now = datetime.now(timezone.utc).isoformat()
+    result = (
+        supa.table("friend_requests")
+        .upsert(
+            {
+                "from_user_id": from_user_id,
+                "to_user_id": to_user_id,
+                "status": "pending",
+                "responded_at": None,
+                "created_at": now,
+            },
+            on_conflict="from_user_id,to_user_id",
+        )
+        .execute()
+    )
+    rows = result.data or []
+    return rows[0] if rows and isinstance(rows[0], dict) else {"status": "pending"}
+
+
+def list_friend_requests(user_id: str) -> Dict[str, List[Dict[str, Any]]]:
+    supa = get_supabase()
+    incoming_result = (
+        supa.table("friend_requests")
+        .select("from_user_id, to_user_id, status, created_at")
+        .eq("to_user_id", user_id)
+        .eq("status", "pending")
+        .order("created_at", desc=True)
+        .execute()
+    )
+    outgoing_result = (
+        supa.table("friend_requests")
+        .select("from_user_id, to_user_id, status, created_at")
+        .eq("from_user_id", user_id)
+        .eq("status", "pending")
+        .order("created_at", desc=True)
+        .execute()
+    )
+    incoming_rows = [
+        row for row in (incoming_result.data or []) if isinstance(row, dict)
+    ]
+    outgoing_rows = [
+        row for row in (outgoing_result.data or []) if isinstance(row, dict)
+    ]
+
+    profile_ids = {
+        str(row.get("from_user_id") or "")
+        for row in incoming_rows
+    } | {
+        str(row.get("to_user_id") or "")
+        for row in outgoing_rows
+    }
+    profile_ids.discard("")
+
+    profiles_by_id: Dict[str, Dict[str, Any]] = {}
+    if profile_ids:
+        profiles_result = (
+            supa.table("profiles")
+            .select("id, username, full_name, avatar_url")
+            .in_("id", list(profile_ids))
+            .execute()
+        )
+        profiles_by_id = {
+            str(profile["id"]): profile
+            for profile in (profiles_result.data or [])
+            if isinstance(profile, dict) and profile.get("id")
+        }
+
+    incoming: List[Dict[str, Any]] = []
+    for row in incoming_rows:
+        sender_id = str(row.get("from_user_id") or "")
+        profile = profiles_by_id.get(sender_id)
+        incoming.append(
+            {
+                "from_user_id": sender_id,
+                "to_user_id": str(row.get("to_user_id") or ""),
+                "status": row.get("status") or "pending",
+                "created_at": row.get("created_at"),
+                **_friend_request_profile_fields(profile),
+            }
+        )
+
+    outgoing: List[Dict[str, Any]] = []
+    for row in outgoing_rows:
+        recipient_id = str(row.get("to_user_id") or "")
+        profile = profiles_by_id.get(recipient_id)
+        outgoing.append(
+            {
+                "from_user_id": str(row.get("from_user_id") or ""),
+                "to_user_id": recipient_id,
+                "status": row.get("status") or "pending",
+                "created_at": row.get("created_at"),
+                **_friend_request_profile_fields(profile),
+            }
+        )
+
+    return {"incoming": incoming, "outgoing": outgoing}
+
+
+def accept_friend_request(*, to_user_id: str, from_user_id: str) -> None:
+    supa = get_supabase()
+    now = datetime.now(timezone.utc).isoformat()
+    result = (
+        supa.table("friend_requests")
+        .update({"status": "accepted", "responded_at": now})
+        .eq("from_user_id", from_user_id)
+        .eq("to_user_id", to_user_id)
+        .eq("status", "pending")
+        .execute()
+    )
+    if not result.data:
+        raise ValueError("Friend request not found.")
+    add_user_friend(to_user_id, from_user_id)
+    add_user_friend(from_user_id, to_user_id)
+
+
+def decline_friend_request(*, to_user_id: str, from_user_id: str) -> None:
+    supa = get_supabase()
+    now = datetime.now(timezone.utc).isoformat()
+    (
+        supa.table("friend_requests")
+        .update({"status": "declined", "responded_at": now})
+        .eq("from_user_id", from_user_id)
+        .eq("to_user_id", to_user_id)
+        .eq("status", "pending")
+        .execute()
+    )
+
+
+def cancel_friend_request(*, from_user_id: str, to_user_id: str) -> None:
+    supa = get_supabase()
+    now = datetime.now(timezone.utc).isoformat()
+    (
+        supa.table("friend_requests")
+        .update({"status": "cancelled", "responded_at": now})
+        .eq("from_user_id", from_user_id)
+        .eq("to_user_id", to_user_id)
+        .eq("status", "pending")
+        .execute()
+    )
+
+
+def fetch_friends_streak_leaderboard(
+    user_id: str,
+    *,
+    limit: int = 50,
+) -> List[Dict[str, Any]]:
+    """Streak ranks among the caller's friends plus the caller."""
+    friends = list_user_friends(user_id)
+    friend_ids = {user_id, *(str(friend["user_id"]) for friend in friends)}
+    rows = fetch_streak_leaderboard(user_id, limit=1000)
+    filtered = [
+        row
+        for row in rows
+        if str(row.get("user_id") or "") in friend_ids
+    ]
+    filtered.sort(
+        key=lambda row: (
+            int(row.get("current_streak_days") or 0),
+            int(row.get("longest_streak_days") or 0),
+            int(row.get("total_workouts") or 0),
+        ),
+        reverse=True,
+    )
+    ranked: List[Dict[str, Any]] = []
+    for index, row in enumerate(filtered, start=1):
+        ranked.append(
+            {
+                **row,
+                "rank": index,
+                "is_current_user": str(row.get("user_id") or "") == user_id,
+            }
+        )
+    if not ranked:
+        return []
+    visible = ranked[: max(limit, 1)]
+    current_row = next((row for row in ranked if row.get("is_current_user")), None)
+    if current_row and current_row not in visible:
+        visible.append(current_row)
+    return visible
 
 
 def upsert_active_workout_presence(
@@ -2655,6 +2943,9 @@ def update_profile_instagram_handle(
 _USER_SCOPED_TABLES: Tuple[str, ...] = (
     "user_push_tokens",
     "body_weight_entries",
+    "body_waist_entries",
+    "body_progress_goals",
+    "friend_challenges",
     "user_custom_exercises",
     "lift_set_logs",
     "workout_posts",
@@ -3077,6 +3368,188 @@ def ensure_initial_body_weight_entry(
         source="onboarding",
         recorded_at=recorded_at,
     )
+
+
+def list_body_waist_entries(user_id: str) -> List[Dict[str, Any]]:
+    supa = get_supabase()
+    result = (
+        supa.table("body_waist_entries")
+        .select(BODY_WAIST_ENTRY_SELECT_FIELDS)
+        .eq("user_id", user_id)
+        .order("recorded_at", desc=False)
+        .execute()
+    )
+    return list(result.data or [])
+
+
+def create_body_waist_entry(
+    user_id: str,
+    *,
+    waist_in: float,
+    source: str = "manual",
+    recorded_at: Optional[str] = None,
+) -> Dict[str, Any]:
+    supa = get_supabase()
+    payload: Dict[str, Any] = {
+        "user_id": user_id,
+        "waist_in": waist_in,
+        "source": source,
+        "recorded_at": recorded_at or _utc_now_iso(),
+    }
+    result = supa.table("body_waist_entries").insert(payload).execute()
+    if not result.data:
+        raise RuntimeError("Supabase insert (body_waist_entries) returned no data")
+    return result.data[0]
+
+
+def list_body_progress_goals(user_id: str) -> List[Dict[str, Any]]:
+    supa = get_supabase()
+    result = (
+        supa.table("body_progress_goals")
+        .select(BODY_PROGRESS_GOAL_SELECT_FIELDS)
+        .eq("user_id", user_id)
+        .order("metric", desc=False)
+        .execute()
+    )
+    return list(result.data or [])
+
+
+def upsert_body_progress_goal(
+    user_id: str,
+    *,
+    metric: str,
+    target_value: float,
+) -> Dict[str, Any]:
+    supa = get_supabase()
+    payload: Dict[str, Any] = {
+        "user_id": user_id,
+        "metric": metric,
+        "target_value": target_value,
+        "updated_at": _utc_now_iso(),
+    }
+    result = (
+        supa.table("body_progress_goals")
+        .upsert(payload, on_conflict="user_id,metric")
+        .execute()
+    )
+    if not result.data:
+        raise RuntimeError("Supabase upsert (body_progress_goals) returned no data")
+    return result.data[0]
+
+
+def delete_body_progress_goal(user_id: str, *, metric: str) -> None:
+    supa = get_supabase()
+    supa.table("body_progress_goals").delete().eq("user_id", user_id).eq(
+        "metric",
+        metric,
+    ).execute()
+
+
+def count_friend_challenges_sent(user_id: str) -> int:
+    supa = get_supabase()
+    result = (
+        supa.table("friend_challenges")
+        .select("id", count="exact")
+        .eq("challenger_user_id", user_id)
+        .execute()
+    )
+    return int(result.count or 0)
+
+
+def list_friend_challenges_for_user(user_id: str) -> List[Dict[str, Any]]:
+    supa = get_supabase()
+    result = (
+        supa.table("friend_challenges")
+        .select(FRIEND_CHALLENGE_SELECT_FIELDS)
+        .or_(
+            f"challenger_user_id.eq.{user_id},challenged_user_id.eq.{user_id}",
+        )
+        .order("created_at", desc=True)
+        .execute()
+    )
+    return list(result.data or [])
+
+
+def get_friend_challenge(challenge_id: str) -> Optional[Dict[str, Any]]:
+    supa = get_supabase()
+    result = (
+        supa.table("friend_challenges")
+        .select(FRIEND_CHALLENGE_SELECT_FIELDS)
+        .eq("id", challenge_id)
+        .limit(1)
+        .execute()
+    )
+    rows = list(result.data or [])
+    return rows[0] if rows else None
+
+
+def create_friend_challenge(payload: Dict[str, Any]) -> Dict[str, Any]:
+    supa = get_supabase()
+    result = supa.table("friend_challenges").insert(payload).execute()
+    if not result.data:
+        raise RuntimeError("Supabase insert (friend_challenges) returned no data")
+    return result.data[0]
+
+
+def update_friend_challenge(
+    challenge_id: str,
+    patch: Dict[str, Any],
+) -> Dict[str, Any]:
+    supa = get_supabase()
+    result = (
+        supa.table("friend_challenges")
+        .update(patch)
+        .eq("id", challenge_id)
+        .execute()
+    )
+    if not result.data:
+        row = get_friend_challenge(challenge_id)
+        if row is None:
+            raise RuntimeError("Friend challenge not found after update")
+        return row
+    return result.data[0]
+
+
+def count_completed_workouts_since(user_id: str, *, since_iso: str) -> int:
+    supa = get_supabase()
+    result = (
+        supa.table("completed_workouts")
+        .select("id", count="exact")
+        .eq("user_id", user_id)
+        .gte("completed_at", since_iso)
+        .execute()
+    )
+    return int(result.count or 0)
+
+
+def max_lift_weight_for_exercise(user_id: str, exercise_name: str) -> Optional[float]:
+    supa = get_supabase()
+    needle = exercise_name.strip().lower()
+    if not needle:
+        return None
+    result = (
+        supa.table("lift_set_logs")
+        .select("weight_lbs, exercise_name")
+        .eq("user_id", user_id)
+        .not_.is_("weight_lbs", "null")
+        .order("weight_lbs", desc=True)
+        .limit(200)
+        .execute()
+    )
+    best: Optional[float] = None
+    for row in result.data or []:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("exercise_name") or "").strip().lower()
+        if needle not in name and name not in needle:
+            continue
+        weight = row.get("weight_lbs")
+        if weight is None:
+            continue
+        value = float(weight)
+        if best is None or value > best:
+            best = value
+    return best
 
 
 def list_user_custom_exercises(user_id: str) -> List[Dict[str, Any]]:

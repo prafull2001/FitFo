@@ -11,6 +11,7 @@ import {
   AppState,
   InteractionManager,
   Linking,
+  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -68,6 +69,10 @@ import {
   maybePromptStoreReviewAfterWorkout,
   qualifiesForStoreReviewPrompt,
 } from "./src/lib/storeReviewPrompt";
+import {
+  markBodyMeasurementPromptHandled,
+  shouldPromptBodyMeasurementCheckin,
+} from "./src/lib/bodyMeasurementPrompt";
 import { applyDefaultFont, SATOSHI_FONT_ASSETS } from "./src/lib/fonts";
 import { useHardwareBackHandler } from "./src/hooks/useHardwareBackHandler";
 import { AddWorkoutModal } from "./src/components/AddWorkoutModal";
@@ -88,6 +93,8 @@ import { RemoveWorkoutConfirmModal } from "./src/components/RemoveWorkoutConfirm
 import { UnscheduleWorkoutConfirmModal } from "./src/components/UnscheduleWorkoutConfirmModal";
 import { FirstHubTipModal } from "./src/components/FirstHubTipModal";
 import { FirstWorkoutPromptSheet } from "./src/components/FirstWorkoutPromptSheet";
+import { BodyMeasurementLogSheet } from "./src/components/progress/BodyMeasurementLogSheet";
+import { WorkoutTogetherInviteSheet } from "./src/components/friends/WorkoutTogetherInviteSheet";
 import { PostPaywallWelcomeModal } from "./src/components/PostPaywallWelcomeModal";
 import { CoachProUnlockedModal } from "./src/components/CoachProUnlockedModal";
 import { InvitePeopleModal } from "./src/components/InvitePeopleModal";
@@ -114,6 +121,8 @@ import { useShareIntent } from "expo-share-intent";
 import { useIngestionJob } from "./src/hooks/useIngestionJob";
 import { useRevenueCat } from "./src/hooks/useRevenueCat";
 import { useCoachingHub } from "./src/hooks/useCoachingHub";
+import { useFriends } from "./src/hooks/useFriends";
+import { useFriendChallenges } from "./src/hooks/useFriendChallenges";
 import { useAppVersionGate } from "./src/hooks/useAppVersionGate";
 import {
   extractIngestibleUrlFromSharePayload,
@@ -129,8 +138,10 @@ import {
   buildActiveWorkoutPresencePayload,
 } from "./src/lib/activeWorkoutPresence";
 import { syncCompletedWorkoutToAppleHealth } from "./src/lib/appleHealthService";
+import type { AppleHealthWorkoutSyncResult } from "./src/lib/appleHealthService";
 import {
   clearActiveWorkoutPresence,
+  updateLiveLeaderboardVisibility,
   upsertActiveWorkoutPresence,
 } from "./src/lib/api";
 import {
@@ -174,6 +185,7 @@ import {
   isAuthInfrastructureError,
   completeCoachingWorkout,
   createBodyWeightEntry,
+  createBodyWaistEntry,
   createCompletedWorkout,
   createIngestionJob,
   claimCoaching,
@@ -181,6 +193,7 @@ import {
   fetchCoachingClientMe,
   redeemLaunchCommunityCode,
   scheduleCoachingProgramWeek,
+  deleteBodyProgressGoal,
   deleteAccount,
   deleteCompletedWorkout,
   deleteProfileAvatar,
@@ -189,6 +202,9 @@ import {
   fetchLiftLatestSnapshot,
   getCompletedWorkout,
   getCurrentUser,
+  inviteFriendsWorkoutTogether,
+  listBodyProgressGoals,
+  listBodyWaistEntries,
   listBodyWeightEntries,
   listCompletedWorkouts,
   listSavedWorkouts,
@@ -209,6 +225,7 @@ import {
   updateCompletedWorkout,
   updateSavedWorkout,
   updateScheduledWorkout,
+  upsertBodyProgressGoal,
   uploadProfileAvatar,
   verifyOtp,
 } from "./src/lib/api";
@@ -248,6 +265,10 @@ import {
 } from "./src/lib/revenueCat";
 import { LiveWorkoutActivity } from "./src/lib/liveWorkoutActivity";
 import { getWorkoutHubFreezeReferenceMs } from "./src/lib/workoutTimer";
+import {
+  buildWorkoutEnergySummary,
+  type WorkoutEnergySummary,
+} from "./src/lib/workoutEnergyEstimate";
 import { signInWithApple } from "./src/lib/appleAuth";
 import {
   GOOGLE_SIGN_IN_UNAVAILABLE_MESSAGE,
@@ -285,6 +306,11 @@ import {
   type GeneratedQuickStartWorkout,
   type QuickStartWorkoutType,
 } from "./src/lib/quickStart/workoutGenerator";
+import { computeFitFoWorkoutScore } from "./src/lib/fitfoWorkoutScore";
+import {
+  resolveAthleteHeightInches,
+  resolveAthleteWeightLbs,
+} from "./src/lib/athleteBodyMetrics";
 import {
   buildCompletedWorkoutRequest,
   createOptimisticCompletedWorkoutRecord,
@@ -356,6 +382,7 @@ import {
   reconcileScheduledNotifications,
   requestNotificationPermissionForOnboarding,
   scheduleNextWorkoutNudgeIfNeeded,
+  schedulePostWorkoutRecoveryReminders,
   scheduleWorkoutReminder,
   setAutoNotifyImportsPreference,
   syncCoachingLogReminder,
@@ -367,6 +394,7 @@ import {
   ENGAGEMENT_NOTIFICATION_KIND,
   FRIEND_LIVE_NOTIFICATION_KIND,
   FRIEND_PASSED_NOTIFICATION_KIND,
+  POST_WORKOUT_RECOVERY_NOTIFICATION_KIND,
   type EngagementNotificationScreen,
 } from "./src/lib/notifications";
 import { ActiveWorkoutScreen } from "./src/screens/ActiveWorkoutScreen";
@@ -481,6 +509,9 @@ import type {
   AppTab,
   AuthMode,
   BodyWeightEntryRecord,
+  BodyWaistEntryRecord,
+  BodyProgressGoalRecord,
+  BodyMeasurementLogPayload,
   ChatCitation,
   CoachChatMessage,
   CoachConversation,
@@ -1101,6 +1132,8 @@ export default function App() {
     promptStoreReview: boolean;
     promptExerciseSuggestion: boolean;
     customExercisePrefill: ExerciseSuggestionPrefill[];
+    energySummary: WorkoutEnergySummary | null;
+    appleHealthSync: AppleHealthWorkoutSyncResult | null;
   } | null>(null);
   const [voiceWorkoutCreatedWarnings, setVoiceWorkoutCreatedWarnings] = useState<
     string[] | null
@@ -1270,6 +1303,21 @@ export default function App() {
     null,
   );
   const [isBodyWeightSubmitting, setIsBodyWeightSubmitting] = useState(false);
+  const [bodyWaistEntries, setBodyWaistEntries] = useState<BodyWaistEntryRecord[]>([]);
+  const [bodyProgressGoals, setBodyProgressGoals] = useState<BodyProgressGoalRecord[]>(
+    [],
+  );
+  const [bodyProgressLoading, setBodyProgressLoading] = useState(false);
+  const [bodyProgressError, setBodyProgressError] = useState<string | null>(null);
+  const [isBodyProgressSubmitting, setIsBodyProgressSubmitting] = useState(false);
+  const [bodyMeasurementSheet, setBodyMeasurementSheet] = useState<{
+    visible: boolean;
+    isCheckinPrompt: boolean;
+  }>({ visible: false, isCheckinPrompt: false });
+  const [workoutTogetherVisible, setWorkoutTogetherVisible] = useState(false);
+  const [isWorkoutTogetherSubmitting, setIsWorkoutTogetherSubmitting] =
+    useState(false);
+  const pendingBodyMeasurementCheckinRef = useRef<number | null>(null);
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
   const [isAvatarBusy, setIsAvatarBusy] = useState(false);
   const [sharedIngestUrl, setSharedIngestUrl] = useState<string | null>(null);
@@ -1473,6 +1521,12 @@ export default function App() {
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
   const revenueCat = useRevenueCat(currentUser);
+  const { friends } = useFriends(accessToken);
+  const {
+    sentCount: friendChallengeSentCount,
+    canSendMore: canSendMoreFriendChallenges,
+    refresh: refreshFriendChallengeCap,
+  } = useFriendChallenges(accessToken);
 
   useEffect(() => {
     if (!isAuthReady || !accessToken?.trim() || !currentUser?.id || !revenueCat.customerInfo) {
@@ -1833,8 +1887,8 @@ export default function App() {
       if (isPro || isProEntitlementLoading) {
         return;
       }
-      // Hub sheets and builder modals sit in native Modal layers above the
-      // paywall overlay — dismiss them so unlock goes straight to checkout.
+      // Hub sheets and builder modals sit in native Modal layers — the upgrade
+      // paywall uses its own full-screen Modal rendered last so it stays on top.
       setIsAddWorkoutVisible(false);
       setHubSubpage(null);
       setIsCustomProgramBuilderVisible(false);
@@ -2137,7 +2191,7 @@ export default function App() {
       return;
     }
 
-    if (!activeSession) {
+    if (!activeSession || currentUser.show_on_live_leaderboard === false) {
       void clearActiveWorkoutPresence(accessToken);
       return;
     }
@@ -2161,7 +2215,12 @@ export default function App() {
       clearInterval(intervalId);
       appStateSub.remove();
     };
-  }, [accessToken, activeSession, currentUser?.id]);
+  }, [
+    accessToken,
+    activeSession,
+    currentUser?.id,
+    currentUser?.show_on_live_leaderboard,
+  ]);
 
   useEffect(() => {
     setActiveSession((current) => {
@@ -2458,6 +2517,11 @@ export default function App() {
     setHubSubpage("leaderboard");
   }, []);
 
+  const openRecoveryFromNotification = useCallback(() => {
+    setActiveTab("saved");
+    setHubSubpage("recovery");
+  }, []);
+
   const handleInboxNotificationAction = useCallback(
     (action: InboxNotificationAction) => {
       setIsNotificationsVisible(false);
@@ -2496,6 +2560,9 @@ export default function App() {
         case "leaderboard":
           openLeaderboardFromNotification();
           return;
+        case "recovery":
+          openRecoveryFromNotification();
+          return;
         case "settings":
           setIsSettingsVisible(true);
           return;
@@ -2508,6 +2575,7 @@ export default function App() {
       handleOpenAddWorkout,
       handleReopenImportFromNotification,
       openLeaderboardFromNotification,
+      openRecoveryFromNotification,
     ],
   );
 
@@ -2623,6 +2691,11 @@ export default function App() {
       ) {
         handledImportLaunchNotificationRef.current = true;
         openLeaderboardFromNotification();
+        return;
+      }
+      if (raw?.kind === POST_WORKOUT_RECOVERY_NOTIFICATION_KIND) {
+        handledImportLaunchNotificationRef.current = true;
+        openRecoveryFromNotification();
       }
     })();
     return () => {
@@ -2637,6 +2710,7 @@ export default function App() {
     openCoachingChatFromNotification,
     openLiveFromNotification,
     openLeaderboardFromNotification,
+    openRecoveryFromNotification,
     recordInboxFromPush,
     revenueCat,
   ]);
@@ -2703,6 +2777,10 @@ export default function App() {
           data?.kind === FRIEND_PASSED_NOTIFICATION_KIND
         ) {
           openLeaderboardFromNotification();
+          return;
+        }
+        if (data?.kind === POST_WORKOUT_RECOVERY_NOTIFICATION_KIND) {
+          openRecoveryFromNotification();
         }
       },
     );
@@ -2713,6 +2791,7 @@ export default function App() {
     openCoachingChatFromNotification,
     openLiveFromNotification,
     openLeaderboardFromNotification,
+    openRecoveryFromNotification,
     recordInboxFromPush,
     revenueCat,
   ]);
@@ -3244,6 +3323,26 @@ export default function App() {
     }
   }, []);
 
+  const loadBodyProgressData = useCallback(async (token: string) => {
+    setBodyProgressLoading(true);
+    setBodyProgressError(null);
+
+    try {
+      const [waistRows, goalRows] = await Promise.all([
+        listBodyWaistEntries(token),
+        listBodyProgressGoals(token),
+      ]);
+      setBodyWaistEntries(waistRows);
+      setBodyProgressGoals(goalRows);
+    } catch (error) {
+      setBodyProgressError(
+        error instanceof Error ? error.message : "Unable to load body progress.",
+      );
+    } finally {
+      setBodyProgressLoading(false);
+    }
+  }, []);
+
   const applyAuthLandingOnboarding = useCallback(
     async (profile: UserProfile, token: string) => {
       if (!authLandingOnboardingPayload) {
@@ -3258,6 +3357,7 @@ export default function App() {
         { user_id: response.profile.id },
       );
       await loadBodyWeightEntries(token);
+      await loadBodyProgressData(token);
       if (isInitialOnboarding) {
         setTimeout(() => {
           void requestNotificationPermissionForOnboarding().then(() => {
@@ -3316,7 +3416,7 @@ export default function App() {
 
       return finalProfile;
     },
-    [authLandingOnboardingPayload, loadBodyWeightEntries, proposedUsername],
+    [authLandingOnboardingPayload, loadBodyProgressData, loadBodyWeightEntries, proposedUsername],
   );
 
   const handleSaveUsername = useCallback(
@@ -3369,6 +3469,11 @@ export default function App() {
       setLatestLiftSnapshots([]);
       setBodyWeightEntries([]);
       setBodyWeightEntriesError(null);
+      setBodyWaistEntries([]);
+      setBodyProgressGoals([]);
+      setBodyProgressError(null);
+      setBodyMeasurementSheet({ visible: false, isCheckinPrompt: false });
+      pendingBodyMeasurementCheckinRef.current = null;
       setUsernameError(null);
       setIsUsernameSubmitting(false);
       setCoachConversations([]);
@@ -3382,6 +3487,7 @@ export default function App() {
     void loadCompletedWorkouts(accessToken);
     void loadLatestLiftSnapshots(accessToken);
     void loadBodyWeightEntries(accessToken);
+    void loadBodyProgressData(accessToken);
     void loadCoachingMe(accessToken);
     void readCoachConversations(currentUser.id).then((stored) => {
       setCoachConversations(stored);
@@ -3390,6 +3496,7 @@ export default function App() {
     accessToken,
     currentUser?.id,
     loadBodyWeightEntries,
+    loadBodyProgressData,
     loadCoachingMe,
     loadCompletedWorkouts,
     loadLatestLiftSnapshots,
@@ -5044,16 +5151,6 @@ export default function App() {
     setScheduleAgainError(null);
   }, [isSchedulingAgain]);
 
-  const handleConnectCalendarFromSchedule = useCallback(() => {
-    if (!isPro) {
-      openUpgradePrompt("calendar_sync");
-      return;
-    }
-    handleCloseScheduleAgain();
-    setOpenCalendarSettingsOnMount(true);
-    setIsSettingsVisible(true);
-  }, [handleCloseScheduleAgain, isPro, openUpgradePrompt]);
-
   const performScheduleAgain = useCallback(
     async (
       scheduledFor: string,
@@ -5665,7 +5762,20 @@ export default function App() {
   const handleCelebrationDone = useCallback(() => {
     setWorkoutCelebration(null);
     void maybeShowDeferredCommunityJoin();
-  }, [maybeShowDeferredCommunityJoin]);
+
+    const pendingCount = pendingBodyMeasurementCheckinRef.current;
+    if (pendingCount != null && currentUser?.id && hasProAccess) {
+      pendingBodyMeasurementCheckinRef.current = null;
+      void markBodyMeasurementPromptHandled(currentUser.id, pendingCount);
+      setBodyMeasurementSheet({ visible: true, isCheckinPrompt: true });
+    }
+  }, [currentUser?.id, hasProAccess, maybeShowDeferredCommunityJoin]);
+
+  const handleOpenRecoveryFromCelebration = useCallback(() => {
+    setWorkoutCelebration(null);
+    setActiveTab("saved");
+    setHubSubpage("recovery");
+  }, []);
 
   const handleBuildCustomProgram = useCallback(
     async (
@@ -5887,11 +5997,23 @@ export default function App() {
   );
 
   const handleFinishWorkout = useCallback(
-    async (finishedSession?: ActiveSessionPreview, difficulty?: string | null) => {
+    async (finishedSession?: ActiveSessionPreview, selfGrade?: string | null) => {
       const session = finishedSession ?? activeSession;
       const durationSec = session
         ? Math.round((Date.now() - session.startedAt) / 1000)
         : 0;
+      const fitfoScore = session
+        ? computeFitFoWorkoutScore({
+            exercises: session.exercises,
+            durationSec,
+            priorWorkouts: completedWorkouts,
+            liftSnapshots: latestLiftSnapshots,
+            title: session.title,
+            workoutId: session.sourceWorkoutId ?? null,
+            jobId: session.sourceJobId ?? null,
+            workoutPlan: session.workoutPlan ?? null,
+          }).score
+        : null;
       const scheduledWorkoutIdToComplete = session?.scheduledWorkoutId ?? null;
       const finishedCoachKey = session ? String(session.startedAt) : null;
       const shouldCompleteHubTour = hubTourStepRef.current === "finish_workout";
@@ -5971,15 +6093,22 @@ export default function App() {
         (session.workoutPausedAtWallMs != null
           ? Math.max(0, healthFinishedAtMs - session.workoutPausedAtWallMs)
           : 0);
-      void syncCompletedWorkoutToAppleHealth({
-        title: session.title ?? null,
-        startedAtMs: session.startedAt,
-        endedAtMs: healthFinishedAtMs,
-        activeDurationSeconds: Math.max(
-          0,
-          durationSec - Math.round(healthPausedMs / 1000),
-        ),
-        bodyWeightLbs: currentUser?.onboarding?.weight_lbs ?? null,
+      const activeDurationSeconds = Math.max(
+        0,
+        durationSec - Math.round(healthPausedMs / 1000),
+      );
+      const bodyWeightLbs = resolveAthleteWeightLbs(
+        currentUser,
+        bodyWeightEntries,
+      ).weightLbs;
+      const workoutRequestOptions = {
+        activeDurationSeconds,
+        bodyWeightLbs,
+      };
+      const energySummary = buildWorkoutEnergySummary({
+        activeDurationSeconds,
+        bodyWeightLbs,
+        exercises: session.exercises,
       });
 
       const optimisticId = `optimistic-${session.startedAt}`;
@@ -5987,7 +6116,9 @@ export default function App() {
         const optimistic = createOptimisticCompletedWorkoutRecord(
           session,
           currentUser.id,
-          difficulty,
+          selfGrade,
+          fitfoScore,
+          workoutRequestOptions,
         );
         setCompletedWorkouts((current) =>
           dedupeCompletedWorkouts([
@@ -5999,10 +6130,25 @@ export default function App() {
 
       try {
         // Persist the finished session to the current authenticated account before showing it in history.
-        const completed = await createCompletedWorkout(
-          accessToken,
-          buildCompletedWorkoutRequest(session, difficulty),
-        );
+        const [completed, appleHealthSync] = await Promise.all([
+          createCompletedWorkout(
+            accessToken,
+            buildCompletedWorkoutRequest(
+              session,
+              selfGrade,
+              fitfoScore,
+              workoutRequestOptions,
+            ),
+          ),
+          syncCompletedWorkoutToAppleHealth({
+            title: session.title ?? null,
+            startedAtMs: session.startedAt,
+            endedAtMs: healthFinishedAtMs,
+            activeDurationSeconds,
+            bodyWeightLbs,
+            activeCaloriesKcal: energySummary?.activeCaloriesKcal ?? null,
+          }),
+        ]);
         setCompletedWorkouts((current) =>
           dedupeCompletedWorkouts([
             completed,
@@ -6021,7 +6167,8 @@ export default function App() {
             title: completed.title ?? null,
             exerciseCount: completed.exercises?.length ?? null,
             durationSeconds: durationSec > 0 ? durationSec : null,
-            difficulty: difficulty ?? null,
+            difficulty: selfGrade ?? null,
+            fitfoScore: fitfoScore ?? null,
             scheduledWorkoutId: activeSession?.scheduledWorkoutId ?? null,
           },
           activationAnalyticsContext,
@@ -6051,7 +6198,25 @@ export default function App() {
           customExercisePrefill: collectCustomExercisesForSuggestion(
             session.exercises,
           ),
+          energySummary,
+          appleHealthSync,
         });
+
+        const completedCount = dedupeCompletedWorkouts([
+          completed,
+          ...completedWorkouts,
+        ]).length;
+        if (hasProAccess && currentUser?.id) {
+          void shouldPromptBodyMeasurementCheckin({
+            userId: currentUser.id,
+            completedWorkouts: completedCount,
+            isPro: hasProAccess,
+          }).then((shouldPrompt) => {
+            if (shouldPrompt) {
+              pendingBodyMeasurementCheckinRef.current = completedCount;
+            }
+          });
+        }
 
         if (scheduledWorkoutIdToComplete) {
           void cancelWorkoutReminder(scheduledWorkoutIdToComplete);
@@ -6072,6 +6237,11 @@ export default function App() {
           reason: "completed_workout",
           workoutTitle: completed.title,
           streakDays,
+          requestPermission: true,
+        });
+        void schedulePostWorkoutRecoveryReminders({
+          workout: completed,
+          durationSec,
           requestPermission: true,
         });
         refreshLeaderboardCaches(accessToken);
@@ -6107,7 +6277,9 @@ export default function App() {
       completedWorkoutsLoaded,
       currentUser?.id,
       currentUser?.onboarding?.weight_lbs,
+      bodyWeightEntries,
       hasProAccess,
+      latestLiftSnapshots,
       loadLatestLiftSnapshots,
       loadCoachingMe,
       loadScheduledWorkouts,
@@ -6265,6 +6437,7 @@ export default function App() {
           user_id: response.profile.id,
         });
         await loadBodyWeightEntries(accessToken);
+        await loadBodyProgressData(accessToken);
       } catch (error) {
         if (isRejectedAuthSessionError(error)) {
           handleRejectedAuthSession();
@@ -6273,7 +6446,7 @@ export default function App() {
         throw error;
       }
     },
-    [accessToken, handleRejectedAuthSession, loadBodyWeightEntries, posthog],
+    [accessToken, handleRejectedAuthSession, loadBodyProgressData, loadBodyWeightEntries, posthog],
   );
 
   const handleUpdateFitnessProfileInstagram = useCallback(
@@ -7544,6 +7717,25 @@ export default function App() {
     [accessToken, currentUser?.id],
   );
 
+  const handleLiveLeaderboardVisibilityChange = useCallback(
+    async (visible: boolean) => {
+      if (!accessToken || !currentUser) {
+        throw new Error("Sign in to update leaderboard visibility.");
+      }
+      const response = await updateLiveLeaderboardVisibility(accessToken, visible);
+      const nextProfile: UserProfile = {
+        ...currentUser,
+        show_on_live_leaderboard: response.show_on_live_leaderboard,
+      };
+      setCurrentUser(nextProfile);
+      await storeAuthSession(accessToken, nextProfile);
+      if (!response.show_on_live_leaderboard) {
+        void clearActiveWorkoutPresence(accessToken);
+      }
+    },
+    [accessToken, currentUser],
+  );
+
   // Load username cooldown timestamp for the current user.
   useEffect(() => {
     const userId = currentUser?.id;
@@ -7711,6 +7903,113 @@ export default function App() {
       }
     },
     [accessToken],
+  );
+
+  const handleBodyMeasurementLog = useCallback(
+    async (payload: BodyMeasurementLogPayload) => {
+      if (!accessToken) {
+        throw new Error("You need to be logged in to save measurements.");
+      }
+
+      setIsBodyProgressSubmitting(true);
+      setBodyProgressError(null);
+      setBodyWeightEntriesError(null);
+
+      try {
+        if (payload.weightLbs != null) {
+          const created = await createBodyWeightEntry(accessToken, {
+            weight_lbs: payload.weightLbs,
+          });
+          setBodyWeightEntries((current) =>
+            [...current, created].sort(
+              (left, right) =>
+                new Date(left.recorded_at).getTime() -
+                new Date(right.recorded_at).getTime(),
+            ),
+          );
+        }
+
+        if (payload.waistIn != null) {
+          const created = await createBodyWaistEntry(accessToken, {
+            waist_in: payload.waistIn,
+          });
+          setBodyWaistEntries((current) =>
+            [...current, created].sort(
+              (left, right) =>
+                new Date(left.recorded_at).getTime() -
+                new Date(right.recorded_at).getTime(),
+            ),
+          );
+        }
+
+        if (payload.goals) {
+          const nextGoals = [...bodyProgressGoals];
+          for (const metric of ["weight", "waist", "bmi"] as const) {
+            if (!(metric in payload.goals)) {
+              continue;
+            }
+            const targetValue = payload.goals[metric];
+            if (targetValue == null) {
+              await deleteBodyProgressGoal(accessToken, metric);
+              const index = nextGoals.findIndex((goal) => goal.metric === metric);
+              if (index >= 0) {
+                nextGoals.splice(index, 1);
+              }
+              continue;
+            }
+            const saved = await upsertBodyProgressGoal(accessToken, {
+              metric,
+              target_value: targetValue,
+            });
+            const index = nextGoals.findIndex((goal) => goal.metric === metric);
+            if (index >= 0) {
+              nextGoals[index] = saved;
+            } else {
+              nextGoals.push(saved);
+            }
+          }
+          setBodyProgressGoals(nextGoals);
+        }
+
+        posthog.capture("body_measurement_logged", {
+          has_weight: payload.weightLbs != null,
+          has_waist: payload.waistIn != null,
+          goal_count: payload.goals
+            ? Object.values(payload.goals).filter((value) => value != null).length
+            : 0,
+        });
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : "Unable to save measurements.";
+        setBodyProgressError(message);
+        throw error instanceof Error ? error : new Error(message);
+      } finally {
+        setIsBodyProgressSubmitting(false);
+      }
+    },
+    [accessToken, bodyProgressGoals],
+  );
+
+  const handleInviteFriendsWorkoutTogether = useCallback(
+    async (friendUserIds: string[]) => {
+      if (!accessToken) {
+        throw new Error("Sign in to invite friends.");
+      }
+      setIsWorkoutTogetherSubmitting(true);
+      try {
+        await inviteFriendsWorkoutTogether(accessToken, {
+          friend_user_ids: friendUserIds,
+          workout_title: activeSession?.title ?? null,
+        });
+        posthog.capture("workout_together_invite_sent", {
+          friend_count: friendUserIds.length,
+        });
+        void refreshFriendChallengeCap();
+      } finally {
+        setIsWorkoutTogetherSubmitting(false);
+      }
+    },
+    [accessToken, activeSession?.title, refreshFriendChallengeCap],
   );
 
   const handleRemoveSavedWorkout = useCallback(
@@ -7885,6 +8184,7 @@ export default function App() {
           onExercisePickerOpened={() => setOpenManualExercisePicker(false)}
           openFinishOnMount={openFinishOnActiveWorkout}
           onFinishOpened={() => setOpenFinishOnActiveWorkout(false)}
+          onInviteFriends={() => setWorkoutTogetherVisible(true)}
         />
       );
     }
@@ -7952,10 +8252,16 @@ export default function App() {
       return (
         <WorkoutSummaryScreen
           workout={selectedCompletedWorkout}
+          priorWorkouts={completedWorkouts.filter(
+            (record) => record.id !== selectedCompletedWorkout.id,
+          )}
+          liftSnapshots={latestLiftSnapshots}
+          profile={currentUser}
           onBack={() => {
             setIsEditingCompletedWorkout(false);
             setSelectedCompletedWorkout(null);
           }}
+          onOpenRecovery={() => setHubSubpage("recovery")}
           onEditWorkout={() => setIsEditingCompletedWorkout(true)}
           onRepeatWorkout={() =>
             handleReplayCompletedWorkoutWithPreview(selectedCompletedWorkout)
@@ -8294,6 +8600,7 @@ export default function App() {
             onScheduleCoachingProgramWeek={handleScheduleCoachingProgramWeek}
             onSubmitIntake={handleSubmitCoachingIntake}
             onOpenCoachProfile={(coach) => setSelectedCreator(coach)}
+            onOpenAiCoach={() => setActiveTab("coach")}
             onCoachingImmersiveChange={setCoachingHubImmersive}
             onOpenWorkout={handleOpenSavedRoutine}
             onStartSession={handleStartSessionWithPreview}
@@ -8382,6 +8689,7 @@ export default function App() {
             onClaimCode={handleClaimCoachingCode}
             onOpenCreatorWorkouts={() => setIsCoachingDiscoveryVisible(true)}
             onOpenCoachProfile={(coach) => setSelectedCreator(coach)}
+            onOpenAiCoach={() => setActiveTab("coach")}
             onCoachingImmersiveChange={setCoachingHubImmersive}
             onboarding={currentUser.onboarding ?? null}
             themeMode={themeMode}
@@ -9280,6 +9588,8 @@ export default function App() {
                       onManageSubscription={handleManageSubscription}
                       onEditOnboarding={() => setIsFitnessProfileVisible(true)}
                       onUpdateUsername={handleUpdateUsername}
+                      onShowOnLiveLeaderboardChange={handleLiveLeaderboardVisibilityChange}
+                      showOnLiveLeaderboard={currentUser.show_on_live_leaderboard !== false}
                       usernameChangedAt={usernameChangedAt}
                       isDeletingAccount={isDeletingAccount}
                       profile={currentUser}
@@ -9365,11 +9675,14 @@ export default function App() {
                 ) : null}
                 {workoutCelebration ? (
                   <WorkoutCelebrationScreen
+                    appleHealthSync={workoutCelebration.appleHealthSync}
                     durationSec={workoutCelebration.durationSec}
+                    energySummary={workoutCelebration.energySummary}
                     liftSnapshots={latestLiftSnapshots}
                     nextSession={workoutCelebration.nextSession}
                     nextWorkoutOffer={workoutCelebration.nextWorkoutOffer}
                     onDone={handleCelebrationDone}
+                    onOpenRecovery={handleOpenRecoveryFromCelebration}
                     onScheduleAgain={
                       workoutCelebration.nextSession
                         ? undefined
@@ -9379,8 +9692,10 @@ export default function App() {
                     priorWorkouts={completedWorkouts.filter(
                       (record) => record.id !== workoutCelebration.workout.id,
                     )}
+                    profile={currentUser}
                     streakDays={workoutCelebration.streakDays}
                     themeMode={themeMode}
+                    username={currentUser?.username ?? null}
                     workout={workoutCelebration.workout}
                   />
                 ) : null}
@@ -9738,9 +10053,14 @@ export default function App() {
       >
         <LogsScreen
           activeWorkout={activeSession}
-          error={completedWorkoutsError}
-          isLoading={completedWorkoutsLoading}
+          bodyProgressGoals={bodyProgressGoals}
+          error={completedWorkoutsError || bodyProgressError}
+          isBodyProgressSubmitting={isBodyProgressSubmitting}
+          isLoading={completedWorkoutsLoading || bodyProgressLoading}
           onBack={() => setHubSubpage(null)}
+          onOpenBodyProgressLog={() =>
+            setBodyMeasurementSheet({ visible: true, isCheckinPrompt: false })
+          }
           onOpenCoach={handleOpenCoachChat}
           onOpenWorkoutHistory={() => setHubSubpage("workout-history")}
           onResumeWorkout={handleResumeActiveWorkout}
@@ -9748,11 +10068,16 @@ export default function App() {
           onRetry={() => {
             if (accessToken) {
               void loadCompletedWorkouts(accessToken);
+              void loadBodyWeightEntries(accessToken);
+              void loadBodyProgressData(accessToken);
             }
           }}
           onStartWorkout={handleOpenAddWorkout}
+          profile={currentUser}
           themeMode={themeMode}
           variant="modal"
+          waistEntries={bodyWaistEntries}
+          weightEntries={bodyWeightEntries}
           workouts={completedWorkouts}
         />
       </HubQuickAccessModal>
@@ -9790,7 +10115,7 @@ export default function App() {
 
       <HubQuickAccessModal
         onClose={() => setHubSubpage(null)}
-        sheetHeightFraction={0.86}
+        sheetHeightFraction={0.94}
         themeMode={themeMode}
         visible={hubQuickAccessBaseVisible && hubSubpage === "leaderboard"}
       >
@@ -9798,6 +10123,8 @@ export default function App() {
           accessToken={accessToken}
           completedWorkouts={completedWorkouts}
           onClose={() => setHubSubpage(null)}
+          onShowOnLiveLeaderboardChange={handleLiveLeaderboardVisibilityChange}
+          showOnLiveLeaderboard={currentUser?.show_on_live_leaderboard !== false}
           themeMode={themeMode}
           userId={currentUser?.id ?? null}
         />
@@ -9862,6 +10189,42 @@ export default function App() {
         }
       />
 
+      {currentUser && hasProAccess ? (
+        <BodyMeasurementLogSheet
+          completedWorkoutCount={completedWorkouts.length}
+          goals={bodyProgressGoals}
+          heightInches={resolveAthleteHeightInches(currentUser)}
+          isCheckinPrompt={bodyMeasurementSheet.isCheckinPrompt}
+          isSubmitting={isBodyProgressSubmitting}
+          latestWaistIn={
+            bodyWaistEntries.length
+              ? bodyWaistEntries[bodyWaistEntries.length - 1]?.waist_in ?? null
+              : null
+          }
+          latestWeightLbs={resolveAthleteWeightLbs(currentUser, bodyWeightEntries).weightLbs}
+          onDismiss={() =>
+            setBodyMeasurementSheet({ visible: false, isCheckinPrompt: false })
+          }
+          onSubmit={handleBodyMeasurementLog}
+          themeMode={themeMode}
+          visible={bodyMeasurementSheet.visible}
+        />
+      ) : null}
+
+      {currentUser ? (
+        <WorkoutTogetherInviteSheet
+          canSendMore={canSendMoreFriendChallenges}
+          friends={friends}
+          isSubmitting={isWorkoutTogetherSubmitting}
+          onDismiss={() => setWorkoutTogetherVisible(false)}
+          onInvite={handleInviteFriendsWorkoutTogether}
+          sentCount={friendChallengeSentCount}
+          themeMode={themeMode}
+          visible={workoutTogetherVisible}
+          workoutTitle={activeSession?.title ?? null}
+        />
+      ) : null}
+
       <InvitePeopleModal
         accessToken={accessToken}
         themeMode={themeMode}
@@ -9897,26 +10260,6 @@ export default function App() {
         coachName={coachProUnlock?.coachName}
         onDismiss={() => setCoachProUnlock(null)}
       />
-
-      {isUpgradePaywallVisible ? (
-        <View style={styles.upgradePaywallOverlay}>
-          <PaywallScreen
-            accessToken={accessToken}
-            error={revenueCat.error}
-            isLoading={revenueCat.isLoading}
-            onBack={handleDismissUpgradePaywall}
-            onContinueFree={handleDismissUpgradePaywall}
-            onCreatorPassRedeemed={handleCreatorPassRedeemed}
-            onManageSubscription={handleManageSubscription}
-            onPurchasePackage={revenueCat.purchasePackage}
-            onRestorePurchases={revenueCat.restorePurchases}
-            onUnlocked={handlePaywallUnlocked}
-            reason={upgradePromptCopy(upgradePromptKey)}
-            reasonKey={upgradePromptKey}
-            themeMode={themeMode}
-          />
-        </View>
-      ) : null}
 
       {scheduledConfirmation ? (
         <View style={styles.confirmationOverlay}>
@@ -9985,12 +10328,36 @@ export default function App() {
         isScheduling={isSchedulingAgain}
         onClose={handleCloseScheduleAgain}
         onConfirm={handleConfirmScheduleAgain}
-        onConnectCalendar={handleConnectCalendarFromSchedule}
         pastWorkoutOptions={schedulePastWorkoutOptions}
         themeMode={themeMode}
         visible={scheduleAgainTarget != null}
         workoutOptions={scheduleWorkoutOptions}
       />
+
+      <Modal
+        animationType="slide"
+        onRequestClose={handleDismissUpgradePaywall}
+        presentationStyle="fullScreen"
+        visible={isUpgradePaywallVisible}
+      >
+        <View style={styles.upgradePaywallOverlay}>
+          <PaywallScreen
+            accessToken={accessToken}
+            error={revenueCat.error}
+            isLoading={revenueCat.isLoading}
+            onBack={handleDismissUpgradePaywall}
+            onContinueFree={handleDismissUpgradePaywall}
+            onCreatorPassRedeemed={handleCreatorPassRedeemed}
+            onManageSubscription={handleManageSubscription}
+            onPurchasePackage={revenueCat.purchasePackage}
+            onRestorePurchases={revenueCat.restorePurchases}
+            onUnlocked={handlePaywallUnlocked}
+            reason={upgradePromptCopy(upgradePromptKey)}
+            reasonKey={upgradePromptKey}
+            themeMode={themeMode}
+          />
+        </View>
+      </Modal>
     </AppShellInsetsProvider>
     </SafeAreaView>
     </DeviceInsetsProvider>
@@ -10094,12 +10461,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     upgradePaywallOverlay: {
       backgroundColor: theme.colors.background,
-      bottom: 0,
       flex: 1,
-      left: 0,
-      position: "absolute",
-      right: 0,
-      top: 0,
-      zIndex: 60,
     },
   });

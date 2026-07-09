@@ -32,6 +32,24 @@ describe("notificationInbox helpers", () => {
     expect(item.dedupeKey).toBe("import-job-2");
   });
 
+  it("maps post-workout recovery pushes to recovery inbox items", () => {
+    const item = inboxItemFromPushPayload({
+      title: "After Leg Day: Rehydrate now",
+      body: "Drink 16–24 oz of water in the next hour.",
+      data: {
+        kind: "post-workout-recovery",
+        workoutId: "w1",
+        slot: "soon",
+      },
+    });
+
+    expect(item).toMatchObject({
+      category: "workout",
+      dedupeKey: "recovery-w1-soon",
+      action: { type: "recovery" },
+    });
+  });
+
   it("counts unread notifications", () => {
     const rows: InboxNotification[] = [
       {

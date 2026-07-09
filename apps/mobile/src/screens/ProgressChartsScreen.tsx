@@ -20,7 +20,7 @@ import {
 import { Text, TextInput } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
-import { getCompletedWorkoutSetCount, getCompletedWorkoutVolume } from "../lib/fitfo";
+import { augmentWeightEntriesWithProfile } from "../lib/athleteBodyMetrics";
 import { useCurrentUserStreak } from "../hooks/useCurrentUserStreak";
 import { useScreenTopInset } from "../lib/appInsets";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
@@ -1131,32 +1131,7 @@ function buildWeightHistory(
   weightEntries: BodyWeightEntryRecord[],
   profile: UserProfile,
 ) {
-  const sortedEntries = [...weightEntries].sort((left, right) => {
-    return (
-      new Date(left.recorded_at).getTime() - new Date(right.recorded_at).getTime()
-    );
-  });
-  const hasOnboardingPoint = sortedEntries.some((entry) => entry.source === "onboarding");
-
-  if (!hasOnboardingPoint && profile.onboarding) {
-    sortedEntries.unshift({
-      id: `onboarding-${profile.id}`,
-      user_id: profile.id,
-      weight_lbs: profile.onboarding.weight_lbs,
-      source: "onboarding",
-      recorded_at:
-        profile.onboarding.completed_at ||
-        profile.onboarding.created_at ||
-        profile.created_at ||
-        new Date().toISOString(),
-      created_at: profile.onboarding.created_at,
-      updated_at: profile.onboarding.updated_at,
-    });
-  }
-
-  return sortedEntries.sort((left, right) => {
-    return new Date(left.recorded_at).getTime() - new Date(right.recorded_at).getTime();
-  });
+  return augmentWeightEntriesWithProfile(weightEntries, profile);
 }
 
 function buildWeightChartSeries(entries: BodyWeightEntryRecord[]) {

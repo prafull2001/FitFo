@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Mapping, Optional
 
 from app.services import coaching_plan_delivery, fitfo_planner
 from app.services.coaching_db import get_coaching_supabase
+from app.data.nutrition_staples import NUTRITION_STAPLES
 
 _LOG = logging.getLogger(__name__)
 
@@ -204,8 +205,233 @@ def ensure_targets(client_id: str, *, client: Optional[Mapping[str, Any]] = None
     return {**payload}
 
 
-def _today_iso() -> str:
-    return date.today().isoformat()
+def _water_for_date(client_id: str, the_date: str) -> Dict[str, int]:
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_water_logs")
+        .select("glasses")
+        .eq("client_id", client_id)
+        .eq("date", the_date)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    glasses = int(rows[0].get("glasses") or 0) if rows else 0
+    return {"glasses": max(0, glasses), "oz": max(0, glasses) * 8}
+
+
+def _steps_for_date(client_id: str, the_date: str) -> Dict[str, Any]:
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_steps_logs")
+        .select("steps, source")
+        .eq("client_id", client_id)
+        .eq("date", the_date)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not rows:
+        return {"steps": 0, "source": None}
+    return {
+        "steps": max(0, int(rows[0].get("steps") or 0)),
+        "source": rows[0].get("source"),
+    }
+
+
+def _recent_foods(client_id: str, *, limit: int = 12) -> List[Dict[str, Any]]:
+    seen: set[str] = set()
+    results: List[Dict[str, Any]] = []
+
+    try:
+        frequent = (
+            get_coaching_supabase()
+            .from_("coaching_client_frequent_foods")
+            .select("food_id, food_name, use_count, avg_portion_g, common_portion_label")
+            .eq("client_id", client_id)
+            .order("use_count", desc=True)
+            .limit(limit)
+            .execute()
+            .data
+            or []
+        )
+        for row in frequent:
+            food_id = str(row.get("food_id") or "").strip()
+            if not food_id or food_id in seen:
+                continue
+            seen.add(food_id)
+            results.append(
+                {
+                    "id": food_id,
+                    "name": row.get("food_name") or "Food",
+                    "use_count": row.get("use_count"),
+                    "portion_label": row.get("common_portion_label"),
+                    "source": "recent",
+                }
+            )
+    except Exception as exc:  # noqa: BLE001
+        _LOG.debug("frequent foods view unavailable: %s", exc)
+
+    if len(results) >= limit:
+        return results[:limit]
+
+    recent_logs = (
+        get_coaching_supabase()
+        .table("coaching_nutrition_logs")
+        .select("food_id, food_name, meal_name, calories, protein_g, carbs_g, fat_g, logged_at")
+        .eq("client_id", client_id)
+        .order("logged_at", desc=True)
+        .limit(30)
+        .execute()
+        .data
+        or []
+    )
+    for row in recent_logs:
+        key = str(row.get("food_id") or row.get("meal_name") or row.get("food_name") or "").strip()
+        label = row.get("food_name") or row.get("meal_name")
+        if not key or not label or key in seen:
+            continue
+        seen.add(key)
+        results.append(
+            {
+                "id": key,
+                "name": label,
+                "calories": row.get("calories"),
+                "protein_g": row.get("protein_g"),
+                "carbs_g": row.get("carbs_g"),
+                "fat_g": row.get("fat_g"),
+                "source": "recent_log",
+            }
+        )
+        if len(results) >= limit:
+            break
+    return results
+
+
+def _serialize_food(row: Mapping[str, Any]) -> Dict[str, Any]:
+    return {
+        "id": str(row.get("id")),
+        "name": row.get("name"),
+        "brand": row.get("brand"),
+        "kcal_per_serving": row.get("kcal_per_serving"),
+        "protein_g": row.get("protein_g"),
+        "carbs_g": row.get("carbs_g"),
+        "fat_g": row.get("fat_g"),
+        "serving_size_g": row.get("serving_size_g"),
+        "serving_size_label": row.get("serving_size_label"),
+        "verified": bool(row.get("verified")),
+        "source": row.get("source") or "database",
+    }
+
+
+def search_foods(query: str, *, limit: int = 16) -> List[Dict[str, Any]]:
+    cleaned = (query or "").strip()
+    if not cleaned:
+        return [_serialize_food(item) for item in NUTRITION_STAPLES[:limit]]
+
+    results: List[Dict[str, Any]] = []
+    try:
+        rows = (
+            get_coaching_supabase()
+            .rpc("food_search_tsv", {"p_query": cleaned, "p_limit": limit})
+            .execute()
+            .data
+            or []
+        )
+        results = [_serialize_food(row) for row in rows]
+    except Exception as exc:  # noqa: BLE001
+        _LOG.debug("food_search_tsv failed: %s", exc)
+
+    if len(results) < 4:
+        needle = cleaned.lower()
+        for staple in NUTRITION_STAPLES:
+            hay = f"{staple.get('name', '')} {staple.get('brand', '')}".lower()
+            if needle in hay or hay.startswith(needle):
+                serialized = _serialize_food(staple)
+                if serialized["id"] not in {item["id"] for item in results}:
+                    results.append(serialized)
+            if len(results) >= limit:
+                break
+    return results[:limit]
+
+
+def list_common_foods(*, limit: int = 20) -> List[Dict[str, Any]]:
+    return [_serialize_food(item) for item in NUTRITION_STAPLES[:limit]]
+
+
+def update_targets(client_id: str, patch: Mapping[str, Any]) -> Dict[str, Any]:
+    existing = ensure_targets(client_id) or {}
+    payload: Dict[str, Any] = {
+        "client_id": client_id,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    for key in ("calories", "protein_g", "carbs_g", "fat_g", "water_oz", "steps", "meals_per_day"):
+        if key in patch and patch[key] is not None:
+            value = _as_int(patch[key])
+            if value is not None and value >= 0:
+                payload[key] = value
+    merged = {**existing, **payload}
+    res = get_coaching_supabase().table("coaching_nutrition_targets").upsert(
+        merged, on_conflict="client_id"
+    ).execute()
+    return res.data[0] if res.data else merged
+
+
+def add_water(client_id: str, *, glasses_delta: int = 1, on_date: Optional[str] = None) -> Dict[str, int]:
+    the_date = on_date or _today_iso()
+    current = _water_for_date(client_id, the_date)
+    next_glasses = max(0, current["glasses"] + int(glasses_delta))
+    get_coaching_supabase().table("coaching_water_logs").upsert(
+        {
+            "client_id": client_id,
+            "date": the_date,
+            "glasses": next_glasses,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        },
+        on_conflict="client_id,date",
+    ).execute()
+    return {"glasses": next_glasses, "oz": next_glasses * 8}
+
+
+def sync_steps(
+    client_id: str,
+    steps: int,
+    *,
+    source: str = "apple_health",
+    on_date: Optional[str] = None,
+) -> Dict[str, Any]:
+    the_date = on_date or _today_iso()
+    safe_steps = max(0, int(steps))
+    safe_source = source if source in {"manual", "apple_health", "google_fit"} else "manual"
+    get_coaching_supabase().table("coaching_steps_logs").upsert(
+        {
+            "client_id": client_id,
+            "date": the_date,
+            "steps": safe_steps,
+            "source": safe_source,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        },
+        on_conflict="client_id,date",
+    ).execute()
+    return {"steps": safe_steps, "source": safe_source}
+
+
+def build_ai_context(client_id: str, *, on_date: Optional[str] = None) -> Dict[str, Any]:
+    snapshot = get_client_nutrition(client_id, on_date=on_date)
+    return {
+        "targets": snapshot.get("targets"),
+        "today_totals": (snapshot.get("today") or {}).get("totals"),
+        "today_logs": (snapshot.get("today") or {}).get("logs"),
+        "water": {
+            "oz": (snapshot.get("today") or {}).get("water_oz"),
+            "glasses": (snapshot.get("today") or {}).get("water_glasses"),
+        },
+        "steps": (snapshot.get("today") or {}).get("steps"),
+    }
+
+
 
 
 def _sum_logs(logs: List[Mapping[str, Any]]) -> Dict[str, int]:
@@ -245,6 +471,8 @@ def get_client_nutrition(client_id: str, *, on_date: Optional[str] = None) -> Di
     logs = _logs_for_date(client_id, the_date)
     targets_row = _read_targets_row(client_id) or targets
     meal_plan = targets_row.get("meal_plan") if isinstance(targets_row, dict) else None
+    water = _water_for_date(client_id, the_date)
+    steps = _steps_for_date(client_id, the_date)
 
     return {
         "enabled": support in _MEAL_PLAN_OPT_INS or bool(targets.get("calories")),
@@ -259,10 +487,16 @@ def get_client_nutrition(client_id: str, *, on_date: Optional[str] = None) -> Di
         } if targets else None,
         "meals_per_day": targets.get("meals_per_day"),
         "meal_plan": meal_plan,
+        "recent_foods": _recent_foods(client_id),
+        "common_foods": list_common_foods(),
         "today": {
             "date": the_date,
             "totals": _sum_logs(logs),
             "logs": logs,
+            "water_glasses": water["glasses"],
+            "water_oz": water["oz"],
+            "steps": steps["steps"],
+            "steps_source": steps["source"],
         },
     }
 

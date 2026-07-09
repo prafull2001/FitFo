@@ -1,6 +1,7 @@
 import { useState, useEffect, type ReactNode } from "react";
 import {
   ActivityIndicator,
+  Linking,
   Modal,
   Pressable,
   ScrollView,
@@ -24,6 +25,10 @@ import { WorkoutImportModal } from "../components/WorkoutImportModal";
 
 import { openFeatureSuggestion } from "../lib/featureSuggestion";
 import { openHelpEmail } from "../lib/helpEmail";
+import {
+  getRecoveryTipsNotificationsEnabled,
+  setRecoveryTipsNotificationsEnabled,
+} from "../lib/notifications";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
 import type { UserProfile } from "../types";
@@ -51,6 +56,8 @@ interface SettingsScreenProps {
   /** Opens calendar sync settings immediately when Settings mounts. */
   openCalendarSettingsOnMount?: boolean;
   onCalendarSettingsOpened?: () => void;
+  showOnLiveLeaderboard?: boolean;
+  onShowOnLiveLeaderboardChange?: (visible: boolean) => void | Promise<void>;
 }
 
 type SettingsRowProps = {
@@ -241,6 +248,8 @@ export function SettingsScreen({
   onWorkoutsImported,
   openCalendarSettingsOnMount = false,
   onCalendarSettingsOpened,
+  showOnLiveLeaderboard = true,
+  onShowOnLiveLeaderboardChange,
 }: SettingsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
   const topInset = useScreenTopInset(4);
@@ -257,9 +266,24 @@ export function SettingsScreen({
   const [isSignInMethodsOpen, setIsSignInMethodsOpen] = useState(false);
   const [isWorkoutImportOpen, setIsWorkoutImportOpen] = useState(false);
   const [isCalendarSettingsOpen, setIsCalendarSettingsOpen] = useState(false);
+  const [recoveryTipsNotificationsEnabled, setRecoveryTipsNotificationsEnabledState] =
+    useState(true);
+  const [liveVisibilityBusy, setLiveVisibilityBusy] = useState(false);
   const [languageChangeError, setLanguageChangeError] = useState<string | null>(
     null,
   );
+
+  useEffect(() => {
+    let isMounted = true;
+    void getRecoveryTipsNotificationsEnabled().then((enabled) => {
+      if (isMounted) {
+        setRecoveryTipsNotificationsEnabledState(enabled);
+      }
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!openCalendarSettingsOnMount) {
@@ -409,6 +433,98 @@ export function SettingsScreen({
               }
             />
           ) : null}
+        </SettingsSection>
+
+        {onShowOnLiveLeaderboardChange ? (
+          <SettingsSection themeMode={themeMode} title="Leaderboard">
+            <SettingsRow
+              divider={false}
+              icon="radio-outline"
+              themeMode={themeMode}
+              title="Show on live workout board"
+              value="Appear on the global live tab while you train"
+              trailing={
+                <Switch
+                  accessibilityHint="Controls whether others can see you on the live workout leaderboard."
+                  accessibilityLabel="Show on live workout board"
+                  accessibilityRole="switch"
+                  disabled={liveVisibilityBusy}
+                  ios_backgroundColor={theme.colors.track}
+                  onValueChange={(enabled) => {
+                    setLiveVisibilityBusy(true);
+                    void Promise.resolve(onShowOnLiveLeaderboardChange(enabled))
+                      .catch(() => {
+                        // Parent surfaces errors if needed.
+                      })
+                      .finally(() => setLiveVisibilityBusy(false));
+                    posthog.capture("leaderboard_preference_changed", {
+                      preference: "live_visibility",
+                      enabled,
+                    });
+                  }}
+                  thumbColor={
+                    theme.mode === "dark" ? theme.colors.surfaceStrong : "#FFFFFF"
+                  }
+                  trackColor={{
+                    false: theme.colors.track,
+                    true:
+                      theme.mode === "dark"
+                        ? theme.colors.primary
+                        : theme.colors.primaryBright,
+                  }}
+                  value={showOnLiveLeaderboard}
+                />
+              }
+            />
+          </SettingsSection>
+        ) : null}
+
+        <SettingsSection themeMode={themeMode} title="Notifications">
+          <SettingsRow
+            divider
+            icon="leaf-outline"
+            themeMode={themeMode}
+            title="Recovery tips"
+            value="Stretch, nutrition, and hydration after workouts"
+            trailing={
+              <Switch
+                accessibilityHint="Sends reminders with recovery tips after you log a workout."
+                accessibilityLabel="Recovery tips notifications"
+                accessibilityRole="switch"
+                ios_backgroundColor={theme.colors.track}
+                onValueChange={(enabled) => {
+                  setRecoveryTipsNotificationsEnabledState(enabled);
+                  void setRecoveryTipsNotificationsEnabled(enabled);
+                  posthog.capture("notification_preference_changed", {
+                    preference: "recovery_tips",
+                    enabled,
+                  });
+                }}
+                thumbColor={
+                  theme.mode === "dark" ? theme.colors.surfaceStrong : "#FFFFFF"
+                }
+                trackColor={{
+                  false: theme.colors.track,
+                  true:
+                    theme.mode === "dark"
+                      ? theme.colors.primary
+                      : theme.colors.primaryBright,
+                }}
+                value={recoveryTipsNotificationsEnabled}
+              />
+            }
+          />
+
+          <SettingsRow
+            divider={false}
+            icon="notifications-outline"
+            onPress={() => {
+              void Linking.openSettings();
+            }}
+            themeMode={themeMode}
+            title="System notification settings"
+            value="Workout reminders and other alerts"
+          />
         </SettingsSection>
 
         <SettingsSection themeMode={themeMode} title="Integrations">

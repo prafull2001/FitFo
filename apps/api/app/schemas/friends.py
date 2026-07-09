@@ -15,6 +15,26 @@ class FriendsListResponse(BaseModel):
     friends: List[FriendEntry]
 
 
+class FriendRequestEntry(BaseModel):
+    from_user_id: str
+    to_user_id: str
+    username: Optional[str] = None
+    full_name: Optional[str] = None
+    avatar_url: Optional[str] = None
+    status: str = "pending"
+    created_at: Optional[str] = None
+
+
+class FriendRequestsResponse(BaseModel):
+    incoming: List[FriendRequestEntry]
+    outgoing: List[FriendRequestEntry]
+
+
+class FriendRelationshipStatus(BaseModel):
+    status: str
+    # none | friends | request_sent | request_received
+
+
 class FriendWorkoutSummary(BaseModel):
     id: str
     title: str
@@ -33,6 +53,7 @@ class FriendProfileResponse(BaseModel):
     longest_streak_days: int = 0
     total_workouts: int = 0
     is_friend: bool = False
+    friend_status: str = "none"
     recent_workouts: List[FriendWorkoutSummary] = []
     # completed_at timestamps for the contribution graph (recent first).
     workout_dates: List[str] = []

@@ -1,15 +1,17 @@
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 
 from app.routers.deps import require_profile_id
 from app.schemas.friends import (
     FriendEntry,
     FriendProfileResponse,
-    FriendsListResponse,
+    FriendRequestEntry,
+    FriendRequestsResponse,
     FriendWorkoutSummary,
+    FriendsListResponse,
 )
-from app.services import supabase_db
+from app.services import friend_notifications, supabase_db
 
 router = APIRouter(prefix="/friends", tags=["friends"])
 
@@ -33,6 +35,24 @@ def list_friends(
         ) from exc
 
 
+@router.get("/requests", response_model=FriendRequestsResponse)
+def list_friend_requests(
+    profile_id: str = Depends(require_profile_id),
+) -> FriendRequestsResponse:
+    try:
+        payload = supabase_db.list_friend_requests(profile_id)
+        return FriendRequestsResponse(
+            incoming=[FriendRequestEntry(**row) for row in payload["incoming"]],
+            outgoing=[FriendRequestEntry(**row) for row in payload["outgoing"]],
+        )
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to load friend requests: {exc}"
+        ) from exc
+
+
 @router.get("/{friend_user_id}/profile", response_model=FriendProfileResponse)
 def get_friend_profile(
     friend_user_id: str,
@@ -53,9 +73,6 @@ def get_friend_profile(
         current_streak = 0
         longest_streak = 0
         total_workouts = 0
-        # The leaderboard RPC always includes the requested user's own row,
-        # so limit=1 gives their rank + streak stats in one call. Users with
-        # no completed workouts simply have no row.
         for row in supabase_db.fetch_streak_leaderboard(friend_id, limit=1):
             if not row.get("is_current_user"):
                 continue
@@ -75,6 +92,7 @@ def get_friend_profile(
         workout_dates = supabase_db.list_completed_workout_dates(
             friend_id, since_iso=since_iso
         )
+        friend_status = supabase_db.get_friend_relationship_status(profile_id, friend_id)
 
         return FriendProfileResponse(
             user_id=friend_id,
@@ -86,7 +104,8 @@ def get_friend_profile(
             current_streak_days=current_streak,
             longest_streak_days=longest_streak,
             total_workouts=total_workouts,
-            is_friend=supabase_db.is_user_friend(profile_id, friend_id),
+            is_friend=friend_status == "friends",
+            friend_status=friend_status,
             recent_workouts=[FriendWorkoutSummary(**row) for row in recent],
             workout_dates=workout_dates,
         )
@@ -101,8 +120,9 @@ def get_friend_profile(
 
 
 @router.put("/{friend_user_id}", status_code=status.HTTP_204_NO_CONTENT)
-def add_friend(
+def send_friend_request(
     friend_user_id: str,
+    background_tasks: BackgroundTasks,
     profile_id: str = Depends(require_profile_id),
 ) -> None:
     friend_id = friend_user_id.strip()
@@ -113,14 +133,85 @@ def add_friend(
     try:
         if supabase_db.get_profile_by_id(friend_id) is None:
             raise HTTPException(status_code=404, detail="Member not found.")
-        supabase_db.add_user_friend(profile_id, friend_id)
+        result = supabase_db.create_friend_request(profile_id, friend_id)
+        if result.get("status") == "pending":
+            background_tasks.add_task(
+                friend_notifications.notify_friend_request_received,
+                friend_id,
+                from_user_id=profile_id,
+            )
     except HTTPException:
         raise
     except supabase_db.SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(
-            status_code=500, detail=f"Failed to add friend: {exc}"
+            status_code=500, detail=f"Failed to send friend request: {exc}"
+        ) from exc
+
+
+@router.put("/requests/{from_user_id}/accept", status_code=status.HTTP_204_NO_CONTENT)
+def accept_friend_request(
+    from_user_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> None:
+    sender_id = from_user_id.strip()
+    if not sender_id:
+        raise HTTPException(status_code=400, detail="Invalid friend request.")
+    try:
+        supabase_db.accept_friend_request(
+            to_user_id=profile_id,
+            from_user_id=sender_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to accept friend request: {exc}"
+        ) from exc
+
+
+@router.put("/requests/{from_user_id}/decline", status_code=status.HTTP_204_NO_CONTENT)
+def decline_friend_request(
+    from_user_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> None:
+    sender_id = from_user_id.strip()
+    if not sender_id:
+        raise HTTPException(status_code=400, detail="Invalid friend request.")
+    try:
+        supabase_db.decline_friend_request(
+            to_user_id=profile_id,
+            from_user_id=sender_id,
+        )
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to decline friend request: {exc}"
+        ) from exc
+
+
+@router.delete("/requests/{to_user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def cancel_friend_request(
+    to_user_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> None:
+    recipient_id = to_user_id.strip()
+    if not recipient_id:
+        raise HTTPException(status_code=400, detail="Invalid friend request.")
+    try:
+        supabase_db.cancel_friend_request(
+            from_user_id=profile_id,
+            to_user_id=recipient_id,
+        )
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to cancel friend request: {exc}"
         ) from exc
 
 

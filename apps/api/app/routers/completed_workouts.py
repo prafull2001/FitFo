@@ -6,7 +6,7 @@ from app.schemas.workout_persistence import (
     CompletedWorkoutResponse,
     CompletedWorkoutUpdateRequest,
 )
-from app.services import friend_notifications, supabase_db
+from app.services import friend_challenge_engine, friend_notifications, supabase_db
 
 router = APIRouter(prefix="/completed-workouts", tags=["completed-workouts"])
 
@@ -69,6 +69,9 @@ def create_completed_workout(
         )
         background_tasks.add_task(
             friend_notifications.notify_friends_streak_passed, profile_id
+        )
+        background_tasks.add_task(
+            friend_challenge_engine.refresh_user_challenges, profile_id
         )
         return CompletedWorkoutResponse(**row)
     except supabase_db.SupabaseNotConfiguredError as exc:

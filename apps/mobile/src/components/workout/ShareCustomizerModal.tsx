@@ -1,71 +1,135 @@
 import {
   type RefObject,
+  useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import {
   ActivityIndicator,
-  Image,
+  Alert,
+  FlatList,
   Modal,
   Pressable,
-  ScrollView,
   StyleSheet,
   useWindowDimensions,
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useDeviceInsets } from "../../lib/appInsets";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
-import { pickStoryPhotoFromSource, type StoryPhotoSource } from "../../lib/pickStoryBackgroundPhoto";
+import {
+  copyWorkoutShareText,
+  downloadShareCardImage,
+  shareCardImage,
+} from "../../lib/workoutShareActions";
+import {
+  isInstagramStoriesShareAvailable,
+  shareCardViewToInstagramStories,
+} from "../../lib/shareToInstagramStories";
 import type { WorkoutShareStats } from "../../lib/workoutShareStats";
 import {
-  STORY_LAYOUT_HEIGHT,
-  STORY_LAYOUT_WIDTH,
-} from "../../lib/storyShareLayout";
-import WorkoutShareSticker from "./WorkoutShareSticker";
+  getDefaultVisibleFields,
+  WORKOUT_SHARE_CARD_HEIGHT,
+  WORKOUT_SHARE_CARD_WIDTH,
+  WORKOUT_SHARE_TEMPLATES,
+  type ShareFieldId,
+  type ShareTemplateId,
+} from "../../lib/workoutShareTemplates";
+import { useDeviceInsets } from "../../lib/appInsets";
+import type { ActiveExercisePreview } from "../../types";
+import {
+  createEmptyShareCustomization,
+  type ShareCardCustomization,
+} from "../../lib/workoutShareEditor";
+import { ShareCardEditorModal } from "./ShareCardEditorModal";
+import WorkoutShareCard from "./WorkoutShareCard";
 
 const ORANGE = "#FF6B2C";
-const SHEET = "#10151C";
-const CARD = "#171C24";
-const CARD_SELECTED = "rgba(255, 107, 44, 0.12)";
-const BORDER = "#29313C";
-const TEXT = "#FFF8F5";
 const MUTED = "#939AA6";
+const TEXT = "#FFF8F5";
+const CARD_GAP = 16;
+
+const CARD_BACKGROUNDS = ["#080808", "#151515", "#1E1E1E", "#111111", "#1A1410"] as const;
 
 export interface ShareCustomizerSelection {
+  templateId: ShareTemplateId;
+  visibleFields: ShareFieldId[];
   highlightedSetId: string | null;
+  backgroundColor: string;
+  customization: ShareCardCustomization;
 }
 
 interface ShareCustomizerModalProps {
   visible: boolean;
   stats: WorkoutShareStats;
+  exercises: readonly ActiveExercisePreview[];
+  username?: string | null;
+  isPro: boolean;
   isSharing: boolean;
   onClose: () => void;
+  onPromptUpgrade: () => void;
   onShare: (
     captureRef: RefObject<View | null>,
     selection: ShareCustomizerSelection,
-    backgroundImageUri: string,
   ) => Promise<void>;
 }
 
 export function ShareCustomizerModal({
   visible,
   stats,
+  exercises,
+  username = null,
+  isPro,
   isSharing,
   onClose,
+  onPromptUpgrade,
   onShare,
 }: ShareCustomizerModalProps) {
   const insets = useDeviceInsets();
-  const { height, width } = useWindowDimensions();
-  const storyCaptureRef = useRef<View>(null);
-  const [highlightedSetId, setHighlightedSetId] = useState<string | null>(null);
-  const [backgroundImageUri, setBackgroundImageUri] = useState<string | null>(null);
-  const [pickingSource, setPickingSource] = useState<StoryPhotoSource | null>(null);
+  const { width } = useWindowDimensions();
+  const carouselRef = useRef<FlatList<(typeof WORKOUT_SHARE_TEMPLATES)[number]>>(null);
+  const captureRefs = useRef<Record<ShareTemplateId, View | null>>({
+    "classic-stats": null,
+    "exercise-list": null,
+    "muscle-focus": null,
+    "body-map": null,
+    "stats-grid": null,
+  });
 
-  const isPickingPhoto = pickingSource !== null;
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [backgroundIndex, setBackgroundIndex] = useState(0);
+  const [highlightedSetId, setHighlightedSetId] = useState<string | null>(null);
+  const [fieldConfigByTemplate, setFieldConfigByTemplate] = useState<
+    Partial<Record<ShareTemplateId, ShareFieldId[]>>
+  >({});
+  const [customizationByTemplate, setCustomizationByTemplate] = useState<
+    Partial<Record<ShareTemplateId, ShareCardCustomization>>
+  >({});
+  const [editorVisible, setEditorVisible] = useState(false);
+  const [localSharing, setLocalSharing] = useState(false);
+
+  const instagramShareAvailable = isInstagramStoriesShareAvailable();
+  const cardWidth = Math.min(WORKOUT_SHARE_CARD_WIDTH, width - 48);
+  const cardHeight = (cardWidth / WORKOUT_SHARE_CARD_WIDTH) * WORKOUT_SHARE_CARD_HEIGHT;
+  const snapInterval = cardWidth + CARD_GAP;
+  const cardScale = cardWidth / WORKOUT_SHARE_CARD_WIDTH;
+
+  const activeTemplate = WORKOUT_SHARE_TEMPLATES[activeIndex] ?? WORKOUT_SHARE_TEMPLATES[0];
+  const activeTemplateId = activeTemplate.id;
+  const isLocked = activeTemplate.isPro && !isPro;
+  const backgroundColor = CARD_BACKGROUNDS[backgroundIndex % CARD_BACKGROUNDS.length];
+
+  const visibleFields = useMemo(() => {
+    return fieldConfigByTemplate[activeTemplateId] ?? getDefaultVisibleFields(activeTemplateId);
+  }, [activeTemplateId, fieldConfigByTemplate]);
+
+  const activeCustomization = useMemo(
+    () => customizationByTemplate[activeTemplateId] ?? createEmptyShareCustomization(),
+    [activeTemplateId, customizationByTemplate],
+  );
 
   useEffect(() => {
     if (!visible) {
@@ -77,295 +141,358 @@ export function ShareCustomizerModal({
       stats.highlightSets[0]?.id ??
       null;
     setHighlightedSetId(defaultHighlightSetId);
-    setBackgroundImageUri(null);
-    setPickingSource(null);
+    setActiveIndex(0);
+    setBackgroundIndex(0);
+    setEditorVisible(false);
+    setLocalSharing(false);
+    carouselRef.current?.scrollToOffset({ animated: false, offset: 0 });
   }, [stats, visible]);
 
-  const handlePickPhotoFromSource = async (source: StoryPhotoSource) => {
-    if (isSharing || isPickingPhoto) {
-      return;
-    }
-
-    setPickingSource(source);
-    try {
-      const uri = await pickStoryPhotoFromSource(source);
-      if (uri) {
-        setBackgroundImageUri(uri);
-      }
-    } finally {
-      setPickingSource(null);
-    }
-  };
-
-  const previewScale = Math.min(
-    (width - 32) / STORY_LAYOUT_WIDTH,
-    (height * 0.48) / STORY_LAYOUT_HEIGHT,
-    0.94,
+  const getSelection = useCallback(
+    (templateId: ShareTemplateId): ShareCustomizerSelection => ({
+      templateId,
+      visibleFields: fieldConfigByTemplate[templateId] ?? getDefaultVisibleFields(templateId),
+      highlightedSetId,
+      backgroundColor,
+      customization: customizationByTemplate[templateId] ?? createEmptyShareCustomization(),
+    }),
+    [backgroundColor, customizationByTemplate, fieldConfigByTemplate, highlightedSetId],
   );
-  const previewWidth = STORY_LAYOUT_WIDTH * previewScale;
-  const previewHeight = STORY_LAYOUT_HEIGHT * previewScale;
-  const previewInsetX = (STORY_LAYOUT_WIDTH - previewWidth) / 2;
-  const previewInsetY = (STORY_LAYOUT_HEIGHT - previewHeight) / 2;
-  const sheetMaxHeight = Math.min(height * 0.54, 500);
 
-  const handleInstagramShare = () => {
-    if (isSharing || isPickingPhoto || !backgroundImageUri) {
+  const getCaptureRef = (templateId: ShareTemplateId): RefObject<View | null> => ({
+    get current() {
+      return captureRefs.current[templateId];
+    },
+    set current(value) {
+      captureRefs.current[templateId] = value;
+    },
+  });
+
+  const runLockedAction = () => {
+    onPromptUpgrade();
+  };
+
+  const handleOpenEditor = (index: number) => {
+    const template = WORKOUT_SHARE_TEMPLATES[index];
+    if (!template) {
+      return;
+    }
+    const locked = template.isPro && !isPro;
+    if (!isPro || locked) {
+      runLockedAction();
+      return;
+    }
+    setActiveIndex(index);
+    setEditorVisible(true);
+  };
+
+  const handleSaveEditor = (
+    customization: ShareCardCustomization,
+    nextVisibleFields: ShareFieldId[],
+  ) => {
+    setCustomizationByTemplate((current) => ({
+      ...current,
+      [activeTemplateId]: customization,
+    }));
+    setFieldConfigByTemplate((current) => ({
+      ...current,
+      [activeTemplateId]: nextVisibleFields,
+    }));
+  };
+
+  const handleInstagramShare = async () => {
+    if (isLocked) {
+      runLockedAction();
+      return;
+    }
+    if (isSharing || localSharing || !instagramShareAvailable) {
       return;
     }
 
-    void onShare(storyCaptureRef, { highlightedSetId }, backgroundImageUri);
+    setLocalSharing(true);
+    await onShare(getCaptureRef(activeTemplateId), getSelection(activeTemplateId));
+    setLocalSharing(false);
   };
+
+  const handleMoreShare = async () => {
+    if (isLocked) {
+      runLockedAction();
+      return;
+    }
+    setLocalSharing(true);
+    const result = await shareCardImage(getCaptureRef(activeTemplateId));
+    setLocalSharing(false);
+    if (!result.ok) {
+      Alert.alert("Could not share", result.message);
+    }
+  };
+
+  const handleDownload = async () => {
+    if (isLocked) {
+      runLockedAction();
+      return;
+    }
+    setLocalSharing(true);
+    const result = await downloadShareCardImage(getCaptureRef(activeTemplateId));
+    setLocalSharing(false);
+    if (!result.ok) {
+      Alert.alert("Could not save", result.message);
+    }
+  };
+
+  const handleCopyText = async () => {
+    if (isLocked) {
+      runLockedAction();
+      return;
+    }
+    const result = await copyWorkoutShareText(stats, username);
+    if (!result.ok) {
+      Alert.alert("Could not copy", result.message);
+    }
+  };
+
+  const busy = isSharing || localSharing;
 
   return (
     <Modal
       animationType="slide"
       onRequestClose={() => {
-        if (!isSharing && !isPickingPhoto) {
+        if (!busy) {
           onClose();
         }
       }}
-      transparent
       visible={visible}
     >
-      <View style={styles.root}>
-        <View
-          style={[
-            styles.previewArea,
-            { paddingTop: insets.top + 10, paddingBottom: 12 },
-          ]}
-        >
-          <View style={{ width: previewWidth, height: previewHeight, overflow: "hidden" }}>
-            {backgroundImageUri ? (
-              <Image
-                resizeMode="cover"
-                source={{ uri: backgroundImageUri }}
-                style={StyleSheet.absoluteFillObject}
-              />
-            ) : (
-              <View style={styles.photoPlaceholder} />
-            )}
-            <View
-              pointerEvents="none"
-              style={[
-                styles.previewScaleWrap,
-                {
-                  marginLeft: -previewInsetX,
-                  marginTop: -previewInsetY,
-                  transform: [{ scale: previewScale }],
-                },
-              ]}
-            >
-              <WorkoutShareSticker
-                highlightedSetId={highlightedSetId}
-                stats={stats}
-              />
-            </View>
-          </View>
-        </View>
-
-        <View
-          style={[
-            styles.sheet,
-            {
-              maxHeight: sheetMaxHeight,
-              paddingBottom: insets.bottom > 0 ? insets.bottom + 14 : 18,
-            },
-          ]}
-        >
-          <View style={styles.handle} />
-          <View style={styles.sheetHeader}>
-            <Text style={styles.sheetTitle}>CUSTOMIZE</Text>
-            <Pressable
-              accessibilityLabel="Close story customizer"
-              accessibilityRole="button"
-              disabled={isSharing || isPickingPhoto}
-              hitSlop={8}
-              onPress={onClose}
-              style={styles.closeButton}
-            >
-              <Ionicons color={MUTED} name="close" size={20} />
-            </Pressable>
-          </View>
-
-          <View style={styles.fixedStatsNote}>
-            <Ionicons color={MUTED} name="information-circle-outline" size={17} />
-            <Text style={styles.fixedStatsText}>Total weight and time are always shown</Text>
-          </View>
-
-          <ScrollView
-            bounces={false}
-            contentContainerStyle={styles.sheetScrollContent}
-            showsVerticalScrollIndicator={false}
+      <View style={[styles.root, { paddingTop: insets.top + 8 }]}>
+        <View style={styles.header}>
+          <View style={styles.headerSide} />
+          <Text style={styles.headerTitle}>Share</Text>
+          <Pressable
+            accessibilityLabel="Close share screen"
+            disabled={busy}
+            hitSlop={8}
+            onPress={onClose}
+            style={styles.headerSide}
           >
-            {stats.highlightSets.length > 0 ? (
-              <View style={styles.highlightSection}>
-                <Text style={styles.sectionTitle}>CHOOSE A SET TO DISPLAY</Text>
-                {stats.highlightSets.map((set) => (
-                  <HighlightRow
-                    key={set.id}
-                    active={highlightedSetId === set.id}
-                    detail={set.valueLabel}
-                    label={set.exerciseName}
-                    onPress={() => setHighlightedSetId(set.id)}
-                  />
-                ))}
-              </View>
-            ) : (
-              <Text style={styles.emptySetNote}>No completed sets to feature yet.</Text>
-            )}
-          </ScrollView>
-
-          {backgroundImageUri ? (
-            <View style={styles.destinationActions}>
-              <Pressable
-                accessibilityLabel="Send story to Instagram"
-                accessibilityRole="button"
-                disabled={isSharing || isPickingPhoto}
-                onPress={handleInstagramShare}
-                style={({ pressed }) => [
-                  styles.shareButton,
-                  pressed && !isSharing ? styles.shareButtonPressed : null,
-                  isSharing ? styles.shareButtonDisabled : null,
-                ]}
-              >
-                {isSharing ? (
-                  <ActivityIndicator color="#fff" size="small" />
-                ) : (
-                  <>
-                    <Ionicons color="#fff" name="logo-instagram" size={20} />
-                    <Text style={styles.shareButtonText}>Send to Instagram</Text>
-                  </>
-                )}
-              </Pressable>
-
-              <Pressable
-                accessibilityLabel="Choose a different story photo"
-                accessibilityRole="button"
-                disabled={isSharing || isPickingPhoto}
-                onPress={() => setBackgroundImageUri(null)}
-                style={({ pressed }) => [
-                  styles.changePhotoButton,
-                  pressed ? styles.changePhotoButtonPressed : null,
-                ]}
-              >
-                <Ionicons color={MUTED} name="camera-outline" size={17} />
-                <Text style={styles.changePhotoText}>Change photo</Text>
-              </Pressable>
-            </View>
-          ) : (
-            <PhotoSourceActions
-              disabled={isSharing}
-              pickingSource={pickingSource}
-              onPick={(source) => {
-                void handlePickPhotoFromSource(source);
-              }}
-            />
-          )}
+            <Text style={styles.cancelText}>Cancel</Text>
+          </Pressable>
         </View>
 
-        <View pointerEvents="none" style={styles.offscreenSticker}>
-          <WorkoutShareSticker
-            ref={storyCaptureRef}
+        <View style={styles.carouselArea}>
+          <FlatList
+            ref={carouselRef}
+            contentContainerStyle={[
+              styles.carouselContent,
+              { paddingHorizontal: (width - cardWidth) / 2 },
+            ]}
+            data={[...WORKOUT_SHARE_TEMPLATES]}
+            decelerationRate="fast"
+            getItemLayout={(_, index) => ({
+              index,
+              length: snapInterval,
+              offset: snapInterval * index,
+            })}
+            horizontal
+            keyExtractor={(item) => item.id}
+            onMomentumScrollEnd={(event) => {
+              const index = Math.round(event.nativeEvent.contentOffset.x / snapInterval);
+              setActiveIndex(Math.max(0, Math.min(index, WORKOUT_SHARE_TEMPLATES.length - 1)));
+            }}
+            pagingEnabled={false}
+            renderItem={({ item, index }) => {
+              const templateFields =
+                fieldConfigByTemplate[item.id] ?? getDefaultVisibleFields(item.id);
+              const templateCustomization =
+                customizationByTemplate[item.id] ?? createEmptyShareCustomization();
+              const locked = item.isPro && !isPro;
+              const scaleOffsetX = (WORKOUT_SHARE_CARD_WIDTH * (1 - cardScale)) / 2;
+              const scaleOffsetY = (WORKOUT_SHARE_CARD_HEIGHT * (1 - cardScale)) / 2;
+
+              return (
+                <View style={[styles.carouselItem, { width: snapInterval }]}>
+                  <View style={[styles.cardFrame, { height: cardHeight, width: cardWidth }]}>
+                    <View
+                      style={[
+                        styles.cardScaleWrap,
+                        {
+                          transform: [
+                            { translateX: -scaleOffsetX },
+                            { translateY: -scaleOffsetY },
+                            { scale: cardScale },
+                          ],
+                        },
+                      ]}
+                    >
+                      <WorkoutShareCard
+                        backgroundColor={backgroundColor}
+                        customization={templateCustomization}
+                        exercises={exercises}
+                        highlightedSetId={highlightedSetId}
+                        stats={stats}
+                        templateId={item.id}
+                        username={username}
+                        visibleFields={templateFields}
+                      />
+                    </View>
+
+                    {locked ? (
+                      <Pressable
+                        accessibilityLabel="Unlock Pro share styles"
+                        onPress={runLockedAction}
+                        style={styles.lockOverlay}
+                      >
+                        <View style={styles.lockBadge}>
+                          <Ionicons color={ORANGE} name="lock-closed" size={28} />
+                        </View>
+                      </Pressable>
+                    ) : null}
+
+                    <Pressable
+                      accessibilityLabel="Edit share card"
+                      hitSlop={8}
+                      onPress={() => handleOpenEditor(index)}
+                      style={styles.cardEditButton}
+                    >
+                      <Ionicons color="rgba(255,248,245,0.92)" name="pencil" size={14} />
+                    </Pressable>
+                  </View>
+                </View>
+              );
+            }}
+            showsHorizontalScrollIndicator={false}
+            snapToInterval={snapInterval}
+          />
+        </View>
+
+        <View style={styles.dotsRow}>
+          {WORKOUT_SHARE_TEMPLATES.map((template, index) => (
+            <View
+              key={template.id}
+              style={[
+                styles.dot,
+                index === activeIndex ? styles.dotActive : null,
+                template.isPro ? styles.dotPro : null,
+              ]}
+            />
+          ))}
+        </View>
+
+        <Text style={styles.shareHint}>
+          Share workout · Tag <Text style={styles.shareHintAccent}>@fitfo.app</Text>
+        </Text>
+
+        <View style={[styles.actionsRow, { paddingBottom: insets.bottom + 16 }]}>
+          <ShareActionButton
+            disabled={busy}
+            icon="color-palette-outline"
+            label="Background"
+            onPress={() => {
+              if (isLocked) {
+                runLockedAction();
+                return;
+              }
+              setBackgroundIndex((current) => (current + 1) % CARD_BACKGROUNDS.length);
+            }}
+          />
+          <ShareActionButton
+            disabled={busy || !instagramShareAvailable}
+            icon="logo-instagram"
+            label="Stories"
+            onPress={() => {
+              void handleInstagramShare();
+            }}
+          />
+          <ShareActionButton
+            disabled={busy}
+            icon="share-outline"
+            label="More"
+            onPress={() => {
+              void handleMoreShare();
+            }}
+          />
+          <ShareActionButton
+            disabled={busy}
+            icon="download-outline"
+            label="Download"
+            onPress={() => {
+              void handleDownload();
+            }}
+          />
+          <ShareActionButton
+            disabled={busy}
+            icon="copy-outline"
+            label="Copy text"
+            onPress={() => {
+              void handleCopyText();
+            }}
+          />
+        </View>
+
+        {busy ? (
+          <View style={styles.busyOverlay}>
+            <ActivityIndicator color="#fff" size="small" />
+          </View>
+        ) : null}
+
+        <View pointerEvents="none" style={styles.offscreenCapture}>
+          <WorkoutShareCard
+            ref={(node) => {
+              captureRefs.current[activeTemplateId] = node;
+            }}
+            backgroundColor={backgroundColor}
+            customization={activeCustomization}
+            exercises={exercises}
             highlightedSetId={highlightedSetId}
             stats={stats}
+            templateId={activeTemplateId}
+            username={username}
+            visibleFields={visibleFields}
           />
         </View>
       </View>
+
+      <ShareCardEditorModal
+        backgroundColor={backgroundColor}
+        customization={activeCustomization}
+        exercises={exercises}
+        onClose={() => setEditorVisible(false)}
+        onSave={handleSaveEditor}
+        stats={stats}
+        templateId={activeTemplateId}
+        username={username}
+        visible={editorVisible}
+        visibleFields={visibleFields}
+      />
     </Modal>
   );
 }
 
-function PhotoSourceActions({
-  disabled,
-  pickingSource,
-  onPick,
-}: {
-  disabled: boolean;
-  pickingSource: StoryPhotoSource | null;
-  onPick: (source: StoryPhotoSource) => void;
-}) {
-  return (
-    <View style={styles.photoSourceBlock}>
-      <Text style={styles.photoSourceTitle}>Add your pump pic</Text>
-      <View style={styles.photoSourceRow}>
-        <Pressable
-          accessibilityLabel="Take photo"
-          accessibilityRole="button"
-          disabled={disabled || pickingSource !== null}
-          onPress={() => onPick("camera")}
-          style={({ pressed }) => [
-            styles.photoSourcePrimary,
-            pressed && !pickingSource ? styles.shareButtonPressed : null,
-            pickingSource ? styles.shareButtonDisabled : null,
-          ]}
-        >
-          {pickingSource === "camera" ? (
-            <ActivityIndicator color="#fff" size="small" />
-          ) : (
-            <>
-              <Ionicons color="#fff" name="camera-outline" size={20} />
-              <Text style={styles.shareButtonText}>Take photo</Text>
-            </>
-          )}
-        </Pressable>
-        <Pressable
-          accessibilityLabel="Choose from library"
-          accessibilityRole="button"
-          disabled={disabled || pickingSource !== null}
-          onPress={() => onPick("library")}
-          style={({ pressed }) => [
-            styles.photoSourceSecondary,
-            pressed && !pickingSource ? styles.photoSourceSecondaryPressed : null,
-            pickingSource ? styles.shareButtonDisabled : null,
-          ]}
-        >
-          {pickingSource === "library" ? (
-            <ActivityIndicator color={ORANGE} size="small" />
-          ) : (
-            <>
-              <Ionicons color={ORANGE} name="images-outline" size={20} />
-              <Text style={styles.photoSourceSecondaryText}>Choose from library</Text>
-            </>
-          )}
-        </Pressable>
-      </View>
-    </View>
-  );
-}
-
-function HighlightRow({
-  active,
-  detail,
+function ShareActionButton({
+  icon,
   label,
   onPress,
+  disabled,
 }: {
-  active: boolean;
-  detail: string;
+  icon: keyof typeof Ionicons.glyphMap;
   label: string;
   onPress: () => void;
+  disabled?: boolean;
 }) {
   return (
     <Pressable
-      accessibilityRole="radio"
-      accessibilityState={{ selected: active }}
+      accessibilityLabel={label}
+      disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
-        styles.highlightRow,
-        active ? styles.highlightRowActive : null,
-        pressed ? styles.highlightRowPressed : null,
+        styles.actionButton,
+        pressed && !disabled ? styles.actionButtonPressed : null,
+        disabled ? styles.actionButtonDisabled : null,
       ]}
     >
-      <View style={styles.highlightTextBlock}>
-        <Text numberOfLines={1} style={styles.highlightLabel}>
-          {label}
-        </Text>
-        <Text numberOfLines={1} style={styles.highlightDetail}>
-          {detail}
-        </Text>
+      <View style={styles.actionIconShell}>
+        <Ionicons color={TEXT} name={icon} size={20} />
       </View>
-      <View style={[styles.highlightRadio, active ? styles.highlightRadioActive : null]}>
-        {active ? <Ionicons color="#11151B" name="checkmark" size={15} /> : null}
-      </View>
+      <Text style={styles.actionLabel}>{label}</Text>
     </Pressable>
   );
 }
@@ -373,220 +500,160 @@ function HighlightRow({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: "#000",
+    backgroundColor: "#ECEFF3",
   },
-  previewArea: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  previewScaleWrap: {
-    width: STORY_LAYOUT_WIDTH,
-    height: STORY_LAYOUT_HEIGHT,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  photoPlaceholder: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: "#15191F",
-  },
-  sheet: {
-    width: "100%",
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    backgroundColor: SHEET,
-    borderTopWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.08)",
-    paddingHorizontal: 24,
-    paddingTop: 16,
-    gap: 14,
-  },
-  handle: {
-    alignSelf: "center",
-    width: 56,
-    height: 5,
-    borderRadius: 999,
-    backgroundColor: "#3B414C",
-  },
-  sheetHeader: {
-    minHeight: 28,
+  header: {
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    paddingHorizontal: 18,
   },
-  sheetTitle: {
+  headerSide: {
+    minWidth: 72,
+    alignItems: "flex-end",
+  },
+  headerTitle: {
     fontFamily: F.bold,
-    fontSize: 12,
-    letterSpacing: 3,
-    color: MUTED,
-  },
-  closeButton: {
-    width: 32,
-    height: 32,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  fixedStatsNote: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
-  },
-  fixedStatsText: {
-    flex: 1,
-    fontFamily: F.medium,
-    fontSize: 14,
-    color: MUTED,
-  },
-  sheetScrollContent: {
-    gap: 12,
-    paddingBottom: 2,
-  },
-  highlightSection: {
-    gap: 10,
-  },
-  sectionTitle: {
-    marginTop: 2,
-    fontFamily: F.bold,
-    fontSize: 12,
-    letterSpacing: 2.5,
-    color: MUTED,
-  },
-  highlightRow: {
-    minHeight: 72,
-    borderRadius: 16,
-    borderWidth: 1.4,
-    borderColor: BORDER,
-    backgroundColor: CARD,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 14,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  highlightRowActive: {
-    borderColor: ORANGE,
-    backgroundColor: CARD_SELECTED,
-  },
-  highlightRowPressed: {
-    opacity: 0.84,
-  },
-  highlightTextBlock: {
-    flex: 1,
-    gap: 3,
-  },
-  highlightLabel: {
-    fontFamily: F.semiBold,
     fontSize: 17,
-    lineHeight: 22,
-    color: TEXT,
+    color: "#11151B",
   },
-  highlightDetail: {
+  cancelText: {
     fontFamily: F.medium,
-    fontSize: 14,
-    color: MUTED,
-  },
-  highlightRadio: {
-    width: 30,
-    height: 30,
-    borderRadius: 999,
-    borderWidth: 2,
-    borderColor: "#3D4552",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  highlightRadioActive: {
-    borderColor: ORANGE,
-    backgroundColor: ORANGE,
-  },
-  emptySetNote: {
-    fontFamily: F.medium,
-    fontSize: 14,
-    color: MUTED,
-    textAlign: "center",
-    paddingVertical: 8,
-  },
-  photoSourceBlock: {
-    gap: 12,
-  },
-  photoSourceTitle: {
-    fontFamily: F.semiBold,
     fontSize: 16,
-    color: TEXT,
-    textAlign: "center",
+    color: "#4B5563",
   },
-  photoSourceRow: {
-    gap: 10,
+  carouselArea: {
+    flex: 1,
+    justifyContent: "center",
   },
-  photoSourcePrimary: {
-    minHeight: 54,
-    borderRadius: 18,
-    backgroundColor: ORANGE,
-    flexDirection: "row",
+  carouselContent: {
+    alignItems: "center",
+  },
+  carouselItem: {
     alignItems: "center",
     justifyContent: "center",
-    gap: 9,
   },
-  photoSourceSecondary: {
-    minHeight: 54,
-    borderRadius: 18,
+  cardFrame: {
+    borderRadius: 22,
+    overflow: "hidden",
+    position: "relative",
+  },
+  cardScaleWrap: {
+    width: WORKOUT_SHARE_CARD_WIDTH,
+    height: WORKOUT_SHARE_CARD_HEIGHT,
+  },
+  cardEditButton: {
+    position: "absolute",
+    top: 10,
+    right: 10,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(0,0,0,0.42)",
+    zIndex: 4,
+  },
+  lockOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(0,0,0,0.34)",
+  },
+  lockBadge: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(255, 107, 44, 0.18)",
     borderWidth: 1.5,
-    borderColor: BORDER,
-    backgroundColor: CARD,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 9,
+    borderColor: "rgba(255, 107, 44, 0.55)",
   },
-  photoSourceSecondaryPressed: {
-    opacity: 0.84,
-  },
-  photoSourceSecondaryText: {
-    fontFamily: F.bold,
-    fontSize: 16,
-    color: TEXT,
-  },
-  shareButton: {
-    minHeight: 54,
-    borderRadius: 18,
-    backgroundColor: ORANGE,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 9,
-  },
-  shareButtonPressed: {
-    opacity: 0.9,
-  },
-  shareButtonDisabled: {
-    opacity: 0.5,
-  },
-  shareButtonText: {
-    fontFamily: F.bold,
-    fontSize: 16,
-    color: "#fff",
-  },
-  destinationActions: {
-    gap: 10,
-  },
-  changePhotoButton: {
-    minHeight: 34,
+  dotsRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 7,
+    marginTop: 12,
+    marginBottom: 10,
   },
-  changePhotoButtonPressed: {
-    opacity: 0.72,
+  dot: {
+    width: 7,
+    height: 7,
+    borderRadius: 999,
+    backgroundColor: "#C5CAD3",
   },
-  changePhotoText: {
+  dotActive: {
+    backgroundColor: ORANGE,
+    width: 8,
+    height: 8,
+  },
+  dotPro: {
+    opacity: 0.85,
+  },
+  shareHint: {
     fontFamily: F.medium,
-    fontSize: 14,
-    color: MUTED,
+    fontSize: 13,
+    color: "#667085",
+    textAlign: "center",
+    marginBottom: 14,
   },
-  offscreenSticker: {
+  shareHintAccent: {
+    fontFamily: F.bold,
+    color: ORANGE,
+  },
+  actionsRow: {
+    flexDirection: "row",
+    justifyContent: "space-around",
+    paddingHorizontal: 8,
+    gap: 4,
+  },
+  actionButton: {
+    alignItems: "center",
+    gap: 6,
+    minWidth: 58,
+  },
+  actionButtonPressed: {
+    opacity: 0.82,
+  },
+  actionButtonDisabled: {
+    opacity: 0.45,
+  },
+  actionIconShell: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#11151B",
+  },
+  actionLabel: {
+    fontFamily: F.medium,
+    fontSize: 11,
+    color: "#475467",
+    textAlign: "center",
+  },
+  busyOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(0,0,0,0.18)",
+  },
+  offscreenCapture: {
     position: "absolute",
     left: -5000,
     top: 0,
   },
 });
+
+export async function shareSelectedWorkoutCard(
+  captureRef: RefObject<View | null>,
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  const result = await shareCardViewToInstagramStories(captureRef);
+  if (result.ok) {
+    return { ok: true };
+  }
+  return { ok: false, message: result.message };
+}

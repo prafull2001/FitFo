@@ -5,6 +5,7 @@ The coach links a client to a FitFo profile from the dashboard; these endpoints
 resolve the linked coaching data and accept the client's write-backs.
 """
 
+
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile
@@ -21,6 +22,7 @@ from app.services import (
     coaching_plan_delivery,
     coaching_programs,
     coaching_subscription,
+    nutrition_ai,
     supabase_db,
 )
 from app.services.coaching_db import SupabaseNotConfiguredError
@@ -145,6 +147,31 @@ class NutritionLogRequest(BaseModel):
     carbs_g: Optional[int] = Field(default=None, ge=0, le=2000)
     fat_g: Optional[int] = Field(default=None, ge=0, le=2000)
     notes: Optional[str] = Field(default=None, max_length=500)
+
+
+class NutritionTargetsUpdateRequest(BaseModel):
+    calories: Optional[int] = Field(default=None, ge=500, le=20000)
+    protein_g: Optional[int] = Field(default=None, ge=0, le=1000)
+    carbs_g: Optional[int] = Field(default=None, ge=0, le=2000)
+    fat_g: Optional[int] = Field(default=None, ge=0, le=500)
+    water_oz: Optional[int] = Field(default=None, ge=16, le=400)
+    steps: Optional[int] = Field(default=None, ge=1000, le=100000)
+
+
+class NutritionWaterRequest(BaseModel):
+    glasses_delta: int = Field(default=1, ge=-24, le=24)
+    date: Optional[str] = None
+
+
+class NutritionStepsRequest(BaseModel):
+    steps: int = Field(..., ge=0, le=200000)
+    source: Optional[str] = Field(default="apple_health", max_length=32)
+    date: Optional[str] = None
+
+
+class NutritionAiRequest(BaseModel):
+    message: str = Field(..., min_length=2, max_length=800)
+    mode: str = Field(default="ask", max_length=20)
 
 
 @router.get("/me")
@@ -492,6 +519,116 @@ def delete_nutrition_log(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not delete log: {exc}") from exc
+
+
+@router.patch("/nutrition/targets")
+def update_nutrition_targets(
+    body: NutritionTargetsUpdateRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    try:
+        client = coaching_client.get_client_by_profile(profile_id)
+        if not client:
+            raise HTTPException(status_code=403, detail="not_linked")
+        targets = coaching_nutrition_service.update_targets(
+            str(client["id"]), body.model_dump(exclude_none=True)
+        )
+        return {"ok": True, "targets": targets}
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not update targets: {exc}") from exc
+
+
+@router.get("/nutrition/foods/search")
+def search_nutrition_foods(
+    q: str = Query(default="", max_length=120),
+    limit: int = Query(default=16, ge=1, le=40),
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    _ = profile_id
+    try:
+        foods = coaching_nutrition_service.search_foods(q, limit=limit)
+        return {"foods": foods}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not search foods: {exc}") from exc
+
+
+@router.post("/nutrition/water")
+def log_nutrition_water(
+    body: NutritionWaterRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    try:
+        client = coaching_client.get_client_by_profile(profile_id)
+        if not client:
+            raise HTTPException(status_code=403, detail="not_linked")
+        water = coaching_nutrition_service.add_water(
+            str(client["id"]),
+            glasses_delta=body.glasses_delta,
+            on_date=body.date,
+        )
+        return {"ok": True, "water": water}
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not log water: {exc}") from exc
+
+
+@router.post("/nutrition/steps")
+def sync_nutrition_steps(
+    body: NutritionStepsRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    try:
+        client = coaching_client.get_client_by_profile(profile_id)
+        if not client:
+            raise HTTPException(status_code=403, detail="not_linked")
+        steps = coaching_nutrition_service.sync_steps(
+            str(client["id"]),
+            body.steps,
+            source=body.source or "manual",
+            on_date=body.date,
+        )
+        return {"ok": True, "steps": steps}
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not sync steps: {exc}") from exc
+
+
+@router.post("/nutrition/ai")
+async def nutrition_ai_assist(
+    body: NutritionAiRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    try:
+        client = coaching_client.get_client_by_profile(profile_id)
+        if not client:
+            raise HTTPException(status_code=403, detail="not_linked")
+        client_id = str(client["id"])
+        context = coaching_nutrition_service.build_ai_context(client_id)
+        mode = (body.mode or "ask").strip().lower()
+        if mode == "parse_meal":
+            result = await nutrition_ai.parse_meal_description(
+                body.message,
+                targets=context.get("targets"),
+            )
+            return {"ok": True, "mode": "parse_meal", "result": result}
+        answer = await nutrition_ai.answer_nutrition_question(body.message, context=context)
+        return {"ok": True, "mode": "ask", "result": answer}
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Nutrition AI unavailable: {exc}") from exc
 
 
 @router.post("/nutrition/generate-plan")

@@ -10,6 +10,7 @@ import {
   ScrollView,
   Share,
   StyleSheet,
+  Switch,
   View,
   type TextStyle,
 } from "react-native";
@@ -18,9 +19,14 @@ import { Ionicons } from "@expo/vector-icons";
 import { Text } from "../components/LocalizedText";
 import { useBottomSheetDrag } from "../components/HubQuickAccessModal";
 import { UserProfileSheet } from "../components/UserProfileSheet";
+import { CreateFriendChallengeSheet } from "../components/friends/CreateFriendChallengeSheet";
+import { FriendChallengesPanel } from "../components/friends/FriendChallengesPanel";
+import { FriendHubSheet } from "../components/friends/FriendHubSheet";
 import { getBrandAccent } from "../components/WorkoutCard";
+import { useFriendChallenges } from "../hooks/useFriendChallenges";
+import { useFriendRequests } from "../hooks/useFriendRequests";
 import { useLeaderboard, refreshStreakLeaderboard } from "../hooks/useLeaderboard";
-import { ApiError, fetchReferralSummary, type ReferralSummary } from "../lib/api";
+import { ApiError, fetchFriendsStreakLeaderboard, fetchReferralSummary, type ReferralSummary } from "../lib/api";
 import { formatElapsedDuration } from "../lib/activeWorkoutPresence";
 import { resolvePublicAvatarUrl } from "../lib/avatarUrl";
 import { useFriends } from "../hooks/useFriends";
@@ -32,6 +38,7 @@ import type {
   LeaderboardEntry,
   LeaderboardMode,
   LeaderboardResponse,
+  LeaderboardScope,
   LiveWorkoutLeaderboardEntry,
   LiveWorkoutLeaderboardResponse,
 } from "../types";
@@ -42,6 +49,8 @@ interface LeaderboardScreenProps {
   completedWorkouts?: readonly CompletedWorkoutRecord[];
   onClose?: () => void;
   themeMode?: ThemeMode;
+  showOnLiveLeaderboard?: boolean;
+  onShowOnLiveLeaderboardChange?: (visible: boolean) => void | Promise<void>;
 }
 
 const MEDAL_COLORS = ["#E8B923", "#B8BFC8", "#C4884A"] as const;
@@ -679,50 +688,134 @@ function LiveBadge({ paused = false }: { paused?: boolean }) {
   );
 }
 
-function LeaderboardFilterTabs({
+function LeaderboardToolbar({
+  scope,
   mode,
-  onChange,
+  onScopeChange,
+  onModeChange,
   theme,
   accent,
 }: {
+  scope: LeaderboardScope;
   mode: LeaderboardMode;
-  onChange: (mode: LeaderboardMode) => void;
+  onScopeChange: (scope: LeaderboardScope) => void;
+  onModeChange: (mode: LeaderboardMode) => void;
   theme: ReturnType<typeof getTheme>;
   accent: string;
 }) {
   const styles = createStyles(theme);
-  const tabs: { key: LeaderboardMode; label: string }[] = [
+  const scopeTabs: {
+    key: LeaderboardScope;
+    icon: keyof typeof Ionicons.glyphMap;
+    label: string;
+  }[] = [
+    { key: "global", icon: "globe-outline", label: "Global leaderboard" },
+    { key: "friends", icon: "people-outline", label: "Friends leaderboard" },
+  ];
+  const modeTabs: { key: LeaderboardMode; label: string }[] = [
     { key: "streak", label: "Streak" },
-    { key: "live", label: "Live workout" },
+    { key: "live", label: "Live" },
+    { key: "challenges", label: "Challenges" },
   ];
 
   return (
-    <View style={styles.filterRow}>
-      {tabs.map((tab) => {
-        const active = tab.key === mode;
-        return (
-          <Pressable
-            key={tab.key}
-            accessibilityRole="button"
-            accessibilityState={{ selected: active }}
-            onPress={() => onChange(tab.key)}
-            style={({ pressed }) => [
-              styles.filterTab,
-              active ? [styles.filterTabActive, { borderColor: accent }] : null,
-              pressed ? styles.pressed : null,
-            ]}
-          >
-            <Text
-              style={[
-                styles.filterTabLabel,
-                active ? { color: theme.colors.textPrimary } : null,
+    <View style={styles.toolbarRow}>
+      <View style={styles.scopeGroup}>
+        {scopeTabs.map((tab) => {
+          const active = tab.key === scope;
+          return (
+            <Pressable
+              key={tab.key}
+              accessibilityLabel={tab.label}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              onPress={() => onScopeChange(tab.key)}
+              style={({ pressed }) => [
+                styles.scopeTab,
+                active ? [styles.scopeTabActive, { borderColor: accent }] : null,
+                pressed ? styles.pressed : null,
               ]}
             >
-              {tab.label}
-            </Text>
-          </Pressable>
-        );
-      })}
+              <Ionicons
+                color={active ? theme.colors.textPrimary : theme.colors.textMuted}
+                name={tab.icon}
+                size={17}
+              />
+            </Pressable>
+          );
+        })}
+      </View>
+      {scope === "global" ? (
+        <View style={styles.modeGroup}>
+          {modeTabs.map((tab) => {
+            const active = tab.key === mode;
+            return (
+              <Pressable
+                key={tab.key}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                onPress={() => onModeChange(tab.key)}
+                style={({ pressed }) => [
+                  styles.modeTab,
+                  active ? [styles.modeTabActive, { borderColor: accent }] : null,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.modeTabLabel,
+                    active ? { color: theme.colors.textPrimary } : null,
+                  ]}
+                >
+                  {tab.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function LiveLeaderboardVisibilityRow({
+  enabled,
+  onChange,
+  busy = false,
+  theme,
+}: {
+  enabled: boolean;
+  onChange: (visible: boolean) => void;
+  busy?: boolean;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  const styles = createStyles(theme);
+  return (
+    <View style={styles.liveVisibilityRow}>
+      <View style={styles.liveVisibilityCopy}>
+        <Text style={styles.liveVisibilityTitle}>Show on live board</Text>
+        <Text style={styles.liveVisibilityBody}>
+          Appear on the global live workout tab while training.
+        </Text>
+      </View>
+      <Switch
+        accessibilityHint="Controls whether others can see you on the live workout leaderboard."
+        accessibilityLabel="Show on live workout board"
+        accessibilityRole="switch"
+        disabled={busy}
+        ios_backgroundColor={theme.colors.track}
+        onValueChange={onChange}
+        thumbColor={theme.mode === "dark" ? theme.colors.surfaceStrong : "#FFFFFF"}
+        trackColor={{
+          false: theme.colors.track,
+          true:
+            theme.mode === "dark"
+              ? theme.colors.primary
+              : theme.colors.primaryBright,
+        }}
+        value={enabled}
+      />
     </View>
   );
 }
@@ -937,8 +1030,11 @@ function LeaderboardUserSheet({
   accent,
   ownStreakDays,
   isFriend = false,
+  requestSent = false,
+  requestReceived = false,
   friendBusy = false,
   onToggleFriend,
+  onAcceptFriendRequest,
   onOpenProfile,
 }: {
   entry: LeaderboardEntry | null;
@@ -947,8 +1043,11 @@ function LeaderboardUserSheet({
   accent: string;
   ownStreakDays: number;
   isFriend?: boolean;
+  requestSent?: boolean;
+  requestReceived?: boolean;
   friendBusy?: boolean;
   onToggleFriend?: (entry: LeaderboardEntry) => void;
+  onAcceptFriendRequest?: (entry: LeaderboardEntry) => void;
   onOpenProfile?: (entry: LeaderboardEntry) => void;
 }) {
   const styles = createStyles(theme);
@@ -1024,33 +1123,56 @@ function LeaderboardUserSheet({
             </View>
 
             {showFriendButton ? (
-              <Pressable
-                accessibilityLabel={isFriend ? "Remove friend" : "Add friend"}
-                accessibilityRole="button"
-                disabled={friendBusy}
-                onPress={() => onToggleFriend?.(entry)}
-                style={({ pressed }) => [
-                  styles.friendButton,
-                  isFriend
-                    ? styles.friendButtonAdded
-                    : { backgroundColor: accent },
-                  pressed || friendBusy ? styles.pressed : null,
-                ]}
-              >
-                <Ionicons
-                  color={isFriend ? theme.colors.textSecondary : "#FFFFFF"}
-                  name={isFriend ? "checkmark" : "person-add"}
-                  size={16}
-                />
-                <Text
-                  style={[
-                    styles.friendButtonText,
-                    isFriend ? styles.friendButtonTextAdded : null,
+              requestReceived ? (
+                <Pressable
+                  accessibilityLabel="Accept friend request"
+                  accessibilityRole="button"
+                  disabled={friendBusy}
+                  onPress={() => onAcceptFriendRequest?.(entry)}
+                  style={({ pressed }) => [
+                    styles.friendButton,
+                    { backgroundColor: accent },
+                    pressed || friendBusy ? styles.pressed : null,
                   ]}
                 >
-                  {isFriend ? "Friends" : "Add friend"}
-                </Text>
-              </Pressable>
+                  <Ionicons color="#FFFFFF" name="person-add" size={16} />
+                  <Text style={styles.friendButtonText}>Accept request</Text>
+                </Pressable>
+              ) : (
+                <Pressable
+                  accessibilityLabel={
+                    isFriend
+                      ? "Remove friend"
+                      : requestSent
+                        ? "Friend request pending"
+                        : "Send friend request"
+                  }
+                  accessibilityRole="button"
+                  disabled={friendBusy || requestSent}
+                  onPress={() => onToggleFriend?.(entry)}
+                  style={({ pressed }) => [
+                    styles.friendButton,
+                    isFriend || requestSent
+                      ? styles.friendButtonAdded
+                      : { backgroundColor: accent },
+                    pressed || friendBusy ? styles.pressed : null,
+                  ]}
+                >
+                  <Ionicons
+                    color={isFriend || requestSent ? theme.colors.textSecondary : "#FFFFFF"}
+                    name={isFriend ? "checkmark" : requestSent ? "time-outline" : "person-add"}
+                    size={16}
+                  />
+                  <Text
+                    style={[
+                      styles.friendButtonText,
+                      isFriend || requestSent ? styles.friendButtonTextAdded : null,
+                    ]}
+                  >
+                    {isFriend ? "Friends" : requestSent ? "Request sent" : "Add friend"}
+                  </Text>
+                </Pressable>
+              )
             ) : null}
 
             <View style={styles.sheetStatsRow}>
@@ -1217,35 +1339,91 @@ export function LeaderboardScreen({
   completedWorkouts = [],
   onClose,
   themeMode = "dark",
+  showOnLiveLeaderboard = true,
+  onShowOnLiveLeaderboardChange,
 }: LeaderboardScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
+  const [scope, setScope] = useState<LeaderboardScope>("global");
   const [mode, setMode] = useState<LeaderboardMode>("streak");
 
-  const { data, isLoading, error, refresh } = useLeaderboard(accessToken, mode);
+  const { data, isLoading, error, refresh } = useLeaderboard(
+    accessToken,
+    scope === "global" ? mode : "streak",
+  );
   const { data: streakMeta } = useLeaderboard(accessToken, "streak");
+  const [friendsBoard, setFriendsBoard] = useState<LeaderboardResponse | null>(null);
+  const [friendsBoardLoading, setFriendsBoardLoading] = useState(false);
+  const [friendsBoardError, setFriendsBoardError] = useState<string | null>(null);
+  const [friendHubVisible, setFriendHubVisible] = useState(false);
+  const [friendHubBusy, setFriendHubBusy] = useState(false);
   const [selectedEntry, setSelectedEntry] = useState<LeaderboardEntry | null>(null);
   const [selectedLiveEntry, setSelectedLiveEntry] =
     useState<LiveWorkoutLeaderboardEntry | null>(null);
-  const { friendIds, addFriendEntry, removeFriendEntry } =
+  const { friendIds, friends, removeFriendEntry, refresh: refreshFriends } =
     useFriends(accessToken);
+  const {
+    incoming,
+    outgoing,
+    pendingCount,
+    isLoading: requestsLoading,
+    sendRequest,
+    acceptRequest,
+    declineRequest,
+    cancelRequest,
+    refresh: refreshRequests,
+  } = useFriendRequests(accessToken);
+  const outgoingIds = useMemo(
+    () => new Set(outgoing.map((request) => request.to_user_id)),
+    [outgoing],
+  );
+  const incomingIds = useMemo(
+    () => new Set(incoming.map((request) => request.from_user_id)),
+    [incoming],
+  );
+  const {
+    challenges,
+    sentCount,
+    sentLimit,
+    canSendMore,
+    isLoading: challengesLoading,
+    error: challengesError,
+    isMutating: challengesMutating,
+    refresh: refreshChallenges,
+    createChallenge,
+    acceptChallenge,
+    declineChallenge,
+  } = useFriendChallenges(accessToken);
   const [friendBusy, setFriendBusy] = useState(false);
+  const [createChallengeVisible, setCreateChallengeVisible] = useState(false);
+  const [challengeFriendId, setChallengeFriendId] = useState<string | null>(null);
   const [profileUserId, setProfileUserId] = useState<string | null>(null);
   const [referralSummary, setReferralSummary] = useState<ReferralSummary | null>(null);
   const [isSharingInvite, setIsSharingInvite] = useState(false);
+  const [liveVisibilityBusy, setLiveVisibilityBusy] = useState(false);
   const sheetDrag = useBottomSheetDrag();
 
   const streakData =
-    mode === "streak" && data ? (data as LeaderboardResponse) : null;
+    scope === "global" && mode === "streak" && data
+      ? (data as LeaderboardResponse)
+      : null;
   const liveData =
-    mode === "live" && data ? (data as LiveWorkoutLeaderboardResponse) : null;
+    scope === "global" && mode === "live" && data
+      ? (data as LiveWorkoutLeaderboardResponse)
+      : null;
 
   const streakBoard =
-    streakData ?? (streakMeta as LeaderboardResponse | null);
+    scope === "friends"
+      ? friendsBoard
+      : streakData ?? (streakMeta as LeaderboardResponse | null);
   const entries = streakBoard?.entries ?? [];
   const pinnedUser = streakBoard?.current_user_entry ?? null;
   const liveEntries = liveData?.entries ?? [];
+  const liveFriendEntries = useMemo(
+    () => liveEntries.filter((entry) => friendIds.has(entry.user_id)),
+    [friendIds, liveEntries],
+  );
   const pinnedLiveUser = liveData?.current_user_entry ?? null;
   const allRanked = useMemo(
     () => buildAllRanked(entries, pinnedUser),
@@ -1326,6 +1504,51 @@ export function LeaderboardScreen({
     };
   }, [accessToken]);
 
+  useEffect(() => {
+    if (!accessToken || scope !== "friends") {
+      return;
+    }
+    let cancelled = false;
+    setFriendsBoardLoading(true);
+    setFriendsBoardError(null);
+    void fetchFriendsStreakLeaderboard(accessToken, { limit: LEADERBOARD_DISPLAY_LIMIT })
+      .then((result) => {
+        if (!cancelled) {
+          setFriendsBoard(result);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setFriendsBoardError(
+            err instanceof Error ? err.message : "Failed to load friends leaderboard.",
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setFriendsBoardLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken, scope, friends.length, incoming.length]);
+
+  const refreshFriendsBoard = useCallback(() => {
+    if (!accessToken || scope !== "friends") {
+      return;
+    }
+    setFriendsBoardLoading(true);
+    void fetchFriendsStreakLeaderboard(accessToken, { limit: LEADERBOARD_DISPLAY_LIMIT })
+      .then(setFriendsBoard)
+      .catch((err) => {
+        setFriendsBoardError(
+          err instanceof Error ? err.message : "Failed to load friends leaderboard.",
+        );
+      })
+      .finally(() => setFriendsBoardLoading(false));
+  }, [accessToken, scope]);
+
   const handleToggleFriend = useCallback(
     async (entry: LeaderboardEntry) => {
       if (friendBusy) {
@@ -1335,13 +1558,11 @@ export function LeaderboardScreen({
       try {
         if (friendIds.has(entry.user_id)) {
           await removeFriendEntry(entry.user_id);
+          refreshFriendsBoard();
+        } else if (outgoingIds.has(entry.user_id)) {
+          return;
         } else {
-          await addFriendEntry({
-            user_id: entry.user_id,
-            username: entry.username,
-            full_name: entry.full_name,
-            avatar_url: entry.avatar_url,
-          });
+          await sendRequest(entry.user_id);
         }
       } catch (error) {
         const message =
@@ -1355,7 +1576,61 @@ export function LeaderboardScreen({
         setFriendBusy(false);
       }
     },
-    [addFriendEntry, friendBusy, friendIds, removeFriendEntry],
+    [
+      friendBusy,
+      friendIds,
+      outgoingIds,
+      refreshFriendsBoard,
+      removeFriendEntry,
+      sendRequest,
+    ],
+  );
+
+  const handleAcceptFriendRequest = useCallback(
+    async (entry: LeaderboardEntry) => {
+      if (friendBusy) {
+        return;
+      }
+      setFriendBusy(true);
+      try {
+        await acceptRequest(entry.user_id);
+        refreshFriends();
+        refreshRequests();
+        refreshFriendsBoard();
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : "Couldn't accept friend request.";
+        Alert.alert("Friends", message);
+      } finally {
+        setFriendBusy(false);
+      }
+    },
+    [
+      acceptRequest,
+      friendBusy,
+      refreshFriends,
+      refreshFriendsBoard,
+      refreshRequests,
+    ],
+  );
+
+  const handleLiveVisibilityChange = useCallback(
+    (visible: boolean) => {
+      if (!onShowOnLiveLeaderboardChange || liveVisibilityBusy) {
+        return;
+      }
+      setLiveVisibilityBusy(true);
+      void Promise.resolve(onShowOnLiveLeaderboardChange(visible))
+        .catch((error) => {
+          const message =
+            error instanceof Error
+              ? error.message
+              : "Couldn't update live workout visibility.";
+          Alert.alert("Live workout", message);
+        })
+        .finally(() => setLiveVisibilityBusy(false));
+    },
+    [liveVisibilityBusy, onShowOnLiveLeaderboardChange],
   );
 
   const onInviteFriends = useCallback(async () => {
@@ -1419,29 +1694,69 @@ export function LeaderboardScreen({
             <Text style={styles.title}>Leaderboard</Text>
           </View>
           <View style={styles.headerStatSlot}>
-            <LiveUserCountBadge
-              accessibilityLabel={`${totalUsers.toLocaleString()} total users`}
-              baseBackgroundColor={
-                theme.mode === "dark"
-                  ? "rgba(255, 255, 255, 0.06)"
-                  : "rgba(20, 32, 85, 0.06)"
-              }
-              baseBorderColor={
-                theme.mode === "dark"
-                  ? "rgba(255, 255, 255, 0.12)"
-                  : "rgba(20, 32, 85, 0.12)"
-              }
-              chipStyle={styles.headerStatChip}
-              liveColor={LIVE_COLOR}
-              textLiveStyle={styles.headerStatTextLive}
-              textStyle={styles.headerStatText}
-              value={totalUsers}
-            />
+            {scope === "friends" ? (
+              <Pressable
+                accessibilityLabel="Manage friends and requests"
+                accessibilityRole="button"
+                hitSlop={8}
+                onPress={() => setFriendHubVisible(true)}
+                style={({ pressed }) => [
+                  styles.friendHubButton,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <Ionicons color={theme.colors.textPrimary} name="people-outline" size={22} />
+                {pendingCount > 0 ? (
+                  <View style={[styles.friendHubBadge, { backgroundColor: accent }]}>
+                    <Text style={styles.friendHubBadgeText} translate={false}>
+                      {pendingCount}
+                    </Text>
+                  </View>
+                ) : null}
+              </Pressable>
+            ) : (
+              <LiveUserCountBadge
+                accessibilityLabel={`${totalUsers.toLocaleString()} total users`}
+                baseBackgroundColor={
+                  theme.mode === "dark"
+                    ? "rgba(255, 255, 255, 0.06)"
+                    : "rgba(20, 32, 85, 0.06)"
+                }
+                baseBorderColor={
+                  theme.mode === "dark"
+                    ? "rgba(255, 255, 255, 0.12)"
+                    : "rgba(20, 32, 85, 0.12)"
+                }
+                chipStyle={styles.headerStatChip}
+                liveColor={LIVE_COLOR}
+                textLiveStyle={styles.headerStatTextLive}
+                textStyle={styles.headerStatText}
+                value={totalUsers}
+              />
+            )}
           </View>
         </View>
       </View>
 
-      {accessToken ? (
+      <LeaderboardToolbar
+        accent={accent}
+        mode={mode}
+        onModeChange={setMode}
+        onScopeChange={setScope}
+        scope={scope}
+        theme={theme}
+      />
+
+      {scope === "global" && mode === "live" && accessToken ? (
+        <LiveLeaderboardVisibilityRow
+          busy={liveVisibilityBusy}
+          enabled={showOnLiveLeaderboard}
+          onChange={handleLiveVisibilityChange}
+          theme={theme}
+        />
+      ) : null}
+
+      {scope === "friends" && accessToken ? (
         <Pressable
           accessibilityLabel="Invite friends to compete"
           accessibilityRole="button"
@@ -1465,7 +1780,10 @@ export function LeaderboardScreen({
         </Pressable>
       ) : null}
 
-      {mode === "streak" && streakBoard && !error && accessToken ? (
+      {(scope === "global" ? mode === "streak" : true) &&
+      streakBoard &&
+      !(scope === "global" ? error : friendsBoardError) &&
+      accessToken ? (
         rankHero.interactive && currentUser ? (
           <Pressable
             accessibilityHint="View your streak and last workout"
@@ -1526,17 +1844,146 @@ export function LeaderboardScreen({
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         refreshControl={
+          scope === "friends" ? (
+            <RefreshControl
+              colors={[accent]}
+              onRefresh={() => {
+                refreshFriendsBoard();
+                refreshRequests();
+                refreshFriends();
+                void refreshChallenges();
+              }}
+              refreshing={friendsBoardLoading}
+              tintColor={accent}
+            />
+          ) : mode !== "challenges" ? (
           <RefreshControl
             colors={[accent]}
             onRefresh={refresh}
             refreshing={false}
             tintColor={accent}
           />
+          ) : undefined
         }
         showsVerticalScrollIndicator={false}
         style={styles.scroll}
       >
-        {isLoading ? (
+        {scope === "friends" ? (
+          friendsBoardLoading && !friendsBoard ? (
+            <View style={styles.stateWrap}>
+              <ActivityIndicator color={accent} size="small" />
+              <Text style={styles.stateText}>Loading friends leaderboard…</Text>
+            </View>
+          ) : friendsBoardError ? (
+            <View style={styles.stateWrap}>
+              <Text style={styles.stateText} translate={false}>
+                {friendsBoardError}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={refreshFriendsBoard}
+                style={({ pressed }) => [
+                  styles.retryButton,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <Text style={styles.retryLabel}>Try again</Text>
+              </Pressable>
+            </View>
+          ) : entries.length === 0 ? (
+            <View style={styles.stateWrap}>
+              <Text style={styles.stateText}>
+                Add friends to compete on a private streak board. Send requests from
+                the global tab or invite people to join FitFo.
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setFriendHubVisible(true)}
+                style={({ pressed }) => [
+                  styles.retryButton,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <Text style={styles.retryLabel}>Manage friends</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <>
+              {showPodium ? (
+                <View style={styles.podiumRow}>
+                  {podiumOrder.map((entry) => (
+                    <PodiumCard
+                      key={entry.user_id}
+                      accent={accent}
+                      entry={entry}
+                      onPress={setSelectedEntry}
+                      ownStreakDays={ownStreakDays}
+                      styles={styles}
+                      theme={theme}
+                    />
+                  ))}
+                </View>
+              ) : null}
+              <View style={styles.listCard}>
+                {listEntries.map((entry, index) => (
+                  <LeaderboardRow
+                    key={entry.user_id}
+                    accent={accent}
+                    entry={entry}
+                    onPress={setSelectedEntry}
+                    ownStreakDays={ownStreakDays}
+                    showDivider={index > 0}
+                    styles={styles}
+                    theme={theme}
+                  />
+                ))}
+              </View>
+              {showPinnedUser ? (
+                <View style={styles.pinnedSection}>
+                  <Text style={styles.pinnedLabel}>Your FitFo rank</Text>
+                  <View style={styles.listCard}>
+                    <LeaderboardRow
+                      accent={accent}
+                      entry={pinnedUser}
+                      onPress={setSelectedEntry}
+                      ownStreakDays={ownStreakDays}
+                      showDivider={false}
+                      styles={styles}
+                      theme={theme}
+                    />
+                  </View>
+                </View>
+              ) : null}
+              <Text style={styles.footNote}>
+                Friends leaderboard ranks everyone you are connected with.
+              </Text>
+              <FriendChallengesPanel
+                canSendMore={canSendMore}
+                challenges={challenges}
+                error={challengesError}
+                isLoading={challengesLoading}
+                isMutating={challengesMutating}
+                onAccept={(challengeId) => {
+                  void acceptChallenge(challengeId);
+                }}
+                onCreatePress={() => {
+                  setChallengeFriendId(null);
+                  setCreateChallengeVisible(true);
+                }}
+                onDecline={(challengeId) => {
+                  void declineChallenge(challengeId);
+                }}
+                onRefresh={() => {
+                  void refreshChallenges();
+                }}
+                sentCount={sentCount}
+                sentLimit={sentLimit}
+                themeMode={themeMode}
+                viewerUserId={userId}
+              />
+            </>
+          )
+        ) : isLoading ? (
           <View style={styles.stateWrap}>
             <ActivityIndicator color={accent} size="small" />
             <Text style={styles.stateText}>Loading…</Text>
@@ -1562,7 +2009,32 @@ export function LeaderboardScreen({
               <Text style={styles.retryLabel}>Try again</Text>
             </Pressable>
           </View>
-        ) : mode === "live" ? (
+        ) : scope === "global" && mode === "challenges" ? (
+          <FriendChallengesPanel
+            canSendMore={canSendMore}
+            challenges={challenges}
+            error={challengesError}
+            isLoading={challengesLoading}
+            isMutating={challengesMutating}
+            onAccept={(challengeId) => {
+              void acceptChallenge(challengeId);
+            }}
+            onCreatePress={() => {
+              setChallengeFriendId(null);
+              setCreateChallengeVisible(true);
+            }}
+            onDecline={(challengeId) => {
+              void declineChallenge(challengeId);
+            }}
+            onRefresh={() => {
+              void refreshChallenges();
+            }}
+            sentCount={sentCount}
+            sentLimit={sentLimit}
+            themeMode={themeMode}
+            viewerUserId={userId}
+          />
+        ) : scope === "global" && mode === "live" ? (
           liveEntries.length === 0 ? (
             <View style={styles.stateWrap}>
               <Text style={styles.stateText}>
@@ -1571,6 +2043,23 @@ export function LeaderboardScreen({
             </View>
           ) : (
             <>
+              {liveFriendEntries.length > 0 ? (
+                <View style={styles.pinnedSection}>
+                  <Text style={styles.pinnedLabel}>Friends training now</Text>
+                  <View style={styles.listCard}>
+                    {liveFriendEntries.map((entry, index) => (
+                      <LiveLeaderboardRow
+                        key={`friend-${entry.user_id}`}
+                        entry={entry}
+                        onPress={setSelectedLiveEntry}
+                        showDivider={index > 0}
+                        styles={styles}
+                        theme={theme}
+                      />
+                    ))}
+                  </View>
+                </View>
+              ) : null}
               <View style={styles.listCard}>
                 {liveEntries.map((entry, index) => (
                   <LiveLeaderboardRow
@@ -1673,6 +2162,7 @@ export function LeaderboardScreen({
         entry={selectedEntry}
         friendBusy={friendBusy}
         isFriend={selectedEntry ? friendIds.has(selectedEntry.user_id) : false}
+        onAcceptFriendRequest={accessToken ? handleAcceptFriendRequest : undefined}
         ownStreakDays={ownStreakDays}
         onClose={() => setSelectedEntry(null)}
         onOpenProfile={
@@ -1684,6 +2174,10 @@ export function LeaderboardScreen({
             : undefined
         }
         onToggleFriend={accessToken ? handleToggleFriend : undefined}
+        requestReceived={
+          selectedEntry ? incomingIds.has(selectedEntry.user_id) : false
+        }
+        requestSent={selectedEntry ? outgoingIds.has(selectedEntry.user_id) : false}
         theme={theme}
       />
       <LiveUserSheet
@@ -1694,10 +2188,73 @@ export function LeaderboardScreen({
       />
       <UserProfileSheet
         accessToken={accessToken}
+        onChallengePress={
+          profileUserId
+            ? () => {
+                setChallengeFriendId(profileUserId);
+                setCreateChallengeVisible(true);
+                setProfileUserId(null);
+              }
+            : undefined
+        }
         onClose={() => setProfileUserId(null)}
         themeMode={theme.mode}
         userId={profileUserId}
         viewerUserId={userId}
+      />
+      <CreateFriendChallengeSheet
+        canSendMore={canSendMore}
+        friends={friends}
+        isSubmitting={challengesMutating}
+        onDismiss={() => {
+          setCreateChallengeVisible(false);
+          setChallengeFriendId(null);
+        }}
+        onSubmit={createChallenge}
+        preselectedFriendId={challengeFriendId}
+        sentCount={sentCount}
+        themeMode={themeMode}
+        visible={createChallengeVisible}
+      />
+      <FriendHubSheet
+        friends={friends}
+        incoming={incoming}
+        isLoading={requestsLoading}
+        isMutating={friendHubBusy}
+        onAccept={(fromUserId) => {
+          setFriendHubBusy(true);
+          void acceptRequest(fromUserId)
+            .then(() => {
+              refreshFriends();
+              refreshFriendsBoard();
+            })
+            .finally(() => setFriendHubBusy(false));
+        }}
+        onCancelOutgoing={(toUserId) => {
+          setFriendHubBusy(true);
+          void cancelRequest(toUserId).finally(() => setFriendHubBusy(false));
+        }}
+        onClose={() => setFriendHubVisible(false)}
+        onDecline={(fromUserId) => {
+          setFriendHubBusy(true);
+          void declineRequest(fromUserId).finally(() => setFriendHubBusy(false));
+        }}
+        onInviteFriends={() => {
+          void onInviteFriends();
+        }}
+        onOpenProfile={(userId) => {
+          setFriendHubVisible(false);
+          setProfileUserId(userId);
+        }}
+        onRemoveFriend={(userId) => {
+          setFriendHubBusy(true);
+          void removeFriendEntry(userId)
+            .then(() => refreshFriendsBoard())
+            .finally(() => setFriendHubBusy(false));
+        }}
+        outgoing={outgoing}
+        themeMode={themeMode}
+        visible={friendHubVisible}
       />
     </View>
   );
@@ -1716,8 +2273,8 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       flexDirection: "row",
       alignItems: "center",
       paddingHorizontal: 20,
-      paddingTop: 4,
-      paddingBottom: 12,
+      paddingTop: 2,
+      paddingBottom: 6,
     },
     headerSideSpacer: {
       width: 40,
@@ -1727,6 +2284,28 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       alignItems: "flex-end",
       justifyContent: "center",
       flexShrink: 0,
+    },
+    friendHubButton: {
+      width: 40,
+      height: 40,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    friendHubBadge: {
+      position: "absolute",
+      top: 2,
+      right: 0,
+      minWidth: 16,
+      height: 16,
+      borderRadius: 999,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: 4,
+    },
+    friendHubBadgeText: {
+      color: "#FFFFFF",
+      fontFamily: F.bold,
+      fontSize: 10,
     },
     headerStatChip: {
       borderRadius: 8,
@@ -1778,10 +2357,10 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       flexDirection: "row",
       gap: 8,
       justifyContent: "center",
-      marginBottom: 12,
+      marginBottom: 10,
       marginHorizontal: 20,
       paddingHorizontal: 14,
-      paddingVertical: 12,
+      paddingVertical: 11,
       ...theme.shadows.softCard,
     },
     inviteButtonDisabled: {
@@ -1794,30 +2373,85 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontSize: 14,
       textAlign: "center",
     },
-    filterRow: {
+    toolbarRow: {
+      alignItems: "center",
       flexDirection: "row",
       gap: 8,
-      marginTop: 14,
-      marginBottom: 12,
+      marginBottom: 8,
+      marginTop: 4,
       paddingHorizontal: 20,
     },
-    filterTab: {
+    scopeGroup: {
+      flexDirection: "row",
+      flexShrink: 0,
+      gap: 6,
+    },
+    scopeTab: {
+      alignItems: "center",
+      borderColor: theme.colors.borderSoft,
+      borderRadius: 999,
+      borderWidth: 1,
+      height: 34,
+      justifyContent: "center",
+      width: 34,
+    },
+    scopeTabActive: {
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1.5,
+    },
+    modeGroup: {
+      flex: 1,
+      flexDirection: "row",
+      gap: 6,
+      minWidth: 0,
+    },
+    modeTab: {
       borderColor: theme.colors.borderSoft,
       borderRadius: 999,
       borderWidth: 1,
       flex: 1,
-      paddingHorizontal: 12,
-      paddingVertical: 9,
+      minWidth: 0,
+      paddingHorizontal: 8,
+      paddingVertical: 7,
     },
-    filterTabActive: {
+    modeTabActive: {
       backgroundColor: theme.colors.surface,
       borderWidth: 1.5,
     },
-    filterTabLabel: {
+    modeTabLabel: {
       color: theme.colors.textMuted,
       fontFamily: F.medium,
-      fontSize: 13,
+      fontSize: 12,
       textAlign: "center",
+    },
+    liveVisibilityRow: {
+      alignItems: "center",
+      borderColor: theme.colors.borderSoft,
+      borderRadius: theme.radii.large,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 12,
+      marginBottom: 8,
+      marginHorizontal: 20,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      backgroundColor: theme.colors.surfaceMuted,
+    },
+    liveVisibilityCopy: {
+      flex: 1,
+      gap: 2,
+      minWidth: 0,
+    },
+    liveVisibilityTitle: {
+      color: theme.colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 13,
+    },
+    liveVisibilityBody: {
+      color: theme.colors.textMuted,
+      fontFamily: F.regular,
+      fontSize: 12,
+      lineHeight: 16,
     },
     scroll: {
       flex: 1,

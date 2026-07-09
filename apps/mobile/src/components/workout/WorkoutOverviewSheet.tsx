@@ -55,6 +55,8 @@ interface WorkoutOverviewSheetProps {
   onRename: (title: string) => void;
   /** Permanently cancel the in-progress session without saving a log. */
   onDiscard?: () => void;
+  /** Invite friends to work out at the same time. */
+  onInviteFriends?: () => void;
 }
 
 export default function WorkoutOverviewSheet({
@@ -73,6 +75,7 @@ export default function WorkoutOverviewSheet({
   onReorder,
   onRename,
   onDiscard,
+  onInviteFriends,
 }: WorkoutOverviewSheetProps) {
   const insets = useDeviceInsets();
   const { height: windowHeight } = useWindowDimensions();
@@ -485,6 +488,18 @@ export default function WorkoutOverviewSheet({
               ListFooterComponent={renderFooter}
               nestedScrollEnabled
             />
+            {onInviteFriends ? (
+              <Pressable
+                accessibilityLabel="Invite friends to work out together"
+                accessibilityRole="button"
+                hitSlop={6}
+                onPress={onInviteFriends}
+                style={styles.inviteFriendsBtn}
+              >
+                <Ionicons color={C.primary} name="people-outline" size={16} />
+                <Text style={styles.inviteFriendsBtnText}>Invite friends to train</Text>
+              </Pressable>
+            ) : null}
             {onDiscard ? (
               <Pressable
                 accessibilityLabel="Discard workout"
@@ -901,6 +916,19 @@ const styles = StyleSheet.create({
   },
   addExerciseChevron: {
     marginLeft: "auto",
+  },
+  inviteFriendsBtn: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 8,
+    justifyContent: "center",
+    marginTop: 8,
+    paddingVertical: 12,
+  },
+  inviteFriendsBtnText: {
+    color: C.primary,
+    fontFamily: F.bold,
+    fontSize: 14,
   },
   discardBtn: {
     alignItems: "center",

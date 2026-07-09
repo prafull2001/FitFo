@@ -11,6 +11,10 @@ const INGESTION_READY_NOTIFICATION_KIND = "ingestion-ready";
 const ENGAGEMENT_NOTIFICATION_KIND = "engagement";
 const FRIEND_LIVE_NOTIFICATION_KIND = "friend-live";
 const FRIEND_PASSED_NOTIFICATION_KIND = "friend-passed";
+const FRIEND_CHALLENGE_NOTIFICATION_KIND = "friend-challenge";
+const FRIEND_WORKOUT_TOGETHER_NOTIFICATION_KIND = "friend-workout-together";
+const FRIEND_REQUEST_NOTIFICATION_KIND = "friend-request";
+const POST_WORKOUT_RECOVERY_NOTIFICATION_KIND = "post-workout-recovery";
 const TRIAL_PRE_CHARGE_NOTIFICATION_KIND = "trial-pre-charge-48h";
 const TRIAL_CONVERTED_NOTIFICATION_KIND = "trial-converted";
 const V2_LAUNCH_WINBACK_NOTIFICATION_KIND = "v2-launch-winback";
@@ -30,6 +34,7 @@ export type InboxNotificationAction =
   | { type: "coaching_chat"; coachId: string; chatKind: string }
   | { type: "creator_workouts" }
   | { type: "leaderboard" }
+  | { type: "recovery" }
   | { type: "settings" }
   | { type: "none" };
 
@@ -260,7 +265,10 @@ export function inboxItemFromPushPayload(args: {
 
   if (
     kind === FRIEND_LIVE_NOTIFICATION_KIND ||
-    kind === FRIEND_PASSED_NOTIFICATION_KIND
+    kind === FRIEND_PASSED_NOTIFICATION_KIND ||
+    kind === FRIEND_CHALLENGE_NOTIFICATION_KIND ||
+    kind === FRIEND_WORKOUT_TOGETHER_NOTIFICATION_KIND ||
+    kind === FRIEND_REQUEST_NOTIFICATION_KIND
   ) {
     const friendUserId =
       typeof data.friendUserId === "string" ? data.friendUserId.trim() : "";
@@ -275,6 +283,22 @@ export function inboxItemFromPushPayload(args: {
       title: title || "Friend activity",
       body,
       action: { type: "leaderboard" },
+    };
+  }
+
+  if (kind === POST_WORKOUT_RECOVERY_NOTIFICATION_KIND) {
+    const workoutId =
+      typeof data.workoutId === "string" ? data.workoutId.trim() : "";
+    const slot = typeof data.slot === "string" ? data.slot : "soon";
+    return {
+      id: workoutId
+        ? `recovery-${workoutId}-${slot}`
+        : `recovery-${slot}-${Date.now()}`,
+      dedupeKey: workoutId ? `recovery-${workoutId}-${slot}` : undefined,
+      category: "workout",
+      title: title || "Recovery tip",
+      body: body || "Stretch, hydrate, and refuel after your session.",
+      action: { type: "recovery" },
     };
   }
 

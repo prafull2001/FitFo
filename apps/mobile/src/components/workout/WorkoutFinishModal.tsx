@@ -4,11 +4,17 @@ import {
   View,
   Pressable,
   StyleSheet,
+  ScrollView,
 } from "react-native";
 import { Text } from "../LocalizedText";
 import type { ActiveExercisePreview } from "../../types";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
+import {
+  WORKOUT_SELF_GRADES,
+  WORKOUT_SELF_GRADE_META,
+  type WorkoutSelfGrade,
+} from "../../lib/workoutGrades";
 import { countProgress, computeVolume, formatClock } from "./workoutUtils";
 
 const C = darkColors;
@@ -16,15 +22,9 @@ const C = darkColors;
 interface WorkoutFinishModalProps {
   exercises: ActiveExercisePreview[];
   elapsed: number;
-  onConfirm: (difficulty: string | null) => void;
+  onConfirm: (selfGrade: WorkoutSelfGrade | null) => void;
   onCancel: () => void;
 }
-
-const DIFFICULTY_OPTIONS: { value: string; label: string }[] = [
-  { value: "Easy", label: "Easy" },
-  { value: "Moderate", label: "Moderate" },
-  { value: "Hard", label: "Hard" },
-];
 
 export default function WorkoutFinishModal({
   exercises,
@@ -39,7 +39,7 @@ export default function WorkoutFinishModal({
     (n, ex) => n + ex.sets.filter((s) => s.skipped).length,
     0,
   );
-  const [difficulty, setDifficulty] = React.useState<string | null>(null);
+  const [selfGrade, setSelfGrade] = React.useState<WorkoutSelfGrade | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
 
   const handleConfirm = () => {
@@ -47,7 +47,7 @@ export default function WorkoutFinishModal({
       return;
     }
     setIsSubmitting(true);
-    onConfirm(difficulty);
+    onConfirm(selfGrade);
   };
 
   return (
@@ -69,39 +69,49 @@ export default function WorkoutFinishModal({
             />
           </View>
 
-          <View style={styles.difficultyBlock}>
-            <Text style={styles.difficultyPrompt}>How hard was that?</Text>
-            <View style={styles.difficultyRow}>
-              {DIFFICULTY_OPTIONS.map((option) => {
-                const selected = difficulty === option.value;
+          <View style={styles.gradeBlock}>
+            <Text style={styles.gradePrompt}>How good was this workout?</Text>
+            <Text style={styles.gradeSubprompt}>Rank it yourself — S is elite, F is a rough one.</Text>
+            <ScrollView
+              horizontal
+              bounces={false}
+              contentContainerStyle={styles.gradeRow}
+              showsHorizontalScrollIndicator={false}
+            >
+              {WORKOUT_SELF_GRADES.map((grade) => {
+                const selected = selfGrade === grade;
+                const meta = WORKOUT_SELF_GRADE_META[grade];
                 return (
                   <Pressable
-                    key={option.value}
+                    key={grade}
                     accessibilityRole="button"
                     accessibilityState={{ selected }}
-                    accessibilityLabel={`Difficulty ${option.label}`}
+                    accessibilityLabel={`Grade ${grade}`}
                     onPress={() =>
-                      setDifficulty((prev) =>
-                        prev === option.value ? null : option.value,
-                      )
+                      setSelfGrade((prev) => (prev === grade ? null : grade))
                     }
                     style={[
-                      styles.difficultyChip,
-                      selected ? styles.difficultyChipActive : null,
+                      styles.gradeChip,
+                      selected ? { borderColor: meta.color, backgroundColor: `${meta.color}22` } : null,
                     ]}
                   >
                     <Text
                       style={[
-                        styles.difficultyChipText,
-                        selected ? styles.difficultyChipTextActive : null,
+                        styles.gradeChipText,
+                        selected ? { color: meta.color } : null,
                       ]}
                     >
-                      {option.label}
+                      {grade}
                     </Text>
                   </Pressable>
                 );
               })}
-            </View>
+            </ScrollView>
+            {selfGrade ? (
+              <Text style={styles.gradeHint}>{WORKOUT_SELF_GRADE_META[selfGrade].hint}</Text>
+            ) : (
+              <Text style={styles.gradeHintOptional}>Optional, but helps you track quality over time.</Text>
+            )}
           </View>
 
           {skippedCount > 0 ? (
@@ -160,7 +170,7 @@ const styles = StyleSheet.create({
   },
   modal: {
     width: "100%",
-    maxWidth: 320,
+    maxWidth: 340,
     backgroundColor: C.surface,
     borderRadius: 24,
     borderWidth: 1,
@@ -213,41 +223,53 @@ const styles = StyleSheet.create({
     color: C.textMuted,
     marginTop: 2,
   },
-  difficultyBlock: {
+  gradeBlock: {
     gap: 8,
   },
-  difficultyPrompt: {
-    fontFamily: F.bold,
-    fontSize: 12,
-    letterSpacing: 0.2,
-    color: C.textMuted,
-    textAlign: "center",
-  },
-  difficultyRow: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  difficultyChip: {
-    flex: 1,
-    paddingVertical: 11,
-    borderRadius: 12,
-    backgroundColor: C.surfaceMuted,
-    borderWidth: 1,
-    borderColor: C.borderSoft,
-    alignItems: "center",
-  },
-  difficultyChipActive: {
-    backgroundColor: C.primary,
-    borderColor: C.primary,
-  },
-  difficultyChipText: {
+  gradePrompt: {
     fontFamily: F.bold,
     fontSize: 13,
     letterSpacing: 0.2,
     color: C.textPrimary,
+    textAlign: "center",
   },
-  difficultyChipTextActive: {
-    color: "#fff",
+  gradeSubprompt: {
+    fontFamily: F.medium,
+    fontSize: 12,
+    lineHeight: 17,
+    color: C.textMuted,
+    textAlign: "center",
+  },
+  gradeRow: {
+    gap: 8,
+    paddingVertical: 2,
+  },
+  gradeChip: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: C.surfaceMuted,
+    borderWidth: 1.5,
+    borderColor: C.borderSoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  gradeChipText: {
+    fontFamily: F.black,
+    fontSize: 18,
+    color: C.textPrimary,
+  },
+  gradeHint: {
+    fontFamily: F.medium,
+    fontSize: 12,
+    color: C.textSecondary,
+    textAlign: "center",
+  },
+  gradeHintOptional: {
+    fontFamily: F.medium,
+    fontSize: 12,
+    color: C.textMuted,
+    textAlign: "center",
   },
   skippedWarning: {
     paddingVertical: 8,

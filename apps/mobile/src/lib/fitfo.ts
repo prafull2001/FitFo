@@ -15,6 +15,7 @@ import type {
 } from "../types";
 import { suggestRestSecondsForExercise } from "./exerciseRest";
 import { getMuscleGroupsForPlan } from "./muscleGroups";
+import { buildWorkoutEnergySummary } from "./workoutEnergyEstimate";
 import {
   formatMetricNumber,
   lbsToKg,
@@ -1801,12 +1802,19 @@ export function dedupeCompletedWorkouts(
   );
 }
 
+export interface BuildCompletedWorkoutRequestOptions {
+  activeDurationSeconds?: number;
+  bodyWeightLbs?: number | null;
+}
+
 export function createOptimisticCompletedWorkoutRecord(
   session: ActiveSessionPreview,
   userId: string,
-  difficulty?: string | null,
+  selfGrade?: string | null,
+  fitfoScore?: number | null,
+  options?: BuildCompletedWorkoutRequestOptions,
 ): CompletedWorkoutRecord {
-  const request = buildCompletedWorkoutRequest(session, difficulty);
+  const request = buildCompletedWorkoutRequest(session, selfGrade, fitfoScore, options);
   return {
     id: `optimistic-${session.startedAt}`,
     user_id: userId,
@@ -1832,12 +1840,27 @@ export function createOptimisticCompletedWorkoutRecord(
 
 export function buildCompletedWorkoutRequest(
   session: ActiveSessionPreview,
-  difficulty?: string | null,
+  selfGrade?: string | null,
+  fitfoScore?: number | null,
+  options?: BuildCompletedWorkoutRequestOptions,
 ): CompletedWorkoutCreateRequest {
   const tags = [
     session.workoutPlan?.workout_type,
     ...(session.workoutPlan?.equipment || []),
   ].filter((value): value is string => Boolean(value));
+
+  if (fitfoScore != null && Number.isFinite(fitfoScore)) {
+    tags.push(`fitfo_score:${Math.round(clampFitFoScore(fitfoScore))}`);
+  }
+
+  const energy =
+    options?.activeDurationSeconds != null && options.activeDurationSeconds > 0
+      ? buildWorkoutEnergySummary({
+          activeDurationSeconds: options.activeDurationSeconds,
+          bodyWeightLbs: options.bodyWeightLbs,
+          exercises: session.exercises,
+        })
+      : null;
 
   return {
     workout_id: session.sourceWorkoutId ?? null,
@@ -1845,15 +1868,22 @@ export function buildCompletedWorkoutRequest(
     source_url: session.sourceUrl ?? null,
     title: session.title,
     description: session.description,
-    summary: null,
+    summary: energy
+      ? `${energy.activeCaloriesKcal} active cal · +${energy.afterburnCaloriesKcal} gym effect`
+      : null,
     exercises: session.exercises,
     workout_plan: session.workoutPlan ?? null,
-    difficulty: difficulty ?? null,
+    calories: energy?.activeCaloriesKcal ?? null,
+    difficulty: selfGrade ?? null,
     average_rest_seconds: session.averageRestSeconds,
     started_at: new Date(session.startedAt).toISOString(),
     completed_at: new Date().toISOString(),
     tags,
   };
+}
+
+function clampFitFoScore(score: number): number {
+  return Math.min(100, Math.max(0, Math.round(score)));
 }
 
 export function getCompletedWorkoutMeta(record: CompletedWorkoutRecord): {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -12,8 +13,9 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { ProfileAvatarCircle } from "./ProfileAvatarCircle";
 import { WorkoutContributionGraph } from "./profile/WorkoutContributionGraph";
+import { useFriendRequests } from "../hooks/useFriendRequests";
 import { useFriends } from "../hooks/useFriends";
-import { fetchFriendProfile } from "../lib/api";
+import { ApiError, fetchFriendProfile } from "../lib/api";
 import { resolvePublicAvatarUrl } from "../lib/avatarUrl";
 import { buildContributionWeeks } from "../lib/stats";
 import { getTheme, type ThemeMode } from "../theme";
@@ -34,6 +36,8 @@ interface UserProfileSheetProps {
   viewerUserId?: string | null;
   themeMode?: ThemeMode;
   onClose: () => void;
+  /** Opens the friend challenge composer for this profile. */
+  onChallengePress?: () => void;
 }
 
 function profileDisplayName(profile: FriendProfileResponse): string {
@@ -94,6 +98,7 @@ export function UserProfileSheet({
   viewerUserId = null,
   themeMode = "dark",
   onClose,
+  onChallengePress,
 }: UserProfileSheetProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -101,9 +106,24 @@ export function UserProfileSheet({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
-  const { friendIds, addFriendEntry, removeFriendEntry } =
+  const { friendIds, removeFriendEntry, refresh: refreshFriends } =
     useFriends(accessToken);
+  const {
+    incoming,
+    outgoing,
+    sendRequest,
+    acceptRequest,
+    refresh: refreshRequests,
+  } = useFriendRequests(accessToken);
   const [friendBusy, setFriendBusy] = useState(false);
+  const incomingIds = useMemo(
+    () => new Set(incoming.map((request) => request.from_user_id)),
+    [incoming],
+  );
+  const outgoingIds = useMemo(
+    () => new Set(outgoing.map((request) => request.to_user_id)),
+    [outgoing],
+  );
 
   const visible = userId != null;
 
@@ -141,31 +161,74 @@ export function UserProfileSheet({
     };
   }, [accessToken, reloadTick, userId]);
 
-  const isFriend = userId ? friendIds.has(userId) : false;
+  const friendStatus = profile?.friend_status;
+  const isFriend = userId
+    ? friendStatus === "friends" ||
+      profile?.is_friend === true ||
+      friendIds.has(userId)
+    : false;
+  const requestSent = userId
+    ? friendStatus === "request_sent" || outgoingIds.has(userId)
+    : false;
+  const requestReceived = userId
+    ? friendStatus === "request_received" || incomingIds.has(userId)
+    : false;
   const isSelf = Boolean(userId && viewerUserId && userId === viewerUserId);
 
   const handleToggleFriend = useCallback(async () => {
+    if (!profile || friendBusy || requestSent) {
+      return;
+    }
+    setFriendBusy(true);
+    try {
+      if (isFriend) {
+        await removeFriendEntry(profile.user_id);
+        setReloadTick((value) => value + 1);
+      } else {
+        await sendRequest(profile.user_id);
+        refreshRequests();
+      }
+    } catch (error) {
+      const message =
+        error instanceof ApiError
+          ? error.message
+          : error instanceof Error
+            ? error.message
+            : "Couldn't update friends. Try again.";
+      Alert.alert("Friends", message);
+    } finally {
+      setFriendBusy(false);
+    }
+  }, [
+    friendBusy,
+    isFriend,
+    profile,
+    refreshRequests,
+    removeFriendEntry,
+    requestSent,
+    sendRequest,
+  ]);
+
+  const handleAcceptFriendRequest = useCallback(async () => {
     if (!profile || friendBusy) {
       return;
     }
     setFriendBusy(true);
     try {
-      if (friendIds.has(profile.user_id)) {
-        await removeFriendEntry(profile.user_id);
-      } else {
-        await addFriendEntry({
-          user_id: profile.user_id,
-          username: profile.username,
-          full_name: profile.full_name,
-          avatar_url: profile.avatar_url,
-        });
-      }
-    } catch {
-      // Cache already rolled back; leave the sheet open for a retry.
+      await acceptRequest(profile.user_id);
+      refreshFriends();
+      refreshRequests();
+      setReloadTick((value) => value + 1);
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Couldn't accept friend request.";
+      Alert.alert("Friends", message);
     } finally {
       setFriendBusy(false);
     }
-  }, [addFriendEntry, friendBusy, friendIds, profile, removeFriendEntry]);
+  }, [acceptRequest, friendBusy, profile, refreshFriends, refreshRequests]);
 
   const contributionGraph = useMemo(() => {
     if (!profile) {
@@ -262,33 +325,88 @@ export function UserProfileSheet({
               </View>
 
               {!isSelf && accessToken ? (
-                <Pressable
-                  accessibilityLabel={isFriend ? "Remove friend" : "Add friend"}
-                  accessibilityRole="button"
-                  disabled={friendBusy}
-                  onPress={handleToggleFriend}
-                  style={({ pressed }) => [
-                    styles.friendButton,
-                    isFriend
-                      ? styles.friendButtonAdded
-                      : { backgroundColor: theme.colors.primary },
-                    pressed || friendBusy ? styles.pressed : null,
-                  ]}
-                >
-                  <Ionicons
-                    color={isFriend ? theme.colors.textSecondary : "#FFFFFF"}
-                    name={isFriend ? "checkmark" : "person-add"}
-                    size={16}
-                  />
-                  <Text
-                    style={[
-                      styles.friendButtonText,
-                      isFriend ? styles.friendButtonTextAdded : null,
-                    ]}
-                  >
-                    {isFriend ? "Friends" : "Add friend"}
-                  </Text>
-                </Pressable>
+                <View style={styles.friendActions}>
+                  {requestReceived ? (
+                    <Pressable
+                      accessibilityLabel="Accept friend request"
+                      accessibilityRole="button"
+                      disabled={friendBusy}
+                      onPress={handleAcceptFriendRequest}
+                      style={({ pressed }) => [
+                        styles.friendButton,
+                        { backgroundColor: theme.colors.primary },
+                        pressed || friendBusy ? styles.pressed : null,
+                      ]}
+                    >
+                      <Ionicons color="#FFFFFF" name="person-add" size={16} />
+                      <Text style={styles.friendButtonText}>Accept request</Text>
+                    </Pressable>
+                  ) : (
+                    <Pressable
+                      accessibilityLabel={
+                        isFriend
+                          ? "Remove friend"
+                          : requestSent
+                            ? "Friend request pending"
+                            : "Send friend request"
+                      }
+                      accessibilityRole="button"
+                      disabled={friendBusy || requestSent}
+                      onPress={handleToggleFriend}
+                      style={({ pressed }) => [
+                        styles.friendButton,
+                        isFriend || requestSent
+                          ? styles.friendButtonAdded
+                          : { backgroundColor: theme.colors.primary },
+                        pressed || friendBusy ? styles.pressed : null,
+                      ]}
+                    >
+                      <Ionicons
+                        color={
+                          isFriend || requestSent
+                            ? theme.colors.textSecondary
+                            : "#FFFFFF"
+                        }
+                        name={
+                          isFriend
+                            ? "checkmark"
+                            : requestSent
+                              ? "time-outline"
+                              : "person-add"
+                        }
+                        size={16}
+                      />
+                      <Text
+                        style={[
+                          styles.friendButtonText,
+                          isFriend || requestSent
+                            ? styles.friendButtonTextAdded
+                            : null,
+                        ]}
+                      >
+                        {isFriend
+                          ? "Friends"
+                          : requestSent
+                            ? "Request sent"
+                            : "Add friend"}
+                      </Text>
+                    </Pressable>
+                  )}
+                  {isFriend && onChallengePress ? (
+                    <Pressable
+                      accessibilityLabel="Challenge friend"
+                      accessibilityRole="button"
+                      onPress={onChallengePress}
+                      style={({ pressed }) => [
+                        styles.challengeButton,
+                        pressed ? styles.pressed : null,
+                      ]}
+                    >
+                      <Ionicons color={theme.colors.primary} name="flash-outline" size={16} />
+                      <Text style={styles.challengeButtonText}>Challenge</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
               ) : null}
 
               <View style={styles.statsRow}>
@@ -511,13 +629,37 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       justifyContent: "center",
       backgroundColor: theme.colors.surfaceMuted,
     },
+    friendActions: {
+      flexDirection: "row",
+      gap: 10,
+      marginBottom: 14,
+    },
     friendButton: {
+      flex: 1,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
       gap: 7,
       borderRadius: 14,
       paddingVertical: 11,
+    },
+    challengeButton: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 7,
+      borderRadius: 14,
+      paddingVertical: 11,
+      borderWidth: 1,
+      borderColor: theme.colors.primary,
+      backgroundColor: `${theme.colors.primary}10`,
+    },
+    challengeButtonText: {
+      color: theme.colors.primary,
+      fontSize: 14,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
     },
     friendButtonAdded: {
       backgroundColor: theme.colors.surface,

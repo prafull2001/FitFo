@@ -100,6 +100,8 @@ export interface UserProfile {
   fitfo_pro_bypass?: boolean;
   /** When true, server confirms Pro (bypass paths or active IAP subscription). */
   has_fitfo_pro_access?: boolean;
+  /** When false, you are hidden from the global live workout leaderboard. */
+  show_on_live_leaderboard?: boolean;
 }
 
 export type OnboardingGoal =
@@ -366,16 +368,49 @@ export interface NutritionTotals {
   fat_g: number;
 }
 
+export interface NutritionFoodItem {
+  id: string;
+  name: string;
+  brand?: string | null;
+  kcal_per_serving?: number | null;
+  protein_g?: number | null;
+  carbs_g?: number | null;
+  fat_g?: number | null;
+  serving_size_g?: number | null;
+  serving_size_label?: string | null;
+  verified?: boolean;
+  source?: string;
+  use_count?: number | null;
+  portion_label?: string | null;
+}
+
+export interface NutritionAiParseResult {
+  meal_name: string;
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  confidence?: string;
+  tip?: string;
+  source?: string;
+}
+
 export interface ClientNutrition {
   enabled: boolean;
   wants_meal_plan: boolean;
   targets: NutritionTargets | null;
   meals_per_day?: number | null;
   meal_plan?: NutritionMealPlan | null;
+  recent_foods?: NutritionFoodItem[];
+  common_foods?: NutritionFoodItem[];
   today: {
     date: string;
     totals: NutritionTotals;
     logs: NutritionLogEntry[];
+    water_glasses?: number;
+    water_oz?: number;
+    steps?: number;
+    steps_source?: string | null;
   };
 }
 
@@ -625,6 +660,42 @@ export interface BodyWeightEntryCreateRequest {
   weight_lbs: number;
 }
 
+export type BodyProgressMetric = "weight" | "waist" | "bmi";
+
+export interface BodyWaistEntryRecord {
+  id: string;
+  user_id: string;
+  waist_in: number;
+  source: "manual" | "checkin" | string;
+  recorded_at: string;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface BodyWaistEntryCreateRequest {
+  waist_in: number;
+}
+
+export interface BodyProgressGoalRecord {
+  id: string;
+  user_id: string;
+  metric: BodyProgressMetric;
+  target_value: number;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface BodyProgressGoalUpsertRequest {
+  metric: BodyProgressMetric;
+  target_value: number;
+}
+
+export interface BodyMeasurementLogPayload {
+  weightLbs?: number | null;
+  waistIn?: number | null;
+  goals?: Partial<Record<BodyProgressMetric, number | null>>;
+}
+
 export interface UserCustomExerciseRecord {
   id: string;
   user_id: string;
@@ -701,6 +772,8 @@ export interface ActiveSetPreview {
    * rows that pre-date this field default to `lb` at read time.
    */
   weightUnit?: "lb" | "kg";
+  /** When true, this set was inserted by the warm-up calculator. */
+  isWarmup?: boolean;
 }
 
 export interface ActiveExercisePreview {
@@ -1025,7 +1098,13 @@ export interface LiveWorkoutLeaderboardResponse {
   current_user_entry?: LiveWorkoutLeaderboardEntry | null;
 }
 
-export type LeaderboardMode = "streak" | "live";
+export type LeaderboardMode = "streak" | "live" | "challenges";
+export type LeaderboardScope = "global" | "friends";
+export type FriendRelationshipStatus =
+  | "none"
+  | "friends"
+  | "request_sent"
+  | "request_received";
 
 export interface ActiveWorkoutPresencePayload {
   title: string;
@@ -1058,6 +1137,21 @@ export interface FriendsListResponse {
   friends: FriendEntry[];
 }
 
+export interface FriendRequestEntry {
+  from_user_id: string;
+  to_user_id: string;
+  username?: string | null;
+  full_name?: string | null;
+  avatar_url?: string | null;
+  status: string;
+  created_at?: string | null;
+}
+
+export interface FriendRequestsResponse {
+  incoming: FriendRequestEntry[];
+  outgoing: FriendRequestEntry[];
+}
+
 export interface FriendWorkoutSummary {
   id: string;
   title: string;
@@ -1076,9 +1170,84 @@ export interface FriendProfileResponse {
   longest_streak_days: number;
   total_workouts: number;
   is_friend?: boolean;
+  friend_status?: FriendRelationshipStatus;
   recent_workouts: FriendWorkoutSummary[];
   /** completed_at timestamps for the contribution graph (recent first). */
   workout_dates: string[];
+}
+
+export type FriendChallengeType =
+  | "workout_count_week"
+  | "exercise_pr_percent"
+  | "exercise_weight"
+  | "workout_together";
+
+export type FriendChallengeStatus =
+  | "pending"
+  | "active"
+  | "completed"
+  | "declined"
+  | "expired"
+  | "cancelled";
+
+export interface FriendChallengeUserSummary {
+  user_id: string;
+  username?: string | null;
+  full_name?: string | null;
+  avatar_url?: string | null;
+}
+
+export interface FriendChallengeProgress {
+  workout_count: number;
+  best_weight_lbs?: number | null;
+  target_weight_lbs?: number | null;
+  hit_target?: boolean;
+}
+
+export interface FriendChallengeRecord {
+  id: string;
+  challenger_user_id: string;
+  challenged_user_id: string;
+  challenge_type: FriendChallengeType;
+  status: FriendChallengeStatus;
+  exercise_name?: string | null;
+  target_weight_lbs?: number | null;
+  target_percent_increase?: number | null;
+  challenger_baseline_weight_lbs?: number | null;
+  challenged_baseline_weight_lbs?: number | null;
+  challenger_progress: FriendChallengeProgress;
+  challenged_progress: FriendChallengeProgress;
+  winner_user_id?: string | null;
+  message?: string | null;
+  starts_at?: string | null;
+  ends_at?: string | null;
+  completed_at?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  challenger?: FriendChallengeUserSummary | null;
+  challenged?: FriendChallengeUserSummary | null;
+  viewer_role?: "challenger" | "challenged" | "observer" | null;
+}
+
+export interface FriendChallengeListResponse {
+  challenges: FriendChallengeRecord[];
+  sent_count: number;
+  sent_limit?: number | null;
+  can_send_more: boolean;
+}
+
+export interface FriendChallengeCreateRequest {
+  challenged_user_id: string;
+  challenge_type: FriendChallengeType;
+  exercise_name?: string | null;
+  target_weight_lbs?: number | null;
+  target_percent_increase?: number | null;
+  message?: string | null;
+}
+
+export interface WorkoutTogetherInviteRequest {
+  friend_user_ids: string[];
+  workout_title?: string | null;
 }
 
 export interface ExerciseFormGuideData {

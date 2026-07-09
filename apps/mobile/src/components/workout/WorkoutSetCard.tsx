@@ -48,6 +48,8 @@ interface WorkoutSetCardProps {
   onRemoveSet: () => void;
   onEditExercise: () => void;
   onOpenFormGuide: () => void;
+  onOpenWarmUpCalculator?: () => void;
+  showWarmUpCalculator?: boolean;
   lastLiftLabel?: string | null;
   personalRecordLabel?: string | null;
   suggestedNextSet?: SuggestedNextSet | null;
@@ -79,6 +81,8 @@ export default function WorkoutSetCard({
   onRemoveSet,
   onEditExercise,
   onOpenFormGuide,
+  onOpenWarmUpCalculator,
+  showWarmUpCalculator = false,
   lastLiftLabel,
   personalRecordLabel,
   suggestedNextSet,
@@ -257,6 +261,17 @@ export default function WorkoutSetCard({
                         color={C.textMuted}
                       />
                     </Pressable>
+                    {showWarmUpCalculator && onOpenWarmUpCalculator ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Open warm-up calculator for ${exercise.name}`}
+                        onPress={onOpenWarmUpCalculator}
+                        style={styles.headerIconBtn}
+                        hitSlop={8}
+                      >
+                        <Ionicons color={C.primary} name="flame-outline" size={18} />
+                      </Pressable>
+                    ) : null}
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={`Edit ${exercise.name}`}
@@ -279,7 +294,9 @@ export default function WorkoutSetCard({
               <View style={styles.setRowTop}>
                 <View style={styles.setPill}>
                   <Text style={styles.setPillText}>
-                    SET {setIndexInExercise + 1} OF {totalSets}
+                    {set.isWarmup
+                      ? `WARM-UP ${setIndexInExercise + 1}`
+                      : `SET ${setIndexInExercise + 1} OF ${totalSets}`}
                   </Text>
                 </View>
                 <View style={styles.setCountBtns}>
@@ -302,6 +319,8 @@ export default function WorkoutSetCard({
                   let dotColor: string = C.surfaceStrong;
                   if (s.completed) dotColor = C.success;
                   else if (s.skipped) dotColor = C.textMuted;
+                  else if (s.isWarmup && isCurrent) dotColor = C.primaryBright;
+                  else if (s.isWarmup) dotColor = "rgba(255, 107, 44, 0.55)";
                   else if (isCurrent) dotColor = C.primary;
                   return (
                     <View

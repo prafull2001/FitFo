@@ -35,6 +35,8 @@ export interface CompletedWorkoutHealthInput {
   activeDurationSeconds: number;
   /** Athlete bodyweight from their fitness profile, when known. */
   bodyWeightLbs?: number | null;
+  /** Precomputed active calories; overrides the MET estimate when set. */
+  activeCaloriesKcal?: number | null;
 }
 
 /** Moderate free-weight training (Compendium of Physical Activities 02054). */

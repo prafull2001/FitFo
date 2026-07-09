@@ -52,6 +52,7 @@ interface CoachingTabScreenProps {
   onSubmitIntake: (submission: CoachingIntakeSubmission) => Promise<void>;
   onViewWorkoutLogs?: (sessionId: string) => void;
   onOpenCoachProfile: (coach: CreatorWorkoutCatalog) => void;
+  onOpenAiCoach?: () => void;
   onCoachingImmersiveChange?: (immersive: boolean) => void;
   onOpenWorkout: (routine: SavedRoutinePreview) => void;
   onStartSession: (routine: SavedRoutinePreview) => void;
@@ -88,6 +89,7 @@ export function CoachingTabScreen({
   onSubmitIntake,
   onViewWorkoutLogs,
   onOpenCoachProfile,
+  onOpenAiCoach,
   onCoachingImmersiveChange,
   onOpenWorkout,
   onStartSession,
@@ -346,6 +348,7 @@ export function CoachingTabScreen({
         themeMode={themeMode}
         embedded
         active={tabActive && section === "nutrition"}
+        onOpenAiCoach={onOpenAiCoach}
       />
     );
   };

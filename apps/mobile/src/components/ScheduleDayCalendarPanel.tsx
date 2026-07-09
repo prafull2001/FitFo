@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,6 +14,7 @@ import { useEntitlements } from "../context/EntitlementsContext";
 import { useCalendarSync } from "../hooks/useCalendarSync";
 import {
   fetchDayCalendarEvents,
+  getSelectedCalendarSummary,
   isCalendarSyncSupported,
   openSystemCalendarForDay,
   type DayCalendarEventPreview,
@@ -24,7 +26,6 @@ import { getTheme, type ThemeMode } from "../theme";
 interface ScheduleDayCalendarPanelProps {
   selectedDate: string | null;
   themeMode?: ThemeMode;
-  onConnectCalendar?: () => void;
 }
 
 const VISIBLE_CALENDAR_EVENTS = 3;
@@ -45,12 +46,16 @@ function formatEventTime(event: DayCalendarEventPreview): string {
 export function ScheduleDayCalendarPanel({
   selectedDate,
   themeMode = "dark",
-  onConnectCalendar,
 }: ScheduleDayCalendarPanelProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const { isPro, promptUpgrade } = useEntitlements();
-  const { status } = useCalendarSync();
+  const {
+    status,
+    connect,
+    isConnecting,
+    openPermissionSettings,
+  } = useCalendarSync();
   const [events, setEvents] = useState<DayCalendarEventPreview[]>([]);
   const [isLoadingEvents, setIsLoadingEvents] = useState(false);
 
@@ -97,7 +102,48 @@ export function ScheduleDayCalendarPanel({
       promptUpgrade("calendar_sync");
       return;
     }
-    onConnectCalendar?.();
+    if (isConnecting) {
+      return;
+    }
+
+    void (async () => {
+      const connected = await connect();
+      if (connected) {
+        const summary = (await getSelectedCalendarSummary())?.trim();
+        Alert.alert(
+          "Calendar connected",
+          summary
+            ? `FitFo is linked to ${summary}. We'll show what else you have planned on this day.`
+            : "FitFo can now read your calendar while you schedule workouts.",
+          selectedDate
+            ? [
+                { text: "OK" },
+                {
+                  text: "Open calendar app",
+                  onPress: () => {
+                    void openSystemCalendarForDay(selectedDate);
+                  },
+                },
+              ]
+            : [{ text: "OK" }],
+        );
+        return;
+      }
+
+      Alert.alert(
+        "Couldn't connect calendar",
+        "Allow calendar access so FitFo can show what else you have planned that day.",
+        [
+          { text: "Not now", style: "cancel" },
+          {
+            text: "Open Settings",
+            onPress: () => {
+              void openPermissionSettings();
+            },
+          },
+        ],
+      );
+    })();
   };
 
   return (
@@ -164,15 +210,26 @@ export function ScheduleDayCalendarPanel({
           </Pressable>
           <Pressable
             accessibilityRole="button"
+            disabled={isConnecting}
             hitSlop={8}
             onPress={handleConnectCalendar}
-            style={({ pressed }) => [styles.connectLink, pressed ? styles.inlineLinkPressed : null]}
+            style={({ pressed }) => [
+              styles.connectLink,
+              pressed && !isConnecting ? styles.inlineLinkPressed : null,
+            ]}
           >
-            <Text style={styles.connectLinkText}>
-              {isPro
-                ? "Connect your calendar to FitFo"
-                : "Connect calendar with Fitfo Pro"}
-            </Text>
+            {isConnecting ? (
+              <View style={styles.connectingRow}>
+                <ActivityIndicator color={theme.colors.primary} size="small" />
+                <Text style={styles.connectLinkText}>Connecting to your calendar…</Text>
+              </View>
+            ) : (
+              <Text style={styles.connectLinkText}>
+                {isPro
+                  ? "Connect your calendar to FitFo"
+                  : "Connect calendar with Fitfo Pro"}
+              </Text>
+            )}
           </Pressable>
         </>
       )}
@@ -271,6 +328,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     connectLink: {
       alignSelf: "center",
       paddingVertical: 2,
+    },
+    connectingRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 8,
     },
     connectLinkText: {
       color: theme.colors.textMuted,

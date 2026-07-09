@@ -64,6 +64,8 @@ class UserProfileResponse(BaseModel):
     updated_at: Optional[str] = None
     #: When true, the API grants Fitfo Pro without RevenueCat (allowlisted account).
     fitfo_pro_bypass: bool = False
+    #: When false, the athlete is hidden from the live workout leaderboard.
+    show_on_live_leaderboard: bool = True
 
 
 class AccountStatusRequest(BaseModel):

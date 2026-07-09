@@ -308,10 +308,12 @@ export async function saveWorkoutToAppleHealth(
 
   const startDate = new Date(input.startedAtMs);
   const endDate = new Date(clampWorkoutEndMs(input.startedAtMs, input.endedAtMs));
-  const caloriesKcal = estimateStrengthWorkoutCaloriesKcal(
-    input.activeDurationSeconds,
-    input.bodyWeightLbs,
-  );
+  const caloriesKcal =
+    input.activeCaloriesKcal ??
+    estimateStrengthWorkoutCaloriesKcal(
+      input.activeDurationSeconds,
+      input.bodyWeightLbs,
+    );
 
   // Attach the energy as a sample (not just a workout total) when permitted so
   // it counts toward the Move ring; the native side derives the total from it.

@@ -7,6 +7,7 @@ export type UpgradePromptKey =
   | "schedule_limit"
   | "program_generation"
   | "recovery"
+  | "recovery_tips"
   | "coach"
   | "ai_coach"
   | "history"
@@ -16,7 +17,12 @@ export type UpgradePromptKey =
   | "document_workout"
   | "exercise_limit"
   | "custom_exercise"
-  | "calendar_sync";
+  | "calendar_sync"
+  | "workout_share"
+  | "warmup_calculator"
+  | "workout_score"
+  | "body_progress"
+  | "friend_challenges";
 
 export type ProFeatureId =
   | "imports"
@@ -153,6 +159,15 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
       "Muscle-by-muscle recovery maps update as you log workouts so you know when to push and when to rest.",
     spotlightIds: ["progress", "structure"],
   },
+  recovery_tips: {
+    title: "Unlock personalized recovery tips",
+    subtitle:
+      "Get stretch, nutrition, sleep, and hydration guidance tailored to your goals, body, and workout history.",
+    highlightTitle: "Recover like you train",
+    highlightBody:
+      "Pro blends your profile, fatigue map, and recent sessions into actionable recovery steps after every workout.",
+    spotlightIds: ["progress", "structure"],
+  },
   coach: {
     title: "Your coach knows everything about you",
     subtitle:
@@ -242,6 +257,51 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
     highlightBody:
       "Every scheduled workout shows up alongside your other plans in Apple or Google Calendar.",
     spotlightIds: ["programs", "structure"],
+  },
+  workout_share: {
+    title: "Unlock Pro share cards",
+    subtitle:
+      "Free includes one workout share card. Pro unlocks muscle maps, radar charts, and full customization.",
+    highlightTitle: "Share like a pro",
+    highlightBody:
+      "Pick from multiple card styles, customize every stat, and post your best sessions to Stories.",
+    spotlightIds: ["progress", "structure"],
+  },
+  warmup_calculator: {
+    title: "Warm up smarter",
+    subtitle:
+      "Pro builds percentage-based warm-up sets from your working weight and inserts them in one tap.",
+    highlightTitle: "Warm-up calculator",
+    highlightBody:
+      "Customize your ramp formula, get plate-friendly weights, and add warm-up sets to any lift.",
+    spotlightIds: ["structure", "progress"],
+  },
+  workout_score: {
+    title: "See your FitFo Score",
+    subtitle:
+      "Pro unlocks an algorithmic session score with a breakdown of overload, effort, PRs, and consistency.",
+    highlightTitle: "FitFo Score",
+    highlightBody:
+      "Get a history-aware workout score plus a tap-to-explain breakdown after every session.",
+    spotlightIds: ["progress", "structure"],
+  },
+  body_progress: {
+    title: "Track the metrics that matter",
+    subtitle:
+      "Pro unlocks weight, BMI, and waist trends with goals and periodic check-ins.",
+    highlightTitle: "Body progress over time",
+    highlightBody:
+      "Set targets, see trends, and get a friendly check-in every 15 workouts.",
+    spotlightIds: ["progress", "structure"],
+  },
+  friend_challenges: {
+    title: "Send unlimited challenges & invites",
+    subtitle:
+      "Free includes 3 total sends across friend challenges and train-together invites. Pro unlocks unlimited.",
+    highlightTitle: "Compete and train with friends",
+    highlightBody:
+      "Race on weekly workouts, PR milestones, and lift targets, or invite friends to train together — receiving and accepting always stays free.",
+    spotlightIds: ["progress", "structure"],
   },
 };
 

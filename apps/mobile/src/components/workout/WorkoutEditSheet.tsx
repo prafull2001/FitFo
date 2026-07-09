@@ -20,6 +20,8 @@ import {
   weightUnitForSystem,
 } from "../../lib/measurementUnits";
 import WorkoutWeightUnitToggle from "./WorkoutWeightUnitToggle";
+import { ProBadge } from "../ProLock";
+import { isWeightBasedExercise } from "../../lib/warmUpCalculator";
 
 const C = darkColors;
 
@@ -29,6 +31,8 @@ interface WorkoutEditSheetProps {
   onUpdate: (exercise: ActiveExercisePreview) => void;
   onRemove: () => void;
   onSwap?: () => void;
+  onOpenWarmUpCalculator?: () => void;
+  canUseWarmUpCalculator?: boolean;
   unitSystem?: MeasurementUnitSystem;
   onUnitSystemChange?: (system: MeasurementUnitSystem) => void;
 }
@@ -39,6 +43,8 @@ export default function WorkoutEditSheet({
   onUpdate,
   onRemove,
   onSwap,
+  onOpenWarmUpCalculator,
+  canUseWarmUpCalculator = false,
   unitSystem,
   onUnitSystemChange,
 }: WorkoutEditSheetProps) {
@@ -59,6 +65,8 @@ export default function WorkoutEditSheet({
   if (!exercise) return null;
 
   const isTimed = exercise.sets.some((s) => s.targetDurationSec != null);
+  const showWarmUpCalculator =
+    !isTimed && isWeightBasedExercise(exercise) && Boolean(onOpenWarmUpCalculator);
   const refSet = exercise.sets[0];
   const weightUnit = unitSystem ? weightUnitForSystem(unitSystem) : "lb";
 
@@ -180,6 +188,15 @@ export default function WorkoutEditSheet({
               <Pressable onPress={onSwap} style={styles.swapBtn}>
                 <Ionicons color={C.primaryBright} name="swap-horizontal" size={18} />
                 <Text style={styles.swapBtnText}>Swap exercise</Text>
+                <Ionicons color={C.textMuted} name="chevron-forward" size={16} />
+              </Pressable>
+            ) : null}
+
+            {showWarmUpCalculator ? (
+              <Pressable onPress={onOpenWarmUpCalculator} style={styles.swapBtn}>
+                <Ionicons color={C.primaryBright} name="flame-outline" size={18} />
+                <Text style={styles.swapBtnText}>Add warm-up sets</Text>
+                {!canUseWarmUpCalculator ? <ProBadge themeMode="dark" /> : null}
                 <Ionicons color={C.textMuted} name="chevron-forward" size={16} />
               </Pressable>
             ) : null}

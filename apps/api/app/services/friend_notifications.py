@@ -21,6 +21,9 @@ _LOG = logging.getLogger(__name__)
 
 FRIEND_LIVE_KIND = "friend-live"
 FRIEND_PASSED_KIND = "friend-passed"
+FRIEND_CHALLENGE_KIND = "friend-challenge"
+FRIEND_WORKOUT_TOGETHER_KIND = "friend-workout-together"
+FRIEND_REQUEST_KIND = "friend-request"
 
 # Social pushes are real-time, so the window is wider than the 10:00–20:00
 # marketing one — but never wake anyone overnight.
@@ -208,3 +211,107 @@ def notify_friends_streak_passed(user_id: str) -> None:
         )
     except Exception as exc:  # noqa: BLE001 — never break the workout save
         _LOG.info("friend-passed push skipped (%s): %s", user_id, exc)
+
+
+def _challenge_title(challenge_type: str, *, exercise_name: str | None = None) -> str:
+    if challenge_type == "workout_count_week":
+        return "Most workouts this week"
+    if challenge_type == "exercise_pr_percent":
+        label = (exercise_name or "lift").strip()
+        return f"+PR on {label}"
+    label = (exercise_name or "lift").strip()
+    return f"Hit {label} goal"
+
+
+def notify_friend_challenge_received(
+    challenger_user_id: str,
+    challenged_user_id: str,
+    challenge_id: str,
+    challenge_type: str,
+) -> None:
+    try:
+        recipients = _filter_awake_recipients([challenged_user_id])
+        if not recipients:
+            return
+        name = _friend_display_name(challenger_user_id)
+        _send_to_recipients(
+            recipients,
+            title=f"🏁 {name} challenged you",
+            body="Tap to accept and compete.",
+            data={
+                "kind": FRIEND_CHALLENGE_KIND,
+                "friendUserId": challenger_user_id,
+                "challengeId": challenge_id,
+                "dedupeKey": f"{FRIEND_CHALLENGE_KIND}-{challenge_id}",
+            },
+            log_label=f"friend-challenge:challenge_id={challenge_id}",
+        )
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info(
+            "friend-challenge push skipped (%s -> %s): %s",
+            challenger_user_id,
+            challenged_user_id,
+            exc,
+        )
+
+
+def notify_friends_workout_together_invite(
+    inviter_user_id: str,
+    friend_user_ids: List[str],
+    workout_title: str | None,
+) -> None:
+    try:
+        recipients = _filter_awake_recipients(friend_user_ids)
+        if not recipients:
+            return
+        name = _friend_display_name(inviter_user_id)
+        clean_title = (workout_title or "").strip() or "a workout"
+        dedupe_key = datetime.now(timezone.utc).replace(second=0, microsecond=0).isoformat()
+        _send_to_recipients(
+            recipients,
+            title=f"💪 {name} invited you to train",
+            body=f"Join them for {clean_title}.",
+            data={
+                "kind": FRIEND_WORKOUT_TOGETHER_KIND,
+                "friendUserId": inviter_user_id,
+                "workoutTitle": clean_title,
+                "dedupeKey": f"{FRIEND_WORKOUT_TOGETHER_KIND}-{inviter_user_id}-{dedupe_key}",
+            },
+            log_label=f"friend-workout-together:inviter={inviter_user_id}",
+        )
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info(
+            "friend-workout-together push skipped (%s): %s",
+            inviter_user_id,
+            exc,
+        )
+
+
+def notify_friend_request_received(
+    recipient_user_id: str,
+    *,
+    from_user_id: str,
+) -> None:
+    try:
+        recipients = _filter_awake_recipients([recipient_user_id])
+        if not recipients:
+            return
+        name = _friend_display_name(from_user_id)
+        _send_to_recipients(
+            recipients,
+            title=f"👋 {name} sent a friend request",
+            body="Open the leaderboard to accept and compete together.",
+            data={
+                "kind": FRIEND_REQUEST_KIND,
+                "friendUserId": from_user_id,
+                "dedupeKey": f"{FRIEND_REQUEST_KIND}-{from_user_id}-{recipient_user_id}",
+            },
+            log_label=f"friend-request:{from_user_id}->{recipient_user_id}",
+        )
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info(
+            "friend-request push skipped (%s -> %s): %s",
+            from_user_id,
+            recipient_user_id,
+            exc,
+        )
