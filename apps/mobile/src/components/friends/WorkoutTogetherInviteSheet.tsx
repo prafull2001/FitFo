@@ -10,6 +10,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
+import { useEntitlements } from "../../context/EntitlementsContext";
+import { remainingFriendChallengeSends } from "../../lib/freemium";
 import { getTheme, type ThemeMode } from "../../theme";
 import type { FriendEntry } from "../../types";
 
@@ -19,6 +21,8 @@ interface WorkoutTogetherInviteSheetProps {
   friends: FriendEntry[];
   workoutTitle?: string | null;
   isSubmitting?: boolean;
+  sentCount: number;
+  canSendMore: boolean;
   onInvite: (friendUserIds: string[]) => Promise<void>;
   themeMode?: ThemeMode;
 }
@@ -29,14 +33,19 @@ export function WorkoutTogetherInviteSheet({
   friends,
   workoutTitle = null,
   isSubmitting = false,
+  sentCount,
+  canSendMore,
   onInvite,
   themeMode = "light",
 }: WorkoutTogetherInviteSheetProps) {
   const insets = useSafeAreaInsets();
   const theme = getTheme(themeMode);
   const styles = createStyles(theme, insets.bottom);
+  const { isPro, promptUpgrade } = useEntitlements();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+
+  const remainingSends = remainingFriendChallengeSends({ sentCount, isPro });
 
   useEffect(() => {
     if (visible) {
@@ -54,6 +63,10 @@ export function WorkoutTogetherInviteSheet({
   };
 
   const handleInvite = async () => {
+    if (!canSendMore) {
+      promptUpgrade("friend_challenges");
+      return;
+    }
     if (selectedIds.length === 0) {
       setError("Pick at least one friend.");
       return;
@@ -84,6 +97,11 @@ export function WorkoutTogetherInviteSheet({
               {workoutTitle
                 ? `Tell friends you're starting ${workoutTitle}. They can jump in and log their own session.`
                 : "Invite friends to start a session at the same time."}
+            </Text>
+            <Text style={styles.body}>
+              {remainingSends == null
+                ? "Pro members can send unlimited invites."
+                : `${remainingSends} free send${remainingSends === 1 ? "" : "s"} left (shared with friend challenges).`}
             </Text>
 
             <View style={styles.friendList}>
@@ -122,10 +140,16 @@ export function WorkoutTogetherInviteSheet({
               style={({ pressed }) => [
                 styles.primaryButton,
                 pressed ? styles.primaryButtonPressed : null,
+                !canSendMore ? styles.primaryButtonLocked : null,
               ]}
             >
+              <Ionicons color="#FFFFFF" name={canSendMore ? "flash-outline" : "lock-closed"} size={16} />
               <Text style={styles.primaryButtonText}>
-                {isSubmitting ? "Sending..." : "Send invite"}
+                {isSubmitting
+                  ? "Sending..."
+                  : canSendMore
+                    ? "Send invite"
+                    : "Unlock with Pro"}
               </Text>
             </Pressable>
           </ScrollView>
@@ -215,12 +239,16 @@ const createStyles = (
     },
     primaryButton: {
       marginTop: 8,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
       backgroundColor: theme.colors.primary,
       borderRadius: 16,
       paddingVertical: 14,
-      alignItems: "center",
     },
     primaryButtonPressed: { opacity: 0.9 },
+    primaryButtonLocked: { opacity: 0.85 },
     primaryButtonText: {
       color: "#FFFFFF",
       fontSize: 16,
