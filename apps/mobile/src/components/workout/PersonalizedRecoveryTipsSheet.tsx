@@ -1,4 +1,4 @@
-import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import { Text } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -87,6 +87,8 @@ export function PersonalizedRecoveryTipsSheet({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const sheetHeight = Math.round(windowHeight * 0.92);
   const proPitch = getProPitch("recovery_tips");
 
   if (!plan) {
@@ -96,7 +98,7 @@ export function PersonalizedRecoveryTipsSheet({
   return (
     <Modal animationType="slide" onRequestClose={onClose} transparent visible={visible}>
       <Pressable accessibilityRole="button" onPress={onClose} style={styles.backdrop}>
-        <Pressable onPress={(event) => event.stopPropagation()} style={styles.sheet}>
+        <View style={[styles.sheet, { height: sheetHeight }]}>
           <View style={styles.header}>
             <View style={styles.headerCopy}>
               <View style={styles.eyebrowRow}>
@@ -113,12 +115,14 @@ export function PersonalizedRecoveryTipsSheet({
           <Text style={styles.subtitle}>{plan.summary}</Text>
 
           <ScrollView
-            bounces={false}
+            bounces
             contentContainerStyle={[
               styles.scrollContent,
               { paddingBottom: Math.max(insets.bottom, 16) },
             ]}
+            nestedScrollEnabled
             showsVerticalScrollIndicator={false}
+            style={styles.scroll}
           >
             <ProLock
               locked={!isPro}
@@ -151,7 +155,7 @@ export function PersonalizedRecoveryTipsSheet({
               </View>
             </ProLock>
           </ScrollView>
-        </Pressable>
+        </View>
       </Pressable>
     </Modal>
   );
@@ -165,12 +169,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       justifyContent: "flex-end",
     },
     sheet: {
-      maxHeight: "88%",
       borderTopLeftRadius: 24,
       borderTopRightRadius: 24,
       backgroundColor: theme.colors.surface,
       paddingTop: 18,
       paddingHorizontal: 18,
+      overflow: "hidden",
     },
     header: {
       flexDirection: "row",
@@ -207,6 +211,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 19,
       marginTop: 8,
       marginBottom: 14,
+    },
+    scroll: {
+      flex: 1,
+      minHeight: 0,
     },
     scrollContent: {
       gap: 12,

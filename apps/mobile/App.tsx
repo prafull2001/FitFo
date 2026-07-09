@@ -121,6 +121,7 @@ import { useIngestionJob } from "./src/hooks/useIngestionJob";
 import { useRevenueCat } from "./src/hooks/useRevenueCat";
 import { useCoachingHub } from "./src/hooks/useCoachingHub";
 import { useFriends } from "./src/hooks/useFriends";
+import { useFriendChallenges } from "./src/hooks/useFriendChallenges";
 import { useAppVersionGate } from "./src/hooks/useAppVersionGate";
 import {
   extractIngestibleUrlFromSharePayload,
@@ -1520,6 +1521,11 @@ export default function App() {
   const styles = useMemo(() => createStyles(theme), [theme]);
   const revenueCat = useRevenueCat(currentUser);
   const { friends } = useFriends(accessToken);
+  const {
+    sentCount: friendChallengeSentCount,
+    canSendMore: canSendMoreFriendChallenges,
+    refresh: refreshFriendChallengeCap,
+  } = useFriendChallenges(accessToken);
 
   useEffect(() => {
     if (!isAuthReady || !accessToken?.trim() || !currentUser?.id || !revenueCat.customerInfo) {
@@ -8007,11 +8013,12 @@ export default function App() {
         posthog.capture("workout_together_invite_sent", {
           friend_count: friendUserIds.length,
         });
+        void refreshFriendChallengeCap();
       } finally {
         setIsWorkoutTogetherSubmitting(false);
       }
     },
-    [accessToken, activeSession?.title],
+    [accessToken, activeSession?.title, refreshFriendChallengeCap],
   );
 
   const handleRemoveSavedWorkout = useCallback(
@@ -10215,10 +10222,12 @@ export default function App() {
 
       {currentUser ? (
         <WorkoutTogetherInviteSheet
+          canSendMore={canSendMoreFriendChallenges}
           friends={friends}
           isSubmitting={isWorkoutTogetherSubmitting}
           onDismiss={() => setWorkoutTogetherVisible(false)}
           onInvite={handleInviteFriendsWorkoutTogether}
+          sentCount={friendChallengeSentCount}
           themeMode={themeMode}
           visible={workoutTogetherVisible}
           workoutTitle={activeSession?.title ?? null}
