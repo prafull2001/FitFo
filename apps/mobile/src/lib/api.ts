@@ -83,6 +83,13 @@ import type {
   NutritionFoodItem,
   NutritionAiParseResult,
   NutritionTargets,
+  ChallengeRecord,
+  ChallengeDetail,
+  ChallengeListResponse,
+  ChallengeCreateRequest,
+  ChallengeMessage,
+  ChallengeVerificationPost,
+  ChallengeVoteValue,
 } from "../types";
 
 import Constants from "expo-constants";
@@ -2261,6 +2268,140 @@ export async function inviteFriendsWorkoutTogether(
       body: JSON.stringify(body),
     },
   );
+}
+
+// --- Social challenges (participant-based) ---
+
+export async function fetchChallenges(
+  accessToken: string,
+): Promise<ChallengeListResponse> {
+  return request<ChallengeListResponse>("/challenges", {
+    method: "GET",
+    accessToken,
+  });
+}
+
+export async function createChallenge(
+  accessToken: string,
+  body: ChallengeCreateRequest,
+): Promise<ChallengeDetail> {
+  return request<ChallengeDetail>("/challenges", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify(body),
+  });
+}
+
+export async function fetchChallengeDetail(
+  accessToken: string,
+  challengeId: string,
+): Promise<ChallengeDetail> {
+  return request<ChallengeDetail>(`/challenges/${challengeId}`, {
+    method: "GET",
+    accessToken,
+  });
+}
+
+export async function acceptChallenge(
+  accessToken: string,
+  challengeId: string,
+): Promise<ChallengeDetail> {
+  return request<ChallengeDetail>(`/challenges/${challengeId}/accept`, {
+    method: "PUT",
+    accessToken,
+  });
+}
+
+export async function declineChallenge(
+  accessToken: string,
+  challengeId: string,
+): Promise<ChallengeRecord> {
+  return request<ChallengeRecord>(`/challenges/${challengeId}/decline`, {
+    method: "PUT",
+    accessToken,
+  });
+}
+
+export async function voteOnChallengeProof(
+  accessToken: string,
+  postId: string,
+  vote: ChallengeVoteValue,
+): Promise<ChallengeVerificationPost> {
+  return request<ChallengeVerificationPost>(`/challenges/proof/${postId}/vote`, {
+    method: "PUT",
+    accessToken,
+    body: JSON.stringify({ vote }),
+  });
+}
+
+export async function postChallengeMessage(
+  accessToken: string,
+  challengeId: string,
+  body: { body: string; verification_post_id?: string | null },
+): Promise<ChallengeMessage> {
+  return request<ChallengeMessage>(`/challenges/${challengeId}/messages`, {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify(body),
+  });
+}
+
+export async function submitChallengeProof(
+  accessToken: string,
+  challengeId: string,
+  asset: { uri: string; mimeType?: string | null },
+  opts: {
+    mediaType: "video" | "photo";
+    sourceType: "in_app_camera" | "camera_roll_upload";
+    caption?: string | null;
+    claimedValue?: number | null;
+  },
+): Promise<ChallengeVerificationPost> {
+  const mime =
+    asset.mimeType?.trim() ||
+    (opts.mediaType === "photo" ? "image/jpeg" : "video/mp4");
+  const name =
+    opts.mediaType === "photo"
+      ? mime === "image/png"
+        ? "proof.png"
+        : "proof.jpg"
+      : "proof.mp4";
+
+  const form = new FormData();
+  form.append("media", { uri: asset.uri, name, type: mime } as unknown as Blob);
+  form.append("media_type", opts.mediaType);
+  form.append("source_type", opts.sourceType);
+  if (opts.caption?.trim()) {
+    form.append("caption", opts.caption.trim());
+  }
+  if (opts.claimedValue != null && Number.isFinite(opts.claimedValue)) {
+    form.append("claimed_value", String(opts.claimedValue));
+  }
+
+  const response = await fetch(
+    `${getApiBaseUrl()}/challenges/${challengeId}/proof`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${accessToken}` },
+      body: form,
+    },
+  );
+
+  if (!response.ok) {
+    const bodyText = await response.text().catch(() => "");
+    let message = defaultMessageForStatus(response.status);
+    try {
+      const parsed = JSON.parse(bodyText) as { detail?: unknown };
+      if (typeof parsed.detail === "string" && parsed.detail.trim()) {
+        message = parsed.detail.trim();
+      }
+    } catch {
+      // keep default
+    }
+    throw new ApiError(response.status, message);
+  }
+
+  return (await response.json()) as ChallengeVerificationPost;
 }
 
 export async function listBodyWeightEntries(

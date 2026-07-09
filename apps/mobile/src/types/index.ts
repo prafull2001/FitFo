@@ -1265,3 +1265,116 @@ export interface ExerciseFormGuideData {
   media_canonical_name: string | null;
   catalog_visible: boolean;
 }
+
+// --- Social challenges (participant-based) ---
+export type ChallengeScope = "micro_friends" | "macro_public";
+export type ChallengeLogicMode = "competitive_race" | "collaborative_coop";
+export type ChallengeMetricType =
+  | "workout_count"
+  | "exercise_pr"
+  | "total_volume";
+export type ChallengeStatus = "pending" | "active" | "completed" | "archived";
+export type ChallengeInviteStatus =
+  | "pending"
+  | "accepted"
+  | "declined"
+  | "removed";
+export type ChallengeVerificationStatus =
+  | "pending_peer_vote"
+  | "approved"
+  | "rejected";
+export type ChallengeVoteValue = "approve" | "reject";
+
+export interface ChallengeUserSummary {
+  user_id: string;
+  username?: string | null;
+  full_name?: string | null;
+  avatar_url?: string | null;
+}
+
+export interface ChallengeParticipant {
+  user_id: string;
+  role: string;
+  invite_status: ChallengeInviteStatus;
+  current_value: number;
+  baseline_value?: number | null;
+  hit_target: boolean;
+  user?: ChallengeUserSummary | null;
+}
+
+export interface ChallengeVerificationVoteSummary {
+  approve: number;
+  reject: number;
+  my_vote?: ChallengeVoteValue | null;
+}
+
+export interface ChallengeVerificationPost {
+  id: string;
+  user_id: string;
+  media_url: string;
+  media_type: string;
+  caption?: string | null;
+  claimed_value?: number | null;
+  status: ChallengeVerificationStatus;
+  votes: ChallengeVerificationVoteSummary;
+  created_at?: string | null;
+  user?: ChallengeUserSummary | null;
+}
+
+export interface ChallengeMessage {
+  id: string;
+  user_id: string;
+  body: string;
+  verification_post_id?: string | null;
+  created_at?: string | null;
+  user?: ChallengeUserSummary | null;
+}
+
+export interface ChallengeRecord {
+  id: string;
+  host_id: string;
+  title: string;
+  scope: ChallengeScope;
+  logic_mode: ChallengeLogicMode;
+  metric_type: ChallengeMetricType;
+  target_exercise_name?: string | null;
+  target_value?: number | null;
+  start_at?: string | null;
+  end_at?: string | null;
+  verification_required: boolean;
+  consequence_text?: string | null;
+  group_progress: number;
+  status: ChallengeStatus;
+  winner_user_id?: string | null;
+  completed_at?: string | null;
+  created_at?: string | null;
+  participants: ChallengeParticipant[];
+  viewer_role?: string | null;
+}
+
+export interface ChallengeDetail extends ChallengeRecord {
+  verification_posts: ChallengeVerificationPost[];
+  messages: ChallengeMessage[];
+}
+
+export interface ChallengeListResponse {
+  challenges: ChallengeRecord[];
+  hosted_count: number;
+  joined_count: number;
+  create_limit?: number | null;
+  join_limit?: number | null;
+  can_create: boolean;
+  can_join: boolean;
+}
+
+export interface ChallengeCreateRequest {
+  title: string;
+  logic_mode: ChallengeLogicMode;
+  metric_type: ChallengeMetricType;
+  target_exercise_name?: string | null;
+  target_value?: number | null;
+  end_at?: string | null;
+  verification_required?: boolean;
+  consequence_text?: string | null;
+  participant_user_ids?: string[];
+}

@@ -8,6 +8,11 @@ from app.services import fitfo_pro_access, supabase_db
 
 FREE_SAVED_WORKOUTS = 5
 FREE_FRIEND_CHALLENGES_SENT = 3
+# Social challenges: free users can create (host) 3 and join 5, lifetime. All
+# challenge *features* (proof, dashboard, chat) are included for everyone — the
+# gate is quantity only. Pro removes both caps.
+FREE_CHALLENGE_CREATES = 3
+FREE_CHALLENGE_JOINS = 5
 
 
 def assert_can_save_new_workout(profile_id: str, *, workout_id: str | None) -> None:
@@ -50,5 +55,40 @@ def assert_can_send_friend_challenge(profile_id: str) -> None:
             detail=(
                 f"Free tier allows sending {FREE_FRIEND_CHALLENGES_SENT} friend "
                 "challenges. Upgrade to Pro for unlimited."
+            ),
+        )
+
+
+def _is_pro(profile_id: str) -> bool:
+    profile = supabase_db.get_profile_by_id(profile_id)
+    if profile is None:
+        raise HTTPException(status_code=404, detail="Profile not found")
+    return fitfo_pro_access.profile_has_fitfo_pro_access(profile)
+
+
+def assert_can_create_challenge(profile_id: str) -> None:
+    """Raise HTTP 402 when a free user would exceed the challenge-create cap."""
+    if _is_pro(profile_id):
+        return
+    if supabase_db.count_challenges_hosted(profile_id) >= FREE_CHALLENGE_CREATES:
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail=(
+                f"Free tier allows creating {FREE_CHALLENGE_CREATES} challenges. "
+                "Upgrade to Pro for unlimited."
+            ),
+        )
+
+
+def assert_can_join_challenge(profile_id: str) -> None:
+    """Raise HTTP 402 when a free user would exceed the challenge-join cap."""
+    if _is_pro(profile_id):
+        return
+    if supabase_db.count_challenges_joined(profile_id) >= FREE_CHALLENGE_JOINS:
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail=(
+                f"Free tier allows joining {FREE_CHALLENGE_JOINS} challenges. "
+                "Upgrade to Pro for unlimited."
             ),
         )

@@ -19,11 +19,13 @@ import { Ionicons } from "@expo/vector-icons";
 import { Text } from "../components/LocalizedText";
 import { useBottomSheetDrag } from "../components/HubQuickAccessModal";
 import { UserProfileSheet } from "../components/UserProfileSheet";
-import { CreateFriendChallengeSheet } from "../components/friends/CreateFriendChallengeSheet";
-import { FriendChallengesPanel } from "../components/friends/FriendChallengesPanel";
+import { CreateChallengeSheet } from "../components/challenges/CreateChallengeSheet";
+import { ChallengesPanel } from "../components/challenges/ChallengesPanel";
+import { ChallengeDashboardModal } from "../components/challenges/ChallengeDashboardModal";
 import { FriendHubSheet } from "../components/friends/FriendHubSheet";
 import { getBrandAccent } from "../components/WorkoutCard";
 import { useFriendChallenges } from "../hooks/useFriendChallenges";
+import { useChallenges } from "../hooks/useChallenges";
 import { useFriendRequests } from "../hooks/useFriendRequests";
 import { useLeaderboard, refreshStreakLeaderboard } from "../hooks/useLeaderboard";
 import { ApiError, fetchFriendsStreakLeaderboard, fetchReferralSummary, type ReferralSummary } from "../lib/api";
@@ -1395,6 +1397,22 @@ export function LeaderboardScreen({
     acceptChallenge,
     declineChallenge,
   } = useFriendChallenges(accessToken);
+  const {
+    challenges: socialChallenges,
+    hostedCount: challengeHostedCount,
+    createLimit: challengeCreateLimit,
+    canCreate: canCreateChallenge,
+    isLoading: socialChallengesLoading,
+    error: socialChallengesError,
+    isMutating: socialChallengesMutating,
+    refresh: refreshSocialChallenges,
+    create: createSocialChallenge,
+    accept: acceptSocialChallenge,
+    decline: declineSocialChallenge,
+  } = useChallenges(accessToken);
+  const [dashboardChallengeId, setDashboardChallengeId] = useState<string | null>(
+    null,
+  );
   const [friendBusy, setFriendBusy] = useState(false);
   const [createChallengeVisible, setCreateChallengeVisible] = useState(false);
   const [challengeFriendId, setChallengeFriendId] = useState<string | null>(null);
@@ -1957,27 +1975,27 @@ export function LeaderboardScreen({
               <Text style={styles.footNote}>
                 Friends leaderboard ranks everyone you are connected with.
               </Text>
-              <FriendChallengesPanel
-                canSendMore={canSendMore}
-                challenges={challenges}
-                error={challengesError}
-                isLoading={challengesLoading}
-                isMutating={challengesMutating}
+              <ChallengesPanel
+                canCreate={canCreateChallenge}
+                challenges={socialChallenges}
+                createLimit={challengeCreateLimit}
+                error={socialChallengesError}
+                hostedCount={challengeHostedCount}
+                isLoading={socialChallengesLoading}
+                isMutating={socialChallengesMutating}
                 onAccept={(challengeId) => {
-                  void acceptChallenge(challengeId);
+                  void acceptSocialChallenge(challengeId);
                 }}
-                onCreatePress={() => {
-                  setChallengeFriendId(null);
-                  setCreateChallengeVisible(true);
-                }}
+                onCreatePress={() => setCreateChallengeVisible(true)}
                 onDecline={(challengeId) => {
-                  void declineChallenge(challengeId);
+                  void declineSocialChallenge(challengeId);
                 }}
+                onOpenChallenge={(challengeId) =>
+                  setDashboardChallengeId(challengeId)
+                }
                 onRefresh={() => {
-                  void refreshChallenges();
+                  void refreshSocialChallenges();
                 }}
-                sentCount={sentCount}
-                sentLimit={sentLimit}
                 themeMode={themeMode}
                 viewerUserId={userId}
               />
@@ -2010,27 +2028,27 @@ export function LeaderboardScreen({
             </Pressable>
           </View>
         ) : scope === "global" && mode === "challenges" ? (
-          <FriendChallengesPanel
-            canSendMore={canSendMore}
-            challenges={challenges}
-            error={challengesError}
-            isLoading={challengesLoading}
-            isMutating={challengesMutating}
+          <ChallengesPanel
+            canCreate={canCreateChallenge}
+            challenges={socialChallenges}
+            createLimit={challengeCreateLimit}
+            error={socialChallengesError}
+            hostedCount={challengeHostedCount}
+            isLoading={socialChallengesLoading}
+            isMutating={socialChallengesMutating}
             onAccept={(challengeId) => {
-              void acceptChallenge(challengeId);
+              void acceptSocialChallenge(challengeId);
             }}
-            onCreatePress={() => {
-              setChallengeFriendId(null);
-              setCreateChallengeVisible(true);
-            }}
+            onCreatePress={() => setCreateChallengeVisible(true)}
             onDecline={(challengeId) => {
-              void declineChallenge(challengeId);
+              void declineSocialChallenge(challengeId);
             }}
+            onOpenChallenge={(challengeId) =>
+              setDashboardChallengeId(challengeId)
+            }
             onRefresh={() => {
-              void refreshChallenges();
+              void refreshSocialChallenges();
             }}
-            sentCount={sentCount}
-            sentLimit={sentLimit}
             themeMode={themeMode}
             viewerUserId={userId}
           />
@@ -2202,19 +2220,32 @@ export function LeaderboardScreen({
         userId={profileUserId}
         viewerUserId={userId}
       />
-      <CreateFriendChallengeSheet
-        canSendMore={canSendMore}
+      <CreateChallengeSheet
+        canCreate={canCreateChallenge}
+        createLimit={challengeCreateLimit}
         friends={friends}
-        isSubmitting={challengesMutating}
+        hostedCount={challengeHostedCount}
+        isSubmitting={socialChallengesMutating}
         onDismiss={() => {
           setCreateChallengeVisible(false);
           setChallengeFriendId(null);
         }}
-        onSubmit={createChallenge}
-        preselectedFriendId={challengeFriendId}
-        sentCount={sentCount}
+        onSubmit={async (body) => {
+          await createSocialChallenge(body);
+        }}
         themeMode={themeMode}
         visible={createChallengeVisible}
+      />
+      <ChallengeDashboardModal
+        accessToken={accessToken}
+        challengeId={dashboardChallengeId}
+        onDismiss={() => {
+          setDashboardChallengeId(null);
+          void refreshSocialChallenges();
+        }}
+        themeMode={themeMode}
+        viewerUserId={userId}
+        visible={dashboardChallengeId != null}
       />
       <FriendHubSheet
         friends={friends}

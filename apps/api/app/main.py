@@ -41,6 +41,7 @@ from app.routers import (
     csv_imports,
     document_workouts,
     exercises,
+    challenges,
     feedback,
     friends,
     friend_challenges,
@@ -148,6 +149,7 @@ app.include_router(lift_history.router)
 app.include_router(leaderboard.router)
 app.include_router(friends.router)
 app.include_router(friend_challenges.router)
+app.include_router(challenges.router)
 app.include_router(referrals.router)
 app.include_router(body_weight.router)
 app.include_router(body_progress.router)

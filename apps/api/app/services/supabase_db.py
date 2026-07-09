@@ -3878,3 +3878,329 @@ def delete_workout_post(post_id: str, *, user_id: str) -> None:
     supa.table("workout_posts").delete().eq("id", post_id).eq(
         "user_id", user_id
     ).execute()
+
+
+# ---------------------------------------------------------------------------
+# Social challenges (participant-based) — supersedes friend_challenges.
+# Thin data-access wrappers matching the style above; all business logic lives
+# in app/services/challenge_engine.py and app/routers/friend_challenges.py.
+# ---------------------------------------------------------------------------
+
+
+def total_volume_since(
+    user_id: str,
+    *,
+    since_iso: str,
+    exercise_name: Optional[str] = None,
+) -> float:
+    """Sum of weight_lbs * reps across logged sets since ``since_iso``.
+
+    Optionally scoped to a single exercise (fuzzy name match, mirroring
+    ``max_lift_weight_for_exercise``). Used for total_volume challenges.
+    """
+    supa = get_supabase()
+    result = (
+        supa.table("lift_set_logs")
+        .select("weight_lbs, reps, exercise_name")
+        .eq("user_id", user_id)
+        .gte("recorded_at", since_iso)
+        .not_.is_("weight_lbs", "null")
+        .not_.is_("reps", "null")
+        .execute()
+    )
+    needle = (exercise_name or "").strip().lower()
+    total = 0.0
+    for row in result.data or []:
+        if not isinstance(row, dict):
+            continue
+        if needle:
+            name = str(row.get("exercise_name") or "").strip().lower()
+            if needle not in name and name not in needle:
+                continue
+        weight = row.get("weight_lbs")
+        reps = row.get("reps")
+        if weight is None or reps is None:
+            continue
+        total += float(weight) * int(reps)
+    return total
+
+
+def create_challenge(payload: Dict[str, Any]) -> Dict[str, Any]:
+    supa = get_supabase()
+    result = supa.table("challenges").insert(payload).execute()
+    if not result.data:
+        raise RuntimeError("Supabase insert (challenges) returned no data")
+    return result.data[0]
+
+
+def get_challenge(challenge_id: str) -> Optional[Dict[str, Any]]:
+    supa = get_supabase()
+    result = (
+        supa.table("challenges").select("*").eq("id", challenge_id).limit(1).execute()
+    )
+    rows = list(result.data or [])
+    return rows[0] if rows else None
+
+
+def update_challenge(challenge_id: str, patch: Dict[str, Any]) -> Dict[str, Any]:
+    supa = get_supabase()
+    result = (
+        supa.table("challenges").update(patch).eq("id", challenge_id).execute()
+    )
+    rows = list(result.data or [])
+    return rows[0] if rows else (get_challenge(challenge_id) or {})
+
+
+def list_challenges_for_user(user_id: str) -> List[Dict[str, Any]]:
+    """Every challenge the user participates in (any invite_status), newest first."""
+    supa = get_supabase()
+    membership = (
+        supa.table("challenge_participants")
+        .select("challenge_id")
+        .eq("user_id", user_id)
+        .execute()
+    )
+    ids = [str(r["challenge_id"]) for r in (membership.data or []) if r.get("challenge_id")]
+    if not ids:
+        return []
+    result = (
+        supa.table("challenges")
+        .select("*")
+        .in_("id", ids)
+        .order("created_at", desc=True)
+        .execute()
+    )
+    return list(result.data or [])
+
+
+def add_challenge_participant(payload: Dict[str, Any]) -> Dict[str, Any]:
+    supa = get_supabase()
+    result = supa.table("challenge_participants").insert(payload).execute()
+    if not result.data:
+        raise RuntimeError("Supabase insert (challenge_participants) returned no data")
+    return result.data[0]
+
+
+def list_challenge_participants(challenge_id: str) -> List[Dict[str, Any]]:
+    supa = get_supabase()
+    result = (
+        supa.table("challenge_participants")
+        .select("*")
+        .eq("challenge_id", challenge_id)
+        .execute()
+    )
+    return list(result.data or [])
+
+
+def get_challenge_participant(
+    challenge_id: str, user_id: str
+) -> Optional[Dict[str, Any]]:
+    supa = get_supabase()
+    result = (
+        supa.table("challenge_participants")
+        .select("*")
+        .eq("challenge_id", challenge_id)
+        .eq("user_id", user_id)
+        .limit(1)
+        .execute()
+    )
+    rows = list(result.data or [])
+    return rows[0] if rows else None
+
+
+def update_challenge_participant(
+    participant_id: str, patch: Dict[str, Any]
+) -> Optional[Dict[str, Any]]:
+    supa = get_supabase()
+    result = (
+        supa.table("challenge_participants")
+        .update(patch)
+        .eq("id", participant_id)
+        .execute()
+    )
+    rows = list(result.data or [])
+    return rows[0] if rows else None
+
+
+def count_challenges_hosted(user_id: str) -> int:
+    """Challenges this user created — the freemium 'create/send' cap counter."""
+    supa = get_supabase()
+    result = (
+        supa.table("challenges")
+        .select("id", count="exact")
+        .eq("host_id", user_id)
+        .execute()
+    )
+    return int(result.count or 0)
+
+
+def count_challenges_joined(user_id: str) -> int:
+    """Challenges this user accepted an invite to (not hosted) — the 'join' cap."""
+    supa = get_supabase()
+    result = (
+        supa.table("challenge_participants")
+        .select("id", count="exact")
+        .eq("user_id", user_id)
+        .eq("role", "member")
+        .eq("invite_status", "accepted")
+        .execute()
+    )
+    return int(result.count or 0)
+
+
+def create_verification_post(payload: Dict[str, Any]) -> Dict[str, Any]:
+    supa = get_supabase()
+    result = supa.table("challenge_verification_posts").insert(payload).execute()
+    if not result.data:
+        raise RuntimeError("Supabase insert (verification_posts) returned no data")
+    return result.data[0]
+
+
+def get_verification_post(post_id: str) -> Optional[Dict[str, Any]]:
+    supa = get_supabase()
+    result = (
+        supa.table("challenge_verification_posts")
+        .select("*")
+        .eq("id", post_id)
+        .limit(1)
+        .execute()
+    )
+    rows = list(result.data or [])
+    return rows[0] if rows else None
+
+
+def list_verification_posts(challenge_id: str) -> List[Dict[str, Any]]:
+    supa = get_supabase()
+    result = (
+        supa.table("challenge_verification_posts")
+        .select("*")
+        .eq("challenge_id", challenge_id)
+        .order("created_at", desc=True)
+        .execute()
+    )
+    return list(result.data or [])
+
+
+def update_verification_post(post_id: str, patch: Dict[str, Any]) -> Dict[str, Any]:
+    supa = get_supabase()
+    result = (
+        supa.table("challenge_verification_posts")
+        .update(patch)
+        .eq("id", post_id)
+        .execute()
+    )
+    rows = list(result.data or [])
+    return rows[0] if rows else (get_verification_post(post_id) or {})
+
+
+def get_user_verification_vote(
+    post_id: str, user_id: str
+) -> Optional[Dict[str, Any]]:
+    supa = get_supabase()
+    result = (
+        supa.table("challenge_verification_votes")
+        .select("*")
+        .eq("verification_post_id", post_id)
+        .eq("voter_user_id", user_id)
+        .limit(1)
+        .execute()
+    )
+    rows = list(result.data or [])
+    return rows[0] if rows else None
+
+
+def create_verification_vote(payload: Dict[str, Any]) -> Dict[str, Any]:
+    supa = get_supabase()
+    result = supa.table("challenge_verification_votes").insert(payload).execute()
+    if not result.data:
+        raise RuntimeError("Supabase insert (verification_votes) returned no data")
+    return result.data[0]
+
+
+def create_challenge_message(payload: Dict[str, Any]) -> Dict[str, Any]:
+    supa = get_supabase()
+    result = supa.table("challenge_messages").insert(payload).execute()
+    if not result.data:
+        raise RuntimeError("Supabase insert (challenge_messages) returned no data")
+    return result.data[0]
+
+
+def list_challenge_messages(
+    challenge_id: str, *, limit: int = 100
+) -> List[Dict[str, Any]]:
+    supa = get_supabase()
+    result = (
+        supa.table("challenge_messages")
+        .select("*")
+        .eq("challenge_id", challenge_id)
+        .order("created_at", desc=True)
+        .limit(limit)
+        .execute()
+    )
+    return list(result.data or [])
+
+
+def create_challenge_event(
+    challenge_id: str,
+    *,
+    event_type: str,
+    actor_user_id: Optional[str] = None,
+    payload: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Append an activity event. This is the seam the future social feed reads."""
+    supa = get_supabase()
+    row = {
+        "challenge_id": challenge_id,
+        "actor_user_id": actor_user_id,
+        "event_type": event_type,
+        "payload": payload or {},
+    }
+    result = supa.table("challenge_events").insert(row).execute()
+    if not result.data:
+        raise RuntimeError("Supabase insert (challenge_events) returned no data")
+    return result.data[0]
+
+
+def list_challenge_events(
+    challenge_id: str, *, limit: int = 50
+) -> List[Dict[str, Any]]:
+    supa = get_supabase()
+    result = (
+        supa.table("challenge_events")
+        .select("*")
+        .eq("challenge_id", challenge_id)
+        .order("created_at", desc=True)
+        .limit(limit)
+        .execute()
+    )
+    return list(result.data or [])
+
+
+CHALLENGE_MEDIA_MAX_BYTES = 50 * 1024 * 1024  # 50 MB — proof clips are short.
+
+
+def upload_challenge_media_bytes(
+    profile_id: str,
+    challenge_id: str,
+    slug: str,
+    data: bytes,
+    *,
+    content_type: str,
+) -> str:
+    """Upload one challenge proof asset (photo/video) and return its public URL.
+
+    Reuses the public avatars bucket under challenges/proof/<challenge>/<user>/<slug>,
+    mirroring the coaching check-in photo pattern.
+    """
+    if len(data) > CHALLENGE_MEDIA_MAX_BYTES:
+        raise ValueError("Proof media must be under 50 MB.")
+    bucket = _avatar_bucket()
+    path = f"challenges/proof/{challenge_id}/{profile_id}/{slug}"
+    upload_bytes_to_storage(
+        path=path,
+        content=data,
+        content_type=content_type or "application/octet-stream",
+        bucket=bucket,
+        upsert=True,
+    )
+    return profile_avatar_public_url(bucket=bucket, object_path=path)

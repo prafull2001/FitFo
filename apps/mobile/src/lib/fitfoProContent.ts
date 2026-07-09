@@ -295,12 +295,12 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
     spotlightIds: ["progress", "structure"],
   },
   friend_challenges: {
-    title: "Send unlimited challenges & invites",
+    title: "Unlimited challenges with Pro",
     subtitle:
-      "Free includes 3 total sends across friend challenges and train-together invites. Pro unlocks unlimited.",
+      "Free includes 3 challenges you create and 5 you join. Pro unlocks unlimited — every feature (video proof, dashboards, chat) is included either way.",
     highlightTitle: "Compete and train with friends",
     highlightBody:
-      "Race on weekly workouts, PR milestones, and lift targets, or invite friends to train together — receiving and accepting always stays free.",
+      "Race to goals, team up on shared targets like the 1,000 lb bench club, and verify attempts with group-voted video proof.",
     spotlightIds: ["progress", "structure"],
   },
 };
