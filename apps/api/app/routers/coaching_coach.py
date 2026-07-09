@@ -17,6 +17,7 @@ from app.services import (
     coaching_client,
     coaching_cohort,
     coaching_live,
+    coaching_nutrition_service,
     coaching_plan_delivery,
     coaching_program_ai,
     coaching_programs,
@@ -2006,6 +2007,65 @@ def unlink_client(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not unlink: {exc}") from exc
+
+
+# ── Client diet (coach Diet view) ────────────────────────────────────────
+
+
+class ClientDietUpdateRequest(BaseModel):
+    # Pin the cut/maintain/bulk tier (recomputes the macro split)...
+    goal_tier: Optional[str] = Field(default=None, pattern="^(cut|maintain|bulk)$")
+    # ...and/or override explicit macro numbers.
+    calories: Optional[int] = Field(default=None, ge=500, le=20000)
+    protein_g: Optional[int] = Field(default=None, ge=0, le=1000)
+    carbs_g: Optional[int] = Field(default=None, ge=0, le=2000)
+    fat_g: Optional[int] = Field(default=None, ge=0, le=500)
+
+
+@router.get("/clients/{client_id}/nutrition")
+def get_client_diet(
+    client_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """The coach's Diet view: the client's computed calories + macros, the
+    cut/maintain/bulk anchors, and the dietary constraints from their intake."""
+    try:
+        return coaching_nutrition_service.get_coach_client_diet(str(coach["id"]), client_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not load diet: {exc}") from exc
+
+
+@router.patch("/clients/{client_id}/nutrition")
+def update_client_diet(
+    client_id: str,
+    body: ClientDietUpdateRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Coach pins a cut/maintain/bulk tier and/or overrides the macro numbers."""
+    try:
+        return coaching_nutrition_service.set_coach_client_diet(
+            str(coach["id"]),
+            client_id,
+            tier=body.goal_tier,
+            calories=body.calories,
+            protein_g=body.protein_g,
+            carbs_g=body.carbs_g,
+            fat_g=body.fat_g,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not update diet: {exc}") from exc
 
 
 # ── Live coaching calls (coach side) ─────────────────────────────────────

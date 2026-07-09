@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   Keyboard,
   KeyboardAvoidingView,
   Modal,
@@ -21,7 +23,6 @@ import type { CoachingIntakeSubmission, UserOnboarding } from "../../types";
 import { F } from "../../lib/fonts";
 import {
   EMPTY_INTAKE_PREFILL,
-  getFirstIncompleteIntakeStep,
   intakeText,
   mergeIntakeFormPrefill,
   mapOnboardingToIntakePrefill,
@@ -89,13 +90,15 @@ const DAYS: Choice[] = [
   { label: "S", value: "sun" },
 ];
 
-const DAYS_PER_WEEK: Choice[] = [
-  { label: "2", value: "2" },
-  { label: "3", value: "3" },
-  { label: "4", value: "4" },
-  { label: "5", value: "5" },
-  { label: "6", value: "6" },
-];
+const DAY_NAMES: Record<string, string> = {
+  mon: "Mon",
+  tue: "Tue",
+  wed: "Wed",
+  thu: "Thu",
+  fri: "Fri",
+  sat: "Sat",
+  sun: "Sun",
+};
 
 const SESSION_LENGTH: Choice[] = [
   { label: "Under 45 min", value: "under_45" },
@@ -159,13 +162,6 @@ const STRESS: Choice[] = [
   { label: "High", value: "high" },
 ];
 
-const SORENESS: Choice[] = [
-  { label: "Rarely sore", value: "rarely_sore" },
-  { label: "Normal", value: "normal" },
-  { label: "Always sore", value: "always_sore" },
-  { label: "Soreness affects my workouts", value: "soreness_affects_workouts" },
-];
-
 const PAIN_FLAGS: Choice[] = [
   { label: "None", value: "none" },
   { label: "Shoulder", value: "shoulder" },
@@ -203,38 +199,502 @@ const CARDIO_PREFERENCE: Choice[] = [
   { label: "No cardio", value: "no_cardio" },
 ];
 
-const CURRENT_STEPS: Choice[] = [
-  { label: "Under 3k", value: "under_3k" },
-  { label: "3–6k", value: "three_to_6k" },
-  { label: "6–9k", value: "six_to_9k" },
-  { label: "9–12k", value: "nine_to_12k" },
-  { label: "12k+", value: "twelve_k_plus" },
+const SEX: Choice[] = [
+  { label: "Male", value: "male" },
+  { label: "Female", value: "female" },
 ];
 
-const NUTRITION_PHASE: Choice[] = [
-  { label: "Small surplus / lean bulk", value: "small_surplus_lean_bulk" },
-  { label: "Maintenance", value: "maintenance" },
-  { label: "Fat-loss deficit", value: "fat_loss_deficit" },
-  { label: "Not sure", value: "not_sure" },
-  { label: "No nutrition guidance", value: "no_nutrition_guidance" },
+// ── "The Fuel" — nutrition intake ───────────────────────────────────────────
+const ALLERGIES: Choice[] = [
+  { label: "Peanuts", value: "peanuts" },
+  { label: "Tree nuts", value: "tree_nuts" },
+  { label: "Dairy", value: "dairy" },
+  { label: "Eggs", value: "eggs" },
+  { label: "Shellfish", value: "shellfish" },
+  { label: "Fish", value: "fish" },
+  { label: "Gluten / wheat", value: "gluten" },
+  { label: "Soy", value: "soy" },
+  { label: "Sesame", value: "sesame" },
 ];
 
-const TRACKING_WILLINGNESS: Choice[] = [
-  { label: "Workouts", value: "workouts" },
-  { label: "Bodyweight", value: "bodyweight" },
-  { label: "Calories", value: "calories" },
-  { label: "Protein", value: "protein" },
-  { label: "Steps", value: "steps" },
-  { label: "Progress photos", value: "progress_photos" },
-  { label: "Sleep", value: "sleep" },
-  { label: "Nothing except workouts", value: "nothing_except_workouts" },
+const DIETS: Choice[] = [
+  { label: "Vegetarian", value: "vegetarian" },
+  { label: "Vegan", value: "vegan" },
+  { label: "Pescatarian", value: "pescatarian" },
+  { label: "Halal", value: "halal" },
+  { label: "Kosher", value: "kosher" },
+  { label: "Low-carb / keto", value: "low_carb_keto" },
+  { label: "Intermittent fasting", value: "intermittent_fasting" },
 ];
 
-const NUTRITION: Choice[] = [
-  { label: "Yes — build me a nutrition plan", value: "nutrition_plan" },
-  { label: "Guidance, not a full plan", value: "nutrition_guidance" },
-  { label: "Training only", value: "training_only" },
+const MEDICAL: Choice[] = [
+  { label: "Diabetes / blood sugar", value: "diabetes" },
+  { label: "High blood pressure", value: "blood_pressure" },
+  { label: "High cholesterol", value: "cholesterol" },
+  { label: "Thyroid condition", value: "thyroid" },
+  { label: "IBS / digestive issues", value: "ibs_digestive" },
+  { label: "PCOS / hormonal", value: "pcos_hormonal" },
+  { label: "Pregnant / postpartum", value: "pregnancy_postpartum" },
 ];
+
+const SUPPS: Choice[] = [
+  { label: "Protein powder", value: "protein_powder" },
+  { label: "Creatine", value: "creatine" },
+  { label: "Pre-workout", value: "pre_workout" },
+  { label: "Multivitamin", value: "multivitamin" },
+  { label: "Fish oil", value: "fish_oil" },
+  { label: "Vitamin D", value: "vitamin_d" },
+  { label: "Magnesium", value: "magnesium" },
+];
+
+// Level-dot counts (0–4) shown on option rows to visualize a scale.
+const DOTS: Record<string, Record<string, number>> = {
+  experienceLevel: {
+    zero_to_three_months: 1,
+    three_to_twelve_months: 2,
+    one_to_three_years: 3,
+    three_plus_years: 4,
+  },
+  recentConsistency: {
+    zero_per_week: 0,
+    one_to_two_per_week: 1,
+    three_to_four_per_week: 3,
+    five_plus_per_week: 4,
+  },
+  intensityComfort: {
+    does_not_know_failure: 1,
+    can_push_with_guidance: 2,
+    trains_one_to_two_rir: 3,
+    can_train_to_failure_safely: 4,
+  },
+};
+
+// Small uppercase meta labels on the right of an option row.
+const METAS: Record<string, Record<string, string>> = {
+  goalTimeframe: {
+    "8_12_weeks": "The sprint",
+    "3_6_months": "The push",
+    "6_plus_months": "The long game",
+    no_deadline: "No pressure",
+  },
+  experienceLevel: { returning_after_layoff: "Welcome back" },
+  recentConsistency: { inconsistent_restart: "Reset" },
+  cardioPreference: {
+    ten_k_steps_only: "Low key",
+    incline_treadmill_after_lifting: "Post-lift",
+    zone_2_cardio: "Engine work",
+    short_conditioning_finishers: "Quick burn",
+    no_cardio: "Lifting only",
+  },
+};
+
+const BARS: Record<string, Record<string, number>> = {
+  sessionLength: { under_45: 35, fortyfive_to_60: 55, sixty_to_75: 75, seventyfive_to_90: 90 },
+};
+
+const DAYS_NOTE = [
+  "Tap at least 2 days to build around",
+  "One is a start — add another",
+  "Two hard full-body days",
+  "The consistency sweet spot",
+  "Ideal for most goals",
+  "Serious volume",
+  "Big commitment — recovery matters",
+  "Every day — recovery gets programmed in",
+];
+
+type ScreenKind =
+  | "welcome"
+  | "choice"
+  | "multi"
+  | "days"
+  | "text"
+  | "stats"
+  | "pain"
+  | "duo"
+  | "section"
+  | "review"
+  | "done";
+
+type Screen = {
+  id: string;
+  kind: ScreenKind;
+  field?: keyof IntakeFormPrefill;
+  title?: string;
+  sub?: string;
+  choices?: Choice[];
+  optional?: boolean;
+  big?: boolean;
+  multiSelect?: boolean;
+  max?: number;
+  placeholder?: string;
+  prompts?: string[];
+  hero?: { value: string; title: string; sub: string };
+  heroAlt?: string;
+  custom?: keyof IntakeFormPrefill;
+  customPlaceholder?: string;
+  // section dividers
+  secNum?: string;
+  secEyebrow?: string;
+  secTitle?: string;
+  secSub?: string;
+};
+
+function buildScreens(coachFirst: string): Screen[] {
+  const eqNoGym = EQUIPMENT.filter((c) => c.value !== "full_commercial_gym");
+  const avoidNoNone = EXERCISES_TO_AVOID.filter((c) => c.value !== "none");
+  const painNoNone = PAIN_FLAGS.filter((c) => c.value !== "none");
+  return [
+    { id: "welcome", kind: "welcome" },
+    {
+      id: "goal",
+      kind: "choice",
+      field: "primaryGoal",
+      big: true,
+      multiSelect: true,
+      title: "What are you training for?",
+      sub: "Pick up to two — the first is your main goal.",
+      choices: GOALS,
+    },
+    {
+      id: "goalDetail",
+      kind: "text",
+      field: "goalDetail",
+      title: "What does success look like?",
+      sub: "Numbers, dates, how you want to look or perform.",
+      placeholder: "e.g. bench 225 lb, lose 20 lb by summer, fill out my shirts.",
+      prompts: ["Bench 225 lb", "Lose 20 lb", "Visible abs", "Fill out my shirts", "Feel athletic again"],
+    },
+    { id: "goalTimeframe", kind: "choice", field: "goalTimeframe", title: "When do you want it by?", choices: TIMEFRAMES },
+    {
+      id: "experienceLevel",
+      kind: "choice",
+      field: "experienceLevel",
+      title: "How long have you been lifting?",
+      choices: EXPERIENCE,
+    },
+    {
+      id: "recentConsistency",
+      kind: "choice",
+      field: "recentConsistency",
+      optional: true,
+      title: "How often have you trained lately?",
+      sub: "Anywhere counts — be honest, it only helps.",
+      choices: RECENT_CONSISTENCY,
+    },
+    {
+      id: "intensityComfort",
+      kind: "choice",
+      field: "intensityComfort",
+      optional: true,
+      title: "How hard can you push a set?",
+      choices: INTENSITY_COMFORT,
+    },
+    { id: "trainingDays", kind: "days", title: "Which days are yours?", sub: "Tap the days you can reliably train." },
+    { id: "sessionLength", kind: "choice", field: "sessionLength", title: "How long is a session?", choices: SESSION_LENGTH },
+    { id: "currentSplit", kind: "choice", field: "currentSplit", title: "What split are you running now?", choices: TRAINING_SPLIT },
+    {
+      id: "keepCurrentSplit",
+      kind: "choice",
+      field: "keepCurrentSplit",
+      big: true,
+      title: "Keep that split, or start fresh?",
+      choices: KEEP_CURRENT_SPLIT,
+    },
+    {
+      id: "equipment",
+      kind: "multi",
+      field: "equipment",
+      title: "Where are you training?",
+      choices: eqNoGym,
+      hero: {
+        value: "full_commercial_gym",
+        title: "Full commercial gym",
+        sub: "Racks, machines, cables — the lot. Most lifters pick this.",
+      },
+      heroAlt: "or build your own setup",
+    },
+    {
+      id: "exercisesToAvoid",
+      kind: "multi",
+      field: "exercisesToAvoid",
+      optional: true,
+      title: "Exercises you'd rather skip?",
+      sub: "We'll program a substitute in the same movement pattern.",
+      choices: avoidNoNone,
+      hero: { value: "none", title: "Nothing — program anything", sub: "Full menu. Your coach picks what fits your goal." },
+      heroAlt: "or flag specific lifts",
+    },
+    {
+      id: "pain",
+      kind: "pain",
+      title: "Anything hurt right now?",
+      choices: painNoNone,
+      hero: { value: "none", title: "Nothing hurts", sub: "Feeling good — no joints to work around." },
+      heroAlt: "or tap what's bothering you",
+    },
+    { id: "recovery", kind: "duo", title: "How's recovery treating you?" },
+    { id: "stats", kind: "stats", optional: true, title: "A few numbers", sub: "Helps calibrate your loads and your diet from day one." },
+    {
+      id: "weakPoints",
+      kind: "multi",
+      field: "weakPoints",
+      optional: true,
+      max: 3,
+      title: "Weak points to bring up?",
+      sub: "Pick up to 3 — they get extra sets.",
+      choices: WEAK_POINTS,
+    },
+    { id: "cardioPreference", kind: "choice", field: "cardioPreference", title: "How should cardio be handled?", choices: CARDIO_PREFERENCE },
+    {
+      id: "fuel",
+      kind: "section",
+      secNum: "02",
+      secEyebrow: "PART TWO — THE FUEL",
+      secTitle: "Training's set. Now what's on your plate.",
+      secSub: "Five quick ones so your nutrition targets fit your body — not the average person's.",
+    },
+    {
+      id: "allergies",
+      kind: "multi",
+      field: "allergies",
+      title: "Any food allergies?",
+      choices: ALLERGIES,
+      hero: { value: "none", title: "No allergies", sub: "Nothing on the menu is off-limits for safety." },
+      heroAlt: "or tap what applies",
+      custom: "allergyNotes",
+      customPlaceholder: "Name it — e.g. kiwi, mustard",
+    },
+    {
+      id: "dietaryRestrictions",
+      kind: "multi",
+      field: "dietaryRestrictions",
+      title: "Any dietary restrictions?",
+      choices: DIETS,
+      hero: { value: "none", title: "I eat everything", sub: "No rules — your coach has the full menu to work with." },
+      heroAlt: "or tap how you eat",
+      custom: "dietNotes",
+      customPlaceholder: "Name it — e.g. no pork, dairy-light",
+    },
+    {
+      id: "foodsAvoid",
+      kind: "text",
+      field: "foodsAvoid",
+      optional: true,
+      title: "Foods you can't or won't eat?",
+      sub: "Beyond allergies — anything your meal plan should never include.",
+      placeholder: "e.g. mushrooms, seafood, anything spicy.",
+      prompts: ["Mushrooms", "Seafood", "Spicy food", "Red meat", "Cilantro"],
+    },
+    {
+      id: "medicalConditions",
+      kind: "multi",
+      field: "medicalConditions",
+      title: "Any health conditions that affect nutrition?",
+      sub: "Only your coach sees this — it shapes what's safe to program.",
+      choices: MEDICAL,
+      hero: { value: "none", title: "Nothing to flag", sub: "No conditions your coach needs to plan around." },
+      heroAlt: "or tap what applies",
+      custom: "medicalNotes",
+      customPlaceholder: "Name it — anything else health-related",
+    },
+    {
+      id: "supplements",
+      kind: "multi",
+      field: "supplements",
+      title: "What's in the supplement cabinet?",
+      choices: SUPPS,
+      hero: { value: "none", title: "Nothing right now", sub: "All food — your coach will say if anything's worth adding." },
+      heroAlt: "or tap what you take",
+      custom: "supplementNotes",
+      customPlaceholder: "Name it — e.g. ashwagandha, ZMA",
+    },
+    {
+      id: "home",
+      kind: "section",
+      secNum: "03",
+      secEyebrow: "HOME STRETCH",
+      secTitle: "Last one, then a quick review.",
+      secSub: `Anything the questions missed — then read it back like ${coachFirst} will.`,
+    },
+    {
+      id: "extraNotes",
+      kind: "text",
+      field: "extraNotes",
+      optional: true,
+      title: `Anything else ${coachFirst} should know?`,
+      placeholder: "Schedule constraints, preferences, past plans.",
+      prompts: ["I travel for work", "Some weeks get busy", "Prefer free weights", "Old injury history", "Early morning sessions"],
+    },
+    { id: "review", kind: "review", title: "Look right?", sub: "Tap any answer to change it." },
+    { id: "done", kind: "done" },
+  ];
+}
+
+function labelFor(choices: Choice[], value: string): string {
+  return choices.find((choice) => choice.value === value)?.label ?? value;
+}
+
+function timeframeToProgramCommitment(timeframe: string): string | undefined {
+  switch (timeframe) {
+    case "8_12_weeks":
+      return "twelve_weeks";
+    case "3_6_months":
+    case "6_plus_months":
+    case "no_deadline":
+      return "ongoing_coaching";
+    default:
+      return undefined;
+  }
+}
+
+const SESSION_TO_MINUTES: Record<string, number> = {
+  under_45: 30,
+  fortyfive_to_60: 55,
+  sixty_to_75: 70,
+  seventyfive_to_90: 85,
+};
+
+function minutesToSessionLength(minutes: number | null | undefined): string {
+  if (minutes == null) return "";
+  const match = Object.entries(SESSION_TO_MINUTES).find(([, value]) => value === minutes);
+  if (match) return match[0];
+  if (minutes <= 45) return "under_45";
+  if (minutes <= 60) return "fortyfive_to_60";
+  if (minutes <= 75) return "sixty_to_75";
+  return "seventyfive_to_90";
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace("#", "");
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+// ── Load a saved submission back into the focus-flow form ───────────────────
+function mapSubmissionToForm(submission: CoachingIntakeSubmission): IntakeFormPrefill {
+  const extra = submission.extra ?? {};
+  const recovery =
+    extra.recovery && typeof extra.recovery === "object"
+      ? (extra.recovery as { sleep?: string; stress?: string; soreness?: string })
+      : {};
+  const bodyData =
+    extra.body_data && typeof extra.body_data === "object"
+      ? (extra.body_data as { height_inches?: string; weight_lbs?: string; age?: string; sex?: string })
+      : {};
+  const painFlags = Array.isArray(extra.pain_flags) ? extra.pain_flags.map(String) : [];
+  const painSeverity =
+    extra.pain_severity && typeof extra.pain_severity === "object"
+      ? Object.fromEntries(
+          Object.entries(extra.pain_severity as Record<string, unknown>).map(([k, v]) => [k, String(v)]),
+        )
+      : {};
+  const asList = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : []);
+  return {
+    primaryGoal: submission.primary_goal ?? "",
+    secondaryGoal: String(extra.secondary_goal ?? ""),
+    goalDetail: submission.goal_detail ?? "",
+    goalTimeframe: submission.goal_timeframe ?? "",
+    programCommitment: String(extra.program_commitment ?? ""),
+    experienceLevel: submission.experience_level ?? "",
+    recentConsistency: String(extra.recent_consistency ?? ""),
+    intensityComfort: String(extra.intensity_comfort ?? ""),
+    trainingDays: submission.training_days ?? [],
+    daysPerWeek: String(extra.days_per_week ?? ""),
+    sessionLength:
+      String(extra.session_length ?? "") || minutesToSessionLength(submission.time_per_session),
+    currentSplit: String(extra.current_split ?? ""),
+    keepCurrentSplit: String(extra.keep_current_split ?? ""),
+    customSplitNotes: String(extra.custom_split_notes ?? ""),
+    equipment: submission.equipment ?? [],
+    exercisesToAvoid: asList(extra.avoid_exercises),
+    height: String(bodyData.height_inches ?? ""),
+    currentWeight: String(bodyData.weight_lbs ?? ""),
+    age: String(bodyData.age ?? ""),
+    sleep: String(recovery.sleep ?? ""),
+    stress: String(recovery.stress ?? ""),
+    soreness: String(recovery.soreness ?? ""),
+    painFlags: painFlags.length ? painFlags : ["none"],
+    painSeverity,
+    painNotes: String(extra.pain_notes ?? submission.injuries ?? ""),
+    weakPoints: asList(extra.weak_points),
+    cardioPreference: String(extra.cardio_preference ?? ""),
+    currentSteps: String(extra.current_steps ?? ""),
+    nutritionSupport: submission.nutrition_support ?? "",
+    nutritionPhase: String(extra.nutrition_phase ?? ""),
+    trackingWillingness: asList(extra.tracking_willingness),
+    foodRestrictions: submission.food_restrictions ?? "",
+    extraNotes: submission.extra_notes ?? "",
+    sex: String(bodyData.sex ?? ""),
+    allergies: asList(extra.allergies),
+    allergyNotes: String(extra.allergy_notes ?? ""),
+    dietaryRestrictions: asList(extra.dietary_restrictions),
+    dietNotes: String(extra.diet_notes ?? ""),
+    foodsAvoid: String(extra.foods_avoid ?? ""),
+    medicalConditions: asList(extra.medical_conditions),
+    medicalNotes: String(extra.medical_notes ?? ""),
+    supplements: asList(extra.supplements),
+    supplementNotes: String(extra.supplement_notes ?? ""),
+  };
+}
+
+// ── Animation helpers ───────────────────────────────────────────────────────
+function RiseIn({ resetKey, children }: { resetKey: string; children: React.ReactNode }) {
+  const t = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    t.setValue(0);
+    Animated.timing(t, {
+      toValue: 1,
+      duration: 440,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [resetKey, t]);
+  return (
+    <Animated.View
+      style={{
+        opacity: t,
+        transform: [{ translateY: t.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }],
+      }}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
+function PulseRing({ color, delay, size }: { color: string; delay: number; size: number }) {
+  const p = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.timing(p, {
+        toValue: 1,
+        duration: 2400,
+        delay,
+        easing: Easing.out(Easing.ease),
+        useNativeDriver: true,
+      }),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [delay, p]);
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={{
+        position: "absolute",
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        borderWidth: 1,
+        borderColor: color,
+        opacity: p.interpolate({ inputRange: [0, 1], outputRange: [0.8, 0] }),
+        transform: [{ scale: p.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1.9] }) }],
+      }}
+    />
+  );
+}
 
 interface CoachingIntakeCardProps {
   clientId?: string | null;
@@ -255,284 +715,6 @@ type IntakeForm = IntakeFormPrefill;
 
 const EMPTY_FORM: IntakeForm = EMPTY_INTAKE_PREFILL;
 
-// Section list for the edit hub — one entry per wizard step, in step order.
-const SECTION_HUB: {
-  label: string;
-  sub: string;
-  icon: keyof typeof Ionicons.glyphMap;
-}[] = [
-  { label: "Goals", sub: "Main goal, success, timeline", icon: "flag-outline" },
-  { label: "Training background", sub: "Experience and consistency", icon: "barbell-outline" },
-  { label: "Schedule & split", sub: "Days, session length, split", icon: "calendar-outline" },
-  { label: "Equipment & exercises", sub: "What you can use and avoid", icon: "construct-outline" },
-  { label: "Body & recovery", sub: "Pain areas, sleep, stress", icon: "pulse-outline" },
-  { label: "Personal details", sub: "Cardio, steps, final notes", icon: "sparkles-outline" },
-];
-
-const STEP_COPY: { title: string; subtitle: string }[] = [
-  {
-    title: "Your goals",
-    subtitle: "Pick a goal, describe success, and choose a timeline.",
-  },
-  {
-    title: "Your training background.",
-    subtitle: "Help your coach understand where you're starting from.",
-  },
-  {
-    title: "Make it fit real life.",
-    subtitle: "Consistency beats a perfect plan that doesn't fit your week.",
-  },
-  {
-    title: "Equipment & exercises.",
-    subtitle: "Your coach will build around what you actually have access to.",
-  },
-  {
-    title: "Body & recovery.",
-    subtitle: "Recovery details help your coach dial in volume and intensity.",
-  },
-  {
-    title: "Personalize your plan.",
-    subtitle: "A few final details help your plan work from day one.",
-  },
-];
-
-function labelFor(choices: Choice[], value: string): string {
-  return choices.find((choice) => choice.value === value)?.label ?? value;
-}
-
-function timeframeToProgramCommitment(timeframe: string): string | undefined {
-  switch (timeframe) {
-    case "8_12_weeks":
-      return "twelve_weeks";
-    case "3_6_months":
-    case "6_plus_months":
-    case "no_deadline":
-      return "ongoing_coaching";
-    default:
-      return undefined;
-  }
-}
-
-function ChoiceGrid({
-  choices,
-  multiselect = false,
-  onChange,
-  selected,
-  styles,
-  variant = "chips",
-}: {
-  choices: Choice[];
-  multiselect?: boolean;
-  onChange: (value: string | string[]) => void;
-  selected: string | string[];
-  styles: ReturnType<typeof createStyles>;
-  /**
-   * chips — wrapping pills for short labels.
-   * list  — one full-width row per option, for long labels that need reading.
-   * compact — fixed-size square cells (day picker, numbers).
-   */
-  variant?: "chips" | "list" | "compact";
-}) {
-  const selectedValues = Array.isArray(selected) ? selected : [selected];
-
-  return (
-    <View style={variant === "list" ? styles.choiceList : styles.choiceGrid}>
-      {choices.map((choice) => {
-        const isSelected = selectedValues.includes(choice.value);
-        return (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ selected: isSelected }}
-            key={choice.value}
-            onPress={() => {
-              Keyboard.dismiss();
-              if (!multiselect) {
-                onChange(choice.value);
-                return;
-              }
-              onChange(
-                isSelected
-                  ? selectedValues.filter((value) => value !== choice.value)
-                  : [...selectedValues, choice.value],
-              );
-            }}
-            style={({ pressed }) => [
-              styles.choice,
-              variant === "list" ? styles.choiceRow : null,
-              variant === "compact" ? styles.choiceCompact : null,
-              isSelected ? styles.choiceSelected : null,
-              pressed ? styles.choicePressed : null,
-            ]}
-          >
-            {variant === "list" ? (
-              <View style={[styles.radioOuter, isSelected ? styles.radioOuterSelected : null]}>
-                {isSelected ? <View style={styles.radioInner} /> : null}
-              </View>
-            ) : null}
-            <Text
-              style={[
-                styles.choiceText,
-                variant === "compact" ? styles.choiceCompactText : null,
-                isSelected ? styles.choiceSelectedText : null,
-              ]}
-            >
-              {choice.label}
-            </Text>
-            {variant !== "list" && variant !== "compact" && isSelected ? (
-              <Ionicons color={styles.choiceSelectedText.color} name="checkmark" size={14} />
-            ) : null}
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
-
-function QuestionSection({
-  label,
-  hint,
-  optional = false,
-  children,
-  styles,
-  flat = false,
-}: {
-  label?: string;
-  hint?: string;
-  optional?: boolean;
-  children: React.ReactNode;
-  styles: ReturnType<typeof createStyles>;
-  flat?: boolean;
-}) {
-  return (
-    <View style={flat ? styles.questionSectionFlat : styles.questionSection}>
-      {label ? (
-        <View style={styles.questionHeader}>
-          <Text style={styles.question}>{label}</Text>
-          {optional ? <Text style={styles.optionalTag}>Optional</Text> : null}
-        </View>
-      ) : null}
-      {hint ? <Text style={styles.questionHint}>{hint}</Text> : null}
-      {children}
-    </View>
-  );
-}
-
-function Field({
-  label,
-  hint,
-  optional = false,
-  multiline = false,
-  keyboardType,
-  onChangeText,
-  placeholder,
-  styles,
-  value,
-}: {
-  label: string;
-  hint?: string;
-  optional?: boolean;
-  multiline?: boolean;
-  keyboardType?: "numeric" | "default";
-  onChangeText: (text: string) => void;
-  placeholder?: string;
-  styles: ReturnType<typeof createStyles>;
-  value: string;
-}) {
-  return (
-    <QuestionSection label={label} hint={hint} optional={optional} flat styles={styles}>
-      <TextInput
-        keyboardType={keyboardType}
-        multiline={multiline}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        placeholderTextColor={styles.fieldPlaceholder.color}
-        style={[styles.field, multiline ? styles.fieldMultiline : null]}
-        textAlignVertical={multiline ? "top" : "center"}
-        value={value}
-      />
-    </QuestionSection>
-  );
-}
-
-const SESSION_TO_MINUTES: Record<string, number> = {
-  under_45: 30,
-  fortyfive_to_60: 55,
-  sixty_to_75: 70,
-  seventyfive_to_90: 85,
-};
-
-function minutesToSessionLength(minutes: number | null | undefined): string {
-  if (minutes == null) return "";
-  const match = Object.entries(SESSION_TO_MINUTES).find(([, value]) => value === minutes);
-  if (match) return match[0];
-  if (minutes <= 45) return "under_45";
-  if (minutes <= 60) return "fortyfive_to_60";
-  if (minutes <= 75) return "sixty_to_75";
-  return "seventyfive_to_90";
-}
-
-function mapSubmissionToForm(submission: CoachingIntakeSubmission): IntakeForm {
-  const extra = submission.extra ?? {};
-  const recovery =
-    extra.recovery && typeof extra.recovery === "object"
-      ? (extra.recovery as { sleep?: string; stress?: string; soreness?: string })
-      : {};
-  const bodyData =
-    extra.body_data && typeof extra.body_data === "object"
-      ? (extra.body_data as { height_inches?: string; weight_lbs?: string; age?: string })
-      : {};
-  const painFlags = Array.isArray(extra.pain_flags) ? extra.pain_flags.map(String) : [];
-  const painSeverity =
-    extra.pain_severity && typeof extra.pain_severity === "object"
-      ? Object.fromEntries(
-          Object.entries(extra.pain_severity as Record<string, unknown>).map(([k, v]) => [
-            k,
-            String(v),
-          ]),
-        )
-      : {};
-  return {
-    primaryGoal: submission.primary_goal ?? "",
-    secondaryGoal: String(extra.secondary_goal ?? ""),
-    goalDetail: submission.goal_detail ?? "",
-    goalTimeframe: submission.goal_timeframe ?? "",
-    programCommitment: String(extra.program_commitment ?? ""),
-    experienceLevel: submission.experience_level ?? "",
-    recentConsistency: String(extra.recent_consistency ?? ""),
-    intensityComfort: String(extra.intensity_comfort ?? ""),
-    trainingDays: submission.training_days ?? [],
-    daysPerWeek: String(extra.days_per_week ?? ""),
-    sessionLength:
-      String(extra.session_length ?? "") || minutesToSessionLength(submission.time_per_session),
-    currentSplit: String(extra.current_split ?? ""),
-    keepCurrentSplit: String(extra.keep_current_split ?? ""),
-    customSplitNotes: String(extra.custom_split_notes ?? ""),
-    equipment: submission.equipment ?? [],
-    exercisesToAvoid: Array.isArray(extra.avoid_exercises)
-      ? extra.avoid_exercises.map(String)
-      : [],
-    height: String(bodyData.height_inches ?? ""),
-    currentWeight: String(bodyData.weight_lbs ?? ""),
-    age: String(bodyData.age ?? ""),
-    sleep: String(recovery.sleep ?? ""),
-    stress: String(recovery.stress ?? ""),
-    soreness: String(recovery.soreness ?? ""),
-    painFlags: painFlags.length ? painFlags : ["none"],
-    painSeverity,
-    painNotes: String(extra.pain_notes ?? submission.injuries ?? ""),
-    weakPoints: Array.isArray(extra.weak_points) ? extra.weak_points.map(String) : [],
-    cardioPreference: String(extra.cardio_preference ?? ""),
-    currentSteps: String(extra.current_steps ?? ""),
-    nutritionSupport: submission.nutrition_support ?? "",
-    nutritionPhase: String(extra.nutrition_phase ?? ""),
-    trackingWillingness: Array.isArray(extra.tracking_willingness)
-      ? extra.tracking_willingness.map(String)
-      : [],
-    foodRestrictions: submission.food_restrictions ?? "",
-    extraNotes: submission.extra_notes ?? "",
-  };
-}
-
 export function CoachingIntakeCard({
   clientId = null,
   coachName,
@@ -547,20 +729,14 @@ export function CoachingIntakeCard({
   variant = "default",
 }: CoachingIntakeCardProps) {
   const theme = getTheme(themeMode);
-  const styles = createStyles(theme);
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const insets = useDeviceInsets();
   const { height: windowHeight } = useWindowDimensions();
-  const sheetHeight = Math.round(windowHeight * 0.92);
+  const coachFirst = (coachName || "your coach").split(" ")[0] || "your coach";
+  const screens = useMemo(() => buildScreens(coachFirst), [coachFirst]);
+
   const [isOpen, setIsOpen] = useState(false);
-  const [step, setStep] = useState(0);
-  // Section hub: shown when editing an already-submitted questionnaire so the
-  // client can jump straight to any of the 6 sections instead of re-walking
-  // the whole wizard.
-  const [showHub, setShowHub] = useState(false);
-  const [fromHub, setFromHub] = useState(false);
-  // Keep the optional "second focus" collapsed by default so the goals step
-  // isn't a wall of chips; expands on tap or when an answer already exists.
-  const [showSecondFocus, setShowSecondFocus] = useState(false);
+  const [idx, setIdx] = useState(0);
   const [form, setForm] = useState<IntakeForm>(EMPTY_FORM);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -568,21 +744,49 @@ export function CoachingIntakeCard({
   const didForcePrefillRef = useRef(false);
   const autoAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const reviewIdx = screens.findIndex((s) => s.kind === "review");
+  const doneIdx = screens.findIndex((s) => s.kind === "done");
+  const questionIndexes = screens
+    .map((s, n) => n)
+    .filter((n) => !["welcome", "section", "review", "done"].includes(screens[n].kind));
+  const questionTotal = questionIndexes.length;
+
   const clearAutoAdvance = () => {
     if (autoAdvanceTimerRef.current) {
       clearTimeout(autoAdvanceTimerRef.current);
       autoAdvanceTimerRef.current = null;
     }
   };
-
   useEffect(() => () => clearAutoAdvance(), []);
+
+  const setField = (key: keyof IntakeForm, value: string | string[] | Record<string, string>) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
+    setError(null);
+  };
+
+  const go = (delta: number) => {
+    clearAutoAdvance();
+    setError(null);
+    setIdx((prev) => Math.max(0, Math.min(screens.length - 1, prev + delta)));
+  };
+  const jumpTo = (id: string) => {
+    const i = screens.findIndex((s) => s.id === id);
+    if (i >= 0) {
+      clearAutoAdvance();
+      setError(null);
+      setIdx(i);
+    }
+  };
+  const scheduleAdvance = () => {
+    clearAutoAdvance();
+    autoAdvanceTimerRef.current = setTimeout(() => go(1), 280);
+  };
 
   const hydrateForm = async (options: { fromOnboarding: boolean; loadSaved: boolean }) => {
     let next = mergeIntakeFormPrefill(
       { ...EMPTY_FORM },
       options.fromOnboarding ? mapOnboardingToIntakePrefill(onboardingPrefill) : null,
     );
-
     if (options.loadSaved && onLoadIntake) {
       setIsLoadingIntake(true);
       try {
@@ -596,9 +800,7 @@ export function CoachingIntakeCard({
         setIsLoadingIntake(false);
       }
     }
-
     setForm({ ...EMPTY_FORM, ...next });
-    setStep(getFirstIncompleteIntakeStep({ ...EMPTY_FORM, ...next }));
   };
 
   useEffect(() => {
@@ -607,137 +809,126 @@ export function CoachingIntakeCard({
     }
     didForcePrefillRef.current = true;
     setIsOpen(true);
+    setIdx(0);
     void hydrateForm({ fromOnboarding: true, loadSaved: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [completed, forceOpen, onboardingPrefill]);
 
   const openIntake = async (prefill = false) => {
     setError(null);
-    const editingCompleted = prefill && completed;
-    setShowHub(editingCompleted);
-    setFromHub(false);
     await hydrateForm({ fromOnboarding: true, loadSaved: prefill });
+    // Re-opening an already-submitted brief drops the client on the review
+    // screen so they can jump straight to whatever they want to change.
+    setIdx(prefill && completed ? reviewIdx : 0);
     setIsOpen(true);
   };
-
-  const openSection = (index: number) => {
-    setStep(index);
-    setFromHub(true);
-    setShowHub(false);
-    setError(null);
-  };
-
-  const backToHub = () => {
-    Keyboard.dismiss();
-    setShowHub(true);
-    setFromHub(false);
-    setError(null);
-  };
-
   const close = () => {
-    if (!isSubmitting && !blocking) {
-      setIsOpen(false);
-    }
+    clearAutoAdvance();
+    setIsOpen(false);
+    setError(null);
   };
 
-  const updateForm = <Key extends keyof IntakeForm>(
-    key: Key,
-    value: IntakeForm[Key],
-    options?: { autoAdvance?: boolean },
-  ) => {
-    patchForm({ [key]: value } as Partial<IntakeForm>, options);
+  // ── Goal (multi-select over primary + secondary) ──────────────────────────
+  const goalValues = [form.primaryGoal, form.secondaryGoal].filter(Boolean);
+  const toggleGoal = (value: string) => {
+    const has = goalValues.includes(value);
+    let next: string[];
+    if (has) {
+      next = goalValues.filter((v) => v !== value);
+    } else if (goalValues.length >= 2) {
+      return;
+    } else {
+      next = [...goalValues, value];
+    }
+    setForm((prev) => ({ ...prev, primaryGoal: next[0] ?? "", secondaryGoal: next[1] ?? "" }));
+    setError(null);
   };
 
-  const validateStepIndex = (index: number, formState: IntakeForm = form): string | null => {
-    if (index === 0) {
-      if (!formState.primaryGoal) {
-        return "Pick your main goal.";
-      }
-      if (!intakeText(formState.goalDetail)) {
-        return "Describe what success looks like for you.";
-      }
-      if (!formState.goalTimeframe) {
-        return "Pick a timeframe.";
-      }
-    }
-    if (index === 1) {
-      if (!formState.experienceLevel) {
-        return "Choose your training experience level.";
-      }
-    }
-    if (index === 2) {
-      if (formState.trainingDays.length === 0 || !formState.sessionLength) {
-        return "Choose your available days and session length.";
-      }
-      if (!formState.currentSplit) {
-        return "Tell us what split you follow now.";
-      }
-      if (formState.currentSplit === "custom" && !intakeText(formState.customSplitNotes)) {
-        return "Describe your custom split so we can program around it.";
-      }
-      if (!formState.keepCurrentSplit) {
-        return "Let us know if you want to keep your current split.";
-      }
-    }
-    if (index === 3) {
-      if (formState.equipment.length === 0) {
-        return "Choose the equipment you can reliably use.";
-      }
-    }
-    if (index === 4) {
-      const missingSeverity = formState.painFlags.filter(
-        (flag) => flag !== "none" && !formState.painSeverity[flag],
-      );
-      if (missingSeverity.length > 0) {
-        return "Rate how serious each pain issue is so your program handles it correctly.";
-      }
-    }
-    if (index === 5) {
-      if (!formState.cardioPreference) {
-        return "Choose how you want to handle cardio.";
-      }
-    }
-    return null;
+  // ── Multi-select helpers (with optional exclusive "hero" value) ───────────
+  const toggleHero = (key: keyof IntakeForm, heroValue: string): boolean => {
+    const arr = (form[key] as string[]) || [];
+    const has = arr.includes(heroValue);
+    setField(key, has ? [] : [heroValue]);
+    return !has;
   };
-
-  const scheduleAutoAdvance = (nextForm: IntakeForm) => {
-    if (fromHub || showHub || isSubmitting) {
+  const togglePill = (key: keyof IntakeForm, value: string, heroValue: string | null, max?: number) => {
+    const arr = ((form[key] as string[]) || []).filter((v) => (heroValue ? v !== heroValue : true));
+    const has = arr.includes(value);
+    let next = has ? arr.filter((v) => v !== value) : [...arr, value];
+    if (max && next.length > max) {
       return;
     }
-    clearAutoAdvance();
-    autoAdvanceTimerRef.current = setTimeout(() => {
-      if (validateStepIndex(step, nextForm)) {
-        return;
-      }
-      if (step >= 5) {
-        return;
-      }
-      Keyboard.dismiss();
-      let next = step + 1;
-      while (next < 5 && getFirstIncompleteIntakeStep(nextForm) > next) {
-        next += 1;
-      }
-      setStep(next);
-      setError(null);
-    }, 420);
+    setField(key, next);
   };
 
-  const patchForm = (patch: Partial<IntakeForm>, options?: { autoAdvance?: boolean }) => {
-    setForm((current) => {
-      const next = { ...current, ...patch };
-      if (options?.autoAdvance) {
-        scheduleAutoAdvance(next);
-      }
-      return next;
-    });
+  // ── Days ──────────────────────────────────────────────────────────────────
+  const toggleDay = (value: string) => {
+    const has = form.trainingDays.includes(value);
+    const days = has ? form.trainingDays.filter((d) => d !== value) : [...form.trainingDays, value];
+    const clamped = Math.max(2, Math.min(6, days.length));
+    setForm((prev) => ({
+      ...prev,
+      trainingDays: days,
+      daysPerWeek: days.length ? String(clamped) : "",
+    }));
     setError(null);
   };
 
-  const validateStep = (): string | null => validateStepIndex(step);
+  // ── Pain ────────────────────────────────────────────────────────────────
+  const togglePain = (value: string) => {
+    const active = form.painFlags.filter((p) => p !== "none");
+    const has = active.includes(value);
+    const next = has ? active.filter((p) => p !== value) : [...active, value];
+    const severity = Object.fromEntries(
+      Object.entries(form.painSeverity).filter(([k]) => next.includes(k)),
+    );
+    setForm((prev) => ({ ...prev, painFlags: next.length ? next : ["none"], painSeverity: severity }));
+    setError(null);
+  };
+  const setPainNone = () => {
+    setForm((prev) => ({ ...prev, painFlags: ["none"], painSeverity: {} }));
+    setError(null);
+  };
+
+  const isAnswered = (screen: Screen): boolean => {
+    switch (screen.kind) {
+      case "choice":
+        if (screen.id === "goal") return goalValues.length > 0;
+        return Boolean(form[screen.field as keyof IntakeForm]);
+      case "days":
+        return form.trainingDays.length > 0;
+      case "text":
+        return Boolean(intakeText(form[screen.field as keyof IntakeForm] as string));
+      case "duo":
+        return Boolean(form.sleep) && Boolean(form.stress);
+      case "multi": {
+        const arr = (form[screen.field as keyof IntakeForm] as string[]) || [];
+        return arr.length > 0;
+      }
+      case "pain":
+        return form.painFlags.length > 0;
+      case "stats":
+        return true;
+      default:
+        return true;
+    }
+  };
+
+  const advanceFromFooter = async () => {
+    const screen = screens[idx];
+    if (!screen.optional && !isAnswered(screen)) {
+      setError("Pick an option to continue.");
+      return;
+    }
+    if (screen.kind === "review") {
+      await submitForm();
+      return;
+    }
+    go(1);
+  };
 
   const submitForm = async () => {
-    if (isSubmitting) {
-      return;
-    }
+    if (isSubmitting) return;
     setIsSubmitting(true);
     setError(null);
     try {
@@ -748,20 +939,26 @@ export function CoachingIntakeCard({
       );
       const recovery =
         form.sleep || form.stress || form.soreness
-          ? {
-              sleep: form.sleep || undefined,
-              stress: form.stress || undefined,
-              soreness: form.soreness || undefined,
-            }
+          ? { sleep: form.sleep || undefined, stress: form.stress || undefined, soreness: form.soreness || undefined }
           : undefined;
       const bodyData =
-        form.height || form.currentWeight || form.age
+        form.height || form.currentWeight || form.age || form.sex
           ? {
               height_inches: form.height || undefined,
               weight_lbs: form.currentWeight || undefined,
               age: form.age || undefined,
+              sex: form.sex || undefined,
             }
           : undefined;
+      const dietaryRestrictions = form.dietaryRestrictions.filter((v) => v !== "none");
+      // food_restrictions (string column) mirrors dietary restrictions + notes so
+      // legacy consumers still see them; the arrays live in extra.
+      const foodRestrictions = [
+        ...dietaryRestrictions.map((v) => labelFor(DIETS, v)),
+        intakeText(form.dietNotes),
+      ]
+        .filter(Boolean)
+        .join(", ");
 
       await onSubmit({
         primary_goal: form.primaryGoal,
@@ -771,16 +968,14 @@ export function CoachingIntakeCard({
         training_days: form.trainingDays,
         time_per_session: minutes,
         equipment: form.equipment,
-        nutrition_support: form.nutritionSupport || "no_nutrition_guidance",
-        food_restrictions: intakeText(form.foodRestrictions) || undefined,
+        // The client gave full nutrition intake, so turn their diet on.
+        nutrition_support: form.nutritionSupport || "nutrition_plan",
+        food_restrictions: foodRestrictions || undefined,
         injuries: intakeText(form.painNotes) || undefined,
         extra_notes: intakeText(form.extraNotes) || undefined,
         extra: {
           secondary_goal: form.secondaryGoal || undefined,
-          program_commitment:
-            form.programCommitment ||
-            timeframeToProgramCommitment(form.goalTimeframe) ||
-            undefined,
+          program_commitment: timeframeToProgramCommitment(form.goalTimeframe) || undefined,
           recent_consistency: form.recentConsistency || undefined,
           intensity_comfort: form.intensityComfort || undefined,
           days_per_week: form.daysPerWeek || undefined,
@@ -797,13 +992,25 @@ export function CoachingIntakeCard({
           weak_points: form.weakPoints.length ? form.weakPoints : undefined,
           cardio_preference: form.cardioPreference || undefined,
           current_steps: form.currentSteps || undefined,
-          nutrition_support: form.nutritionSupport || undefined,
-          food_restrictions: intakeText(form.foodRestrictions) || undefined,
+          nutrition_support: form.nutritionSupport || "nutrition_plan",
+          food_restrictions: foodRestrictions || undefined,
+          // "The Fuel"
+          allergies: form.allergies.length ? form.allergies : undefined,
+          allergy_notes: intakeText(form.allergyNotes) || undefined,
+          dietary_restrictions: dietaryRestrictions.length ? dietaryRestrictions : undefined,
+          diet_notes: intakeText(form.dietNotes) || undefined,
+          foods_avoid: intakeText(form.foodsAvoid) || undefined,
+          medical_conditions: form.medicalConditions.filter((v) => v !== "none").length
+            ? form.medicalConditions.filter((v) => v !== "none")
+            : undefined,
+          medical_notes: intakeText(form.medicalNotes) || undefined,
+          supplements: form.supplements.filter((v) => v !== "none").length
+            ? form.supplements.filter((v) => v !== "none")
+            : undefined,
+          supplement_notes: intakeText(form.supplementNotes) || undefined,
         },
       });
-      setIsOpen(false);
-      setShowHub(false);
-      setFromHub(false);
+      setIdx(doneIdx);
       onCompleted?.();
     } catch (submissionError) {
       setError(
@@ -816,645 +1023,577 @@ export function CoachingIntakeCard({
     }
   };
 
-  const continueFlow = async () => {
-    const validationError = validateStep();
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
-    // Editing a single section from the hub: save the answer in place and
-    // return to the section list instead of walking the rest of the wizard.
-    if (fromHub) {
-      backToHub();
-      return;
-    }
-    if (step < 5) {
-      Keyboard.dismiss();
-      let next = step + 1;
-      while (next < 5 && getFirstIncompleteIntakeStep(form) > next) {
-        next += 1;
-      }
-      setStep(next);
-      setError(null);
-      return;
-    }
-    await submitForm();
-  };
-
-  const submitFromHub = async () => {
-    // Validate every section; jump to the first incomplete one if needed.
-    for (let index = 0; index <= 5; index += 1) {
-      const validationError = validateStepIndex(index);
-      if (validationError) {
-        openSection(index);
-        setError(validationError);
-        return;
-      }
-    }
-    await submitForm();
-  };
-
-  const hasPainSelection = form.painFlags.some((f) => f !== "none");
-  const selectedPainFlags = form.painFlags.filter((f) => f !== "none");
-
-  const setTrainingDays = (days: string[]) => {
-    setForm((current) => {
-      const autoSynced =
-        !current.daysPerWeek || current.daysPerWeek === String(current.trainingDays.length);
-      const clamped = Math.max(2, Math.min(6, days.length));
-      const next = {
-        ...current,
-        trainingDays: days,
-        daysPerWeek:
-          autoSynced && days.length > 0 ? String(clamped) : current.daysPerWeek,
-      };
-      scheduleAutoAdvance(next);
-      return next;
-    });
-    setError(null);
-  };
-
-  const setPainFlags = (flags: string[]) => {
-    setForm((current) => {
-      const active = flags.filter((f) => f !== "none");
-      const severity = Object.fromEntries(
-        Object.entries(current.painSeverity).filter(([flag]) => active.includes(flag)),
-      );
-      const next = { ...current, painFlags: flags, painSeverity: severity };
-      if (active.length === 0 && flags.includes("none")) {
-        scheduleAutoAdvance(next);
-      }
-      return next;
-    });
-    setError(null);
-  };
-
-  const stepBody = (() => {
-    if (step === 0) {
-      return (
-        <>
-          <QuestionSection label="What's your main goal?" flat styles={styles}>
-            <ChoiceGrid
-              choices={GOALS}
-              onChange={(value) => {
-                const goal = value as string;
-                patchForm({
-                  primaryGoal: goal,
-                  secondaryGoal: form.secondaryGoal === goal ? "" : form.secondaryGoal,
-                });
-              }}
-              selected={form.primaryGoal}
-              styles={styles}
-            />
-          </QuestionSection>
-          {form.primaryGoal ? (
-            showSecondFocus || form.secondaryGoal ? (
-              <QuestionSection
-                label="Anything else you're chasing?"
-                hint="Optional second focus."
-                optional
-                flat
-                styles={styles}
-              >
-                <ChoiceGrid
-                  choices={GOALS.filter((g) => g.value !== form.primaryGoal)}
-                  onChange={(value) =>
-                    updateForm(
-                      "secondaryGoal",
-                      form.secondaryGoal === value ? "" : (value as string),
-                    )
-                  }
-                  selected={form.secondaryGoal}
-                  styles={styles}
-                />
-              </QuestionSection>
-            ) : (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Add a second focus"
-                onPress={() => setShowSecondFocus(true)}
-                style={({ pressed }) => [
-                  styles.addFocusButton,
-                  pressed ? styles.addFocusButtonPressed : null,
-                ]}
-              >
-                <Ionicons color={theme.colors.primary} name="add" size={16} />
-                <Text style={styles.addFocusText}>Add a second focus (optional)</Text>
-              </Pressable>
-            )
-          ) : null}
-          <Field
-            label="What would success look like?"
-            hint="Numbers, dates, or how you want to look or perform."
-            multiline
-            onChangeText={(value) => updateForm("goalDetail", value)}
-            placeholder="e.g. 225 lb bench, lose 20 lb by summer, fill out my shirts."
-            styles={styles}
-            value={form.goalDetail}
-          />
-          <QuestionSection label="When do you want to get there?" flat styles={styles}>
-            <ChoiceGrid
-              choices={TIMEFRAMES}
-              onChange={(value) =>
-                updateForm("goalTimeframe", value as string, { autoAdvance: true })
-              }
-              selected={form.goalTimeframe}
-              styles={styles}
-            />
-          </QuestionSection>
-        </>
-      );
-    }
-    if (step === 1) {
-      return (
-        <>
-          <QuestionSection label="How long have you been training?" flat styles={styles}>
-            <ChoiceGrid
-              choices={EXPERIENCE}
-              onChange={(value) =>
-                updateForm("experienceLevel", value as string, { autoAdvance: true })
-              }
-              selected={form.experienceLevel}
-              styles={styles}
-              variant="list"
-            />
-          </QuestionSection>
-          <QuestionSection
-            label="How often have you trained lately?"
-            hint="Anywhere counts — not just workouts logged here."
-            optional
-            flat
-            styles={styles}
-          >
-            <ChoiceGrid
-              choices={RECENT_CONSISTENCY}
-              onChange={(value) => updateForm("recentConsistency", value as string)}
-              selected={form.recentConsistency}
-              styles={styles}
-            />
-          </QuestionSection>
-          <QuestionSection label="How hard can you push a set?" optional flat styles={styles}>
-            <ChoiceGrid
-              choices={INTENSITY_COMFORT}
-              onChange={(value) => updateForm("intensityComfort", value as string)}
-              selected={form.intensityComfort}
-              styles={styles}
-              variant="list"
-            />
-          </QuestionSection>
-        </>
-      );
-    }
-    if (step === 2) {
-      const showDaysPerWeek =
-        form.trainingDays.length === 0 ||
-        !form.daysPerWeek ||
-        form.daysPerWeek !== String(Math.max(2, Math.min(6, form.trainingDays.length)));
-      return (
-        <>
-          <QuestionSection label="Which days can you train?" flat styles={styles}>
-            <ChoiceGrid
-              choices={DAYS}
-              multiselect
-              onChange={(value) => setTrainingDays(value as string[])}
-              selected={form.trainingDays}
-              styles={styles}
-              variant="compact"
-            />
-          </QuestionSection>
-          {showDaysPerWeek ? (
-            <QuestionSection label="How many days per week?" flat styles={styles}>
-              <ChoiceGrid
-                choices={DAYS_PER_WEEK}
-                onChange={(value) => updateForm("daysPerWeek", value as string)}
-                selected={form.daysPerWeek}
-                styles={styles}
-                variant="compact"
-              />
-            </QuestionSection>
-          ) : null}
-          <QuestionSection label="How long per session?" flat styles={styles}>
-            <ChoiceGrid
-              choices={SESSION_LENGTH}
-              onChange={(value) => updateForm("sessionLength", value as string)}
-              selected={form.sessionLength}
-              styles={styles}
-            />
-          </QuestionSection>
-          <QuestionSection label="What split are you on now?" flat styles={styles}>
-            <ChoiceGrid
-              choices={TRAINING_SPLIT}
-              onChange={(value) => updateForm("currentSplit", value as string)}
-              selected={form.currentSplit}
-              styles={styles}
-            />
-          </QuestionSection>
-          {form.currentSplit === "custom" ? (
-            <Field
-              label="Describe your custom split"
-              multiline
-              onChangeText={(value) => updateForm("customSplitNotes", value)}
-              placeholder="e.g. Mon chest, Tue back, Wed legs, Thu shoulders, Fri arms"
-              styles={styles}
-              value={form.customSplitNotes}
-            />
-          ) : null}
-          <QuestionSection label="Keep this split or try something new?" flat styles={styles}>
-            <ChoiceGrid
-              choices={KEEP_CURRENT_SPLIT}
-              onChange={(value) =>
-                updateForm("keepCurrentSplit", value as string, { autoAdvance: true })
-              }
-              selected={form.keepCurrentSplit}
-              styles={styles}
-              variant="list"
-            />
-          </QuestionSection>
-        </>
-      );
-    }
-    if (step === 3) {
-      return (
-        <>
-          <QuestionSection label="What equipment do you have?" flat styles={styles}>
-            <ChoiceGrid
-              choices={EQUIPMENT}
-              multiselect
-              onChange={(value) => updateForm("equipment", value as string[])}
-              selected={form.equipment}
-              styles={styles}
-            />
-          </QuestionSection>
-          <QuestionSection
-            label="Exercises to avoid?"
-            hint="We'll swap in a similar movement."
-            optional
-            flat
-            styles={styles}
-          >
-            <ChoiceGrid
-              choices={EXERCISES_TO_AVOID}
-              multiselect
-              onChange={(value) => updateForm("exercisesToAvoid", value as string[])}
-              selected={form.exercisesToAvoid}
-              styles={styles}
-            />
-          </QuestionSection>
-        </>
-      );
-    }
-    if (step === 4) {
-      return (
-        <>
-          <QuestionSection label="Body stats" optional flat styles={styles}>
-            <View style={styles.statRow}>
-              <View style={styles.statField}>
-                <Text style={styles.statLabel}>Height (in)</Text>
-                <TextInput
-                  keyboardType="numeric"
-                  onChangeText={(value) => updateForm("height", value)}
-                  placeholder="70"
-                  placeholderTextColor={styles.fieldPlaceholder.color}
-                  style={styles.field}
-                  value={form.height}
-                />
-              </View>
-              <View style={styles.statField}>
-                <Text style={styles.statLabel}>Weight (lb)</Text>
-                <TextInput
-                  keyboardType="numeric"
-                  onChangeText={(value) => updateForm("currentWeight", value)}
-                  placeholder="185"
-                  placeholderTextColor={styles.fieldPlaceholder.color}
-                  style={styles.field}
-                  value={form.currentWeight}
-                />
-              </View>
-              <View style={styles.statField}>
-                <Text style={styles.statLabel}>Age</Text>
-                <TextInput
-                  keyboardType="numeric"
-                  onChangeText={(value) => updateForm("age", value)}
-                  placeholder="28"
-                  placeholderTextColor={styles.fieldPlaceholder.color}
-                  style={styles.field}
-                  value={form.age}
-                />
-              </View>
-            </View>
-          </QuestionSection>
-          <QuestionSection label="Sleep most nights?" optional flat styles={styles}>
-            <ChoiceGrid
-              choices={SLEEP}
-              onChange={(value) => updateForm("sleep", value as string)}
-              selected={form.sleep}
-              styles={styles}
-            />
-          </QuestionSection>
-          <QuestionSection label="Stress level?" optional flat styles={styles}>
-            <ChoiceGrid
-              choices={STRESS}
-              onChange={(value) => updateForm("stress", value as string)}
-              selected={form.stress}
-              styles={styles}
-            />
-          </QuestionSection>
-          <QuestionSection label="Soreness?" optional flat styles={styles}>
-            <ChoiceGrid
-              choices={SORENESS}
-              onChange={(value) => updateForm("soreness", value as string)}
-              selected={form.soreness}
-              styles={styles}
-            />
-          </QuestionSection>
-          <QuestionSection label="Any pain or joint issues?" flat styles={styles}>
-            <ChoiceGrid
-              choices={PAIN_FLAGS}
-              multiselect
-              onChange={(value) => setPainFlags(value as string[])}
-              selected={form.painFlags}
-              styles={styles}
-            />
-          </QuestionSection>
-          {selectedPainFlags.map((flag) => (
-            <QuestionSection
-              key={flag}
-              label={`${labelFor(PAIN_FLAGS, flag)} — how serious?`}
-              flat
-              styles={styles}
-            >
-              <ChoiceGrid
-                choices={PAIN_SEVERITY}
-                onChange={(value) =>
-                  updateForm("painSeverity", { ...form.painSeverity, [flag]: value as string })
-                }
-                selected={form.painSeverity[flag] ?? ""}
-                styles={styles}
-              />
-            </QuestionSection>
-          ))}
-          {hasPainSelection ? (
-            <Field
-              label="Tell us more about the pain or injury"
-              optional
-              multiline
-              onChangeText={(value) => updateForm("painNotes", value)}
-              placeholder="When it started, and which movements aggravate it."
-              styles={styles}
-              value={form.painNotes}
-            />
-          ) : null}
-        </>
-      );
-    }
+  // ── Renderers ─────────────────────────────────────────────────────────────
+  const renderChoiceRow = (screen: Screen, choice: Choice, selected: boolean, onPress: () => void) => {
+    const dots = screen.field ? DOTS[screen.field] : undefined;
+    const dotCount = dots ? dots[choice.value] : undefined;
+    const meta = screen.field ? METAS[screen.field]?.[choice.value] : undefined;
+    const bar = screen.field ? BARS[screen.field]?.[choice.value] : undefined;
     return (
-      <>
-        <QuestionSection
-          label="Weak points to prioritize?"
-          hint="Pick up to 3."
-          optional
-          flat
-          styles={styles}
-        >
-          <ChoiceGrid
-            choices={WEAK_POINTS}
-            multiselect
-            onChange={(value) => {
-              const next = value as string[];
-              if (next.length > 3 && next.length > form.weakPoints.length) {
-                return;
-              }
-              updateForm("weakPoints", next);
-            }}
-            selected={form.weakPoints}
-            styles={styles}
-          />
-        </QuestionSection>
-        <QuestionSection label="Cardio preference?" flat styles={styles}>
-          <ChoiceGrid
-            choices={CARDIO_PREFERENCE}
-            onChange={(value) =>
-              updateForm("cardioPreference", value as string, { autoAdvance: false })
-            }
-            selected={form.cardioPreference}
-            styles={styles}
-          />
-        </QuestionSection>
-        <QuestionSection label="Steps per day?" optional flat styles={styles}>
-          <ChoiceGrid
-            choices={CURRENT_STEPS}
-            onChange={(value) => updateForm("currentSteps", value as string)}
-            selected={form.currentSteps}
-            styles={styles}
-            variant="compact"
-          />
-        </QuestionSection>
-        <QuestionSection label="Nutrition support?" optional flat styles={styles}>
-          <ChoiceGrid
-            choices={NUTRITION}
-            onChange={(value) => updateForm("nutritionSupport", value as string)}
-            selected={form.nutritionSupport}
-            styles={styles}
-          />
-        </QuestionSection>
-        <Field
-          label="Any food restrictions or allergies?"
-          optional
-          onChangeText={(value) => updateForm("foodRestrictions", value)}
-          placeholder="e.g. vegetarian, dairy-free, no shellfish"
-          styles={styles}
-          value={form.foodRestrictions}
-        />
-        <Field
-          label="Anything else your coach should know?"
-          optional
-          multiline
-          onChangeText={(value) => updateForm("extraNotes", value)}
-          placeholder="Schedule constraints, preferences, past plans, or anything else."
-          styles={styles}
-          value={form.extraNotes}
-        />
-      </>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ selected }}
+        key={choice.value}
+        onPress={onPress}
+        style={[styles.optRow, screen.big ? styles.optRowBig : null, selected ? styles.optRowSelected : null]}
+      >
+        <View style={styles.optRowTop}>
+          <Text
+            style={[
+              screen.big ? styles.optTextBig : styles.optText,
+              selected ? styles.optTextSelected : null,
+            ]}
+          >
+            {choice.label}
+          </Text>
+          {dotCount !== undefined ? (
+            <View style={styles.dotsRow}>
+              {[0, 1, 2, 3].map((i) => (
+                <View key={i} style={[styles.dot, i < dotCount ? styles.dotOn : null]} />
+              ))}
+            </View>
+          ) : null}
+          {meta ? <Text style={[styles.optMeta, selected ? styles.optMetaSelected : null]}>{meta}</Text> : null}
+          {selected && dotCount === undefined && !meta ? (
+            <Ionicons color={theme.colors.primary} name="checkmark" size={18} />
+          ) : null}
+        </View>
+        {bar !== undefined ? (
+          <View style={styles.barTrack}>
+            <View style={[styles.barFill, { width: `${bar}%` }, selected ? styles.barFillOn : null]} />
+          </View>
+        ) : null}
+      </Pressable>
     );
-  })();
+  };
 
-  const stepCopy = STEP_COPY[step] ?? STEP_COPY[0];
-
-  const renderProgressRow = () => (
-    <View style={styles.progressRow}>
-      {[0, 1, 2, 3, 4, 5].map((index) => (
-        <View
-          key={index}
-          style={[styles.progressSegment, index <= step ? styles.progressSegmentActive : null]}
-        />
-      ))}
-    </View>
+  const renderPill = (label: string, selected: boolean, onPress: () => void, key?: string) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      key={key ?? label}
+      onPress={onPress}
+      style={[styles.pill, selected ? styles.pillSelected : null]}
+    >
+      <Text style={[styles.pillText, selected ? styles.pillTextSelected : null]}>{label}</Text>
+    </Pressable>
   );
 
-  const renderStepContent = (compact = false) => (
+  const renderHero = (screen: Screen, selected: boolean, onPress: () => void) => (
     <>
-      {!compact ? (
-        <>
-          <Text style={styles.modalTitle}>{stepCopy.title}</Text>
-          <Text style={styles.modalSubtitle}>{stepCopy.subtitle}</Text>
-        </>
-      ) : (
-        <Text style={styles.stepHint}>{stepCopy.subtitle}</Text>
-      )}
-      <View style={styles.questions}>{stepBody}</View>
+      <Pressable accessibilityRole="button" onPress={onPress}>
+        <LinearGradient
+          colors={
+            selected
+              ? [hexToRgba(theme.colors.primary, 0.3), hexToRgba(theme.colors.primary, 0.1)]
+              : [theme.colors.surfaceMuted, theme.colors.surface]
+          }
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={[styles.hero, selected ? styles.heroSelected : null]}
+        >
+          <View style={styles.heroCopy}>
+            <Text style={[styles.heroTitle, selected ? styles.heroTitleSelected : null]}>{screen.hero!.title}</Text>
+            <Text style={styles.heroSub}>{screen.hero!.sub}</Text>
+          </View>
+          <View style={[styles.heroCheck, selected ? styles.heroCheckOn : null]}>
+            {selected ? <Ionicons color={theme.colors.background} name="checkmark" size={15} /> : null}
+          </View>
+        </LinearGradient>
+      </Pressable>
+      <View style={styles.heroDivider}>
+        <View style={styles.heroDividerLine} />
+        <Text style={styles.heroDividerText}>{screen.heroAlt}</Text>
+        <View style={styles.heroDividerLine} />
+      </View>
     </>
   );
 
-  const renderFooter = () => (
-    <View
-      style={[
-        styles.footerWrap,
-        { paddingBottom: Math.max(14, insets.bottom + (Platform.OS === "ios" ? 8 : 0)) },
-      ]}
-    >
-      {error ? <Text style={styles.errorTextInline}>{error}</Text> : null}
-      <View style={styles.actions}>
-      {fromHub ? (
-        <Pressable
-          accessibilityLabel="Back to all sections"
-          accessibilityRole="button"
-          disabled={isSubmitting}
-          onPress={backToHub}
-          style={styles.backButton}
-        >
-          <Ionicons color={theme.colors.textPrimary} name="arrow-back" size={18} />
-          <Text style={styles.backButtonText}>Sections</Text>
-        </Pressable>
-      ) : step > 0 ? (
-        <Pressable
-          accessibilityLabel="Previous intake step"
-          accessibilityRole="button"
-          disabled={isSubmitting}
-          onPress={() => {
-            clearAutoAdvance();
-            setStep((current) => current - 1);
-            setError(null);
-          }}
-          style={styles.backButton}
-        >
-          <Ionicons color={theme.colors.textPrimary} name="arrow-back" size={18} />
-          <Text style={styles.backButtonText}>Back</Text>
-        </Pressable>
-      ) : (
-        <View />
-      )}
-      <Pressable
-        accessibilityLabel={
-          fromHub ? "Save section" : step === 5 ? "Send coaching brief" : "Continue intake"
-        }
-        accessibilityRole="button"
-        disabled={isSubmitting}
-        onPress={() => void continueFlow()}
-        style={[styles.continueButton, isSubmitting ? styles.continueButtonDisabled : null]}
-      >
-        {isSubmitting ? <ActivityIndicator color={theme.colors.surface} size="small" /> : null}
-        <Text style={styles.continueButtonText}>
-          {isSubmitting
-            ? "Sending..."
-            : fromHub
-              ? "Save section"
-              : step === 5
-                ? isPlanUpdate
-                  ? "Submit updates"
-                  : "Send to coach"
-                : "Continue"}
-        </Text>
-        {!isSubmitting ? (
-          <Ionicons
-            color={theme.colors.surface}
-            name={fromHub ? "checkmark" : "arrow-forward"}
-            size={17}
-          />
-        ) : null}
-      </Pressable>
-      </View>
-    </View>
-  );
+  const renderScreenBody = (screen: Screen) => {
+    switch (screen.kind) {
+      case "choice": {
+        const isGoal = screen.id === "goal";
+        return (
+          <View style={styles.optList}>
+            {screen.choices!.map((choice) => {
+              const selected = isGoal
+                ? goalValues.includes(choice.value)
+                : form[screen.field as keyof IntakeForm] === choice.value;
+              const onPress = () => {
+                Keyboard.dismiss();
+                if (isGoal) {
+                  toggleGoal(choice.value);
+                  return;
+                }
+                setField(screen.field as keyof IntakeForm, choice.value);
+                if (!(screen.id === "currentSplit" && choice.value === "custom")) {
+                  scheduleAdvance();
+                }
+              };
+              return renderChoiceRow(screen, choice, selected, onPress);
+            })}
+            {screen.id === "goal" ? (
+              <Text style={styles.multiNote}>
+                {goalValues.length ? `${goalValues.length} of 2 picked` : "Pick your main goal"}
+              </Text>
+            ) : null}
+            {screen.id === "currentSplit" && form.currentSplit === "custom" ? (
+              <TextInput
+                multiline
+                onChangeText={(t) => setField("customSplitNotes", t)}
+                placeholder="Describe it — e.g. Mon chest, Tue back, Wed legs…"
+                placeholderTextColor={theme.colors.textMuted}
+                style={[styles.textArea, styles.textAreaShort]}
+                textAlignVertical="top"
+                value={form.customSplitNotes}
+              />
+            ) : null}
+          </View>
+        );
+      }
+      case "multi": {
+        const key = screen.field as keyof IntakeForm;
+        const arr = (form[key] as string[]) || [];
+        const heroValue = screen.hero?.value ?? null;
+        const heroSelected = heroValue ? arr.includes(heroValue) : false;
+        const customKey = screen.custom;
+        const customValue = customKey ? (form[customKey] as string) : "";
+        return (
+          <View>
+            {screen.hero
+              ? renderHero(screen, heroSelected, () => {
+                  const nowOn = toggleHero(key, heroValue!);
+                  if (nowOn) scheduleAdvance();
+                })
+              : null}
+            <View style={styles.pillWrap}>
+              {screen.choices!.map((choice) =>
+                renderPill(
+                  choice.label,
+                  arr.includes(choice.value),
+                  () => togglePill(key, choice.value, heroValue, screen.max),
+                  choice.value,
+                ),
+              )}
+            </View>
+            {screen.max && arr.filter((v) => v !== heroValue).length ? (
+              <Text style={styles.multiNote}>
+                {arr.filter((v) => v !== heroValue).length} of {screen.max} picked
+              </Text>
+            ) : null}
+            {customKey ? (
+              <TextInput
+                onChangeText={(t) => setField(customKey, t)}
+                placeholder={screen.customPlaceholder}
+                placeholderTextColor={theme.colors.textMuted}
+                style={[styles.textArea, styles.textAreaShort]}
+                textAlignVertical="top"
+                value={customValue}
+                multiline
+              />
+            ) : null}
+          </View>
+        );
+      }
+      case "days": {
+        const n = form.trainingDays.length;
+        return (
+          <View>
+            <View style={styles.daysRow}>
+              {DAYS.map((day, i) => {
+                const selected = form.trainingDays.includes(day.value);
+                return (
+                  <Pressable
+                    accessibilityRole="button"
+                    key={`${day.value}-${i}`}
+                    onPress={() => toggleDay(day.value)}
+                    style={[styles.dayCell, selected ? styles.dayCellOn : null]}
+                  >
+                    <Text style={[styles.dayText, selected ? styles.dayTextOn : null]}>{day.label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <View style={styles.daysCount}>
+              <Text style={styles.daysNum}>{n === 0 ? "—" : String(n)}</Text>
+              <View style={styles.daysCopy}>
+                <Text style={styles.daysUnit}>days a week</Text>
+                <Text style={styles.daysNote}>{DAYS_NOTE[n]}</Text>
+              </View>
+            </View>
+          </View>
+        );
+      }
+      case "text": {
+        const key = screen.field as keyof IntakeForm;
+        const value = (form[key] as string) || "";
+        const togglePrompt = (t: string) => {
+          const has = value.includes(t);
+          if (has) {
+            setField(key, value.replace(`, ${t}`, "").replace(`${t}, `, "").replace(t, "").trim());
+          } else {
+            setField(key, value.trim() ? `${value.trim().replace(/[.,]$/, "")}, ${t}` : t);
+          }
+        };
+        return (
+          <View>
+            <TextInput
+              multiline
+              onChangeText={(t) => setField(key, t)}
+              placeholder={screen.placeholder}
+              placeholderTextColor={theme.colors.textMuted}
+              style={styles.textArea}
+              textAlignVertical="top"
+              value={value}
+            />
+            {screen.prompts ? (
+              <>
+                <Text style={styles.promptLabel}>Tap to add</Text>
+                <View style={styles.pillWrap}>
+                  {screen.prompts.map((p) => renderPill(p, value.includes(p), () => togglePrompt(p), p))}
+                </View>
+              </>
+            ) : null}
+          </View>
+        );
+      }
+      case "stats":
+        return (
+          <View style={styles.statsWrap}>
+            <View style={styles.statRow}>
+              <Text style={styles.statLabel}>Sex</Text>
+              <View style={styles.sexRow}>
+                {SEX.map((s) =>
+                  renderPill(s.label, form.sex === s.value, () => setField("sex", s.value), s.value),
+                )}
+              </View>
+            </View>
+            {[
+              { label: "Height (in)", key: "height" as const, ph: "70" },
+              { label: "Weight (lb)", key: "currentWeight" as const, ph: "185" },
+              { label: "Age", key: "age" as const, ph: "28" },
+            ].map((stat) => (
+              <View key={stat.key} style={styles.statRow}>
+                <Text style={styles.statLabel}>{stat.label}</Text>
+                <TextInput
+                  keyboardType="numeric"
+                  onChangeText={(t) => setField(stat.key, t.replace(/[^0-9.]/g, ""))}
+                  placeholder={stat.ph}
+                  placeholderTextColor={theme.colors.textMuted}
+                  style={styles.statInput}
+                  value={form[stat.key] as string}
+                />
+              </View>
+            ))}
+            <Text style={styles.statHint}>Sex, weight, height and age set your calorie + protein targets.</Text>
+          </View>
+        );
+      case "pain": {
+        const active = form.painFlags.filter((p) => p !== "none");
+        const noneSelected = form.painFlags.includes("none") || active.length === 0;
+        return (
+          <View>
+            {renderHero(screen, noneSelected && active.length === 0, () => {
+              setPainNone();
+              scheduleAdvance();
+            })}
+            <View style={styles.pillWrap}>
+              {screen.choices!.map((choice) =>
+                renderPill(choice.label, active.includes(choice.value), () => togglePain(choice.value), choice.value),
+              )}
+            </View>
+            {active.map((flag) => (
+              <View key={flag} style={styles.severityBlock}>
+                <Text style={styles.severityTitle}>How serious is the {labelFor(PAIN_FLAGS, flag).toLowerCase()}?</Text>
+                <View style={styles.pillWrap}>
+                  {PAIN_SEVERITY.map((sev) =>
+                    renderPill(
+                      sev.label,
+                      form.painSeverity[flag] === sev.value,
+                      () => setField("painSeverity", { ...form.painSeverity, [flag]: sev.value }),
+                      `${flag}-${sev.value}`,
+                    ),
+                  )}
+                </View>
+              </View>
+            ))}
+          </View>
+        );
+      }
+      case "duo":
+        return (
+          <View style={styles.duoWrap}>
+            <View>
+              <Text style={styles.duoLabel}>Sleep per night</Text>
+              <View style={styles.pillWrap}>
+                {SLEEP.map((s) => renderPill(s.label, form.sleep === s.value, () => setField("sleep", s.value), s.value))}
+              </View>
+            </View>
+            <View>
+              <Text style={styles.duoLabel}>Stress right now</Text>
+              <View style={styles.pillWrap}>
+                {STRESS.map((s) => renderPill(s.label, form.stress === s.value, () => setField("stress", s.value), s.value))}
+              </View>
+            </View>
+          </View>
+        );
+      case "review":
+        return renderReview();
+      default:
+        return null;
+    }
+  };
 
-  const renderHub = () => (
-    <>
-      <Text style={styles.modalTitle}>Edit your questionnaire</Text>
-      <Text style={styles.modalSubtitle}>
-        Jump to any section, update your answers, then submit so your coach can rebuild your
-        program.
-      </Text>
-      <View style={styles.hubList}>
-        {SECTION_HUB.map((section, index) => (
-          <Pressable
-            key={section.label}
-            accessibilityLabel={`Edit ${section.label}`}
-            accessibilityRole="button"
-            disabled={isSubmitting}
-            onPress={() => openSection(index)}
-            style={({ pressed }) => [styles.hubItem, pressed ? styles.hubItemPressed : null]}
-          >
-            <View style={styles.hubIcon}>
-              <Ionicons color={theme.colors.primary} name={section.icon} size={19} />
-            </View>
-            <View style={styles.hubItemCopy}>
-              <Text style={styles.hubItemTitle}>{section.label}</Text>
-              <Text style={styles.hubItemSub}>{section.sub}</Text>
-            </View>
-            <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
-          </Pressable>
+  const renderReview = () => {
+    const val = (choices: Choice[], v: string) => (v ? labelFor(choices, v) : "");
+    const days = form.trainingDays.map((d) => DAY_NAMES[d]).filter(Boolean).join(", ");
+    const painText = form.painFlags
+      .filter((p) => p !== "none")
+      .map((p) => labelFor(PAIN_FLAGS, p) + (form.painSeverity[p] ? ` (${form.painSeverity[p]})` : ""))
+      .join(", ");
+    const stats = [form.height && `${form.height} in`, form.currentWeight && `${form.currentWeight} lb`, form.age && `${form.age} yr`, form.sex && (form.sex === "male" ? "M" : "F")]
+      .filter(Boolean)
+      .join(" · ");
+    const goalText = goalValues.map((g) => labelFor(GOALS, g)).join(", ");
+    const multiText = (choices: Choice[], arr: string[], notes?: string) => {
+      const clean = (arr || []).filter((v) => v !== "none");
+      if (!clean.length && !intakeText(notes ?? "")) return arr?.includes("none") ? "None" : "";
+      return [...clean.map((v) => labelFor(choices, v)), intakeText(notes ?? "")].filter(Boolean).join(", ");
+    };
+
+    const groups: { title: string; rows: { label: string; value: string; id: string }[] }[] = [
+      {
+        title: "The goal",
+        rows: [
+          { label: "Goals", value: goalText, id: "goal" },
+          { label: "Success looks like", value: intakeText(form.goalDetail), id: "goalDetail" },
+          { label: "Timeframe", value: val(TIMEFRAMES, form.goalTimeframe), id: "goalTimeframe" },
+        ],
+      },
+      {
+        title: "Where you're at",
+        rows: [
+          { label: "Experience", value: val(EXPERIENCE, form.experienceLevel), id: "experienceLevel" },
+          { label: "Lately", value: val(RECENT_CONSISTENCY, form.recentConsistency), id: "recentConsistency" },
+          { label: "Intensity", value: val(INTENSITY_COMFORT, form.intensityComfort), id: "intensityComfort" },
+        ],
+      },
+      {
+        title: "Your week",
+        rows: [
+          { label: "Training days", value: days, id: "trainingDays" },
+          { label: "Session length", value: val(SESSION_LENGTH, form.sessionLength), id: "sessionLength" },
+          { label: "Split", value: val(TRAINING_SPLIT, form.currentSplit), id: "currentSplit" },
+          { label: "Keep it?", value: val(KEEP_CURRENT_SPLIT, form.keepCurrentSplit), id: "keepCurrentSplit" },
+          { label: "Equipment", value: multiText(EQUIPMENT, form.equipment), id: "equipment" },
+          { label: "Avoiding", value: multiText(EXERCISES_TO_AVOID, form.exercisesToAvoid), id: "exercisesToAvoid" },
+        ],
+      },
+      {
+        title: "Your body",
+        rows: [
+          { label: "Pain", value: painText, id: "pain" },
+          { label: "Sleep", value: val(SLEEP, form.sleep), id: "recovery" },
+          { label: "Stress", value: val(STRESS, form.stress), id: "recovery" },
+          { label: "Stats", value: stats, id: "stats" },
+          { label: "Weak points", value: multiText(WEAK_POINTS, form.weakPoints), id: "weakPoints" },
+          { label: "Cardio", value: val(CARDIO_PREFERENCE, form.cardioPreference), id: "cardioPreference" },
+        ],
+      },
+      {
+        title: "The fuel",
+        rows: [
+          { label: "Allergies", value: multiText(ALLERGIES, form.allergies, form.allergyNotes), id: "allergies" },
+          { label: "Diet", value: multiText(DIETS, form.dietaryRestrictions, form.dietNotes), id: "dietaryRestrictions" },
+          { label: "Won't eat", value: intakeText(form.foodsAvoid), id: "foodsAvoid" },
+          { label: "Health flags", value: multiText(MEDICAL, form.medicalConditions, form.medicalNotes), id: "medicalConditions" },
+          { label: "Supplements", value: multiText(SUPPS, form.supplements, form.supplementNotes), id: "supplements" },
+          { label: "Notes", value: intakeText(form.extraNotes), id: "extraNotes" },
+        ],
+      },
+    ];
+
+    return (
+      <View style={styles.reviewWrap}>
+        {groups.map((group) => (
+          <View key={group.title} style={styles.reviewGroup}>
+            <Text style={styles.reviewGroupTitle}>{group.title}</Text>
+            {group.rows.map((row, i) => (
+              <Pressable key={`${group.title}-${row.label}-${i}`} onPress={() => jumpTo(row.id)} style={styles.reviewRow}>
+                <Text style={styles.reviewLabel}>{row.label}</Text>
+                <Text style={[styles.reviewValue, row.value ? null : styles.reviewSkipped]} numberOfLines={2}>
+                  {row.value || "Skipped"}
+                </Text>
+                <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={13} />
+              </Pressable>
+            ))}
+          </View>
         ))}
       </View>
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
-    </>
-  );
+    );
+  };
 
-  const renderHubFooter = () => (
-    <View
-      style={[
-        styles.actions,
-        { paddingBottom: Math.max(14, insets.bottom + (Platform.OS === "ios" ? 8 : 0)) },
-      ]}
-    >
-      <View />
-      <Pressable
-        accessibilityLabel="Submit questionnaire updates"
-        accessibilityRole="button"
-        disabled={isSubmitting}
-        onPress={() => void submitFromHub()}
-        style={[styles.continueButton, isSubmitting ? styles.continueButtonDisabled : null]}
-      >
-        {isSubmitting ? <ActivityIndicator color={theme.colors.surface} size="small" /> : null}
-        <Text style={styles.continueButtonText}>
-          {isSubmitting ? "Sending..." : "Submit updates"}
-        </Text>
-        {!isSubmitting ? (
-          <Ionicons color={theme.colors.surface} name="arrow-forward" size={17} />
+  const screen = screens[idx];
+  const questionNumber = questionIndexes.filter((n) => n <= idx).length;
+  const progress =
+    screen.kind === "review" ? 100 : Math.round((questionNumber / Math.max(1, questionTotal)) * 100);
+  const showFooter = ["multi", "days", "text", "stats", "pain", "duo", "review"].includes(screen.kind);
+  const nextLabel = screen.kind === "review" ? `Send to ${coachFirst}` : "Continue";
+
+  const renderFlow = () => {
+    // Welcome
+    if (screen.kind === "welcome") {
+      return (
+        <View style={styles.welcomeWrap}>
+          <View style={styles.glow} pointerEvents="none" />
+          <View style={styles.coachAvatar}>
+            <Ionicons color={theme.colors.background} name="person" size={40} />
+            <View style={styles.coachBadge}>
+              <Ionicons color={theme.colors.background} name="checkmark" size={12} />
+            </View>
+          </View>
+          <Text style={styles.welcomeEyebrow}>YOUR COACH</Text>
+          <Text style={styles.welcomeTitle}>{coachFirst} builds your plan from this.</Text>
+          <View style={styles.welcomeBullets}>
+            {[
+              "Training + nutrition — most answers are one tap",
+              "About 5 minutes, honest answers",
+              "Only your coach sees this",
+            ].map((b) => (
+              <View key={b} style={styles.welcomeBullet}>
+                <View style={styles.welcomeBulletDot} />
+                <Text style={styles.welcomeBulletText}>{b}</Text>
+              </View>
+            ))}
+          </View>
+          <Pressable accessibilityRole="button" onPress={() => go(1)} style={styles.cta}>
+            <Text style={styles.ctaText}>Let's go</Text>
+            <Ionicons color={theme.colors.background} name="arrow-forward" size={17} />
+          </Pressable>
+        </View>
+      );
+    }
+    // Done
+    if (screen.kind === "done") {
+      return (
+        <View style={styles.doneWrap}>
+          <View style={styles.glow} pointerEvents="none" />
+          <View style={styles.doneCheck}>
+            <Ionicons color={theme.colors.background} name="checkmark" size={40} />
+          </View>
+          <Text style={styles.doneTitle}>Sent. {coachFirst} is on it.</Text>
+          <Text style={styles.doneBody}>
+            Your coach reviews this and builds your program — usually within 48 hours.
+          </Text>
+          <View style={styles.donePill}>
+            <Text style={styles.donePillText}>You can edit your answers anytime</Text>
+          </View>
+          <Pressable accessibilityRole="button" onPress={close} style={[styles.cta, styles.doneCta]}>
+            <Text style={styles.ctaText}>Done</Text>
+          </Pressable>
+        </View>
+      );
+    }
+    // Section divider (animated ring pulse)
+    if (screen.kind === "section") {
+      return (
+        <Pressable style={styles.sectionWrap} onPress={() => go(1)} accessibilityRole="button">
+          <View style={styles.sectionRings}>
+            <PulseRing color={hexToRgba(theme.colors.primary, 0.5)} delay={0} size={120} />
+            <PulseRing color={hexToRgba(theme.colors.primary, 0.5)} delay={800} size={120} />
+            <PulseRing color={hexToRgba(theme.colors.primary, 0.5)} delay={1600} size={120} />
+            <View style={styles.sectionNumWrap}>
+              <Text style={styles.sectionNum}>{screen.secNum}</Text>
+            </View>
+          </View>
+          <RiseIn resetKey={screen.id}>
+            <View style={styles.sectionCopy}>
+              <Text style={styles.eyebrow}>{screen.secEyebrow}</Text>
+              <Text style={styles.sectionTitle}>{screen.secTitle}</Text>
+              <Text style={styles.sectionSub}>{screen.secSub}</Text>
+              <View style={styles.sectionTap}>
+                <Text style={styles.sectionTapText}>Tap to continue</Text>
+                <Ionicons color={theme.colors.primary} name="chevron-forward" size={15} />
+              </View>
+            </View>
+          </RiseIn>
+        </Pressable>
+      );
+    }
+    // Question chrome (progress + back + scroll body + footer)
+    return (
+      <View style={styles.flex}>
+        <View style={[styles.progressRow, { paddingTop: insets.top + 10 }]}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => (idx <= 1 ? close() : go(-1))}
+            style={styles.backBtn}
+          >
+            <Ionicons color={theme.colors.textSecondary} name="chevron-back" size={16} />
+          </Pressable>
+          <View style={styles.progressTrack}>
+            <View style={[styles.progressFill, { width: `${progress}%` }]} />
+          </View>
+          <Text style={styles.progressCount}>
+            {screen.kind === "review" ? "✓" : `${questionNumber} / ${questionTotal}`}
+          </Text>
+        </View>
+        <ScrollView
+          contentContainerStyle={styles.scrollBody}
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          style={styles.flex}
+        >
+          <RiseIn resetKey={screen.id}>
+            <Text style={styles.eyebrow}>
+              {screen.kind === "review" ? "FINAL CHECK" : `QUESTION ${String(questionNumber).padStart(2, "0")} / ${questionTotal}`}
+            </Text>
+            <Text style={styles.qTitle}>{screen.title}</Text>
+            {screen.sub ? <Text style={styles.qSub}>{screen.sub}</Text> : null}
+            <View style={styles.qBody}>{renderScreenBody(screen)}</View>
+          </RiseIn>
+        </ScrollView>
+        {error ? <Text style={styles.errorText}>{error}</Text> : null}
+        {showFooter ? (
+          <View style={[styles.footer, { paddingBottom: insets.bottom + 20 }]}>
+            {screen.optional ? (
+              <Pressable accessibilityRole="button" onPress={() => go(1)} style={styles.skipBtn}>
+                <Text style={styles.skipText}>Skip</Text>
+              </Pressable>
+            ) : null}
+            <Pressable
+              accessibilityRole="button"
+              disabled={isSubmitting}
+              onPress={() => void advanceFromFooter()}
+              style={[styles.cta, styles.footerCta, isSubmitting ? styles.ctaDisabled : null]}
+            >
+              {isSubmitting ? <ActivityIndicator color={theme.colors.background} size="small" /> : null}
+              <Text style={styles.ctaText}>{isSubmitting ? "Sending…" : nextLabel}</Text>
+              {!isSubmitting ? <Ionicons color={theme.colors.background} name="arrow-forward" size={16} /> : null}
+            </Pressable>
+          </View>
         ) : null}
-      </Pressable>
-    </View>
-  );
+      </View>
+    );
+  };
 
   const isPlanUpdate = variant === "plan-update";
 
+  // Completed (and not currently editing): the "brief received" card.
   if (completed && !isOpen) {
     return (
       <LinearGradient
-        colors={
-          theme.mode === "dark"
-            ? ["rgba(255, 111, 34, 0.20)", "rgba(255, 111, 34, 0.05)"]
-            : ["rgba(71, 88, 240, 0.14)", "rgba(71, 88, 240, 0.04)"]
-        }
+        colors={[hexToRgba(theme.colors.primary, 0.2), hexToRgba(theme.colors.primary, 0.05)]}
         style={styles.completeCard}
       >
         {isPlanUpdate ? null : (
           <View style={styles.completeIcon}>
-            <Ionicons color={theme.colors.surface} name="checkmark" size={21} />
+            <Ionicons color={theme.colors.background} name="checkmark" size={21} />
           </View>
         )}
         <View style={styles.completeCopy}>
-          <Text style={styles.cardEyebrow}>
-            {isPlanUpdate ? "UPDATE YOUR PLAN" : "BRIEF RECEIVED"}
-          </Text>
+          <Text style={styles.cardEyebrow}>{isPlanUpdate ? "UPDATE YOUR PLAN" : "BRIEF RECEIVED"}</Text>
           <Text style={styles.completeTitle}>
             {isPlanUpdate ? "Need a different direction?" : "Your plan is being prepared"}
           </Text>
@@ -1465,690 +1604,395 @@ export function CoachingIntakeCard({
           </Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={isPlanUpdate ? "Edit questionnaire" : "Edit coaching brief"}
             onPress={() => void openIntake(true)}
             style={({ pressed }) => [styles.editButton, pressed ? styles.editButtonPressed : null]}
           >
             <Ionicons color={theme.colors.primary} name="create-outline" size={16} />
-            <Text style={styles.editButtonText}>
-              {isPlanUpdate ? "Edit questionnaire" : "Update my brief"}
-            </Text>
+            <Text style={styles.editButtonText}>{isPlanUpdate ? "Edit questionnaire" : "Update my brief"}</Text>
           </Pressable>
         </View>
       </LinearGradient>
     );
   }
 
+  const modalContent = (
+    <KeyboardAvoidingView
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      style={styles.modalRoot}
+    >
+      {isLoadingIntake ? (
+        <View style={styles.loadingWrap}>
+          <ActivityIndicator color={theme.colors.primary} size="large" />
+        </View>
+      ) : (
+        renderFlow()
+      )}
+    </KeyboardAvoidingView>
+  );
+
+  // Blocking (mandatory first-time intake): full-screen, no dismiss.
   if (blocking && !completed) {
     return (
-      <Modal
-        animationType="slide"
-        presentationStyle="fullScreen"
-        visible
-        onRequestClose={close}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-          keyboardVerticalOffset={insets.top}
-          style={[styles.modalRoot, styles.modalRootBlocking]}
-        >
-          <View style={[styles.modalSheetBlocking, { paddingTop: insets.top + 12 }]}>
-            <View style={styles.modalHeader}>
-              <View style={styles.modalHeaderCopy}>
-                <Text style={styles.modalEyebrow}>WELCOME</Text>
-                <Text style={styles.blockingTitle}>
-                  Tell {coachName.split(" ")[0] || "your coach"} about you
-                </Text>
-                <Text style={styles.blockingSubtitle}>
-                  Complete this brief so your coach can build your program. About 5 minutes.
-                </Text>
-                <Text style={styles.modalProgress}>Step {step + 1} of 6</Text>
-              </View>
-            </View>
-            {renderProgressRow()}
-            <ScrollView
-              style={styles.modalScroll}
-              contentContainerStyle={styles.modalBodyBlocking}
-              keyboardDismissMode="on-drag"
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-            >
-              {renderStepContent(true)}
-            </ScrollView>
-            {renderFooter()}
-          </View>
-        </KeyboardAvoidingView>
+      <Modal animationType="slide" presentationStyle="fullScreen" visible onRequestClose={() => {}}>
+        {modalContent}
       </Modal>
     );
   }
 
+  // Default: an inline CTA card that opens the flow in a modal.
   return (
     <>
-      {!isOpen ? (
-        <Pressable
-          accessibilityLabel="Start your coaching intake"
-          accessibilityRole="button"
-          onPress={() => void openIntake(false)}
-          style={({ pressed }) => [styles.intakeCard, pressed ? styles.intakeCardPressed : null]}
-        >
+      <Pressable
+        accessibilityLabel="Start your coaching intake"
+        accessibilityRole="button"
+        onPress={() => void openIntake(false)}
+        style={({ pressed }) => [styles.intakeCard, pressed ? styles.intakeCardPressed : null]}
+      >
         <LinearGradient
-          colors={
-            theme.mode === "dark"
-              ? ["rgba(255, 111, 34, 0.24)", "rgba(255, 111, 34, 0.06)"]
-              : ["rgba(71, 88, 240, 0.16)", "rgba(71, 88, 240, 0.05)"]
-          }
+          colors={[hexToRgba(theme.colors.primary, 0.24), hexToRgba(theme.colors.primary, 0.06)]}
           pointerEvents="none"
           style={styles.intakeGlow}
         />
         <View style={styles.intakeTopRow}>
           <View style={styles.intakeIcon}>
-            <Ionicons color={theme.colors.surface} name="clipboard-outline" size={21} />
+            <Ionicons color={theme.colors.background} name="clipboard-outline" size={21} />
           </View>
           <View style={styles.requiredPill}>
             <View style={styles.requiredDot} />
             <Text style={styles.requiredText}>START HERE</Text>
           </View>
         </View>
-        <Text style={styles.cardEyebrow}>YOUR COACHING BRIEF</Text>
-        <Text style={styles.intakeTitle}>Tell {coachName.split(" ")[0] || "your coach"} what you need</Text>
+        <Text style={styles.intakeTitle}>Tell {coachFirst} about you</Text>
         <Text style={styles.intakeBody}>
-          Your goals, schedule, and the details that make your plan yours.
+          Answer a few quick questions so {coachFirst} can build your training + nutrition plan.
         </Text>
-        <View style={styles.intakeFooter}>
-          <Text style={styles.intakeMeta}>6 quick sections · about 5 min</Text>
-          <View style={styles.startButton}>
-            <Text style={styles.startButtonText}>Start brief</Text>
-            <Ionicons color={theme.colors.surface} name="arrow-forward" size={16} />
-          </View>
+        <View style={styles.intakeCtaRow}>
+          <Text style={styles.intakeCtaText}>Start questionnaire</Text>
+          <Ionicons color={theme.colors.primary} name="arrow-forward" size={16} />
         </View>
       </Pressable>
-      ) : null}
-
-      <Modal animationType="slide" transparent visible={isOpen} onRequestClose={close}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-          keyboardVerticalOffset={insets.top}
-          style={styles.modalRoot}
-        >
-          <View style={[styles.modalSheet, { height: sheetHeight }]}>
-            <View style={styles.modalHeader}>
-              <View style={styles.modalHeaderCopy}>
-                <Text style={styles.modalEyebrow}>COACHING BRIEF</Text>
-                <Text style={styles.modalProgress}>
-                  {showHub ? "6 sections" : `Step ${step + 1} of 6`}
-                </Text>
-              </View>
-              <Pressable
-                accessibilityLabel="Close coaching intake"
-                accessibilityRole="button"
-                disabled={isSubmitting}
-                hitSlop={8}
-                onPress={close}
-                style={styles.closeButton}
-              >
-                <Ionicons color={theme.colors.textMuted} name="close" size={21} />
-              </Pressable>
-            </View>
-            {showHub ? null : renderProgressRow()}
-            <ScrollView
-              style={styles.modalScroll}
-              contentContainerStyle={styles.modalBody}
-              keyboardDismissMode="on-drag"
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-            >
-              {showHub ? renderHub() : renderStepContent(false)}
-            </ScrollView>
-            {showHub ? renderHubFooter() : renderFooter()}
-          </View>
-        </KeyboardAvoidingView>
+      <Modal animationType="slide" presentationStyle="fullScreen" visible={isOpen} onRequestClose={close}>
+        {modalContent}
       </Modal>
     </>
   );
 }
 
-const createStyles = (theme: ReturnType<typeof getTheme>) =>
-  StyleSheet.create({
-    intakeCard: {
-      borderRadius: 24,
-      padding: 18,
-      gap: 9,
-      overflow: "hidden",
-      borderWidth: 1,
-      borderColor:
-        theme.mode === "dark" ? "rgba(255, 111, 34, 0.40)" : "rgba(71, 88, 240, 0.24)",
-      backgroundColor: theme.colors.surface,
-      ...theme.shadows.card,
-    },
-    intakeCardPressed: { opacity: 0.9, transform: [{ scale: 0.992 }] },
-    intakeGlow: { ...StyleSheet.absoluteFillObject, borderRadius: 24 },
-    intakeTopRow: {
-      flexDirection: "row",
-      justifyContent: "space-between",
-      alignItems: "center",
-    },
-    intakeIcon: {
-      height: 42,
-      width: 42,
-      borderRadius: 14,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: theme.colors.primary,
-      ...theme.shadows.primary,
-    },
-    requiredPill: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-      borderRadius: 999,
-      paddingHorizontal: 10,
-      paddingVertical: 6,
-      backgroundColor:
-        theme.mode === "dark" ? "rgba(255, 255, 255, 0.08)" : "rgba(18, 18, 18, 0.06)",
-    },
-    requiredDot: {
-      width: 6,
-      height: 6,
-      borderRadius: 3,
-      backgroundColor: theme.colors.primary,
-    },
-    requiredText: {
-      color: theme.colors.textMuted,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      fontSize: 10,
-      letterSpacing: 0.75,
-    },
-    cardEyebrow: {
-      color: theme.colors.primary,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      fontSize: 10,
-      letterSpacing: 1.15,
-    },
-    intakeTitle: {
-      color: theme.colors.textPrimary,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      fontSize: 22,
-      lineHeight: 25,
-      letterSpacing: -0.7,
-    },
-    intakeBody: {
-      color: theme.colors.textSecondary,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-      fontSize: 13,
-      lineHeight: 18,
-    },
-    intakeFooter: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      gap: 10,
-      marginTop: 3,
-    },
-    intakeMeta: {
-      flex: 1,
-      color: theme.colors.textMuted,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
-      fontSize: 11,
-    },
-    startButton: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 5,
-      borderRadius: 14,
-      paddingHorizontal: 12,
-      paddingVertical: 9,
-      backgroundColor: theme.colors.primary,
-    },
-    startButtonText: {
-      color: theme.colors.surface,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      fontSize: 12,
-    },
-    completeCard: {
-      borderRadius: 24,
-      padding: 18,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 13,
-      borderWidth: 1,
-      borderColor:
-        theme.mode === "dark" ? "rgba(255, 111, 34, 0.32)" : "rgba(71, 88, 240, 0.22)",
-    },
-    completeIcon: {
-      width: 42,
-      height: 42,
-      borderRadius: 14,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: theme.colors.primary,
-      ...theme.shadows.primary,
-    },
-    completeCopy: { flex: 1, gap: 2 },
-    completeTitle: {
-      color: theme.colors.textPrimary,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      fontSize: 17,
-      letterSpacing: -0.3,
-    },
-    completeBody: {
-      fontFamily: F.regular,
-      fontSize: 14,
-      lineHeight: 20,
-      color: theme.colors.textSecondary,
-    },
-    editButton: {
-      marginTop: 14,
-      alignSelf: "flex-end",
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-      borderRadius: 999,
-      paddingHorizontal: 12,
-      paddingVertical: 8,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    editButtonPressed: { opacity: 0.88 },
-    editButtonText: {
-      fontFamily: F.semiBold,
-      fontSize: 13,
-      color: theme.colors.primary,
-    },
-    modalRootBlocking: {
-      backgroundColor: theme.colors.background,
-    },
-    modalSheetBlocking: {
-      flex: 1,
-      flexDirection: "column",
-      borderTopLeftRadius: 0,
-      borderTopRightRadius: 0,
-      backgroundColor: theme.colors.background,
-    },
-    blockingTitle: {
-      fontFamily: F.display,
-      fontSize: 28,
-      lineHeight: 32,
-      color: theme.colors.textPrimary,
-      marginTop: 6,
-    },
-    blockingSubtitle: {
-      fontFamily: F.regular,
-      fontSize: 14,
-      lineHeight: 20,
-      color: theme.colors.textSecondary,
-      marginTop: 8,
-      marginBottom: 4,
-    },
-    stepHint: {
-      color: theme.colors.textSecondary,
-      fontFamily: F.regular,
-      fontSize: 14,
-      lineHeight: 20,
-      marginTop: 4,
-    },
-    loadingWrap: {
-      flex: 1,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    modalRoot: {
-      flex: 1,
-      justifyContent: "flex-end",
-      backgroundColor: theme.colors.overlay,
-    },
-    modalSheet: {
-      width: "100%",
-      flexDirection: "column",
-      borderTopLeftRadius: 30,
-      borderTopRightRadius: 30,
-      backgroundColor: theme.colors.background,
-      paddingTop: 20,
-      borderWidth: 1,
-      borderBottomWidth: 0,
-      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
-    },
-    modalScroll: {
-      flex: 1,
-    },
-    modalHeader: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      gap: 12,
-      paddingHorizontal: 20,
-    },
-    modalHeaderCopy: { gap: 2 },
-    modalEyebrow: {
-      color: theme.colors.primary,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      fontSize: 10,
-      letterSpacing: 1.2,
-    },
-    modalProgress: {
-      color: theme.colors.textPrimary,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      fontSize: 14,
-    },
-    closeButton: {
+function createStyles(theme: ReturnType<typeof getTheme>) {
+  const c = theme.colors;
+  return StyleSheet.create({
+    flex: { flex: 1 },
+    modalRoot: { flex: 1, backgroundColor: c.background },
+    loadingWrap: { flex: 1, alignItems: "center", justifyContent: "center" },
+
+    // ── shared question chrome ──
+    eyebrow: { fontFamily: F.bold, fontSize: 11, letterSpacing: 2, color: c.primaryBright },
+    qTitle: { fontFamily: F.display, fontSize: 30, lineHeight: 34, color: c.textPrimary, marginTop: 8 },
+    qSub: { fontFamily: F.medium, fontSize: 14, lineHeight: 20, color: c.textMuted, marginTop: 10 },
+    qBody: { marginTop: 24 },
+    scrollBody: { paddingHorizontal: 24, paddingTop: 22, paddingBottom: 24, flexGrow: 1, justifyContent: "center" },
+
+    progressRow: { flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 20 },
+    backBtn: {
       width: 36,
       height: 36,
+      borderRadius: 18,
+      backgroundColor: c.surfaceMuted,
       alignItems: "center",
       justifyContent: "center",
+    },
+    progressTrack: { flex: 1, height: 4, borderRadius: 999, backgroundColor: c.surfaceMuted, overflow: "hidden" },
+    progressFill: { height: "100%", borderRadius: 999, backgroundColor: c.primary },
+    progressCount: { fontFamily: F.bold, fontSize: 12, color: c.textMuted },
+
+    // ── option rows ──
+    optList: { gap: 10 },
+    optRow: {
+      backgroundColor: c.surface,
       borderRadius: 18,
-      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      paddingVertical: 15,
+      paddingHorizontal: 16,
     },
-    progressRow: {
-      flexDirection: "row",
-      gap: 5,
-      paddingHorizontal: 20,
-      marginTop: 12,
-      marginBottom: 4,
+    optRowBig: { paddingVertical: 19, paddingHorizontal: 18, borderRadius: 20 },
+    optRowSelected: { borderColor: c.primary, backgroundColor: hexToRgba(c.primary, 0.14) },
+    optRowTop: { flexDirection: "row", alignItems: "center", gap: 10 },
+    optText: { flex: 1, fontFamily: F.bold, fontSize: 16, lineHeight: 21, color: c.textPrimary },
+    optTextBig: { flex: 1, fontFamily: F.display, fontSize: 19, lineHeight: 24, color: c.textPrimary },
+    optTextSelected: { color: c.primarySoftText },
+    optMeta: { fontFamily: F.bold, fontSize: 10.5, letterSpacing: 0.8, textTransform: "uppercase", color: c.textMuted },
+    optMetaSelected: { color: c.primaryBright },
+    dotsRow: { flexDirection: "row", gap: 4 },
+    dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "rgba(255,255,255,0.10)" },
+    dotOn: { backgroundColor: c.primary },
+    barTrack: { height: 4, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.07)", overflow: "hidden", marginTop: 10 },
+    barFill: { height: "100%", borderRadius: 999, backgroundColor: hexToRgba(c.primary, 0.4) },
+    barFillOn: { backgroundColor: c.primary },
+    multiNote: { fontFamily: F.bold, fontSize: 13, color: c.primaryBright, marginTop: 14 },
+
+    // ── pills ──
+    pillWrap: { flexDirection: "row", flexWrap: "wrap", gap: 9 },
+    pill: {
+      minHeight: 46,
+      justifyContent: "center",
+      borderRadius: 14,
+      paddingVertical: 11,
+      paddingHorizontal: 15,
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
     },
-    progressSegment: {
-      flex: 1,
-      height: 4,
-      borderRadius: 999,
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    progressSegmentActive: { backgroundColor: theme.colors.primary },
-    modalBody: {
-      paddingHorizontal: 20,
-      paddingTop: 22,
-      paddingBottom: 22,
-      gap: 0,
-    },
-    modalBodyBlocking: {
-      paddingHorizontal: 20,
-      paddingTop: 12,
-      paddingBottom: 16,
-      gap: 0,
-    },
-    modalTitle: {
-      color: theme.colors.textPrimary,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      fontSize: 25,
-      marginTop: 8,
-      lineHeight: 29,
-      letterSpacing: -0.9,
-    },
-    modalSubtitle: {
-      color: theme.colors.textSecondary,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-      fontSize: 14,
-      lineHeight: 20,
-      marginTop: 8,
-    },
-    questions: { gap: 14, marginTop: 10 },
-    addFocusButton: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-      alignSelf: "flex-start",
-      paddingVertical: 8,
-      paddingHorizontal: 12,
-      borderRadius: 10,
-      backgroundColor:
-        theme.mode === "dark" ? "rgba(255, 111, 34, 0.08)" : "rgba(71, 88, 240, 0.06)",
-    },
-    addFocusButtonPressed: { opacity: 0.7 },
-    addFocusText: {
-      color: theme.colors.primary,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
-      fontSize: 13,
-    },
-    hubList: { gap: 6, marginTop: 18, marginBottom: 12 },
-    hubItem: {
+    pillSelected: { backgroundColor: hexToRgba(c.primary, 0.18), borderColor: c.primary },
+    pillText: { fontFamily: F.bold, fontSize: 14, color: c.textSecondary },
+    pillTextSelected: { color: c.primaryBright },
+
+    // ── hero card ──
+    hero: {
       flexDirection: "row",
       alignItems: "center",
       gap: 14,
-      borderRadius: 16,
-      paddingVertical: 12,
-      paddingHorizontal: 12,
-      backgroundColor:
-        theme.mode === "dark" ? "rgba(255, 255, 255, 0.04)" : theme.colors.surface,
+      padding: 18,
+      borderRadius: 20,
+      borderWidth: 1,
+      borderColor: c.border,
     },
-    hubItemPressed: {
-      opacity: 0.9,
-      backgroundColor:
-        theme.mode === "dark" ? "rgba(255, 255, 255, 0.07)" : theme.colors.surfaceMuted,
-    },
-    hubIcon: {
-      width: 36,
-      height: 36,
-      borderRadius: 11,
+    heroSelected: { borderColor: c.primary },
+    heroCopy: { flex: 1 },
+    heroTitle: { fontFamily: F.display, fontSize: 21, lineHeight: 25, color: c.textPrimary },
+    heroTitleSelected: { color: c.primarySoftText },
+    heroSub: { fontFamily: F.medium, fontSize: 13, lineHeight: 18, color: c.textMuted, marginTop: 4 },
+    heroCheck: {
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      borderWidth: 2,
+      borderColor: c.border,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor:
-        theme.mode === "dark" ? "rgba(255, 111, 34, 0.10)" : "rgba(71, 88, 240, 0.08)",
     },
-    hubItemCopy: { flex: 1, gap: 2 },
-    hubItemTitle: {
-      color: theme.colors.textPrimary,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
-      fontSize: 15,
-      letterSpacing: -0.2,
-    },
-    hubItemSub: {
-      color: theme.colors.textMuted,
-      fontFamily: F.regular,
-      fontSize: 12.5,
-      lineHeight: 17,
-    },
-    questionSectionFlat: {
-      gap: 8,
-    },
-    questionSection: {
-      borderRadius: 18,
-      padding: 14,
-      gap: 10,
-      backgroundColor: theme.colors.surface,
+    heroCheckOn: { backgroundColor: c.primary, borderColor: c.primary },
+    heroDivider: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 18, marginBottom: 16 },
+    heroDividerLine: { flex: 1, height: 1, backgroundColor: c.borderSoft },
+    heroDividerText: { fontFamily: F.bold, fontSize: 10.5, letterSpacing: 1.5, textTransform: "uppercase", color: c.textMuted },
+
+    // ── days ──
+    daysRow: { flexDirection: "row", gap: 7 },
+    dayCell: {
+      flex: 1,
+      aspectRatio: 1,
+      borderRadius: 21,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: c.surface,
       borderWidth: 1,
-      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "rgba(18, 18, 18, 0.06)",
+      borderColor: c.borderSoft,
     },
-    questionHeader: {
+    dayCellOn: { backgroundColor: c.primary, borderColor: c.primary },
+    dayText: { fontFamily: F.black, fontSize: 14, color: c.textSecondary },
+    dayTextOn: { color: c.background },
+    daysCount: { flexDirection: "row", alignItems: "baseline", gap: 14, marginTop: 34 },
+    daysNum: { fontFamily: F.display, fontSize: 88, lineHeight: 82, color: c.primary },
+    daysCopy: { flexShrink: 1, gap: 5 },
+    daysUnit: { fontFamily: F.display, fontSize: 21, color: c.textPrimary },
+    daysNote: { fontFamily: F.medium, fontSize: 13, lineHeight: 18, color: c.textMuted },
+
+    // ── text ──
+    textArea: {
+      minHeight: 140,
+      borderRadius: 18,
+      padding: 16,
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      color: c.textPrimary,
+      fontFamily: F.medium,
+      fontSize: 16,
+      lineHeight: 23,
+    },
+    textAreaShort: { minHeight: 84, marginTop: 14, fontSize: 15 },
+    promptLabel: { fontFamily: F.bold, fontSize: 10.5, letterSpacing: 1.5, textTransform: "uppercase", color: c.textMuted, marginTop: 16, marginBottom: 10 },
+
+    // ── stats ──
+    statsWrap: { gap: 14 },
+    statRow: {
       flexDirection: "row",
       alignItems: "center",
-      justifyContent: "space-between",
-      gap: 8,
+      gap: 14,
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      borderRadius: 18,
+      paddingVertical: 8,
+      paddingHorizontal: 16,
+      minHeight: 60,
     },
-    question: {
-      flex: 1,
-      color: theme.colors.textPrimary,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      fontSize: 15,
-      lineHeight: 20,
+    statLabel: { flex: 1, fontFamily: F.bold, fontSize: 12, letterSpacing: 0.6, textTransform: "uppercase", color: c.textMuted },
+    statInput: { minWidth: 90, textAlign: "right", color: c.textPrimary, fontFamily: F.black, fontSize: 22 },
+    sexRow: { flexDirection: "row", gap: 8 },
+    statHint: { fontFamily: F.medium, fontSize: 12, lineHeight: 17, color: c.textMuted, marginTop: 2 },
+
+    // ── severity / duo ──
+    severityBlock: { marginTop: 18, gap: 9 },
+    severityTitle: { fontFamily: F.bold, fontSize: 13, color: c.textPrimary },
+    duoWrap: { gap: 24 },
+    duoLabel: { fontFamily: F.bold, fontSize: 13, letterSpacing: 0.4, textTransform: "uppercase", color: c.textMuted, marginBottom: 10 },
+
+    // ── section divider ──
+    sectionWrap: { flex: 1, justifyContent: "center", paddingHorizontal: 32, paddingBottom: 40 },
+    sectionRings: { height: 130, alignItems: "center", justifyContent: "center", marginBottom: 24 },
+    sectionNumWrap: {
+      width: 64,
+      height: 64,
+      borderRadius: 32,
+      backgroundColor: c.primary,
+      alignItems: "center",
+      justifyContent: "center",
     },
-    optionalTag: {
-      color: theme.colors.textMuted,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
-      fontSize: 10,
-      letterSpacing: 0.6,
-      textTransform: "uppercase",
-      paddingHorizontal: 8,
-      paddingVertical: 3,
+    sectionNum: { fontFamily: F.display, fontSize: 22, color: c.background },
+    sectionCopy: { gap: 0 },
+    sectionTitle: { fontFamily: F.display, fontSize: 32, lineHeight: 37, color: c.textPrimary, marginTop: 10 },
+    sectionSub: { fontFamily: F.medium, fontSize: 14.5, lineHeight: 21, color: c.textMuted, marginTop: 12 },
+    sectionTap: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 26 },
+    sectionTapText: { fontFamily: F.black, fontSize: 14, color: c.primary },
+
+    // ── welcome ──
+    welcomeWrap: { flex: 1, justifyContent: "flex-end", paddingHorizontal: 24, paddingBottom: 40, paddingTop: 80 },
+    glow: {
+      position: "absolute",
+      top: -60,
+      left: -80,
+      width: 360,
+      height: 360,
+      borderRadius: 180,
+      backgroundColor: hexToRgba(theme.colors.primary, 0.12),
+    },
+    coachAvatar: {
+      width: 104,
+      height: 104,
+      borderRadius: 52,
+      backgroundColor: c.surfaceStrong,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    coachBadge: {
+      position: "absolute",
+      right: 2,
+      bottom: 2,
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      backgroundColor: c.primary,
+      borderWidth: 3,
+      borderColor: c.background,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    welcomeEyebrow: { fontFamily: F.bold, fontSize: 11, letterSpacing: 2, color: c.primaryBright, marginTop: 22 },
+    welcomeTitle: { fontFamily: F.display, fontSize: 34, lineHeight: 38, color: c.textPrimary, marginTop: 8 },
+    welcomeBullets: { gap: 12, marginTop: 22 },
+    welcomeBullet: { flexDirection: "row", alignItems: "center", gap: 10 },
+    welcomeBulletDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: c.primary },
+    welcomeBulletText: { flex: 1, fontFamily: F.medium, fontSize: 14, color: c.textSecondary },
+
+    // ── done ──
+    doneWrap: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 32, paddingBottom: 40 },
+    doneCheck: {
+      width: 88,
+      height: 88,
+      borderRadius: 44,
+      backgroundColor: c.primary,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    doneTitle: { fontFamily: F.display, fontSize: 32, lineHeight: 36, color: c.textPrimary, marginTop: 28, textAlign: "center" },
+    doneBody: { fontFamily: F.medium, fontSize: 15, lineHeight: 22, color: c.textSecondary, marginTop: 12, textAlign: "center" },
+    donePill: {
+      marginTop: 22,
+      paddingVertical: 10,
+      paddingHorizontal: 16,
       borderRadius: 999,
-      backgroundColor:
-        theme.mode === "dark" ? "rgba(255, 255, 255, 0.07)" : "rgba(18, 18, 18, 0.05)",
-      overflow: "hidden",
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
     },
-    questionHint: {
-      color: theme.colors.textMuted,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-      fontSize: 12,
-      lineHeight: 16,
-      marginTop: -5,
+    donePillText: { fontFamily: F.medium, fontSize: 13, color: c.textMuted },
+
+    // ── CTA button ──
+    cta: {
+      marginTop: 26,
+      height: 56,
+      borderRadius: 18,
+      backgroundColor: c.primary,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      ...theme.shadows.primary,
     },
-    choiceGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-    choiceList: { gap: 8 },
-    choice: {
+    doneCta: { alignSelf: "stretch" },
+    ctaText: { fontFamily: F.black, fontSize: 16, color: c.background },
+    ctaDisabled: { opacity: 0.7 },
+
+    // ── footer ──
+    footer: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 24, paddingTop: 14 },
+    footerCta: { flex: 1, height: 52, marginTop: 0, borderRadius: 17 },
+    skipBtn: { paddingHorizontal: 10, minHeight: 52, justifyContent: "center" },
+    skipText: { fontFamily: F.bold, fontSize: 14, color: c.textMuted },
+    errorText: { fontFamily: F.medium, fontSize: 13, color: c.error, paddingHorizontal: 24, paddingTop: 6 },
+
+    // ── review ──
+    reviewWrap: { gap: 14 },
+    reviewGroup: { backgroundColor: c.surface, borderWidth: 1, borderColor: c.borderSoft, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 6 },
+    reviewGroupTitle: { fontFamily: F.black, fontSize: 11, letterSpacing: 1.2, textTransform: "uppercase", color: c.textMuted, paddingTop: 12, paddingBottom: 4 },
+    reviewRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 11, borderTopWidth: 1, borderTopColor: c.borderSoft },
+    reviewLabel: { fontFamily: F.medium, fontSize: 13, color: c.textMuted },
+    reviewValue: { flex: 1, textAlign: "right", fontFamily: F.bold, fontSize: 13, lineHeight: 18, color: c.textPrimary },
+    reviewSkipped: { fontFamily: F.medium, color: c.textMuted },
+
+    // ── completed card (unchanged behavior) ──
+    completeCard: { flexDirection: "row", gap: 13, borderRadius: 24, padding: 18, borderWidth: 1, borderColor: hexToRgba(theme.colors.primary, 0.32) },
+    completeIcon: { width: 42, height: 42, borderRadius: 14, backgroundColor: c.primary, alignItems: "center", justifyContent: "center", ...theme.shadows.primary },
+    completeCopy: { flex: 1, gap: 2 },
+    cardEyebrow: { fontFamily: F.bold, fontSize: 10, letterSpacing: 1.15, color: c.primary },
+    completeTitle: { fontFamily: F.black, fontSize: 17, letterSpacing: -0.3, color: c.textPrimary },
+    completeBody: { fontFamily: F.regular, fontSize: 14, lineHeight: 20, color: c.textSecondary },
+    editButton: {
+      marginTop: 14,
+      alignSelf: "flex-start",
       flexDirection: "row",
       alignItems: "center",
       gap: 6,
-      minHeight: 42,
-      borderRadius: 12,
-      paddingHorizontal: 13,
-      paddingVertical: 9,
-      backgroundColor: theme.colors.surfaceMuted,
+      borderRadius: 999,
+      paddingVertical: 8,
+      paddingHorizontal: 12,
       borderWidth: 1,
-      borderColor: "transparent",
+      borderColor: c.borderSoft,
+      backgroundColor: c.surfaceMuted,
     },
-    choiceRow: {
-      alignSelf: "stretch",
-      gap: 10,
-      minHeight: 48,
-      paddingHorizontal: 14,
-    },
-    choiceCompact: {
-      minWidth: 44,
-      minHeight: 44,
-      paddingHorizontal: 0,
-      paddingVertical: 0,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    choiceCompactText: {
-      textAlign: "center",
-      fontSize: 14,
-    },
-    radioOuter: {
-      width: 18,
-      height: 18,
-      borderRadius: 9,
-      borderWidth: 2,
-      borderColor: theme.colors.textMuted,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    radioOuterSelected: { borderColor: theme.colors.primary },
-    radioInner: {
-      width: 8,
-      height: 8,
-      borderRadius: 4,
-      backgroundColor: theme.colors.primary,
-    },
-    choiceSelected: {
-      backgroundColor:
-        theme.mode === "dark" ? "rgba(255, 111, 34, 0.18)" : "rgba(71, 88, 240, 0.12)",
-      borderColor: theme.colors.primary,
-    },
-    choicePressed: { opacity: 0.78 },
-    choiceText: {
-      color: theme.colors.textSecondary,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
-      fontSize: 13,
-      flexShrink: 1,
-    },
-    choiceSelectedText: {
-      color: theme.colors.primary,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      fontSize: 13,
-    },
-    statRow: { flexDirection: "row", gap: 10 },
-    statField: { flex: 1, gap: 6 },
-    statLabel: {
-      color: theme.colors.textMuted,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
-      fontSize: 11,
-      letterSpacing: 0.4,
-      textTransform: "uppercase",
-    },
-    field: {
-      minHeight: 48,
-      borderRadius: 15,
-      paddingHorizontal: 14,
-      paddingVertical: 12,
-      backgroundColor: theme.colors.surfaceMuted,
-      color: theme.colors.textPrimary,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-      fontSize: 14,
+    editButtonPressed: { opacity: 0.7 },
+    editButtonText: { fontFamily: F.medium, fontSize: 13, color: c.primary },
+
+    // ── inline CTA card (closed state) ──
+    intakeCard: {
+      borderRadius: 24,
+      padding: 20,
+      backgroundColor: c.surface,
       borderWidth: 1,
-      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
+      borderColor: c.borderSoft,
+      overflow: "hidden",
+      ...theme.shadows.card,
     },
-    fieldMultiline: { minHeight: 86 },
-    fieldPlaceholder: { color: theme.colors.textMuted },
-    errorTextInline: {
-      color: theme.colors.error,
-      fontFamily: F.semiBold,
-      fontSize: 13,
-      lineHeight: 18,
-      paddingHorizontal: 20,
-      paddingBottom: 8,
-    },
-    errorText: {
-      color: theme.colors.error,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
-      fontSize: 13,
-      lineHeight: 18,
-      padding: 12,
-      borderRadius: 14,
-      backgroundColor: theme.colors.errorSoft,
-    },
-    footerWrap: {
-      flexShrink: 0,
-      borderTopWidth: 1,
-      borderTopColor: theme.mode === "dark" ? theme.colors.borderSoft : "rgba(18, 18, 18, 0.08)",
-    },
-    actions: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      gap: 12,
-      flexShrink: 0,
-      paddingHorizontal: 20,
-      paddingTop: 12,
-      paddingBottom: Platform.OS === "ios" ? 28 : 18,
-    },
-    backButton: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 5,
-      paddingHorizontal: 8,
-      minHeight: 48,
-    },
-    backButtonText: {
-      color: theme.colors.textPrimary,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      fontSize: 14,
-    },
-    continueButton: {
-      minHeight: 50,
-      borderRadius: 16,
-      paddingHorizontal: 17,
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 7,
-      backgroundColor: theme.colors.primary,
-      ...theme.shadows.primary,
-    },
-    continueButtonDisabled: { opacity: 0.75 },
-    continueButtonText: {
-      color: theme.colors.surface,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      fontSize: 14,
-    },
+    intakeCardPressed: { opacity: 0.9 },
+    intakeGlow: { position: "absolute", top: -40, right: -40, width: 200, height: 200, borderRadius: 100 },
+    intakeTopRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+    intakeIcon: { width: 42, height: 42, borderRadius: 14, backgroundColor: c.primary, alignItems: "center", justifyContent: "center" },
+    requiredPill: { flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 999, paddingVertical: 5, paddingHorizontal: 10, backgroundColor: hexToRgba(theme.colors.primary, 0.14) },
+    requiredDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: c.primary },
+    requiredText: { fontFamily: F.bold, fontSize: 10, letterSpacing: 1, color: c.primaryBright },
+    intakeTitle: { fontFamily: F.display, fontSize: 22, color: c.textPrimary, marginTop: 16 },
+    intakeBody: { fontFamily: F.medium, fontSize: 14, lineHeight: 20, color: c.textSecondary, marginTop: 8 },
+    intakeCtaRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 16 },
+    intakeCtaText: { fontFamily: F.black, fontSize: 15, color: c.primary },
   });
+}

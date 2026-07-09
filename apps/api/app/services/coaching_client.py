@@ -8,11 +8,14 @@ check-in) that the coach dashboard already reads.
 
 from __future__ import annotations
 
+import logging
 from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from app.services.coaching_db import get_coaching_supabase
 from app.services import client_training_profile, coaching_plan_delivery, coaching_programs
+
+logger = logging.getLogger(__name__)
 
 CLIENT_COLS = (
     "id, coach_id, name, preferred_name, email, status, tier, profile_id, "
@@ -950,6 +953,29 @@ def _build_intake_response(client_id: str, body: Dict[str, Any]) -> Dict[str, An
         if key in incoming_extra and incoming_extra[key] not in (None, "", [], {})
     }
 
+    # Body stats (height/weight/age/sex) arrive nested under extra.body_data from
+    # the mobile intake. Mirror them onto the dedicated columns so the diet math
+    # and coach displays read them directly (sex is required for the BMR term).
+    body_data = incoming_extra.get("body_data") if isinstance(incoming_extra.get("body_data"), dict) else {}
+
+    def _num(value: Any) -> Optional[float]:
+        try:
+            n = float(value)
+        except (TypeError, ValueError):
+            return None
+        return n if n > 0 else None
+
+    age = _num(body_data.get("age"))
+    height_in = _num(body_data.get("height_inches"))
+    weight_lbs = _num(body_data.get("weight_lbs"))
+    sex_raw = str(body_data.get("sex") or "").strip().lower()
+    sex = sex_raw if sex_raw in {"male", "female"} else None
+
+    # "The Fuel" nutrition intake. dietary_restrictions doubles as the structured
+    # food_restrictions column; foods_avoid maps to the food_dislikes column.
+    dietary_restrictions = clean_list(incoming_extra.get("dietary_restrictions"), limit=20)
+    foods_avoid = str(incoming_extra.get("foods_avoid") or "").strip()[:1000]
+
     return {
         "client_id": client_id,
         "goals": [primary_goal],
@@ -959,10 +985,14 @@ def _build_intake_response(client_id: str, body: Dict[str, Any]) -> Dict[str, An
         "sessions_per_week": len(training_days) or None,
         "experience_level": experience_level,
         "injuries": injuries or None,
-        "food_restrictions": [food_restrictions] if food_restrictions else [],
-        "food_dislikes": None,
+        "food_restrictions": dietary_restrictions or ([food_restrictions] if food_restrictions else []),
+        "food_dislikes": foods_avoid or None,
         "schedule_notes": None,
         "motivation": goal_detail,
+        "age": int(age) if age is not None else None,
+        "sex": sex,
+        "height_in": height_in,
+        "weight_lbs": weight_lbs,
         "extra": {
             "goal_detail": goal_detail,
             "goal_timeframe": goal_timeframe,
@@ -1151,6 +1181,16 @@ def submit_intake(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
     )
 
     _maybe_queue_plan_for_client(profile_id, client, stored_intake, is_update=is_update)
+
+    # Recompute the client's diet (calories + macros) from their fresh body stats
+    # and goal so it's ready in their Nutrition tab and the coach's Diet view.
+    # Skips clients whose targets a coach has manually pinned.
+    try:
+        from app.services import coaching_nutrition_service
+
+        coaching_nutrition_service.recompute_targets(str(client["id"]), client=client)
+    except Exception as exc:  # noqa: BLE001 - diet refresh must not fail the intake save
+        logger.warning("nutrition recompute after intake failed for %s: %s", client.get("id"), exc)
 
     delivery = coaching_plan_delivery.get_plan_delivery(client["id"])
     return {

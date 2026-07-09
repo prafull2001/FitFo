@@ -48,6 +48,10 @@ PROFILE_EXTRA_KEYS: tuple[str, ...] = (
     # Preference fields the dynamic program builder reads.
     "preferred_exercises", "disliked_exercises", "body_focus_areas",
     "motivation", "goal_detail",
+    # Nutrition intake ("The Fuel" section) — feeds the diet + coach Diet view.
+    "allergies", "allergy_notes", "dietary_restrictions", "diet_notes",
+    "foods_avoid", "medical_conditions", "medical_notes",
+    "supplements", "supplement_notes",
 )
 
 _CONSISTENCY_VALUES = {

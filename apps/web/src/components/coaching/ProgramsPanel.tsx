@@ -2321,7 +2321,7 @@ function BuildStep(props: {
                         }}
                         onDrop={(e) => e.preventDefault()}
                         className={`grid grid-cols-1 gap-2 sm:grid-cols-[22px_minmax(0,1fr)_66px_66px_minmax(0,1.3fr)_30px] sm:items-center ${
-                          conflict ? "rounded-xl bg-amber-500/5 ring-1 ring-amber-500/25 px-2 py-1.5" : ""
+                          conflict ? "rounded-xl bg-red-500/5 ring-1 ring-red-500/35 px-2 py-1.5" : ""
                         }`}
                       >
                         <button
@@ -2415,8 +2415,8 @@ function BuildStep(props: {
                         </button>
                       </div>
                       {conflict ? (
-                        <p className="flex items-start gap-1.5 pl-1 text-[12px] leading-snug text-amber-300/95 sm:pl-7">
-                          <AlertTriangle size={13} className="mt-0.5 shrink-0" />
+                        <p className="flex items-start gap-1.5 pl-1 text-[12px] leading-snug text-red-300 sm:pl-7">
+                          <AlertTriangle size={13} className="mt-0.5 shrink-0 text-red-400" />
                           <span>{conflict}</span>
                         </p>
                       ) : null}

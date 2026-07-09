@@ -313,6 +313,10 @@ export interface NutritionTargets {
   water_oz?: number | null;
   steps?: number | null;
   meals_per_day?: number | null;
+  /** Diet phase derived from the client's goal: cut / maintain / bulk. */
+  goal_tier?: "cut" | "maintain" | "bulk" | null;
+  /** Estimated maintenance calories (target = maintenance ± 500 by tier). */
+  maintenance_calories?: number | null;
 }
 
 export interface NutritionLogEntry {

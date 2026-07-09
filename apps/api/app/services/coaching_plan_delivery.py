@@ -209,15 +209,24 @@ def build_context_snapshot(
         except ValueError:
             continue
 
+    # The coaching intake collects its own body stats (incl. biological sex, which
+    # onboarding may lack); prefer those over onboarding so the diet math uses the
+    # numbers the client entered for their coach.
+    _intake_extra_body = intake.get("extra") if isinstance(intake.get("extra"), dict) else {}
+    intake_body = (
+        _intake_extra_body.get("body_data")
+        if isinstance(_intake_extra_body.get("body_data"), dict)
+        else {}
+    )
     public_profile = {
         "name": profile.get("full_name"),
         "username": profile.get("username"),
-        "age": onboarding.get("age"),
+        "age": intake_body.get("age") or onboarding.get("age"),
         "birth_date": onboarding.get("birth_date"),
-        "sex": onboarding.get("sex"),
-        "height_inches": onboarding.get("height_inches"),
+        "sex": intake_body.get("sex") or onboarding.get("sex"),
+        "height_inches": intake_body.get("height_inches") or onboarding.get("height_inches"),
         "onboarding_weight_lbs": onboarding.get("weight_lbs"),
-        "current_weight_lbs": _latest_weight(weights),
+        "current_weight_lbs": intake_body.get("weight_lbs") or _latest_weight(weights),
         "goals": _as_list(onboarding.get("goals")),
         "experience_level": onboarding.get("experience_level"),
         "training_split": onboarding.get("training_split"),
@@ -517,8 +526,9 @@ def _nutrition_fallback(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], st
     profile = snapshot.get("profile") if isinstance(snapshot.get("profile"), dict) else {}
     intake = snapshot.get("intake") if isinstance(snapshot.get("intake"), dict) else {}
 
-    # Calories + protein come from the shared nutrition math (Mifflin-St Jeor BMR
-    # × training-frequency multiplier, shifted by goal; protein at 0.9 g/lb).
+    # Calories + macros come from the shared diet math (Mifflin-St Jeor BMR ×
+    # 1.465 maintenance, shifted +/-500 by the goal's cut/maintain/bulk tier;
+    # protein 0.9 g/lb, fat 0.3 g/lb, carbs fill the rest).
     ctp_profile = ctp.build_client_training_profile(snapshot)
     est = nutrition.estimate_targets_for_profile(ctp_profile)
 
@@ -528,12 +538,10 @@ def _nutrition_fallback(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], st
             weight_lbs = 170.0
     except (TypeError, ValueError):
         weight_lbs = 170.0
-    weight_kg = weight_lbs / nutrition.LB_PER_KG
     calories = est.target_calories
     protein = est.protein_g
-    # Fat/carbs round out the macros around the calorie + protein targets.
-    fat = round(max(45, weight_kg * 0.7))
-    carbs = round(max(80, (calories - protein * 4 - fat * 9) / 4))
+    fat = est.fat_g
+    carbs = est.carbs_g
     restrictions = ", ".join(_as_list(intake.get("food_restrictions"))) or "none noted"
     targets = {
         "calories": calories,
@@ -543,6 +551,7 @@ def _nutrition_fallback(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], st
         "water_oz": round(max(70, weight_lbs * 0.5)),
         "bmr": est.bmr,
         "maintenance_calories": est.maintenance_calories,
+        "goal_tier": est.tier,
         "activity_multiplier": est.activity_multiplier,
         "source": "fitfo_safe_fallback",
     }
@@ -550,10 +559,10 @@ def _nutrition_fallback(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], st
 
 ## Daily starting targets
 
-- **Calories:** about {calories} kcal ({est.calorie_delta:+d} kcal vs an estimated {est.maintenance_calories} kcal maintenance)
+- **Calories:** about {calories} kcal — a {est.tier} ({est.calorie_delta:+d} kcal vs an estimated {est.maintenance_calories} kcal maintenance)
 - **Protein:** {protein} g (about {nutrition.PROTEIN_G_PER_LB:g} g per lb of bodyweight)
 - **Carbohydrates:** {carbs} g
-- **Fat:** {fat} g
+- **Fat:** {fat} g (about {nutrition.FAT_G_PER_LB:g} g per lb of bodyweight)
 - **Water:** {targets['water_oz']} oz
 
 ## Simple meal structure

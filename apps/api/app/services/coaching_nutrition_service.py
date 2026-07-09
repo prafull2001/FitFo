@@ -100,12 +100,18 @@ def _read_targets_row(client_id: str) -> Optional[Dict[str, Any]]:
     return rows[0] if rows else None
 
 
-def _compute_targets(client_id: str, client: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+def _compute_targets(
+    client_id: str,
+    client: Mapping[str, Any],
+    *,
+    tier: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
     """Compute daily targets from the client's intake snapshot.
 
-    Prefers fitfo-planner's ``/goals`` (single source of truth when deployed),
-    and falls back to the shared local Mifflin-St Jeor math otherwise so the
-    tab always has numbers to show.
+    Uses the shared diet math as the single source of truth: Mifflin-St Jeor BMR
+    × 1.465 maintenance, shifted ±500 by the goal's cut/maintain/bulk tier;
+    protein 0.9 g/lb, fat 0.3 g/lb, carbohydrate fills the rest. ``tier`` pins a
+    coach-chosen cut/maintain/bulk instead of the goal-derived default.
     """
     profile_id = client.get("profile_id")
     intake_row = _latest_intake_row(client_id)
@@ -113,6 +119,7 @@ def _compute_targets(client_id: str, client: Mapping[str, Any]) -> Optional[Dict
         return None
 
     from app.services import coaching_client
+    from app.services import coaching_nutrition as nutrition
 
     intake = coaching_client._intake_dict_from_row(intake_row, dict(client))
     snapshot = coaching_plan_delivery.build_context_snapshot(
@@ -120,45 +127,27 @@ def _compute_targets(client_id: str, client: Mapping[str, Any]) -> Optional[Dict
     )
     meals_per_day = _meals_per_day_from_intake(intake_row)
 
-    # Local math is the safe default and also feeds the goals body for planner.
-    fallback_targets, _ = coaching_plan_delivery._nutrition_fallback(snapshot)
+    ctp_profile = coaching_plan_delivery.ctp.build_client_training_profile(snapshot)
+    est = nutrition.estimate_targets_for_profile(ctp_profile, tier=tier)
 
-    targets = dict(fallback_targets)
-    if fitfo_planner.is_configured():
-        try:
-            profile = coaching_plan_delivery.ctp.build_client_training_profile(snapshot)
-            body = {
-                "weight_lbs": (profile.body_data or {}).get("weight_lbs"),
-                "height_inches": (profile.body_data or {}).get("height_inches"),
-                "age": (profile.body_data or {}).get("age"),
-                "sex": (profile.body_data or {}).get("sex"),
-                "days_per_week": profile.days_per_week,
-                "goal": profile.goal,
-            }
-            remote = fitfo_planner.compute_goals(
-                client_id=str(client_id), body=body, meals_per_day=meals_per_day
-            )
-            if remote:
-                targets = {
-                    "calories": remote.get("calories"),
-                    "protein_g": remote.get("protein_g"),
-                    "carbs_g": remote.get("carbs_g"),
-                    "fat_g": remote.get("fat_g"),
-                    "water_oz": remote.get("water_oz") or fallback_targets.get("water_oz"),
-                    "source": "fitfo_planner",
-                }
-        except fitfo_planner.PlannerError as exc:
-            _LOG.info("fitfo-planner goals failed for %s, using local math: %s", client_id, exc)
+    try:
+        weight_lbs = float((ctp_profile.body_data or {}).get("weight_lbs") or 0)
+    except (TypeError, ValueError):
+        weight_lbs = 0.0
+    water_oz = round(max(70.0, weight_lbs * 0.5)) if weight_lbs > 0 else 64
 
     return {
         "client_id": client_id,
-        "calories": _as_int(targets.get("calories")),
-        "protein_g": _as_int(targets.get("protein_g")),
-        "carbs_g": _as_int(targets.get("carbs_g")),
-        "fat_g": _as_int(targets.get("fat_g")),
-        "water_oz": _as_int(targets.get("water_oz")) or 64,
+        "calories": est.target_calories,
+        "protein_g": est.protein_g,
+        "carbs_g": est.carbs_g,
+        "fat_g": est.fat_g,
+        "water_oz": water_oz,
         "steps": _DEFAULT_STEPS,
         "meals_per_day": meals_per_day,
+        "goal_tier": est.tier,
+        "maintenance_calories": est.maintenance_calories,
+        "bmr": est.bmr,
     }
 
 
@@ -167,6 +156,42 @@ def _as_int(value: Any) -> Optional[int]:
         return int(round(float(value)))
     except (TypeError, ValueError):
         return None
+
+
+def _persist_targets(
+    client_id: str,
+    computed: Mapping[str, Any],
+    *,
+    source: str,
+    existing: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Upsert a computed targets row, preserving a coach's free-text approach."""
+    payload: Dict[str, Any] = {
+        "client_id": client_id,
+        "calories": computed["calories"],
+        "protein_g": computed["protein_g"],
+        "carbs_g": computed["carbs_g"],
+        "fat_g": computed["fat_g"],
+        "water_oz": computed["water_oz"],
+        "steps": computed["steps"],
+        "meals_per_day": computed["meals_per_day"],
+        "goal_tier": computed.get("goal_tier"),
+        "maintenance_calories": computed.get("maintenance_calories"),
+        "bmr": computed.get("bmr"),
+        "source": source,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    if existing and existing.get("approach") is not None:
+        payload.setdefault("approach", existing.get("approach"))
+    try:
+        res = get_coaching_supabase().table("coaching_nutrition_targets").upsert(
+            payload, on_conflict="client_id"
+        ).execute()
+        if res.data:
+            return res.data[0]
+    except Exception as exc:  # noqa: BLE001 - reads must not fail on a write hiccup
+        _LOG.warning("failed to persist nutrition targets for %s: %s", client_id, exc)
+    return {**payload}
 
 
 def ensure_targets(client_id: str, *, client: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, Any]]:
@@ -181,28 +206,40 @@ def ensure_targets(client_id: str, *, client: Optional[Mapping[str, Any]] = None
     computed = _compute_targets(client_id, resolved)
     if not computed or not computed.get("calories"):
         return existing
+    return _persist_targets(client_id, computed, source="auto", existing=existing)
 
-    supa = get_coaching_supabase()
-    payload = {
-        "client_id": client_id,
-        "calories": computed["calories"],
-        "protein_g": computed["protein_g"],
-        "carbs_g": computed["carbs_g"],
-        "fat_g": computed["fat_g"],
-        "water_oz": computed["water_oz"],
-        "steps": computed["steps"],
-        "meals_per_day": computed["meals_per_day"],
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-    }
-    try:
-        res = supa.table("coaching_nutrition_targets").upsert(
-            payload, on_conflict="client_id"
-        ).execute()
-        if res.data:
-            return res.data[0]
-    except Exception as exc:  # noqa: BLE001 - reads must not fail on a write hiccup
-        _LOG.warning("failed to persist nutrition targets for %s: %s", client_id, exc)
-    return {**payload}
+
+def recompute_targets(
+    client_id: str,
+    *,
+    tier: Optional[str] = None,
+    force: bool = False,
+    source: str = "auto",
+    client: Optional[Mapping[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
+    """Recompute + persist daily targets from the latest intake.
+
+    Called when a client (re)submits their intake so the diet reflects their
+    current body stats + goal. Manually adjusted rows (``source`` of ``coach`` or
+    ``manual``) are left untouched unless ``force`` is set or an explicit ``tier``
+    override is requested (a coach changing the cut/maintain/bulk tier).
+    """
+    existing = _read_targets_row(client_id)
+    if (
+        not force
+        and tier is None
+        and existing
+        and str(existing.get("source") or "auto") in {"manual", "coach"}
+    ):
+        return existing
+
+    resolved = client or _client_by_id(client_id)
+    if not resolved:
+        return existing
+    computed = _compute_targets(client_id, resolved, tier=tier)
+    if not computed or not computed.get("calories"):
+        return existing
+    return _persist_targets(client_id, computed, source=source, existing=existing)
 
 
 def _water_for_date(client_id: str, the_date: str) -> Dict[str, int]:
@@ -361,10 +398,13 @@ def list_common_foods(*, limit: int = 20) -> List[Dict[str, Any]]:
     return [_serialize_food(item) for item in NUTRITION_STAPLES[:limit]]
 
 
-def update_targets(client_id: str, patch: Mapping[str, Any]) -> Dict[str, Any]:
+def update_targets(client_id: str, patch: Mapping[str, Any], *, source: str = "manual") -> Dict[str, Any]:
     existing = ensure_targets(client_id) or {}
     payload: Dict[str, Any] = {
         "client_id": client_id,
+        # A manual edit (client or coach) pins the row so an intake re-submit
+        # won't recompute over it.
+        "source": source,
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     for key in ("calories", "protein_g", "carbs_g", "fat_g", "water_oz", "steps", "meals_per_day"):
@@ -372,6 +412,8 @@ def update_targets(client_id: str, patch: Mapping[str, Any]) -> Dict[str, Any]:
             value = _as_int(patch[key])
             if value is not None and value >= 0:
                 payload[key] = value
+    if patch.get("goal_tier") in ("cut", "maintain", "bulk"):
+        payload["goal_tier"] = patch["goal_tier"]
     merged = {**existing, **payload}
     res = get_coaching_supabase().table("coaching_nutrition_targets").upsert(
         merged, on_conflict="client_id"
@@ -484,6 +526,8 @@ def get_client_nutrition(client_id: str, *, on_date: Optional[str] = None) -> Di
             "fat_g": targets.get("fat_g"),
             "water_oz": targets.get("water_oz"),
             "steps": targets.get("steps"),
+            "goal_tier": targets.get("goal_tier"),
+            "maintenance_calories": targets.get("maintenance_calories"),
         } if targets else None,
         "meals_per_day": targets.get("meals_per_day"),
         "meal_plan": meal_plan,
@@ -632,3 +676,130 @@ def store_meal_plan_result(client_id: str, result: Mapping[str, Any]) -> bool:
     except Exception as exc:  # noqa: BLE001
         _LOG.warning("failed to store meal plan for %s: %s", client_id, exc)
         return False
+
+
+# ── Coach-facing diet view ────────────────────────────────────────────────
+# The coach's Diet tab in the program editor: read a client's computed macros +
+# cut/maintain/bulk anchors and the dietary constraints they entered at intake,
+# and let the coach pin a tier or override the numbers.
+
+def _verify_coach_owns_client(coach_id: str, client_id: str) -> Dict[str, Any]:
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_clients")
+        .select("id, coach_id, profile_id, name, preferred_name, status")
+        .eq("id", client_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not rows:
+        raise LookupError("client_not_found")
+    row = rows[0]
+    if str(row.get("coach_id") or "") != str(coach_id):
+        raise PermissionError("not_your_client")
+    return row
+
+
+def _diet_constraints_from_intake(intake_row: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+    """Pull the client's dietary picture out of their latest intake row."""
+    if not intake_row:
+        return {}
+    extra = intake_row.get("extra") if isinstance(intake_row.get("extra"), dict) else {}
+
+    def _clean(value: Any) -> List[str]:
+        if not isinstance(value, list):
+            return []
+        out: List[str] = []
+        for item in value:
+            token = str(item).strip()
+            if token and token.lower() != "none" and token not in out:
+                out.append(token)
+        return out
+
+    def _text(*values: Any) -> Optional[str]:
+        for value in values:
+            token = str(value or "").strip()
+            if token:
+                return token
+        return None
+
+    return {
+        "allergies": _clean(extra.get("allergies")),
+        "allergy_notes": _text(extra.get("allergy_notes")),
+        "dietary_restrictions": _clean(extra.get("dietary_restrictions")) or _clean(intake_row.get("food_restrictions")),
+        "diet_notes": _text(extra.get("diet_notes")),
+        "foods_avoid": _text(extra.get("foods_avoid"), intake_row.get("food_dislikes")),
+        "medical_conditions": _clean(extra.get("medical_conditions")),
+        "medical_notes": _text(extra.get("medical_notes")),
+        "supplements": _clean(extra.get("supplements")),
+        "supplement_notes": _text(extra.get("supplement_notes")),
+        "sex": intake_row.get("sex"),
+        "age": intake_row.get("age"),
+        "height_in": intake_row.get("height_in"),
+        "weight_lbs": intake_row.get("weight_lbs"),
+        "primary_goal": intake_row.get("primary_goal"),
+    }
+
+
+def get_coach_client_diet(coach_id: str, client_id: str) -> Dict[str, Any]:
+    """The coach's Diet view for one client."""
+    client = _verify_coach_owns_client(coach_id, client_id)
+    targets = ensure_targets(client_id, client=client) or {}
+    intake_row = _latest_intake_row(client_id)
+
+    maintenance = _as_int(targets.get("maintenance_calories"))
+    return {
+        "client_id": client_id,
+        "targets": {
+            "calories": targets.get("calories"),
+            "protein_g": targets.get("protein_g"),
+            "carbs_g": targets.get("carbs_g"),
+            "fat_g": targets.get("fat_g"),
+            "water_oz": targets.get("water_oz"),
+            "steps": targets.get("steps"),
+            "meals_per_day": targets.get("meals_per_day"),
+        },
+        "goal_tier": targets.get("goal_tier") or "maintain",
+        "maintenance_calories": maintenance,
+        "bmr": _as_int(targets.get("bmr")),
+        "cut_calories": (maintenance - 500) if maintenance else None,
+        "bulk_calories": (maintenance + 500) if maintenance else None,
+        "source": targets.get("source") or "auto",
+        "constraints": _diet_constraints_from_intake(intake_row),
+    }
+
+
+def set_coach_client_diet(
+    coach_id: str,
+    client_id: str,
+    *,
+    tier: Optional[str] = None,
+    calories: Optional[int] = None,
+    protein_g: Optional[int] = None,
+    carbs_g: Optional[int] = None,
+    fat_g: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Coach adjusts a client's diet: pin the cut/maintain/bulk tier (recomputes
+    the macro split) and/or override explicit macro numbers. All coach edits pin
+    the row so a later intake re-submit won't recompute over them."""
+    client = _verify_coach_owns_client(coach_id, client_id)
+
+    if tier in ("cut", "maintain", "bulk"):
+        recompute_targets(client_id, tier=tier, force=True, source="coach", client=client)
+
+    macro_patch = {
+        key: value
+        for key, value in {
+            "calories": calories,
+            "protein_g": protein_g,
+            "carbs_g": carbs_g,
+            "fat_g": fat_g,
+        }.items()
+        if value is not None
+    }
+    if macro_patch:
+        update_targets(client_id, macro_patch, source="coach")
+
+    return get_coach_client_diet(coach_id, client_id)

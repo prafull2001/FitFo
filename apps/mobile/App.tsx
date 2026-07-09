@@ -9659,6 +9659,7 @@ export default function App() {
                       onStartWorkout={handleOpenAddWorkout}
                       profile={currentUser}
                       themeMode={themeMode}
+                      variant="modal"
                     />
                   </View>
                 ) : null}
@@ -10109,6 +10110,7 @@ export default function App() {
             onStartWorkout={handleOpenAddWorkout}
             profile={currentUser}
             themeMode={themeMode}
+            variant="modal"
           />
         </HubQuickAccessModal>
       ) : null}

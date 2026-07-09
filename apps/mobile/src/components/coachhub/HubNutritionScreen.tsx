@@ -291,7 +291,12 @@ export function HubNutritionScreen({
                   {num(totals.calories)}
                   <Text style={s.heroTarget}> / {num(targets.calories)}</Text>
                 </Text>
-                <Text style={s.heroLabel}>calories</Text>
+                <Text style={s.heroLabel}>
+                  calories
+                  {targets.goal_tier
+                    ? ` · ${targets.goal_tier === "cut" ? "Cut" : targets.goal_tier === "bulk" ? "Bulk" : "Maintain"} phase`
+                    : ""}
+                </Text>
               </View>
               <Pressable onPress={() => setGoalsOpen(true)} style={s.editGoalsBtn}>
                 <Ionicons color={c.primary} name="options-outline" size={16} />
