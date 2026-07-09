@@ -6,6 +6,8 @@ resolve the linked coaching data and accept the client's write-backs.
 """
 
 
+from typing import Any, Dict, List, Optional
+
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
