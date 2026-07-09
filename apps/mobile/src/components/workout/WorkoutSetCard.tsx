@@ -23,6 +23,7 @@ import { resolveActiveSetCueLines } from "../../lib/exerciseFormCues";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
 import type { SuggestedNextSet } from "../../lib/suggestedNextSet";
+import { WarmUpIcon } from "./WarmUpIcon";
 
 const C = darkColors;
 const SWIPE_THRESHOLD = 110;
@@ -281,7 +282,7 @@ export default function WorkoutSetCard({
                         style={styles.headerIconBtn}
                         hitSlop={8}
                       >
-                        <Ionicons color={C.primary} name="flame-outline" size={18} />
+                        <WarmUpIcon color={C.primary} size={18} />
                       </Pressable>
                     ) : null}
                     <Pressable

@@ -116,15 +116,22 @@ export function ProfileScreen({
     [effectiveWorkouts],
   );
 
-  const streakDays = useCurrentUserStreak(accessToken, effectiveWorkouts, userId);
+  const { streakDays, isLoading: streakLoading } = useCurrentUserStreak(
+    accessToken,
+    effectiveWorkouts,
+    userId,
+  );
 
   const profileStats = useMemo(() => {
     if (effectiveWorkoutsError) {
       return [{ key: "streak", label: "Streak", value: "-" }];
     }
+    if (streakLoading && accessToken) {
+      return [{ key: "streak", label: "Streak", value: "—" }];
+    }
 
     return [{ key: "streak", label: "Streak", value: String(streakDays) }];
-  }, [streakDays, effectiveWorkoutsError]);
+  }, [accessToken, effectiveWorkoutsError, streakDays, streakLoading]);
 
   const coachingCommunity = useMemo(() => {
     if (!coachingMe?.linked) {
@@ -288,18 +295,12 @@ export function ProfileScreen({
             {effectiveWorkoutsError ? (
               <Text style={styles.tabMeta}>Workout history unavailable right now.</Text>
             ) : (
-              <Text style={styles.tabMeta}>
-                {contributionGraph.totalDays} active{" "}
-                {contributionGraph.totalDays === 1 ? "day" : "days"}
-              </Text>
-            )}
-            {!effectiveWorkoutsError ? (
               <WorkoutContributionGraph
                 graph={contributionGraph}
                 themeMode={themeMode}
                 variant="plain"
               />
-            ) : null}
+            )}
           </View>
         ) : null}
 

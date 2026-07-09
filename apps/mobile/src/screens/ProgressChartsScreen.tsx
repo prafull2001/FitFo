@@ -2859,7 +2859,7 @@ export function ProgressChartsScreen({
 }: ProgressChartsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
   const topInset = useScreenTopInset(24);
-  const streakDays = useCurrentUserStreak(
+  const { streakDays, isLoading: streakLoading } = useCurrentUserStreak(
     accessToken,
     completedWorkouts,
     profile.id,
@@ -2911,7 +2911,10 @@ export function ProgressChartsScreen({
     return count + getCompletedWorkoutSetCount(workout.exercises);
   }, 0);
   const consistencyStats = [
-    { label: "DAY STREAK", value: `${streakDays}` },
+    {
+      label: "DAY STREAK",
+      value: streakLoading && accessToken ? "—" : `${streakDays}`,
+    },
     { label: "SESSIONS", value: `${filteredWorkouts.length}` },
     { label: "TOTAL SETS", value: `${totalSets}` },
   ];

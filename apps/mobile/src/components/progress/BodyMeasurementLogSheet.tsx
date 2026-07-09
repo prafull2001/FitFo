@@ -38,7 +38,7 @@ interface BodyMeasurementLogSheetProps {
   completedWorkoutCount?: number;
 }
 
-const METRICS: BodyProgressMetric[] = ["weight", "waist", "bmi"];
+const METRICS: BodyProgressMetric[] = ["weight", "bmi"];
 
 function parseOptionalNumber(raw: string): number | null {
   const trimmed = raw.trim();
@@ -56,7 +56,7 @@ export function BodyMeasurementLogSheet({
   isSubmitting = false,
   heightInches = null,
   latestWeightLbs = null,
-  latestWaistIn = null,
+  latestWaistIn: _latestWaistIn = null,
   goals = [],
   themeMode = "light",
   isCheckinPrompt = false,
@@ -67,7 +67,6 @@ export function BodyMeasurementLogSheet({
   const styles = createStyles(theme, insets.bottom);
 
   const [weightInput, setWeightInput] = useState("");
-  const [waistInput, setWaistInput] = useState("");
   const [goalInputs, setGoalInputs] = useState<Record<BodyProgressMetric, string>>({
     weight: "",
     waist: "",
@@ -96,18 +95,16 @@ export function BodyMeasurementLogSheet({
       return;
     }
     setWeightInput(latestWeightLbs != null ? String(latestWeightLbs) : "");
-    setWaistInput(latestWaistIn != null ? String(latestWaistIn) : "");
     setGoalInputs({
       weight: goalMap.weight ? String(goalMap.weight.target_value) : "",
-      waist: goalMap.waist ? String(goalMap.waist.target_value) : "",
+      waist: "",
       bmi: goalMap.bmi ? String(goalMap.bmi.target_value) : "",
     });
     setError(null);
-  }, [visible, latestWeightLbs, latestWaistIn, goalMap]);
+  }, [visible, latestWeightLbs, goalMap]);
 
   const handleSave = async () => {
     const weightLbs = parseOptionalNumber(weightInput);
-    const waistIn = parseOptionalNumber(waistInput);
     const goalPayload: Partial<Record<BodyProgressMetric, number | null>> = {};
 
     for (const metric of METRICS) {
@@ -126,7 +123,7 @@ export function BodyMeasurementLogSheet({
       goalPayload[metric] = value;
     }
 
-    if (weightLbs == null && waistIn == null && Object.keys(goalPayload).length === 0) {
+    if (weightLbs == null && Object.keys(goalPayload).length === 0) {
       setError("Log at least one measurement or update a goal.");
       return;
     }
@@ -135,7 +132,6 @@ export function BodyMeasurementLogSheet({
     try {
       await onSubmit({
         weightLbs,
-        waistIn,
         goals: goalPayload,
       });
       onDismiss();
@@ -177,7 +173,7 @@ export function BodyMeasurementLogSheet({
             </Text>
             <Text style={styles.body}>
               {isCheckinPrompt
-                ? `You've logged ${completedWorkoutCount} workouts. Update weight, waist, or BMI so your trends stay accurate.`
+                ? `You've logged ${completedWorkoutCount} workouts. Update weight or BMI so your trends stay accurate.`
                 : "Track the metrics you care about. We'll chart them over time and show goal progress."}
             </Text>
 
@@ -190,18 +186,6 @@ export function BodyMeasurementLogSheet({
                 placeholderTextColor={theme.colors.textMuted}
                 style={styles.input}
                 value={weightInput}
-              />
-            </View>
-
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Waist (in)</Text>
-              <TextInput
-                keyboardType="decimal-pad"
-                onChangeText={setWaistInput}
-                placeholder={latestWaistIn != null ? String(latestWaistIn) : "e.g. 32"}
-                placeholderTextColor={theme.colors.textMuted}
-                style={styles.input}
-                value={waistInput}
               />
             </View>
 
@@ -222,11 +206,7 @@ export function BodyMeasurementLogSheet({
             {METRICS.map((metric) => (
               <View key={metric} style={styles.fieldGroup}>
                 <Text style={styles.fieldLabel}>
-                  {metric === "weight"
-                    ? "Target weight (lbs)"
-                    : metric === "waist"
-                      ? "Target waist (in)"
-                      : "Target BMI"}
+                  {metric === "weight" ? "Target weight (lbs)" : "Target BMI"}
                 </Text>
                 <TextInput
                   keyboardType="decimal-pad"

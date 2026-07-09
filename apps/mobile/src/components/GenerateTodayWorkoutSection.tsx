@@ -258,7 +258,7 @@ const createStyles = (
 
   return StyleSheet.create({
     sectionCard: {
-      gap: isHero ? 20 : isCompact ? 10 : 16,
+      gap: isHero ? 16 : isCompact ? 10 : 16,
     },
     focusStrip: {
       gap: isHero ? 10 : isCompact ? 6 : 8,
@@ -301,7 +301,7 @@ const createStyles = (
       borderTopRightRadius: isHero ? 0 : isCompact ? 10 : 20,
       borderWidth: isHero ? 0 : 1,
       borderColor: theme.colors.borderSoft,
-      gap: isHero ? 18 : isCompact ? 10 : 12,
+      gap: isHero ? 14 : isCompact ? 10 : 12,
       padding: isHero ? 0 : isCompact ? 12 : 14,
     },
     previewHeader: {
@@ -343,7 +343,7 @@ const createStyles = (
       opacity: 0.85,
     },
     exerciseList: {
-      gap: isHero ? 12 : 8,
+      gap: isHero ? 10 : 8,
     },
     exerciseRow: {
       flexDirection: "row",
@@ -381,7 +381,7 @@ const createStyles = (
       fontWeight: "600",
     },
     startButton: {
-      marginTop: isHero ? 4 : 0,
+      marginTop: isHero ? 6 : 0,
       minHeight: isHero ? 52 : 48,
       borderRadius: 14,
       alignItems: "center",

@@ -18,20 +18,35 @@ import {
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { CoachActionsMenu } from "@/components/admin/CoachActionsMenu";
 import { CoachApplicationsSection } from "@/components/admin/CoachApplicationsSection";
+import { CoachingSubscribersSection } from "@/components/admin/CoachingSubscribersSection";
+import { CreatorsSection } from "@/components/admin/CreatorsSection";
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return coachAdminApi<T>(path, init);
 }
 
-type CoachingTab = "coaches" | "applications";
+type CoachingTab = "coaches" | "applications" | "subscribers" | "creators";
+
+function parseCoachingTab(search: string): CoachingTab {
+  const tab = new URLSearchParams(search).get("tab");
+  if (tab === "applications") return "applications";
+  if (tab === "subscribers") return "subscribers";
+  if (tab === "creators") return "creators";
+  return "coaches";
+}
+
+function coachingTabHref(tab: CoachingTab): string {
+  if (tab === "applications") return "/admin/coaching?tab=applications";
+  if (tab === "subscribers") return "/admin/coaching?tab=subscribers";
+  if (tab === "creators") return "/admin/coaching?tab=creators";
+  return "/admin/coaching";
+}
 
 export default function AdminCoachingPage() {
   const router = useRouter();
   const [tab, setTab] = useState<CoachingTab>(() => {
     if (typeof window === "undefined") return "coaches";
-    return new URLSearchParams(window.location.search).get("tab") === "applications"
-      ? "applications"
-      : "coaches";
+    return parseCoachingTab(window.location.search);
   });
   const [coaches, setCoaches] = useState<CoachSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -316,6 +331,8 @@ export default function AdminCoachingPage() {
             [
               { id: "coaches", label: "Coaches" },
               { id: "applications", label: "Applications" },
+              { id: "subscribers", label: "Subscribers" },
+              { id: "creators", label: "Creators" },
             ] as { id: CoachingTab; label: string }[]
           ).map((t) => (
             <button
@@ -323,9 +340,7 @@ export default function AdminCoachingPage() {
               type="button"
               onClick={() => {
                 setTab(t.id);
-                const url =
-                  t.id === "applications" ? "/admin/coaching?tab=applications" : "/admin/coaching";
-                window.history.replaceState(null, "", url);
+                window.history.replaceState(null, "", coachingTabHref(t.id));
               }}
               className={`rounded-lg px-4 py-1.5 transition ${
                 tab === t.id
@@ -341,6 +356,14 @@ export default function AdminCoachingPage() {
         {tab === "applications" ? (
           <div className="mt-6 pb-10">
             <CoachApplicationsSection />
+          </div>
+        ) : tab === "subscribers" ? (
+          <div className="mt-6 pb-10">
+            <CoachingSubscribersSection />
+          </div>
+        ) : tab === "creators" ? (
+          <div className="mt-6 pb-10">
+            <CreatorsSection />
           </div>
         ) : (
           <>

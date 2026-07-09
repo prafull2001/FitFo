@@ -1956,6 +1956,7 @@ export interface NutritionTargetsInput {
   fat_g?: number;
   water_oz?: number;
   steps?: number;
+  goal_tier?: "cut" | "maintain" | "bulk";
 }
 
 export async function updateClientNutritionTargets(
@@ -2031,6 +2032,44 @@ export async function askNutritionAi(
       body: JSON.stringify({ message, mode }),
     },
   );
+}
+
+export async function transcribeNutritionSpeech(
+  accessToken: string,
+  audioUri: string,
+  mimeType = "audio/m4a",
+): Promise<{ text: string }> {
+  const type = mimeType.trim() || "audio/m4a";
+  const ext = type.includes("wav") ? "wav" : type.includes("mpeg") ? "mp3" : "m4a";
+  const form = new FormData();
+  form.append("audio", {
+    uri: audioUri,
+    name: `nutrition-meal.${ext}`,
+    type,
+  } as unknown as Blob);
+
+  const API_BASE = process.env.EXPO_PUBLIC_API_URL || "http://localhost:8000";
+  const response = await fetch(`${API_BASE}/coaching/client/nutrition/transcribe`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}` },
+    body: form,
+  });
+
+  if (!response.ok) {
+    const bodyText = await response.text().catch(() => "");
+    let message = `Something went wrong (${response.status}). Please try again.`;
+    try {
+      const parsed = JSON.parse(bodyText) as { detail?: unknown };
+      if (typeof parsed.detail === "string" && parsed.detail.trim()) {
+        message = parsed.detail.trim();
+      }
+    } catch {
+      // keep default
+    }
+    throw new ApiError(response.status, message);
+  }
+
+  return (await response.json()) as { text: string };
 }
 
 export async function fetchLiftLatestSnapshot(

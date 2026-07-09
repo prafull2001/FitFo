@@ -22,6 +22,7 @@ import {
 } from "@/lib/vcOutreachNamedPresets";
 
 const API = "/api/admin/vc-outreach";
+const PREVIEW_INBOX = "arjunpkulkarni@gmail.com";
 
 const SEGMENT_LABELS: Record<string, string> = {
   warm: "Warm / angels",
@@ -197,6 +198,7 @@ export default function AdminVcOutreachPage() {
   const [openvcBusy, setOpenvcBusy] = useState(false);
   const [openvcResult, setOpenvcResult] = useState<OpenvcImportResult | null>(null);
   const [confirm, setConfirm] = useState<PendingConfirm | null>(null);
+  const [previewNotice, setPreviewNotice] = useState<string | null>(null);
   const [pipelineRefreshKey, setPipelineRefreshKey] = useState(0);
 
   const bumpPipeline = useCallback(() => {
@@ -341,6 +343,36 @@ export default function AdminVcOutreachPage() {
       setBusy(false);
     }
   }, [apiTemplateStale, bumpPipeline, load]);
+
+  const sendPreviewEmail = useCallback(async () => {
+    if (apiTemplateStale) {
+      setError(
+        "The API is still on an old email template. Redeploy the API before sending.",
+      );
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setPreviewNotice(null);
+    try {
+      const res = await fetch(`${API}?action=test`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...payload, to: PREVIEW_INBOX }),
+      });
+      const json = (await res.json()) as { detail?: string; ok?: boolean };
+      if (!res.ok) {
+        throw new Error(json.detail || `Preview send failed (${res.status}).`);
+      }
+      setPreviewNotice(
+        `Preview sent to ${PREVIEW_INBOX}. Subject is prefixed with [TEST].`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Preview send failed.");
+    } finally {
+      setBusy(false);
+    }
+  }, [apiTemplateStale, payload]);
 
   const cancelSend = useCallback(async () => {
     setBusy(true);
@@ -567,45 +599,61 @@ export default function AdminVcOutreachPage() {
                   /day. When the list runs dry it scrapes more from Apollo (Track A:
                   micro / pre-seed funds for $250K–$750K checks; Track B: strategic
                   angels and operators for $25K–$100K checks) and keeps going every day
-                  until everyone is emailed. No CC.
+                  until everyone is emailed. No CC. Use Preview to send one [TEST]
+                  email to {PREVIEW_INBOX} before starting autopilot.
                 </p>
               </div>
-              {status.autopilot?.enabled ? (
-                <button
-                  type="button"
-                  disabled={busy}
-                  className="h-11 shrink-0 rounded-lg border border-red-500/40 px-5 text-sm font-semibold text-red-300 disabled:opacity-40"
-                  onClick={() => {
-                    setConfirm({
-                      title: "Stop emailing all VCs?",
-                      body: "Autopilot halts after the email in flight finishes. Already-sent messages cannot be recalled.",
-                      confirmLabel: "Stop",
-                      variant: "danger",
-                      action: () => void cancelSend(),
-                    });
-                  }}
-                >
-                  Stop
-                </button>
-              ) : (
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
                 <button
                   type="button"
                   disabled={busy || !status.resend_configured || apiTemplateStale}
-                  className="h-11 shrink-0 rounded-lg bg-primary px-5 text-sm font-semibold text-black disabled:opacity-40"
-                  onClick={() => {
-                    setConfirm({
-                      title: "Email all VCs?",
-                      body: `Start autopilot? It emails all ${status.pending_count} pending investors (${sendPlan?.daily_cap ?? 100}/day with 45–90s spacing), scrapes more leads from Apollo when the list is empty, and keeps going until everyone has been emailed. It resumes on its own every day.`,
-                      confirmLabel: "Start autopilot",
-                      variant: "danger",
-                      action: () => void startAutopilot(),
-                    });
-                  }}
+                  className="h-11 rounded-lg border border-border px-5 text-sm font-semibold text-text-primary disabled:opacity-40"
+                  onClick={() => void sendPreviewEmail()}
                 >
-                  Email all VCs
+                  Preview
                 </button>
-              )}
+                {status.autopilot?.enabled ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="h-11 rounded-lg border border-red-500/40 px-5 text-sm font-semibold text-red-300 disabled:opacity-40"
+                    onClick={() => {
+                      setConfirm({
+                        title: "Stop emailing all VCs?",
+                        body: "Autopilot halts after the email in flight finishes. Already-sent messages cannot be recalled.",
+                        confirmLabel: "Stop",
+                        variant: "danger",
+                        action: () => void cancelSend(),
+                      });
+                    }}
+                  >
+                    Stop
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busy || !status.resend_configured || apiTemplateStale}
+                    className="h-11 rounded-lg bg-primary px-5 text-sm font-semibold text-black disabled:opacity-40"
+                    onClick={() => {
+                      setConfirm({
+                        title: "Email all VCs?",
+                        body: `Start autopilot? It emails all ${status.pending_count} pending investors (${sendPlan?.daily_cap ?? 100}/day with 45–90s spacing), scrapes more leads from Apollo when the list is empty, and keeps going until everyone has been emailed. It resumes on its own every day.`,
+                        confirmLabel: "Start autopilot",
+                        variant: "danger",
+                        action: () => void startAutopilot(),
+                      });
+                    }}
+                  >
+                    Email all VCs
+                  </button>
+                )}
+              </div>
             </div>
+            {previewNotice ? (
+              <p className="mt-3 rounded-lg bg-surface-elevated/50 px-3 py-2 text-sm text-emerald-200/90">
+                {previewNotice}
+              </p>
+            ) : null}
             {status.autopilot?.enabled ? (
               <p className="mt-3 rounded-lg bg-surface-elevated/50 px-3 py-2 text-sm text-emerald-200/90">
                 Autopilot is on — {status.autopilot.note || "working"} ·{" "}

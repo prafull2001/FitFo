@@ -416,6 +416,9 @@ export interface ClientNutrition {
   enabled: boolean;
   wants_meal_plan: boolean;
   targets: NutritionTargets | null;
+  recommended_targets?: Partial<
+    Record<"cut" | "maintain" | "bulk", NutritionTargets>
+  > | null;
   meals_per_day?: number | null;
   meal_plan?: NutritionMealPlan | null;
   recent_foods?: NutritionFoodItem[];
@@ -1128,7 +1131,7 @@ export interface LiveWorkoutLeaderboardResponse {
   current_user_entry?: LiveWorkoutLeaderboardEntry | null;
 }
 
-export type LeaderboardMode = "streak" | "live" | "challenges";
+export type LeaderboardMode = "streak" | "live";
 export type LeaderboardScope = "global" | "friends";
 export type FriendRelationshipStatus =
   | "none"

@@ -156,6 +156,7 @@ class NutritionTargetsUpdateRequest(BaseModel):
     fat_g: Optional[int] = Field(default=None, ge=0, le=500)
     water_oz: Optional[int] = Field(default=None, ge=16, le=400)
     steps: Optional[int] = Field(default=None, ge=1000, le=100000)
+    goal_tier: Optional[str] = Field(default=None, max_length=16)
 
 
 class NutritionWaterRequest(BaseModel):
@@ -629,6 +630,52 @@ async def nutrition_ai_assist(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Nutrition AI unavailable: {exc}") from exc
+
+
+@router.post("/nutrition/transcribe")
+async def nutrition_transcribe_meal(
+    audio: UploadFile = File(...),
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, str]:
+    """Transcribe a short meal description clip for the nutrition log sheet."""
+    import tempfile
+    from pathlib import Path as _Path
+
+    from app.services.whisper import WhisperError, transcribe_file
+
+    client = coaching_client.get_client_by_profile(profile_id)
+    if not client:
+        raise HTTPException(status_code=403, detail="not_linked")
+
+    raw = await audio.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="The recording was empty.")
+    if len(raw) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="That recording is too long.")
+
+    suffix = ".m4a"
+    name = (audio.filename or "").lower()
+    for ext in (".m4a", ".mp4", ".mp3", ".wav", ".webm", ".ogg", ".aac"):
+        if name.endswith(ext):
+            suffix = ext
+            break
+
+    tmp_path: Optional[_Path] = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+            tmp.write(raw)
+            tmp_path = _Path(tmp.name)
+        result = await transcribe_file(tmp_path, language="en")
+    except WhisperError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="Couldn't transcribe that audio.",
+        ) from exc
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+
+    return {"text": str(result.get("text") or "").strip()}
 
 
 @router.post("/nutrition/generate-plan")

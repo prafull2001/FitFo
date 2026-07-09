@@ -1123,7 +1123,7 @@ function HubPrimaryActions({
                 pressed ? styles.hubPrimarySecondaryButtonPressed : null,
               ]}
             >
-              <Ionicons color={theme.colors.textSecondary} name={action.icon} size={15} />
+              <Ionicons color={theme.colors.textPrimary} name={action.icon} size={15} />
               <Text style={styles.hubPrimarySecondaryLabel}>{action.label}</Text>
             </Pressable>
           ))}
@@ -1696,7 +1696,7 @@ export function SavedWorkoutsScreen({
         ) : null}
 
         <View style={styles.calendarSection}>
-          <View style={showTodayCleanEmpty ? styles.dateEmptyMergedCard : null}>
+          <View style={isViewingToday ? styles.dateEmptyMergedCard : null}>
             <View style={styles.dateHeaderRow}>
               <View style={styles.dateHeaderNumberWrap}>
                 <Text style={[styles.dateHeaderNumber, { color: accent }]}>
@@ -1753,14 +1753,49 @@ export function SavedWorkoutsScreen({
               </View>
             </View>
 
+            {isViewingToday && !showTodayCleanEmpty ? (
+              activeWorkout ? (
+                <ResumeWorkoutRow
+                  activeWorkout={activeWorkout}
+                  onDiscardWorkout={onDiscardWorkout}
+                  onEndWorkout={onEndWorkout}
+                  onPress={onResumeWorkout}
+                  onSwapQuickStart={onSwapQuickStart}
+                  onSwapWorkout={onSwapWorkout}
+                  recommendedQuickStart={recommendedQuickStart}
+                  savedWorkouts={importedWorkouts}
+                  scheduledWorkouts={scheduledWorkouts}
+                  theme={theme}
+                />
+              ) : (
+                <HubPrimaryActions
+                  assignedByCoachName={assignedByCoachName}
+                  onDiscardWorkout={onDiscardWorkout}
+                  onEndWorkout={onEndWorkout}
+                  onOpenOptions={
+                    showTodaySuggestionCard ? () => openSuggestionSheet("menu") : undefined
+                  }
+                  onPressPrimary={todayPrimaryAction.onPress}
+                  primaryAccessibilityLabel={todayPrimaryAction.accessibilityLabel}
+                  primaryEyebrow={todayPrimaryAction.eyebrow}
+                  primaryIcon={todayPrimaryAction.icon}
+                  primaryPulse={Boolean(todayPrimaryAction.pulse)}
+                  primarySubtitle={todayPrimaryAction.subtitle}
+                  primaryTitle={todayPrimaryAction.title}
+                  showAssignedByCoach={showAssignedByCoach}
+                  theme={theme}
+                />
+              )
+            ) : null}
+
             {showTodayCleanEmpty ? (
               <View style={styles.hubPrimarySecondaryRow}>
                 <Pressable
                   accessibilityRole="button"
                   onPress={onAddWorkout}
                   style={({ pressed }) => [
-                    styles.hubEmptyCreateButton,
-                    { backgroundColor: accent },
+                    styles.hubPrimarySecondaryButton,
+                    { backgroundColor: accent, borderColor: accent },
                     pressed ? styles.hubPrimarySecondaryButtonPressed : null,
                   ]}
                 >
@@ -1771,12 +1806,12 @@ export function SavedWorkoutsScreen({
                   accessibilityRole="button"
                   onPress={onOpenSavedList}
                   style={({ pressed }) => [
-                    styles.hubEmptyLibraryButton,
+                    styles.hubPrimarySecondaryButton,
                     pressed ? styles.hubPrimarySecondaryButtonPressed : null,
                   ]}
                 >
                   <Ionicons
-                    color={theme.colors.textSecondary}
+                    color={theme.colors.textPrimary}
                     name="folder-outline"
                     size={15}
                   />
@@ -1808,43 +1843,6 @@ export function SavedWorkoutsScreen({
           theme={theme}
           title="Couldn't load workout history"
         />
-      ) : null}
-
-      {isViewingToday && !showTodayCleanEmpty ? (
-        <View style={styles.hubNavBridge}>
-          {activeWorkout ? (
-            <ResumeWorkoutRow
-              activeWorkout={activeWorkout}
-              onDiscardWorkout={onDiscardWorkout}
-              onEndWorkout={onEndWorkout}
-              onPress={onResumeWorkout}
-              onSwapQuickStart={onSwapQuickStart}
-              onSwapWorkout={onSwapWorkout}
-              recommendedQuickStart={recommendedQuickStart}
-              savedWorkouts={importedWorkouts}
-              scheduledWorkouts={scheduledWorkouts}
-              theme={theme}
-            />
-          ) : (
-            <HubPrimaryActions
-              assignedByCoachName={assignedByCoachName}
-              onDiscardWorkout={onDiscardWorkout}
-              onEndWorkout={onEndWorkout}
-              onOpenOptions={
-                showTodaySuggestionCard ? () => openSuggestionSheet("menu") : undefined
-              }
-              onPressPrimary={todayPrimaryAction.onPress}
-              primaryAccessibilityLabel={todayPrimaryAction.accessibilityLabel}
-              primaryEyebrow={todayPrimaryAction.eyebrow}
-              primaryIcon={todayPrimaryAction.icon}
-              primaryPulse={Boolean(todayPrimaryAction.pulse)}
-              primarySubtitle={todayPrimaryAction.subtitle}
-              primaryTitle={todayPrimaryAction.title}
-              showAssignedByCoach={showAssignedByCoach}
-              theme={theme}
-            />
-          )}
-        </View>
       ) : null}
 
       <WorkoutOptionsSheet
@@ -1973,11 +1971,16 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 0,
       marginHorizontal: -20,
       paddingHorizontal: 20,
-      paddingTop: 12,
-      paddingBottom: 10,
+      paddingTop: 14,
+      paddingBottom: 18,
       borderBottomLeftRadius: 32,
       borderBottomRightRadius: 32,
-      backgroundColor: theme.colors.surface,
+      backgroundColor: theme.colors.hubShellTop,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.05)"
+          : "rgba(18, 18, 18, 0.06)",
       overflow: "hidden",
     },
     hubPublicLiveBanner: {
@@ -2173,14 +2176,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       minWidth: 0,
     },
 
-    // Date header + create/library/schedule actions merged into one card for
-    // the empty "nothing planned today" state.
+    // Date header + today's primary card / empty actions share one block.
     dateEmptyMergedCard: {
       borderRadius: 18,
-      paddingHorizontal: 16,
-      paddingVertical: 16,
-      backgroundColor: theme.colors.surface,
-      gap: 14,
+      paddingHorizontal: 10,
+      paddingTop: 8,
+      paddingBottom: 14,
+      backgroundColor: "transparent",
+      gap: 18,
     },
     todayWorkoutCard: {
       borderRadius: 22,
@@ -2317,13 +2320,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingTop: 0,
       paddingBottom: 0,
     },
-    hubNavBridge: {
-      marginTop: 12,
-      marginBottom: 16,
-      flexShrink: 0,
-    },
-    // Rank banner sits in the gap between the top shell and the next section,
-    // where the standalone empty-state card used to live.
+    // Rank banner sits in the gap below the top shell.
     hubRankBannerBridge: {
       marginTop: 12,
       marginBottom: 16,
@@ -2344,22 +2341,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 6,
       borderRadius: 12,
       paddingVertical: 10,
+      minHeight: 42,
+      borderWidth: 1.5,
       backgroundColor:
         theme.mode === "dark" ? "#111111" : theme.colors.surfaceMuted,
-      borderWidth: 1.5,
       borderColor: theme.colors.borderSoft,
     },
     hubPrimarySecondaryButtonPressed: {
       opacity: 0.82,
-    },
-    hubEmptyCreateButton: {
-      flex: 1,
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 6,
-      borderRadius: 12,
-      paddingVertical: 11,
     },
     hubEmptyCreateLabel: {
       color: "#1A0A02",
@@ -2367,21 +2356,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
     },
-    hubEmptyLibraryButton: {
-      flex: 1,
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 6,
-      borderRadius: 12,
-      paddingVertical: 11,
-      backgroundColor: "transparent",
-    },
     hubPrimarySecondaryLabel: {
-      color: theme.colors.textSecondary,
+      color: theme.colors.textPrimary,
       fontSize: 13,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
+      fontWeight: "800",
     },
     hubPrimaryCardShell: {
       position: "relative",
@@ -2511,7 +2490,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderRadius: 5,
       backgroundColor: getBrandAccent(theme),
       borderWidth: 2,
-      borderColor: theme.colors.surface,
+      borderColor: theme.colors.hubShellTop,
     },
     hubBottomPanel: {
       flexGrow: 1,
@@ -2523,12 +2502,17 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderTopLeftRadius: 32,
       borderTopRightRadius: 32,
       overflow: "hidden",
-      backgroundColor: theme.colors.surface,
+      backgroundColor: theme.colors.hubShellTop,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.05)"
+          : "rgba(18, 18, 18, 0.05)",
       ...Platform.select({
         ios: {
           shadowColor: "#000",
           shadowOffset: { width: 0, height: -4 },
-          shadowOpacity: theme.mode === "dark" ? 0.35 : 0.08,
+          shadowOpacity: theme.mode === "dark" ? 0.28 : 0.06,
           shadowRadius: 16,
         },
         android: {
@@ -2546,7 +2530,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignSelf: "stretch",
       marginHorizontal: -20,
       marginTop: -1,
-      backgroundColor: theme.colors.surface,
+      backgroundColor: theme.colors.hubShellTop,
     },
     hubAssignedByLabel: {
       color: theme.colors.textMuted,
@@ -2995,9 +2979,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
 
     calendarSection: {
       gap: 0,
-      marginTop: 4,
-      paddingHorizontal: 2,
-      paddingBottom: 2,
+      marginTop: 6,
+      paddingHorizontal: 6,
+      paddingTop: 4,
+      paddingBottom: 6,
     },
     section: {
       gap: 12,

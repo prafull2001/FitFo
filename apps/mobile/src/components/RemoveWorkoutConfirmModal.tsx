@@ -3,7 +3,6 @@ import {
   useMemo,
   useRef } from "react";
 import { BlurView } from "expo-blur";
-import { Ionicons } from "@expo/vector-icons";
 import {
   ActivityIndicator,
   Animated,
@@ -107,23 +106,17 @@ export function RemoveWorkoutConfirmModal({
               },
             ]}
           >
-            <View style={styles.iconWrap}>
-              <Ionicons color={theme.colors.error} name="trash-outline" size={22} />
-            </View>
-
             <Text accessibilityRole="header" style={styles.title}>
-              Remove this workout?
+              Remove workout?
             </Text>
 
             {showTitle ? (
               <Text style={styles.workoutTitle} numberOfLines={2}>
                 {trimmedTitle}
               </Text>
-            ) : null}
-
-            <Text style={styles.body}>
-              It will be deleted from your saved library. This can&apos;t be undone.
-            </Text>
+            ) : (
+              <Text style={styles.body}>This can&apos;t be undone.</Text>
+            )}
 
             <View style={styles.actions}>
               <Pressable
@@ -131,21 +124,22 @@ export function RemoveWorkoutConfirmModal({
                 disabled={isRemoving}
                 onPress={onCancel}
                 style={({ pressed }) => [
-                  styles.cancelButton,
+                  styles.actionButton,
                   pressed && !isRemoving ? styles.buttonPressed : null,
                 ]}
               >
                 <Text style={styles.cancelButtonText}>Cancel</Text>
               </Pressable>
 
+              <View style={styles.actionDivider} />
+
               <Pressable
                 accessibilityRole="button"
                 disabled={isRemoving}
                 onPress={onConfirm}
                 style={({ pressed }) => [
-                  styles.removeButton,
+                  styles.actionButton,
                   pressed && !isRemoving ? styles.buttonPressed : null,
-                  isRemoving ? styles.removeButtonDisabled : null,
                 ]}
               >
                 {isRemoving ? (
@@ -179,98 +173,78 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     cardRail: {
       ...StyleSheet.absoluteFillObject,
       justifyContent: "center",
-      paddingHorizontal: 24,
+      paddingHorizontal: 32,
       paddingVertical: 32,
     },
     card: {
       width: "100%",
-      maxWidth: 360,
+      maxWidth: 300,
       alignSelf: "center",
-      borderRadius: 28,
+      borderRadius: 20,
       backgroundColor: theme.colors.surface,
-      paddingHorizontal: 22,
-      paddingTop: 22,
-      paddingBottom: 18,
+      overflow: "hidden",
       borderWidth: 1,
       borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
       ...theme.shadows.card,
     },
-    iconWrap: {
-      width: 48,
-      height: 48,
-      borderRadius: 16,
-      alignItems: "center",
-      justifyContent: "center",
-      alignSelf: "center",
-      backgroundColor: theme.colors.errorSoft,
-      marginBottom: 14,
-    },
     title: {
       color: theme.colors.textPrimary,
-      fontSize: 22,
-      lineHeight: 28,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.5,
-      textAlign: "center",
-      marginBottom: 8,
-    },
-    workoutTitle: {
-      color: theme.colors.textSecondary,
-      fontSize: 16,
+      fontSize: 17,
       lineHeight: 22,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
+      letterSpacing: -0.3,
       textAlign: "center",
-      marginBottom: 8,
+      paddingHorizontal: 20,
+      paddingTop: 20,
+      paddingBottom: 6,
+    },
+    workoutTitle: {
+      color: theme.colors.textMuted,
+      fontSize: 14,
+      lineHeight: 19,
+      fontFamily: "Satoshi-Regular",
+      textAlign: "center",
+      paddingHorizontal: 20,
+      paddingBottom: 16,
     },
     body: {
       color: theme.colors.textMuted,
       fontSize: 14,
-      lineHeight: 20,
+      lineHeight: 19,
       fontFamily: "Satoshi-Regular",
       textAlign: "center",
-      marginBottom: 18,
+      paddingHorizontal: 20,
+      paddingBottom: 16,
     },
     actions: {
-      gap: 10,
+      flexDirection: "row",
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: theme.colors.borderSoft,
     },
-    cancelButton: {
-      minHeight: 50,
-      borderRadius: 16,
+    actionButton: {
+      flex: 1,
+      minHeight: 48,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: theme.colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
+    },
+    actionDivider: {
+      width: StyleSheet.hairlineWidth,
+      backgroundColor: theme.colors.borderSoft,
     },
     cancelButtonText: {
-      color: theme.colors.textPrimary,
+      color: theme.colors.textSecondary,
       fontSize: 16,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
-    },
-    removeButton: {
-      minHeight: 50,
-      borderRadius: 16,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor:
-        theme.mode === "dark" ? "rgba(232, 152, 144, 0.12)" : theme.colors.errorSoft,
-      borderWidth: 1.5,
-      borderColor: theme.colors.error,
-    },
-    removeButtonDisabled: {
-      opacity: 0.7,
+      fontWeight: "600",
     },
     removeButtonText: {
       color: theme.colors.error,
       fontSize: 16,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+      fontWeight: "700",
     },
     buttonPressed: {
-      opacity: 0.88,
-      transform: [{ scale: 0.985 }],
+      opacity: 0.7,
     },
   });

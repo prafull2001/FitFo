@@ -21,11 +21,9 @@ import {
   buildBmiTrendSeries,
   buildChartTicks,
   buildGoalProgress,
-  buildWaistTrendSeries,
   buildWeightTrendSeries,
   formatBmi,
   formatMetricValue,
-  formatWaistIn,
   formatWeightLbs,
   getGoalByMetric,
   metricUnit,
@@ -54,7 +52,6 @@ const METRIC_OPTIONS: Array<{
 }> = [
   { key: "weight", label: "Weight", icon: "scale-outline" },
   { key: "bmi", label: "BMI", icon: "analytics-outline" },
-  { key: "waist", label: "Waist", icon: "resize-outline" },
 ];
 
 function formatDelta(metric: BodyProgressMetric, delta: number | null): string {
@@ -66,9 +63,6 @@ function formatDelta(metric: BodyProgressMetric, delta: number | null): string {
   if (metric === "weight") {
     return `${sign} ${formatWeightLbs(abs)} lbs (30d)`;
   }
-  if (metric === "waist") {
-    return `${sign} ${formatWaistIn(abs)} in (30d)`;
-  }
   return `${sign} ${formatBmi(abs)} (30d)`;
 }
 
@@ -78,9 +72,6 @@ function formatCurrent(metric: BodyProgressMetric, value: number | null): string
   }
   if (metric === "weight") {
     return formatWeightLbs(value);
-  }
-  if (metric === "waist") {
-    return formatWaistIn(value);
   }
   return formatBmi(value);
 }
@@ -203,7 +194,7 @@ function MiniTrendChart({
 
 export function BodyProgressSection({
   weightEntries,
-  waistEntries,
+  waistEntries: _waistEntries,
   goals,
   profile = null,
   heightInches = null,
@@ -229,21 +220,12 @@ export function BodyProgressSection({
     () => buildWeightTrendSeries(effectiveWeightEntries),
     [effectiveWeightEntries],
   );
-  const waistSeries = useMemo(
-    () => buildWaistTrendSeries(waistEntries),
-    [waistEntries],
-  );
   const bmiSeries = useMemo(
     () => buildBmiTrendSeries(effectiveWeightEntries, resolvedHeightInches),
     [effectiveWeightEntries, resolvedHeightInches],
   );
 
-  const activeSeries =
-    selectedMetric === "weight"
-      ? weightSeries
-      : selectedMetric === "waist"
-        ? waistSeries
-        : bmiSeries;
+  const activeSeries = selectedMetric === "weight" ? weightSeries : bmiSeries;
 
   const activeCurrent =
     selectedMetric === "bmi" && activeSeries.current == null

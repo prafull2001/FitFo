@@ -292,7 +292,7 @@ export function LogsScreen({
               themeMode={themeMode}
               onUnlock={() => promptUpgrade("body_progress")}
               title="Track body progress"
-              subtitle="Go Pro for weight, BMI, and waist trends with goals."
+              subtitle="Go Pro for weight and BMI trends with goals."
               minHeight={280}
             >
               <BodyProgressSection
@@ -461,7 +461,7 @@ export function LogsScreen({
             themeMode={themeMode}
             onUnlock={() => promptUpgrade("body_progress")}
             title="Track body progress"
-            subtitle="Go Pro for weight, BMI, and waist trends with goals."
+            subtitle="Go Pro for weight and BMI trends with goals."
             minHeight={280}
           >
             <BodyProgressSection

@@ -336,10 +336,12 @@ export function CoachScreen({
         ListEmptyComponent={
           !hasActiveWorkout ? (
             <View style={styles.emptyState}>
-              <Text style={styles.emptyTitle}>
-                Your coach
-              </Text>
-              <Text style={styles.emptySub}>
+              <Text
+                adjustsFontSizeToFit
+                minimumFontScale={0.88}
+                numberOfLines={1}
+                style={styles.emptySub}
+              >
                 Training advice with your history and goals built in.
               </Text>
               <Text style={styles.emptyHint}>Tap + to start.</Text>
@@ -461,21 +463,12 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       paddingHorizontal: 28,
       paddingTop: 40,
     },
-    emptyTitle: {
-      color: colors.textPrimary,
-      fontSize: 20,
-      fontFamily: F.bold,
-      letterSpacing: -0.4,
-      lineHeight: 26,
-      maxWidth: 300,
-      textAlign: "center",
-    },
     emptySub: {
       color: colors.textSecondary,
-      fontSize: 15,
+      fontSize: 14,
       fontFamily: F.regular,
-      lineHeight: 22,
-      maxWidth: 320,
+      lineHeight: 18,
+      width: "100%",
       textAlign: "center",
     },
     emptyHint: {

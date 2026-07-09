@@ -31,6 +31,7 @@ import {
   isDuoCommunityCreator,
   openCreatorProfileUrl,
   resolveCreatorAccent,
+  resolveDuoAvatarUrls,
   type CreatorWorkoutCatalog,
 } from "../lib/creatorWorkouts";
 import { BOTTOM_NAV_PILL_HEIGHT, useTabBarScrollPadding } from "../lib/tabBarLayout";
@@ -130,6 +131,18 @@ export function CreatorWorkoutLibraryScreen({
   const styles = createStyles(theme);
 
   const conversion = useCreatorConversionProfile(creator);
+  const duoHeroUrls = useMemo(
+    () =>
+      isDuoCommunity
+        ? resolveDuoAvatarUrls({
+            apiUrls: creator.duoAvatarUrls,
+            communityName: getCreatorCommunityDisplayName(creator),
+            avatarUrl: creator.avatarUrl,
+            handle: creator.handle,
+          })
+        : null,
+    [creator, isDuoCommunity],
+  );
   const stats = useMemo(() => getCreatorStats(creator), [creator]);
   const routines = useMemo(
     () =>
@@ -201,8 +214,8 @@ export function CreatorWorkoutLibraryScreen({
       showsVerticalScrollIndicator={false}
     >
       <View style={[styles.hero, { height: heroHeight + topInset }]}>
-        {isDuoCommunity && creator.duoAvatarUrls && creator.duoAvatarUrls.length >= 2 ? (
-          <DuoCommunityHero urls={creator.duoAvatarUrls} styles={styles} />
+        {duoHeroUrls && duoHeroUrls.length >= 2 ? (
+          <DuoCommunityHero urls={duoHeroUrls} styles={styles} />
         ) : (
           <CreatorAvatar
             creator={creator}

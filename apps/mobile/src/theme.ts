@@ -25,6 +25,10 @@ export const lightColors = {
   heroDot: "#5B68F5",
   overlay: "rgba(18, 25, 48, 0.18)",
   navShell: "rgba(255, 255, 255, 0.92)",
+  /** Workouts hub — upper header shell (warm off-white). */
+  hubShellTop: "#FFFFFF",
+  /** Workouts hub — lower links sheet (soft stone). */
+  hubShellBottom: "#F3F1ED",
   // Coach identity accent in chat — orange in both themes so the coach is
   // instantly recognizable regardless of the theme's primary color.
   coachAccent: "#E8590C",
@@ -56,6 +60,9 @@ export const darkColors = {
   heroDot: "#FF8238",
   overlay: "rgba(0, 0, 0, 0.56)",
   navShell: "rgba(16, 16, 16, 0.96)",
+  /** Workouts hub shell (top + bottom panels). */
+  hubShellTop: "#1A1A1A",
+  hubShellBottom: "#1A1A1A",
   coachAccent: "#FF8238",
   coachAccentSoft: "#38200F",
 } as const;

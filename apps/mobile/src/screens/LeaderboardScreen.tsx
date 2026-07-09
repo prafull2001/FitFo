@@ -227,6 +227,23 @@ function displayName(entry: ProfileEntry): string {
   return fullName || "Member";
 }
 
+/** Shorter list label when full_name would crowd the live row. */
+function compactDisplayName(entry: ProfileEntry): string {
+  const username = entry.username?.trim();
+  if (username) {
+    return `@${username.replace(/^@/, "")}`;
+  }
+  const fullName = entry.full_name?.trim();
+  if (!fullName) {
+    return "Member";
+  }
+  const parts = fullName.split(/\s+/).filter(Boolean);
+  if (parts.length <= 2) {
+    return fullName;
+  }
+  return `${parts[0]} ${parts[parts.length - 1]}`;
+}
+
 function initialsFor(entry: ProfileEntry): string {
   const username = entry.username?.trim();
   if (username) {
@@ -713,16 +730,12 @@ function LiveBadge({ paused = false }: { paused?: boolean }) {
     return () => animation.stop();
   }, [paused, pulse]);
 
-  const liveColor = paused ? "#94A3B8" : LIVE_COLOR;
-
   return (
     <View
       style={[
         badgeStyles.liveWrap,
         {
-          backgroundColor: paused
-            ? "rgba(148, 163, 184, 0.18)"
-            : "rgba(34, 197, 94, 0.16)",
+          backgroundColor: paused ? "rgba(148, 163, 184, 0.18)" : LIVE_COLOR,
         },
       ]}
     >
@@ -730,7 +743,7 @@ function LiveBadge({ paused = false }: { paused?: boolean }) {
         style={[
           badgeStyles.liveDot,
           {
-            backgroundColor: liveColor,
+            backgroundColor: paused ? "#94A3B8" : "#FFFFFF",
             opacity: paused ? 1 : pulse,
           },
         ]}
@@ -739,7 +752,7 @@ function LiveBadge({ paused = false }: { paused?: boolean }) {
         style={[
           badgeStyles.liveLabel,
           {
-            color: liveColor,
+            color: paused ? "#94A3B8" : "#FFFFFF",
             opacity: paused ? 1 : pulse,
           },
         ]}
@@ -776,7 +789,6 @@ function LeaderboardToolbar({
   const modeTabs: { key: LeaderboardMode; label: string }[] = [
     { key: "streak", label: "Streak" },
     { key: "live", label: "Live" },
-    { key: "challenges", label: "Challenges" },
   ];
 
   return (
@@ -898,6 +910,7 @@ const badgeStyles = StyleSheet.create({
     alignItems: "center",
     borderRadius: 999,
     flexDirection: "row",
+    flexShrink: 0,
     gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 4,
@@ -1031,7 +1044,13 @@ function liveDetailLine(entry: LiveWorkoutLeaderboardEntry): string {
     entry.total_set_count && entry.total_set_count > 0
       ? `${entry.completed_set_count ?? 0}/${entry.total_set_count} sets`
       : null;
-  return [entry.workout_title, elapsed, sets].filter(Boolean).join(" · ");
+  const title = entry.workout_title?.trim();
+  const genericTitle =
+    !title || title.toLowerCase() === "workout" || title.toLowerCase() === "training";
+  if (genericTitle) {
+    return [elapsed, sets].filter(Boolean).join(" · ");
+  }
+  return [title, elapsed, sets].filter(Boolean).join(" · ");
 }
 
 function LiveLeaderboardRow({
@@ -1064,19 +1083,17 @@ function LiveLeaderboardRow({
       </Text>
       <Avatar entry={entry} size={40} theme={theme} />
       <View style={styles.rowInfo}>
-        <View style={styles.rowTitleLine}>
-          <Text numberOfLines={1} style={styles.rowName} translate={false}>
-            {displayName(entry)}
-            {entry.is_current_user ? " · You" : ""}
-          </Text>
-          <LiveBadge paused={entry.is_paused} />
-        </View>
-        <Text numberOfLines={2} style={styles.rowDetail} translate={false}>
+        <Text numberOfLines={1} style={styles.rowName} translate={false}>
+          {compactDisplayName(entry)}
+          {entry.is_current_user ? " · You" : ""}
+        </Text>
+        <Text numberOfLines={1} style={styles.rowDetail} translate={false}>
           {liveDetailLine(entry)}
         </Text>
       </View>
+      <LiveBadge paused={entry.is_paused} />
       <Ionicons
-        color={theme.colors.textMuted}
+        color={theme.mode === "dark" ? "rgba(255, 255, 255, 0.52)" : theme.colors.textMuted}
         name="chevron-forward"
         size={16}
       />
@@ -1921,14 +1938,14 @@ export function LeaderboardScreen({
               refreshing={friendsBoardLoading}
               tintColor={accent}
             />
-          ) : mode !== "challenges" ? (
+          ) : (
           <RefreshControl
             colors={[accent]}
             onRefresh={refresh}
             refreshing={false}
             tintColor={accent}
           />
-          ) : undefined
+          )
         }
         showsVerticalScrollIndicator={false}
         style={styles.scroll}
@@ -2073,31 +2090,6 @@ export function LeaderboardScreen({
               <Text style={styles.retryLabel}>Try again</Text>
             </Pressable>
           </View>
-        ) : scope === "global" && mode === "challenges" ? (
-          <FriendChallengesPanel
-            canSendMore={canSendMore}
-            challenges={challenges}
-            error={challengesError}
-            isLoading={challengesLoading}
-            isMutating={challengesMutating}
-            onAccept={(challengeId) => {
-              void acceptChallenge(challengeId);
-            }}
-            onCreatePress={() => {
-              setChallengeFriendId(null);
-              setCreateChallengeVisible(true);
-            }}
-            onDecline={(challengeId) => {
-              void declineChallenge(challengeId);
-            }}
-            onRefresh={() => {
-              void refreshChallenges();
-            }}
-            sentCount={sentCount}
-            sentLimit={sentLimit}
-            themeMode={themeMode}
-            viewerUserId={userId}
-          />
         ) : scope === "global" && mode === "live" ? (
           liveEntries.length === 0 ? (
             <View style={styles.stateWrap}>
@@ -2662,6 +2654,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     rowName: {
       color: theme.colors.textPrimary,
+      flexShrink: 1,
       fontFamily: F.medium,
       fontSize: 15,
     },

@@ -80,16 +80,6 @@ body {
 
 /* ─── Marketing landing v2 (Hanken / FitFo Landing.html) ─────────────────── */
 
-@keyframes ffFloat {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-10px);
-  }
-}
-
 @keyframes ffPulse {
   0%,
   100% {
@@ -98,10 +88,6 @@ body {
   50% {
     opacity: 0.4;
   }
-}
-
-.landing-v2 .landing-phone-float {
-  animation: ffFloat 7s ease-in-out infinite;
 }
 
 .landing-v2 .landing-live-dot {

@@ -490,7 +490,7 @@ import {
 import { SavedLibraryScreen } from "./src/screens/SavedLibraryScreen";
 import { SavedWorkoutsScreen } from "./src/screens/SavedWorkoutsScreen";
 import { LeaderboardScreen } from "./src/screens/LeaderboardScreen";
-import { refreshLeaderboardCaches } from "./src/hooks/useLeaderboard";
+import { refreshLeaderboardCaches, refreshStreakLeaderboard } from "./src/hooks/useLeaderboard";
 import { refetchCoachingCoaches } from "./src/hooks/useCoachingCoaches";
 import { CreatorWorkoutsScreen } from "./src/screens/CreatorWorkoutsScreen";
 import { CreatorWorkoutLibraryScreen } from "./src/screens/CreatorWorkoutLibraryScreen";
@@ -1434,7 +1434,12 @@ export default function App() {
     void syncExpoPushTokenWithBackend(accessToken);
     // Sync timezone even when push is denied — the server streak buckets days
     // by profiles.timezone and falls back to UTC when it's unset.
-    void syncDeviceTimezone(accessToken).catch(() => {});
+    void syncDeviceTimezone(accessToken)
+      .then(() => {
+        refreshStreakLeaderboard(accessToken);
+      })
+      .catch(() => {});
+    refreshStreakLeaderboard(accessToken);
   }, [isAuthReady, accessToken, currentUser?.id]);
 
   useEffect(() => {
@@ -5160,25 +5165,14 @@ export default function App() {
       dismissHubQuickAccessSheets();
       setScheduleAgainError(null);
 
-      const schedulableSaved = savedWorkouts.filter(
-        (routine) => !isManualWorkoutInProgress(routine),
-      );
-      const target =
-        (schedulableSaved[0] &&
-          buildScheduleTargetFromSavedRoutine(schedulableSaved[0])) ||
-        buildPastScheduleWorkoutOptions(completedWorkouts)[0] ||
-        (savedWorkouts[0] &&
-          buildScheduleTargetFromSavedRoutine(savedWorkouts[0])) ||
-        buildQuickStartScheduleTarget();
-
       setScheduleAgainTarget({
-        ...target,
+        ...buildQuickStartScheduleTarget(),
         initialScheduledFor: scheduledFor?.trim() || null,
         initialScheduledTimeMinutes: DEFAULT_SCHEDULE_TIME_MINUTES,
         mode: "schedule",
       });
     },
-    [completedWorkouts, dismissHubQuickAccessSheets, savedWorkouts],
+    [dismissHubQuickAccessSheets],
   );
 
   const handleScheduleAgainFromCelebration = useCallback(() => {
@@ -8739,7 +8733,6 @@ export default function App() {
             pendingCoachingChat={pendingCoachingChat}
             onPendingCoachingChatHandled={() => setPendingCoachingChat(null)}
             onOpenPublicLives={openPublicLives}
-            onOpenAiCoach={() => setActiveTab("ai_coach")}
             hub={coachingHubPayload}
             hubLoading={coachingHubLoading}
             onRefetchHub={refetchCoachingHub}

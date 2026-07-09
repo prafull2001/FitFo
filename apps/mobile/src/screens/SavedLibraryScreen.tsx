@@ -25,6 +25,8 @@ import {
   getRoutineBadgeLabelForDisplay,
   getRoutineMetaLabelForDisplay,
   getRoutineMetaRightForDisplay,
+  countExercisesInPlan,
+  isDefaultCustomDraftTitle,
   isManualWorkoutInProgress,
 } from "../lib/fitfo";
 import { getWorkoutImage } from "../lib/workoutImages";
@@ -238,6 +240,93 @@ function StatTile({
         {caption}
       </Text>
     </View>
+  );
+}
+
+function ActiveDraftWorkoutCard({
+  onOpen,
+  onRemove,
+  routine,
+  theme,
+}: {
+  onOpen: () => void;
+  onRemove?: () => void;
+  routine: SavedRoutinePreview;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  const styles = createStyles(theme);
+  const accent = getBrandAccent(theme);
+  const isDark = theme.mode === "dark";
+  const exerciseCount = countExercisesInPlan(routine.workoutPlan);
+  const displayTitle = isDefaultCustomDraftTitle(routine.title)
+    ? "Untitled workout"
+    : routine.title;
+  const metaLabel =
+    exerciseCount === 0
+      ? "Pick up where you left off"
+      : `${exerciseCount} exercise${exerciseCount === 1 ? "" : "s"} added`;
+
+  return (
+    <Pressable
+      accessibilityLabel={`Resume editing ${displayTitle}`}
+      accessibilityRole="button"
+      onPress={onOpen}
+      style={({ pressed }) => [
+        styles.draftCard,
+        {
+          backgroundColor: isDark
+            ? "rgba(255, 111, 34, 0.10)"
+            : "rgba(255, 111, 34, 0.08)",
+          borderColor: isDark
+            ? "rgba(255, 111, 34, 0.34)"
+            : "rgba(255, 111, 34, 0.28)",
+        },
+        pressed ? styles.cardPressed : null,
+      ]}
+    >
+      <View
+        style={[
+          styles.draftAccentBar,
+          { backgroundColor: accent },
+        ]}
+      />
+
+      <View style={styles.draftBody}>
+        <View style={styles.draftTopRow}>
+          <View style={styles.draftStatusRow}>
+            <View style={[styles.draftPulseDot, { backgroundColor: accent }]} />
+            <Text style={[styles.draftStatusText, { color: accent }]}>Editing</Text>
+          </View>
+          {onRemove ? (
+            <Pressable
+              accessibilityLabel="Discard draft"
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={onRemove}
+              style={({ pressed }) => [
+                styles.draftDiscardBtn,
+                pressed ? styles.actionPressed : null,
+              ]}
+            >
+              <Ionicons color={theme.colors.textMuted} name="trash-outline" size={16} />
+            </Pressable>
+          ) : null}
+        </View>
+
+        <Text numberOfLines={2} style={styles.draftTitle}>
+          {displayTitle}
+        </Text>
+        <Text style={styles.draftMeta}>{metaLabel}</Text>
+
+        <View style={[styles.draftCta, { backgroundColor: accent }]}>
+          <Ionicons color={isDark ? "#1A0A02" : "#FFFFFF"} name="create-outline" size={16} />
+          <Text style={[styles.draftCtaText, { color: isDark ? "#1A0A02" : "#FFFFFF" }]}>
+            Resume editing
+          </Text>
+          <Ionicons color={isDark ? "#1A0A02" : "#FFFFFF"} name="arrow-forward" size={14} />
+        </View>
+      </View>
+    </Pressable>
   );
 }
 
@@ -617,6 +706,19 @@ export function SavedLibraryScreen({
     selectedMuscleFilter,
   ]);
 
+  const draftWorkouts = useMemo(
+    () => filteredWorkouts.filter((routine) => isManualWorkoutInProgress(routine)),
+    [filteredWorkouts],
+  );
+  const savedWorkoutsOnly = useMemo(
+    () => filteredWorkouts.filter((routine) => !isManualWorkoutInProgress(routine)),
+    [filteredWorkouts],
+  );
+  const nonDraftSavedCount = useMemo(
+    () => importedWorkouts.filter((routine) => !isManualWorkoutInProgress(routine)).length,
+    [importedWorkouts],
+  );
+
   const filterChips = useMemo(
     () => ["all", ...availableMuscleGroups] as MuscleGroupFilter[],
     [availableMuscleGroups],
@@ -811,19 +913,47 @@ export function SavedLibraryScreen({
             )}
 
             {!savedIsLoading && !savedError ? (
-              <View style={styles.sectionContainerPlain}>
-                <Text style={styles.sectionLabel}>Saved workouts</Text>
-                {importedWorkouts.length === 0 ? (
-                  <Text style={styles.sectionEmptyHint}>
-                    No saved workouts yet.
-                  </Text>
-                ) : filteredWorkouts.length === 0 ? (
-                  <Text style={styles.sectionEmptyHint}>
-                    No saved workouts match your search.
-                  </Text>
-                ) : (
-                  <View style={styles.sectionList}>
-                    {filteredWorkouts.map((routine) => {
+              <>
+                {draftWorkouts.length > 0 ? (
+                  <View style={styles.sectionContainerPlain}>
+                    <Text style={styles.sectionLabel}>Active draft</Text>
+                    <View style={styles.sectionList}>
+                      {draftWorkouts.map((routine) => (
+                        <View key={routine.id} style={{ width: "100%" }}>
+                          <ActiveDraftWorkoutCard
+                            onOpen={() => onOpenSavedWorkout(routine)}
+                            onRemove={
+                              routine.savedWorkoutId
+                                ? () =>
+                                    onRemoveWorkout(
+                                      routine.savedWorkoutId || routine.id,
+                                    )
+                                : undefined
+                            }
+                            routine={routine}
+                            theme={theme}
+                          />
+                        </View>
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
+
+                {nonDraftSavedCount > 0 ||
+                (importedWorkouts.length === 0 && draftWorkouts.length === 0) ? (
+                  <View style={styles.sectionContainerPlain}>
+                    <Text style={styles.sectionLabel}>Saved workouts</Text>
+                    {importedWorkouts.length === 0 && draftWorkouts.length === 0 ? (
+                      <Text style={styles.sectionEmptyHint}>
+                        No saved workouts yet.
+                      </Text>
+                    ) : savedWorkoutsOnly.length === 0 ? (
+                      <Text style={styles.sectionEmptyHint}>
+                        No saved workouts match your search.
+                      </Text>
+                    ) : (
+                      <View style={styles.sectionList}>
+                        {savedWorkoutsOnly.map((routine) => {
                     const key =
                       routine.savedWorkoutId || routine.workoutId || routine.id;
                     const scheduleLabel = key
@@ -832,11 +962,9 @@ export function SavedLibraryScreen({
                     const isStarterRow =
                       starterKey.length > 0 &&
                       routine.title.trim().toLowerCase() === starterKey;
-                    const isInProgress = isManualWorkoutInProgress(routine);
                     return (
                       <View key={routine.id} style={{ width: "100%" }}>
                         <LibraryWorkoutCard
-                          isDraft={isInProgress}
                           onEdit={() => onOpenSavedWorkout(routine)}
                           onMore={() => onScheduleWorkout(routine)}
                           onOpen={() => onOpenSavedWorkout(routine)}
@@ -859,9 +987,11 @@ export function SavedLibraryScreen({
                       </View>
                     );
                   })}
+                      </View>
+                    )}
                   </View>
-                )}
-              </View>
+                ) : null}
+              </>
             ) : null}
 
             {!historyIsLoading && !historyError ? (
@@ -1124,6 +1254,83 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderColor: theme.colors.borderSoft,
       overflow: "hidden",
       ...theme.shadows.softCard,
+    },
+    draftCard: {
+      borderRadius: 18,
+      borderWidth: 1,
+      flexDirection: "row",
+      overflow: "hidden",
+    },
+    draftAccentBar: {
+      width: 4,
+      alignSelf: "stretch",
+    },
+    draftBody: {
+      flex: 1,
+      gap: 10,
+      minWidth: 0,
+      paddingHorizontal: 14,
+      paddingVertical: 14,
+    },
+    draftTopRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+    },
+    draftStatusRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 7,
+    },
+    draftPulseDot: {
+      borderRadius: 999,
+      height: 7,
+      width: 7,
+    },
+    draftStatusText: {
+      fontFamily: "Satoshi-Bold",
+      fontSize: 11,
+      fontWeight: "800",
+      letterSpacing: 0.8,
+      textTransform: "uppercase",
+    },
+    draftDiscardBtn: {
+      alignItems: "center",
+      height: 28,
+      justifyContent: "center",
+      width: 28,
+    },
+    draftTitle: {
+      color: theme.colors.textPrimary,
+      fontFamily: "Satoshi-Bold",
+      fontSize: 20,
+      fontWeight: "800",
+      letterSpacing: -0.5,
+      lineHeight: 24,
+    },
+    draftMeta: {
+      color: theme.colors.textSecondary,
+      fontFamily: "Satoshi-Medium",
+      fontSize: 13,
+      fontWeight: "500",
+      lineHeight: 18,
+    },
+    draftCta: {
+      alignItems: "center",
+      alignSelf: "stretch",
+      borderRadius: 10,
+      flexDirection: "row",
+      gap: 8,
+      justifyContent: "center",
+      marginTop: 2,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    draftCtaText: {
+      flex: 1,
+      fontFamily: "Satoshi-Bold",
+      fontSize: 14,
+      fontWeight: "800",
     },
     cardTopPressable: {
       alignSelf: "stretch",

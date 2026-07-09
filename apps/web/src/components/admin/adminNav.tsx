@@ -1,7 +1,6 @@
 import {
   Bell,
   Briefcase,
-  Clapperboard,
   DollarSign,
   Dumbbell,
   KeyRound,
@@ -10,7 +9,6 @@ import {
   PieChart,
   Receipt,
   Shield,
-  UserCheck,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -72,7 +70,7 @@ export const ADMIN_NAV: AdminNavItem[] = [
     label: "Coaching",
     href: "/admin/coaching",
     icon: Dumbbell,
-    description: "Coaches, applications, and dashboard passwords.",
+    description: "Coaches, applications, subscribers, creators, and dashboard passwords.",
     category: "Coaching",
   },
   {
@@ -83,25 +81,11 @@ export const ADMIN_NAV: AdminNavItem[] = [
     category: "Coaching",
   },
   {
-    label: "Subscribers",
-    href: "/admin/coaching/subscribers",
-    icon: UserCheck,
-    description: "Paying members — access, activity, messaging.",
-    category: "Coaching",
-  },
-  {
     label: "Payouts",
     href: "/admin/coaching/payouts",
     icon: DollarSign,
     description: "Earnings, fees, and payout status.",
     category: "Coaching",
-  },
-  {
-    label: "Creators",
-    href: "/admin/creators",
-    icon: Clapperboard,
-    description: "Profiles, TikTok pipeline, and mobile feed.",
-    category: "Creators & content",
   },
   {
     label: "Suggestions",

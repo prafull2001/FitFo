@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 
 import { Reveal } from "@/components/site/Reveal";
+import { LandingNav } from "@/components/site/landing/LandingNav";
 import { SiteFullLogo } from "@/components/site/SiteFullLogo";
 import { APP_STORE_URL, PLAY_STORE_URL } from "@/lib/siteUrls";
 
@@ -64,117 +65,18 @@ function InstagramLogo({ className }: { className?: string }) {
   );
 }
 
-function PhoneMockup() {
-  return (
-    <div className="landing-phone-float relative mx-auto mt-[72px] w-[320px] max-w-full">
-      <div className="rounded-[44px] border border-white/10 bg-[#1c1815] p-2.5 shadow-[0_50px_100px_-30px_rgba(255,90,31,0.25)]">
-        <div className="overflow-hidden rounded-[36px] bg-[#12100e] text-left">
-          <div className="flex items-center justify-between px-[22px] pb-1 pt-3.5 text-xs font-semibold text-[#f5f2ef]">
-            <span>9:41</span>
-            <span className="tracking-[2px]">●●●</span>
-          </div>
-          <div className="flex items-center gap-3 px-5 pb-2 pt-3.5">
-            <span className="grid h-[42px] w-[42px] place-items-center rounded-full bg-linear-to-br from-[#ff5a1f] to-[#ff8a3d] text-[15px] font-extrabold text-[#0b0a09]">
-              N
-            </span>
-            <div>
-              <div className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#ff5a1f]">
-                Nuno&apos;s Program
-              </div>
-              <div className="text-[19px] font-bold leading-[1.15] text-[#f5f2ef]">
-                Push Day · Week 3
-              </div>
-            </div>
-          </div>
-          <div className="flex flex-col gap-2 px-4 pb-4 pt-2.5">
-            <WorkoutRow title="Incline DB Press" meta="4 sets × 8–10" badge="Done" badgeTone="done" />
-            <WorkoutRow title="Cable Fly" meta="3 sets × 12" badge="Set 2 / 3" badgeTone="active" active />
-            <WorkoutRow title="Lateral Raise" meta="3 sets × 15" badge="Up next" badgeTone="muted" />
-            <div className="mt-1 rounded-full bg-[#ff5a1f] py-3.5 text-center text-sm font-bold text-[#0b0a09]">
-              Log set · 185 lb × 12
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function WorkoutRow({
-  title,
-  meta,
-  badge,
-  badgeTone,
-  active = false,
-}: {
-  title: string;
-  meta: string;
-  badge: string;
-  badgeTone: "done" | "active" | "muted";
-  active?: boolean;
-}) {
-  const badgeClass =
-    badgeTone === "done"
-      ? "bg-[rgba(47,208,130,0.12)] text-[#2fd082]"
-      : badgeTone === "active"
-        ? "bg-[rgba(255,90,31,0.14)] text-[#ff5a1f]"
-        : "bg-white/6 text-[#8d857e]";
-
-  return (
-    <div
-      className={`flex items-center justify-between rounded-2xl border px-3.5 py-3 ${
-        active ? "border-[rgba(255,90,31,0.4)]" : "border-white/8"
-      } bg-white/4`}
-    >
-      <div>
-        <div className="text-[13.5px] font-semibold text-[#f5f2ef]">{title}</div>
-        <div className="text-[11.5px] text-[#8d857e]">{meta}</div>
-      </div>
-      <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${badgeClass}`}>
-        {badge}
-      </span>
-    </div>
-  );
-}
-
-function LandingNav() {
-  return (
-    <header className={`${SHELL} flex flex-wrap items-center gap-6 py-[26px] sm:gap-9`}>
-      <Link href="/#top" className="inline-flex shrink-0 no-underline" aria-label="FitFo home">
-        <SiteFullLogo className="h-9 w-auto object-contain sm:h-10" priority />
-      </Link>
-      <nav className="flex gap-7 text-sm font-medium text-[#a39b94]">
-        <Link href="/coaching" className="transition hover:text-[#f5f2ef]">
-          Coaching
-        </Link>
-        <Link href="/support" className="transition hover:text-[#f5f2ef]">
-          Help
-        </Link>
-      </nav>
-      <div className="ml-auto flex items-center gap-3">
-        <Link
-          href="/coaching/dashboard"
-          className="rounded-full border border-white/15 bg-white/5 px-4 py-2 text-sm font-medium text-[#f5f2ef] no-underline transition hover:border-white/30 hover:bg-white/8"
-        >
-          Sign in
-        </Link>
-      </div>
-    </header>
-  );
-}
-
 function LandingHero() {
   return (
-    <section id="top" className="relative mx-auto max-w-[1000px] px-8 pb-10 pt-16 text-center sm:pt-20">
-      <h1 className="text-balance text-[clamp(2.25rem,5.5vw,4rem)] font-bold leading-[1.08] tracking-[-0.03em]">
+    <section id="top" className={`${SHELL} relative pb-16 pt-16 sm:pb-20 sm:pt-20`}>
+      <h1 className="max-w-[720px] text-balance text-[clamp(2.25rem,5.5vw,4rem)] font-bold leading-[1.08] tracking-[-0.03em]">
         Training from your favorite fitness creators,{" "}
         <span className="text-[#ff5a1f]">built for you.</span>
       </h1>
-      <p className="text-pretty mx-auto mt-6 max-w-[560px] text-lg leading-[1.65] text-[#a39b94]">
+      <p className="text-pretty mt-6 max-w-[560px] text-lg leading-[1.65] text-[#a39b94]">
         FitFo turns creator content into real workouts, personalized plans, and coaching you can
         actually follow in the gym.
       </p>
-      <div className="mt-9 flex flex-col items-center justify-center gap-4 sm:flex-row sm:flex-wrap">
+      <div className="mt-9 flex flex-col items-start gap-4 sm:flex-row sm:flex-wrap">
         <a
           href={APP_STORE_URL}
           target="_blank"
@@ -200,9 +102,8 @@ function LandingHero() {
       </div>
       <div className="mt-5 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-[18px] py-2 text-[13.5px] font-semibold text-[#a39b94]">
         <span className="landing-live-dot h-2 w-2 rounded-full bg-[#2fd082]" />
-        <strong className="text-[#f5f2ef]">20k+</strong> training rn
+        <strong className="text-[#f5f2ef]">21k+</strong> training rn
       </div>
-      <PhoneMockup />
     </section>
   );
 }

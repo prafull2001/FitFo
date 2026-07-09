@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Image,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -13,6 +15,14 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
+import {
+  RecordingPresets,
+  getRecordingPermissionsAsync,
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+  useAudioRecorder,
+  useAudioRecorderState,
+} from "expo-audio";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
@@ -23,9 +33,17 @@ import {
   askNutritionAi,
   logClientNutrition,
   searchNutritionFoods,
+  transcribeNutritionSpeech,
   type NutritionLogInput,
 } from "../../lib/api";
 import type { NutritionFoodItem } from "../../types";
+
+const SPEECH_RECORDING_OPTIONS = {
+  ...RecordingPresets.HIGH_QUALITY,
+  sampleRate: 16000,
+  numberOfChannels: 1,
+  bitRate: 64000,
+};
 
 type LogStep = "pick" | "search" | "describe" | "photo";
 
@@ -96,7 +114,13 @@ export function LogFoodSheet({
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [speechError, setSpeechError] = useState<string | null>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const describeInputRef = useRef<TextInput>(null);
+  const recorder = useAudioRecorder(SPEECH_RECORDING_OPTIONS);
+  const recorderState = useAudioRecorderState(recorder, 120);
 
   const reset = useCallback(() => {
     setStep("pick");
@@ -111,13 +135,19 @@ export function LogFoodSheet({
     setPhotoUri(null);
     setAiLoading(false);
     setSubmitting(false);
+    setIsRecording(false);
+    setIsTranscribing(false);
+    setSpeechError(null);
   }, []);
 
   const handleClose = useCallback(() => {
-    if (submitting || aiLoading) return;
+    if (submitting || aiLoading || isTranscribing) return;
+    if (recorderState.isRecording) {
+      void recorder.stop().catch(() => {});
+    }
     reset();
     onClose();
-  }, [aiLoading, onClose, reset, submitting]);
+  }, [aiLoading, isTranscribing, onClose, recorder, recorderState.isRecording, reset, submitting]);
 
   useEffect(() => {
     if (!visible) {
@@ -178,6 +208,90 @@ export function LogFoodSheet({
       setAiLoading(false);
     }
   };
+
+  const stopRecordingAndTranscribe = useCallback(async () => {
+    if (isTranscribing) return;
+    setSpeechError(null);
+    try {
+      if (recorderState.isRecording) {
+        await recorder.stop();
+      }
+    } catch {
+      setSpeechError("Couldn't save that recording. Please try again.");
+      setIsRecording(false);
+      return;
+    }
+
+    const uri = recorder.uri;
+    setIsRecording(false);
+    if (!uri) {
+      setSpeechError("That recording was empty. Please try again.");
+      return;
+    }
+
+    setIsTranscribing(true);
+    try {
+      const { text } = await transcribeNutritionSpeech(accessToken, uri);
+      const trimmed = text.trim();
+      if (!trimmed) {
+        setSpeechError("We didn't catch that. Try again or type it.");
+        return;
+      }
+      setDescribeText(trimmed);
+      describeInputRef.current?.focus();
+    } catch (error) {
+      setSpeechError(
+        error instanceof Error ? error.message : "Couldn't transcribe that clip.",
+      );
+    } finally {
+      setIsTranscribing(false);
+    }
+  }, [accessToken, isTranscribing, recorder, recorderState.isRecording]);
+
+  const startRecording = useCallback(async () => {
+    if (isRecording || isTranscribing || aiLoading) return;
+    setSpeechError(null);
+    try {
+      let permission = await getRecordingPermissionsAsync();
+      if (!permission.granted && permission.canAskAgain) {
+        permission = await requestRecordingPermissionsAsync();
+      }
+      if (!permission.granted) {
+        Alert.alert(
+          "Microphone access needed",
+          "FitFo needs microphone access to log meals by voice. Turn it on for FitFo in Settings.",
+          [
+            { text: "Not now", style: "cancel" },
+            { text: "Open Settings", onPress: () => void Linking.openSettings() },
+          ],
+        );
+        return;
+      }
+
+      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+      await recorder.prepareToRecordAsync();
+      recorder.record();
+      setIsRecording(true);
+    } catch {
+      setSpeechError("Couldn't start recording. Please try again.");
+      setIsRecording(false);
+    }
+  }, [aiLoading, isRecording, isTranscribing, recorder]);
+
+  const handleSpeechPress = useCallback(() => {
+    if (isTranscribing) return;
+    if (isRecording || recorderState.isRecording) {
+      void stopRecordingAndTranscribe();
+      return;
+    }
+    void startRecording();
+  }, [
+    isRecording,
+    isTranscribing,
+    recorderState.isRecording,
+    startRecording,
+    stopRecordingAndTranscribe,
+  ]);
 
   const submitLog = async (entry?: NutritionLogInput) => {
     const payload: NutritionLogInput = entry ?? {
@@ -390,11 +504,44 @@ export function LogFoodSheet({
 
               {step === "describe" ? (
                 <View style={s.form}>
-                  <Text style={s.hint}>
-                    Say or type what you ate — use the keyboard mic to dictate.
-                  </Text>
+                  <Text style={s.hint}>Tap the mic and say what you ate, or type below.</Text>
+                  <Pressable
+                    accessibilityLabel={isRecording ? "Stop recording" : "Tap to speak"}
+                    accessibilityRole="button"
+                    disabled={isTranscribing || aiLoading}
+                    onPress={handleSpeechPress}
+                    style={({ pressed }) => [
+                      s.speechBtn,
+                      isRecording ? s.speechBtnActive : null,
+                      pressed ? s.speechBtnPressed : null,
+                      isTranscribing || aiLoading ? s.btnDisabled : null,
+                    ]}
+                  >
+                    {isTranscribing ? (
+                      <ActivityIndicator color={c.primary} size="small" />
+                    ) : (
+                      <Ionicons
+                        color={isRecording ? "#FFFFFF" : c.primary}
+                        name={isRecording ? "stop" : "mic"}
+                        size={22}
+                      />
+                    )}
+                    <Text
+                      style={[
+                        s.speechBtnText,
+                        isRecording ? s.speechBtnTextActive : null,
+                      ]}
+                    >
+                      {isTranscribing
+                        ? "Transcribing…"
+                        : isRecording
+                          ? "Stop"
+                          : "Tap to speak"}
+                    </Text>
+                  </Pressable>
+                  {speechError ? <Text style={s.speechError}>{speechError}</Text> : null}
                   <TextInput
-                    autoFocus
+                    ref={describeInputRef}
                     multiline
                     numberOfLines={4}
                     onChangeText={setDescribeText}
@@ -569,6 +716,36 @@ const createStyles = (mode: ThemeMode) => {
     optionSubtitle: { fontFamily: F.medium, fontSize: 13, color: c.textMuted },
     form: { gap: 10 },
     hint: { fontFamily: F.medium, fontSize: 13, lineHeight: 18, color: c.textSecondary },
+    speechBtn: {
+      alignItems: "center",
+      justifyContent: "center",
+      flexDirection: "row",
+      gap: 8,
+      minHeight: 52,
+      borderRadius: COACHING_PAGE.btnRadius,
+      backgroundColor: isDark ? "rgba(255, 111, 34, 0.14)" : "rgba(71, 88, 240, 0.1)",
+      borderWidth: 1,
+      borderColor: isDark ? "rgba(255, 111, 34, 0.28)" : "rgba(71, 88, 240, 0.18)",
+    },
+    speechBtnActive: {
+      backgroundColor: c.primary,
+      borderColor: c.primary,
+    },
+    speechBtnPressed: { opacity: 0.88 },
+    speechBtnText: {
+      fontFamily: F.bold,
+      fontSize: 15,
+      color: c.primary,
+    },
+    speechBtnTextActive: {
+      color: isDark ? "#1A0A02" : c.surface,
+    },
+    speechError: {
+      color: c.error,
+      fontFamily: F.medium,
+      fontSize: 12,
+      lineHeight: 16,
+    },
     searchWrap: {
       flexDirection: "row",
       alignItems: "center",

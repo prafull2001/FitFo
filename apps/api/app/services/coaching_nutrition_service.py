@@ -507,6 +507,32 @@ def _logs_for_date(client_id: str, the_date: str) -> List[Dict[str, Any]]:
     )
 
 
+def _targets_payload(row: Mapping[str, Any]) -> Dict[str, Any]:
+    return {
+        "calories": row.get("calories"),
+        "protein_g": row.get("protein_g"),
+        "carbs_g": row.get("carbs_g"),
+        "fat_g": row.get("fat_g"),
+        "water_oz": row.get("water_oz"),
+        "steps": row.get("steps"),
+        "goal_tier": row.get("goal_tier"),
+        "maintenance_calories": row.get("maintenance_calories"),
+    }
+
+
+def _build_recommended_targets(
+    client_id: str,
+    client: Mapping[str, Any],
+) -> Optional[Dict[str, Dict[str, Any]]]:
+    """Cut / maintain / bulk presets from intake body data."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for tier in ("cut", "maintain", "bulk"):
+        computed = _compute_targets(client_id, client, tier=tier)
+        if computed:
+            out[tier] = _targets_payload(computed)
+    return out or None
+
+
 def get_client_nutrition(client_id: str, *, on_date: Optional[str] = None) -> Dict[str, Any]:
     """The full read model for the mobile Nutrition tab."""
     client = _client_by_id(client_id)
@@ -524,16 +550,8 @@ def get_client_nutrition(client_id: str, *, on_date: Optional[str] = None) -> Di
     return {
         "enabled": support in _MEAL_PLAN_OPT_INS or bool(targets.get("calories")),
         "wants_meal_plan": support in _MEAL_PLAN_OPT_INS,
-        "targets": {
-            "calories": targets.get("calories"),
-            "protein_g": targets.get("protein_g"),
-            "carbs_g": targets.get("carbs_g"),
-            "fat_g": targets.get("fat_g"),
-            "water_oz": targets.get("water_oz"),
-            "steps": targets.get("steps"),
-            "goal_tier": targets.get("goal_tier"),
-            "maintenance_calories": targets.get("maintenance_calories"),
-        } if targets else None,
+        "targets": _targets_payload(targets) if targets else None,
+        "recommended_targets": _build_recommended_targets(client_id, client) if client else None,
         "meals_per_day": targets.get("meals_per_day"),
         "meal_plan": meal_plan,
         "recent_foods": _recent_foods(client_id),

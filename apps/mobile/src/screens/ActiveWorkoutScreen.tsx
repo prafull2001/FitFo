@@ -89,8 +89,6 @@ import WorkoutOverviewSheet from "../components/workout/WorkoutOverviewSheet";
 import WorkoutSwapSheet from "../components/workout/WorkoutSwapSheet";
 import WorkoutFinishModal from "../components/workout/WorkoutFinishModal";
 import { WarmUpCalculatorSheet } from "../components/workout/WarmUpCalculatorSheet";
-import { PlateCalculatorBar } from "../components/workout/PlateCalculatorBar";
-import { isPlateLoadedExercise } from "../lib/plateCalculator";
 import { isWeightBasedExercise } from "../lib/warmUpCalculator";
 import {
   addDislikedExercise,
@@ -903,7 +901,10 @@ export function ActiveWorkoutScreen({
   );
 
   const openWarmUpCalculator = useCallback((exerciseId: string) => {
-    setWarmUpExerciseId(exerciseId);
+    setEditingExerciseId(null);
+    requestAnimationFrame(() => {
+      setWarmUpExerciseId(exerciseId);
+    });
   }, []);
 
   const handleWarmUpInsert = useCallback(
@@ -1045,18 +1046,6 @@ export function ActiveWorkoutScreen({
     [exercises],
   );
 
-  const currentExercise = useMemo(
-    () => (cursor ? exercises[cursor.exerciseIndex] ?? null : null),
-    [cursor, exercises],
-  );
-  const showPlateCalculator = Boolean(
-    currentExercise &&
-      isPlateLoadedExercise(currentExercise) &&
-      !restState,
-  );
-  const suggestedPlateTotal = cursor
-    ? exercises[cursor.exerciseIndex]?.sets[cursor.setIndex]?.loggedWeight?.trim() || null
-    : null;
 
   const C = darkColors;
 
@@ -1213,14 +1202,6 @@ export function ActiveWorkoutScreen({
           />
         )}
       </View>
-
-      {showPlateCalculator ? (
-        <PlateCalculatorBar
-          suggestedTotalWeight={suggestedPlateTotal}
-          unit={preferredWeightUnit}
-          userId={userId}
-        />
-      ) : null}
       </View>
 
       {/* Rest overlay */}

@@ -652,112 +652,117 @@ export function AddWorkoutModal({
                     />
 
                     <View style={styles.createWorkoutAltActions}>
-                      {onBuildForLater ? (
-                        <Pressable
-                          accessibilityLabel="Build a workout for later"
-                          accessibilityRole="button"
-                          onPress={onBuildForLater}
-                          style={({ pressed }) => [
-                            styles.importBentoCell,
-                            styles.buildForLaterCell,
-                            pressed ? styles.importBentoPressed : null,
-                          ]}
-                        >
-                          <View
-                            style={[
-                              styles.importBentoIconWrap,
-                              styles.buildForLaterIconWrap,
-                            ]}
-                          >
-                            <Ionicons
-                              color={accent}
-                              name="calendar-outline"
-                              size={18}
-                            />
-                          </View>
-                          <View style={styles.buildForLaterText}>
-                            <Text style={styles.importBentoTitle}>
-                              Build for later
-                            </Text>
-                            <Text style={styles.importBentoSub}>
-                              Plan it now, schedule any day
-                            </Text>
-                          </View>
-                          <Ionicons
-                            color={theme.colors.textMuted}
-                            name="chevron-forward"
-                            size={16}
-                            style={styles.buildForLaterChevron}
-                          />
-                        </Pressable>
-                      ) : null}
+                      <View style={styles.importBentoShell}>
+                        {onBuildForLater ? (
+                          <>
+                            <Pressable
+                              accessibilityLabel="Build a workout for later"
+                              accessibilityRole="button"
+                              onPress={onBuildForLater}
+                              style={({ pressed }) => [
+                                styles.importBentoRowCell,
+                                pressed ? styles.importBentoPressed : null,
+                              ]}
+                            >
+                              <Ionicons
+                                color={theme.colors.textMuted}
+                                name="calendar-outline"
+                                size={20}
+                                style={styles.importBentoRowIcon}
+                              />
+                              <View style={styles.importBentoRowCopy}>
+                                <Text style={styles.importBentoTitle}>
+                                  Build for later
+                                </Text>
+                                <Text style={styles.importBentoSub}>
+                                  Plan it now, schedule any day
+                                </Text>
+                              </View>
+                              <Ionicons
+                                color={theme.colors.textMuted}
+                                name="chevron-forward"
+                                size={16}
+                              />
+                            </Pressable>
+                            <View style={styles.importBentoDivider} />
+                          </>
+                        ) : null}
 
-                      <View style={styles.importBentoRow}>
-                        {showVoiceOption && onVoiceWorkoutDraft ? (
+                        <View style={styles.importBentoSplitRow}>
+                          {showVoiceOption && onVoiceWorkoutDraft ? (
+                            <>
+                              <Pressable
+                                accessibilityLabel="Voice workout"
+                                accessibilityRole="button"
+                                onPress={() => {
+                                  if (!isPro) {
+                                    promptUpgrade("voice_workout");
+                                    return;
+                                  }
+                                  setVoiceSheetOpen(true);
+                                }}
+                                style={({ pressed }) => [
+                                  styles.importBentoSplitCell,
+                                  pressed ? styles.importBentoPressed : null,
+                                ]}
+                              >
+                                <Ionicons
+                                  color={theme.colors.textMuted}
+                                  name="mic-outline"
+                                  size={20}
+                                  style={styles.importBentoRowIcon}
+                                />
+                                <View style={styles.importBentoSplitCopy}>
+                                  <View style={styles.importBentoTitleRow}>
+                                    <Text style={styles.importBentoTitle}>Voice</Text>
+                                    {!isPro ? (
+                                      <ProBadge themeMode={themeMode} />
+                                    ) : null}
+                                  </View>
+                                  <Text style={styles.importBentoSub}>Just say it</Text>
+                                </View>
+                              </Pressable>
+                              <View style={styles.importBentoVerticalDivider} />
+                            </>
+                          ) : null}
                           <Pressable
-                            accessibilityLabel="Voice workout"
+                            accessibilityLabel="Log manually"
                             accessibilityRole="button"
-                            onPress={() => {
-                              if (!isPro) {
-                                promptUpgrade("voice_workout");
-                                return;
-                              }
-                              setVoiceSheetOpen(true);
-                            }}
+                            onPress={onCreateManual}
                             style={({ pressed }) => [
-                              styles.importBentoCell,
-                              styles.importCompactBentoCell,
+                              styles.importBentoSplitCell,
+                              !(showVoiceOption && onVoiceWorkoutDraft)
+                                ? styles.importBentoSplitCellFull
+                                : null,
                               pressed ? styles.importBentoPressed : null,
                             ]}
                           >
-                            <View style={styles.importBentoIconWrap}>
-                              <Ionicons color={accent} name="mic" size={18} />
-                            </View>
-                            <View style={styles.importBentoTextBlock}>
-                              <View style={styles.importBentoTitleRow}>
-                                <Text style={styles.importBentoTitle}>Voice</Text>
-                                {!isPro ? <ProBadge themeMode={themeMode} /> : null}
-                              </View>
-                              <Text style={styles.importBentoSub}>Just say it</Text>
+                            <Ionicons
+                              color={theme.colors.textMuted}
+                              name="create-outline"
+                              size={20}
+                              style={styles.importBentoRowIcon}
+                            />
+                            <View style={styles.importBentoSplitCopy}>
+                              <Text style={styles.importBentoTitle}>Manual</Text>
+                              <Text style={styles.importBentoSub}>Log live</Text>
                             </View>
                           </Pressable>
-                        ) : null}
-                        <Pressable
-                          accessibilityLabel="Log manually"
-                          accessibilityRole="button"
-                          onPress={onCreateManual}
-                          style={({ pressed }) => [
-                            styles.importBentoCell,
-                            styles.importCompactBentoCell,
-                            !(showVoiceOption && onVoiceWorkoutDraft)
-                              ? styles.importBentoCellFull
-                              : null,
-                            pressed ? styles.importBentoPressed : null,
-                          ]}
-                        >
-                          <View style={styles.importBentoIconWrap}>
-                            <Ionicons
-                              color={accent}
-                              name="create-outline"
-                              size={18}
-                            />
-                          </View>
-                          <View style={styles.importBentoTextBlock}>
-                            <Text style={styles.importBentoTitle}>Manual</Text>
-                            <Text style={styles.importBentoSub}>Log live</Text>
-                          </View>
-                        </Pressable>
-                      </View>
+                        </View>
 
-                      {showVoiceOption && onVoiceWorkoutDraft ? (
-                        <DocumentWorkoutImportButton
-                          accessToken={accessToken as string}
-                          onWorkoutDraftCreated={onVoiceWorkoutDraft}
-                          source="create_modal"
-                          style={styles.documentImportButton}
-                          themeMode={themeMode}
-                        />
-                      ) : null}
+                        {showVoiceOption && onVoiceWorkoutDraft ? (
+                          <>
+                            <View style={styles.importBentoDivider} />
+                            <DocumentWorkoutImportButton
+                              accessToken={accessToken as string}
+                              onWorkoutDraftCreated={onVoiceWorkoutDraft}
+                              source="create_modal"
+                              themeMode={themeMode}
+                              variant="bento"
+                            />
+                          </>
+                        ) : null}
+                      </View>
                     </View>
                   </>
                 ) : (
@@ -1337,7 +1342,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       ...theme.shadows.softCard,
     },
     createWorkoutAltActions: {
-      marginTop: 28,
+      marginTop: 20,
     },
     documentImportButton: {
       backgroundColor:
@@ -1383,13 +1388,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     importCompactPrimary: {
       minHeight: 48,
-    },
-    importCompactBentoCell: {
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.05)"
-          : theme.colors.surfaceMuted,
-      minHeight: 104,
     },
     importMinimalInput: {
       alignItems: "center",
@@ -1445,69 +1443,72 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       fontSize: 14,
       letterSpacing: -0.15,
     },
-    importBentoRow: {
-      alignItems: "stretch",
-      flexDirection: "row",
-      gap: 12,
-      marginTop: 2,
-    },
-    importBentoCell: {
+    importBentoShell: {
       backgroundColor:
-        theme.mode === "dark" ? "rgba(255, 255, 255, 0.05)" : theme.colors.surfaceMuted,
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.04)" : theme.colors.surfaceMuted,
       borderColor:
         theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.07)"
+          ? "rgba(255, 255, 255, 0.08)"
           : theme.colors.borderSoft,
-      borderRadius: 16,
+      borderRadius: 12,
       borderWidth: 1,
-      flex: 1,
-      gap: 10,
-      justifyContent: "space-between",
-      minHeight: 104,
-      minWidth: 0,
-      padding: 16,
+      overflow: "hidden",
     },
-    importBentoCellFull: {
-      flex: 1,
-    },
-    buildForLaterCell: {
+    importBentoRowCell: {
       alignItems: "center",
       flexDirection: "row",
       gap: 12,
-      justifyContent: "flex-start",
-      marginTop: 12,
-      minHeight: 68,
+      minHeight: 56,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
     },
-    buildForLaterIconWrap: {
-      alignSelf: "center",
+    importBentoRowIcon: {
+      flexShrink: 0,
     },
-    buildForLaterText: {
+    importBentoRowCopy: {
       flex: 1,
       gap: 2,
       minWidth: 0,
     },
-    buildForLaterChevron: {
-      alignSelf: "center",
-    },
-    importBentoPressed: {
-      opacity: 0.92,
-      transform: [{ scale: 0.99 }],
-    },
-    importBentoIconWrap: {
-      alignItems: "center",
-      alignSelf: "flex-start",
+    importBentoDivider: {
       backgroundColor:
         theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.14)"
-          : "rgba(255, 111, 34, 0.10)",
-      borderRadius: 12,
-      height: 40,
-      justifyContent: "center",
-      width: 40,
+          ? "rgba(255, 255, 255, 0.08)"
+          : theme.colors.borderSoft,
+      height: StyleSheet.hairlineWidth,
+      width: "100%",
     },
-    importBentoTextBlock: {
+    importBentoSplitRow: {
+      flexDirection: "row",
+    },
+    importBentoSplitCell: {
+      alignItems: "center",
+      flex: 1,
+      flexDirection: "row",
+      gap: 10,
+      minHeight: 56,
+      minWidth: 0,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    importBentoSplitCellFull: {
+      flex: 1,
+    },
+    importBentoSplitCopy: {
+      flex: 1,
       gap: 2,
       minWidth: 0,
+    },
+    importBentoVerticalDivider: {
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.08)"
+          : theme.colors.borderSoft,
+      width: StyleSheet.hairlineWidth,
+    },
+    importBentoPressed: {
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : "rgba(0, 0, 0, 0.04)",
     },
     importBentoTitle: {
       color: theme.colors.textPrimary,
