@@ -11,6 +11,7 @@ import {
   AppState,
   InteractionManager,
   Linking,
+  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -1886,8 +1887,8 @@ export default function App() {
       if (isPro || isProEntitlementLoading) {
         return;
       }
-      // Hub sheets and builder modals sit in native Modal layers above the
-      // paywall overlay — dismiss them so unlock goes straight to checkout.
+      // Hub sheets and builder modals sit in native Modal layers — the upgrade
+      // paywall uses its own full-screen Modal rendered last so it stays on top.
       setIsAddWorkoutVisible(false);
       setHubSubpage(null);
       setIsCustomProgramBuilderVisible(false);
@@ -10260,26 +10261,6 @@ export default function App() {
         onDismiss={() => setCoachProUnlock(null)}
       />
 
-      {isUpgradePaywallVisible ? (
-        <View style={styles.upgradePaywallOverlay}>
-          <PaywallScreen
-            accessToken={accessToken}
-            error={revenueCat.error}
-            isLoading={revenueCat.isLoading}
-            onBack={handleDismissUpgradePaywall}
-            onContinueFree={handleDismissUpgradePaywall}
-            onCreatorPassRedeemed={handleCreatorPassRedeemed}
-            onManageSubscription={handleManageSubscription}
-            onPurchasePackage={revenueCat.purchasePackage}
-            onRestorePurchases={revenueCat.restorePurchases}
-            onUnlocked={handlePaywallUnlocked}
-            reason={upgradePromptCopy(upgradePromptKey)}
-            reasonKey={upgradePromptKey}
-            themeMode={themeMode}
-          />
-        </View>
-      ) : null}
-
       {scheduledConfirmation ? (
         <View style={styles.confirmationOverlay}>
           <ScheduledConfirmationScreen
@@ -10352,6 +10333,31 @@ export default function App() {
         visible={scheduleAgainTarget != null}
         workoutOptions={scheduleWorkoutOptions}
       />
+
+      <Modal
+        animationType="slide"
+        onRequestClose={handleDismissUpgradePaywall}
+        presentationStyle="fullScreen"
+        visible={isUpgradePaywallVisible}
+      >
+        <View style={styles.upgradePaywallOverlay}>
+          <PaywallScreen
+            accessToken={accessToken}
+            error={revenueCat.error}
+            isLoading={revenueCat.isLoading}
+            onBack={handleDismissUpgradePaywall}
+            onContinueFree={handleDismissUpgradePaywall}
+            onCreatorPassRedeemed={handleCreatorPassRedeemed}
+            onManageSubscription={handleManageSubscription}
+            onPurchasePackage={revenueCat.purchasePackage}
+            onRestorePurchases={revenueCat.restorePurchases}
+            onUnlocked={handlePaywallUnlocked}
+            reason={upgradePromptCopy(upgradePromptKey)}
+            reasonKey={upgradePromptKey}
+            themeMode={themeMode}
+          />
+        </View>
+      </Modal>
     </AppShellInsetsProvider>
     </SafeAreaView>
     </DeviceInsetsProvider>
@@ -10455,12 +10461,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     upgradePaywallOverlay: {
       backgroundColor: theme.colors.background,
-      bottom: 0,
       flex: 1,
-      left: 0,
-      position: "absolute",
-      right: 0,
-      top: 0,
-      zIndex: 60,
     },
   });
