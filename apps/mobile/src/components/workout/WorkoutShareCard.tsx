@@ -1,7 +1,6 @@
 import { forwardRef, useMemo } from "react";
 import { Image, StyleSheet, View } from "react-native";
 import Body, { type ExtendedBodyPart, type Slug } from "react-native-body-highlighter";
-import Svg, { Circle, Line, Polygon, Text as SvgText } from "react-native-svg";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
@@ -11,6 +10,11 @@ import {
   SHARE_RADAR_GROUPS,
   type ShareRadarGroup,
 } from "../../lib/workoutShareMuscleData";
+import {
+  getShareFieldText,
+  type ShareCardCustomization,
+  type ShareElementKey,
+} from "../../lib/workoutShareEditor";
 import type { WorkoutShareStats } from "../../lib/workoutShareStats";
 import {
   isFieldVisible,
@@ -20,12 +24,14 @@ import {
   type ShareTemplateId,
 } from "../../lib/workoutShareTemplates";
 import type { ActiveExercisePreview } from "../../types";
+import { ShareCustomElementLayer } from "./ShareCustomElementLayer";
+import { ShareElementFrame } from "./ShareElementFrame";
 
-const ORANGE = "#FF6B2C";
-const CARD_BG = "#0D1420";
-const ACCENT = "#4DA3FF";
+const ORANGE = "#FF6F22";
+const CARD_BG = "#080808";
 const TEXT = "#FFF8F5";
-const MUTED = "#8B95A5";
+const MUTED = "#8A8078";
+const BAR_TRACK = "rgba(255, 255, 255, 0.08)";
 
 export interface WorkoutShareCardProps {
   templateId: ShareTemplateId;
@@ -35,6 +41,12 @@ export interface WorkoutShareCardProps {
   username?: string | null;
   highlightedSetId?: string | null;
   backgroundColor?: string;
+  customization?: ShareCardCustomization;
+  editorMode?: boolean;
+  selectedElementId?: ShareElementKey | null;
+  onSelectElement?: (id: ShareElementKey | null) => void;
+  onOffsetChange?: (id: ShareElementKey, offset: { x: number; y: number }) => void;
+  onCustomElementMove?: (id: string, x: number, y: number) => void;
 }
 
 const WorkoutShareCard = forwardRef<View, WorkoutShareCardProps>(
@@ -47,6 +59,12 @@ const WorkoutShareCard = forwardRef<View, WorkoutShareCardProps>(
       username = null,
       highlightedSetId = null,
       backgroundColor = CARD_BG,
+      customization,
+      editorMode = false,
+      selectedElementId = null,
+      onSelectElement,
+      onOffsetChange,
+      onCustomElementMove,
     },
     ref,
   ) {
@@ -54,11 +72,19 @@ const WorkoutShareCard = forwardRef<View, WorkoutShareCardProps>(
     const muscleData = useMemo(() => buildWorkoutMuscleShareData(exercises), [exercises]);
     const exerciseCountLabel = `${exerciseLines.length}`;
     const handleLabel = username ? `@${username.replace(/^@/, "")}` : "@fitfo.app";
-    const highlightedSet = highlightedSetId
-      ? stats.highlightSets.find((set) => set.id === highlightedSetId) ?? null
-      : null;
+    const titleText = getShareFieldText("title", stats, customization, "Workout");
+    const usernameText = getShareFieldText("username", stats, customization, handleLabel);
 
     const show = (field: ShareFieldId) => isFieldVisible(visibleFields, field);
+
+    const frameProps = (id: ShareElementKey) => ({
+      id,
+      customization,
+      editorMode,
+      selected: selectedElementId === id,
+      onSelect: onSelectElement,
+      onOffsetChange,
+    });
 
     return (
       <View
@@ -66,36 +92,63 @@ const WorkoutShareCard = forwardRef<View, WorkoutShareCardProps>(
         collapsable={false}
         style={[styles.card, { backgroundColor }]}
       >
+        <View style={styles.topAccent} />
+
         {show("title") ? (
-          <Text style={styles.cardTitle}>Workout</Text>
+          <ShareElementFrame {...frameProps("title")}>
+            <Text style={styles.cardTitle}>{titleText}</Text>
+          </ShareElementFrame>
         ) : (
           <View style={styles.cardTitleSpacer} />
         )}
 
         <View style={styles.cardBody}>
           {templateId === "classic-stats" ? (
-            <ClassicStatsLayout stats={stats} show={show} />
-          ) : null}
-          {templateId === "exercise-list" ? (
-            <ExerciseListLayout exerciseLines={exerciseLines} show={show} stats={stats} />
-          ) : null}
-          {templateId === "muscle-radar" ? (
-            <MuscleRadarLayout radarValues={muscleData.radarValues} show={show} stats={stats} />
-          ) : null}
-          {templateId === "body-map" ? (
-            <BodyMapLayout bodySlugs={muscleData.bodySlugs} show={show} stats={stats} />
-          ) : null}
-          {templateId === "stats-grid" ? (
-            <StatsGridLayout
-              exerciseCountLabel={exerciseCountLabel}
+            <ClassicStatsLayout
+              customization={customization}
+              editorMode={editorMode}
+              frameProps={frameProps}
+              selectedElementId={selectedElementId}
               show={show}
               stats={stats}
             />
           ) : null}
-          {templateId === "minimal-stack" ? (
-            <MinimalStackLayout
+          {templateId === "exercise-list" ? (
+            <ExerciseListLayout
+              customization={customization}
+              editorMode={editorMode}
+              exerciseLines={exerciseLines}
+              frameProps={frameProps}
+              show={show}
+              stats={stats}
+            />
+          ) : null}
+          {templateId === "muscle-focus" ? (
+            <MuscleFocusLayout
+              customization={customization}
+              editorMode={editorMode}
+              frameProps={frameProps}
+              radarValues={muscleData.radarValues}
+              show={show}
+              stats={stats}
+            />
+          ) : null}
+          {templateId === "body-map" ? (
+            <BodyMapLayout
+              customization={customization}
+              editorMode={editorMode}
+              bodySlugs={muscleData.bodySlugs}
+              frameProps={frameProps}
+              show={show}
+              stats={stats}
+            />
+          ) : null}
+          {templateId === "stats-grid" ? (
+            <StatsGridLayout
+              customization={customization}
+              editorMode={editorMode}
               exerciseCountLabel={exerciseCountLabel}
-              highlightedSet={highlightedSet}
+              frameProps={frameProps}
               show={show}
               stats={stats}
             />
@@ -103,28 +156,42 @@ const WorkoutShareCard = forwardRef<View, WorkoutShareCardProps>(
         </View>
 
         {show("prBadge") && stats.hasPersonalRecord ? (
-          <View style={styles.prBadge}>
-            <Text style={styles.prBadgeText}>
-              {stats.prCount} PR{stats.prCount === 1 ? "" : "s"}
-            </Text>
-          </View>
+          <ShareElementFrame {...frameProps("prBadge")}>
+            <View style={styles.prBadge}>
+              <Text style={styles.prBadgeText}>
+                {getShareFieldText("prBadge", stats, customization, "")}
+              </Text>
+            </View>
+          </ShareElementFrame>
         ) : null}
 
         <View style={styles.footer}>
-          <View style={styles.brandLockup}>
-            <Image
-              resizeMode="contain"
-              source={require("../../../assets/vector-no-bg.png")}
-              style={styles.logo}
-            />
-            <Text style={styles.brandName}>fitfo</Text>
-          </View>
+          <ShareElementFrame {...frameProps("brand")}>
+            <View style={styles.brandLockup}>
+              <Image
+                resizeMode="contain"
+                source={require("../../../assets/vector-no-bg.png")}
+                style={styles.logo}
+              />
+              <Text style={styles.brandName}>fitfo</Text>
+            </View>
+          </ShareElementFrame>
           {show("username") ? (
-            <Text numberOfLines={1} style={styles.handle}>
-              {handleLabel}
-            </Text>
+            <ShareElementFrame {...frameProps("username")}>
+              <Text numberOfLines={1} style={styles.handle}>
+                {usernameText}
+              </Text>
+            </ShareElementFrame>
           ) : null}
         </View>
+
+        <ShareCustomElementLayer
+          customization={customization}
+          editorMode={editorMode}
+          onMove={onCustomElementMove}
+          onSelect={(id) => onSelectElement?.(`custom:${id}`)}
+          selectedElementId={selectedElementId}
+        />
       </View>
     );
   },
@@ -133,20 +200,46 @@ const WorkoutShareCard = forwardRef<View, WorkoutShareCardProps>(
 function ClassicStatsLayout({
   stats,
   show,
+  customization,
+  frameProps,
 }: {
   stats: WorkoutShareStats;
   show: (field: ShareFieldId) => boolean;
+  customization?: ShareCardCustomization;
+  editorMode?: boolean;
+  frameProps: (id: ShareElementKey) => React.ComponentProps<typeof ShareElementFrame>;
 }) {
   return (
     <View style={styles.classicStatsRow}>
       {show("duration") ? (
-        <StatColumn label="Duration" value={stats.durationLabel} />
+        <ShareElementFrame {...frameProps("duration")}>
+          <StatColumn
+            customization={customization}
+            field="duration"
+            label="Duration"
+            stats={stats}
+          />
+        </ShareElementFrame>
       ) : null}
       {show("volume") ? (
-        <StatColumn label="Volume" value={stats.volumeLabel ?? "—"} />
+        <ShareElementFrame {...frameProps("volume")}>
+          <StatColumn
+            customization={customization}
+            field="volume"
+            label="Volume"
+            stats={stats}
+          />
+        </ShareElementFrame>
       ) : null}
       {show("sets") ? (
-        <StatColumn label="Sets" value={stats.setsLabel.replace(/\s+sets?$/i, "")} />
+        <ShareElementFrame {...frameProps("sets")}>
+          <StatColumn
+            customization={customization}
+            field="sets"
+            label="Sets"
+            stats={stats}
+          />
+        </ShareElementFrame>
       ) : null}
     </View>
   );
@@ -156,63 +249,171 @@ function ExerciseListLayout({
   stats,
   exerciseLines,
   show,
+  customization,
+  frameProps,
 }: {
   stats: WorkoutShareStats;
   exerciseLines: ReturnType<typeof buildShareExerciseLines>;
   show: (field: ShareFieldId) => boolean;
+  customization?: ShareCardCustomization;
+  editorMode?: boolean;
+  frameProps: (id: ShareElementKey) => React.ComponentProps<typeof ShareElementFrame>;
 }) {
   return (
     <View style={styles.exerciseListWrap}>
       <View style={styles.compactStatsRow}>
         {show("duration") ? (
-          <StatColumn compact label="Duration" value={stats.durationLabel} />
+          <ShareElementFrame {...frameProps("duration")}>
+            <StatColumn
+              compact
+              customization={customization}
+              field="duration"
+              label="Duration"
+              stats={stats}
+            />
+          </ShareElementFrame>
         ) : null}
         {show("volume") ? (
-          <StatColumn compact label="Volume" value={stats.volumeLabel ?? "—"} />
+          <ShareElementFrame {...frameProps("volume")}>
+            <StatColumn
+              compact
+              customization={customization}
+              field="volume"
+              label="Volume"
+              stats={stats}
+            />
+          </ShareElementFrame>
         ) : null}
         {show("sets") ? (
-          <StatColumn compact label="Sets" value={stats.setsLabel.replace(/\s+sets?$/i, "")} />
+          <ShareElementFrame {...frameProps("sets")}>
+            <StatColumn
+              compact
+              customization={customization}
+              field="sets"
+              label="Sets"
+              stats={stats}
+            />
+          </ShareElementFrame>
         ) : null}
       </View>
       {show("exercises") ? (
-        <View style={styles.exerciseLines}>
-          {exerciseLines.map((line) => (
-            <View key={line.id} style={styles.exerciseLine}>
-              <Text style={styles.exerciseCount}>{line.setCount}x</Text>
-              <Text numberOfLines={1} style={styles.exerciseName}>
-                {line.label}
-              </Text>
-            </View>
-          ))}
-        </View>
+        <ShareElementFrame {...frameProps("exercises")}>
+          <View style={styles.exerciseLines}>
+            {exerciseLines.map((line) => (
+              <View key={line.id} style={styles.exerciseLine}>
+                <Text style={styles.exerciseCount}>{line.setCount}x</Text>
+                <Text numberOfLines={1} style={styles.exerciseName}>
+                  {line.label}
+                </Text>
+              </View>
+            ))}
+          </View>
+        </ShareElementFrame>
       ) : null}
     </View>
   );
 }
 
-function MuscleRadarLayout({
+function MuscleFocusLayout({
   stats,
   radarValues,
   show,
+  customization,
+  frameProps,
 }: {
   stats: WorkoutShareStats;
   radarValues: Record<ShareRadarGroup, number>;
   show: (field: ShareFieldId) => boolean;
+  customization?: ShareCardCustomization;
+  editorMode?: boolean;
+  frameProps: (id: ShareElementKey) => React.ComponentProps<typeof ShareElementFrame>;
 }) {
+  const topGroup = useMemo(() => {
+    return SHARE_RADAR_GROUPS.reduce<ShareRadarGroup | null>((best, group) => {
+      if (radarValues[group] <= 0) {
+        return best;
+      }
+      if (!best || radarValues[group] > radarValues[best]) {
+        return group;
+      }
+      return best;
+    }, null);
+  }, [radarValues]);
+
   return (
-    <View style={styles.radarWrap}>
+    <View style={styles.muscleFocusWrap}>
       <View style={styles.compactStatsRow}>
         {show("duration") ? (
-          <StatColumn compact label="Duration" value={stats.durationLabel} />
+          <ShareElementFrame {...frameProps("duration")}>
+            <StatColumn
+              compact
+              customization={customization}
+              field="duration"
+              label="Duration"
+              stats={stats}
+            />
+          </ShareElementFrame>
         ) : null}
         {show("volume") ? (
-          <StatColumn compact label="Volume" value={stats.volumeLabel ?? "—"} />
+          <ShareElementFrame {...frameProps("volume")}>
+            <StatColumn
+              compact
+              customization={customization}
+              field="volume"
+              label="Volume"
+              stats={stats}
+            />
+          </ShareElementFrame>
         ) : null}
         {show("sets") ? (
-          <StatColumn compact label="Sets" value={stats.setsLabel.replace(/\s+sets?$/i, "")} />
+          <ShareElementFrame {...frameProps("sets")}>
+            <StatColumn
+              compact
+              customization={customization}
+              field="sets"
+              label="Sets"
+              stats={stats}
+            />
+          </ShareElementFrame>
         ) : null}
       </View>
-      <RadarChart values={radarValues} />
+
+      <ShareElementFrame {...frameProps("main")}>
+        {topGroup ? (
+          <View style={styles.focusHeadline}>
+            <Text style={styles.focusEyebrow}>SESSION FOCUS</Text>
+            <Text style={styles.focusGroup}>{topGroup}</Text>
+          </View>
+        ) : null}
+
+        <View style={styles.equalizerRow}>
+          {SHARE_RADAR_GROUPS.map((group) => {
+            const value = radarValues[group];
+            const active = value > 0;
+            return (
+              <View key={group} style={styles.equalizerColumn}>
+                <View style={styles.equalizerTrack}>
+                  <View
+                    style={[
+                      styles.equalizerBar,
+                      {
+                        height: `${Math.max(active ? 14 : 0, value * 100)}%`,
+                        opacity: active ? 0.45 + value * 0.55 : 0,
+                      },
+                    ]}
+                  />
+                </View>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.equalizerLabel, active ? styles.equalizerLabelActive : null]}
+                >
+                  {group}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+      </ShareElementFrame>
     </View>
   );
 }
@@ -221,19 +422,24 @@ function BodyMapLayout({
   stats,
   bodySlugs,
   show,
+  customization,
+  frameProps,
 }: {
   stats: WorkoutShareStats;
   bodySlugs: string[];
   show: (field: ShareFieldId) => boolean;
+  customization?: ShareCardCustomization;
+  editorMode?: boolean;
+  frameProps: (id: ShareElementKey) => React.ComponentProps<typeof ShareElementFrame>;
 }) {
   const bodyData = useMemo<ExtendedBodyPart[]>(
     () =>
       bodySlugs.map((slug) => ({
         slug: slug as Slug,
-        color: ACCENT,
+        color: ORANGE,
         styles: {
-          fill: ACCENT,
-          stroke: "rgba(255,255,255,0.35)",
+          fill: ORANGE,
+          stroke: "rgba(255, 111, 34, 0.45)",
           strokeWidth: 0.6,
         },
       })),
@@ -242,35 +448,61 @@ function BodyMapLayout({
 
   return (
     <View style={styles.bodyMapWrap}>
-      <View style={styles.bodyRow}>
-        <Body
-          border="rgba(255,255,255,0.12)"
-          data={bodyData}
-          defaultFill="rgba(255,255,255,0.08)"
-          defaultStroke="rgba(255,255,255,0.12)"
-          gender="male"
-          scale={0.58}
-          side="front"
-        />
-        <Body
-          border="rgba(255,255,255,0.12)"
-          data={bodyData}
-          defaultFill="rgba(255,255,255,0.08)"
-          defaultStroke="rgba(255,255,255,0.12)"
-          gender="male"
-          scale={0.58}
-          side="back"
-        />
-      </View>
+      <ShareElementFrame {...frameProps("main")}>
+        <View style={styles.bodyRow}>
+          <Body
+            border="rgba(255,255,255,0.12)"
+            data={bodyData}
+            defaultFill="rgba(255,255,255,0.08)"
+            defaultStroke="rgba(255,255,255,0.12)"
+            gender="male"
+            scale={0.58}
+            side="front"
+          />
+          <Body
+            border="rgba(255,255,255,0.12)"
+            data={bodyData}
+            defaultFill="rgba(255,255,255,0.08)"
+            defaultStroke="rgba(255,255,255,0.12)"
+            gender="male"
+            scale={0.58}
+            side="back"
+          />
+        </View>
+      </ShareElementFrame>
       <View style={styles.compactStatsRow}>
         {show("duration") ? (
-          <StatColumn compact label="Duration" value={stats.durationLabel} />
+          <ShareElementFrame {...frameProps("duration")}>
+            <StatColumn
+              compact
+              customization={customization}
+              field="duration"
+              label="Duration"
+              stats={stats}
+            />
+          </ShareElementFrame>
         ) : null}
         {show("volume") ? (
-          <StatColumn compact label="Volume" value={stats.volumeLabel ?? "—"} />
+          <ShareElementFrame {...frameProps("volume")}>
+            <StatColumn
+              compact
+              customization={customization}
+              field="volume"
+              label="Volume"
+              stats={stats}
+            />
+          </ShareElementFrame>
         ) : null}
         {show("sets") ? (
-          <StatColumn compact label="Sets" value={stats.setsLabel.replace(/\s+sets?$/i, "")} />
+          <ShareElementFrame {...frameProps("sets")}>
+            <StatColumn
+              compact
+              customization={customization}
+              field="sets"
+              label="Sets"
+              stats={stats}
+            />
+          </ShareElementFrame>
         ) : null}
       </View>
     </View>
@@ -281,70 +513,68 @@ function StatsGridLayout({
   stats,
   exerciseCountLabel,
   show,
+  customization,
+  frameProps,
 }: {
   stats: WorkoutShareStats;
   exerciseCountLabel: string;
   show: (field: ShareFieldId) => boolean;
+  customization?: ShareCardCustomization;
+  editorMode?: boolean;
+  frameProps: (id: ShareElementKey) => React.ComponentProps<typeof ShareElementFrame>;
 }) {
   return (
     <View style={styles.statsGrid}>
       {show("duration") ? (
-        <StatTile label="Duration" value={stats.durationLabel} />
+        <ShareElementFrame {...frameProps("duration")}>
+          <StatTile
+            customization={customization}
+            field="duration"
+            label="Duration"
+            stats={stats}
+          />
+        </ShareElementFrame>
       ) : null}
       {show("volume") ? (
-        <StatTile label="Volume" value={stats.volumeLabel ?? "—"} />
+        <ShareElementFrame {...frameProps("volume")}>
+          <StatTile
+            customization={customization}
+            field="volume"
+            label="Volume"
+            stats={stats}
+          />
+        </ShareElementFrame>
       ) : null}
       {show("exerciseCount") ? (
-        <StatTile label="Exercises" value={exerciseCountLabel} />
+        <ShareElementFrame {...frameProps("exerciseCount")}>
+          <StatTile
+            customization={customization}
+            fallback={exerciseCountLabel}
+            field="exerciseCount"
+            label="Exercises"
+            stats={stats}
+          />
+        </ShareElementFrame>
       ) : null}
       {show("sets") ? (
-        <StatTile label="Sets" value={stats.setsLabel.replace(/\s+sets?$/i, "")} />
+        <ShareElementFrame {...frameProps("sets")}>
+          <StatTile
+            customization={customization}
+            field="sets"
+            label="Sets"
+            stats={stats}
+          />
+        </ShareElementFrame>
       ) : null}
       {show("calories") && stats.caloriesLabel ? (
-        <StatTile label="Calories" value={stats.caloriesLabel.replace(/\s+cal$/i, "")} />
-      ) : null}
-    </View>
-  );
-}
-
-function MinimalStackLayout({
-  stats,
-  exerciseCountLabel,
-  highlightedSet,
-  show,
-}: {
-  stats: WorkoutShareStats;
-  exerciseCountLabel: string;
-  highlightedSet: WorkoutShareStats["highlightSets"][number] | null;
-  show: (field: ShareFieldId) => boolean;
-}) {
-  return (
-    <View style={styles.minimalStack}>
-      {show("duration") ? (
-        <StatColumn label="Duration" value={stats.durationLabel} large />
-      ) : null}
-      {show("volume") ? (
-        <StatColumn label="Volume" value={stats.volumeLabel ?? "—"} large />
-      ) : null}
-      {show("sets") ? (
-        <StatColumn label="Sets" value={stats.setsLabel.replace(/\s+sets?$/i, "")} large />
-      ) : null}
-      {show("exerciseCount") ? (
-        <StatColumn label="Exercises" value={exerciseCountLabel} large />
-      ) : null}
-      {show("calories") && stats.caloriesLabel ? (
-        <StatColumn label="Calories" value={stats.caloriesLabel.replace(/\s+cal$/i, "")} large />
-      ) : null}
-      {show("topLift") && highlightedSet ? (
-        <View style={styles.topSetBlock}>
-          <Text style={styles.topSetLabel}>TOP SET</Text>
-          <Text numberOfLines={1} style={styles.topSetName}>
-            {highlightedSet.exerciseName}
-          </Text>
-          <Text numberOfLines={1} style={styles.topSetDetail}>
-            {highlightedSet.valueLabel}
-          </Text>
-        </View>
+        <ShareElementFrame {...frameProps("calories")}>
+          <StatTile
+            customization={customization}
+            field="calories"
+            label="Calories"
+            stats={stats}
+          />
+        </ShareElementFrame>
       ) : null}
     </View>
   );
@@ -352,15 +582,22 @@ function MinimalStackLayout({
 
 function StatColumn({
   label,
-  value,
+  field,
+  stats,
+  customization,
   compact = false,
   large = false,
+  fallback = "",
 }: {
   label: string;
-  value: string;
+  field: ShareFieldId;
+  stats: WorkoutShareStats;
+  customization?: ShareCardCustomization;
   compact?: boolean;
   large?: boolean;
+  fallback?: string;
 }) {
+  const value = getShareFieldText(field, stats, customization, fallback);
   return (
     <View style={[styles.statColumn, compact ? styles.statColumnCompact : null]}>
       <Text style={[styles.statValue, large ? styles.statValueLarge : null]}>{value}</Text>
@@ -369,86 +606,24 @@ function StatColumn({
   );
 }
 
-function StatTile({ label, value }: { label: string; value: string }) {
+function StatTile({
+  label,
+  field,
+  stats,
+  customization,
+  fallback = "",
+}: {
+  label: string;
+  field: ShareFieldId;
+  stats: WorkoutShareStats;
+  customization?: ShareCardCustomization;
+  fallback?: string;
+}) {
+  const value = getShareFieldText(field, stats, customization, fallback);
   return (
     <View style={styles.statTile}>
       <Text style={styles.statTileValue}>{value}</Text>
       <Text style={styles.statTileLabel}>{label}</Text>
-    </View>
-  );
-}
-
-function RadarChart({ values }: { values: Record<ShareRadarGroup, number> }) {
-  const size = 190;
-  const center = size / 2;
-  const radius = 72;
-  const levels = [0.25, 0.5, 0.75, 1];
-
-  const points = SHARE_RADAR_GROUPS.map((group, index) => {
-    const angle = (Math.PI * 2 * index) / SHARE_RADAR_GROUPS.length - Math.PI / 2;
-    const value = values[group];
-    const distance = radius * Math.max(0.08, value);
-    return {
-      group,
-      x: center + Math.cos(angle) * distance,
-      y: center + Math.sin(angle) * distance,
-      labelX: center + Math.cos(angle) * (radius + 18),
-      labelY: center + Math.sin(angle) * (radius + 18),
-    };
-  });
-
-  const polygonPoints = points.map((point) => `${point.x},${point.y}`).join(" ");
-
-  return (
-    <View style={styles.radarChartWrap}>
-      <Svg height={size} width={size}>
-        {levels.map((level) => (
-          <Circle
-            key={level}
-            cx={center}
-            cy={center}
-            fill="none"
-            r={radius * level}
-            stroke="rgba(255,255,255,0.12)"
-            strokeWidth={1}
-          />
-        ))}
-        {SHARE_RADAR_GROUPS.map((group, index) => {
-          const angle = (Math.PI * 2 * index) / SHARE_RADAR_GROUPS.length - Math.PI / 2;
-          const x = center + Math.cos(angle) * radius;
-          const y = center + Math.sin(angle) * radius;
-          return (
-            <Line
-              key={group}
-              stroke="rgba(255,255,255,0.12)"
-              strokeWidth={1}
-              x1={center}
-              x2={x}
-              y1={center}
-              y2={y}
-            />
-          );
-        })}
-        <Polygon
-          fill="rgba(77, 163, 255, 0.28)"
-          points={polygonPoints}
-          stroke={ACCENT}
-          strokeWidth={2}
-        />
-        {points.map((point) => (
-          <SvgText
-            key={point.group}
-            fill={MUTED}
-            fontFamily={F.medium}
-            fontSize={10}
-            textAnchor="middle"
-            x={point.labelX}
-            y={point.labelY + 4}
-          >
-            {point.group}
-          </SvgText>
-        ))}
-      </Svg>
     </View>
   );
 }
@@ -462,6 +637,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingTop: 16,
     paddingBottom: 14,
+  },
+  topAccent: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 3,
+    backgroundColor: ORANGE,
   },
   cardTitle: {
     fontFamily: F.bold,
@@ -555,7 +738,7 @@ const styles = StyleSheet.create({
   exerciseCount: {
     fontFamily: F.bold,
     fontSize: 14,
-    color: ACCENT,
+    color: ORANGE,
     minWidth: 24,
   },
   exerciseName: {
@@ -564,13 +747,64 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: TEXT,
   },
-  radarWrap: {
+  muscleFocusWrap: {
     alignItems: "center",
-    gap: 4,
+    gap: 10,
   },
-  radarChartWrap: {
+  focusHeadline: {
     alignItems: "center",
+    gap: 2,
+  },
+  focusEyebrow: {
+    fontFamily: F.bold,
+    fontSize: 10,
+    letterSpacing: 2,
+    color: ORANGE,
+  },
+  focusGroup: {
+    fontFamily: F.condensedBlack,
+    fontSize: 36,
+    lineHeight: 38,
+    color: TEXT,
+    letterSpacing: -0.5,
+  },
+  equalizerRow: {
+    flexDirection: "row",
+    alignItems: "flex-end",
     justifyContent: "center",
+    gap: 10,
+    width: "100%",
+    minHeight: 132,
+    paddingTop: 8,
+  },
+  equalizerColumn: {
+    flex: 1,
+    alignItems: "center",
+    gap: 8,
+  },
+  equalizerTrack: {
+    width: "100%",
+    maxWidth: 28,
+    height: 108,
+    borderRadius: 8,
+    backgroundColor: BAR_TRACK,
+    justifyContent: "flex-end",
+    overflow: "hidden",
+  },
+  equalizerBar: {
+    width: "100%",
+    borderRadius: 8,
+    backgroundColor: ORANGE,
+  },
+  equalizerLabel: {
+    fontFamily: F.medium,
+    fontSize: 9,
+    color: MUTED,
+    textAlign: "center",
+  },
+  equalizerLabelActive: {
+    color: TEXT,
+    fontFamily: F.semiBold,
   },
   bodyMapWrap: {
     alignItems: "center",
@@ -608,41 +842,14 @@ const styles = StyleSheet.create({
     color: MUTED,
     textAlign: "center",
   },
-  minimalStack: {
-    alignItems: "center",
-    gap: 14,
-  },
-  topSetBlock: {
-    alignItems: "center",
-    gap: 4,
-    marginTop: 4,
-  },
-  topSetLabel: {
-    fontFamily: F.bold,
-    fontSize: 11,
-    letterSpacing: 2,
-    color: ORANGE,
-  },
-  topSetName: {
-    fontFamily: F.semiBold,
-    fontSize: 16,
-    color: TEXT,
-    textAlign: "center",
-  },
-  topSetDetail: {
-    fontFamily: F.medium,
-    fontSize: 14,
-    color: MUTED,
-    textAlign: "center",
-  },
   prBadge: {
     position: "absolute",
     top: 14,
     right: 14,
     borderRadius: 999,
-    backgroundColor: "rgba(255, 107, 44, 0.18)",
+    backgroundColor: "rgba(255, 111, 34, 0.18)",
     borderWidth: 1,
-    borderColor: "rgba(255, 107, 44, 0.45)",
+    borderColor: "rgba(255, 111, 34, 0.45)",
     paddingHorizontal: 10,
     paddingVertical: 4,
   },

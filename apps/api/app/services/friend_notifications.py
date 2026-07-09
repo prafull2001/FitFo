@@ -23,6 +23,7 @@ FRIEND_LIVE_KIND = "friend-live"
 FRIEND_PASSED_KIND = "friend-passed"
 FRIEND_CHALLENGE_KIND = "friend-challenge"
 FRIEND_WORKOUT_TOGETHER_KIND = "friend-workout-together"
+FRIEND_REQUEST_KIND = "friend-request"
 
 # Social pushes are real-time, so the window is wider than the 10:00–20:00
 # marketing one — but never wake anyone overnight.
@@ -282,5 +283,35 @@ def notify_friends_workout_together_invite(
         _LOG.info(
             "friend-workout-together push skipped (%s): %s",
             inviter_user_id,
+            exc,
+        )
+
+
+def notify_friend_request_received(
+    recipient_user_id: str,
+    *,
+    from_user_id: str,
+) -> None:
+    try:
+        recipients = _filter_awake_recipients([recipient_user_id])
+        if not recipients:
+            return
+        name = _friend_display_name(from_user_id)
+        _send_to_recipients(
+            recipients,
+            title=f"👋 {name} sent a friend request",
+            body="Open the leaderboard to accept and compete together.",
+            data={
+                "kind": FRIEND_REQUEST_KIND,
+                "friendUserId": from_user_id,
+                "dedupeKey": f"{FRIEND_REQUEST_KIND}-{from_user_id}-{recipient_user_id}",
+            },
+            log_label=f"friend-request:{from_user_id}->{recipient_user_id}",
+        )
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info(
+            "friend-request push skipped (%s -> %s): %s",
+            from_user_id,
+            recipient_user_id,
             exc,
         )

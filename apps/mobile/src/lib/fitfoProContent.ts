@@ -7,6 +7,7 @@ export type UpgradePromptKey =
   | "schedule_limit"
   | "program_generation"
   | "recovery"
+  | "recovery_tips"
   | "coach"
   | "ai_coach"
   | "history"
@@ -156,6 +157,15 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
     highlightTitle: "Train smarter",
     highlightBody:
       "Muscle-by-muscle recovery maps update as you log workouts so you know when to push and when to rest.",
+    spotlightIds: ["progress", "structure"],
+  },
+  recovery_tips: {
+    title: "Unlock personalized recovery tips",
+    subtitle:
+      "Get stretch, nutrition, sleep, and hydration guidance tailored to your goals, body, and workout history.",
+    highlightTitle: "Recover like you train",
+    highlightBody:
+      "Pro blends your profile, fatigue map, and recent sessions into actionable recovery steps after every workout.",
     spotlightIds: ["progress", "structure"],
   },
   coach: {

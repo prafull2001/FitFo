@@ -197,10 +197,7 @@ export function PlateCalculatorBar({
                     <View key={option.id} style={styles.optionCard}>
                       <Text style={styles.optionLabel}>{option.label}</Text>
                       <Text style={styles.optionPerSide}>
-                        Per side: {formatPlatesPerSide(option.platesPerSide)}
-                      </Text>
-                      <Text style={styles.optionTotal}>
-                        Total {formatPlateWeight(option.totalWeight, unit)}
+                        {formatPlatesPerSide(option.platesPerSide)}
                       </Text>
                     </View>
                   ))}
@@ -208,7 +205,7 @@ export function PlateCalculatorBar({
               ) : (
                 <Text style={styles.helperText}>
                   {loadOptions?.message ??
-                    "Enter a total weight to see up to three loading options per side."}
+                    "Enter a total weight to see loading options per side."}
                 </Text>
               )}
             </View>
@@ -395,11 +392,6 @@ const styles = StyleSheet.create({
     fontFamily: F.semiBold,
     fontSize: 15,
     color: C.textPrimary,
-  },
-  optionTotal: {
-    fontFamily: F.medium,
-    fontSize: 12,
-    color: C.textMuted,
   },
   helperText: {
     fontFamily: F.medium,

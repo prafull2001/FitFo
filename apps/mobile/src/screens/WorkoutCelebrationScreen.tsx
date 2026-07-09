@@ -21,6 +21,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FitFoScoreCard } from "../components/workout/FitFoScoreCard";
 import { FitFoScoreBreakdownSheet } from "../components/workout/FitFoScoreBreakdownSheet";
 import { PostWorkoutRecoveryCard } from "../components/workout/PostWorkoutRecoveryCard";
+import { PersonalizedRecoveryTipsSheet } from "../components/workout/PersonalizedRecoveryTipsSheet";
+import { WorkoutEnergyCard } from "../components/workout/WorkoutEnergyCard";
 import {
   ShareCustomizerModal,
   type ShareCustomizerSelection,
@@ -42,11 +44,20 @@ import { F } from "../lib/fonts";
 import { recomputeFitFoWorkoutScoreForRecord } from "../lib/fitfoWorkoutScore";
 import { type NextWorkoutOffer } from "../lib/firstWorkoutFlow";
 import { type NextSessionSummary } from "../lib/stats";
-import { buildPostWorkoutRecoveryPlan } from "../lib/workoutRecoveryTips";
+import {
+  buildPersonalizedRecoveryPlan,
+  buildPostWorkoutRecoveryPlan,
+} from "../lib/workoutRecoveryTips";
+import type { AppleHealthWorkoutSyncResult } from "../lib/appleHealthService";
+import {
+  energySummaryFromStoredCalories,
+  type WorkoutEnergySummary,
+} from "../lib/workoutEnergyEstimate";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
   CompletedWorkoutRecord,
   LiftLatestSetSnapshot,
+  UserProfile,
 } from "../types";
 
 function progressInsightIcon(kind: WorkoutProgressInsightKind): keyof typeof Ionicons.glyphMap {
@@ -67,6 +78,8 @@ function progressInsightIcon(kind: WorkoutProgressInsightKind): keyof typeof Ion
 interface WorkoutCelebrationScreenProps {
   workout: CompletedWorkoutRecord;
   durationSec: number;
+  energySummary?: WorkoutEnergySummary | null;
+  appleHealthSync?: AppleHealthWorkoutSyncResult | null;
   liftSnapshots?: readonly LiftLatestSetSnapshot[];
   nextSession?: NextSessionSummary | null;
   nextWorkoutOffer?: NextWorkoutOffer | null;
@@ -75,6 +88,7 @@ interface WorkoutCelebrationScreenProps {
   onScheduleAgain?: () => void;
   onStartNextWorkout?: () => void;
   priorWorkouts?: readonly CompletedWorkoutRecord[];
+  profile?: UserProfile | null;
   streakDays?: number;
   themeMode?: ThemeMode;
   username?: string | null;
@@ -83,6 +97,8 @@ interface WorkoutCelebrationScreenProps {
 export function WorkoutCelebrationScreen({
   workout,
   durationSec,
+  energySummary = null,
+  appleHealthSync = null,
   liftSnapshots = [],
   nextSession = null,
   nextWorkoutOffer = null,
@@ -91,6 +107,7 @@ export function WorkoutCelebrationScreen({
   onScheduleAgain,
   onStartNextWorkout,
   priorWorkouts = [],
+  profile = null,
   streakDays = 0,
   themeMode = "dark",
   username = null,
@@ -103,6 +120,7 @@ export function WorkoutCelebrationScreen({
   const [isSharing, setIsSharing] = useState(false);
   const [isShareCustomizerVisible, setIsShareCustomizerVisible] = useState(false);
   const [isScoreBreakdownVisible, setIsScoreBreakdownVisible] = useState(false);
+  const [isPersonalizedRecoveryVisible, setIsPersonalizedRecoveryVisible] = useState(false);
   const instagramShareAvailable = isInstagramStoriesShareAvailable();
 
   const stats: WorkoutShareStats = useMemo(
@@ -134,6 +152,22 @@ export function WorkoutCelebrationScreen({
   const recoveryPlan = useMemo(
     () => buildPostWorkoutRecoveryPlan(workout, durationSec),
     [durationSec, workout],
+  );
+
+  const personalizedRecoveryPlan = useMemo(
+    () =>
+      buildPersonalizedRecoveryPlan({
+        profile,
+        completedWorkouts: [workout, ...priorWorkouts],
+        latestWorkout: workout,
+        latestDurationSec: durationSec,
+      }),
+    [durationSec, priorWorkouts, profile, workout],
+  );
+
+  const resolvedEnergySummary = useMemo(
+    () => energySummary ?? energySummaryFromStoredCalories(workout.calories),
+    [energySummary, workout.calories],
   );
 
   useEffect(() => {
@@ -279,6 +313,14 @@ export function WorkoutCelebrationScreen({
           themeMode={themeMode}
         />
 
+        {resolvedEnergySummary ? (
+          <WorkoutEnergyCard
+            appleHealthSync={appleHealthSync}
+            energy={resolvedEnergySummary}
+            themeMode={themeMode}
+          />
+        ) : null}
+
         {progressInsights.length > 0 ? (
           <View style={styles.progressCard}>
             <Text style={styles.progressEyebrow}>TODAY&apos;S PROGRESS</Text>
@@ -298,7 +340,9 @@ export function WorkoutCelebrationScreen({
         <View style={styles.recoveryCardWrap}>
           <PostWorkoutRecoveryCard
             onOpenRecovery={onOpenRecovery}
+            onSeePersonalizedTips={() => setIsPersonalizedRecoveryVisible(true)}
             plan={recoveryPlan}
+            showPersonalizedTipsLock={!isPro}
             themeMode={themeMode}
           />
         </View>
@@ -445,6 +489,15 @@ export function WorkoutCelebrationScreen({
         score={fitfoScore}
         themeMode={themeMode}
         visible={isScoreBreakdownVisible}
+      />
+
+      <PersonalizedRecoveryTipsSheet
+        isPro={isPro}
+        onClose={() => setIsPersonalizedRecoveryVisible(false)}
+        onPromptUpgrade={() => promptUpgrade("recovery_tips")}
+        plan={personalizedRecoveryPlan}
+        themeMode={themeMode}
+        visible={isPersonalizedRecoveryVisible}
       />
     </View>
   );

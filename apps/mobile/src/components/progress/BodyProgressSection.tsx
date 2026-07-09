@@ -9,7 +9,13 @@ import type {
   BodyProgressMetric,
   BodyWaistEntryRecord,
   BodyWeightEntryRecord,
+  UserProfile,
 } from "../../types";
+import {
+  augmentWeightEntriesWithProfile,
+  resolveAthleteBodyMetrics,
+  resolveAthleteHeightInches,
+} from "../../lib/athleteBodyMetrics";
 import {
   BODY_MEASUREMENT_CHECKIN_INTERVAL,
   buildBmiTrendSeries,
@@ -32,6 +38,7 @@ interface BodyProgressSectionProps {
   weightEntries: BodyWeightEntryRecord[];
   waistEntries: BodyWaistEntryRecord[];
   goals: BodyProgressGoalRecord[];
+  profile?: UserProfile | null;
   heightInches?: number | null;
   completedWorkoutCount: number;
   isSubmitting?: boolean;
@@ -181,6 +188,7 @@ export function BodyProgressSection({
   weightEntries,
   waistEntries,
   goals,
+  profile = null,
   heightInches = null,
   completedWorkoutCount,
   isSubmitting = false,
@@ -190,17 +198,27 @@ export function BodyProgressSection({
   const theme = getTheme(themeMode);
   const [selectedMetric, setSelectedMetric] = useState<BodyProgressMetric>("weight");
 
+  const resolvedHeightInches = resolveAthleteHeightInches(profile) ?? heightInches;
+  const effectiveWeightEntries = useMemo(
+    () => augmentWeightEntriesWithProfile(weightEntries, profile),
+    [profile, weightEntries],
+  );
+  const profileMetrics = useMemo(
+    () => resolveAthleteBodyMetrics(profile, weightEntries),
+    [profile, weightEntries],
+  );
+
   const weightSeries = useMemo(
-    () => buildWeightTrendSeries(weightEntries),
-    [weightEntries],
+    () => buildWeightTrendSeries(effectiveWeightEntries),
+    [effectiveWeightEntries],
   );
   const waistSeries = useMemo(
     () => buildWaistTrendSeries(waistEntries),
     [waistEntries],
   );
   const bmiSeries = useMemo(
-    () => buildBmiTrendSeries(weightEntries, heightInches),
-    [heightInches, weightEntries],
+    () => buildBmiTrendSeries(effectiveWeightEntries, resolvedHeightInches),
+    [effectiveWeightEntries, resolvedHeightInches],
   );
 
   const activeSeries =
@@ -210,9 +228,14 @@ export function BodyProgressSection({
         ? waistSeries
         : bmiSeries;
 
+  const activeCurrent =
+    selectedMetric === "bmi" && activeSeries.current == null
+      ? profileMetrics.bmi
+      : activeSeries.current;
+
   const goalProgress = buildGoalProgress(
     selectedMetric,
-    activeSeries.current,
+    activeCurrent,
     getGoalByMetric(goals, selectedMetric),
   );
 
@@ -244,12 +267,15 @@ export function BodyProgressSection({
       <Text style={cardStyles.subtitle}>
         Next check-in in {workoutsToCheckin} workout
         {workoutsToCheckin === 1 ? "" : "s"} (every {BODY_MEASUREMENT_CHECKIN_INTERVAL}).
+        {profileMetrics.weightSource === "profile" && weightEntries.length === 0
+          ? " Using your fitness profile weight until you log a measurement."
+          : null}
       </Text>
 
       <View style={cardStyles.metricTabs}>
         {METRIC_OPTIONS.map((option) => {
           const isActive = selectedMetric === option.key;
-          const disabled = option.key === "bmi" && !heightInches;
+          const disabled = option.key === "bmi" && !resolvedHeightInches;
           return (
             <Pressable
               key={option.key}
@@ -288,7 +314,7 @@ export function BodyProgressSection({
             <Text style={cardStyles.heroLabel}>CURRENT</Text>
             <View style={cardStyles.heroValueRow}>
               <Text style={cardStyles.heroValue}>
-                {formatCurrent(selectedMetric, activeSeries.current)}
+                {formatCurrent(selectedMetric, activeCurrent)}
               </Text>
               {selectedMetric !== "bmi" ? (
                 <Text style={cardStyles.heroUnit}>{metricUnit(selectedMetric)}</Text>

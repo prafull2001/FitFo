@@ -15,6 +15,7 @@ import type {
 } from "../types";
 import { suggestRestSecondsForExercise } from "./exerciseRest";
 import { getMuscleGroupsForPlan } from "./muscleGroups";
+import { buildWorkoutEnergySummary } from "./workoutEnergyEstimate";
 import {
   formatMetricNumber,
   lbsToKg,
@@ -1801,13 +1802,19 @@ export function dedupeCompletedWorkouts(
   );
 }
 
+export interface BuildCompletedWorkoutRequestOptions {
+  activeDurationSeconds?: number;
+  bodyWeightLbs?: number | null;
+}
+
 export function createOptimisticCompletedWorkoutRecord(
   session: ActiveSessionPreview,
   userId: string,
   selfGrade?: string | null,
   fitfoScore?: number | null,
+  options?: BuildCompletedWorkoutRequestOptions,
 ): CompletedWorkoutRecord {
-  const request = buildCompletedWorkoutRequest(session, selfGrade, fitfoScore);
+  const request = buildCompletedWorkoutRequest(session, selfGrade, fitfoScore, options);
   return {
     id: `optimistic-${session.startedAt}`,
     user_id: userId,
@@ -1835,6 +1842,7 @@ export function buildCompletedWorkoutRequest(
   session: ActiveSessionPreview,
   selfGrade?: string | null,
   fitfoScore?: number | null,
+  options?: BuildCompletedWorkoutRequestOptions,
 ): CompletedWorkoutCreateRequest {
   const tags = [
     session.workoutPlan?.workout_type,
@@ -1845,15 +1853,27 @@ export function buildCompletedWorkoutRequest(
     tags.push(`fitfo_score:${Math.round(clampFitFoScore(fitfoScore))}`);
   }
 
+  const energy =
+    options?.activeDurationSeconds != null && options.activeDurationSeconds > 0
+      ? buildWorkoutEnergySummary({
+          activeDurationSeconds: options.activeDurationSeconds,
+          bodyWeightLbs: options.bodyWeightLbs,
+          exercises: session.exercises,
+        })
+      : null;
+
   return {
     workout_id: session.sourceWorkoutId ?? null,
     job_id: session.sourceJobId ?? null,
     source_url: session.sourceUrl ?? null,
     title: session.title,
     description: session.description,
-    summary: null,
+    summary: energy
+      ? `${energy.activeCaloriesKcal} active cal · +${energy.afterburnCaloriesKcal} gym effect`
+      : null,
     exercises: session.exercises,
     workout_plan: session.workoutPlan ?? null,
+    calories: energy?.activeCaloriesKcal ?? null,
     difficulty: selfGrade ?? null,
     average_rest_seconds: session.averageRestSeconds,
     started_at: new Date(session.startedAt).toISOString(),

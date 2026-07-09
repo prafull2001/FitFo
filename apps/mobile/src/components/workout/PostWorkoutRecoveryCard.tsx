@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Pressable, StyleSheet, View } from "react-native";
 
+import { ProBadge } from "../ProLock";
 import { Text } from "../LocalizedText";
 import type { PostWorkoutRecoveryPlan, RecoveryTipCategory } from "../../lib/workoutRecoveryTips";
 import { getTheme, type ThemeMode } from "../../theme";
@@ -8,6 +9,8 @@ import { getTheme, type ThemeMode } from "../../theme";
 interface PostWorkoutRecoveryCardProps {
   plan: PostWorkoutRecoveryPlan;
   onOpenRecovery?: () => void;
+  onSeePersonalizedTips?: () => void;
+  showPersonalizedTipsLock?: boolean;
   themeMode?: ThemeMode;
 }
 
@@ -44,6 +47,8 @@ function tipCategoryLabel(category: RecoveryTipCategory): string {
 export function PostWorkoutRecoveryCard({
   plan,
   onOpenRecovery,
+  onSeePersonalizedTips,
+  showPersonalizedTipsLock = false,
   themeMode = "dark",
 }: PostWorkoutRecoveryCardProps) {
   const theme = getTheme(themeMode);
@@ -87,6 +92,28 @@ export function PostWorkoutRecoveryCard({
           </View>
         </View>
       ))}
+
+      {onSeePersonalizedTips ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={onSeePersonalizedTips}
+          style={({ pressed }) => [
+            styles.personalizedButton,
+            pressed ? styles.personalizedButtonPressed : null,
+          ]}
+        >
+          <View style={styles.personalizedButtonCopy}>
+            <Text style={styles.personalizedButtonTitle}>See personalized recovery tips</Text>
+            <Text style={styles.personalizedButtonSubtitle}>
+              Tailored to your goals, profile, and workout history
+            </Text>
+          </View>
+          <View style={styles.personalizedButtonTrailing}>
+            {showPersonalizedTipsLock ? <ProBadge themeMode={themeMode} /> : null}
+            <Ionicons color={theme.colors.primary} name="chevron-forward" size={16} />
+          </View>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -174,5 +201,40 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textSecondary,
       fontSize: 13,
       lineHeight: 18,
+    },
+    personalizedButton: {
+      marginTop: 4,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      backgroundColor: theme.colors.background,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 12,
+    },
+    personalizedButtonPressed: {
+      opacity: 0.85,
+    },
+    personalizedButtonCopy: {
+      flex: 1,
+      gap: 2,
+    },
+    personalizedButtonTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 14,
+      fontWeight: "700",
+    },
+    personalizedButtonSubtitle: {
+      color: theme.colors.textMuted,
+      fontSize: 12,
+      lineHeight: 16,
+    },
+    personalizedButtonTrailing: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
     },
   });

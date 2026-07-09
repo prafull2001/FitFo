@@ -110,6 +110,32 @@ def get_streak_leaderboard(
         ) from exc
 
 
+@router.get("/friends", response_model=LeaderboardResponse)
+def get_friends_streak_leaderboard(
+    limit: int = Query(default=50, ge=1, le=1000),
+    profile_id: str = Depends(require_profile_id),
+) -> LeaderboardResponse:
+    try:
+        rows = supabase_db.fetch_friends_streak_leaderboard(profile_id, limit=limit)
+        entries, current_user_entry, _total_participants = _split_leaderboard_rows(
+            rows,
+            limit=limit,
+            entry_model=LeaderboardEntry,
+        )
+        return LeaderboardResponse(
+            entries=entries,
+            current_user_entry=current_user_entry,
+            total_participants=len(rows),
+            total_users=len(rows),
+        )
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to load friends leaderboard: {exc}"
+        ) from exc
+
+
 @router.get("/live", response_model=LiveWorkoutLeaderboardResponse)
 def get_live_workout_leaderboard(
     limit: int = Query(default=50, ge=1, le=1000),

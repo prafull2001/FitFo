@@ -16,6 +16,8 @@ import { DeleteHistoryWorkoutConfirmModal } from "../components/DeleteHistoryWor
 import { FitFoScoreBreakdownSheet } from "../components/workout/FitFoScoreBreakdownSheet";
 import { FitFoScoreCard } from "../components/workout/FitFoScoreCard";
 import { PostWorkoutRecoveryCard } from "../components/workout/PostWorkoutRecoveryCard";
+import { PersonalizedRecoveryTipsSheet } from "../components/workout/PersonalizedRecoveryTipsSheet";
+import { WorkoutEnergyCard } from "../components/workout/WorkoutEnergyCard";
 import { InlineEditableText } from "../components/InlineEditableText";
 import { LogDateEditModal } from "../components/LogDateEditModal";
 import { ExerciseThumb } from "../components/workout/ExerciseThumb";
@@ -30,7 +32,8 @@ import {
   titleCase,
 } from "../lib/fitfo";
 import { recomputeFitFoWorkoutScoreForRecord } from "../lib/fitfoWorkoutScore";
-import { buildPostWorkoutRecoveryPlan } from "../lib/workoutRecoveryTips";
+import { buildPostWorkoutRecoveryPlan, buildPersonalizedRecoveryPlan } from "../lib/workoutRecoveryTips";
+import { energySummaryFromStoredCalories } from "../lib/workoutEnergyEstimate";
 import { formatStoredWorkoutGrade } from "../lib/workoutGrades";
 import { useEntitlements } from "../context/EntitlementsContext";
 import {
@@ -40,7 +43,7 @@ import {
 } from "../lib/importSource";
 import { useScreenTopInset } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
-import type { ActiveSetPreview, CompletedWorkoutRecord, CompletedWorkoutUpdateRequest, LiftLatestSetSnapshot } from "../types";
+import type { ActiveSetPreview, CompletedWorkoutRecord, CompletedWorkoutUpdateRequest, LiftLatestSetSnapshot, UserProfile } from "../types";
 
 interface WorkoutSummaryScreenProps {
   onBack: () => void;
@@ -54,6 +57,7 @@ interface WorkoutSummaryScreenProps {
   workout: CompletedWorkoutRecord;
   priorWorkouts?: readonly CompletedWorkoutRecord[];
   liftSnapshots?: readonly LiftLatestSetSnapshot[];
+  profile?: UserProfile | null;
   themeMode?: ThemeMode;
 }
 
@@ -174,12 +178,14 @@ export function WorkoutSummaryScreen({
   workout,
   priorWorkouts = [],
   liftSnapshots = [],
+  profile = null,
   themeMode = "light",
 }: WorkoutSummaryScreenProps) {
   const [expandedSetIds, setExpandedSetIds] = useState<Set<string>>(() => new Set());
   const [isDateEditorVisible, setIsDateEditorVisible] = useState(false);
   const [isDeleteConfirmVisible, setIsDeleteConfirmVisible] = useState(false);
   const [isScoreBreakdownVisible, setIsScoreBreakdownVisible] = useState(false);
+  const [isPersonalizedRecoveryVisible, setIsPersonalizedRecoveryVisible] = useState(false);
   const { isPro, promptUpgrade } = useEntitlements();
   const posthog = usePostHog();
   const topInset = useScreenTopInset(12);
@@ -218,6 +224,20 @@ export function WorkoutSummaryScreen({
     const durationSec = getCompletedWorkoutDurationSeconds(workout) ?? 45 * 60;
     return buildPostWorkoutRecoveryPlan(workout, durationSec);
   }, [workout]);
+  const personalizedRecoveryPlan = useMemo(
+    () =>
+      buildPersonalizedRecoveryPlan({
+        profile,
+        completedWorkouts: [workout, ...priorWorkouts],
+        latestWorkout: workout,
+        latestDurationSec: getCompletedWorkoutDurationSeconds(workout) ?? 45 * 60,
+      }),
+    [priorWorkouts, profile, workout],
+  );
+  const energySummary = useMemo(
+    () => energySummaryFromStoredCalories(workout.calories),
+    [workout.calories],
+  );
   const toggleSetDetails = (setId: string) => {
     setExpandedSetIds((previous) => {
       const next = new Set(previous);
@@ -357,9 +377,15 @@ export function WorkoutSummaryScreen({
         themeMode={themeMode}
       />
 
+      {energySummary ? (
+        <WorkoutEnergyCard energy={energySummary} themeMode={themeMode} />
+      ) : null}
+
       <PostWorkoutRecoveryCard
         onOpenRecovery={onOpenRecovery}
+        onSeePersonalizedTips={() => setIsPersonalizedRecoveryVisible(true)}
         plan={recoveryPlan}
+        showPersonalizedTipsLock={!isPro}
         themeMode={themeMode}
       />
 
@@ -605,6 +631,15 @@ export function WorkoutSummaryScreen({
       score={fitfoScore}
       themeMode={themeMode}
       visible={isScoreBreakdownVisible}
+    />
+
+    <PersonalizedRecoveryTipsSheet
+      isPro={isPro}
+      onClose={() => setIsPersonalizedRecoveryVisible(false)}
+      onPromptUpgrade={() => promptUpgrade("recovery_tips")}
+      plan={personalizedRecoveryPlan}
+      themeMode={themeMode}
+      visible={isPersonalizedRecoveryVisible}
     />
     </>
   );

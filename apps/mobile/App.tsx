@@ -136,6 +136,7 @@ import {
   buildActiveWorkoutPresencePayload,
 } from "./src/lib/activeWorkoutPresence";
 import { syncCompletedWorkoutToAppleHealth } from "./src/lib/appleHealthService";
+import type { AppleHealthWorkoutSyncResult } from "./src/lib/appleHealthService";
 import {
   clearActiveWorkoutPresence,
   upsertActiveWorkoutPresence,
@@ -261,6 +262,10 @@ import {
 } from "./src/lib/revenueCat";
 import { LiveWorkoutActivity } from "./src/lib/liveWorkoutActivity";
 import { getWorkoutHubFreezeReferenceMs } from "./src/lib/workoutTimer";
+import {
+  buildWorkoutEnergySummary,
+  type WorkoutEnergySummary,
+} from "./src/lib/workoutEnergyEstimate";
 import { signInWithApple } from "./src/lib/appleAuth";
 import {
   GOOGLE_SIGN_IN_UNAVAILABLE_MESSAGE,
@@ -299,6 +304,10 @@ import {
   type QuickStartWorkoutType,
 } from "./src/lib/quickStart/workoutGenerator";
 import { computeFitFoWorkoutScore } from "./src/lib/fitfoWorkoutScore";
+import {
+  resolveAthleteHeightInches,
+  resolveAthleteWeightLbs,
+} from "./src/lib/athleteBodyMetrics";
 import {
   buildCompletedWorkoutRequest,
   createOptimisticCompletedWorkoutRecord,
@@ -1120,6 +1129,8 @@ export default function App() {
     promptStoreReview: boolean;
     promptExerciseSuggestion: boolean;
     customExercisePrefill: ExerciseSuggestionPrefill[];
+    energySummary: WorkoutEnergySummary | null;
+    appleHealthSync: AppleHealthWorkoutSyncResult | null;
   } | null>(null);
   const [voiceWorkoutCreatedWarnings, setVoiceWorkoutCreatedWarnings] = useState<
     string[] | null
@@ -6079,15 +6090,22 @@ export default function App() {
         (session.workoutPausedAtWallMs != null
           ? Math.max(0, healthFinishedAtMs - session.workoutPausedAtWallMs)
           : 0);
-      void syncCompletedWorkoutToAppleHealth({
-        title: session.title ?? null,
-        startedAtMs: session.startedAt,
-        endedAtMs: healthFinishedAtMs,
-        activeDurationSeconds: Math.max(
-          0,
-          durationSec - Math.round(healthPausedMs / 1000),
-        ),
-        bodyWeightLbs: currentUser?.onboarding?.weight_lbs ?? null,
+      const activeDurationSeconds = Math.max(
+        0,
+        durationSec - Math.round(healthPausedMs / 1000),
+      );
+      const bodyWeightLbs = resolveAthleteWeightLbs(
+        currentUser,
+        bodyWeightEntries,
+      ).weightLbs;
+      const workoutRequestOptions = {
+        activeDurationSeconds,
+        bodyWeightLbs,
+      };
+      const energySummary = buildWorkoutEnergySummary({
+        activeDurationSeconds,
+        bodyWeightLbs,
+        exercises: session.exercises,
       });
 
       const optimisticId = `optimistic-${session.startedAt}`;
@@ -6097,6 +6115,7 @@ export default function App() {
           currentUser.id,
           selfGrade,
           fitfoScore,
+          workoutRequestOptions,
         );
         setCompletedWorkouts((current) =>
           dedupeCompletedWorkouts([
@@ -6108,10 +6127,25 @@ export default function App() {
 
       try {
         // Persist the finished session to the current authenticated account before showing it in history.
-        const completed = await createCompletedWorkout(
-          accessToken,
-          buildCompletedWorkoutRequest(session, selfGrade, fitfoScore),
-        );
+        const [completed, appleHealthSync] = await Promise.all([
+          createCompletedWorkout(
+            accessToken,
+            buildCompletedWorkoutRequest(
+              session,
+              selfGrade,
+              fitfoScore,
+              workoutRequestOptions,
+            ),
+          ),
+          syncCompletedWorkoutToAppleHealth({
+            title: session.title ?? null,
+            startedAtMs: session.startedAt,
+            endedAtMs: healthFinishedAtMs,
+            activeDurationSeconds,
+            bodyWeightLbs,
+            activeCaloriesKcal: energySummary?.activeCaloriesKcal ?? null,
+          }),
+        ]);
         setCompletedWorkouts((current) =>
           dedupeCompletedWorkouts([
             completed,
@@ -6161,6 +6195,8 @@ export default function App() {
           customExercisePrefill: collectCustomExercisesForSuggestion(
             session.exercises,
           ),
+          energySummary,
+          appleHealthSync,
         });
 
         const completedCount = dedupeCompletedWorkouts([
@@ -6238,6 +6274,7 @@ export default function App() {
       completedWorkoutsLoaded,
       currentUser?.id,
       currentUser?.onboarding?.weight_lbs,
+      bodyWeightEntries,
       hasProAccess,
       latestLiftSnapshots,
       loadLatestLiftSnapshots,
@@ -8196,6 +8233,7 @@ export default function App() {
             (record) => record.id !== selectedCompletedWorkout.id,
           )}
           liftSnapshots={latestLiftSnapshots}
+          profile={currentUser}
           onBack={() => {
             setIsEditingCompletedWorkout(false);
             setSelectedCompletedWorkout(null);
@@ -8539,6 +8577,7 @@ export default function App() {
             onScheduleCoachingProgramWeek={handleScheduleCoachingProgramWeek}
             onSubmitIntake={handleSubmitCoachingIntake}
             onOpenCoachProfile={(coach) => setSelectedCreator(coach)}
+            onOpenAiCoach={() => setActiveTab("coach")}
             onCoachingImmersiveChange={setCoachingHubImmersive}
             onOpenWorkout={handleOpenSavedRoutine}
             onStartSession={handleStartSessionWithPreview}
@@ -8627,6 +8666,7 @@ export default function App() {
             onClaimCode={handleClaimCoachingCode}
             onOpenCreatorWorkouts={() => setIsCoachingDiscoveryVisible(true)}
             onOpenCoachProfile={(coach) => setSelectedCreator(coach)}
+            onOpenAiCoach={() => setActiveTab("coach")}
             onCoachingImmersiveChange={setCoachingHubImmersive}
             onboarding={currentUser.onboarding ?? null}
             themeMode={themeMode}
@@ -9610,7 +9650,9 @@ export default function App() {
                 ) : null}
                 {workoutCelebration ? (
                   <WorkoutCelebrationScreen
+                    appleHealthSync={workoutCelebration.appleHealthSync}
                     durationSec={workoutCelebration.durationSec}
+                    energySummary={workoutCelebration.energySummary}
                     liftSnapshots={latestLiftSnapshots}
                     nextSession={workoutCelebration.nextSession}
                     nextWorkoutOffer={workoutCelebration.nextWorkoutOffer}
@@ -9625,6 +9667,7 @@ export default function App() {
                     priorWorkouts={completedWorkouts.filter(
                       (record) => record.id !== workoutCelebration.workout.id,
                     )}
+                    profile={currentUser}
                     streakDays={workoutCelebration.streakDays}
                     themeMode={themeMode}
                     username={currentUser?.username ?? null}
@@ -10123,7 +10166,7 @@ export default function App() {
         <BodyMeasurementLogSheet
           completedWorkoutCount={completedWorkouts.length}
           goals={bodyProgressGoals}
-          heightInches={currentUser.onboarding?.height_inches ?? null}
+          heightInches={resolveAthleteHeightInches(currentUser)}
           isCheckinPrompt={bodyMeasurementSheet.isCheckinPrompt}
           isSubmitting={isBodyProgressSubmitting}
           latestWaistIn={
@@ -10131,11 +10174,7 @@ export default function App() {
               ? bodyWaistEntries[bodyWaistEntries.length - 1]?.waist_in ?? null
               : null
           }
-          latestWeightLbs={
-            bodyWeightEntries.length
-              ? bodyWeightEntries[bodyWeightEntries.length - 1]?.weight_lbs ?? null
-              : currentUser.onboarding?.weight_lbs ?? null
-          }
+          latestWeightLbs={resolveAthleteWeightLbs(currentUser, bodyWeightEntries).weightLbs}
           onDismiss={() =>
             setBodyMeasurementSheet({ visible: false, isCheckinPrompt: false })
           }

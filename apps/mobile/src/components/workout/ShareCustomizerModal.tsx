@@ -32,7 +32,6 @@ import {
 import type { WorkoutShareStats } from "../../lib/workoutShareStats";
 import {
   getDefaultVisibleFields,
-  getShareTemplate,
   WORKOUT_SHARE_CARD_HEIGHT,
   WORKOUT_SHARE_CARD_WIDTH,
   WORKOUT_SHARE_TEMPLATES,
@@ -41,7 +40,11 @@ import {
 } from "../../lib/workoutShareTemplates";
 import { useDeviceInsets } from "../../lib/appInsets";
 import type { ActiveExercisePreview } from "../../types";
-import { ShareFieldCustomizerSheet } from "./ShareFieldCustomizerSheet";
+import {
+  createEmptyShareCustomization,
+  type ShareCardCustomization,
+} from "../../lib/workoutShareEditor";
+import { ShareCardEditorModal } from "./ShareCardEditorModal";
 import WorkoutShareCard from "./WorkoutShareCard";
 
 const ORANGE = "#FF6B2C";
@@ -49,13 +52,14 @@ const MUTED = "#939AA6";
 const TEXT = "#FFF8F5";
 const CARD_GAP = 16;
 
-const CARD_BACKGROUNDS = ["#0D1420", "#111827", "#172033", "#1A1424", "#101820"] as const;
+const CARD_BACKGROUNDS = ["#080808", "#151515", "#1E1E1E", "#111111", "#1A1410"] as const;
 
 export interface ShareCustomizerSelection {
   templateId: ShareTemplateId;
   visibleFields: ShareFieldId[];
   highlightedSetId: string | null;
   backgroundColor: string;
+  customization: ShareCardCustomization;
 }
 
 interface ShareCustomizerModalProps {
@@ -90,10 +94,9 @@ export function ShareCustomizerModal({
   const captureRefs = useRef<Record<ShareTemplateId, View | null>>({
     "classic-stats": null,
     "exercise-list": null,
-    "muscle-radar": null,
+    "muscle-focus": null,
     "body-map": null,
     "stats-grid": null,
-    "minimal-stack": null,
   });
 
   const [activeIndex, setActiveIndex] = useState(0);
@@ -102,7 +105,10 @@ export function ShareCustomizerModal({
   const [fieldConfigByTemplate, setFieldConfigByTemplate] = useState<
     Partial<Record<ShareTemplateId, ShareFieldId[]>>
   >({});
-  const [fieldCustomizerVisible, setFieldCustomizerVisible] = useState(false);
+  const [customizationByTemplate, setCustomizationByTemplate] = useState<
+    Partial<Record<ShareTemplateId, ShareCardCustomization>>
+  >({});
+  const [editorVisible, setEditorVisible] = useState(false);
   const [localSharing, setLocalSharing] = useState(false);
 
   const instagramShareAvailable = isInstagramStoriesShareAvailable();
@@ -120,6 +126,11 @@ export function ShareCustomizerModal({
     return fieldConfigByTemplate[activeTemplateId] ?? getDefaultVisibleFields(activeTemplateId);
   }, [activeTemplateId, fieldConfigByTemplate]);
 
+  const activeCustomization = useMemo(
+    () => customizationByTemplate[activeTemplateId] ?? createEmptyShareCustomization(),
+    [activeTemplateId, customizationByTemplate],
+  );
+
   useEffect(() => {
     if (!visible) {
       return;
@@ -132,7 +143,7 @@ export function ShareCustomizerModal({
     setHighlightedSetId(defaultHighlightSetId);
     setActiveIndex(0);
     setBackgroundIndex(0);
-    setFieldCustomizerVisible(false);
+    setEditorVisible(false);
     setLocalSharing(false);
     carouselRef.current?.scrollToOffset({ animated: false, offset: 0 });
   }, [stats, visible]);
@@ -143,8 +154,9 @@ export function ShareCustomizerModal({
       visibleFields: fieldConfigByTemplate[templateId] ?? getDefaultVisibleFields(templateId),
       highlightedSetId,
       backgroundColor,
+      customization: customizationByTemplate[templateId] ?? createEmptyShareCustomization(),
     }),
-    [backgroundColor, fieldConfigByTemplate, highlightedSetId],
+    [backgroundColor, customizationByTemplate, fieldConfigByTemplate, highlightedSetId],
   );
 
   const getCaptureRef = (templateId: ShareTemplateId): RefObject<View | null> => ({
@@ -160,17 +172,32 @@ export function ShareCustomizerModal({
     onPromptUpgrade();
   };
 
-  const handleToggleField = (field: ShareFieldId) => {
-    setFieldConfigByTemplate((current) => {
-      const existing = current[activeTemplateId] ?? getDefaultVisibleFields(activeTemplateId);
-      const next = existing.includes(field)
-        ? existing.filter((item) => item !== field)
-        : [...existing, field];
-      return {
-        ...current,
-        [activeTemplateId]: next.length > 0 ? next : existing,
-      };
-    });
+  const handleOpenEditor = (index: number) => {
+    const template = WORKOUT_SHARE_TEMPLATES[index];
+    if (!template) {
+      return;
+    }
+    const locked = template.isPro && !isPro;
+    if (!isPro || locked) {
+      runLockedAction();
+      return;
+    }
+    setActiveIndex(index);
+    setEditorVisible(true);
+  };
+
+  const handleSaveEditor = (
+    customization: ShareCardCustomization,
+    nextVisibleFields: ShareFieldId[],
+  ) => {
+    setCustomizationByTemplate((current) => ({
+      ...current,
+      [activeTemplateId]: customization,
+    }));
+    setFieldConfigByTemplate((current) => ({
+      ...current,
+      [activeTemplateId]: nextVisibleFields,
+    }));
   };
 
   const handleInstagramShare = async () => {
@@ -275,6 +302,8 @@ export function ShareCustomizerModal({
             renderItem={({ item, index }) => {
               const templateFields =
                 fieldConfigByTemplate[item.id] ?? getDefaultVisibleFields(item.id);
+              const templateCustomization =
+                customizationByTemplate[item.id] ?? createEmptyShareCustomization();
               const locked = item.isPro && !isPro;
               const scaleOffsetX = (WORKOUT_SHARE_CARD_WIDTH * (1 - cardScale)) / 2;
               const scaleOffsetY = (WORKOUT_SHARE_CARD_HEIGHT * (1 - cardScale)) / 2;
@@ -296,6 +325,7 @@ export function ShareCustomizerModal({
                     >
                       <WorkoutShareCard
                         backgroundColor={backgroundColor}
+                        customization={templateCustomization}
                         exercises={exercises}
                         highlightedSetId={highlightedSetId}
                         stats={stats}
@@ -304,20 +334,6 @@ export function ShareCustomizerModal({
                         visibleFields={templateFields}
                       />
                     </View>
-
-                    {isPro && !locked ? (
-                      <Pressable
-                        accessibilityLabel="Customize card fields"
-                        hitSlop={8}
-                        onPress={() => {
-                          setActiveIndex(index);
-                          setFieldCustomizerVisible(true);
-                        }}
-                        style={styles.cardMenuButton}
-                      >
-                        <Ionicons color="rgba(255,248,245,0.82)" name="ellipsis-horizontal" size={14} />
-                      </Pressable>
-                    ) : null}
 
                     {locked ? (
                       <Pressable
@@ -330,6 +346,15 @@ export function ShareCustomizerModal({
                         </View>
                       </Pressable>
                     ) : null}
+
+                    <Pressable
+                      accessibilityLabel="Edit share card"
+                      hitSlop={8}
+                      onPress={() => handleOpenEditor(index)}
+                      style={styles.cardEditButton}
+                    >
+                      <Ionicons color="rgba(255,248,245,0.92)" name="pencil" size={14} />
+                    </Pressable>
                   </View>
                 </View>
               );
@@ -415,6 +440,7 @@ export function ShareCustomizerModal({
               captureRefs.current[activeTemplateId] = node;
             }}
             backgroundColor={backgroundColor}
+            customization={activeCustomization}
             exercises={exercises}
             highlightedSetId={highlightedSetId}
             stats={stats}
@@ -425,11 +451,16 @@ export function ShareCustomizerModal({
         </View>
       </View>
 
-      <ShareFieldCustomizerSheet
-        onClose={() => setFieldCustomizerVisible(false)}
-        onToggleField={handleToggleField}
-        template={getShareTemplate(activeTemplateId)}
-        visible={fieldCustomizerVisible}
+      <ShareCardEditorModal
+        backgroundColor={backgroundColor}
+        customization={activeCustomization}
+        exercises={exercises}
+        onClose={() => setEditorVisible(false)}
+        onSave={handleSaveEditor}
+        stats={stats}
+        templateId={activeTemplateId}
+        username={username}
+        visible={editorVisible}
         visibleFields={visibleFields}
       />
     </Modal>
@@ -512,16 +543,17 @@ const styles = StyleSheet.create({
     width: WORKOUT_SHARE_CARD_WIDTH,
     height: WORKOUT_SHARE_CARD_HEIGHT,
   },
-  cardMenuButton: {
+  cardEditButton: {
     position: "absolute",
-    top: 8,
-    right: 8,
-    width: 22,
-    height: 22,
-    borderRadius: 11,
+    top: 10,
+    right: 10,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(0,0,0,0.28)",
+    backgroundColor: "rgba(0,0,0,0.42)",
+    zIndex: 4,
   },
   lockOverlay: {
     ...StyleSheet.absoluteFillObject,

@@ -10,18 +10,18 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
-import { Text } from "./LocalizedText";
+import { Text } from "../LocalizedText";
 import type {
   BodyMeasurementLogPayload,
   BodyProgressGoalRecord,
   BodyProgressMetric,
-} from "../types";
+} from "../../types";
 import {
   computeBmi,
   formatBmi,
   formatMetricValue,
-} from "../lib/bodyProgress";
-import { getTheme, type ThemeMode } from "../theme";
+} from "../../lib/bodyProgress";
+import { getTheme, type ThemeMode } from "../../theme";
 
 interface BodyMeasurementLogSheetProps {
   visible: boolean;
@@ -214,7 +214,7 @@ export function BodyMeasurementLogSheet({
               </View>
             ) : (
               <Text style={styles.hint}>
-                Add height in your fitness profile to track BMI automatically.
+                Add height in Settings → Fitness profile to track BMI automatically.
               </Text>
             )}
 

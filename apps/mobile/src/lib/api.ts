@@ -42,6 +42,7 @@ import type {
   FriendChallengeListResponse,
   FriendChallengeRecord,
   FriendProfileResponse,
+  FriendRequestsResponse,
   FriendsListResponse,
   WorkoutTogetherInviteRequest,
   LeaderboardResponse,
@@ -79,6 +80,9 @@ import type {
   CoachingIntakeSubmission,
   ClientNutrition,
   NutritionLogEntry,
+  NutritionFoodItem,
+  NutritionAiParseResult,
+  NutritionTargets,
 } from "../types";
 
 import Constants from "expo-constants";
@@ -1945,6 +1949,90 @@ export async function generateClientMealPlan(
   );
 }
 
+export interface NutritionTargetsInput {
+  calories?: number;
+  protein_g?: number;
+  carbs_g?: number;
+  fat_g?: number;
+  water_oz?: number;
+  steps?: number;
+}
+
+export async function updateClientNutritionTargets(
+  accessToken: string,
+  targets: NutritionTargetsInput,
+): Promise<{ ok: boolean; targets: NutritionTargets }> {
+  return request<{ ok: boolean; targets: NutritionTargets }>(
+    "/coaching/client/nutrition/targets",
+    {
+      method: "PATCH",
+      accessToken,
+      body: JSON.stringify(targets),
+    },
+  );
+}
+
+export async function searchNutritionFoods(
+  accessToken: string,
+  query: string,
+): Promise<{ foods: NutritionFoodItem[] }> {
+  const q = encodeURIComponent(query.trim());
+  return request<{ foods: NutritionFoodItem[] }>(
+    `/coaching/client/nutrition/foods/search?q=${q}`,
+    {
+      method: "GET",
+      accessToken,
+    },
+  );
+}
+
+export async function logNutritionWater(
+  accessToken: string,
+  glassesDelta: number,
+): Promise<{ ok: boolean; water: { glasses: number; oz: number } }> {
+  return request<{ ok: boolean; water: { glasses: number; oz: number } }>(
+    "/coaching/client/nutrition/water",
+    {
+      method: "POST",
+      accessToken,
+      body: JSON.stringify({ glasses_delta: glassesDelta }),
+    },
+  );
+}
+
+export async function syncNutritionSteps(
+  accessToken: string,
+  steps: number,
+  source = "apple_health",
+): Promise<{ ok: boolean; steps: { steps: number; source: string } }> {
+  return request<{ ok: boolean; steps: { steps: number; source: string } }>(
+    "/coaching/client/nutrition/steps",
+    {
+      method: "POST",
+      accessToken,
+      body: JSON.stringify({ steps, source }),
+    },
+  );
+}
+
+export async function askNutritionAi(
+  accessToken: string,
+  message: string,
+  mode: "ask" | "parse_meal" = "ask",
+): Promise<
+  | { ok: true; mode: "ask"; result: { answer: string } }
+  | { ok: true; mode: "parse_meal"; result: NutritionAiParseResult }
+> {
+  return request(
+    "/coaching/client/nutrition/ai",
+    {
+      method: "POST",
+      accessToken,
+      body: JSON.stringify({ message, mode }),
+    },
+  );
+}
+
 export async function fetchLiftLatestSnapshot(
   accessToken: string,
 ): Promise<LiftLatestSetSnapshot[]> {
@@ -1964,6 +2052,17 @@ export async function fetchStreakLeaderboard(
 ): Promise<LeaderboardResponse> {
   const query = options?.limit ? `?limit=${options.limit}` : "";
   return request<LeaderboardResponse>(`/leaderboard${query}`, {
+    method: "GET",
+    accessToken,
+  });
+}
+
+export async function fetchFriendsStreakLeaderboard(
+  accessToken: string,
+  options?: { limit?: number },
+): Promise<LeaderboardResponse> {
+  const query = options?.limit ? `?limit=${options.limit}` : "";
+  return request<LeaderboardResponse>(`/leaderboard/friends${query}`, {
     method: "GET",
     accessToken,
   });
@@ -2018,7 +2117,16 @@ export async function fetchFriendProfile(
   );
 }
 
-export async function addFriend(
+export async function fetchFriendRequests(
+  accessToken: string,
+): Promise<FriendRequestsResponse> {
+  return request<FriendRequestsResponse>("/friends/requests", {
+    method: "GET",
+    accessToken,
+  });
+}
+
+export async function sendFriendRequest(
   accessToken: string,
   friendUserId: string,
 ): Promise<void> {
@@ -2026,6 +2134,49 @@ export async function addFriend(
     method: "PUT",
     accessToken,
   });
+}
+
+export async function acceptFriendRequest(
+  accessToken: string,
+  fromUserId: string,
+): Promise<void> {
+  await request<void>(
+    `/friends/requests/${encodeURIComponent(fromUserId)}/accept`,
+    {
+      method: "PUT",
+      accessToken,
+    },
+  );
+}
+
+export async function declineFriendRequest(
+  accessToken: string,
+  fromUserId: string,
+): Promise<void> {
+  await request<void>(
+    `/friends/requests/${encodeURIComponent(fromUserId)}/decline`,
+    {
+      method: "PUT",
+      accessToken,
+    },
+  );
+}
+
+export async function cancelFriendRequest(
+  accessToken: string,
+  toUserId: string,
+): Promise<void> {
+  await request<void>(`/friends/requests/${encodeURIComponent(toUserId)}`, {
+    method: "DELETE",
+    accessToken,
+  });
+}
+
+export async function addFriend(
+  accessToken: string,
+  friendUserId: string,
+): Promise<void> {
+  await sendFriendRequest(accessToken, friendUserId);
 }
 
 export async function removeFriend(

@@ -296,9 +296,9 @@ export function LogsScreen({
             <BodyProgressSection
               completedWorkoutCount={chartWorkouts.length}
               goals={bodyProgressGoals}
-              heightInches={profile?.onboarding?.height_inches ?? null}
               isSubmitting={isBodyProgressSubmitting}
               onLogPress={() => onOpenBodyProgressLog?.()}
+              profile={profile}
               themeMode={themeMode}
               waistEntries={waistEntries}
               weightEntries={weightEntries}
@@ -462,9 +462,9 @@ export function LogsScreen({
             <BodyProgressSection
               completedWorkoutCount={chartWorkouts.length}
               goals={bodyProgressGoals}
-              heightInches={profile?.onboarding?.height_inches ?? null}
               isSubmitting={isBodyProgressSubmitting}
               onLogPress={() => onOpenBodyProgressLog?.()}
+              profile={profile}
               themeMode={themeMode}
               waistEntries={waistEntries}
               weightEntries={weightEntries}
@@ -486,6 +486,8 @@ export function LogsScreen({
         </>
       )}
       </View>
+        </>
+      )}
     </ScrollView>
 
     </>

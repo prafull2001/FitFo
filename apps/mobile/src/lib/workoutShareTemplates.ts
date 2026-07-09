@@ -13,10 +13,9 @@ export type ShareFieldId =
 export type ShareTemplateId =
   | "classic-stats"
   | "exercise-list"
-  | "muscle-radar"
+  | "muscle-focus"
   | "body-map"
-  | "stats-grid"
-  | "minimal-stack";
+  | "stats-grid";
 
 export interface ShareTemplateDefinition {
   id: ShareTemplateId;
@@ -64,8 +63,8 @@ export const WORKOUT_SHARE_TEMPLATES: readonly ShareTemplateDefinition[] = [
     ],
   },
   {
-    id: "muscle-radar",
-    label: "Muscle radar",
+    id: "muscle-focus",
+    label: "Muscle focus",
     isPro: true,
     defaultFields: ["duration", "volume", "sets", "username"],
     availableFields: ["title", "duration", "volume", "sets", "prBadge", "username"],
@@ -90,21 +89,6 @@ export const WORKOUT_SHARE_TEMPLATES: readonly ShareTemplateDefinition[] = [
       "sets",
       "calories",
       "prBadge",
-      "username",
-    ],
-  },
-  {
-    id: "minimal-stack",
-    label: "Minimal",
-    isPro: true,
-    defaultFields: ["duration", "volume", "sets", "username"],
-    availableFields: [
-      "duration",
-      "volume",
-      "sets",
-      "exerciseCount",
-      "calories",
-      "topLift",
       "username",
     ],
   },

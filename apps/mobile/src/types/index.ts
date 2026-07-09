@@ -366,16 +366,49 @@ export interface NutritionTotals {
   fat_g: number;
 }
 
+export interface NutritionFoodItem {
+  id: string;
+  name: string;
+  brand?: string | null;
+  kcal_per_serving?: number | null;
+  protein_g?: number | null;
+  carbs_g?: number | null;
+  fat_g?: number | null;
+  serving_size_g?: number | null;
+  serving_size_label?: string | null;
+  verified?: boolean;
+  source?: string;
+  use_count?: number | null;
+  portion_label?: string | null;
+}
+
+export interface NutritionAiParseResult {
+  meal_name: string;
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  confidence?: string;
+  tip?: string;
+  source?: string;
+}
+
 export interface ClientNutrition {
   enabled: boolean;
   wants_meal_plan: boolean;
   targets: NutritionTargets | null;
   meals_per_day?: number | null;
   meal_plan?: NutritionMealPlan | null;
+  recent_foods?: NutritionFoodItem[];
+  common_foods?: NutritionFoodItem[];
   today: {
     date: string;
     totals: NutritionTotals;
     logs: NutritionLogEntry[];
+    water_glasses?: number;
+    water_oz?: number;
+    steps?: number;
+    steps_source?: string | null;
   };
 }
 
@@ -1064,6 +1097,12 @@ export interface LiveWorkoutLeaderboardResponse {
 }
 
 export type LeaderboardMode = "streak" | "live" | "challenges";
+export type LeaderboardScope = "global" | "friends";
+export type FriendRelationshipStatus =
+  | "none"
+  | "friends"
+  | "request_sent"
+  | "request_received";
 
 export interface ActiveWorkoutPresencePayload {
   title: string;
@@ -1096,6 +1135,21 @@ export interface FriendsListResponse {
   friends: FriendEntry[];
 }
 
+export interface FriendRequestEntry {
+  from_user_id: string;
+  to_user_id: string;
+  username?: string | null;
+  full_name?: string | null;
+  avatar_url?: string | null;
+  status: string;
+  created_at?: string | null;
+}
+
+export interface FriendRequestsResponse {
+  incoming: FriendRequestEntry[];
+  outgoing: FriendRequestEntry[];
+}
+
 export interface FriendWorkoutSummary {
   id: string;
   title: string;
@@ -1114,6 +1168,7 @@ export interface FriendProfileResponse {
   longest_streak_days: number;
   total_workouts: number;
   is_friend?: boolean;
+  friend_status?: FriendRelationshipStatus;
   recent_workouts: FriendWorkoutSummary[];
   /** completed_at timestamps for the contribution graph (recent first). */
   workout_dates: string[];

@@ -47,9 +47,15 @@ export function formatPlatesPerSide(plates: readonly number[]): string {
   if (plates.length === 0) {
     return "Bar only";
   }
-  return plates
-    .slice()
-    .sort((left, right) => right - left)
+
+  const counts = new Map<number, number>();
+  for (const plate of plates) {
+    counts.set(plate, (counts.get(plate) ?? 0) + 1);
+  }
+
+  return [...counts.entries()]
+    .sort(([left], [right]) => right - left)
+    .map(([plate, count]) => (count > 1 ? `${count}×${plate}` : String(plate)))
     .join(" + ");
 }
 
@@ -112,33 +118,19 @@ function normalizePlateList(plates: readonly number[]): string {
     .join("|");
 }
 
-function greedyPlatesPerSide(
+function distinctPlateSolutionsByCount(
   perSideTarget: number,
   plates: readonly number[],
-): number[] | null {
-  let remaining = perSideTarget;
-  const result: number[] = [];
-
-  for (const plate of plates) {
-    while (remaining + 0.001 >= plate) {
-      result.push(plate);
-      remaining -= plate;
-    }
-  }
-
-  return nearlyEqual(remaining, 0) ? result : null;
-}
-
-function fewestPlatesSearch(
-  perSideTarget: number,
-  plates: readonly number[],
-): number[] | null {
-  let best: number[] | null = null;
+): number[][] {
+  const solutions: number[][] = [];
+  const seen = new Set<string>();
 
   const visit = (index: number, remaining: number, current: number[]) => {
     if (nearlyEqual(remaining, 0)) {
-      if (!best || current.length < best.length) {
-        best = [...current];
+      const key = normalizePlateList(current);
+      if (!seen.has(key)) {
+        seen.add(key);
+        solutions.push([...current]);
       }
       return;
     }
@@ -155,69 +147,7 @@ function fewestPlatesSearch(
   };
 
   visit(0, perSideTarget, []);
-  return best;
-}
-
-function spreadPlatesSearch(
-  perSideTarget: number,
-  plates: readonly number[],
-): number[] | null {
-  let best: number[] | null = null;
-
-  const visit = (index: number, remaining: number, current: number[]) => {
-    if (nearlyEqual(remaining, 0)) {
-      if (!best || current.length > best.length) {
-        best = [...current];
-      }
-      return;
-    }
-    if (index >= plates.length) {
-      return;
-    }
-
-    const plate = plates[index];
-    const maxCount = Math.floor((remaining + 0.001) / plate);
-    for (let count = 0; count <= maxCount; count += 1) {
-      const next = Array.from({ length: count }, () => plate);
-      visit(index + 1, remaining - plate * count, [...current, ...next]);
-    }
-  };
-
-  visit(0, perSideTarget, []);
-  return best;
-}
-
-function balancedPlatesSearch(
-  perSideTarget: number,
-  plates: readonly number[],
-): number[] | null {
-  let best: number[] | null = null;
-  let bestScore = Number.POSITIVE_INFINITY;
-
-  const visit = (index: number, remaining: number, current: number[]) => {
-    if (nearlyEqual(remaining, 0)) {
-      const largePlateCount = current.filter((plate) => plate >= (plates[1] ?? plates[0])).length;
-      const score = current.length * 10 + largePlateCount * 3;
-      if (score < bestScore) {
-        best = [...current];
-        bestScore = score;
-      }
-      return;
-    }
-    if (index >= plates.length) {
-      return;
-    }
-
-    const plate = plates[index];
-    const maxCount = Math.floor((remaining + 0.001) / plate);
-    for (let count = maxCount; count >= 0; count -= 1) {
-      const next = Array.from({ length: count }, () => plate);
-      visit(index + 1, remaining - plate * count, [...current, ...next]);
-    }
-  };
-
-  visit(0, perSideTarget, []);
-  return best;
+  return solutions.sort((left, right) => left.length - right.length);
 }
 
 function buildOption(
@@ -263,30 +193,22 @@ export function calculatePlateLoadOptions(input: {
     };
   }
 
-  const candidates = [
-    { id: "fewest", label: "Fewest plates", plates: fewestPlatesSearch(perSideTarget, plates) },
-    { id: "balanced", label: "Balanced mix", plates: balancedPlatesSearch(perSideTarget, plates) },
-    { id: "spread", label: "More plates", plates: spreadPlatesSearch(perSideTarget, plates) },
-    { id: "greedy", label: "Standard gym load", plates: greedyPlatesPerSide(perSideTarget, plates) },
-  ];
+  const solutionLabels = [
+    { id: "fewest", label: "Fewest plates" },
+    { id: "alternate", label: "Alternate config" },
+  ] as const;
 
-  const seen = new Set<string>();
-  const options: PlateLoadingOption[] = [];
-
-  for (const candidate of candidates) {
-    if (!candidate.plates) {
-      continue;
-    }
-    const key = normalizePlateList(candidate.plates);
-    if (seen.has(key)) {
-      continue;
-    }
-    seen.add(key);
-    options.push(buildOption(candidate.id, candidate.label, candidate.plates, input.barWeight));
-    if (options.length >= 3) {
-      break;
-    }
-  }
+  const solutions = distinctPlateSolutionsByCount(perSideTarget, plates);
+  const options: PlateLoadingOption[] = solutions
+    .slice(0, 2)
+    .map((platesPerSide, index) =>
+      buildOption(
+        solutionLabels[index]?.id ?? `option-${index}`,
+        solutionLabels[index]?.label ?? `Option ${index + 1}`,
+        platesPerSide,
+        input.barWeight,
+      ),
+    );
 
   return {
     perSideTarget,

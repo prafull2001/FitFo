@@ -10,16 +10,16 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
-import { Text } from "./LocalizedText";
-import { useEntitlements } from "../context/EntitlementsContext";
-import { CHALLENGE_PRESETS } from "../lib/friendChallenges";
-import { remainingFriendChallengeSends } from "../lib/freemium";
-import { getTheme, type ThemeMode } from "../theme";
+import { Text } from "../LocalizedText";
+import { useEntitlements } from "../../context/EntitlementsContext";
+import { CHALLENGE_PRESETS } from "../../lib/friendChallenges";
+import { remainingFriendChallengeSends } from "../../lib/freemium";
+import { getTheme, type ThemeMode } from "../../theme";
 import type {
   FriendChallengeCreateRequest,
   FriendChallengeType,
   FriendEntry,
-} from "../types";
+} from "../../types";
 
 interface CreateFriendChallengeSheetProps {
   visible: boolean;

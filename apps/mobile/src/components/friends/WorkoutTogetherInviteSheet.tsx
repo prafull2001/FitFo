@@ -9,9 +9,9 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
-import { Text } from "./LocalizedText";
-import { getTheme, type ThemeMode } from "../theme";
-import type { FriendEntry } from "../types";
+import { Text } from "../LocalizedText";
+import { getTheme, type ThemeMode } from "../../theme";
+import type { FriendEntry } from "../../types";
 
 interface WorkoutTogetherInviteSheetProps {
   visible: boolean;
