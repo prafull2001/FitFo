@@ -1321,7 +1321,7 @@ export function LeaderboardScreen({
   const [selectedEntry, setSelectedEntry] = useState<LeaderboardEntry | null>(null);
   const [selectedLiveEntry, setSelectedLiveEntry] =
     useState<LiveWorkoutLeaderboardEntry | null>(null);
-  const { friendIds, friends, addFriendEntry, removeFriendEntry, refresh: refreshFriends } =
+  const { friendIds, friends, removeFriendEntry, refresh: refreshFriends } =
     useFriends(accessToken);
   const {
     incoming,
@@ -1553,13 +1553,8 @@ export function LeaderboardScreen({
       setFriendBusy(true);
       try {
         await acceptRequest(entry.user_id);
-        await addFriendEntry({
-          user_id: entry.user_id,
-          username: entry.username,
-          full_name: entry.full_name,
-          avatar_url: entry.avatar_url,
-        });
         refreshFriends();
+        refreshRequests();
         refreshFriendsBoard();
       } catch (error) {
         const message =
@@ -1571,10 +1566,10 @@ export function LeaderboardScreen({
     },
     [
       acceptRequest,
-      addFriendEntry,
       friendBusy,
       refreshFriends,
       refreshFriendsBoard,
+      refreshRequests,
     ],
   );
 

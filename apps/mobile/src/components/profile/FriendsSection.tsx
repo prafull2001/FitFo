@@ -118,8 +118,8 @@ export function FriendsSection({
             />
           </View>
           <Text style={styles.emptyTitle}>No friends yet</Text>
-          <Text numberOfLines={1} style={styles.emptyBody}>
-            Add from the leaderboard.
+          <Text numberOfLines={2} style={styles.emptyBody}>
+            Send requests from the leaderboard or accept invites in the Friends tab.
           </Text>
         </View>
       ) : (

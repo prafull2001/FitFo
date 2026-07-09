@@ -13,6 +13,7 @@ const FRIEND_LIVE_NOTIFICATION_KIND = "friend-live";
 const FRIEND_PASSED_NOTIFICATION_KIND = "friend-passed";
 const FRIEND_CHALLENGE_NOTIFICATION_KIND = "friend-challenge";
 const FRIEND_WORKOUT_TOGETHER_NOTIFICATION_KIND = "friend-workout-together";
+const FRIEND_REQUEST_NOTIFICATION_KIND = "friend-request";
 const POST_WORKOUT_RECOVERY_NOTIFICATION_KIND = "post-workout-recovery";
 const TRIAL_PRE_CHARGE_NOTIFICATION_KIND = "trial-pre-charge-48h";
 const TRIAL_CONVERTED_NOTIFICATION_KIND = "trial-converted";
@@ -266,7 +267,8 @@ export function inboxItemFromPushPayload(args: {
     kind === FRIEND_LIVE_NOTIFICATION_KIND ||
     kind === FRIEND_PASSED_NOTIFICATION_KIND ||
     kind === FRIEND_CHALLENGE_NOTIFICATION_KIND ||
-    kind === FRIEND_WORKOUT_TOGETHER_NOTIFICATION_KIND
+    kind === FRIEND_WORKOUT_TOGETHER_NOTIFICATION_KIND ||
+    kind === FRIEND_REQUEST_NOTIFICATION_KIND
   ) {
     const friendUserId =
       typeof data.friendUserId === "string" ? data.friendUserId.trim() : "";
