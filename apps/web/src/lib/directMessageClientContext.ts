@@ -137,7 +137,7 @@ export function deriveNutritionStatus(deep: ClientDeepDive | null): string | nul
   const extra = intake?.extra;
   const support =
     (typeof extra?.nutrition_support === "string" && extra.nutrition_support.trim()) ||
-    (typeof intake?.nutrition_approach === "string" && intake.nutrition_approach.trim()) ||
+    (typeof extra?.nutrition_approach === "string" && extra.nutrition_approach.trim()) ||
     null;
   if (support) return support.replace(/_/g, " ");
   const approach =
