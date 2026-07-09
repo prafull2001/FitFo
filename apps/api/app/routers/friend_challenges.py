@@ -222,12 +222,16 @@ def decline_friend_challenge(
         ) from exc
 
 
-@router.post("/workout-together/invite", status_code=status.HTTP_204_NO_CONTENT)
+@router.post(
+    "/workout-together/invite",
+    response_model=List[FriendChallengeResponse],
+    status_code=status.HTTP_201_CREATED,
+)
 def invite_friends_workout_together(
     body: WorkoutTogetherInviteRequest,
     background_tasks: BackgroundTasks,
     profile_id: str = Depends(require_profile_id),
-) -> None:
+) -> List[FriendChallengeResponse]:
     try:
         friend_ids = [friend_id.strip() for friend_id in body.friend_user_ids if friend_id.strip()]
         if not friend_ids:
@@ -244,12 +248,41 @@ def invite_friends_workout_together(
                 status_code=400,
                 detail="Pick friends you've already added.",
             )
+
+        # Persist a trackable invite per friend (same table/cap as regular
+        # challenges) instead of a fire-and-forget push with no record either
+        # side can see or resend. Check capacity for the whole batch up front
+        # so a partial-cap situation doesn't create some rows and then 402.
+        sent_count, sent_limit, _ = _can_send_more(profile_id)
+        if sent_limit is not None and sent_count + len(valid_ids) > sent_limit:
+            remaining = max(sent_limit - sent_count, 0)
+            raise HTTPException(
+                status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                detail=(
+                    f"Free tier allows sending {sent_limit} friend challenges "
+                    f"total. You have {remaining} left — invite fewer friends "
+                    "or upgrade to Pro for unlimited."
+                ),
+            )
+
+        created_rows: List[Dict[str, Any]] = []
+        for friend_id in valid_ids:
+            payload = {
+                "challenger_user_id": profile_id,
+                "challenged_user_id": friend_id,
+                "challenge_type": "workout_together",
+                "status": "pending",
+                "message": body.workout_title,
+            }
+            created_rows.append(supabase_db.create_friend_challenge(payload))
+
         background_tasks.add_task(
             friend_notifications.notify_friends_workout_together_invite,
             profile_id,
-            valid_ids,
+            [str(row["challenged_user_id"]) for row in created_rows],
             body.workout_title,
         )
+        return [_serialize_challenge(row, viewer_id=profile_id) for row in created_rows]
     except HTTPException:
         raise
     except supabase_db.SupabaseNotConfiguredError as exc:

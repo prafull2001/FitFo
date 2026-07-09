@@ -6,6 +6,7 @@ FriendChallengeType = Literal[
     "workout_count_week",
     "exercise_pr_percent",
     "exercise_weight",
+    "workout_together",
 ]
 FriendChallengeStatus = Literal[
     "pending",

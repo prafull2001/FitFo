@@ -215,6 +215,12 @@ def refresh_user_challenges(user_id: str) -> None:
 def build_accept_patch(row: Dict[str, Any]) -> Dict[str, Any]:
     now = _utc_now()
     challenge_type = str(row.get("challenge_type") or "")
+
+    if challenge_type == "workout_together":
+        # A one-time nudge, not a tracked competition — accepting just
+        # resolves it so it moves out of the recipient's incoming list.
+        return {"status": "completed", "completed_at": now.isoformat()}
+
     patch: Dict[str, Any] = {
         "status": "active",
         "starts_at": now.isoformat(),
@@ -277,7 +283,7 @@ def build_accept_patch(row: Dict[str, Any]) -> Dict[str, Any]:
 
 def validate_create_payload(body: Dict[str, Any]) -> None:
     challenge_type = str(body.get("challenge_type") or "")
-    if challenge_type == "workout_count_week":
+    if challenge_type in {"workout_count_week", "workout_together"}:
         return
     exercise_name = str(body.get("exercise_name") or "").strip()
     if not exercise_name:
