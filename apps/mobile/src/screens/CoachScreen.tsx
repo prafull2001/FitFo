@@ -337,14 +337,12 @@ export function CoachScreen({
           !hasActiveWorkout ? (
             <View style={styles.emptyState}>
               <Text style={styles.emptyTitle}>
-                A coach that knows everything about you
+                Your coach
               </Text>
               <Text style={styles.emptySub}>
-                Talk through what you should have done, what to do next, or
-                anything about your training. Your coach already has your
-                history, goals, and workouts.
+                Training advice with your history and goals built in.
               </Text>
-              <Text style={styles.emptyHint}>Tap + to start a chat.</Text>
+              <Text style={styles.emptyHint}>Tap + to start.</Text>
             </View>
           ) : null
         }

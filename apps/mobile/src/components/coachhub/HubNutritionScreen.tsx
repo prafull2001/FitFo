@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
-  TextInput,
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -12,29 +11,25 @@ import { Ionicons } from "@expo/vector-icons";
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
-import { useTabBarScrollPadding } from "../../lib/tabBarLayout";
+import { useCoachTabBarFooterInset } from "../../lib/tabBarLayout";
 import { useAppleHealth } from "../../hooks/useAppleHealth";
 import {
-  askNutritionAi,
   deleteClientNutritionLog,
   generateClientMealPlan,
   getClientNutrition,
-  logClientNutrition,
   logNutritionWater,
-  searchNutritionFoods,
   syncNutritionSteps,
   updateClientNutritionTargets,
-  type NutritionLogInput,
 } from "../../lib/api";
 import type {
   ClientNutrition,
-  NutritionFoodItem,
   NutritionLogEntry,
   NutritionMealPlanDay,
   NutritionTargets,
 } from "../../types";
 import { CoachingPageHeader } from "../coaching/CoachingPageHeader";
 import { COACHING_PAGE } from "../coaching/coachingTabStyles";
+import { LogFoodSheet } from "./LogFoodSheet";
 import { NutritionGoalsSheet } from "./NutritionGoalsSheet";
 
 interface HubNutritionScreenProps {
@@ -42,7 +37,6 @@ interface HubNutritionScreenProps {
   themeMode?: ThemeMode;
   embedded?: boolean;
   active?: boolean;
-  onOpenAiCoach?: () => void;
 }
 
 const DAY_LABELS: Record<string, string> = {
@@ -53,12 +47,6 @@ const SLOT_LABELS: Record<string, string> = {
   breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner", snack: "Snack",
   pre_workout: "Pre-workout", post_workout: "Post-workout",
 };
-
-const AI_PROMPTS = [
-  "What should I eat after this workout?",
-  "Help me hit protein with what's left today",
-  "Suggest a high-protein snack",
-];
 
 function num(value: unknown): number {
   const n = typeof value === "number" ? value : Number(value);
@@ -74,13 +62,12 @@ export function HubNutritionScreen({
   themeMode = "dark",
   embedded = false,
   active = true,
-  onOpenAiCoach,
 }: HubNutritionScreenProps) {
   const theme = getTheme(themeMode);
   const c = theme.colors;
   const isDark = themeMode === "dark";
   const s = useMemo(() => createStyles(themeMode), [themeMode]);
-  const tabBarScrollPad = useTabBarScrollPadding();
+  const coachFooterInset = useCoachTabBarFooterInset();
   const appleHealth = useAppleHealth();
 
   const [data, setData] = useState<ClientNutrition | null>(null);
@@ -88,22 +75,9 @@ export function HubNutritionScreen({
   const [error, setError] = useState<string | null>(null);
   const [selectedDay, setSelectedDay] = useState("mon");
   const [goalsOpen, setGoalsOpen] = useState(false);
+  const [logSheetOpen, setLogSheetOpen] = useState(false);
   const [generating, setGenerating] = useState(false);
-  const [loggingOpen, setLoggingOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [searchResults, setSearchResults] = useState<NutritionFoodItem[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [mealName, setMealName] = useState("");
-  const [calories, setCalories] = useState("");
-  const [protein, setProtein] = useState("");
-  const [carbs, setCarbs] = useState("");
-  const [fat, setFat] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [aiQuestion, setAiQuestion] = useState("");
-  const [aiAnswer, setAiAnswer] = useState<string | null>(null);
-  const [aiLoading, setAiLoading] = useState(false);
   const [waterBusy, setWaterBusy] = useState(false);
-  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -134,21 +108,6 @@ export function HubNutritionScreen({
       .catch(() => undefined);
   }, [accessToken, active, appleHealth.status, appleHealth.todaySummary?.steps, load]);
 
-  useEffect(() => {
-    if (!loggingOpen) return;
-    if (searchTimer.current) clearTimeout(searchTimer.current);
-    searchTimer.current = setTimeout(() => {
-      setSearching(true);
-      void searchNutritionFoods(accessToken, searchQuery)
-        .then((res) => setSearchResults(res.foods))
-        .catch(() => setSearchResults(data?.common_foods ?? []))
-        .finally(() => setSearching(false));
-    }, 220);
-    return () => {
-      if (searchTimer.current) clearTimeout(searchTimer.current);
-    };
-  }, [accessToken, data?.common_foods, loggingOpen, searchQuery]);
-
   const targets = data?.targets ?? null;
   const totals = data?.today.totals ?? { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0 };
   const logs = data?.today.logs ?? [];
@@ -158,77 +117,6 @@ export function HubNutritionScreen({
   const stepsToday = num(data?.today.steps) || num(appleHealth.todaySummary?.steps);
   const stepsTarget = num(targets?.steps);
   const caloriePct = targets?.calories ? Math.min(1, num(totals.calories) / num(targets.calories)) : 0;
-
-  const resetMealForm = () => {
-    setMealName("");
-    setCalories("");
-    setProtein("");
-    setCarbs("");
-    setFat("");
-    setSearchQuery("");
-  };
-
-  const applyFood = (food: NutritionFoodItem) => {
-    setMealName(food.name);
-    setCalories(food.kcal_per_serving != null ? String(Math.round(num(food.kcal_per_serving))) : calories);
-    setProtein(food.protein_g != null ? String(Math.round(num(food.protein_g))) : protein);
-    setCarbs(food.carbs_g != null ? String(Math.round(num(food.carbs_g))) : carbs);
-    setFat(food.fat_g != null ? String(Math.round(num(food.fat_g))) : fat);
-    setSearchQuery(food.name);
-  };
-
-  const submitLog = async (entry?: NutritionLogInput) => {
-    const payload: NutritionLogInput = entry ?? {
-      meal_name: mealName.trim() || undefined,
-      calories: calories ? Math.round(num(calories)) : undefined,
-      protein_g: protein ? Math.round(num(protein)) : undefined,
-      carbs_g: carbs ? Math.round(num(carbs)) : undefined,
-      fat_g: fat ? Math.round(num(fat)) : undefined,
-      food_name: mealName.trim() || undefined,
-    };
-    if (!payload.meal_name && !payload.calories && !payload.protein_g) return;
-    setSubmitting(true);
-    try {
-      await logClientNutrition(accessToken, payload);
-      resetMealForm();
-      setLoggingOpen(false);
-      await load();
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const parseWithAi = async () => {
-    const text = searchQuery.trim() || mealName.trim();
-    if (!text) return;
-    setAiLoading(true);
-    try {
-      const res = await askNutritionAi(accessToken, text, "parse_meal");
-      if (res.mode === "parse_meal") {
-        setMealName(res.result.meal_name);
-        setCalories(String(res.result.calories || ""));
-        setProtein(String(res.result.protein_g || ""));
-        setCarbs(String(res.result.carbs_g || ""));
-        setFat(String(res.result.fat_g || ""));
-        if (res.result.tip) setAiAnswer(res.result.tip);
-      }
-    } finally {
-      setAiLoading(false);
-    }
-  };
-
-  const askAi = async (question: string) => {
-    const q = question.trim();
-    if (!q) return;
-    setAiLoading(true);
-    setAiQuestion(q);
-    try {
-      const res = await askNutritionAi(accessToken, q, "ask");
-      if (res.mode === "ask") setAiAnswer(res.result.answer);
-    } finally {
-      setAiLoading(false);
-    }
-  };
 
   const addWater = async (glasses: number) => {
     setWaterBusy(true);
@@ -265,9 +153,13 @@ export function HubNutritionScreen({
   ].slice(0, 10);
 
   return (
-    <>
+    <View style={s.screen}>
       <ScrollView
-        contentContainerStyle={[s.content, embedded ? s.contentEmbedded : null, { paddingBottom: tabBarScrollPad }]}
+        contentContainerStyle={[
+          s.content,
+          embedded ? s.contentEmbedded : null,
+          { paddingBottom: coachFooterInset + 64 },
+        ]}
         showsVerticalScrollIndicator={false}
         style={s.scroll}
       >
@@ -366,127 +258,20 @@ export function HubNutritionScreen({
           </View>
         </View>
 
-        <View style={s.card}>
-          <View style={s.sectionHeadRow}>
-            <Text style={s.sectionTitle}>Log food</Text>
-            <Pressable onPress={() => setLoggingOpen((v) => !v)} style={s.addBtn}>
-              <Ionicons color={c.primary} name={loggingOpen ? "close" : "add-circle"} size={18} />
-              <Text style={s.addBtnText}>{loggingOpen ? "Close" : "Add"}</Text>
-            </Pressable>
-          </View>
-
-          {!loggingOpen && quickFoods.length > 0 ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.quickFoodRow}>
-              {quickFoods.map((food) => (
-                <Pressable
-                  key={food.id}
-                  onPress={() => {
-                    setLoggingOpen(true);
-                    applyFood(food);
-                  }}
-                  style={s.quickFoodChip}
-                >
-                  <Text numberOfLines={1} style={s.quickFoodText}>{food.name}</Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-          ) : null}
-
-          {loggingOpen ? (
-            <View style={s.logForm}>
-              <View style={s.searchWrap}>
-                <Ionicons color={c.textMuted} name="search" size={16} />
-                <TextInput
-                  onChangeText={setSearchQuery}
-                  placeholder="Search meals or describe what you ate"
-                  placeholderTextColor={c.textMuted}
-                  style={s.searchInput}
-                  value={searchQuery}
-                />
-                <Pressable disabled={aiLoading} onPress={() => void parseWithAi()} style={s.aiChip}>
-                  {aiLoading ? (
-                    <ActivityIndicator color={c.primary} size="small" />
-                  ) : (
-                    <>
-                      <Ionicons color={c.primary} name="sparkles" size={14} />
-                      <Text style={s.aiChipText}>AI</Text>
-                    </>
-                  )}
-                </Pressable>
-              </View>
-
-              {searching ? <ActivityIndicator color={c.primary} size="small" /> : null}
-              {(searchResults.length > 0 ? searchResults : quickFoods).slice(0, 6).map((food) => (
-                <Pressable key={`search-${food.id}`} onPress={() => applyFood(food)} style={s.foodResult}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={s.foodName}>{food.name}</Text>
-                    {food.brand ? <Text style={s.foodBrand}>{food.brand}</Text> : null}
-                  </View>
-                  {food.kcal_per_serving != null ? (
-                    <Text style={s.foodCals}>{Math.round(num(food.kcal_per_serving))} cal</Text>
-                  ) : null}
-                </Pressable>
-              ))}
-
-              <TextInput
-                onChangeText={setMealName}
-                placeholder="Meal name"
-                placeholderTextColor={c.textMuted}
-                style={s.input}
-                value={mealName}
+        {logs.length > 0 ? (
+          <View style={s.logSection}>
+            <Text style={s.sectionTitle}>Today&apos;s food</Text>
+            {logs.map((log) => (
+              <LogRow
+                key={log.id}
+                log={log}
+                onDelete={() => void deleteClientNutritionLog(accessToken, log.id).then(load)}
+                styles={s}
+                theme={theme}
               />
-              <View style={s.macroInputRow}>
-                <MacroInput label="Cal" onChange={setCalories} styles={s} value={calories} placeholderColor={c.textMuted} />
-                <MacroInput label="Protein" onChange={setProtein} styles={s} value={protein} placeholderColor={c.textMuted} />
-                <MacroInput label="Carbs" onChange={setCarbs} styles={s} value={carbs} placeholderColor={c.textMuted} />
-                <MacroInput label="Fat" onChange={setFat} styles={s} value={fat} placeholderColor={c.textMuted} />
-              </View>
-              <Pressable disabled={submitting} onPress={() => void submitLog()} style={[s.primaryBtn, submitting ? s.btnDisabled : null]}>
-                {submitting ? <ActivityIndicator color={c.surface} size="small" /> : <Text style={s.primaryBtnText}>Add to today</Text>}
-              </Pressable>
-            </View>
-          ) : null}
-
-          {logs.length === 0 && !loggingOpen ? <Text style={s.cardBody}>Nothing logged yet. Search a meal or tap AI.</Text> : null}
-          {logs.map((log) => (
-            <LogRow key={log.id} log={log} onDelete={() => void deleteClientNutritionLog(accessToken, log.id).then(load)} styles={s} theme={theme} />
-          ))}
-        </View>
-
-        <View style={[s.card, s.aiCard]}>
-          <View style={s.aiHead}>
-            <Ionicons color={c.primary} name="sparkles" size={18} />
-            <Text style={s.sectionTitle}>Nutrition coach</Text>
-          </View>
-          <Text style={s.cardBody}>Ask what to eat, parse a meal, or get help hitting your macros.</Text>
-          <View style={s.promptRow}>
-            {AI_PROMPTS.map((prompt) => (
-              <Pressable key={prompt} onPress={() => void askAi(prompt)} style={s.promptChip}>
-                <Text style={s.promptChipText}>{prompt}</Text>
-              </Pressable>
             ))}
           </View>
-          <View style={s.searchWrap}>
-            <TextInput
-              onChangeText={setAiQuestion}
-              placeholder="Ask anything about today's nutrition…"
-              placeholderTextColor={c.textMuted}
-              style={s.searchInput}
-              value={aiQuestion}
-            />
-            <Pressable disabled={aiLoading} onPress={() => void askAi(aiQuestion)} style={s.aiChip}>
-              <Ionicons color={c.primary} name="arrow-up" size={16} />
-            </Pressable>
-          </View>
-          {aiLoading ? <ActivityIndicator color={c.primary} size="small" /> : null}
-          {aiAnswer ? <Text style={s.aiAnswer}>{aiAnswer}</Text> : null}
-          {onOpenAiCoach ? (
-            <Pressable onPress={onOpenAiCoach} style={s.secondaryBtn}>
-              <Ionicons color={c.primary} name="chatbubbles-outline" size={16} />
-              <Text style={s.secondaryBtnText}>Open full AI coach</Text>
-            </Pressable>
-          ) : null}
-        </View>
+        ) : null}
 
         {planDays.length > 0 ? (
           <View style={s.card}>
@@ -524,6 +309,26 @@ export function HubNutritionScreen({
         <Text style={s.disclaimer}>Targets are coaching guidance, not medical nutrition advice.</Text>
       </ScrollView>
 
+      <View style={[s.stickyLogBar, { bottom: coachFooterInset }]}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setLogSheetOpen(true)}
+          style={({ pressed }) => [s.stickyLogBtn, pressed ? s.stickyLogBtnPressed : null]}
+        >
+          <Ionicons color={isDark ? "#1A0A02" : c.surface} name="add" size={18} />
+          <Text style={s.stickyLogBtnText}>Log food</Text>
+        </Pressable>
+      </View>
+
+      <LogFoodSheet
+        accessToken={accessToken}
+        onClose={() => setLogSheetOpen(false)}
+        onLogged={load}
+        quickFoods={quickFoods}
+        themeMode={themeMode}
+        visible={logSheetOpen}
+      />
+
       <NutritionGoalsSheet
         onClose={() => setGoalsOpen(false)}
         onSave={saveGoals}
@@ -540,7 +345,7 @@ export function HubNutritionScreen({
         themeMode={themeMode}
         visible={goalsOpen}
       />
-    </>
+    </View>
   );
 }
 
@@ -554,15 +359,6 @@ function MacroTile({ label, value, target, color, styles }: { label: string; val
       <View style={styles.macroTileTrack}>
         <View style={[styles.macroTileFill, { width: `${pct * 100}%`, backgroundColor: color }]} />
       </View>
-    </View>
-  );
-}
-
-function MacroInput({ label, value, onChange, styles, placeholderColor }: { label: string; value: string; onChange: (t: string) => void; styles: ReturnType<typeof createStyles>; placeholderColor: string }) {
-  return (
-    <View style={styles.macroInputCell}>
-      <Text style={styles.macroInputLabel}>{label}</Text>
-      <TextInput keyboardType="numeric" onChangeText={onChange} placeholder="0" placeholderTextColor={placeholderColor} style={styles.macroInput} value={value} />
     </View>
   );
 }
@@ -587,6 +383,7 @@ const createStyles = (mode: ThemeMode) => {
   const c = theme.colors;
   const isDark = mode === "dark";
   return StyleSheet.create({
+    screen: { flex: 1 },
     scroll: { flex: 1 },
     content: { paddingHorizontal: COACHING_PAGE.padH, paddingTop: COACHING_PAGE.padTop, gap: COACHING_PAGE.gap },
     contentEmbedded: { paddingTop: 18 },
@@ -615,10 +412,8 @@ const createStyles = (mode: ThemeMode) => {
     cardTitle: { fontFamily: F.bold, fontSize: 18, color: c.textPrimary },
     cardBody: { fontFamily: F.medium, fontSize: 13, lineHeight: 18, color: c.textSecondary },
     errorText: { fontFamily: F.medium, fontSize: 13, color: c.error },
-    sectionHeadRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+    logSection: { gap: 8, paddingHorizontal: 2 },
     sectionTitle: { fontFamily: F.bold, fontSize: 16, color: c.textPrimary, letterSpacing: -0.3 },
-    addBtn: { flexDirection: "row", alignItems: "center", gap: 4 },
-    addBtnText: { fontFamily: F.bold, fontSize: 13, color: c.primary },
     dualRow: { flexDirection: "row", gap: 10 },
     miniPanel: { flex: 1, borderRadius: 14, padding: 12, gap: 4, backgroundColor: c.surfaceMuted },
     miniHead: { flexDirection: "row", alignItems: "center", gap: 6 },
@@ -630,37 +425,32 @@ const createStyles = (mode: ThemeMode) => {
     quickChipText: { fontFamily: F.bold, fontSize: 11, color: "#60A5FA" },
     linkChip: { marginTop: 6, alignSelf: "flex-start", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: isDark ? "rgba(255,111,34,0.12)" : "rgba(71,88,240,0.08)" },
     linkChipText: { fontFamily: F.bold, fontSize: 11, color: c.primary },
-    quickFoodRow: { gap: 8, paddingVertical: 2 },
-    quickFoodChip: { borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: c.surfaceMuted, maxWidth: 160 },
-    quickFoodText: { fontFamily: F.semiBold, fontSize: 12, color: c.textPrimary },
-    logForm: { gap: 10 },
-    searchWrap: { flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 12, paddingHorizontal: 10, minHeight: 44, backgroundColor: c.surfaceMuted },
-    searchInput: { flex: 1, fontFamily: F.medium, fontSize: 14, color: c.textPrimary, paddingVertical: 8 },
-    aiChip: { flexDirection: "row", alignItems: "center", gap: 4, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: isDark ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.1)" },
-    aiChipText: { fontFamily: F.bold, fontSize: 11, color: c.primary },
-    foodResult: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.borderSoft },
-    foodName: { fontFamily: F.semiBold, fontSize: 14, color: c.textPrimary },
-    foodBrand: { fontFamily: F.medium, fontSize: 11, color: c.textMuted },
-    foodCals: { fontFamily: F.bold, fontSize: 12, color: c.textMuted },
-    input: { borderRadius: 10, backgroundColor: c.surfaceMuted, color: c.textPrimary, paddingHorizontal: 12, paddingVertical: 10, fontFamily: F.medium, fontSize: 14 },
-    macroInputRow: { flexDirection: "row", gap: 8 },
-    macroInputCell: { flex: 1, gap: 4 },
-    macroInputLabel: { fontFamily: F.bold, fontSize: 9, letterSpacing: 0.6, textTransform: "uppercase", color: c.textMuted },
-    macroInput: { borderRadius: 8, backgroundColor: c.surfaceMuted, color: c.textPrimary, paddingHorizontal: 8, paddingVertical: 8, fontFamily: F.bold, fontSize: 14, textAlign: "center" },
     primaryBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, borderRadius: COACHING_PAGE.btnRadius, paddingHorizontal: 12, paddingVertical: 11, backgroundColor: c.primary },
     primaryBtnText: { fontFamily: F.bold, fontSize: 13, color: c.surface },
-    secondaryBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderRadius: 12, paddingVertical: 10, borderWidth: 1, borderColor: isDark ? "rgba(255,111,34,0.35)" : "rgba(71,88,240,0.2)" },
-    secondaryBtnText: { fontFamily: F.bold, fontSize: 12, color: c.primary },
     btnDisabled: { opacity: 0.5 },
+    stickyLogBar: {
+      position: "absolute",
+      left: COACHING_PAGE.padH,
+      right: COACHING_PAGE.padH,
+    },
+    stickyLogBtn: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      height: 48,
+      borderRadius: COACHING_PAGE.btnRadius,
+      backgroundColor: c.primary,
+    },
+    stickyLogBtnPressed: { opacity: 0.9 },
+    stickyLogBtnText: {
+      fontFamily: F.bold,
+      fontSize: 15,
+      color: isDark ? "#1A0A02" : c.surface,
+    },
     logRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 9, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.borderSoft },
     logName: { fontFamily: F.bold, fontSize: 14, color: c.textPrimary },
     logMacros: { fontFamily: F.medium, fontSize: 12, color: c.textMuted, marginTop: 1 },
-    aiCard: { borderColor: isDark ? "rgba(255,111,34,0.4)" : "rgba(71,88,240,0.25)" },
-    aiHead: { flexDirection: "row", alignItems: "center", gap: 8 },
-    promptRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-    promptChip: { borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: c.surfaceMuted },
-    promptChipText: { fontFamily: F.medium, fontSize: 12, color: c.textSecondary },
-    aiAnswer: { fontFamily: F.medium, fontSize: 14, lineHeight: 20, color: c.textPrimary },
     dayStrip: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
     dayChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(15,23,42,0.05)" },
     dayChipActive: { backgroundColor: c.primary },

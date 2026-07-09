@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { LayoutChangeEvent, Pressable, StyleSheet, View } from "react-native";
+import { LayoutChangeEvent, Pressable, StyleSheet, View, ActivityIndicator } from "react-native";
 import Svg, { Circle, Defs, LinearGradient, Path, Stop } from "react-native-svg";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -33,6 +33,7 @@ import {
   workoutsUntilNextCheckin,
 } from "../../lib/bodyProgress";
 import { getTheme, type ThemeMode } from "../../theme";
+import { COACHING_PAGE } from "../coaching/coachingTabStyles";
 
 interface BodyProgressSectionProps {
   weightEntries: BodyWeightEntryRecord[];
@@ -97,7 +98,7 @@ function MiniTrendChart({
 }) {
   const theme = getTheme(themeMode);
   const [width, setWidth] = useState(0);
-  const height = 140;
+  const height = 168;
 
   const onLayout = (event: LayoutChangeEvent) => {
     setWidth(event.nativeEvent.layout.width);
@@ -140,7 +141,19 @@ function MiniTrendChart({
   if (!series.points.length) {
     return (
       <View style={[styles.emptyChart, { borderColor: theme.colors.borderSoft }]}>
-        <Ionicons color={theme.colors.textMuted} name="pulse-outline" size={22} />
+        <View
+          style={[
+            styles.emptyChartIcon,
+            {
+              borderColor:
+                theme.mode === "dark"
+                  ? "rgba(255, 111, 34, 0.28)"
+                  : "rgba(255, 111, 34, 0.22)",
+            },
+          ]}
+        >
+          <Ionicons color={theme.colors.primary} name="pulse-outline" size={22} />
+        </View>
         <Text style={[styles.emptyChartText, { color: theme.colors.textSecondary }]}>
           Log your first measurement to start the trend.
         </Text>
@@ -150,7 +163,11 @@ function MiniTrendChart({
 
   return (
     <View onLayout={onLayout} style={styles.chartWrap}>
-      {chart && width > 0 ? (
+      {!chart || width <= 0 ? (
+        <View style={styles.chartLoading}>
+          <ActivityIndicator color={theme.colors.primary} size="small" />
+        </View>
+      ) : (
         <Svg height={height} width={width}>
           <Defs>
             <LinearGradient id="bodyProgressFill" x1="0" x2="0" y1="0" y2="1">
@@ -179,7 +196,7 @@ function MiniTrendChart({
             />
           ))}
         </Svg>
-      ) : null}
+      )}
     </View>
   );
 }
@@ -361,76 +378,101 @@ export function BodyProgressSection({
 
 const styles = StyleSheet.create({
   emptyChart: {
-    minHeight: 140,
+    minHeight: 168,
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
-    paddingHorizontal: 16,
+    gap: 10,
+    paddingHorizontal: 20,
+    paddingVertical: 24,
+  },
+  emptyChartIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1.5,
   },
   emptyChartText: {
     fontSize: 13,
     textAlign: "center",
-    lineHeight: 18,
+    lineHeight: 19,
+    maxWidth: 240,
   },
   chartWrap: {
     width: "100%",
-    minHeight: 140,
+    minHeight: 168,
+  },
+  chartLoading: {
+    minHeight: 168,
+    alignItems: "center",
+    justifyContent: "center",
   },
 });
 
 const createStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
     section: {
-      gap: 12,
+      gap: 18,
     },
     headerRow: {
       flexDirection: "row",
       alignItems: "flex-start",
       justifyContent: "space-between",
-      gap: 12,
+      gap: 14,
     },
     headerCopy: {
       flex: 1,
-      gap: 4,
+      gap: 6,
     },
     eyebrow: {
       color: theme.colors.primary,
       fontSize: 11,
-      fontWeight: "700",
-      letterSpacing: 1,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 1.2,
+      textTransform: "uppercase",
     },
     title: {
       color: theme.colors.textPrimary,
-      fontSize: 20,
-      fontWeight: "700",
+      fontSize: 22,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.5,
+      lineHeight: 28,
     },
     subtitle: {
       color: theme.colors.textMuted,
       fontSize: 13,
-      lineHeight: 18,
+      lineHeight: 19,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      marginTop: -4,
     },
     logButton: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 4,
+      gap: 5,
       backgroundColor: theme.colors.primary,
-      paddingHorizontal: 12,
-      paddingVertical: 8,
-      borderRadius: 999,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      borderRadius: COACHING_PAGE.btnRadius,
     },
     logButtonPressed: {
       opacity: 0.85,
     },
     logButtonText: {
       color: "#FFFFFF",
-      fontSize: 13,
-      fontWeight: "700",
+      fontSize: 14,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
     },
     metricTabs: {
       flexDirection: "row",
       gap: 8,
+      marginTop: 2,
     },
     metricTab: {
       flex: 1,
@@ -438,8 +480,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       justifyContent: "center",
       gap: 6,
-      paddingVertical: 10,
-      borderRadius: 14,
+      paddingVertical: 12,
+      borderRadius: COACHING_PAGE.btnRadius,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
       backgroundColor: theme.colors.surface,
@@ -467,20 +509,22 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
       backgroundColor: theme.colors.surface,
-      padding: 14,
-      gap: 8,
+      padding: 18,
+      gap: 16,
     },
     heroTop: {
       flexDirection: "row",
       justifyContent: "space-between",
       alignItems: "flex-start",
-      gap: 12,
+      gap: 14,
     },
     heroLabel: {
       color: theme.colors.textMuted,
       fontSize: 11,
-      fontWeight: "700",
-      letterSpacing: 0.8,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 1,
+      textTransform: "uppercase",
     },
     heroValueRow: {
       flexDirection: "row",
@@ -489,20 +533,24 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     heroValue: {
       color: theme.colors.textPrimary,
-      fontSize: 28,
+      fontSize: 32,
+      fontFamily: "Satoshi-Bold",
       fontWeight: "800",
+      letterSpacing: -0.8,
+      lineHeight: 36,
     },
     heroUnit: {
       color: theme.colors.textSecondary,
-      fontSize: 14,
-      fontWeight: "600",
-      paddingBottom: 4,
+      fontSize: 15,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+      paddingBottom: 5,
     },
     deltaPill: {
       maxWidth: "46%",
-      paddingHorizontal: 10,
-      paddingVertical: 6,
-      borderRadius: 999,
+      paddingHorizontal: 11,
+      paddingVertical: 7,
+      borderRadius: COACHING_PAGE.btnRadius,
       backgroundColor: theme.colors.background,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
@@ -518,8 +566,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
       backgroundColor: theme.colors.surface,
-      padding: 14,
-      gap: 8,
+      padding: 16,
+      gap: 10,
     },
     goalHeader: {
       flexDirection: "row",

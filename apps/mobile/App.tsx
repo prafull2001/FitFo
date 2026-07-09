@@ -8725,7 +8725,6 @@ export default function App() {
             onScheduleCoachingProgramWeek={handleScheduleCoachingProgramWeek}
             onSubmitIntake={handleSubmitCoachingIntake}
             onOpenCoachProfile={(coach) => setSelectedCreator(coach)}
-            onOpenAiCoach={() => setActiveTab("coach")}
             onCoachingImmersiveChange={setCoachingHubImmersive}
             onOpenWorkout={handleOpenSavedRoutine}
             onStartSession={handleStartSessionWithPreview}
@@ -8814,7 +8813,6 @@ export default function App() {
             onClaimCode={handleClaimCoachingCode}
             onOpenCreatorWorkouts={() => setIsCoachingDiscoveryVisible(true)}
             onOpenCoachProfile={(coach) => setSelectedCreator(coach)}
-            onOpenAiCoach={() => setActiveTab("coach")}
             onCoachingImmersiveChange={setCoachingHubImmersive}
             onboarding={currentUser.onboarding ?? null}
             themeMode={themeMode}

@@ -26,6 +26,7 @@ import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StrengthProgressionSection } from "./ProgressChartsScreen";
 import { BodyProgressSection } from "../components/progress/BodyProgressSection";
+import { COACHING_PAGE } from "../components/coaching/coachingTabStyles";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
   ActiveSessionPreview,
@@ -285,38 +286,42 @@ export function LogsScreen({
               />
             </Pressable>
           ) : null}
-          <ProLock
-            locked={!isPro}
-            themeMode={themeMode}
-            onUnlock={() => promptUpgrade("body_progress")}
-            title="Track body progress"
-            subtitle="Go Pro for weight, BMI, and waist trends with goals."
-            minHeight={280}
-          >
-            <BodyProgressSection
-              completedWorkoutCount={chartWorkouts.length}
-              goals={bodyProgressGoals}
-              isSubmitting={isBodyProgressSubmitting}
-              onLogPress={() => onOpenBodyProgressLog?.()}
-              profile={profile}
+          <View style={styles.modalSection}>
+            <ProLock
+              locked={!isPro}
               themeMode={themeMode}
-              waistEntries={waistEntries}
-              weightEntries={weightEntries}
-            />
-          </ProLock>
-          <ProLock
-            locked={!isPro}
-            themeMode={themeMode}
-            onUnlock={() => promptUpgrade("history")}
-            title="Unlock your strength charts"
-            subtitle="Go Pro for strength charts and volume trends."
-            minHeight={240}
-          >
-            <StrengthProgressionSection
-              completedWorkouts={chartWorkouts}
+              onUnlock={() => promptUpgrade("body_progress")}
+              title="Track body progress"
+              subtitle="Go Pro for weight, BMI, and waist trends with goals."
+              minHeight={280}
+            >
+              <BodyProgressSection
+                completedWorkoutCount={chartWorkouts.length}
+                goals={bodyProgressGoals}
+                isSubmitting={isBodyProgressSubmitting}
+                onLogPress={() => onOpenBodyProgressLog?.()}
+                profile={profile}
+                themeMode={themeMode}
+                waistEntries={waistEntries}
+                weightEntries={weightEntries}
+              />
+            </ProLock>
+          </View>
+          <View style={styles.modalSection}>
+            <ProLock
+              locked={!isPro}
               themeMode={themeMode}
-            />
-          </ProLock>
+              onUnlock={() => promptUpgrade("history")}
+              title="Unlock your strength charts"
+              subtitle="Go Pro for strength charts and volume trends."
+              minHeight={240}
+            >
+              <StrengthProgressionSection
+                completedWorkouts={chartWorkouts}
+                themeMode={themeMode}
+              />
+            </ProLock>
+          </View>
         </View>
       ) : (
         <>
@@ -509,7 +514,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       flexDirection: "row",
       justifyContent: "space-between",
-      marginBottom: 8,
+      marginBottom: 16,
     },
     modalHeaderSide: {
       alignItems: "center",
@@ -529,7 +534,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       textAlign: "center",
     },
     modalBody: {
-      gap: 10,
+      gap: 32,
+      paddingTop: 4,
+    },
+    modalSection: {
+      gap: 0,
     },
     header: {
       flexDirection: "row",
@@ -1078,12 +1087,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       backgroundColor: theme.colors.surface,
       borderColor: theme.colors.borderSoft,
-      borderRadius: 999,
+      borderRadius: COACHING_PAGE.btnRadius,
       borderWidth: StyleSheet.hairlineWidth,
       flexDirection: "row",
       gap: 8,
+      marginBottom: 4,
       paddingHorizontal: 14,
-      paddingVertical: 9,
+      paddingVertical: 10,
     },
     historyLinkText: {
       color: theme.colors.textPrimary,

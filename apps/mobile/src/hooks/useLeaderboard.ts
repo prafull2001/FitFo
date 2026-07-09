@@ -17,7 +17,9 @@ type LeaderboardData =
   | { mode: "streak"; data: LeaderboardResponse }
   | { mode: "live"; data: LiveWorkoutLeaderboardResponse };
 
-const LEADERBOARD_TOP_LIMIT = 10;
+const LEADERBOARD_STREAK_LIMIT = 10;
+/** Show everyone currently training, not just the top 10. */
+const LIVE_LEADERBOARD_LIMIT = 1000;
 
 function isOversizedStreakCache(
   data: LeaderboardResponse | LiveWorkoutLeaderboardResponse | null | undefined,
@@ -25,7 +27,7 @@ function isOversizedStreakCache(
   return (
     data != null &&
     "entries" in data &&
-    data.entries.length > LEADERBOARD_TOP_LIMIT
+    data.entries.length > LEADERBOARD_STREAK_LIMIT
   );
 }
 
@@ -69,8 +71,8 @@ function fetchAndCache(
 
   const request =
     mode === "live"
-      ? fetchLiveWorkoutLeaderboard(accessToken, { limit: LEADERBOARD_TOP_LIMIT })
-      : fetchStreakLeaderboard(accessToken, { limit: LEADERBOARD_TOP_LIMIT });
+      ? fetchLiveWorkoutLeaderboard(accessToken, { limit: LIVE_LEADERBOARD_LIMIT })
+      : fetchStreakLeaderboard(accessToken, { limit: LEADERBOARD_STREAK_LIMIT });
 
   const promise = request
     .then((result) => {

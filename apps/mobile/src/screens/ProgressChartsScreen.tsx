@@ -2614,6 +2614,10 @@ export function StrengthProgressionSection({
   if (!hasAnyStrengthData) {
     return (
       <View style={s.strengthSection}>
+        <View style={s.sectionHeader}>
+          <Text style={s.sectionEyebrow}>STRENGTH</Text>
+          <Text style={s.sectionTitle}>Lift progression</Text>
+        </View>
         {filterSection}
         <View style={s.emptyCard}>
           <View style={s.emptyIconWrap}>
@@ -2630,6 +2634,10 @@ export function StrengthProgressionSection({
 
   return (
     <View style={s.strengthSection}>
+      <View style={s.sectionHeader}>
+        <Text style={s.sectionEyebrow}>STRENGTH</Text>
+        <Text style={s.sectionTitle}>Lift progression</Text>
+      </View>
       {filterSection}
 
       {/* Stats + chart */}
@@ -2687,11 +2695,30 @@ function strStyles(theme: ReturnType<typeof getTheme>, palette: ChartsPalette) {
   const accent = theme.colors.primary;
   return StyleSheet.create({
     filterSection: {
-      marginTop: 12,
-      gap: 8,
+      marginTop: 0,
+      gap: 10,
     },
     strengthSection: {
-      gap: 10,
+      gap: 18,
+    },
+    sectionHeader: {
+      gap: 6,
+    },
+    sectionEyebrow: {
+      color: accent,
+      fontSize: 11,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 1.2,
+      textTransform: "uppercase",
+    },
+    sectionTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 22,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.5,
+      lineHeight: 28,
     },
     filterPillRow: {
       flexDirection: "row",
@@ -2700,8 +2727,8 @@ function strStyles(theme: ReturnType<typeof getTheme>, palette: ChartsPalette) {
     },
     filterPill: {
       paddingHorizontal: 16,
-      paddingVertical: 9,
-      borderRadius: 999,
+      paddingVertical: 10,
+      borderRadius: 10,
       backgroundColor: isDark ? "#1A1614" : theme.colors.surface,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
@@ -2759,25 +2786,25 @@ function strStyles(theme: ReturnType<typeof getTheme>, palette: ChartsPalette) {
     xLabel: { position: "absolute", fontSize: 9, fontFamily: "Satoshi-Medium", color: theme.colors.textMuted, width: 40, textAlign: "center" },
     emptyCard: {
       borderRadius: 18,
-      paddingHorizontal: 24,
-      paddingVertical: 32,
+      paddingHorizontal: 28,
+      paddingVertical: 40,
       backgroundColor: theme.colors.surface,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
       alignItems: "center",
-      gap: 8,
+      gap: 10,
     },
     emptyIconWrap: {
-      width: 64,
-      height: 64,
-      borderRadius: 32,
+      width: 68,
+      height: 68,
+      borderRadius: 34,
       alignItems: "center",
       justifyContent: "center",
       borderWidth: 1.5,
       borderColor: isDark
         ? "rgba(255, 111, 34, 0.28)"
         : "rgba(255, 111, 34, 0.22)",
-      marginBottom: 4,
+      marginBottom: 6,
     },
     emptyTitle: {
       fontSize: 20,
@@ -2788,8 +2815,8 @@ function strStyles(theme: ReturnType<typeof getTheme>, palette: ChartsPalette) {
       textAlign: "center",
     },
     emptyBody: {
-      fontSize: 13,
-      lineHeight: 19,
+      fontSize: 14,
+      lineHeight: 21,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
       color: theme.colors.textSecondary,

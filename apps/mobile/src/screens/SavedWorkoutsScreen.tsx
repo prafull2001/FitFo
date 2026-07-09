@@ -836,9 +836,11 @@ type HubQuickLink = {
 };
 
 function HubQuickLinksList({
+  fillAvailable = false,
   links,
   theme,
 }: {
+  fillAvailable?: boolean;
   links: HubQuickLink[];
   theme: ReturnType<typeof getTheme>;
 }) {
@@ -850,15 +852,26 @@ function HubQuickLinksList({
   }
 
   return (
-    <View style={styles.hubLinksList}>
+    <View
+      style={[
+        styles.hubLinksList,
+        fillAvailable ? styles.hubLinksListFill : null,
+      ]}
+    >
       {links.map((link, index) => (
-        <View key={link.label}>
+        <View
+          key={link.label}
+          style={fillAvailable ? styles.hubQuickLinkRowWrap : null}
+        >
           {index > 0 ? <View style={styles.listRowDivider} /> : null}
           <Pressable
             accessibilityLabel={link.label}
             accessibilityRole="button"
             onPress={link.onPress}
-            style={({ pressed }) => [styles.hubQuickLinkRow, pressed ? styles.bentoPressed : null]}
+            style={({ pressed }) => [
+              styles.hubQuickLinkRow,
+              pressed ? styles.bentoPressed : null,
+            ]}
           >
             <View
               style={[
@@ -1330,6 +1343,12 @@ export function SavedWorkoutsScreen({
   });
 
   const showHubBottomPanel = true;
+
+  const hubBottomHasExtraContent =
+    (!isViewingToday && showSelectedDayEmptyCard) ||
+    scheduleLoadingCold ||
+    (Boolean(scheduledError) && scheduledWorkouts.length === 0) ||
+    Boolean(nextUpcomingWorkout);
 
   const showTodaySecondaryActions = useMemo(() => {
     if (activeWorkout) {
@@ -1855,7 +1874,11 @@ export function SavedWorkoutsScreen({
           ]}
         >
           <View style={styles.hubBottomPanelInner}>
-            <HubQuickLinksList links={hubQuickLinks} theme={theme} />
+            <HubQuickLinksList
+              fillAvailable={!hubBottomHasExtraContent}
+              links={hubQuickLinks}
+              theme={theme}
+            />
 
             {!isViewingToday && showSelectedDayEmptyCard ? (
               <View style={styles.dayHeroSection}>
@@ -2463,14 +2486,18 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     hubQuickLinkRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 14,
-      paddingVertical: 16,
-      paddingHorizontal: 4,
+      gap: 16,
+      paddingVertical: 22,
+      paddingHorizontal: 6,
+    },
+    hubQuickLinkRowWrap: {
+      flex: 1,
+      justifyContent: "center",
     },
     hubQuickLinkIcon: {
-      width: 44,
-      height: 44,
-      borderRadius: 14,
+      width: 48,
+      height: 48,
+      borderRadius: 15,
       alignItems: "center",
       justifyContent: "center",
       flexShrink: 0,
@@ -2487,7 +2514,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderColor: theme.colors.surface,
     },
     hubBottomPanel: {
-      flexGrow: 0,
+      flexGrow: 1,
       flexShrink: 0,
       alignSelf: "stretch",
       marginHorizontal: -20,
@@ -2510,8 +2537,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       }),
     },
     hubBottomPanelInner: {
-      gap: 14,
-      paddingBottom: 4,
+      flex: 1,
+      gap: 18,
+      paddingBottom: 8,
     },
     hubBottomSurfaceBleed: {
       flexGrow: 1,
@@ -2548,9 +2576,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 8,
     },
     hubLinksList: {
-      paddingTop: 6,
-      paddingBottom: 16,
-      paddingHorizontal: 2,
+      paddingTop: 10,
+      paddingBottom: 20,
+      paddingHorizontal: 4,
+    },
+    hubLinksListFill: {
+      flex: 1,
+      justifyContent: "space-evenly",
+      paddingTop: 16,
+      paddingBottom: 28,
     },
     hubIconRow: {
       flexDirection: "row",
@@ -2697,26 +2731,27 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     listRowTextBlock: {
       flex: 1,
-      gap: 3,
+      gap: 5,
     },
     listRowTitle: {
       color: theme.colors.textPrimary,
-      fontSize: 15,
+      fontSize: 16,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       letterSpacing: -0.3,
     },
     listRowSub: {
       color: theme.colors.textMuted,
-      fontSize: 12,
+      fontSize: 13,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
+      lineHeight: 18,
     },
     listRowDivider: {
       height: StyleSheet.hairlineWidth,
       backgroundColor: theme.colors.borderSoft,
-      marginLeft: 58,
-      marginRight: 4,
+      marginLeft: 62,
+      marginRight: 6,
     },
 
     dateHeaderRow: {
