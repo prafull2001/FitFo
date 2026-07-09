@@ -60,6 +60,10 @@ export function challengeDisplayTitle(challenge: FriendChallengeRecord): string 
       const weight = challenge.target_weight_lbs ?? 0;
       return `First to ${weight} lb ${exercise}`;
     }
+    case "workout_together": {
+      const workoutTitle = challenge.message?.trim();
+      return workoutTitle ? `Train together: ${workoutTitle}` : "Train together";
+    }
   }
 }
 
