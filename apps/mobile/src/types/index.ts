@@ -100,6 +100,8 @@ export interface UserProfile {
   fitfo_pro_bypass?: boolean;
   /** When true, server confirms Pro (bypass paths or active IAP subscription). */
   has_fitfo_pro_access?: boolean;
+  /** When false, you are hidden from the global live workout leaderboard. */
+  show_on_live_leaderboard?: boolean;
 }
 
 export type OnboardingGoal =

@@ -2097,6 +2097,20 @@ export async function clearActiveWorkoutPresence(accessToken: string): Promise<v
   });
 }
 
+export async function updateLiveLeaderboardVisibility(
+  accessToken: string,
+  visible: boolean,
+): Promise<{ ok: boolean; show_on_live_leaderboard: boolean }> {
+  return request<{ ok: boolean; show_on_live_leaderboard: boolean }>(
+    "/leaderboard/live-visibility",
+    {
+      method: "PUT",
+      accessToken,
+      body: JSON.stringify({ visible }),
+    },
+  );
+}
+
 export async function fetchFriends(accessToken: string): Promise<FriendsListResponse> {
   return request<FriendsListResponse>("/friends", {
     method: "GET",

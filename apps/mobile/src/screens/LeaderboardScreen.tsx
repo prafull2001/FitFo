@@ -10,6 +10,7 @@ import {
   ScrollView,
   Share,
   StyleSheet,
+  Switch,
   View,
   type TextStyle,
 } from "react-native";
@@ -48,6 +49,8 @@ interface LeaderboardScreenProps {
   completedWorkouts?: readonly CompletedWorkoutRecord[];
   onClose?: () => void;
   themeMode?: ThemeMode;
+  showOnLiveLeaderboard?: boolean;
+  onShowOnLiveLeaderboardChange?: (visible: boolean) => void | Promise<void>;
 }
 
 const MEDAL_COLORS = ["#E8B923", "#B8BFC8", "#C4884A"] as const;
@@ -685,99 +688,134 @@ function LiveBadge({ paused = false }: { paused?: boolean }) {
   );
 }
 
-function LeaderboardScopeTabs({
+function LeaderboardToolbar({
   scope,
-  onChange,
+  mode,
+  onScopeChange,
+  onModeChange,
   theme,
   accent,
 }: {
   scope: LeaderboardScope;
-  onChange: (scope: LeaderboardScope) => void;
-  theme: ReturnType<typeof getTheme>;
-  accent: string;
-}) {
-  const styles = createStyles(theme);
-  const tabs: { key: LeaderboardScope; label: string }[] = [
-    { key: "global", label: "Global" },
-    { key: "friends", label: "Friends" },
-  ];
-
-  return (
-    <View style={styles.filterRow}>
-      {tabs.map((tab) => {
-        const active = tab.key === scope;
-        return (
-          <Pressable
-            key={tab.key}
-            accessibilityRole="button"
-            accessibilityState={{ selected: active }}
-            onPress={() => onChange(tab.key)}
-            style={({ pressed }) => [
-              styles.filterTab,
-              active ? [styles.filterTabActive, { borderColor: accent }] : null,
-              pressed ? styles.pressed : null,
-            ]}
-          >
-            <Text
-              style={[
-                styles.filterTabLabel,
-                active ? { color: theme.colors.textPrimary } : null,
-              ]}
-            >
-              {tab.label}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
-
-function LeaderboardFilterTabs({
-  mode,
-  onChange,
-  theme,
-  accent,
-}: {
   mode: LeaderboardMode;
-  onChange: (mode: LeaderboardMode) => void;
+  onScopeChange: (scope: LeaderboardScope) => void;
+  onModeChange: (mode: LeaderboardMode) => void;
   theme: ReturnType<typeof getTheme>;
   accent: string;
 }) {
   const styles = createStyles(theme);
-  const tabs: { key: LeaderboardMode; label: string }[] = [
+  const scopeTabs: {
+    key: LeaderboardScope;
+    icon: keyof typeof Ionicons.glyphMap;
+    label: string;
+  }[] = [
+    { key: "global", icon: "globe-outline", label: "Global leaderboard" },
+    { key: "friends", icon: "people-outline", label: "Friends leaderboard" },
+  ];
+  const modeTabs: { key: LeaderboardMode; label: string }[] = [
     { key: "streak", label: "Streak" },
-    { key: "live", label: "Live workout" },
+    { key: "live", label: "Live" },
     { key: "challenges", label: "Challenges" },
   ];
 
   return (
-    <View style={styles.filterRow}>
-      {tabs.map((tab) => {
-        const active = tab.key === mode;
-        return (
-          <Pressable
-            key={tab.key}
-            accessibilityRole="button"
-            accessibilityState={{ selected: active }}
-            onPress={() => onChange(tab.key)}
-            style={({ pressed }) => [
-              styles.filterTab,
-              active ? [styles.filterTabActive, { borderColor: accent }] : null,
-              pressed ? styles.pressed : null,
-            ]}
-          >
-            <Text
-              style={[
-                styles.filterTabLabel,
-                active ? { color: theme.colors.textPrimary } : null,
+    <View style={styles.toolbarRow}>
+      <View style={styles.scopeGroup}>
+        {scopeTabs.map((tab) => {
+          const active = tab.key === scope;
+          return (
+            <Pressable
+              key={tab.key}
+              accessibilityLabel={tab.label}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              onPress={() => onScopeChange(tab.key)}
+              style={({ pressed }) => [
+                styles.scopeTab,
+                active ? [styles.scopeTabActive, { borderColor: accent }] : null,
+                pressed ? styles.pressed : null,
               ]}
             >
-              {tab.label}
-            </Text>
-          </Pressable>
-        );
-      })}
+              <Ionicons
+                color={active ? theme.colors.textPrimary : theme.colors.textMuted}
+                name={tab.icon}
+                size={17}
+              />
+            </Pressable>
+          );
+        })}
+      </View>
+      {scope === "global" ? (
+        <View style={styles.modeGroup}>
+          {modeTabs.map((tab) => {
+            const active = tab.key === mode;
+            return (
+              <Pressable
+                key={tab.key}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                onPress={() => onModeChange(tab.key)}
+                style={({ pressed }) => [
+                  styles.modeTab,
+                  active ? [styles.modeTabActive, { borderColor: accent }] : null,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.modeTabLabel,
+                    active ? { color: theme.colors.textPrimary } : null,
+                  ]}
+                >
+                  {tab.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function LiveLeaderboardVisibilityRow({
+  enabled,
+  onChange,
+  busy = false,
+  theme,
+}: {
+  enabled: boolean;
+  onChange: (visible: boolean) => void;
+  busy?: boolean;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  const styles = createStyles(theme);
+  return (
+    <View style={styles.liveVisibilityRow}>
+      <View style={styles.liveVisibilityCopy}>
+        <Text style={styles.liveVisibilityTitle}>Show on live board</Text>
+        <Text style={styles.liveVisibilityBody}>
+          Appear on the global live workout tab while training.
+        </Text>
+      </View>
+      <Switch
+        accessibilityHint="Controls whether others can see you on the live workout leaderboard."
+        accessibilityLabel="Show on live workout board"
+        accessibilityRole="switch"
+        disabled={busy}
+        ios_backgroundColor={theme.colors.track}
+        onValueChange={onChange}
+        thumbColor={theme.mode === "dark" ? theme.colors.surfaceStrong : "#FFFFFF"}
+        trackColor={{
+          false: theme.colors.track,
+          true:
+            theme.mode === "dark"
+              ? theme.colors.primary
+              : theme.colors.primaryBright,
+        }}
+        value={enabled}
+      />
     </View>
   );
 }
@@ -1301,6 +1339,8 @@ export function LeaderboardScreen({
   completedWorkouts = [],
   onClose,
   themeMode = "dark",
+  showOnLiveLeaderboard = true,
+  onShowOnLiveLeaderboardChange,
 }: LeaderboardScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -1361,6 +1401,7 @@ export function LeaderboardScreen({
   const [profileUserId, setProfileUserId] = useState<string | null>(null);
   const [referralSummary, setReferralSummary] = useState<ReferralSummary | null>(null);
   const [isSharingInvite, setIsSharingInvite] = useState(false);
+  const [liveVisibilityBusy, setLiveVisibilityBusy] = useState(false);
   const sheetDrag = useBottomSheetDrag();
 
   const streakData =
@@ -1573,6 +1614,25 @@ export function LeaderboardScreen({
     ],
   );
 
+  const handleLiveVisibilityChange = useCallback(
+    (visible: boolean) => {
+      if (!onShowOnLiveLeaderboardChange || liveVisibilityBusy) {
+        return;
+      }
+      setLiveVisibilityBusy(true);
+      void Promise.resolve(onShowOnLiveLeaderboardChange(visible))
+        .catch((error) => {
+          const message =
+            error instanceof Error
+              ? error.message
+              : "Couldn't update live workout visibility.";
+          Alert.alert("Live workout", message);
+        })
+        .finally(() => setLiveVisibilityBusy(false));
+    },
+    [liveVisibilityBusy, onShowOnLiveLeaderboardChange],
+  );
+
   const onInviteFriends = useCallback(async () => {
     if (isSharingInvite) {
       return;
@@ -1678,23 +1738,25 @@ export function LeaderboardScreen({
         </View>
       </View>
 
-      <LeaderboardScopeTabs
+      <LeaderboardToolbar
         accent={accent}
-        onChange={setScope}
+        mode={mode}
+        onModeChange={setMode}
+        onScopeChange={setScope}
         scope={scope}
         theme={theme}
       />
 
-      {scope === "global" ? (
-        <LeaderboardFilterTabs
-          accent={accent}
-          mode={mode}
-          onChange={setMode}
+      {scope === "global" && mode === "live" && accessToken ? (
+        <LiveLeaderboardVisibilityRow
+          busy={liveVisibilityBusy}
+          enabled={showOnLiveLeaderboard}
+          onChange={handleLiveVisibilityChange}
           theme={theme}
         />
       ) : null}
 
-      {scope === "global" && accessToken ? (
+      {scope === "friends" && accessToken ? (
         <Pressable
           accessibilityLabel="Invite friends to compete"
           accessibilityRole="button"
@@ -2211,8 +2273,8 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       flexDirection: "row",
       alignItems: "center",
       paddingHorizontal: 20,
-      paddingTop: 4,
-      paddingBottom: 12,
+      paddingTop: 2,
+      paddingBottom: 6,
     },
     headerSideSpacer: {
       width: 40,
@@ -2295,10 +2357,10 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       flexDirection: "row",
       gap: 8,
       justifyContent: "center",
-      marginBottom: 12,
+      marginBottom: 10,
       marginHorizontal: 20,
       paddingHorizontal: 14,
-      paddingVertical: 12,
+      paddingVertical: 11,
       ...theme.shadows.softCard,
     },
     inviteButtonDisabled: {
@@ -2311,30 +2373,85 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontSize: 14,
       textAlign: "center",
     },
-    filterRow: {
+    toolbarRow: {
+      alignItems: "center",
       flexDirection: "row",
       gap: 8,
-      marginTop: 14,
-      marginBottom: 12,
+      marginBottom: 8,
+      marginTop: 4,
       paddingHorizontal: 20,
     },
-    filterTab: {
+    scopeGroup: {
+      flexDirection: "row",
+      flexShrink: 0,
+      gap: 6,
+    },
+    scopeTab: {
+      alignItems: "center",
+      borderColor: theme.colors.borderSoft,
+      borderRadius: 999,
+      borderWidth: 1,
+      height: 34,
+      justifyContent: "center",
+      width: 34,
+    },
+    scopeTabActive: {
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1.5,
+    },
+    modeGroup: {
+      flex: 1,
+      flexDirection: "row",
+      gap: 6,
+      minWidth: 0,
+    },
+    modeTab: {
       borderColor: theme.colors.borderSoft,
       borderRadius: 999,
       borderWidth: 1,
       flex: 1,
-      paddingHorizontal: 12,
-      paddingVertical: 9,
+      minWidth: 0,
+      paddingHorizontal: 8,
+      paddingVertical: 7,
     },
-    filterTabActive: {
+    modeTabActive: {
       backgroundColor: theme.colors.surface,
       borderWidth: 1.5,
     },
-    filterTabLabel: {
+    modeTabLabel: {
       color: theme.colors.textMuted,
       fontFamily: F.medium,
-      fontSize: 13,
+      fontSize: 12,
       textAlign: "center",
+    },
+    liveVisibilityRow: {
+      alignItems: "center",
+      borderColor: theme.colors.borderSoft,
+      borderRadius: theme.radii.large,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 12,
+      marginBottom: 8,
+      marginHorizontal: 20,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      backgroundColor: theme.colors.surfaceMuted,
+    },
+    liveVisibilityCopy: {
+      flex: 1,
+      gap: 2,
+      minWidth: 0,
+    },
+    liveVisibilityTitle: {
+      color: theme.colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 13,
+    },
+    liveVisibilityBody: {
+      color: theme.colors.textMuted,
+      fontFamily: F.regular,
+      fontSize: 12,
+      lineHeight: 16,
     },
     scroll: {
       flex: 1,

@@ -56,6 +56,8 @@ interface SettingsScreenProps {
   /** Opens calendar sync settings immediately when Settings mounts. */
   openCalendarSettingsOnMount?: boolean;
   onCalendarSettingsOpened?: () => void;
+  showOnLiveLeaderboard?: boolean;
+  onShowOnLiveLeaderboardChange?: (visible: boolean) => void | Promise<void>;
 }
 
 type SettingsRowProps = {
@@ -246,6 +248,8 @@ export function SettingsScreen({
   onWorkoutsImported,
   openCalendarSettingsOnMount = false,
   onCalendarSettingsOpened,
+  showOnLiveLeaderboard = true,
+  onShowOnLiveLeaderboardChange,
 }: SettingsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
   const topInset = useScreenTopInset(4);
@@ -264,6 +268,7 @@ export function SettingsScreen({
   const [isCalendarSettingsOpen, setIsCalendarSettingsOpen] = useState(false);
   const [recoveryTipsNotificationsEnabled, setRecoveryTipsNotificationsEnabledState] =
     useState(true);
+  const [liveVisibilityBusy, setLiveVisibilityBusy] = useState(false);
   const [languageChangeError, setLanguageChangeError] = useState<string | null>(
     null,
   );
@@ -429,6 +434,50 @@ export function SettingsScreen({
             />
           ) : null}
         </SettingsSection>
+
+        {onShowOnLiveLeaderboardChange ? (
+          <SettingsSection themeMode={themeMode} title="Leaderboard">
+            <SettingsRow
+              divider={false}
+              icon="radio-outline"
+              themeMode={themeMode}
+              title="Show on live workout board"
+              value="Appear on the global live tab while you train"
+              trailing={
+                <Switch
+                  accessibilityHint="Controls whether others can see you on the live workout leaderboard."
+                  accessibilityLabel="Show on live workout board"
+                  accessibilityRole="switch"
+                  disabled={liveVisibilityBusy}
+                  ios_backgroundColor={theme.colors.track}
+                  onValueChange={(enabled) => {
+                    setLiveVisibilityBusy(true);
+                    void Promise.resolve(onShowOnLiveLeaderboardChange(enabled))
+                      .catch(() => {
+                        // Parent surfaces errors if needed.
+                      })
+                      .finally(() => setLiveVisibilityBusy(false));
+                    posthog.capture("leaderboard_preference_changed", {
+                      preference: "live_visibility",
+                      enabled,
+                    });
+                  }}
+                  thumbColor={
+                    theme.mode === "dark" ? theme.colors.surfaceStrong : "#FFFFFF"
+                  }
+                  trackColor={{
+                    false: theme.colors.track,
+                    true:
+                      theme.mode === "dark"
+                        ? theme.colors.primary
+                        : theme.colors.primaryBright,
+                  }}
+                  value={showOnLiveLeaderboard}
+                />
+              }
+            />
+          </SettingsSection>
+        ) : null}
 
         <SettingsSection themeMode={themeMode} title="Notifications">
           <SettingsRow

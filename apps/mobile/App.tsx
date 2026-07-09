@@ -139,6 +139,7 @@ import { syncCompletedWorkoutToAppleHealth } from "./src/lib/appleHealthService"
 import type { AppleHealthWorkoutSyncResult } from "./src/lib/appleHealthService";
 import {
   clearActiveWorkoutPresence,
+  updateLiveLeaderboardVisibility,
   upsertActiveWorkoutPresence,
 } from "./src/lib/api";
 import {
@@ -2183,7 +2184,7 @@ export default function App() {
       return;
     }
 
-    if (!activeSession) {
+    if (!activeSession || currentUser.show_on_live_leaderboard === false) {
       void clearActiveWorkoutPresence(accessToken);
       return;
     }
@@ -2207,7 +2208,12 @@ export default function App() {
       clearInterval(intervalId);
       appStateSub.remove();
     };
-  }, [accessToken, activeSession, currentUser?.id]);
+  }, [
+    accessToken,
+    activeSession,
+    currentUser?.id,
+    currentUser?.show_on_live_leaderboard,
+  ]);
 
   useEffect(() => {
     setActiveSession((current) => {
@@ -7714,6 +7720,25 @@ export default function App() {
     [accessToken, currentUser?.id],
   );
 
+  const handleLiveLeaderboardVisibilityChange = useCallback(
+    async (visible: boolean) => {
+      if (!accessToken || !currentUser) {
+        throw new Error("Sign in to update leaderboard visibility.");
+      }
+      const response = await updateLiveLeaderboardVisibility(accessToken, visible);
+      const nextProfile: UserProfile = {
+        ...currentUser,
+        show_on_live_leaderboard: response.show_on_live_leaderboard,
+      };
+      setCurrentUser(nextProfile);
+      await storeAuthSession(accessToken, nextProfile);
+      if (!response.show_on_live_leaderboard) {
+        void clearActiveWorkoutPresence(accessToken);
+      }
+    },
+    [accessToken, currentUser],
+  );
+
   // Load username cooldown timestamp for the current user.
   useEffect(() => {
     const userId = currentUser?.id;
@@ -9565,6 +9590,8 @@ export default function App() {
                       onManageSubscription={handleManageSubscription}
                       onEditOnboarding={() => setIsFitnessProfileVisible(true)}
                       onUpdateUsername={handleUpdateUsername}
+                      onShowOnLiveLeaderboardChange={handleLiveLeaderboardVisibilityChange}
+                      showOnLiveLeaderboard={currentUser.show_on_live_leaderboard !== false}
                       usernameChangedAt={usernameChangedAt}
                       isDeletingAccount={isDeletingAccount}
                       profile={currentUser}
@@ -10090,7 +10117,7 @@ export default function App() {
 
       <HubQuickAccessModal
         onClose={() => setHubSubpage(null)}
-        sheetHeightFraction={0.86}
+        sheetHeightFraction={0.94}
         themeMode={themeMode}
         visible={hubQuickAccessBaseVisible && hubSubpage === "leaderboard"}
       >
@@ -10098,6 +10125,8 @@ export default function App() {
           accessToken={accessToken}
           completedWorkouts={completedWorkouts}
           onClose={() => setHubSubpage(null)}
+          onShowOnLiveLeaderboardChange={handleLiveLeaderboardVisibilityChange}
+          showOnLiveLeaderboard={currentUser?.show_on_live_leaderboard !== false}
           themeMode={themeMode}
           userId={currentUser?.id ?? null}
         />

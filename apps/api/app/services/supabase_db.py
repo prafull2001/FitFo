@@ -327,7 +327,8 @@ PROFILE_SELECT_FIELDS = (
     "avatar_url, free_access_started_at, creator_pass_code, "
     "creator_pass_redeemed_at, creator_code_trial_code, "
     "creator_code_trial_expires_at, referral_code, pro_bonus_expires_at, "
-    "pro_bonus_source, password_set_at, created_at, updated_at"
+    "pro_bonus_source, password_set_at, show_on_live_leaderboard, "
+    "created_at, updated_at"
 )
 PROFILE_ONBOARDING_SELECT_FIELDS = (
     "user_id, goals, sex, training_split, custom_split_notes, days_per_week, weight_lbs, "
@@ -469,6 +470,37 @@ def update_profile_timezone(user_id: str, timezone_name: str) -> None:
     supa.table("profiles").update(
         {"timezone": raw, "updated_at": _utc_now_iso()}
     ).eq("id", user_id).execute()
+
+
+def profile_show_on_live_leaderboard(user_id: str) -> bool:
+    profile = get_profile_by_id(user_id)
+    if profile is None:
+        return True
+    value = profile.get("show_on_live_leaderboard")
+    if value is None:
+        return True
+    return bool(value)
+
+
+def update_profile_show_on_live_leaderboard(user_id: str, *, visible: bool) -> bool:
+    supa = get_supabase()
+    result = (
+        supa.table("profiles")
+        .update(
+            {
+                "show_on_live_leaderboard": visible,
+                "updated_at": _utc_now_iso(),
+            }
+        )
+        .eq("id", user_id)
+        .execute()
+    )
+    if not result.data:
+        raise ProfileNotFoundError(f"Profile {user_id} not found")
+    _PROFILE_CACHE.invalidate(user_id)
+    if not visible:
+        clear_active_workout_presence(user_id)
+    return visible
 
 
 def get_profile_timezone(user_id: str) -> Optional[str]:

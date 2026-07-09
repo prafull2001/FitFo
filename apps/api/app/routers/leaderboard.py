@@ -8,6 +8,8 @@ from app.schemas.leaderboard import (
     ActiveWorkoutPresenceRequest,
     LeaderboardEntry,
     LeaderboardResponse,
+    LiveLeaderboardVisibilityRequest,
+    LiveLeaderboardVisibilityResponse,
     LiveWorkoutLeaderboardEntry,
     LiveWorkoutLeaderboardResponse,
 )
@@ -159,6 +161,29 @@ def get_live_workout_leaderboard(
         ) from exc
 
 
+@router.put("/live-visibility", response_model=LiveLeaderboardVisibilityResponse)
+def update_live_leaderboard_visibility(
+    body: LiveLeaderboardVisibilityRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> LiveLeaderboardVisibilityResponse:
+    try:
+        visible = supabase_db.update_profile_show_on_live_leaderboard(
+            profile_id,
+            visible=body.visible,
+        )
+        return LiveLeaderboardVisibilityResponse(
+            ok=True,
+            show_on_live_leaderboard=visible,
+        )
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to update live leaderboard visibility: {exc}",
+        ) from exc
+
+
 @router.put("/presence", status_code=status.HTTP_204_NO_CONTENT)
 def upsert_active_workout_presence(
     body: ActiveWorkoutPresenceRequest,
@@ -166,6 +191,9 @@ def upsert_active_workout_presence(
     profile_id: str = Depends(require_profile_id),
 ) -> None:
     try:
+        if not supabase_db.profile_show_on_live_leaderboard(profile_id):
+            supabase_db.clear_active_workout_presence(profile_id)
+            return
         went_live = _is_new_live_session(
             supabase_db.fetch_active_workout_presence(profile_id),
             body.started_at,

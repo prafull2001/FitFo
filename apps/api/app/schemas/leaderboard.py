@@ -49,6 +49,15 @@ class LiveWorkoutLeaderboardResponse(BaseModel):
     current_user_entry: Optional[LiveWorkoutLeaderboardEntry] = None
 
 
+class LiveLeaderboardVisibilityRequest(BaseModel):
+    visible: bool
+
+
+class LiveLeaderboardVisibilityResponse(BaseModel):
+    ok: bool
+    show_on_live_leaderboard: bool
+
+
 class ActiveWorkoutPresenceRequest(BaseModel):
     title: str = Field(..., min_length=1, max_length=200)
     started_at: str
