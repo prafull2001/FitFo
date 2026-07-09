@@ -74,11 +74,11 @@ export function FriendChallengesPanel({
       <View style={styles.headerRow}>
         <View style={styles.headerCopy}>
           <Text style={styles.title}>Friend challenges</Text>
-          <Text style={styles.subtitle}>
-            {sentLimit != null
-              ? `${sentCount}/${sentLimit} free challenges sent`
-              : "Unlimited challenges with Pro"}
-          </Text>
+          {sentLimit != null ? (
+            <Text style={styles.subtitle}>
+              {`${sentCount}/${sentLimit} free challenges sent`}
+            </Text>
+          ) : null}
         </View>
         <Pressable onPress={onCreatePress} style={styles.createButton}>
           <Ionicons color="#FFFFFF" name={canSendMore ? "add" : "lock-closed"} size={16} />
@@ -168,7 +168,7 @@ export function FriendChallengesPanel({
           <Ionicons color={theme.colors.primary} name="trophy-outline" size={28} />
           <Text style={styles.emptyTitle}>No challenges yet</Text>
           <Text style={styles.emptyBody}>
-            Challenge a friend to see who logs more workouts this week or hits a lift goal first.
+            See who logs more workouts or hits a lift goal first.
           </Text>
         </View>
       ) : null}
@@ -183,14 +183,16 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     headerRow: {
       flexDirection: "row",
       justifyContent: "space-between",
-      alignItems: "flex-start",
+      alignItems: "center",
       gap: 12,
+      marginTop: 16,
     },
     headerCopy: { flex: 1, gap: 4 },
     title: {
       color: theme.colors.textPrimary,
-      fontSize: 22,
-      fontWeight: "800",
+      fontSize: 18,
+      fontWeight: "700",
+      letterSpacing: -0.3,
     },
     subtitle: {
       color: theme.colors.textMuted,
@@ -199,11 +201,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     createButton: {
       flexDirection: "row",
       alignItems: "center",
+      justifyContent: "center",
       gap: 4,
       backgroundColor: theme.colors.primary,
       paddingHorizontal: 12,
-      paddingVertical: 8,
-      borderRadius: 999,
+      height: 32,
+      borderRadius: 10,
     },
     createButtonText: {
       color: "#FFFFFF",

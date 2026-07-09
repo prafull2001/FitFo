@@ -72,14 +72,7 @@ export const ADMIN_NAV: AdminNavItem[] = [
     label: "Coaching",
     href: "/admin/coaching",
     icon: Dumbbell,
-    description: "Coaches and dashboard passwords.",
-    category: "Coaching",
-  },
-  {
-    label: "Coach applications",
-    href: "/admin/coach-applications",
-    icon: UserCheck,
-    description: "Review creator partner applications.",
+    description: "Coaches, applications, and dashboard passwords.",
     category: "Coaching",
   },
   {

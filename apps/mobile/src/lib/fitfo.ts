@@ -1,6 +1,7 @@
 import type {
   ActiveExercisePreview,
   ActiveSessionPreview,
+  ActiveSetPreview,
   CompletedWorkoutCreateRequest,
   CompletedWorkoutRecord,
   JobResponse,
@@ -14,6 +15,7 @@ import type {
   WorkoutRow,
 } from "../types";
 import { suggestRestSecondsForExercise } from "./exerciseRest";
+import { isUnilateralExerciseName, sideLabel } from "./unilateral";
 import { getMuscleGroupsForPlan } from "./muscleGroups";
 import { buildWorkoutEnergySummary } from "./workoutEnergyEstimate";
 import {
@@ -1111,16 +1113,35 @@ function createSessionSets(exercise: WorkoutExercise, exerciseIndex: number) {
   const targetDurationSec =
     exercise.duration_sec ?? (isCardioExercise(exercise.name) ? 60 : null);
 
-  return Array.from({ length: setCount }, (_, setIndex) => ({
-    id: `${exerciseIndex + 1}-${setIndex + 1}`,
-    label: `Set ${setIndex + 1}`,
+  const unilateral = isUnilateralExerciseName(exercise.name);
+  const makeSet = (
+    setIndex: number,
+    side: "left" | "right" | null,
+  ): ActiveSetPreview => ({
+    id: `${exerciseIndex + 1}-${setIndex + 1}${side ? `-${side}` : ""}`,
+    label: side
+      ? `Set ${setIndex + 1} · ${sideLabel(side)}`
+      : `Set ${setIndex + 1}`,
     targetReps: targetDurationSec != null ? null : exercise.reps,
     targetDurationSec,
     loggedWeight: "",
     loggedReps: "",
     rir: "",
     completed: false,
-  }));
+    ...(side ? { side } : {}),
+  });
+
+  // Unilateral: split every working set into a left + right row (paired order:
+  // Set 1 Left, Set 1 Right, Set 2 Left, …) so each limb is logged separately.
+  if (unilateral) {
+    return Array.from({ length: setCount }, (_, setIndex) => setIndex).flatMap(
+      (setIndex) => [makeSet(setIndex, "left"), makeSet(setIndex, "right")],
+    );
+  }
+
+  return Array.from({ length: setCount }, (_, setIndex) =>
+    makeSet(setIndex, null),
+  );
 }
 
 function buildSessionExercises(plan: WorkoutPlan): ActiveExercisePreview[] {
@@ -1138,6 +1159,7 @@ function buildSessionExercises(plan: WorkoutPlan): ActiveExercisePreview[] {
       sets: createSessionSets(exercise, blockIndex * 100 + exerciseIndex),
       isCustom: exercise.is_custom ? true : undefined,
       customMuscleGroup: exercise.custom_muscle_group ?? null,
+      isUnilateral: isUnilateralExerciseName(exercise.name),
     })),
   );
 }
@@ -1173,8 +1195,10 @@ function exercisesFromCompletedLog(
     ...exercise,
     id: `replay-${exerciseIndex + 1}-${exercise.name}-${Date.now().toString(36)}`,
     sets: exercise.sets.map((set, setIndex) => ({
-      id: `replay-${exerciseIndex + 1}-${setIndex + 1}`,
-      label: `Set ${setIndex + 1}`,
+      id: `replay-${exerciseIndex + 1}-${setIndex + 1}${set.side ? `-${set.side}` : ""}`,
+      // Keep the side-aware label so replayed unilateral workouts still read as
+      // "Set 1 · Left" / "Set 1 · Right".
+      label: set.side ? `Set ${setIndex + 1} · ${sideLabel(set.side)}` : `Set ${setIndex + 1}`,
       targetReps: set.targetReps,
       targetDurationSec: set.targetDurationSec,
       // Preserve last session's log numbers as the default starting point for
@@ -1189,6 +1213,8 @@ function exercisesFromCompletedLog(
       // Replays inherit the unit the original set was logged in so the
       // pre-filled `loggedWeight` value stays meaningful.
       weightUnit: set.weightUnit,
+      // Carry the body side so per-side tracking survives replay / schedule-again.
+      ...(set.side ? { side: set.side } : {}),
       completed: false,
     })),
   }));

@@ -4,7 +4,6 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   Animated,
   Easing,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -59,98 +58,97 @@ export function DeleteChatConfirmModal({
 
   const trimmedTitle = chatTitle?.trim() || "";
 
+  if (!visible) {
+    return null;
+  }
+
   return (
-    <Modal
-      animationType="fade"
-      transparent
-      visible={visible}
-      onRequestClose={onCancel}
-    >
-      <View style={styles.root} accessibilityViewIsModal>
-        <Pressable
-          accessibilityLabel="Dismiss"
-          accessibilityRole="button"
-          onPress={onCancel}
-          style={styles.backdropPressable}
+    <View style={styles.root} accessibilityViewIsModal>
+      <Pressable
+        accessibilityLabel="Dismiss"
+        accessibilityRole="button"
+        onPress={onCancel}
+        style={styles.backdropPressable}
+      >
+        <BlurView
+          intensity={Platform.OS === "ios" ? 48 : 72}
+          style={styles.blur}
+          tint={theme.mode === "dark" ? "dark" : "light"}
+        />
+        <View
+          pointerEvents="none"
+          style={[
+            styles.blurTint,
+            theme.mode === "dark"
+              ? { backgroundColor: "rgba(0, 0, 0, 0.42)" }
+              : { backgroundColor: "rgba(18, 25, 48, 0.24)" },
+          ]}
+        />
+      </Pressable>
+
+      <View pointerEvents="box-none" style={styles.cardRail}>
+        <Animated.View
+          style={[
+            styles.card,
+            {
+              opacity: cardOpacity,
+              transform: [{ scale: cardScale }],
+            },
+          ]}
         >
-          <BlurView
-            intensity={Platform.OS === "ios" ? 48 : 72}
-            style={styles.blur}
-            tint={theme.mode === "dark" ? "dark" : "light"}
-          />
-          <View
-            pointerEvents="none"
-            style={[
-              styles.blurTint,
-              theme.mode === "dark"
-                ? { backgroundColor: "rgba(0, 0, 0, 0.42)" }
-                : { backgroundColor: "rgba(18, 25, 48, 0.24)" },
-            ]}
-          />
-        </Pressable>
+          <View style={styles.iconWrap}>
+            <Ionicons color={theme.colors.error} name="trash-outline" size={22} />
+          </View>
 
-        <View pointerEvents="box-none" style={styles.cardRail}>
-          <Animated.View
-            style={[
-              styles.card,
-              {
-                opacity: cardOpacity,
-                transform: [{ scale: cardScale }],
-              },
-            ]}
-          >
-            <View style={styles.iconWrap}>
-              <Ionicons color={theme.colors.error} name="trash-outline" size={22} />
-            </View>
+          <Text accessibilityRole="header" style={styles.title}>
+            Delete chat?
+          </Text>
 
-            <Text accessibilityRole="header" style={styles.title}>
-              Delete chat?
+          {trimmedTitle ? (
+            <Text style={styles.chatTitle} numberOfLines={2}>
+              {trimmedTitle}
             </Text>
+          ) : null}
 
-            {trimmedTitle ? (
-              <Text style={styles.chatTitle} numberOfLines={2}>
-                {trimmedTitle}
-              </Text>
-            ) : null}
+          <Text style={styles.body}>
+            This chat will be removed from your history. This can&apos;t be undone.
+          </Text>
 
-            <Text style={styles.body}>
-              This chat will be removed from your history. This can&apos;t be undone.
-            </Text>
+          <View style={styles.actions}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={onCancel}
+              style={({ pressed }) => [
+                styles.cancelButton,
+                pressed ? styles.buttonPressed : null,
+              ]}
+            >
+              <Text style={styles.cancelButtonText}>Cancel</Text>
+            </Pressable>
 
-            <View style={styles.actions}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={onCancel}
-                style={({ pressed }) => [
-                  styles.cancelButton,
-                  pressed ? styles.buttonPressed : null,
-                ]}
-              >
-                <Text style={styles.cancelButtonText}>Cancel</Text>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                onPress={onConfirm}
-                style={({ pressed }) => [
-                  styles.deleteButton,
-                  pressed ? styles.buttonPressed : null,
-                ]}
-              >
-                <Text style={styles.deleteButtonText}>Delete</Text>
-              </Pressable>
-            </View>
-          </Animated.View>
-        </View>
+            <Pressable
+              accessibilityRole="button"
+              onPress={onConfirm}
+              style={({ pressed }) => [
+                styles.deleteButton,
+                pressed ? styles.buttonPressed : null,
+              ]}
+            >
+              <Text style={styles.deleteButtonText}>Delete</Text>
+            </Pressable>
+          </View>
+        </Animated.View>
       </View>
-    </Modal>
+    </View>
   );
 }
 
 const createStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
     root: {
-      flex: 1,
+      ...StyleSheet.absoluteFillObject,
+      zIndex: 1000,
+      elevation: 1000,
     },
     backdropPressable: {
       ...StyleSheet.absoluteFillObject,

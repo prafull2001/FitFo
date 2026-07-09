@@ -67,6 +67,12 @@ interface AddWorkoutModalProps {
   /** Opens the saved-library schedule flow. Kept at the top of the create sheet. */
   onScheduleWorkout?: () => void;
   onCreateManual: () => void;
+  /**
+   * Build a workout plan ahead of time (no live timer). Saves a draft to the
+   * library and opens the plan editor so users can author exercises + sets and
+   * then schedule it for any day — the "create in advance" flow.
+   */
+  onBuildForLater?: () => void;
   /** Opens the join-a-community / creator discovery flow. Pushes coaches at the top of the sheet. */
   onJoinCommunity?: () => void;
   onStartGeneratedToday?: (workout: GeneratedQuickStartWorkout) => void;
@@ -183,6 +189,7 @@ export function AddWorkoutModal({
   onSubmit,
   onScheduleWorkout,
   onCreateManual,
+  onBuildForLater,
   onJoinCommunity,
   onStartGeneratedToday,
   completedWorkouts = [],
@@ -468,6 +475,10 @@ export function AddWorkoutModal({
       animationType="slide"
       visible={visible}
       transparent
+      // Pin to overFullScreen so the screen presenting this modal doesn't
+      // recede into an iOS page-sheet card behind it (which shows up as a
+      // stray rounded bar + grabber peeking below the sheet).
+      presentationStyle="overFullScreen"
       onRequestClose={onClose}
     >
       <View style={useCreateWorkoutSheet ? styles.sheetOverlay : styles.pageRootFlex}>
@@ -641,6 +652,46 @@ export function AddWorkoutModal({
                     />
 
                     <View style={styles.createWorkoutAltActions}>
+                      {onBuildForLater ? (
+                        <Pressable
+                          accessibilityLabel="Build a workout for later"
+                          accessibilityRole="button"
+                          onPress={onBuildForLater}
+                          style={({ pressed }) => [
+                            styles.importBentoCell,
+                            styles.buildForLaterCell,
+                            pressed ? styles.importBentoPressed : null,
+                          ]}
+                        >
+                          <View
+                            style={[
+                              styles.importBentoIconWrap,
+                              styles.buildForLaterIconWrap,
+                            ]}
+                          >
+                            <Ionicons
+                              color={accent}
+                              name="calendar-outline"
+                              size={18}
+                            />
+                          </View>
+                          <View style={styles.buildForLaterText}>
+                            <Text style={styles.importBentoTitle}>
+                              Build for later
+                            </Text>
+                            <Text style={styles.importBentoSub}>
+                              Plan it now, schedule any day
+                            </Text>
+                          </View>
+                          <Ionicons
+                            color={theme.colors.textMuted}
+                            name="chevron-forward"
+                            size={16}
+                            style={styles.buildForLaterChevron}
+                          />
+                        </Pressable>
+                      ) : null}
+
                       <View style={styles.importBentoRow}>
                         {showVoiceOption && onVoiceWorkoutDraft ? (
                           <Pressable
@@ -660,13 +711,15 @@ export function AddWorkoutModal({
                             ]}
                           >
                             <View style={styles.importBentoIconWrap}>
-                              <Ionicons color={accent} name="mic" size={16} />
+                              <Ionicons color={accent} name="mic" size={18} />
                             </View>
-                            <View style={styles.importBentoTitleRow}>
-                              <Text style={styles.importBentoTitle}>Voice</Text>
-                              {!isPro ? <ProBadge themeMode={themeMode} /> : null}
+                            <View style={styles.importBentoTextBlock}>
+                              <View style={styles.importBentoTitleRow}>
+                                <Text style={styles.importBentoTitle}>Voice</Text>
+                                {!isPro ? <ProBadge themeMode={themeMode} /> : null}
+                              </View>
+                              <Text style={styles.importBentoSub}>Just say it</Text>
                             </View>
-                            <Text style={styles.importBentoSub}>Just say it</Text>
                           </Pressable>
                         ) : null}
                         <Pressable
@@ -686,11 +739,13 @@ export function AddWorkoutModal({
                             <Ionicons
                               color={accent}
                               name="create-outline"
-                              size={16}
+                              size={18}
                             />
                           </View>
-                          <Text style={styles.importBentoTitle}>Manual</Text>
-                          <Text style={styles.importBentoSub}>Log live</Text>
+                          <View style={styles.importBentoTextBlock}>
+                            <Text style={styles.importBentoTitle}>Manual</Text>
+                            <Text style={styles.importBentoSub}>Log live</Text>
+                          </View>
                         </Pressable>
                       </View>
 
@@ -1285,7 +1340,19 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       marginTop: 28,
     },
     documentImportButton: {
-      marginTop: 10,
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.05)" : theme.colors.surfaceMuted,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.07)"
+          : theme.colors.borderSoft,
+      borderRadius: 16,
+      borderStyle: "solid",
+      borderWidth: 1,
+      gap: 12,
+      marginTop: 12,
+      minHeight: 68,
+      paddingHorizontal: 16,
     },
     importCompactFooter: {
       borderTopColor:
@@ -1321,8 +1388,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       backgroundColor:
         theme.mode === "dark"
           ? "rgba(255, 255, 255, 0.05)"
-          : "rgba(255, 255, 255, 0.45)",
-      minHeight: 88,
+          : theme.colors.surfaceMuted,
+      minHeight: 104,
     },
     importMinimalInput: {
       alignItems: "center",
@@ -1386,17 +1453,41 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     importBentoCell: {
       backgroundColor:
-        theme.mode === "dark" ? "rgba(255, 255, 255, 0.04)" : theme.colors.surfaceMuted,
-      borderRadius: 14,
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.05)" : theme.colors.surfaceMuted,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.07)"
+          : theme.colors.borderSoft,
+      borderRadius: 16,
+      borderWidth: 1,
       flex: 1,
-      gap: 8,
-      minHeight: 88,
+      gap: 10,
+      justifyContent: "space-between",
+      minHeight: 104,
       minWidth: 0,
-      paddingHorizontal: 14,
-      paddingVertical: 14,
+      padding: 16,
     },
     importBentoCellFull: {
       flex: 1,
+    },
+    buildForLaterCell: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 12,
+      justifyContent: "flex-start",
+      marginTop: 12,
+      minHeight: 68,
+    },
+    buildForLaterIconWrap: {
+      alignSelf: "center",
+    },
+    buildForLaterText: {
+      flex: 1,
+      gap: 2,
+      minWidth: 0,
+    },
+    buildForLaterChevron: {
+      alignSelf: "center",
     },
     importBentoPressed: {
       opacity: 0.92,
@@ -1408,11 +1499,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       backgroundColor:
         theme.mode === "dark"
           ? "rgba(255, 111, 34, 0.14)"
-          : "rgba(71, 88, 240, 0.10)",
-      borderRadius: 10,
-      height: 34,
+          : "rgba(255, 111, 34, 0.10)",
+      borderRadius: 12,
+      height: 40,
       justifyContent: "center",
-      width: 34,
+      width: 40,
+    },
+    importBentoTextBlock: {
+      gap: 2,
+      minWidth: 0,
     },
     importBentoTitle: {
       color: theme.colors.textPrimary,

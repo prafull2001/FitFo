@@ -17,16 +17,15 @@ class VcOutreachTests(unittest.TestCase):
             "danielle@1517fund.com",
         )
 
-    def test_build_subject_is_meeting_focused(self):
-        subject = vo.build_subject(vo.OutreachMetrics(arr_usd=115_000))
-        self.assertIn("$115K+", subject)
-        self.assertIn("0 CAC", subject)
-        self.assertIn("pre-seed open now", subject)
-        self.assertNotIn("20 min", subject)
+    def test_build_subject_is_raise_update(self):
+        subject = vo.build_subject(vo.OutreachMetrics())
+        self.assertIn("$500K committed", subject)
+        self.assertIn("$1.5M left", subject)
+        self.assertIn("$2M pre-seed", subject)
 
     def test_build_subject_includes_recipient_name(self):
         subject = vo.build_subject(vo.OutreachMetrics(), first_name="Francis")
-        self.assertIn("FitFo:", subject)
+        self.assertIn("FitFo update:", subject)
         self.assertTrue(subject.endswith(" - Francis"))
 
     def test_build_subject_unique_per_recipient(self):
@@ -34,97 +33,51 @@ class VcOutreachTests(unittest.TestCase):
         b = vo.build_subject(vo.OutreachMetrics(), first_name="Francis")
         self.assertNotEqual(a, b)
 
-    def test_email_html_has_no_schedule_button(self):
+    def test_email_html_matches_update_copy(self):
         html = vo.build_investor_email_html(
             first_name="Alex",
             fund_name="Accel",
             metrics=vo.OutreachMetrics(),
         )
-        self.assertNotIn("Schedule 20 minutes", html)
-        self.assertNotIn("Schedule here", html)
         self.assertIn(_LOGO_URL, html)
         self.assertIn("https://fitfo.app", html)
-        self.assertIn("nothing structured to sell", html)
+        self.assertIn("$500K commitment", html)
+        self.assertIn("$2M pre-seed", html)
+        self.assertIn("$1.5M remaining", html)
+        self.assertIn("$100K+ ARR", html)
+        self.assertIn("20K+ users", html)
         self.assertNotIn("\u2014", html)
 
-    def test_email_text_matches_meeting_copy(self):
+    def test_email_text_matches_update_copy(self):
         text = vo.build_investor_email_text(
             first_name="Alex",
             fund_name="Accel",
             metrics=vo.OutreachMetrics(),
         )
         self.assertIn("Hey Alex,", text)
-        self.assertIn("cofounder/CTO of FitFo", text)
-        self.assertIn("nothing structured to sell", text)
-        self.assertIn("coaching, programs, and training", text)
-        self.assertIn("We launched 6 weeks ago", text)
-        self.assertIn("$115K+ ARR", text)
-        self.assertIn("$0 CAC", text)
-        self.assertIn("$0 marketing spend", text)
-        self.assertIn("Opening pre-seed now", text)
-        self.assertIn("talking to angels and early-stage funds over the next two weeks", text)
-        self.assertIn("Accel came to mind", text)
-        self.assertIn("consumer marketplace work", text)
-        self.assertIn("Open to a 20-minute call in the next two weeks", text)
+        self.assertIn("Quick update on FitFo.", text)
+        self.assertIn("$500K commitment", text)
+        self.assertIn("$2M pre-seed", text)
+        self.assertIn("$1.5M remaining", text)
+        self.assertIn("- $100K+ ARR in ~6 weeks", text)
+        self.assertIn("- 20K+ users", text)
+        self.assertIn("- $0 CAC to date", text)
+        self.assertIn("2M+ combined reach", text)
+        self.assertIn("updated deck", text)
+        self.assertIn("talk this week", text)
         self.assertIn("fitfo.app\n", text)
-        self.assertNotIn("Just reply to this email", text)
         self.assertNotIn("\u2014", text)
-
-    def test_email_personalizes_fit_line_from_fund_keywords(self):
-        contact = {
-            "email": "kai@seedvc.com",
-            "first_name": "Kai",
-            "fund_name": "Seed VC",
-            "fund_keywords": ["creator economy", "consumer internet", "fintech"],
-        }
-        text = vo.build_investor_email_text(
-            first_name="Kai",
-            fund_name="Seed VC",
-            contact=contact,
-            metrics=vo.OutreachMetrics(),
-        )
-        self.assertIn("Seed VC came to mind", text)
-        self.assertIn("creator economy and consumer", text)
-        self.assertNotIn("consumer marketplace work", text)
-        html = vo.build_investor_email_html(
-            first_name="Kai",
-            fund_name="Seed VC",
-            contact=contact,
-            metrics=vo.OutreachMetrics(),
-        )
-        self.assertIn("creator economy and consumer", html)
-
-    def test_fit_line_omits_fund_name_when_missing(self):
-        text = vo.build_investor_email_text(
-            first_name="Alex",
-            fund_name="",
-            contact={"segment": "creator_consumer"},
-            metrics=vo.OutreachMetrics(),
-        )
-        self.assertNotIn("your fund", text)
-        self.assertNotIn("Accel came to mind", text)
-        self.assertIn("You came to mind", text)
-        self.assertIn("consumer marketplace work", text)
-
-    def test_fit_line_uses_fund_name_when_present(self):
-        text = vo.build_investor_email_text(
-            first_name="Alex",
-            fund_name="Accel",
-            metrics=vo.OutreachMetrics(),
-        )
-        self.assertIn("Accel came to mind", text)
-        self.assertIn("consumer marketplace work", text)
 
     def test_subject_has_no_em_dash(self):
         subject = vo.build_subject(vo.OutreachMetrics())
         self.assertNotIn("\u2014", subject)
-        self.assertIn("FitFo:", subject)
+        self.assertIn("FitFo update:", subject)
 
-    def test_send_outreach_email_bccs_other_founder_with_thread_breaker(self):
+    def test_send_outreach_email_has_no_cc_or_bcc(self):
         with unittest.mock.patch("app.services.vc_outreach.email_send.send_email") as send:
             vo._send_outreach_email(
                 to="investor@example.com",
-                subject="FitFo intro - Alex",
+                subject="FitFo update - Alex",
                 html="<p>Hi</p>",
                 text="Hi",
                 reply_to="arjun@fitfo.app",
@@ -133,10 +86,11 @@ class VcOutreachTests(unittest.TestCase):
         send.assert_called_once()
         kwargs = send.call_args.kwargs
         self.assertEqual(kwargs["to"], "investor@example.com")
-        self.assertEqual(kwargs["subject"], "FitFo intro - Alex")
+        self.assertEqual(kwargs["subject"], "FitFo update - Alex")
         self.assertEqual(kwargs["from_email"], vo.NIRVAAN_SENDER)
         self.assertEqual(kwargs["reply_to"], "arjun@fitfo.app")
-        self.assertEqual(kwargs["bcc"], "arjun@fitfo.app")
+        self.assertNotIn("bcc", kwargs)
+        self.assertNotIn("cc", kwargs)
         self.assertIn("X-Entity-Ref-ID", kwargs["headers"])
         self.assertTrue(kwargs["headers"]["X-Entity-Ref-ID"])
 
@@ -153,27 +107,25 @@ class VcOutreachTests(unittest.TestCase):
         second = vo._pick_sender(state, cfg)
         self.assertEqual(second, vo.NIRVAAN_SENDER)
 
-    def test_arjun_email_copy_uses_cto_voice(self):
+    def test_arjun_email_signs_off_as_arjun(self):
         text = vo.build_investor_email_text(
             first_name="Alex",
             fund_name="Accel",
             metrics=vo.OutreachMetrics(),
             from_email=vo.ARJUN_SENDER,
         )
-        self.assertIn("I'm Arjun, cofounder/CTO of FitFo", text)
         self.assertIn("Best,\nArjun", text)
-        self.assertNotIn("I'm Nirv", text)
+        self.assertNotIn("Best,\nNirv", text)
 
-    def test_nirv_email_copy_uses_ceo_voice(self):
+    def test_nirv_email_signs_off_as_nirv(self):
         text = vo.build_investor_email_text(
             first_name="Alex",
             fund_name="Accel",
             metrics=vo.OutreachMetrics(),
             from_email=vo.NIRVAAN_SENDER,
         )
-        self.assertIn("I'm Nirv, CEO of FitFo", text)
         self.assertIn("Best,\nNirv", text)
-        self.assertNotIn("I'm Arjun", text)
+        self.assertNotIn("Best,\nArjun", text)
 
     def test_load_contacts_from_json(self):
         contacts = vo.load_contacts()
@@ -232,37 +184,6 @@ class SegmentClassifierTests(unittest.TestCase):
 
     def test_no_signal_returns_none(self):
         self.assertIsNone(vo.classify_segment({"fund_name": "", "title": ""}))
-
-
-class SegmentEmailTests(unittest.TestCase):
-    def test_warm_segment_gets_angel_copy(self):
-        text = vo.build_investor_email_text(
-            first_name="Sam",
-            fund_name="",
-            contact={"segment": "warm"},
-            metrics=vo.OutreachMetrics(),
-        )
-        self.assertIn("angels and operators", text)
-        self.assertNotIn("your fund", text)
-
-    def test_brand_segment_gets_radar_copy(self):
-        text = vo.build_investor_email_text(
-            first_name="Alex",
-            fund_name="Sequoia",
-            contact={"segment": "brand_name"},
-            metrics=vo.OutreachMetrics(),
-        )
-        self.assertIn("earlier than Sequoia usually goes in", text)
-        self.assertIn("radar before our seed", text)
-
-    def test_micro_segment_gets_first_check_copy(self):
-        text = vo.build_investor_email_text(
-            first_name="Kai",
-            fund_name="Tiny VC",
-            contact={"segment": "micro_fund"},
-            metrics=vo.OutreachMetrics(),
-        )
-        self.assertIn("first check", text)
 
 
 class SendPlanTests(unittest.TestCase):
@@ -605,6 +526,146 @@ class ReplyTrackingTests(unittest.TestCase):
         self.assertIsNone(
             vo.record_inbound_reply(from_address="arjun@fitfo.app", subject="Fwd")
         )
+
+
+class AutopilotTests(unittest.TestCase):
+    def setUp(self):
+        self._tmpdir = tempfile.TemporaryDirectory()
+        base = Path(self._tmpdir.name)
+        data_path = base / "vc_investor_list.json"
+        data_path.write_text(
+            json.dumps(
+                [
+                    {"email": "kai@seedvc.com", "first_name": "Kai", "fund_name": "Seed VC"},
+                    {"email": "sam@microvc.com", "first_name": "Sam", "fund_name": "Micro VC"},
+                ]
+            ),
+            encoding="utf-8",
+        )
+        sent_path = base / "vc_outreach_sent.json"
+        sent_path.write_text("[]", encoding="utf-8")
+        self._patches = [
+            unittest.mock.patch.object(vo, "_DATA_PATH", data_path),
+            unittest.mock.patch.object(vo, "_SENT_LOG_PATH", sent_path),
+            unittest.mock.patch.object(
+                vo, "_SEND_STATE_PATH", base / "vc_outreach_send_state.json"
+            ),
+            unittest.mock.patch.object(vo, "_CANCEL_PATH", base / "vc_outreach_cancel.flag"),
+            unittest.mock.patch.object(
+                vo, "_AUTOPILOT_STATE_PATH", base / "vc_outreach_autopilot.json"
+            ),
+            unittest.mock.patch.dict(
+                os.environ,
+                {
+                    "VC_OUTREACH_DAILY_CAP": "50",
+                    "VC_OUTREACH_BATCH_CAP": "50",
+                    "VC_OUTREACH_MIN_DELAY_SEC": "0",
+                    "VC_OUTREACH_MAX_DELAY_SEC": "0",
+                },
+                clear=False,
+            ),
+        ]
+        for p in self._patches:
+            p.start()
+        vo.clear_outreach_cancel()
+
+    def tearDown(self):
+        vo.clear_outreach_cancel()
+        for p in self._patches:
+            p.stop()
+        self._tmpdir.cleanup()
+
+    def test_cycle_sends_everyone_then_scrapes_then_finishes(self):
+        vo.enable_autopilot()
+        sent: list[str] = []
+
+        with unittest.mock.patch(
+            "app.services.vc_outreach.email_send.send_email",
+            side_effect=lambda **kwargs: sent.append(kwargs["to"]),
+        ):
+            with unittest.mock.patch("app.services.vc_outreach.time.sleep"):
+                with unittest.mock.patch.object(
+                    vo, "_autopilot_scrape", return_value=0
+                ) as scrape:
+                    vo.run_autopilot_cycle()
+
+        self.assertEqual(sorted(sent), ["kai@seedvc.com", "sam@microvc.com"])
+        scrape.assert_called_once()
+        status = vo.get_autopilot_status()
+        self.assertFalse(status["enabled"])
+        self.assertEqual(status["finished_reason"], "all_done")
+        self.assertEqual(status["sent_total"], 2)
+
+    def test_cycle_keeps_sending_after_successful_scrape(self):
+        vo.enable_autopilot()
+        sent: list[str] = []
+
+        def scrape_adds_one() -> int:
+            # Simulate Apollo finding one new lead.
+            raw = json.loads(vo._DATA_PATH.read_text(encoding="utf-8"))
+            raw.append(
+                {"email": "new@fund.com", "first_name": "New", "fund_name": "New Fund"}
+            )
+            vo._DATA_PATH.write_text(json.dumps(raw), encoding="utf-8")
+            return 1
+
+        scrape_calls = {"count": 0}
+
+        def scrape() -> int:
+            scrape_calls["count"] += 1
+            return scrape_adds_one() if scrape_calls["count"] == 1 else 0
+
+        with unittest.mock.patch(
+            "app.services.vc_outreach.email_send.send_email",
+            side_effect=lambda **kwargs: sent.append(kwargs["to"]),
+        ):
+            with unittest.mock.patch("app.services.vc_outreach.time.sleep"):
+                with unittest.mock.patch.object(vo, "_autopilot_scrape", side_effect=scrape):
+                    vo.run_autopilot_cycle()
+
+        self.assertIn("new@fund.com", sent)
+        self.assertEqual(len(sent), 3)
+        status = vo.get_autopilot_status()
+        self.assertFalse(status["enabled"])
+        self.assertEqual(status["finished_reason"], "all_done")
+        self.assertEqual(status["scraped_total"], 1)
+
+    def test_cycle_pauses_at_daily_cap_and_stays_enabled(self):
+        vo.enable_autopilot()
+        vo._record_send_success(50)
+        with unittest.mock.patch.object(vo, "_autopilot_scrape", return_value=0):
+            vo.run_autopilot_cycle()
+        status = vo.get_autopilot_status()
+        self.assertTrue(status["enabled"])
+        self.assertEqual(status["phase"], "paused_daily_cap")
+
+    def test_cancel_disables_autopilot(self):
+        vo.enable_autopilot()
+        vo.request_outreach_cancel()
+        vo.run_autopilot_cycle()
+        status = vo.get_autopilot_status()
+        self.assertFalse(status["enabled"])
+        self.assertEqual(status["finished_reason"], "cancelled")
+
+    def test_tick_is_noop_when_disabled(self):
+        with unittest.mock.patch.object(vo, "run_autopilot_cycle") as run:
+            vo.autopilot_tick()
+        run.assert_not_called()
+
+    def test_tick_skips_active_run_but_resumes_stale_one(self):
+        vo.enable_autopilot()
+        # Fresh heartbeat: another worker is mid-run, do not double-send.
+        with unittest.mock.patch.object(vo, "run_autopilot_cycle") as run:
+            vo.autopilot_tick()
+        run.assert_not_called()
+
+        # Stale heartbeat: the run died (deploy/restart); the tick resumes it.
+        state = vo._load_autopilot_state()
+        state["updated_epoch"] = 0
+        vo._AUTOPILOT_STATE_PATH.write_text(json.dumps(state), encoding="utf-8")
+        with unittest.mock.patch.object(vo, "run_autopilot_cycle") as run:
+            vo.autopilot_tick()
+        run.assert_called_once()
 
 
 if __name__ == "__main__":

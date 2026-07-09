@@ -10,7 +10,6 @@ import { AdminConfirmModal } from "@/components/admin/AdminConfirmModal";
 import { AdminPageHeader, ADMIN_PAGE_MAIN_WIDE_CLASS } from "@/components/admin/AdminPageHeader";
 import {
   buildOutreachPreview,
-  NIRVAAN_SENDER,
   VC_OUTREACH_SENDERS,
   VC_OUTREACH_TEMPLATE_VERSION,
   type OutreachMetrics,
@@ -60,6 +59,18 @@ interface PipelineContact {
   commitment_usd?: number;
 }
 
+interface AutopilotStatus {
+  enabled: boolean;
+  running: boolean;
+  phase: string;
+  note: string;
+  finished_reason?: string | null;
+  sent_total: number;
+  scraped_total: number;
+  started_at?: string;
+  updated_at?: string;
+}
+
 interface OutreachStatus {
   total_contacts: number;
   sent_count: number;
@@ -79,6 +90,7 @@ interface OutreachStatus {
   };
   send_plan?: SendPlanStatus;
   cancel_requested?: boolean;
+  autopilot?: AutopilotStatus;
 }
 
 interface BlastResult {
@@ -241,6 +253,17 @@ export default function AdminVcOutreachPage() {
     void load();
   }, [load]);
 
+  // Autopilot works in the background for hours; keep the numbers fresh.
+  const autopilotEnabled = status?.autopilot?.enabled ?? false;
+  useEffect(() => {
+    if (!autopilotEnabled) return;
+    const id = window.setInterval(() => {
+      void load();
+      bumpPipeline();
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, [autopilotEnabled, bumpPipeline, load]);
+
   const payload = useMemo(
     () => ({
       arr_usd: arrUsd,
@@ -294,6 +317,30 @@ export default function AdminVcOutreachPage() {
     },
     [apiTemplateStale, bumpPipeline, load, payload, testEmail],
   );
+
+  const startAutopilot = useCallback(async () => {
+    if (apiTemplateStale) {
+      setError(
+        "The API is still on an old email template. Redeploy the API before sending.",
+      );
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`${API}?action=autopilot`, { method: "POST" });
+      const json = (await res.json()) as { detail?: string; ok?: boolean };
+      if (!res.ok) {
+        throw new Error(json.detail || `Autopilot failed to start (${res.status}).`);
+      }
+      void load();
+      bumpPipeline();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Autopilot failed to start.");
+    } finally {
+      setBusy(false);
+    }
+  }, [apiTemplateStale, bumpPipeline, load]);
 
   const cancelSend = useCallback(async () => {
     setBusy(true);
@@ -506,6 +553,76 @@ export default function AdminVcOutreachPage() {
                   );
                 })
               : null}
+          </div>
+
+          <div className="mt-6 rounded-2xl border border-primary/30 bg-primary/5 px-5 py-5">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="min-w-0 max-w-2xl">
+                <h2 className="font-display text-lg font-bold text-text-primary">
+                  Email all VCs
+                </h2>
+                <p className="mt-1 text-sm text-text-muted">
+                  Sends the $500K-commitment update to every investor not yet emailed
+                  ({status.pending_count} pending), paced at {sendPlan?.daily_cap ?? 100}
+                  /day. When the list runs dry it scrapes more from Apollo (Track A:
+                  micro / pre-seed funds for $250K–$750K checks; Track B: strategic
+                  angels and operators for $25K–$100K checks) and keeps going every day
+                  until everyone is emailed. No CC.
+                </p>
+              </div>
+              {status.autopilot?.enabled ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  className="h-11 shrink-0 rounded-lg border border-red-500/40 px-5 text-sm font-semibold text-red-300 disabled:opacity-40"
+                  onClick={() => {
+                    setConfirm({
+                      title: "Stop emailing all VCs?",
+                      body: "Autopilot halts after the email in flight finishes. Already-sent messages cannot be recalled.",
+                      confirmLabel: "Stop",
+                      variant: "danger",
+                      action: () => void cancelSend(),
+                    });
+                  }}
+                >
+                  Stop
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={busy || !status.resend_configured || apiTemplateStale}
+                  className="h-11 shrink-0 rounded-lg bg-primary px-5 text-sm font-semibold text-black disabled:opacity-40"
+                  onClick={() => {
+                    setConfirm({
+                      title: "Email all VCs?",
+                      body: `Start autopilot? It emails all ${status.pending_count} pending investors (${sendPlan?.daily_cap ?? 100}/day with 45–90s spacing), scrapes more leads from Apollo when the list is empty, and keeps going until everyone has been emailed. It resumes on its own every day.`,
+                      confirmLabel: "Start autopilot",
+                      variant: "danger",
+                      action: () => void startAutopilot(),
+                    });
+                  }}
+                >
+                  Email all VCs
+                </button>
+              )}
+            </div>
+            {status.autopilot?.enabled ? (
+              <p className="mt-3 rounded-lg bg-surface-elevated/50 px-3 py-2 text-sm text-emerald-200/90">
+                Autopilot is on — {status.autopilot.note || "working"} ·{" "}
+                {status.autopilot.sent_total} sent this run
+                {status.autopilot.scraped_total
+                  ? ` · ${status.autopilot.scraped_total} leads scraped`
+                  : ""}
+                {status.autopilot.updated_at
+                  ? ` · last activity ${status.autopilot.updated_at}`
+                  : ""}
+              </p>
+            ) : status.autopilot?.finished_reason === "all_done" ? (
+              <p className="mt-3 rounded-lg bg-surface-elevated/50 px-3 py-2 text-sm text-text-secondary">
+                Autopilot finished: everyone in the list has been emailed and Apollo had
+                no new leads. Sent {status.autopilot.sent_total} this run.
+              </p>
+            ) : null}
           </div>
 
           {!status.reply_webhook_configured ? (
@@ -775,50 +892,23 @@ export default function AdminVcOutreachPage() {
 
             <FlowStep
               step={2}
-              title="Compose intro"
+              title="The update email"
               description={
                 <>
-                  Plain intro to book 20-min calls. Rotates between{" "}
+                  The $500K-commitment raise update. Rotates between{" "}
                   {VC_OUTREACH_SENDERS.map((sender, index) => (
                     <span key={sender}>
                       {index > 0 ? (index === VC_OUTREACH_SENDERS.length - 1 ? " and " : ", ") : null}
                       <code className="text-xs">{sender}</code>
                     </span>
                   ))}
-                  ; replies go to <code className="text-xs">arjun@fitfo.app</code>. Each
-                  send BCCs the other founder. Subject includes the recipient&apos;s first
-                  name so Gmail does not thread different investors together.
+                  ; replies go to <code className="text-xs">arjun@fitfo.app</code>. No CC
+                  or BCC. Subject includes the recipient&apos;s first name so Gmail does
+                  not thread different investors together.
                 </>
               }
             >
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                <Field label="ARR (USD)">
-                  <input
-                    className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
-                    type="number"
-                    min={0}
-                    value={arrUsd}
-                    onChange={(e) => setArrUsd(Number(e.target.value) || 0)}
-                  />
-                </Field>
-                <Field label="Accounts">
-                  <input
-                    className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
-                    type="number"
-                    min={0}
-                    value={accounts}
-                    onChange={(e) => setAccounts(Number(e.target.value) || 0)}
-                  />
-                </Field>
-                <Field label="Weeks live">
-                  <input
-                    className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"
-                    type="number"
-                    min={1}
-                    value={weeksLive}
-                    onChange={(e) => setWeeksLive(Number(e.target.value) || 1)}
-                  />
-                </Field>
                 <Field label="Reply-to">
                   <input
                     className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-text-primary outline-none focus:border-primary/50"

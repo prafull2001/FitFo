@@ -1517,6 +1517,19 @@ def fetch_streak_leaderboard(
     return [row for row in (result.data or []) if isinstance(row, dict)]
 
 
+def fetch_fitfo_score_weeks(user_id: str) -> List[Dict[str, Any]]:
+    """Per-week workout/effort/body-log aggregates for the FitFo Score."""
+    supa = get_supabase()
+    result = supa.rpc("fitfo_score_weeks", {"p_user_id": user_id}).execute()
+    return [row for row in (result.data or []) if isinstance(row, dict)]
+
+
+# No real workout runs this long. Older sessions are zombies — abandoned
+# workouts restored from disk that old app builds keep heartbeating — and
+# they'd otherwise pin the top of the live board ("107h · 0/17 sets").
+_LIVE_SESSION_MAX_AGE = timedelta(hours=8)
+
+
 def fetch_live_workout_leaderboard(
     user_id: str,
     *,
@@ -1531,7 +1544,26 @@ def fetch_live_workout_leaderboard(
             "p_limit": limit,
         },
     ).execute()
-    return [row for row in (result.data or []) if isinstance(row, dict)]
+    rows = [row for row in (result.data or []) if isinstance(row, dict)]
+
+    cutoff = datetime.now(timezone.utc) - _LIVE_SESSION_MAX_AGE
+    fresh: List[Dict[str, Any]] = []
+    for row in rows:
+        try:
+            started = datetime.fromisoformat(
+                str(row.get("started_at") or "").replace("Z", "+00:00")
+            )
+        except ValueError:
+            continue
+        if started.tzinfo is None:
+            started = started.replace(tzinfo=timezone.utc)
+        if started >= cutoff:
+            fresh.append(row)
+
+    # Re-rank after dropping zombies so the board still counts 1, 2, 3...
+    for index, row in enumerate(fresh):
+        row["rank"] = index + 1
+    return fresh
 
 
 def fetch_total_user_count() -> int:

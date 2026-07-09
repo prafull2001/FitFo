@@ -354,22 +354,7 @@ export function BodyProgressSection({
           </View>
           <Text style={cardStyles.goalHint}>{goalProgress.remainingLabel}</Text>
         </View>
-      ) : (
-        <Pressable
-          accessibilityRole="button"
-          onPress={onLogPress}
-          style={({ pressed }) => [
-            cardStyles.goalCard,
-            cardStyles.goalCardEmpty,
-            pressed ? cardStyles.logButtonPressed : null,
-          ]}
-        >
-          <Text style={cardStyles.goalEmptyTitle}>Set a goal</Text>
-          <Text style={cardStyles.goalEmptyBody}>
-            Pick a target weight, waist, or BMI when you log measurements.
-          </Text>
-        </Pressable>
-      )}
+      ) : null}
     </View>
   );
 }
@@ -536,9 +521,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       padding: 14,
       gap: 8,
     },
-    goalCardEmpty: {
-      borderStyle: "dashed",
-    },
     goalHeader: {
       flexDirection: "row",
       justifyContent: "space-between",
@@ -569,15 +551,5 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     goalHint: {
       color: theme.colors.textMuted,
       fontSize: 12,
-    },
-    goalEmptyTitle: {
-      color: theme.colors.textPrimary,
-      fontSize: 15,
-      fontWeight: "700",
-    },
-    goalEmptyBody: {
-      color: theme.colors.textSecondary,
-      fontSize: 13,
-      lineHeight: 18,
     },
   });

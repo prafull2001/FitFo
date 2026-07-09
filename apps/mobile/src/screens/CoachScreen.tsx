@@ -231,17 +231,8 @@ export function CoachScreen({
     activeWorkoutMessages !== null && activeWorkoutMessages.length > 0;
 
   return (
-    <View style={[styles.screen, { paddingTop: topInset }]}>
-      <DeleteChatConfirmModal
-        chatTitle={
-          pendingDelete ? normalizeConversationTitle(pendingDelete.title) : null
-        }
-        onCancel={() => setPendingDelete(null)}
-        onConfirm={handleConfirmDelete}
-        themeMode={themeMode}
-        visible={pendingDelete != null}
-      />
-
+    <View style={styles.screen}>
+      <View style={[styles.flex, { paddingTop: topInset }]}>
       <View style={styles.navHeader}>
         {onBack ? (
           <Pressable
@@ -360,6 +351,17 @@ export function CoachScreen({
         ItemSeparatorComponent={() => <View style={styles.separator} />}
       />
       </ProLock>
+      </View>
+
+      <DeleteChatConfirmModal
+        chatTitle={
+          pendingDelete ? normalizeConversationTitle(pendingDelete.title) : null
+        }
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={handleConfirmDelete}
+        themeMode={themeMode}
+        visible={pendingDelete != null}
+      />
     </View>
   );
 }

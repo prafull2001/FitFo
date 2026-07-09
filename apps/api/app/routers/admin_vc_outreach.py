@@ -28,12 +28,17 @@ from app.services.vc_outreach import (
     clear_outreach_cancel,
     create_contact,
     delete_contact,
+    disable_autopilot,
+    enable_autopilot,
+    get_autopilot_status,
     get_outreach_status,
     is_outreach_cancelled,
     load_contacts,
     list_pipeline,
+    plan_outreach_send,
     preview_email,
     request_outreach_cancel,
+    run_autopilot_cycle,
     run_outreach_blast,
     send_test_email,
     update_contact,
@@ -320,7 +325,47 @@ def _run_blast_task(
 @router.post("/cancel", dependencies=[Depends(require_admin_users_access)])
 def vc_outreach_cancel() -> dict[str, Any]:
     request_outreach_cancel()
+    disable_autopilot("cancelled")
     return {"ok": True, "cancel_requested": True}
+
+
+def _run_autopilot_task() -> None:
+    try:
+        run_autopilot_cycle()
+    except Exception:
+        _LOG.exception("VC outreach autopilot run failed")
+
+
+@router.post("/autopilot", dependencies=[Depends(require_admin_users_access)])
+def vc_outreach_autopilot(background_tasks: BackgroundTasks) -> dict[str, Any]:
+    """One button: email every VC in the list, scrape more when it runs dry,
+    and keep going day after day until everyone has been emailed."""
+    if not email_send.email_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="RESEND_API_KEY is not configured. Emails cannot send.",
+        )
+    # Already mid-run: don't spin up a second concurrent sender.
+    current = get_autopilot_status()
+    if current["running"]:
+        return {
+            "ok": True,
+            "queued": False,
+            "already_running": True,
+            "autopilot": current,
+        }
+    if is_outreach_cancelled():
+        clear_outreach_cancel()
+    enable_autopilot()
+    _targets, meta = plan_outreach_send()
+    background_tasks.add_task(_run_autopilot_task)
+    return {
+        "ok": True,
+        "queued": True,
+        "pending_total": meta["pending_total"],
+        "remaining_today": meta["remaining_today"],
+        "autopilot": get_autopilot_status(),
+    }
 
 
 @router.post("/send", dependencies=[Depends(require_admin_users_access)])

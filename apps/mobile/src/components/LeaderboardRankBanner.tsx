@@ -87,14 +87,6 @@ export function LeaderboardRankBanner({
       onPress={onPress}
       style={({ pressed }) => [styles.banner, pressed ? styles.bannerPressed : null]}
     >
-      <View style={styles.iconWrap}>
-        <Ionicons
-          color={theme.mode === "dark" ? "#150803" : "#FFFFFF"}
-          name="flame"
-          size={20}
-        />
-      </View>
-
       <View style={styles.copy}>
         <Text style={styles.eyebrow}>Your FitFo rank</Text>
         {isLoading ? (
@@ -136,15 +128,6 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     bannerPressed: {
       opacity: 0.9,
       transform: [{ scale: 0.992 }],
-    },
-    iconWrap: {
-      width: 40,
-      height: 40,
-      borderRadius: 12,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: theme.colors.primary,
-      ...theme.shadows.primary,
     },
     copy: {
       flex: 1,

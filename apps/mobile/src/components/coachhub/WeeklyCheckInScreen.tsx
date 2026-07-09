@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -61,6 +61,67 @@ const PAIN_OPTIONS = [
   { id: "elbow", label: "Elbow" },
 ] as const;
 
+// One question per step, in order. The check-in is presented as a simple
+// wizard so the user only ever sees a single thing to answer at a time.
+type StepId =
+  | "weight"
+  | "photos"
+  | "training"
+  | "pain"
+  | "feel"
+  | "schedule"
+  | "exercise"
+  | "focus"
+  | "notes";
+
+const STEP_IDS: StepId[] = [
+  "weight",
+  "photos",
+  "training",
+  "pain",
+  "feel",
+  "schedule",
+  "exercise",
+  "focus",
+  "notes",
+];
+
+const STEP_META: Record<StepId, { title: string; subtitle?: string }> = {
+  weight: {
+    title: "What's your current weight?",
+    subtitle: "Optional — leave blank to skip.",
+  },
+  photos: {
+    title: "Add progress photos",
+    subtitle: "Optional — front, side, and back are ideal.",
+  },
+  training: { title: "How did training go?" },
+  pain: {
+    title: "Any pain or discomfort?",
+    subtitle: "Select all that apply.",
+  },
+  feel: {
+    title: "How did you feel this week?",
+    subtitle: "1 = low, 5 = high.",
+  },
+  schedule: {
+    title: "Any schedule changes?",
+    subtitle: "Optional — travel, missed days, or gym access.",
+  },
+  exercise: {
+    title: "Exercise feedback",
+    subtitle: "Optional — lifts that felt great, awkward, or painful.",
+  },
+  focus: {
+    title: "Focus for next week",
+    subtitle: "Optional — what should your coach prioritize?",
+  },
+  notes: {
+    title: "Anything else for your coach?",
+    subtitle: "Optional — notes or questions.",
+  },
+};
+
 function RatingRow({
   label,
   value,
@@ -90,42 +151,6 @@ function RatingRow({
           </Pressable>
         ))}
       </View>
-    </View>
-  );
-}
-
-function FormSection({
-  title,
-  children,
-  themeMode,
-}: {
-  title?: string;
-  children: ReactNode;
-  themeMode: ThemeMode;
-}) {
-  const s = createStyles(themeMode);
-  return (
-    <View style={s.section}>
-      {title ? <Text style={s.sectionTitle}>{title}</Text> : null}
-      <View style={s.sectionBody}>{children}</View>
-    </View>
-  );
-}
-
-function Field({
-  label,
-  children,
-  themeMode,
-}: {
-  label: string;
-  children: ReactNode;
-  themeMode: ThemeMode;
-}) {
-  const s = createStyles(themeMode);
-  return (
-    <View style={s.field}>
-      <Text style={s.fieldLabel}>{label}</Text>
-      {children}
     </View>
   );
 }
@@ -161,7 +186,6 @@ function SelectOption({
 export function WeeklyCheckInScreen({
   accessToken,
   coachId,
-  coachName,
   themeMode,
   onBack,
   onSubmitted,
@@ -189,6 +213,7 @@ export function WeeklyCheckInScreen({
   const [nextWeekFocus, setNextWeekFocus] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [stepIndex, setStepIndex] = useState(0);
 
   const refreshStatus = useCallback(async () => {
     const data = await getWeeklyCheckInStatus(accessToken, coachId);
@@ -234,6 +259,7 @@ export function WeeklyCheckInScreen({
     setNextWeekFocus("");
     setEditingId(null);
     setError(null);
+    setStepIndex(0);
   };
 
   const buildQuestionnaire = (): WeeklyCheckInQuestionnaire => ({
@@ -274,9 +300,31 @@ export function WeeklyCheckInScreen({
     setPhotos((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const canSubmit =
-    !submitting &&
-    (photos.length > 0 || weight.trim().length > 0 || notes.trim().length > 0);
+  // The questionnaire always carries meaningful signal (training completion,
+  // pain, and the felt-ratings), so the check-in is submittable once the user
+  // reaches the end — weight/photos/notes are all optional.
+  const canSubmit = !submitting;
+
+  const stepId = STEP_IDS[stepIndex];
+  const isLastStep = stepIndex === STEP_IDS.length - 1;
+
+  const goNext = () => {
+    setError(null);
+    setStepIndex((i) => Math.min(i + 1, STEP_IDS.length - 1));
+  };
+
+  const goPrev = () => {
+    setError(null);
+    setStepIndex((i) => Math.max(i - 1, 0));
+  };
+
+  const handleHeaderBack = () => {
+    if (screenMode === "form" && stepIndex > 0) {
+      goPrev();
+      return;
+    }
+    onBack();
+  };
 
   const submit = async () => {
     if (!canSubmit) return;
@@ -319,200 +367,228 @@ export function WeeklyCheckInScreen({
     }
   };
 
+  const renderStepContent = () => {
+    switch (stepId) {
+      case "weight":
+        return (
+          <View style={s.inputWithSuffix}>
+            <TextInput
+              value={weight}
+              onChangeText={setWeight}
+              placeholder="e.g. 182"
+              placeholderTextColor={theme.colors.textMuted}
+              keyboardType="decimal-pad"
+              style={s.inputInner}
+              editable={!submitting}
+              autoFocus
+            />
+            <Text style={s.inputSuffix}>lbs</Text>
+          </View>
+        );
+      case "photos":
+        return (
+          <View style={s.photoGrid}>
+            {photos.map((photo, index) => (
+              <View key={`${photo.uri}-${index}`} style={s.photoThumb}>
+                <Image source={{ uri: photo.uri }} style={s.photoImg} />
+                <Pressable style={s.photoRemove} onPress={() => removePhoto(index)}>
+                  <Ionicons name="close" size={14} color="#fff" />
+                </Pressable>
+              </View>
+            ))}
+            {photos.length < MAX_PHOTOS ? (
+              <Pressable style={s.photoAdd} onPress={() => void addPhoto()}>
+                <Ionicons name="camera-outline" size={22} color={theme.colors.primary} />
+                <Text style={s.photoAddText}>Add</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        );
+      case "training":
+        return (
+          <View style={s.optionList}>
+            {WORKOUT_COMPLETION_OPTIONS.map((opt) => (
+              <SelectOption
+                key={opt.id}
+                label={opt.label}
+                selected={workoutCompletion === opt.id}
+                disabled={submitting}
+                themeMode={themeMode}
+                onPress={() => {
+                  setWorkoutCompletion(opt.id);
+                  goNext();
+                }}
+              />
+            ))}
+          </View>
+        );
+      case "pain":
+        return (
+          <View style={s.chipGrid}>
+            {PAIN_OPTIONS.map((opt) => {
+              const active =
+                opt.id === "none" ? painFlags.includes("none") : painFlags.includes(opt.id);
+              return (
+                <Pressable
+                  key={opt.id}
+                  disabled={submitting}
+                  onPress={() => togglePain(opt.id)}
+                  style={[s.chip, active ? s.chipActive : null]}
+                >
+                  <Text style={[s.chipText, active ? s.chipTextActive : null]}>
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        );
+      case "feel":
+        return (
+          <View style={s.feelGroup}>
+            <RatingRow
+              label="Fatigue"
+              value={fatigueLevel}
+              onChange={setFatigueLevel}
+              themeMode={themeMode}
+              disabled={submitting}
+            />
+            <RatingRow
+              label="Soreness"
+              value={sorenessLevel}
+              onChange={setSorenessLevel}
+              themeMode={themeMode}
+              disabled={submitting}
+            />
+            <RatingRow
+              label="Energy"
+              value={energyLevel}
+              onChange={setEnergyLevel}
+              themeMode={themeMode}
+              disabled={submitting}
+            />
+          </View>
+        );
+      case "schedule":
+        return (
+          <TextInput
+            value={scheduleChanges}
+            onChangeText={setScheduleChanges}
+            placeholder="Travel, missed days, gym access changes…"
+            placeholderTextColor={theme.colors.textMuted}
+            style={s.input}
+            editable={!submitting}
+            autoFocus
+          />
+        );
+      case "exercise":
+        return (
+          <TextInput
+            value={exerciseFeedback}
+            onChangeText={setExerciseFeedback}
+            placeholder="Lifts that felt great, awkward, or painful…"
+            placeholderTextColor={theme.colors.textMuted}
+            multiline
+            style={[s.input, s.notesInput]}
+            editable={!submitting}
+            autoFocus
+          />
+        );
+      case "focus":
+        return (
+          <TextInput
+            value={nextWeekFocus}
+            onChangeText={setNextWeekFocus}
+            placeholder="What should we prioritize next week?"
+            placeholderTextColor={theme.colors.textMuted}
+            style={s.input}
+            editable={!submitting}
+            autoFocus
+          />
+        );
+      case "notes":
+        return (
+          <TextInput
+            value={notes}
+            onChangeText={setNotes}
+            placeholder="How did the week go? Anything for your coach?"
+            placeholderTextColor={theme.colors.textMuted}
+            multiline
+            style={[s.input, s.notesInput]}
+            editable={!submitting}
+            autoFocus
+          />
+        );
+      default:
+        return null;
+    }
+  };
+
+  const progress = (stepIndex + 1) / STEP_IDS.length;
+
   return (
     <View style={s.container}>
       <HubScreenHeader
         themeMode={themeMode}
         title={screenTitle}
-        onBack={onBack}
+        onBack={handleHeaderBack}
       />
-      <ScrollView
-        contentContainerStyle={[s.content, { paddingBottom: 28 + bottomInset }]}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-      >
-        {loading ? (
-          <View style={s.center}>
-            <ActivityIndicator color={theme.colors.primary} />
-          </View>
-        ) : screenMode === "summary" && status?.submitted_this_week ? (
+      {loading ? (
+        <View style={s.center}>
+          <ActivityIndicator color={theme.colors.primary} />
+        </View>
+      ) : screenMode === "summary" && status?.submitted_this_week ? (
+        <ScrollView
+          contentContainerStyle={[s.content, { paddingBottom: 28 + bottomInset }]}
+          showsVerticalScrollIndicator={false}
+        >
           <SubmittedView themeMode={themeMode} onDone={onBack} />
-        ) : (
-          <>
-            <Text style={s.lead}>
-              {formKind === "edit"
-                ? "Update your weight, progress photos, or notes for this check-in."
-                : `Send ${coachName} your weight, progress photos, and notes for your ${
-                    intervalDays === 7
-                      ? "weekly"
-                      : checkInFrequencyLabel(intervalDays).toLowerCase()
-                  } check-in.`}
+        </ScrollView>
+      ) : (
+        <>
+          <View style={s.progressWrap}>
+            <View style={s.progressTrack}>
+              <View style={[s.progressFill, { width: `${progress * 100}%` }]} />
+            </View>
+            <Text style={s.progressText}>
+              Step {stepIndex + 1} of {STEP_IDS.length}
             </Text>
+          </View>
 
-            <FormSection themeMode={themeMode}>
-              <Field label="Current weight" themeMode={themeMode}>
-                <View style={s.inputWithSuffix}>
-                  <TextInput
-                    value={weight}
-                    onChangeText={setWeight}
-                    placeholder="e.g. 182"
-                    placeholderTextColor={theme.colors.textMuted}
-                    keyboardType="decimal-pad"
-                    style={s.inputInner}
-                    editable={!submitting}
-                  />
-                  <Text style={s.inputSuffix}>lbs</Text>
-                </View>
-              </Field>
-
-              <Field label="Progress photos" themeMode={themeMode}>
-                <View style={s.photoGrid}>
-                  {photos.map((photo, index) => (
-                    <View key={`${photo.uri}-${index}`} style={s.photoThumb}>
-                      <Image source={{ uri: photo.uri }} style={s.photoImg} />
-                      <Pressable style={s.photoRemove} onPress={() => removePhoto(index)}>
-                        <Ionicons name="close" size={14} color="#fff" />
-                      </Pressable>
-                    </View>
-                  ))}
-                  {photos.length < MAX_PHOTOS ? (
-                    <Pressable style={s.photoAdd} onPress={() => void addPhoto()}>
-                      <Ionicons name="camera-outline" size={22} color={theme.colors.primary} />
-                      <Text style={s.photoAddText}>Add</Text>
-                    </Pressable>
-                  ) : null}
-                </View>
-              </Field>
-            </FormSection>
-
-            <FormSection title="This week" themeMode={themeMode}>
-              <Field label="How did training go?" themeMode={themeMode}>
-                <View style={s.optionList}>
-                  {WORKOUT_COMPLETION_OPTIONS.map((opt) => (
-                    <SelectOption
-                      key={opt.id}
-                      label={opt.label}
-                      selected={workoutCompletion === opt.id}
-                      disabled={submitting}
-                      themeMode={themeMode}
-                      onPress={() => setWorkoutCompletion(opt.id)}
-                    />
-                  ))}
-                </View>
-              </Field>
-
-              <Field label="Pain or discomfort" themeMode={themeMode}>
-                <View style={s.chipGrid}>
-                  {PAIN_OPTIONS.map((opt) => {
-                    const active =
-                      opt.id === "none" ? painFlags.includes("none") : painFlags.includes(opt.id);
-                    return (
-                      <Pressable
-                        key={opt.id}
-                        disabled={submitting}
-                        onPress={() => togglePain(opt.id)}
-                        style={[s.chip, active ? s.chipActive : null]}
-                      >
-                        <Text style={[s.chipText, active ? s.chipTextActive : null]}>
-                          {opt.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </Field>
-            </FormSection>
-
-            <FormSection title="How you felt" themeMode={themeMode}>
-              <RatingRow
-                label="Fatigue"
-                value={fatigueLevel}
-                onChange={setFatigueLevel}
-                themeMode={themeMode}
-                disabled={submitting}
-              />
-              <RatingRow
-                label="Soreness"
-                value={sorenessLevel}
-                onChange={setSorenessLevel}
-                themeMode={themeMode}
-                disabled={submitting}
-              />
-              <RatingRow
-                label="Energy"
-                value={energyLevel}
-                onChange={setEnergyLevel}
-                themeMode={themeMode}
-                disabled={submitting}
-              />
-            </FormSection>
-
-            <FormSection title="For your coach" themeMode={themeMode}>
-              <Field label="Schedule changes" themeMode={themeMode}>
-                <TextInput
-                  value={scheduleChanges}
-                  onChangeText={setScheduleChanges}
-                  placeholder="Travel, missed days, gym access changes…"
-                  placeholderTextColor={theme.colors.textMuted}
-                  style={s.input}
-                  editable={!submitting}
-                />
-              </Field>
-
-              <Field label="Exercise feedback" themeMode={themeMode}>
-                <TextInput
-                  value={exerciseFeedback}
-                  onChangeText={setExerciseFeedback}
-                  placeholder="Lifts that felt great, awkward, or painful…"
-                  placeholderTextColor={theme.colors.textMuted}
-                  multiline
-                  style={[s.input, s.notesInput]}
-                  editable={!submitting}
-                />
-              </Field>
-
-              <Field label="Focus for next week" themeMode={themeMode}>
-                <TextInput
-                  value={nextWeekFocus}
-                  onChangeText={setNextWeekFocus}
-                  placeholder="What should we prioritize next week?"
-                  placeholderTextColor={theme.colors.textMuted}
-                  style={s.input}
-                  editable={!submitting}
-                />
-              </Field>
-
-              <Field label="Notes & questions" themeMode={themeMode}>
-                <TextInput
-                  value={notes}
-                  onChangeText={setNotes}
-                  placeholder="How did the week go? Anything for your coach?"
-                  placeholderTextColor={theme.colors.textMuted}
-                  multiline
-                  style={[s.input, s.notesInput]}
-                  editable={!submitting}
-                />
-              </Field>
-            </FormSection>
-
+          <ScrollView
+            contentContainerStyle={[s.stepContent, { paddingBottom: 24 }]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            <Text style={s.stepTitle}>{STEP_META[stepId].title}</Text>
+            {STEP_META[stepId].subtitle ? (
+              <Text style={s.stepSubtitle}>{STEP_META[stepId].subtitle}</Text>
+            ) : null}
+            <View style={s.stepBody}>{renderStepContent()}</View>
             {error ? <Text style={s.error}>{error}</Text> : null}
+          </ScrollView>
 
+          <View style={[s.footer, { paddingBottom: 16 + bottomInset }]}>
             <Pressable
               disabled={!canSubmit}
-              onPress={() => void submit()}
+              onPress={() => (isLastStep ? void submit() : goNext())}
               style={[s.submitBtn, !canSubmit ? s.submitBtnDisabled : null]}
             >
               {submitting ? (
                 <ActivityIndicator color={theme.colors.surface} />
               ) : (
                 <Text style={s.submitText}>
-                  {formKind === "edit" ? "Save changes" : "Submit check-in"}
+                  {isLastStep
+                    ? formKind === "edit"
+                      ? "Save changes"
+                      : "Submit check-in"
+                    : "Continue"}
                 </Text>
               )}
             </Pressable>
-          </>
-        )}
-      </ScrollView>
+          </View>
+        </>
+      )}
     </View>
   );
 }
@@ -547,7 +623,61 @@ function createStyles(mode: ThemeMode) {
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
     content: { paddingHorizontal: 20, paddingTop: 8, gap: 20 },
-    center: { paddingVertical: 60, alignItems: "center" },
+    center: { flex: 1, alignItems: "center", justifyContent: "center" },
+    progressWrap: {
+      paddingHorizontal: 20,
+      paddingTop: 8,
+      paddingBottom: 4,
+      gap: 8,
+    },
+    progressTrack: {
+      height: 6,
+      borderRadius: 999,
+      backgroundColor: c.surfaceMuted,
+      overflow: "hidden",
+    },
+    progressFill: {
+      height: "100%",
+      borderRadius: 999,
+      backgroundColor: c.primary,
+    },
+    progressText: {
+      fontFamily: F.semiBold,
+      fontSize: 12,
+      color: c.textMuted,
+    },
+    stepContent: {
+      flexGrow: 1,
+      paddingHorizontal: 20,
+      paddingTop: 16,
+    },
+    stepTitle: {
+      fontFamily: F.display,
+      fontSize: 26,
+      lineHeight: 32,
+      letterSpacing: -0.5,
+      color: c.textPrimary,
+    },
+    stepSubtitle: {
+      fontFamily: F.regular,
+      fontSize: 15,
+      lineHeight: 22,
+      color: c.textSecondary,
+      marginTop: 8,
+    },
+    stepBody: {
+      marginTop: 24,
+    },
+    feelGroup: {
+      gap: 20,
+    },
+    footer: {
+      paddingHorizontal: 20,
+      paddingTop: 12,
+      borderTopWidth: 1,
+      borderTopColor: c.borderSoft,
+      backgroundColor: c.background,
+    },
     lead: {
       fontFamily: F.regular,
       fontSize: 15,

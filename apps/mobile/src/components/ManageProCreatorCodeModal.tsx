@@ -1,12 +1,14 @@
 import { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
   StyleSheet,
   View,
 } from "react-native";
+import { useDeviceInsets } from "../lib/appInsets";
 import { Text, TextInput } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
@@ -56,6 +58,7 @@ export function ManageProCreatorCodeModal({
   const posthog = usePostHog();
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
+  const insets = useDeviceInsets();
   const [codeInput, setCodeInput] = useState("");
   const [state, setState] = useState<CreatorCodeState>({ kind: "idle" });
   const busy = state.kind === "validating";
@@ -174,29 +177,42 @@ export function ManageProCreatorCodeModal({
       visible={visible}
       onRequestClose={handleClose}
     >
-      <Pressable accessibilityLabel="Dismiss" onPress={handleClose} style={styles.backdrop}>
-        <Pressable onPress={(event) => event.stopPropagation()} style={styles.card}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        style={styles.flex}
+      >
+        <Pressable accessibilityLabel="Dismiss" onPress={handleClose} style={styles.backdrop}>
           <Pressable
-            accessibilityLabel="Close"
-            accessibilityRole="button"
-            hitSlop={8}
-            onPress={handleClose}
-            style={styles.closeButton}
+            onPress={(event) => event.stopPropagation()}
+            style={[
+              styles.card,
+              Platform.OS === "android"
+                ? { paddingBottom: 22 + insets.bottom }
+                : null,
+            ]}
           >
-            <Ionicons color={theme.colors.textMuted} name="close" size={20} />
-          </Pressable>
+            <View style={styles.header}>
+              <Text accessibilityRole="header" style={styles.title}>
+                Add creator code
+              </Text>
+              <Pressable
+                accessibilityLabel="Close"
+                accessibilityRole="button"
+                hitSlop={8}
+                onPress={handleClose}
+                style={styles.closeButton}
+              >
+                <Ionicons color={theme.colors.textMuted} name="close" size={20} />
+              </Pressable>
+            </View>
+            <Text style={styles.subtitle}>
+              Enter a creator or promo code to apply to your account.
+            </Text>
 
-          <Text accessibilityRole="header" style={styles.title}>
-            Add creator code
-          </Text>
-          <Text style={styles.subtitle}>
-            Enter a creator or promo code to apply to your account.
-          </Text>
-
-          <View style={styles.inputRow}>
             <TextInput
               autoCapitalize="characters"
               autoCorrect={false}
+              autoFocus
               editable={!busy}
               onChangeText={(value) => {
                 setCodeInput(value);
@@ -213,6 +229,14 @@ export function ManageProCreatorCodeModal({
               style={styles.input}
               value={codeInput}
             />
+
+            {state.kind === "success" ? (
+              <Text style={[styles.feedback, styles.feedbackSuccess]}>{state.message}</Text>
+            ) : null}
+            {state.kind === "invalid" ? (
+              <Text style={[styles.feedback, styles.feedbackError]}>{state.message}</Text>
+            ) : null}
+
             <Pressable
               accessibilityRole="button"
               disabled={busy || codeInput.trim().length === 0}
@@ -226,37 +250,30 @@ export function ManageProCreatorCodeModal({
               ]}
             >
               {busy ? (
-                <ActivityIndicator color={theme.colors.surface} size="small" />
+                <ActivityIndicator color={theme.mode === "dark" ? "#1A0A02" : theme.colors.surface} size="small" />
               ) : (
                 <Text style={styles.applyButtonText}>Apply</Text>
               )}
             </Pressable>
-          </View>
-
-          {state.kind === "success" ? (
-            <Text style={[styles.feedback, styles.feedbackSuccess]}>{state.message}</Text>
-          ) : null}
-          {state.kind === "invalid" ? (
-            <Text style={[styles.feedback, styles.feedbackError]}>{state.message}</Text>
-          ) : null}
+          </Pressable>
         </Pressable>
-      </Pressable>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 const createStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
+    flex: {
+      flex: 1,
+    },
     backdrop: {
       flex: 1,
-      alignItems: "center",
-      justifyContent: "center",
+      justifyContent: "flex-end",
       backgroundColor: theme.colors.overlay,
-      padding: 24,
+      padding: 20,
     },
     card: {
-      width: "100%",
-      maxWidth: 400,
       borderRadius: 28,
       backgroundColor: theme.colors.surface,
       padding: 22,
@@ -265,37 +282,33 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
       ...theme.shadows.card,
     },
+    header: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 12,
+    },
     closeButton: {
-      position: "absolute",
-      top: 14,
-      right: 14,
-      zIndex: 2,
       height: 32,
       width: 32,
       alignItems: "center",
       justifyContent: "center",
     },
     title: {
+      flex: 1,
       color: theme.colors.textPrimary,
       fontSize: 22,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       letterSpacing: -0.35,
-      paddingRight: 28,
     },
     subtitle: {
       color: theme.colors.textSecondary,
       fontSize: 14,
       lineHeight: 20,
     },
-    inputRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 8,
-    },
     input: {
-      flex: 1,
-      height: 48,
+      height: 50,
       borderRadius: 14,
       backgroundColor: theme.colors.surfaceMuted,
       borderWidth: 1,
@@ -311,13 +324,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
         : null),
     },
     applyButton: {
-      minWidth: 78,
-      minHeight: 48,
+      height: 50,
       borderRadius: 14,
       alignItems: "center",
       justifyContent: "center",
-      paddingHorizontal: 14,
       backgroundColor: theme.colors.primary,
+      marginTop: 2,
     },
     applyButtonDisabled: {
       opacity: 0.45,
@@ -327,8 +339,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     applyButtonText: {
       color: theme.mode === "dark" ? "#1A0A02" : theme.colors.surface,
-      fontSize: 14,
+      fontSize: 15,
       fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
     },
     feedback: {
       fontSize: 13,

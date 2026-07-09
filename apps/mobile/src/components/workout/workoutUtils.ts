@@ -1,5 +1,6 @@
 import { titleCase } from "../../lib/fitfo";
 import { suggestRestSecondsForExercise } from "../../lib/exerciseRest";
+import { isUnilateralExerciseName, sideLabel } from "../../lib/unilateral";
 import type {
   ActiveExercisePreview,
   ActiveSetPreview,
@@ -243,10 +244,54 @@ export function applyExerciseSwap(
 
   return exercises.map((exercise) => {
     if (exercise.id !== exerciseId) return exercise;
+    const nextUnilateral = isUnilateralExerciseName(trimmed);
+    const wasUnilateral = exercise.isUnilateral ?? exercise.sets.some((s) => s.side);
+    const hasProgress = exercise.sets.some((s) => s.completed || s.skipped);
+
+    // When the unilateral status flips (e.g. Barbell Row → Single-Arm Row) and
+    // nothing has been logged yet, rebuild the set structure so it matches the
+    // new movement (paired left/right vs. single rows).
+    if (nextUnilateral !== wasUnilateral && !hasProgress) {
+      const rounds = wasUnilateral
+        ? Math.max(1, Math.ceil(exercise.sets.length / 2))
+        : Math.max(1, exercise.sets.length);
+      const template = exercise.sets[0];
+      const makeSet = (
+        setIndex: number,
+        side: "left" | "right" | null,
+      ): ActiveSetPreview => ({
+        id: `${exercise.id}-set-${setIndex + 1}${side ? `-${side}` : ""}`,
+        label: side
+          ? `Set ${setIndex + 1} · ${sideLabel(side)}`
+          : `Set ${setIndex + 1}`,
+        targetReps: template?.targetReps ?? 10,
+        targetDurationSec: template?.targetDurationSec ?? null,
+        loggedWeight: "",
+        loggedReps: "",
+        rir: "",
+        completed: false,
+        ...(side ? { side } : {}),
+      });
+      const rebuiltSets: ActiveSetPreview[] = nextUnilateral
+        ? Array.from({ length: rounds }, (_, i) => i).flatMap((i) => [
+            makeSet(i, "left"),
+            makeSet(i, "right"),
+          ])
+        : Array.from({ length: rounds }, (_, i) => makeSet(i, null));
+      return {
+        ...exercise,
+        name: trimmed,
+        restSeconds: suggestRestSecondsForExercise(trimmed),
+        isUnilateral: nextUnilateral,
+        sets: rebuiltSets,
+      };
+    }
+
     return {
       ...exercise,
       name: trimmed,
       restSeconds: suggestRestSecondsForExercise(trimmed),
+      isUnilateral: nextUnilateral,
       sets: exercise.sets.map((set) =>
         set.completed || set.skipped
           ? set
@@ -267,16 +312,29 @@ export function createActiveExercisePreviewFromWorkoutExercise(
   const id = `ex-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const setCount = Math.max(1, exercise.sets ?? 3);
   const targetDurationSec = exercise.duration_sec ?? null;
-  const sets: ActiveSetPreview[] = Array.from({ length: setCount }, (_, setIndex) => ({
-    id: `${id}-set-${setIndex + 1}`,
-    label: `Set ${setIndex + 1}`,
+  const unilateral = isUnilateralExerciseName(exercise.name);
+  const makeSet = (
+    setIndex: number,
+    side: "left" | "right" | null,
+  ): ActiveSetPreview => ({
+    id: `${id}-set-${setIndex + 1}${side ? `-${side}` : ""}`,
+    label: side
+      ? `Set ${setIndex + 1} · ${sideLabel(side)}`
+      : `Set ${setIndex + 1}`,
     targetReps: targetDurationSec != null ? null : (exercise.reps ?? 10),
     targetDurationSec,
     loggedWeight: "",
     loggedReps: "",
     rir: "",
     completed: false,
-  }));
+    ...(side ? { side } : {}),
+  });
+  // Unilateral: pair a left + right row per working set so each limb logs alone.
+  const sets: ActiveSetPreview[] = unilateral
+    ? Array.from({ length: setCount }, (_, setIndex) => setIndex).flatMap(
+        (setIndex) => [makeSet(setIndex, "left"), makeSet(setIndex, "right")],
+      )
+    : Array.from({ length: setCount }, (_, setIndex) => makeSet(setIndex, null));
 
   return {
     id,
@@ -289,5 +347,6 @@ export function createActiveExercisePreviewFromWorkoutExercise(
     sets,
     isCustom: exercise.is_custom ? true : undefined,
     customMuscleGroup: exercise.custom_muscle_group ?? null,
+    isUnilateral: unilateral,
   };
 }

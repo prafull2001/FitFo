@@ -8,19 +8,22 @@ interface FitfoProExplainerProps {
   themeMode?: ThemeMode;
   /** When false, hides the free vs Pro table (e.g. manage-subscription flow). */
   showComparison?: boolean;
+  /** When false, hides the highlight pitch card (e.g. when shown above plans). */
+  showHighlight?: boolean;
 }
 
 export function FitfoProExplainer({
   pitch,
   themeMode = "dark",
   showComparison = true,
+  showHighlight = true,
 }: FitfoProExplainerProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
 
   return (
     <View style={styles.root}>
-      {pitch.highlightTitle && pitch.highlightBody ? (
+      {showHighlight && pitch.highlightTitle && pitch.highlightBody ? (
         <View style={styles.highlightCard}>
           <Text style={styles.highlightTitle}>{pitch.highlightTitle}</Text>
           <Text style={styles.highlightBody}>{pitch.highlightBody}</Text>

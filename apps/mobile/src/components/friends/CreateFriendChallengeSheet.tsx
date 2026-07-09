@@ -135,12 +135,40 @@ export function CreateFriendChallengeSheet({
   return (
     <Modal animationType="slide" onRequestClose={onDismiss} transparent visible={visible}>
       <View style={styles.backdrop}>
-        <Pressable accessibilityRole="button" onPress={onDismiss} style={styles.backdropTap} />
+        <Pressable
+          accessibilityLabel="Close"
+          accessibilityRole="button"
+          onPress={onDismiss}
+          style={styles.backdropTap}
+        />
         <View style={styles.sheet}>
           <View style={styles.handle} />
-          <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-            <Text style={styles.eyebrow}>FRIEND CHALLENGE</Text>
-            <Text style={styles.title}>Challenge a friend</Text>
+
+          <View style={styles.header}>
+            <View style={styles.headerText}>
+              <Text style={styles.eyebrow}>FRIEND CHALLENGE</Text>
+              <Text style={styles.title}>Challenge a friend</Text>
+            </View>
+            <Pressable
+              accessibilityLabel="Close"
+              accessibilityRole="button"
+              hitSlop={10}
+              onPress={onDismiss}
+              style={({ pressed }) => [
+                styles.closeButton,
+                pressed ? styles.closeButtonPressed : null,
+              ]}
+            >
+              <Ionicons color={theme.colors.textSecondary} name="close" size={20} />
+            </Pressable>
+          </View>
+
+          <ScrollView
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            style={styles.scroll}
+          >
             <Text style={styles.body}>
               {remainingSends == null
                 ? "Pro members can send unlimited challenges."
@@ -179,22 +207,33 @@ export function CreateFriendChallengeSheet({
             </View>
 
             <Text style={styles.sectionLabel}>Challenge type</Text>
-            {presets.map((preset) => {
-              const selected =
-                preset.type === selectedType &&
-                (preset.type === "workout_count_week" ||
-                  preset.exerciseName === exerciseName);
-              return (
-                <Pressable
-                  key={preset.key}
-                  onPress={() => applyPreset(preset)}
-                  style={[styles.presetCard, selected ? styles.presetCardActive : null]}
-                >
-                  <Text style={styles.presetTitle}>{preset.label}</Text>
-                  <Text style={styles.presetBody}>{preset.description}</Text>
-                </Pressable>
-              );
-            })}
+            <View style={styles.presetList}>
+              {presets.map((preset) => {
+                const selected =
+                  preset.type === selectedType &&
+                  (preset.type === "workout_count_week" ||
+                    preset.exerciseName === exerciseName);
+                return (
+                  <Pressable
+                    key={preset.key}
+                    onPress={() => applyPreset(preset)}
+                    style={[styles.presetCard, selected ? styles.presetCardActive : null]}
+                  >
+                    <View style={styles.presetTextWrap}>
+                      <Text style={styles.presetTitle}>{preset.label}</Text>
+                      <Text style={styles.presetBody}>{preset.description}</Text>
+                    </View>
+                    <View
+                      style={[styles.radio, selected ? styles.radioActive : null]}
+                    >
+                      {selected ? (
+                        <Ionicons color="#FFFFFF" name="checkmark" size={13} />
+                      ) : null}
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
 
             {selectedType !== "workout_count_week" ? (
               <>
@@ -247,7 +286,9 @@ export function CreateFriendChallengeSheet({
             />
 
             {error ? <Text style={styles.error}>{error}</Text> : null}
+          </ScrollView>
 
+          <View style={styles.footer}>
             <Pressable
               disabled={isSubmitting}
               onPress={() => void handleSubmit()}
@@ -257,7 +298,7 @@ export function CreateFriendChallengeSheet({
                 !canSendMore ? styles.primaryButtonLocked : null,
               ]}
             >
-              <Ionicons color="#FFFFFF" name={canSendMore ? "flash-outline" : "lock-closed"} size={16} />
+              <Ionicons color="#FFFFFF" name={canSendMore ? "flash" : "lock-closed"} size={16} />
               <Text style={styles.primaryButtonText}>
                 {isSubmitting
                   ? "Sending..."
@@ -266,7 +307,7 @@ export function CreateFriendChallengeSheet({
                     : "Unlock with Pro"}
               </Text>
             </Pressable>
-          </ScrollView>
+          </View>
         </View>
       </View>
     </Modal>
@@ -301,9 +342,36 @@ const createStyles = (
       backgroundColor: theme.colors.borderSoft,
       marginBottom: 12,
     },
+    header: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      justifyContent: "space-between",
+      paddingHorizontal: 20,
+      paddingBottom: 12,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: theme.colors.borderSoft,
+      gap: 12,
+    },
+    headerText: {
+      flex: 1,
+      gap: 4,
+    },
+    closeButton: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.surface,
+    },
+    closeButtonPressed: { opacity: 0.7 },
+    scroll: {
+      flexShrink: 1,
+    },
     content: {
       paddingHorizontal: 20,
-      paddingBottom: Math.max(bottomInset, 20) + 12,
+      paddingTop: 14,
+      paddingBottom: 16,
       gap: 10,
     },
     eyebrow: {
@@ -314,20 +382,21 @@ const createStyles = (
     },
     title: {
       color: theme.colors.textPrimary,
-      fontSize: 24,
+      fontSize: 22,
       fontWeight: "700",
+      letterSpacing: -0.3,
     },
     body: {
       color: theme.colors.textSecondary,
       fontSize: 14,
       lineHeight: 20,
-      marginBottom: 4,
     },
     sectionLabel: {
       color: theme.colors.textPrimary,
-      fontSize: 14,
+      fontSize: 13,
       fontWeight: "700",
-      marginTop: 6,
+      letterSpacing: -0.1,
+      marginTop: 8,
     },
     friendList: {
       flexDirection: "row",
@@ -358,16 +427,26 @@ const createStyles = (
     friendChipTextActive: {
       color: theme.colors.primary,
     },
+    presetList: {
+      gap: 8,
+    },
     presetCard: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
       borderRadius: 16,
-      padding: 12,
+      padding: 14,
       backgroundColor: theme.colors.surface,
-      gap: 4,
     },
     presetCardActive: {
       borderColor: theme.colors.primary,
+      backgroundColor: `${theme.colors.primary}12`,
+    },
+    presetTextWrap: {
+      flex: 1,
+      gap: 3,
     },
     presetTitle: {
       color: theme.colors.textPrimary,
@@ -378,6 +457,19 @@ const createStyles = (
       color: theme.colors.textSecondary,
       fontSize: 13,
       lineHeight: 18,
+    },
+    radio: {
+      width: 22,
+      height: 22,
+      borderRadius: 11,
+      borderWidth: 1.5,
+      borderColor: theme.colors.borderSoft,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    radioActive: {
+      borderColor: theme.colors.primary,
+      backgroundColor: theme.colors.primary,
     },
     input: {
       borderWidth: 1,
@@ -393,15 +485,21 @@ const createStyles = (
       color: theme.colors.error,
       fontSize: 13,
     },
+    footer: {
+      paddingHorizontal: 20,
+      paddingTop: 12,
+      paddingBottom: Math.max(bottomInset, 16),
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: theme.colors.borderSoft,
+    },
     primaryButton: {
-      marginTop: 8,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
       gap: 8,
       backgroundColor: theme.colors.primary,
       borderRadius: 16,
-      paddingVertical: 14,
+      paddingVertical: 15,
     },
     primaryButtonPressed: { opacity: 0.9 },
     primaryButtonLocked: { opacity: 0.85 },

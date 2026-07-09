@@ -42,7 +42,9 @@ export async function POST(request: Request) {
           ? "/admin/vc-outreach/contacts"
           : action === "cancel"
             ? "/admin/vc-outreach/cancel"
-            : "/admin/vc-outreach/send";
+            : action === "autopilot"
+              ? "/admin/vc-outreach/autopilot"
+              : "/admin/vc-outreach/send";
   return proxyAdminApi(path, { method: "POST", body });
 }
 

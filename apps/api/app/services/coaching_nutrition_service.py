@@ -22,6 +22,11 @@ from app.data.nutrition_staples import NUTRITION_STAPLES
 
 _LOG = logging.getLogger(__name__)
 
+
+def _today_iso() -> str:
+    """Current UTC date as an ISO ``YYYY-MM-DD`` string."""
+    return datetime.now(timezone.utc).date().isoformat()
+
 # nutrition_support values that mean "build me recipes", not just macro targets.
 _MEAL_PLAN_OPT_INS = frozenset({"nutrition_plan"})
 _DEFAULT_MEALS_PER_DAY = 3

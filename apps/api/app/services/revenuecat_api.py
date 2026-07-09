@@ -267,3 +267,104 @@ def fetch_admin_subscription_snapshot_result(
     if snapshot is None:
         return None, "No subscription entitlements found in RevenueCat"
     return snapshot, None
+
+
+def _backfill_subscription_state(
+    user_id: str,
+    *,
+    pro: Mapping[str, Any],
+    subscriber: Mapping[str, Any],
+    expires_at: Optional[datetime],
+) -> None:
+    """Mirror an authoritative active-Pro RC entitlement into subscription_state.
+
+    Best-effort: any failure is logged and swallowed. Writing the row here means
+    the slow REST lookup only happens once — subsequent local Pro checks (and the
+    trial/conversion scheduler) see the entitlement without hitting RevenueCat.
+    """
+    try:
+        product_id = (
+            pro.get("product_identifier")
+            if isinstance(pro.get("product_identifier"), str)
+            else None
+        )
+        _, subscription = _pick_subscription(subscriber, product_id=product_id)
+        period_type = (
+            str(subscription.get("period_type")).strip().lower()
+            if isinstance(subscription.get("period_type"), str)
+            else None
+        )
+        is_trial = period_type == "trial"
+        expires_iso = expires_at.isoformat() if expires_at else None
+        fields: dict[str, Any] = {
+            "revenuecat_app_user_id": user_id,
+            "entitlement_id": FITFO_PRO_ENTITLEMENT,
+            "product_id": product_id,
+            "status": (
+                subscription_state.STATUS_TRIALING
+                if is_trial
+                else subscription_state.STATUS_ACTIVE
+            ),
+            "period_type": (
+                subscription_state.PERIOD_TRIAL
+                if is_trial
+                else subscription_state.PERIOD_NORMAL
+            ),
+            "is_family_share": False,
+            "last_event_type": "REST_API_BACKFILL",
+            "last_event_at": datetime.now(tz=timezone.utc).isoformat(),
+        }
+        if is_trial:
+            fields["trial_end_at"] = expires_iso
+        else:
+            fields["current_period_end_at"] = expires_iso
+        subscription_state.upsert_subscription_state(
+            user_id,
+            original_app_user_id=user_id,
+            fields=fields,
+        )
+    except Exception:
+        _LOG.warning(
+            "Failed to backfill subscription_state from RC REST for user=%s",
+            user_id,
+            exc_info=True,
+        )
+
+
+def sync_pro_from_rest(user_id: str) -> bool:
+    """Authoritatively check RevenueCat for an active Fitfo Pro entitlement.
+
+    Fallback for when the local ``subscription_state`` mirror lags behind a real
+    purchase (e.g. the RC webhook hasn't been delivered/processed yet), which
+    otherwise wrongly blocks a paying user from Pro-gated features. When RC
+    reports the user currently holds the ``pro`` entitlement, the local mirror is
+    backfilled so later checks are fast. Returns ``True`` only when RevenueCat —
+    the source of truth — confirms active Pro; the client cannot spoof this.
+    """
+    if not user_id or not is_configured():
+        return False
+    payload, error = fetch_subscriber(user_id)
+    if error or not isinstance(payload, dict):
+        return False
+    subscriber = payload.get("subscriber")
+    if not isinstance(subscriber, Mapping):
+        return False
+    entitlements = subscriber.get("entitlements")
+    pro = (
+        entitlements.get(FITFO_PRO_ENTITLEMENT)
+        if isinstance(entitlements, Mapping)
+        else None
+    )
+    if not isinstance(pro, Mapping):
+        return False
+    now = datetime.now(tz=timezone.utc)
+    expires_at = _parse_dt(pro.get("expires_date"))
+    # RC keeps a granted entitlement in the map with a null (lifetime) or future
+    # expiry; a past expiry means it has lapsed.
+    is_active = expires_at is None or expires_at > now
+    if not is_active:
+        return False
+    _backfill_subscription_state(
+        user_id, pro=pro, subscriber=subscriber, expires_at=expires_at
+    )
+    return True

@@ -293,11 +293,30 @@ def start_scheduler() -> None:
         coalesce=True,
         misfire_grace_time=600,
     )
+    sched.add_job(
+        _vc_outreach_autopilot_tick,
+        trigger="interval",
+        minutes=30,
+        id="vc_outreach_autopilot",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=600,
+    )
     sched.start()
     _scheduler = sched
     _LOG.info(
-        "notification scheduler started (pre_charge=15m, converted=5m, plans=5m, engagement=30m)"
+        "notification scheduler started (pre_charge=15m, converted=5m, plans=5m, engagement=30m, vc_autopilot=30m)"
     )
+
+
+def _vc_outreach_autopilot_tick() -> None:
+    """Resume the VC outreach autopilot (no-op unless it was turned on)."""
+    from app.services import vc_outreach
+
+    try:
+        vc_outreach.autopilot_tick()
+    except Exception:
+        _LOG.exception("VC outreach autopilot tick failed")
 
 
 def shutdown_scheduler() -> None:

@@ -126,6 +126,92 @@ def test_fetch_admin_subscription_snapshot_uses_secret_key(
     assert captured["headers"]["Authorization"] == "Bearer sk_test"
 
 
+def test_sync_pro_from_rest_active_backfills_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(revenuecat_api, "is_configured", lambda: True)
+    monkeypatch.setattr(
+        revenuecat_api,
+        "fetch_subscriber",
+        lambda app_user_id: (
+            {
+                "subscriber": {
+                    "entitlements": {
+                        "pro": {
+                            "expires_date": "2099-01-01T00:00:00Z",
+                            "product_identifier": "fitfo_premium_annual",
+                        }
+                    },
+                    "subscriptions": {
+                        "fitfo_premium_annual": {
+                            "expires_date": "2099-01-01T00:00:00Z",
+                            "period_type": "normal",
+                        }
+                    },
+                }
+            },
+            None,
+        ),
+    )
+
+    captured: dict[str, Any] = {}
+
+    def _fake_upsert(user_id: str, *, original_app_user_id: Any, fields: Any) -> dict:
+        captured["user_id"] = user_id
+        captured["fields"] = fields
+        return {"id": "row-1"}
+
+    monkeypatch.setattr(
+        revenuecat_api.subscription_state,
+        "upsert_subscription_state",
+        _fake_upsert,
+    )
+
+    assert revenuecat_api.sync_pro_from_rest("user-a") is True
+    assert captured["user_id"] == "user-a"
+    assert captured["fields"]["entitlement_id"] == "pro"
+    assert captured["fields"]["status"] == revenuecat_api.subscription_state.STATUS_ACTIVE
+    assert captured["fields"]["is_family_share"] is False
+
+
+def test_sync_pro_from_rest_expired_returns_false(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(revenuecat_api, "is_configured", lambda: True)
+    monkeypatch.setattr(
+        revenuecat_api,
+        "fetch_subscriber",
+        lambda app_user_id: (
+            {
+                "subscriber": {
+                    "entitlements": {
+                        "pro": {"expires_date": "2000-01-01T00:00:00Z"}
+                    }
+                }
+            },
+            None,
+        ),
+    )
+
+    def _fail_upsert(*args: Any, **kwargs: Any) -> dict:
+        raise AssertionError("expired entitlement must not backfill")
+
+    monkeypatch.setattr(
+        revenuecat_api.subscription_state,
+        "upsert_subscription_state",
+        _fail_upsert,
+    )
+
+    assert revenuecat_api.sync_pro_from_rest("user-a") is False
+
+
+def test_sync_pro_from_rest_not_configured_returns_false(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(revenuecat_api, "is_configured", lambda: False)
+    assert revenuecat_api.sync_pro_from_rest("user-a") is False
+
+
 def test_enrich_subscription_from_revenuecat_api_merges_unknown_rows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

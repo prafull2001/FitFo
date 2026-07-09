@@ -778,6 +778,14 @@ export interface ActiveSetPreview {
   weightUnit?: "lb" | "kg";
   /** When true, this set was inserted by the warm-up calculator. */
   isWarmup?: boolean;
+  /**
+   * Body side for unilateral (single-arm / single-leg) exercises. Unset for
+   * normal bilateral sets. When present, each working set is split into a
+   * `left` and `right` row so the athlete can log — and later review — how each
+   * limb progresses independently. Persisted straight into the completed
+   * workout JSON (no schema change needed).
+   */
+  side?: "left" | "right" | null;
 }
 
 export interface ActiveExercisePreview {
@@ -792,6 +800,11 @@ export interface ActiveExercisePreview {
   isCustom?: boolean;
   /** Muscle group chosen when creating a local custom exercise. */
   customMuscleGroup?: string | null;
+  /**
+   * True for unilateral movements (single-arm/leg). Drives per-side set rows
+   * and add/remove-set behavior (sets are added/removed as left+right pairs).
+   */
+  isUnilateral?: boolean;
 }
 
 export interface ActiveSessionPreview {

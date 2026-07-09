@@ -188,6 +188,18 @@ export default function WorkoutSetCard({
   const hasNextSet = setIndexInExercise < totalSets - 1;
   const prText = getPersonalRecordText(lastLiftLabel, personalRecordLabel);
 
+  // Unilateral sets are logged as left/right pairs (Set 1 L, Set 1 R, Set 2 L…).
+  // Show the per-side round + a LEFT/RIGHT badge so each limb reads clearly.
+  const currentSide = set.side ?? null;
+  const perSideTotal = currentSide
+    ? Math.max(1, Math.ceil(totalSets / 2))
+    : totalSets;
+  const roundNumber = currentSide
+    ? Math.floor(setIndexInExercise / 2) + 1
+    : setIndexInExercise + 1;
+  const sideBadgeText =
+    currentSide === "left" ? "LEFT" : currentSide === "right" ? "RIGHT" : null;
+
   const handleBackPress = () => {
     Keyboard.dismiss();
     onBack();
@@ -292,12 +304,28 @@ export default function WorkoutSetCard({
             {/* Set pill + dots + +/− buttons */}
             <View style={styles.setRow}>
               <View style={styles.setRowTop}>
-                <View style={styles.setPill}>
-                  <Text style={styles.setPillText}>
-                    {set.isWarmup
-                      ? `WARM-UP ${setIndexInExercise + 1}`
-                      : `SET ${setIndexInExercise + 1} OF ${totalSets}`}
-                  </Text>
+                <View style={styles.setPillRow}>
+                  <View style={styles.setPill}>
+                    <Text style={styles.setPillText}>
+                      {set.isWarmup
+                        ? `WARM-UP ${setIndexInExercise + 1}`
+                        : `SET ${roundNumber} OF ${perSideTotal}`}
+                    </Text>
+                  </View>
+                  {sideBadgeText && !set.isWarmup ? (
+                    <View
+                      style={[
+                        styles.sideBadge,
+                        currentSide === "left"
+                          ? styles.sideBadgeLeft
+                          : styles.sideBadgeRight,
+                      ]}
+                    >
+                      <Text style={styles.sideBadgeText} translate={false}>
+                        {sideBadgeText}
+                      </Text>
+                    </View>
+                  ) : null}
                 </View>
                 <View style={styles.setCountBtns}>
                   <Pressable
@@ -758,6 +786,11 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 12,
   },
+  setPillRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
   setPill: {
     alignSelf: "flex-start",
     backgroundColor: C.primary,
@@ -770,6 +803,26 @@ const styles = StyleSheet.create({
     fontSize: 12,
     letterSpacing: 0.2,
     color: "#fff",
+  },
+  sideBadge: {
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderWidth: 1,
+  },
+  sideBadgeLeft: {
+    backgroundColor: "rgba(80, 160, 255, 0.16)",
+    borderColor: "rgba(80, 160, 255, 0.5)",
+  },
+  sideBadgeRight: {
+    backgroundColor: "rgba(255, 160, 80, 0.16)",
+    borderColor: "rgba(255, 160, 80, 0.5)",
+  },
+  sideBadgeText: {
+    fontFamily: F.bold,
+    fontSize: 11,
+    letterSpacing: 0.6,
+    color: C.textPrimary,
   },
   dots: {
     flexDirection: "row",

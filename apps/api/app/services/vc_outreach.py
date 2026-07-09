@@ -25,6 +25,9 @@ _DATA_PATH = Path(__file__).resolve().parents[2] / "data" / "vc_investor_list.js
 _SENT_LOG_PATH = Path(__file__).resolve().parents[2] / "data" / "vc_outreach_sent.json"
 _SEND_STATE_PATH = Path(__file__).resolve().parents[2] / "data" / "vc_outreach_send_state.json"
 _CANCEL_PATH = Path(__file__).resolve().parents[2] / "data" / "vc_outreach_cancel.flag"
+_AUTOPILOT_STATE_PATH = (
+    Path(__file__).resolve().parents[2] / "data" / "vc_outreach_autopilot.json"
+)
 
 # Deliverability-first send pacing (override via env on the API).
 DEFAULT_DAILY_CAP = 100
@@ -42,7 +45,7 @@ NIRVAAN_SENDER = "Nirv <nirv@fitfo.app>"
 DEFAULT_OUTREACH_SENDERS = (ARJUN_SENDER, NIRVAAN_SENDER)
 _LOGO_URL = "https://www.fitfo.app/assets/Fitfo-VectorTrace-1024.png"
 _SITE_URL = "https://fitfo.app"
-TEMPLATE_VERSION = 17
+TEMPLATE_VERSION = 18
 
 # ---------------------------------------------------------------------------
 # Segments: every contact belongs to one bucket. Targets mirror the raise plan
@@ -171,27 +174,6 @@ def _normalize_segment(value: Any) -> str:
 def _normalize_status(value: Any) -> str:
     status = str(value or "").strip().lower()
     return status if status in PIPELINE_STATUSES else ""
-
-# Apollo fund keywords that overlap with what FitFo is; used to write the
-# "why you" line. Order = preference when a fund matches several.
-_FOCUS_TERMS = (
-    "creator economy",
-    "consumer marketplace",
-    "marketplace",
-    "fitness",
-    "health and wellness",
-    "wellness",
-    "health",
-    "consumer",
-    "creator",
-    "sports",
-    "b2c",
-    "mobile",
-    "pre-seed",
-    "seed",
-    "early stage",
-)
-
 
 @dataclass(frozen=True)
 class OutreachMetrics:
@@ -760,6 +742,9 @@ def _spread_by_domain(contacts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     random.shuffle(domains)
     ordered: list[dict[str, Any]] = []
     while domains:
+        # Biggest buckets first each round, so a firm with extra contacts never
+        # ends up back-to-back at the tail of the queue.
+        domains.sort(key=lambda d: len(buckets[d]), reverse=True)
         next_domains: list[str] = []
         for domain in domains:
             bucket = buckets[domain]
@@ -844,106 +829,11 @@ def _sleep_between_sends(min_delay: float, max_delay: float) -> None:
     time.sleep(delay)
 
 
-def _format_usd(amount: int) -> str:
-    if amount >= 1_000_000:
-        return f"${amount / 1_000_000:.1f}M"
-    if amount >= 1_000:
-        rounded = amount / 1_000
-        label = f"${int(rounded)}K" if rounded == int(rounded) else f"${rounded:.0f}K"
-        return label.replace(".0K", "K")
-    return f"${amount:,}"
-
-
-def _fund_label(fund_name: str) -> str:
-    return str(fund_name or "").strip()
-
-
-def _fund_focus(contact: Optional[dict[str, Any]]) -> str:
-    """Best-matching focus areas from the fund's Apollo keywords, or ''."""
-    if not contact:
-        return ""
-    keywords = contact.get("fund_keywords") or []
-    if not isinstance(keywords, list):
-        return ""
-    lowered = [str(k).strip().lower() for k in keywords if str(k).strip()]
-    hits: list[str] = []
-    for term in _FOCUS_TERMS:
-        match = next((kw for kw in lowered if term in kw and kw not in hits), None)
-        if match:
-            hits.append(match)
-        if len(hits) == 2:
-            break
-    return " and ".join(hits)
-
-
-def _fit_line(contact: Optional[dict[str, Any]], fund_name: str) -> str:
-    """Personalized fit line; omits fund name when we don't have one."""
-    fund = _fund_label(fund_name)
-    focus = _fund_focus(contact)
-    segment = _normalize_segment((contact or {}).get("segment"))
-    if segment == SEGMENT_WARM:
-        return (
-            "We're keeping room on the pre-seed for angels and operators who can "
-            "help hands-on, and I'd love to get you in early."
-        )
-    if not fund:
-        if segment == SEGMENT_BRAND:
-            if focus:
-                return (
-                    "This is likely earlier than you usually go in, but given your "
-                    f"work in {focus} I wanted to be on your radar before our seed."
-                )
-            return (
-                "This is likely earlier than you usually go in, but I wanted to "
-                "be on your radar before our seed."
-            )
-        if segment == SEGMENT_MICRO:
-            if focus:
-                return (
-                    "We thought you could be a strong fit for a first check given "
-                    f"your focus on {focus}."
-                )
-            return "We thought you could be a strong fit for a first check at this stage."
-        if focus:
-            return f"You came to mind given your work in {focus}."
-        return "You came to mind given your consumer marketplace work."
-    if segment == SEGMENT_BRAND:
-        if focus:
-            return (
-                f"This is likely earlier than {fund} usually goes in, but given your "
-                f"work in {focus} I wanted to be on your radar before our seed."
-            )
-        return (
-            f"This is likely earlier than {fund} usually goes in, but I wanted to "
-            f"be on your radar before our seed."
-        )
-    if segment == SEGMENT_MICRO:
-        if focus:
-            return (
-                f"We thought {fund} could be a strong fit for a first check given "
-                f"your focus on {focus}."
-            )
-        return f"We thought {fund} could be a strong fit for a first check at this stage."
-    if focus:
-        return f"{fund} came to mind given your work in {focus}."
-    return f"{fund} came to mind given your consumer marketplace work."
-
-
 def _sender_intro(from_email: Optional[str] = None) -> tuple[str, str]:
     """Return (intro sentence, sign-off name) matching the outbound From address."""
     if _sender_address(from_email or "") == "nirv@fitfo.app":
         return ("I'm Nirv, CEO of FitFo.", "Nirv")
     return ("I'm Arjun, cofounder/CTO of FitFo.", "Arjun")
-
-
-def _outreach_bcc(from_email: str) -> Optional[str]:
-    """BCC the other founder so both stay in the loop without Gmail threading CC copies."""
-    addr = _sender_address(from_email)
-    if addr == "arjun@fitfo.app":
-        return "nirv@fitfo.app"
-    if addr == "nirv@fitfo.app":
-        return "arjun@fitfo.app"
-    return DEFAULT_REPLY_TO
 
 
 def request_outreach_cancel() -> None:
@@ -962,10 +852,7 @@ def is_outreach_cancelled() -> bool:
 
 
 def build_subject(metrics: OutreachMetrics, *, first_name: str = "") -> str:
-    base = (
-        f"FitFo: {_format_usd(metrics.arr_usd)}+ ARR in {metrics.weeks_live} weeks, "
-        f"pre-seed open now (0 CAC)"
-    )
+    base = "FitFo update: $500K committed, $1.5M left in our $2M pre-seed"
     name = first_name.strip()
     if name:
         return f"{base} - {name}"
@@ -981,6 +868,7 @@ def _send_outreach_email(
     reply_to: str,
     from_email: str,
 ) -> None:
+    # No CC/BCC for now: each investor gets a clean one-to-one email.
     email_send.send_email(
         to=to,
         subject=subject,
@@ -988,7 +876,6 @@ def _send_outreach_email(
         text=text,
         from_email=from_email,
         reply_to=reply_to.strip() or DEFAULT_REPLY_TO,
-        bcc=_outreach_bcc(from_email),
         headers={"X-Entity-Ref-ID": str(uuid.uuid4())},
     )
 
@@ -1002,12 +889,7 @@ def build_investor_email_html(
     from_email: Optional[str] = None,
 ) -> str:
     name = html_lib.escape(first_name.strip() or "there")
-    fit = html_lib.escape(_fit_line(contact, fund_name))
-    arr_label = html_lib.escape(_format_usd(metrics.arr_usd))
-    accounts_label = html_lib.escape(f"{metrics.accounts:,}+")
-    weeks = metrics.weeks_live
-    intro, signoff = _sender_intro(from_email)
-    intro = html_lib.escape(intro)
+    _intro, signoff = _sender_intro(from_email)
     signoff = html_lib.escape(signoff)
 
     return f"""<!DOCTYPE html>
@@ -1021,22 +903,27 @@ def build_investor_email_html(
       </a>
     </p>
     <p style="margin:0 0 16px;">Hey {name},</p>
-    <p style="margin:0 0 16px;">{intro}</p>
     <p style="margin:0 0 16px;">
-      Creators have great content but nothing structured to sell. We give them one place
-      to launch coaching, programs, and training, and fans get personalized AI content
-      in the app.
+      Quick update on FitFo. We just received a <strong>$500K commitment</strong> from a
+      strategic operator/investor with deep consumer brand experience.
     </p>
     <p style="margin:0 0 16px;">
-      We launched {weeks} weeks ago. <strong>{arr_label}+ ARR</strong>,
-      <strong>{accounts_label} accounts</strong>, <strong>$0 CAC</strong>,
-      <strong>$0 marketing spend</strong>. Opening pre-seed now and talking to angels
-      and early-stage funds over the <strong>next two weeks</strong>.
+      We are now raising a <strong>$2M pre-seed</strong> and have
+      <strong>$1.5M remaining</strong>. The plan is to close quickly so we can stay focused
+      on scaling creator-led coaching, improving the AI workout/programming layer, and
+      expanding our creator pipeline.
     </p>
-    <p style="margin:0 0 16px;">
-      {fit}
+    <p style="margin:0 0 8px;">Current traction:</p>
+    <ul style="margin:0 0 16px;padding-left:22px;">
+      <li style="margin:0 0 6px;"><strong>$100K+ ARR</strong> in ~6 weeks</li>
+      <li style="margin:0 0 6px;"><strong>20K+ users</strong></li>
+      <li style="margin:0 0 6px;"><strong>$0 CAC</strong> to date</li>
+      <li style="margin:0 0 6px;">Creator-led launches are already converting audiences into paid coaching/programs</li>
+      <li style="margin:0;">Early creator roster has <strong>2M+ combined reach</strong></li>
+    </ul>
+    <p style="margin:0 0 20px;">
+      Would love to get you the updated deck and see if it makes sense to talk this week.
     </p>
-    <p style="margin:0 0 20px;">Open to a 20-minute call in the next two weeks?</p>
     <p style="margin:0 0 4px;">Best,</p>
     <p style="margin:0;">{signoff}</p>
     <p style="margin:16px 0 0;font-size:14px;color:#666666;">
@@ -1056,23 +943,22 @@ def build_investor_email_text(
     from_email: Optional[str] = None,
 ) -> str:
     name = first_name.strip() or "there"
-    fit = _fit_line(contact, fund_name)
-    arr_label = _format_usd(metrics.arr_usd)
-    accounts_label = f"{metrics.accounts:,}+"
-    weeks = metrics.weeks_live
-    intro, signoff = _sender_intro(from_email)
+    _intro, signoff = _sender_intro(from_email)
 
     return (
         f"Hey {name},\n\n"
-        f"{intro}\n\n"
-        f"Creators have great content but nothing structured to sell. We give them one place "
-        f"to launch coaching, programs, and training, and fans get personalized AI content "
-        f"in the app.\n\n"
-        f"We launched {weeks} weeks ago. {arr_label}+ ARR, {accounts_label} accounts, "
-        f"$0 CAC, $0 marketing spend. Opening pre-seed now and talking to angels and "
-        f"early-stage funds over the next two weeks.\n\n"
-        f"{fit}\n\n"
-        f"Open to a 20-minute call in the next two weeks?\n\n"
+        f"Quick update on FitFo. We just received a $500K commitment from a strategic "
+        f"operator/investor with deep consumer brand experience.\n\n"
+        f"We are now raising a $2M pre-seed and have $1.5M remaining. The plan is to "
+        f"close quickly so we can stay focused on scaling creator-led coaching, improving "
+        f"the AI workout/programming layer, and expanding our creator pipeline.\n\n"
+        f"Current traction:\n"
+        f"- $100K+ ARR in ~6 weeks\n"
+        f"- 20K+ users\n"
+        f"- $0 CAC to date\n"
+        f"- Creator-led launches are already converting audiences into paid coaching/programs\n"
+        f"- Early creator roster has 2M+ combined reach\n\n"
+        f"Would love to get you the updated deck and see if it makes sense to talk this week.\n\n"
         f"Best,\n"
         f"{signoff}\n"
         f"fitfo.app\n"
@@ -1147,6 +1033,7 @@ def get_outreach_status() -> dict[str, Any]:
         ),
         "send_plan": get_send_plan_status(),
         "cancel_requested": is_outreach_cancelled(),
+        "autopilot": get_autopilot_status(),
     }
 
 
@@ -1260,3 +1147,196 @@ def run_outreach_blast(
     if result.skipped == 0:
         result.skipped = result.deferred
     return result
+
+
+# ---------------------------------------------------------------------------
+# Autopilot: one button sends the update email to every investor in the list,
+# scrapes more leads from Apollo when the list runs dry, and keeps going
+# (respecting the daily cap) until there is nobody left to email.
+# ---------------------------------------------------------------------------
+
+# A live autopilot run touches its state after every batch; a batch is at most
+# batch_cap sends at max_delay spacing (~40 min), so beyond this it's dead.
+_AUTOPILOT_STALE_SEC = 60 * 60
+
+# How many leads each Apollo scrape round asks for, per track.
+_AUTOPILOT_SCRAPE_LIMIT = 100
+
+# Track A: VC funds that can write $250K-$750K checks (micro / pre-seed / seed).
+# Track B: strategic angels and operators (creator economy, fitness, consumer,
+# marketplace, AI, brand) for $25K-$100K checks.
+_AUTOPILOT_SCRAPE_SEGMENTS = (SEGMENT_MICRO, SEGMENT_CREATOR, SEGMENT_WARM)
+
+
+def _load_autopilot_state() -> dict[str, Any]:
+    if not _AUTOPILOT_STATE_PATH.is_file():
+        return {}
+    try:
+        data = json.loads(_AUTOPILOT_STATE_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (json.JSONDecodeError, OSError):
+        return {}
+
+
+def _save_autopilot_state(state: dict[str, Any]) -> None:
+    state["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    state["updated_epoch"] = time.time()
+    _AUTOPILOT_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    _AUTOPILOT_STATE_PATH.write_text(json.dumps(state, indent=2), encoding="utf-8")
+
+
+def enable_autopilot() -> dict[str, Any]:
+    state = _load_autopilot_state()
+    if not state.get("enabled"):
+        state = {
+            "enabled": True,
+            "phase": "running",
+            "started_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            "sent_total": 0,
+            "scraped_total": 0,
+            "note": "starting",
+            "finished_reason": None,
+        }
+    _save_autopilot_state(state)
+    return state
+
+
+def disable_autopilot(reason: str = "stopped") -> None:
+    state = _load_autopilot_state()
+    state["enabled"] = False
+    state["phase"] = "idle"
+    state["finished_reason"] = reason
+    state["note"] = reason
+    _save_autopilot_state(state)
+
+
+def _autopilot_active() -> bool:
+    """True while a run is (probably) still working through a batch."""
+    state = _load_autopilot_state()
+    if not state.get("enabled") or state.get("phase") != "running":
+        return False
+    try:
+        age = time.time() - float(state.get("updated_epoch") or 0)
+    except (TypeError, ValueError):
+        return False
+    return age < _AUTOPILOT_STALE_SEC
+
+
+def get_autopilot_status() -> dict[str, Any]:
+    state = _load_autopilot_state()
+    return {
+        "enabled": bool(state.get("enabled")),
+        "running": _autopilot_active(),
+        "phase": str(state.get("phase") or "idle"),
+        "note": str(state.get("note") or ""),
+        "finished_reason": state.get("finished_reason"),
+        "sent_total": int(state.get("sent_total") or 0),
+        "scraped_total": int(state.get("scraped_total") or 0),
+        "started_at": str(state.get("started_at") or ""),
+        "updated_at": str(state.get("updated_at") or ""),
+    }
+
+
+def _autopilot_scrape() -> int:
+    """One scrape round across both tracks. Returns leads added."""
+    from app.services.apollo_investors import apollo_configured, run_apollo_import
+
+    if not apollo_configured():
+        _LOG.warning("Autopilot: Apollo is not configured; cannot scrape more leads.")
+        return 0
+    added = 0
+    for segment in _AUTOPILOT_SCRAPE_SEGMENTS:
+        if is_outreach_cancelled():
+            break
+        try:
+            result = run_apollo_import(
+                limit=_AUTOPILOT_SCRAPE_LIMIT,
+                dry_run=False,
+                mode="general",
+                segment=segment,
+                targets=None,
+            )
+            added += result.added
+            _LOG.info(
+                "Autopilot scrape segment=%s added=%s searched=%s",
+                segment,
+                result.added,
+                result.searched,
+            )
+        except Exception:
+            _LOG.exception("Autopilot scrape failed for segment=%s", segment)
+    return added
+
+
+def run_autopilot_cycle(metrics: Optional[OutreachMetrics] = None) -> None:
+    """Send batches until the daily cap; scrape more leads when the list is empty.
+
+    Runs to one of three outcomes: cancelled, daily cap reached (stays enabled
+    so the scheduler resumes it), or nothing left to send and Apollo has no new
+    leads (autopilot turns itself off).
+    """
+    state = _load_autopilot_state()
+    if not state.get("enabled"):
+        return
+    m = metrics or OutreachMetrics()
+
+    def _update(**changes: Any) -> None:
+        current = _load_autopilot_state()
+        current.update(changes)
+        _save_autopilot_state(current)
+
+    while True:
+        state = _load_autopilot_state()
+        if not state.get("enabled"):
+            return
+        if is_outreach_cancelled():
+            disable_autopilot("cancelled")
+            return
+
+        _targets, meta = plan_outreach_send()
+        if int(meta["pending_total"]) <= 0:
+            _update(phase="running", note="scraping more leads")
+            added = _autopilot_scrape()
+            _update(
+                scraped_total=int(
+                    _load_autopilot_state().get("scraped_total") or 0
+                )
+                + added,
+            )
+            if added <= 0:
+                disable_autopilot("all_done")
+                _LOG.info("Autopilot finished: everyone emailed, no new leads found.")
+                return
+            _update(note=f"scraped {added} new leads")
+            continue
+
+        if int(meta["remaining_today"]) <= 0:
+            _update(phase="paused_daily_cap", note="daily cap reached, resuming tomorrow")
+            _LOG.info(
+                "Autopilot paused at daily cap; %s still pending.",
+                meta["pending_total"],
+            )
+            return
+
+        _update(phase="running", note="sending batch")
+        result = run_outreach_blast(metrics=m, dry_run=False)
+        _update(
+            sent_total=int(_load_autopilot_state().get("sent_total") or 0)
+            + result.sent,
+        )
+        if result.sent == 0 and result.failed == 0:
+            # Nothing moved (e.g. cancel mid-batch or sender caps hit); bail
+            # rather than spin. The scheduler tick picks it back up later.
+            _update(phase="paused_daily_cap", note="no send capacity, will retry")
+            return
+
+
+def autopilot_tick(metrics: Optional[OutreachMetrics] = None) -> None:
+    """Scheduler entry point: resume an enabled autopilot that isn't mid-run."""
+    state = _load_autopilot_state()
+    if not state.get("enabled"):
+        return
+    if _autopilot_active():
+        return
+    _LOG.info("Autopilot tick: resuming outreach run.")
+    run_autopilot_cycle(metrics)

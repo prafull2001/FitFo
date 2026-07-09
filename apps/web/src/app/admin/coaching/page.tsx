@@ -17,13 +17,22 @@ import {
 } from "@/components/admin/coachAdminShared";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { CoachActionsMenu } from "@/components/admin/CoachActionsMenu";
+import { CoachApplicationsSection } from "@/components/admin/CoachApplicationsSection";
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return coachAdminApi<T>(path, init);
 }
 
+type CoachingTab = "coaches" | "applications";
+
 export default function AdminCoachingPage() {
   const router = useRouter();
+  const [tab, setTab] = useState<CoachingTab>(() => {
+    if (typeof window === "undefined") return "coaches";
+    return new URLSearchParams(window.location.search).get("tab") === "applications"
+      ? "applications"
+      : "coaches";
+  });
   const [coaches, setCoaches] = useState<CoachSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -291,15 +300,50 @@ export default function AdminCoachingPage() {
 
       <div className="relative mx-auto flex min-h-screen w-full max-w-7xl flex-col px-5 py-8 sm:px-8 lg:px-10">
         <AdminPageHeader
-          title="Coaches"
+          title="Coaching"
           actions={
-            <>
-              <StatPill label="Total" value={loading ? "—" : String(coaches.length)} />
-              <StatPill label="Active" value={loading ? "—" : String(activeCount)} />
-            </>
+            tab === "coaches" ? (
+              <>
+                <StatPill label="Total" value={loading ? "—" : String(coaches.length)} />
+                <StatPill label="Active" value={loading ? "—" : String(activeCount)} />
+              </>
+            ) : undefined
           }
         />
 
+        <div className="mt-6 inline-flex rounded-xl border border-border-soft bg-surface-muted p-1 text-sm font-semibold">
+          {(
+            [
+              { id: "coaches", label: "Coaches" },
+              { id: "applications", label: "Applications" },
+            ] as { id: CoachingTab; label: string }[]
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => {
+                setTab(t.id);
+                const url =
+                  t.id === "applications" ? "/admin/coaching?tab=applications" : "/admin/coaching";
+                window.history.replaceState(null, "", url);
+              }}
+              className={`rounded-lg px-4 py-1.5 transition ${
+                tab === t.id
+                  ? "bg-primary text-black"
+                  : "text-text-secondary hover:text-text-primary"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {tab === "applications" ? (
+          <div className="mt-6 pb-10">
+            <CoachApplicationsSection />
+          </div>
+        ) : (
+          <>
         {(error || success) && (
           <div
             className={`mt-6 rounded-xl border px-4 py-3 text-sm ${
@@ -626,6 +670,8 @@ export default function AdminCoachingPage() {
             </div>
           </section>
         </div>
+          </>
+        )}
       </div>
 
       {passwordTarget ? (

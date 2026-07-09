@@ -42,6 +42,7 @@ from app.routers import (
     document_workouts,
     exercises,
     feedback,
+    fitfo_score,
     friends,
     friend_challenges,
     health,
@@ -145,6 +146,7 @@ app.include_router(coaching_client_chat.router)
 app.include_router(coaching_live.router)
 app.include_router(creator_workouts.router)
 app.include_router(lift_history.router)
+app.include_router(fitfo_score.router)
 app.include_router(leaderboard.router)
 app.include_router(friends.router)
 app.include_router(friend_challenges.router)

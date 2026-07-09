@@ -42,11 +42,14 @@ export function HubPlanCard({
   if (state.kind === "failed") {
     return (
       <View style={[shared.card, shared.cardMuted]}>
-        <View style={s.topRow}>
+        <View style={[s.topRow, s.topRowCentered]}>
           <View style={[s.icon, s.iconMuted]}>
             <Ionicons color={c.primary} name="alert-circle-outline" size={19} />
           </View>
-          <Text style={[s.title, { flex: 1 }]}>Plan needs attention</Text>
+          <View style={s.copy}>
+            <Text style={s.title}>Plan needs attention</Text>
+            <Text style={s.meta}>We couldn't finish building your plan.</Text>
+          </View>
         </View>
       </View>
     );
@@ -169,6 +172,9 @@ function createStyles(mode: ThemeMode) {
       flexDirection: "row",
       alignItems: "flex-start",
       gap: COACHING_PAGE.gap,
+    },
+    topRowCentered: {
+      alignItems: "center",
     },
     copy: { flex: 1, gap: 3, paddingTop: 1 },
     icon: {
