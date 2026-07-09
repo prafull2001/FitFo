@@ -388,15 +388,28 @@ export interface NutritionFoodItem {
   portion_label?: string | null;
 }
 
-export interface NutritionAiParseResult {
-  meal_name: string;
+export interface NutritionAiParsedItem {
+  name: string;
+  brand?: string | null;
+  amount: number;
+  unit: string;
   calories: number;
-  protein_g: number;
-  carbs_g: number;
-  fat_g: number;
-  confidence?: string;
-  tip?: string;
-  source?: string;
+  protein: number;
+  carbs: number;
+  fat: number;
+  confidence: "high" | "medium" | "low";
+  assumptions?: string[];
+}
+
+export interface NutritionAiParseResult {
+  meal_name: string | null;
+  items: NutritionAiParsedItem[];
+  total: {
+    calories: number;
+    protein: number;
+    carbs: number;
+    fat: number;
+  };
 }
 
 export interface ClientNutrition {

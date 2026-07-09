@@ -278,7 +278,6 @@ def get_messages_for_client(
             normalized,
             client_id=client_id if normalized == "direct" else None,
         )
-    messages = coaching_chat_store.to_chat_messages(rows, coach_id=coach_id)
 
     can_post = normalized != "announcement"
     allow_uploads = normalized == "ask"
@@ -293,12 +292,9 @@ def get_messages_for_client(
             muted = True
             muted_until = mute.get("muted_until")
 
-    from app.services.coaching_chat import format_chat_message
+    from app.services.coaching_chat import _finalize_thread_messages
 
-    formatted = coaching_chat_store.attach_like_fields(
-        [format_chat_message(m) for m in messages],
-        profile_id=profile_id,
-    )
+    formatted = _finalize_thread_messages(rows, coach_id, profile_id=profile_id)
     return {
         "room": room,
         "current_user_id": coaching_chat_store.client_author_id(client_id),
@@ -319,6 +315,7 @@ def send_message_for_client(
     media_bytes: Optional[bytes] = None,
     media_filename: Optional[str] = None,
     media_content_type: Optional[str] = None,
+    reply_to_message_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Post a native-chat message as the member."""
     from app.services.coaching_client import ensure_client_for_coach
@@ -370,8 +367,11 @@ def send_message_for_client(
         media_url=media_url,
         media_type=media_content_type if media_url else None,
         media_filename=media_filename if media_url else None,
+        reply_to_message_id=reply_to_message_id,
     )
-    formatted = coaching_chat_store.to_chat_messages([row], coach_id=coach_id)[0]
+    from app.services.coaching_chat import _format_outgoing_message
+
+    formatted = _format_outgoing_message(row, coach_id)
     try:
         from app.services import coaching_chat_notifications
 

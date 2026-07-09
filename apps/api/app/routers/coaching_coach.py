@@ -22,6 +22,7 @@ from app.services import (
     coaching_program_ai,
     coaching_programs,
     coaching_public,
+    coaching_spec_program,
     supabase_db,
 )
 from app.services.coaching_auth import hash_password, require_coach
@@ -151,6 +152,7 @@ class ClientSettingsPatch(BaseModel):
 
 class ClientMessageRequest(BaseModel):
     content: str = Field(..., min_length=1, max_length=4000)
+    reply_to_message_id: Optional[str] = Field(default=None, max_length=64)
 
 
 class CoachSelfUpdateRequest(BaseModel):
@@ -1399,12 +1401,15 @@ async def generate_program(
 ) -> Dict[str, Any]:
     """Generate a full multi-week program from the coach's launch brief.
 
-    The LLM proposes; the service validates every exercise against the catalog
-    and guarantees the requested week/day structure. Returns a draft the coach
-    reviews and edits before publishing — nothing is persisted here.
+    Primary path: the FitFo programming spec engine — split → movement slots →
+    exercise families → weekly validation, fully deterministic. The LLM path
+    remains as a fallback so generation never blocks the coach.
+    Returns a draft the coach reviews and edits before publishing — nothing is
+    persisted here.
     """
     client_context: Optional[str] = None
     client_training_split: Optional[str] = None
+    client_snapshot: Optional[Dict[str, Any]] = None
     if body.client_id:
         deep = coaching_cohort.get_client_deep_dive(coach, body.client_id)
         if deep is None:
@@ -1413,6 +1418,37 @@ async def generate_program(
         onboarding = (deep.get("mobile") or {}).get("onboarding") or {}
         if isinstance(onboarding, dict):
             client_training_split = onboarding.get("training_split")
+        try:
+            client_snapshot = coaching_plan_delivery.build_snapshot_for_client(body.client_id)
+        except Exception:  # noqa: BLE001 — brief-only generation still works
+            client_snapshot = None
+
+    if coaching_spec_program.is_enabled():
+        try:
+            result = coaching_spec_program.generate_program_from_brief(
+                goal=body.goal,
+                days_per_week=body.days_per_week,
+                weeks=body.weeks,
+                split=body.split or client_training_split,
+                equipment=body.equipment,
+                session_length=body.session_length,
+                experience_level=body.experience_level,
+                program_name=body.program_name,
+                client_snapshot=client_snapshot,
+            )
+            return {
+                "name": result["name"],
+                "description": result["description"],
+                "coach_notes": result["coach_notes"],
+                "weeks": result["weeks"],
+                "warnings": result["warnings"],
+                "model": result["model"],
+                "recommended_split": result["recommended_split"],
+                "split_reason": result["split_reason"],
+                "validation": result.get("validation") or {},
+            }
+        except Exception:  # noqa: BLE001 — fall back to the LLM path
+            _LOG.exception("spec engine wizard generation failed; falling back to LLM")
 
     try:
         result = await coaching_program_ai.generate_program(
@@ -1541,12 +1577,20 @@ async def preview_program_ai_edit(
         _LOG.exception("coaching program ai-edit crashed")
         raise HTTPException(status_code=500, detail=f"Could not edit program: {exc}") from exc
 
+    # Spec-level balance checks on the proposed weeks (push/pull, quad/ham) so
+    # edits keep respecting the programming system; purely advisory warnings.
+    spec_warnings: List[str] = []
+    try:
+        spec_warnings = coaching_spec_program.validate_weeks_lite(result.proposed_weeks)
+    except Exception:  # noqa: BLE001 — advisory only, never block the preview
+        _LOG.exception("spec validation of ai-edit preview failed")
+
     return {
         "edit_id": str(uuid.uuid4()),
         "summary": result.summary,
         "proposed_weeks": result.proposed_weeks,
         "diff": result.diff,
-        "warnings": result.warnings,
+        "warnings": list(dict.fromkeys(list(result.warnings) + spec_warnings)),
         "model": result.model,
     }
 
@@ -1945,12 +1989,18 @@ def send_client_message(
     """Send a message to a client's direct thread as the coach."""
     try:
         message = coaching_chat.send_direct_message_for_coach(
-            str(coach["id"]), client_id, content=body.content
+            str(coach["id"]),
+            client_id,
+            content=body.content,
+            reply_to_message_id=body.reply_to_message_id,
         )
         return {"message": message}
     except PermissionError as exc:
         raise HTTPException(status_code=404, detail=str(exc) or "client_not_found") from exc
     except ValueError as exc:
+        detail = str(exc)
+        if detail in {"empty_message", "reply_not_found", "reply_not_in_thread"}:
+            raise HTTPException(status_code=400, detail=detail) from exc
         raise HTTPException(status_code=400, detail=str(exc) or "invalid_message") from exc
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc

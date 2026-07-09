@@ -25,6 +25,7 @@ class OpenRoomRequest(BaseModel):
 
 class SendChatMessageRequest(BaseModel):
     content: str = Field(..., min_length=1, max_length=5000)
+    reply_to_message_id: Optional[str] = Field(default=None, max_length=64)
 
 
 @router.get("/config")
@@ -183,6 +184,15 @@ def _message_payload(message: Dict[str, Any]) -> Dict[str, Any]:
     }
     if author.get("client_id"):
         payload["author"]["client_id"] = str(author["client_id"])
+    reply_to = message.get("reply_to")
+    if isinstance(reply_to, dict) and reply_to.get("id"):
+        payload["reply_to"] = {
+            "id": str(reply_to.get("id") or ""),
+            "content": str(reply_to.get("content") or ""),
+            "author": {
+                "name": (reply_to.get("author") or {}).get("name") or "Member",
+            },
+        }
     return payload
 
 
@@ -232,7 +242,11 @@ def send_message(
     try:
         coaching_entitlements.require_chat_access(profile_id, coach_id, kind=kind)
         message = coaching_client_chat.send_message_for_client(
-            profile_id, coach_id, kind=kind, content=body.content
+            profile_id,
+            coach_id,
+            kind=kind,
+            content=body.content,
+            reply_to_message_id=body.reply_to_message_id,
         )
         return {"message": _message_payload(message)}
     except PermissionError as exc:

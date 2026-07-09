@@ -746,12 +746,20 @@ def _scheduled_items_from_weeks(weeks: list) -> List[Dict[str, Any]]:
     return items
 
 
-# The dynamic program builder is the primary path (no rigid template matching).
-# Template-first and the legacy frequency-template builder remain as fallbacks
-# so generation never blocks delivery.
+# The spec slot engine (FitFo programming spec: split → slots → families →
+# validation) is the primary path. The dynamic builder, template-first, and the
+# legacy frequency-template builder remain as fallbacks so generation never
+# blocks delivery.
+_SPEC_ENGINE_DEFAULT = "1"
 _DYNAMIC_BUILDER_DEFAULT = "1"
 _TEMPLATE_FIRST_DEFAULT = "1"
 _TRUTHY = {"1", "true", "yes", "on"}
+
+
+def _use_spec_engine() -> bool:
+    from app.services import coaching_spec_program
+
+    return coaching_spec_program.is_enabled()
 
 
 def _use_dynamic_builder() -> bool:
@@ -779,12 +787,8 @@ def build_dynamic_program(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], 
     return dyn.build_dynamic_program(snapshot)
 
 
-def build_client_program_context_for_client(client_id: str):
-    """Task 1 entry point: normalized program context straight from a client id.
-
-    Loads the client row + latest intake, rebuilds the context snapshot, and
-    returns the ClientProgramContext that powers all programming decisions.
-    """
+def build_snapshot_for_client(client_id: str) -> Dict[str, Any]:
+    """Rebuild the generation snapshot (client row + latest intake) for a client."""
     rows = (
         get_coaching_supabase()
         .table("coaching_clients")
@@ -802,10 +806,16 @@ def build_client_program_context_for_client(client_id: str):
     if not profile_id:
         raise LookupError("client_not_linked")
     intake = _latest_intake(client_id) or {}
-    snapshot = build_context_snapshot(
-        profile_id=str(profile_id), client=client, intake=intake
-    )
-    return ctp.build_client_program_context(snapshot)
+    return build_context_snapshot(profile_id=str(profile_id), client=client, intake=intake)
+
+
+def build_client_program_context_for_client(client_id: str):
+    """Task 1 entry point: normalized program context straight from a client id.
+
+    Loads the client row + latest intake, rebuilds the context snapshot, and
+    returns the ClientProgramContext that powers all programming decisions.
+    """
+    return ctp.build_client_program_context(build_snapshot_for_client(client_id))
 
 
 def build_template_first_program(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], Dict[str, Any]]:
@@ -842,20 +852,43 @@ def build_template_first_program(snapshot: Mapping[str, Any]) -> tuple[Dict[str,
     return payload, info
 
 
+def build_spec_engine_program(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], Dict[str, Any]]:
+    """Build a program from the FitFo programming spec (primary path).
+
+    Split from the Splits sheet, days from Day Slots, exercises rotated within
+    the slot's allowed families, week validated against the Validation rules.
+    """
+    from app.services import coaching_spec_program as spec_engine
+
+    return spec_engine.build_spec_program(snapshot)
+
+
 def _build_program_payload(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], Dict[str, Any]]:
-    """Generation chain: dynamic builder → template-first → legacy template.
+    """Generation chain: spec engine → dynamic builder → template-first → legacy.
 
     Every fallback is logged and surfaced as a warning so the coach review UI
     can see when a program was not produced by the primary path.
     """
+    spec_warning = ""
+    if _use_spec_engine():
+        try:
+            return build_spec_engine_program(snapshot)
+        except Exception as exc:  # noqa: BLE001 - never block delivery
+            _LOG.exception("spec engine program build failed; falling back")
+            spec_warning = f"spec engine failed: {exc}"
+    else:
+        spec_warning = "spec engine disabled"
     if _use_dynamic_builder():
         try:
-            return build_dynamic_program(snapshot)
+            payload, info = build_dynamic_program(snapshot)
+            if spec_warning:
+                info.setdefault("warnings", []).append(spec_warning)
+            return payload, info
         except Exception as exc:  # noqa: BLE001 - never block delivery
             _LOG.exception("dynamic program build failed; falling back")
-            fallback_warning = f"dynamic builder failed: {exc}"
+            fallback_warning = f"{spec_warning}; dynamic builder failed: {exc}".strip("; ")
     else:
-        fallback_warning = "dynamic builder disabled"
+        fallback_warning = f"{spec_warning}; dynamic builder disabled".strip("; ")
     if _use_template_first():
         try:
             payload, info = build_template_first_program(snapshot)

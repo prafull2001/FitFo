@@ -12,7 +12,6 @@ import {
   Trash2,
   Volume2,
   VolumeX,
-  Heart,
   Bell,
   Paperclip,
   X,
@@ -38,7 +37,6 @@ import {
   sendRoomMessage,
   sendRoomMessageWithMedia,
   setMemberMute,
-  toggleCoachChatMessageLike,
   type CoachChatConfig,
   type CoachChatRoom,
   type CoachMemberMute,
@@ -47,11 +45,16 @@ import {
   type CohortClient,
 } from "@/lib/coachingApi";
 import { ClientRosterPicker } from "./ClientRosterPicker";
+import { DirectMessageClientContext } from "./DirectMessageClientContext";
 import { FitfoChatEmptyState } from "./FitfoChatEmptyState";
+import {
+  ChatReplyComposeBar,
+  CoachingChatMessageRow,
+  chatMessageGroupStart,
+} from "./CoachingChatMessage";
 import { hideWhopChatEmptyState, whopChatHasMessages } from "@/lib/whopChatDom";
 import {
   formatMessageDayDivider,
-  formatMessageTime,
   isChatImageAttachment,
   isChatVideoAttachment,
   messageDayKey,
@@ -160,6 +163,7 @@ export function CoachMessagesPanel({
   onInitialClientHandled,
   onClientUnreadCleared,
   onOpenClientProgram,
+  onOpenClientProfile,
 }: {
   clients: CohortClient[];
   onAddClient?: () => void;
@@ -167,6 +171,7 @@ export function CoachMessagesPanel({
   onInitialClientHandled?: () => void;
   onClientUnreadCleared?: (clientId: string) => void;
   onOpenClientProgram?: (clientId: string) => void;
+  onOpenClientProfile?: (clientId: string) => void;
 }) {
   const [elements, setElements] = useState<WhopElementsHandle | null>(null);
   const [config, setConfig] = useState<CoachChatConfig | null>(null);
@@ -556,9 +561,15 @@ export function CoachMessagesPanel({
             key={activeDirectClientId}
             clientId={activeDirectClientId}
             clientName={activeDirectClientName}
+            cohortClient={clients.find((item) => item.id === activeDirectClientId) ?? null}
             onOpenProgram={
               onOpenClientProgram
                 ? () => onOpenClientProgram(activeDirectClientId)
+                : undefined
+            }
+            onOpenProfile={
+              onOpenClientProfile
+                ? () => onOpenClientProfile(activeDirectClientId)
                 : undefined
             }
             onThreadOpened={clearClientUnread}
@@ -683,58 +694,12 @@ function ChatDateDivider({ label }: { label: string }) {
   );
 }
 
-function MessageLikeButton({
-  message,
-  onChange,
-}: {
-  message: CoachRoomChatMessage;
-  onChange: (patch: Pick<CoachRoomChatMessage, "like_count" | "liked_by_me">) => void;
-}) {
-  const [busy, setBusy] = useState(false);
-  const liked = Boolean(message.liked_by_me);
-  const count = message.like_count ?? 0;
-
-  const toggle = async () => {
-    if (busy) return;
-    setBusy(true);
-    const previous = { liked_by_me: liked, like_count: count };
-    onChange({
-      liked_by_me: !liked,
-      like_count: Math.max(0, count + (liked ? -1 : 1)),
-    });
-    try {
-      const result = await toggleCoachChatMessageLike(message.id);
-      onChange({ liked_by_me: result.liked, like_count: result.like_count });
-    } catch {
-      onChange(previous);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <button
-      type="button"
-      onClick={() => void toggle()}
-      disabled={busy}
-      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition ${
-        liked
-          ? "text-orange-400"
-          : "text-text-muted hover:bg-surface-muted hover:text-text-secondary"
-      }`}
-      aria-pressed={liked}
-      aria-label={liked ? "Unlike message" : "Like message"}
-    >
-      <Heart size={12} className={liked ? "fill-current" : undefined} />
-      {count > 0 ? <span>{count}</span> : null}
-    </button>
-  );
-}
-
 function DirectClientChat({
   clientId,
   clientName,
+  cohortClient = null,
   onOpenProgram,
+  onOpenProfile,
   onThreadOpened,
   onMessageActivity,
   hasReminder,
@@ -742,7 +707,9 @@ function DirectClientChat({
 }: {
   clientId: string;
   clientName: string;
+  cohortClient?: CohortClient | null;
   onOpenProgram?: () => void;
+  onOpenProfile?: () => void;
   onThreadOpened?: (clientId: string) => void;
   onMessageActivity?: (clientId: string) => void;
   hasReminder: boolean;
@@ -753,8 +720,10 @@ function DirectClientChat({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [replyingTo, setReplyingTo] = useState<CoachRoomChatMessage | null>(null);
   const [sending, setSending] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const draftRef = useRef<HTMLTextAreaElement | null>(null);
 
   const patchMessageLike = useCallback(
     (messageId: string, patch: Pick<CoachRoomChatMessage, "like_count" | "liked_by_me">) => {
@@ -799,23 +768,33 @@ function DirectClientChat({
   const send = useCallback(async () => {
     const text = draft.trim();
     if (!text || sending) return;
+    const replyToMessageId = replyingTo?.id;
+    const savedReply = replyingTo;
     setSending(true);
     setDraft("");
+    setReplyingTo(null);
     try {
-      const message = await sendClientDirectMessage(clientId, text);
+      const message = await sendClientDirectMessage(clientId, text, { replyToMessageId });
       setMessages((prev) => [...prev, message]);
       setError(null);
       onMessageActivity?.(clientId);
     } catch (e) {
       setDraft(text);
+      if (savedReply) setReplyingTo(savedReply);
       setError(e instanceof CoachingApiError ? e.message : "Couldn't send. Try again.");
     } finally {
       setSending(false);
     }
-  }, [clientId, draft, onMessageActivity, sending]);
+  }, [clientId, draft, onMessageActivity, replyingTo, sending]);
+
+  const startReply = useCallback((message: CoachRoomChatMessage) => {
+    setReplyingTo(message);
+    window.requestAnimationFrame(() => draftRef.current?.focus());
+  }, []);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="border-b border-border-soft px-4 py-2.5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -882,58 +861,29 @@ function DirectClientChat({
           </button>
         </div>
       ) : (
-        <div ref={scrollRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
+        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
           {messages.length === 0 ? (
             <p className="pt-16 text-center text-[13px] text-text-muted">
               Send a private message — training updates, questions, and check-ins live here.
             </p>
           ) : (
             messages.map((m, index) => {
-              const mine = m.author.id === meId;
-              const isCoach = Boolean(m.author.is_coach) || mine;
               const dayKey = messageDayKey(m.created_at);
               const prevDayKey = index > 0 ? messageDayKey(messages[index - 1]?.created_at ?? null) : null;
               const showDivider = dayKey && dayKey !== prevDayKey;
+              const isGroupStart = chatMessageGroupStart(messages, index);
               return (
                 <div key={m.id}>
                   {showDivider ? (
                     <ChatDateDivider label={formatMessageDayDivider(m.created_at)} />
                   ) : null}
-                  <div className="flex items-start gap-2.5">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-muted text-[12px] font-bold text-text-secondary">
-                      {(m.author.name || "?").slice(0, 1).toUpperCase()}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`text-[13px] font-semibold ${
-                            isCoach ? "text-orange-400" : "text-text-primary"
-                          }`}
-                        >
-                          {mine ? "You" : m.author.name}
-                        </span>
-                        {isCoach ? (
-                          <span className="rounded bg-orange-400/15 px-1.5 py-px text-[9px] font-bold tracking-wider text-orange-400">
-                            COACH
-                          </span>
-                        ) : null}
-                        <span className="text-[11px] text-text-muted">
-                          {formatMessageTime(m.created_at)}
-                        </span>
-                      </div>
-                      {m.content ? (
-                        <p className="whitespace-pre-wrap text-[14px] leading-relaxed text-text-secondary">
-                          {m.content}
-                        </p>
-                      ) : null}
-                      <div className="mt-1">
-                        <MessageLikeButton
-                          message={m}
-                          onChange={(patch) => patchMessageLike(m.id, patch)}
-                        />
-                      </div>
-                    </div>
-                  </div>
+                  <CoachingChatMessageRow
+                    message={m}
+                    meId={meId}
+                    isGroupStart={isGroupStart}
+                    onReply={() => startReply(m)}
+                    onLikeChange={(patch) => patchMessageLike(m.id, patch)}
+                  />
                 </div>
               );
             })
@@ -945,8 +895,13 @@ function DirectClientChat({
         <p className="px-4 py-1.5 text-center text-[12px] text-red-400">{error}</p>
       ) : null}
 
+      {replyingTo ? (
+        <ChatReplyComposeBar message={replyingTo} onClear={() => setReplyingTo(null)} />
+      ) : null}
+
       <div className="flex items-end gap-2 border-t border-border-soft px-4 py-3">
         <textarea
+          ref={draftRef}
           rows={1}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -968,6 +923,16 @@ function DirectClientChat({
           {sending ? <Loader2 className="animate-spin" size={16} /> : <SendHorizontal size={16} />}
         </button>
       </div>
+      </div>
+
+      <DirectMessageClientContext
+        clientId={clientId}
+        cohortClient={cohortClient}
+        meId={meId}
+        messages={messages}
+        onOpenProgram={onOpenProgram}
+        onOpenProfile={onOpenProfile}
+      />
     </div>
   );
 }
@@ -984,12 +949,14 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [replyingTo, setReplyingTo] = useState<CoachRoomChatMessage | null>(null);
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [pendingPreviewUrl, setPendingPreviewUrl] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [muteMenuFor, setMuteMenuFor] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const draftRef = useRef<HTMLTextAreaElement | null>(null);
 
   const patchMessageLike = useCallback(
     (messageId: string, patch: Pick<CoachRoomChatMessage, "like_count" | "liked_by_me">) => {
@@ -1058,25 +1025,34 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
   const send = useCallback(async () => {
     const text = draft.trim();
     if ((!text && !pendingFile) || sending) return;
+    const replyToMessageId = replyingTo?.id;
+    const savedReply = replyingTo;
     setSending(true);
     const savedDraft = draft;
     const savedFile = pendingFile;
     setDraft("");
+    setReplyingTo(null);
     clearPendingFile();
     try {
       const message = savedFile
         ? await sendRoomMessageWithMedia(room.id, savedFile, text)
-        : await sendRoomMessage(room.id, text);
+        : await sendRoomMessage(room.id, text, { replyToMessageId });
       setMessages((prev) => [...prev, message]);
       setError(null);
     } catch (e) {
       setDraft(savedDraft);
       if (savedFile) setPendingFile(savedFile);
+      if (savedReply) setReplyingTo(savedReply);
       setError(e instanceof CoachingApiError ? e.message : "Couldn’t send. Try again.");
     } finally {
       setSending(false);
     }
-  }, [clearPendingFile, draft, pendingFile, room.id, sending]);
+  }, [clearPendingFile, draft, pendingFile, replyingTo, room.id, sending]);
+
+  const startReply = useCallback((message: CoachRoomChatMessage) => {
+    setReplyingTo(message);
+    window.requestAnimationFrame(() => draftRef.current?.focus());
+  }, []);
 
   const removeMessage = useCallback(
     async (messageId: string) => {
@@ -1143,7 +1119,7 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
           </button>
         </div>
       ) : (
-        <div ref={scrollRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
+        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
           {messages.length === 0 ? (
             <p className="pt-16 text-center text-[13px] text-text-muted">
               {room.room_type === "announcement"
@@ -1153,108 +1129,137 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
           ) : (
             messages.map((m, index) => {
               const mine = m.author.id === meId;
-              const isCoach = Boolean(m.author.is_coach) || mine;
               const clientId = m.author.client_id;
               const isMuted = Boolean(clientId && mutedClientIds.has(clientId));
               const dayKey = messageDayKey(m.created_at);
               const prevDayKey = index > 0 ? messageDayKey(messages[index - 1]?.created_at ?? null) : null;
               const showDivider = dayKey && dayKey !== prevDayKey;
+              const isGroupStart = chatMessageGroupStart(messages, index);
               return (
                 <div key={m.id}>
                   {showDivider ? (
                     <ChatDateDivider label={formatMessageDayDivider(m.created_at)} />
                   ) : null}
-                  <div className="group flex items-start gap-2.5">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-muted text-[12px] font-bold text-text-secondary">
-                    {(m.author.name || "?").slice(0, 1).toUpperCase()}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`text-[13px] font-semibold ${
-                          isCoach ? "text-orange-400" : "text-text-primary"
-                        }`}
-                      >
-                        {mine ? "You" : m.author.name}
-                      </span>
-                      {isCoach ? (
-                        <span className="rounded bg-orange-400/15 px-1.5 py-px text-[9px] font-bold tracking-wider text-orange-400">
-                          COACH
-                        </span>
-                      ) : null}
-                      {isMuted ? (
+                  <CoachingChatMessageRow
+                    message={m}
+                    meId={meId}
+                    isGroupStart={isGroupStart}
+                    onReply={() => startReply(m)}
+                    onLikeChange={(patch) => patchMessageLike(m.id, patch)}
+                    nameBadges={
+                      isMuted ? (
                         <span className="rounded bg-surface-muted px-1.5 py-px text-[9px] font-bold tracking-wider text-text-muted">
                           MUTED
                         </span>
-                      ) : null}
-                      <span className="text-[11px] text-text-muted">
-                        {formatMessageTime(m.created_at)}
-                      </span>
-                      <div className="relative ml-auto hidden items-center gap-1 group-hover:flex">
-                        {!mine && clientId ? (
-                          isMuted ? (
-                            <button
-                              type="button"
-                              title={`Unmute ${m.author.name}`}
-                              onClick={() => void unmute(clientId)}
-                              className="rounded p-1 text-text-muted transition hover:bg-surface-muted hover:text-text-primary"
-                            >
-                              <Volume2 size={14} />
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              title={`Mute ${m.author.name}`}
-                              onClick={() => setMuteMenuFor(muteMenuFor === m.id ? null : m.id)}
-                              className="rounded p-1 text-text-muted transition hover:bg-surface-muted hover:text-text-primary"
-                            >
-                              <VolumeX size={14} />
-                            </button>
-                          )
-                        ) : null}
-                        <button
-                          type="button"
-                          title="Delete message"
-                          onClick={() => void removeMessage(m.id)}
-                          className="rounded p-1 text-text-muted transition hover:bg-surface-muted hover:text-red-400"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                        {muteMenuFor === m.id && clientId ? (
-                          <div className="absolute right-0 top-7 z-10 w-44 overflow-hidden rounded-xl border border-border-soft bg-bg shadow-2xl">
-                            {MUTE_OPTIONS.map((option) => (
+                      ) : null
+                    }
+                    headerActions={
+                      isGroupStart ? (
+                        <>
+                          {!mine && clientId ? (
+                            isMuted ? (
                               <button
-                                key={option.duration}
                                 type="button"
-                                onClick={() => void applyMute(clientId, option.duration)}
-                                className="block w-full px-3.5 py-2 text-left text-[13px] text-text-primary transition hover:bg-surface-muted"
+                                title={`Unmute ${m.author.name}`}
+                                onClick={() => void unmute(clientId)}
+                                className="rounded p-1 text-text-muted transition hover:bg-surface-muted hover:text-text-primary"
                               >
-                                {option.label}
+                                <Volume2 size={14} />
                               </button>
-                            ))}
-                          </div>
-                        ) : null}
-                      </div>
-                    </div>
-                    {m.attachments.length > 0 ? (
-                      <ChatMessageAttachments
-                        attachments={m.attachments}
-                        messageType={m.message_type}
-                      />
-                    ) : null}
-                    {m.content ? (
-                      <p className="whitespace-pre-wrap text-[14px] leading-relaxed text-text-secondary">
-                        {m.content}
-                      </p>
-                    ) : null}
-                    <div className="mt-1">
-                      <MessageLikeButton
-                        message={m}
-                        onChange={(patch) => patchMessageLike(m.id, patch)}
-                      />
-                    </div>
-                  </div>
-                  </div>
+                            ) : (
+                              <button
+                                type="button"
+                                title={`Mute ${m.author.name}`}
+                                onClick={() => setMuteMenuFor(muteMenuFor === m.id ? null : m.id)}
+                                className="rounded p-1 text-text-muted transition hover:bg-surface-muted hover:text-text-primary"
+                              >
+                                <VolumeX size={14} />
+                              </button>
+                            )
+                          ) : null}
+                          <button
+                            type="button"
+                            title="Delete message"
+                            onClick={() => void removeMessage(m.id)}
+                            className="rounded p-1 text-text-muted transition hover:bg-surface-muted hover:text-red-400"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                          {muteMenuFor === m.id && clientId ? (
+                            <div className="absolute right-0 top-7 z-10 w-44 overflow-hidden rounded-xl border border-border-soft bg-bg shadow-2xl">
+                              {MUTE_OPTIONS.map((option) => (
+                                <button
+                                  key={option.duration}
+                                  type="button"
+                                  onClick={() => void applyMute(clientId, option.duration)}
+                                  className="block w-full px-3.5 py-2 text-left text-[13px] text-text-primary transition hover:bg-surface-muted"
+                                >
+                                  {option.label}
+                                </button>
+                              ))}
+                            </div>
+                          ) : null}
+                        </>
+                      ) : null
+                    }
+                    secondaryActions={
+                      !isGroupStart ? (
+                        <div className="relative mr-1 flex items-center gap-1 opacity-0 transition group-hover:opacity-100">
+                          {!mine && clientId ? (
+                            isMuted ? (
+                              <button
+                                type="button"
+                                title={`Unmute ${m.author.name}`}
+                                onClick={() => void unmute(clientId)}
+                                className="rounded p-1 text-text-muted transition hover:bg-surface-muted hover:text-text-primary"
+                              >
+                                <Volume2 size={14} />
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                title={`Mute ${m.author.name}`}
+                                onClick={() => setMuteMenuFor(muteMenuFor === m.id ? null : m.id)}
+                                className="rounded p-1 text-text-muted transition hover:bg-surface-muted hover:text-text-primary"
+                              >
+                                <VolumeX size={14} />
+                              </button>
+                            )
+                          ) : null}
+                          <button
+                            type="button"
+                            title="Delete message"
+                            onClick={() => void removeMessage(m.id)}
+                            className="rounded p-1 text-text-muted transition hover:bg-surface-muted hover:text-red-400"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                          {muteMenuFor === m.id && clientId ? (
+                            <div className="absolute right-0 bottom-7 z-10 w-44 overflow-hidden rounded-xl border border-border-soft bg-bg shadow-2xl">
+                              {MUTE_OPTIONS.map((option) => (
+                                <button
+                                  key={option.duration}
+                                  type="button"
+                                  onClick={() => void applyMute(clientId, option.duration)}
+                                  className="block w-full px-3.5 py-2 text-left text-[13px] text-text-primary transition hover:bg-surface-muted"
+                                >
+                                  {option.label}
+                                </button>
+                              ))}
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null
+                    }
+                    attachments={
+                      m.attachments.length > 0 ? (
+                        <ChatMessageAttachments
+                          attachments={m.attachments}
+                          messageType={m.message_type}
+                        />
+                      ) : null
+                    }
+                  />
                 </div>
               );
             })
@@ -1264,6 +1269,10 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
 
       {error && messages.length > 0 ? (
         <p className="px-4 py-1.5 text-center text-[12px] text-red-400">{error}</p>
+      ) : null}
+
+      {replyingTo ? (
+        <ChatReplyComposeBar message={replyingTo} onClear={() => setReplyingTo(null)} />
       ) : null}
 
       {pendingFile ? (
@@ -1323,6 +1332,7 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
           </>
         ) : null}
         <textarea
+          ref={draftRef}
           rows={1}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}

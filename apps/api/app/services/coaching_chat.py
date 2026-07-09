@@ -132,7 +132,47 @@ def format_chat_message(message: Dict[str, Any]) -> Dict[str, Any]:
         payload["liked_by_me"] = bool(message.get("liked_by_me"))
     else:
         payload["liked_by_me"] = False
+    reply_to = message.get("reply_to")
+    if isinstance(reply_to, dict) and reply_to.get("id"):
+        payload["reply_to"] = {
+            "id": str(reply_to.get("id") or ""),
+            "content": str(reply_to.get("content") or ""),
+            "author": {
+                "name": (reply_to.get("author") or {}).get("name") or "Member",
+            },
+        }
     return payload
+
+
+def _finalize_thread_messages(
+    rows: List[Dict[str, Any]],
+    coach_id: str,
+    *,
+    profile_id: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    messages = coaching_chat_store.to_chat_messages(rows, coach_id=coach_id)
+    formatted = [format_chat_message(m) for m in messages]
+    formatted = coaching_chat_store.attach_reply_previews(formatted, rows)
+    if profile_id:
+        return coaching_chat_store.attach_like_fields(formatted, profile_id=profile_id)
+    return coaching_chat_store.attach_like_fields(formatted, coach_id=coach_id)
+
+
+def _format_outgoing_message(row: Dict[str, Any], coach_id: str) -> Dict[str, Any]:
+    message = coaching_chat_store.to_chat_messages([row], coach_id=coach_id)[0]
+    formatted = format_chat_message(message)
+    reply_id = row.get("reply_to_message_id")
+    if reply_id:
+        parent_row = coaching_chat_store.get_message_by_id(str(reply_id))
+        if parent_row:
+            parent_message = coaching_chat_store.to_chat_messages([parent_row], coach_id=coach_id)[0]
+            parent_formatted = format_chat_message(parent_message)
+            formatted = coaching_chat_store.attach_reply_previews(
+                [formatted],
+                [row],
+                extra_by_id={parent_formatted["id"]: parent_formatted},
+            )[0]
+    return formatted
 
 
 def _coach_owns_client(coach_id: str, client_id: str) -> bool:
@@ -183,16 +223,18 @@ def get_direct_thread_for_coach(coach_id: str, client_id: str) -> Dict[str, Any]
     _mark_legacy_direct_messages_read(coach_id, client_id)
     coaching_chat_store.mark_coach_direct_thread_read(coach_id, client_id)
     rows = coaching_chat_store.list_messages(coach_id, "direct", client_id=client_id)
-    messages = coaching_chat_store.to_chat_messages(rows, coach_id=coach_id)
-    formatted = [format_chat_message(m) for m in messages]
     return {
         "current_user_id": coaching_chat_store.coach_author_id(coach_id),
-        "messages": coaching_chat_store.attach_like_fields(formatted, coach_id=coach_id),
+        "messages": _finalize_thread_messages(rows, coach_id),
     }
 
 
 def send_direct_message_for_coach(
-    coach_id: str, client_id: str, *, content: str
+    coach_id: str,
+    client_id: str,
+    *,
+    content: str,
+    reply_to_message_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Post a message to a client's direct thread as the coach."""
     text = (content or "").strip()
@@ -206,9 +248,9 @@ def send_direct_message_for_coach(
         client_id=client_id,
         sender_is_coach=True,
         content=text,
+        reply_to_message_id=reply_to_message_id,
     )
-    message = coaching_chat_store.to_chat_messages([row], coach_id=coach_id)[0]
-    formatted = format_chat_message(message)
+    formatted = _format_outgoing_message(row, coach_id)
     try:
         from app.services import coaching_chat_notifications
 
@@ -362,8 +404,6 @@ def get_room_messages_for_coach(coach_id: str, room_id: str) -> Dict[str, Any]:
         kind,
         client_id=str(room.get("client_id") or "") if kind == "direct" else None,
     )
-    messages = coaching_chat_store.to_chat_messages(rows, coach_id=coach_id)
-    formatted = [format_chat_message(m) for m in messages]
     return {
         "current_user_id": coaching_chat_store.coach_author_id(coach_id),
         "room": {
@@ -374,19 +414,28 @@ def get_room_messages_for_coach(coach_id: str, room_id: str) -> Dict[str, Any]:
         },
         "can_post": True,
         "allow_uploads": kind == "ask",
-        "messages": coaching_chat_store.attach_like_fields(formatted, coach_id=coach_id),
+        "messages": _finalize_thread_messages(rows, coach_id),
         "member_mutes": coaching_chat_member_mute.list_mutes(coach_id),
     }
 
 
 def send_room_message_for_coach(
-    coach_id: str, room_id: str, *, content: str
+    coach_id: str,
+    room_id: str,
+    *,
+    content: str,
+    reply_to_message_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Post to a room as the coach (coaches may post in every room)."""
     text = (content or "").strip()
     if not text:
         raise ValueError("empty_message")
-    return _insert_coach_room_message(coach_id, room_id, content=text)
+    return _insert_coach_room_message(
+        coach_id,
+        room_id,
+        content=text,
+        reply_to_message_id=reply_to_message_id,
+    )
 
 
 def send_room_message_with_media_for_coach(
@@ -430,6 +479,7 @@ def _insert_coach_room_message(
     media_url: Optional[str] = None,
     media_type: Optional[str] = None,
     media_filename: Optional[str] = None,
+    reply_to_message_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     room = _get_room_for_coach(coach_id, room_id)
     kind = _room_chat_kind(room)
@@ -445,9 +495,9 @@ def _insert_coach_room_message(
         media_url=media_url,
         media_type=media_type,
         media_filename=media_filename,
+        reply_to_message_id=reply_to_message_id,
     )
-    message = coaching_chat_store.to_chat_messages([row], coach_id=coach_id)[0]
-    formatted = format_chat_message(message)
+    formatted = _format_outgoing_message(row, coach_id)
     try:
         from app.services import coaching_chat_notifications
 

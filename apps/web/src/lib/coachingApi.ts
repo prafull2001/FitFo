@@ -751,6 +751,12 @@ export interface CoachRoomChatAttachment {
   filename: string;
 }
 
+export interface CoachRoomChatMessageReply {
+  id: string;
+  content: string;
+  author: { name: string };
+}
+
 export interface CoachRoomChatMessage {
   id: string;
   content: string;
@@ -760,6 +766,7 @@ export interface CoachRoomChatMessage {
   author: { id: string; name: string; is_coach?: boolean; client_id?: string };
   like_count?: number;
   liked_by_me?: boolean;
+  reply_to?: CoachRoomChatMessageReply;
 }
 
 export interface CoachMemberMute {
@@ -804,10 +811,18 @@ export function getClientDirectMessages(clientId: string): Promise<CoachDirectTh
 export async function sendClientDirectMessage(
   clientId: string,
   content: string,
+  options?: { replyToMessageId?: string },
 ): Promise<CoachRoomChatMessage> {
   const res = await request<{ message: CoachRoomChatMessage }>(
     `/clients/${encodeURIComponent(clientId)}/messages`,
-    { method: "POST", auth: "coach", body: { content } },
+    {
+      method: "POST",
+      auth: "coach",
+      body: {
+        content,
+        reply_to_message_id: options?.replyToMessageId,
+      },
+    },
   );
   return res.message;
 }
@@ -816,10 +831,18 @@ export async function sendClientDirectMessage(
 export async function sendRoomMessage(
   roomId: string,
   content: string,
+  options?: { replyToMessageId?: string },
 ): Promise<CoachRoomChatMessage> {
   const res = await request<{ message: CoachRoomChatMessage }>(
     `/me/chat/rooms/${encodeURIComponent(roomId)}/messages`,
-    { method: "POST", auth: "coach", body: { content } },
+    {
+      method: "POST",
+      auth: "coach",
+      body: {
+        content,
+        reply_to_message_id: options?.replyToMessageId,
+      },
+    },
   );
   return res.message;
 }

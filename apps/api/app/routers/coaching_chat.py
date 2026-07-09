@@ -32,6 +32,7 @@ class CreateRoomRequest(BaseModel):
 
 class SendRoomMessageRequest(BaseModel):
     content: str = Field(..., min_length=1, max_length=5000)
+    reply_to_message_id: Optional[str] = Field(default=None, max_length=64)
 
 
 class MemberMuteRequest(BaseModel):
@@ -126,7 +127,10 @@ def send_room_message(
 ) -> Dict[str, Any]:
     try:
         message = coaching_chat.send_room_message_for_coach(
-            str(coach["id"]), room_id, content=body.content
+            str(coach["id"]),
+            room_id,
+            content=body.content,
+            reply_to_message_id=body.reply_to_message_id,
         )
         return {"message": message}
     except PermissionError as exc:

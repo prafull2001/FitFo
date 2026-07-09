@@ -49,7 +49,7 @@ def _mark_likes_table_missing(exc: BaseException) -> None:
 
 _MESSAGE_SELECT = (
     "id, coach_id, chat_kind, client_id, sender_is_coach, sender_client_id, "
-    "content, media_url, media_type, media_filename, created_at"
+    "content, media_url, media_type, media_filename, created_at, reply_to_message_id"
 )
 
 DEFAULT_MESSAGE_LIMIT = 200
@@ -244,6 +244,42 @@ def latest_message(
     return rows[-1] if rows else None
 
 
+def get_message_by_id(message_id: str) -> Optional[Dict[str, Any]]:
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_chat_messages")
+        .select(_MESSAGE_SELECT)
+        .eq("id", message_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    return rows[0] if rows else None
+
+
+def validate_reply_in_thread(
+    *,
+    kind: str,
+    client_id: Optional[str],
+    reply_to_message_id: Optional[str],
+) -> Optional[str]:
+    """Ensure a reply target belongs to the same chat thread."""
+    if not reply_to_message_id:
+        return None
+    row = get_message_by_id(str(reply_to_message_id))
+    if not row:
+        raise ValueError("reply_not_found")
+    if str(row.get("chat_kind") or "") != kind:
+        raise ValueError("reply_not_in_thread")
+    if kind == "direct":
+        if str(row.get("client_id") or "") != str(client_id or ""):
+            raise ValueError("reply_not_in_thread")
+    elif row.get("client_id") is not None:
+        raise ValueError("reply_not_in_thread")
+    return str(reply_to_message_id)
+
+
 def insert_message(
     *,
     coach_id: str,
@@ -255,7 +291,13 @@ def insert_message(
     media_url: Optional[str] = None,
     media_type: Optional[str] = None,
     media_filename: Optional[str] = None,
+    reply_to_message_id: Optional[str] = None,
 ) -> Dict[str, Any]:
+    validated_reply = validate_reply_in_thread(
+        kind=kind,
+        client_id=client_id,
+        reply_to_message_id=reply_to_message_id,
+    )
     payload: Dict[str, Any] = {
         "coach_id": coach_id,
         "chat_kind": kind,
@@ -266,6 +308,7 @@ def insert_message(
         "media_url": media_url,
         "media_type": media_type,
         "media_filename": media_filename,
+        "reply_to_message_id": validated_reply,
     }
     rows = (
         get_coaching_supabase()
@@ -381,6 +424,34 @@ def to_chat_messages(
                 "user": user,
             }
         )
+    return out
+
+
+def attach_reply_previews(
+    formatted: List[Dict[str, Any]],
+    rows: List[Dict[str, Any]],
+    *,
+    extra_by_id: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> List[Dict[str, Any]]:
+    """Attach lightweight reply metadata for UI quote blocks."""
+    by_id = {str(message.get("id") or ""): message for message in formatted}
+    if extra_by_id:
+        by_id.update(extra_by_id)
+
+    out: List[Dict[str, Any]] = []
+    for message, row in zip(formatted, rows):
+        next_message = dict(message)
+        reply_id = row.get("reply_to_message_id")
+        if reply_id:
+            parent = by_id.get(str(reply_id))
+            if parent:
+                author = parent.get("author") or {}
+                next_message["reply_to"] = {
+                    "id": str(reply_id),
+                    "content": str(parent.get("content") or "")[:280],
+                    "author": {"name": author.get("name") or "Member"},
+                }
+        out.append(next_message)
     return out
 
 

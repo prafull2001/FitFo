@@ -1,0 +1,1178 @@
+"""Slot-based workout program engine driven by the FitFo programming spec.
+
+This is the coach→client programming method: programs are never freestyled.
+Every week is produced by walking the spec's structure:
+
+    split (Splits sheet)  →  day types  →  movement slots (Day Slots sheet)
+        →  exercises picked from the slot's allowed families (Exercises sheet)
+        →  week validated against the Validation sheet rules
+
+The spec lives in ``app/data/workout_programming_spec.json`` (generated from
+``fitfo_dynamic_workout_agent_spec``): 8 splits, 271 day-slot rows, 28 exercise
+families, 368 exercise variations, and 12 validation rules.
+
+Design rules honored from the spec:
+- Selection is deterministic — a seeded rotation varies exercises week to week
+  within the same family ("variation not chaos"), never at random.
+- Main slots (slot_order 1) keep their exercise stable for 4-week blocks;
+  accessories rotate weekly.
+- Required slots always survive; Optional slots are dropped first when the
+  session budget (5-8 exercises, 4-6 for beginners) is tight.
+- Equipment, avoid-list, and injury filters run at pick time so the week is
+  executable as generated; the validator then enforces weekly coverage.
+
+Output shape matches ``coaching_dynamic_program.build_dynamic_program`` exactly
+(payload envelope, weeks/workouts/exercise rows, rolling placeholder weeks) so
+plan delivery, coach review, the calendar, and the rolling week generator all
+work unchanged.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import re
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Dict, List, Mapping, Optional, Sequence
+
+from app.data import exercise_catalog as cat
+from app.services import client_training_profile as ctp
+
+_LOG = logging.getLogger(__name__)
+
+GENERATION_MODE = "spec_slot_engine_v1"
+PLANNED_WEEKS = 8
+
+
+def is_enabled() -> bool:
+    """Feature flag shared by every caller (plan delivery, wizard, weekly gen)."""
+    import os
+
+    return os.environ.get("USE_SPEC_PROGRAM_ENGINE", "1").strip().lower() in {"1", "true", "yes", "on"}
+MAIN_ROTATION_BLOCK_WEEKS = 4  # spec: keep main movement family stable 3-6 weeks
+WEEK_STATUS_GENERATED = "generated"
+WEEK_STATUS_LOCKED = "locked"
+
+_SPEC_PATH = Path(__file__).resolve().parent.parent / "data" / "workout_programming_spec.json"
+
+# ── Spec access ───────────────────────────────────────────────────────────────
+
+
+@lru_cache(maxsize=1)
+def _spec() -> Dict[str, Any]:
+    with open(_SPEC_PATH, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+@lru_cache(maxsize=1)
+def _splits_by_code() -> Dict[str, Dict[str, Any]]:
+    return {s["split_code"]: s for s in _spec()["splits"]}
+
+
+@lru_cache(maxsize=1)
+def _slots_by_split() -> Dict[str, List[Dict[str, Any]]]:
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    for slot in _spec()["day_slots"]:
+        out.setdefault(slot["split_code"], []).append(slot)
+    for slots in out.values():
+        slots.sort(key=lambda s: (s["day_number"], s["slot_order"]))
+    return out
+
+
+@lru_cache(maxsize=1)
+def _exercises_by_family() -> Dict[str, List[Dict[str, Any]]]:
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    for ex in _spec()["exercises"]:
+        out.setdefault(ex["exercise_family"], []).append(ex)
+    return out
+
+
+def _families() -> Dict[str, Dict[str, Any]]:
+    return _spec()["families"]
+
+
+# ── Split selection (Splits sheet + Prompts sheet rules) ─────────────────────
+
+# The intake's current_split values → the spec split they map onto per frequency,
+# honored when the client asked to keep their split.
+_KEEP_SPLIT_MAP: Dict[tuple[str, int], str] = {
+    ("ppl", 5): "5_PPLUL",
+    ("ppl", 6): "6_PPLPPL",
+    ("upper_lower", 4): "4_ULUL",
+    ("upper_lower", 5): "5_PPLUL",
+    ("full_body", 2): "2_FBFB",
+    ("full_body", 3): "3_ULFB",
+    ("bro_split", 5): "5_CBSLUL",
+    ("bro_split", 6): "6_CBSLCBSL",
+    ("arnold_split", 5): "5_CBSLUL",
+    ("arnold_split", 6): "6_PPLCBSL",
+}
+
+_AESTHETIC_WEAK_POINTS = frozenset(
+    {"chest", "arms", "shoulders", "overall_physique", "back"}
+)
+
+
+def _style_preference(profile: ctp.ClientTrainingProfile) -> str:
+    """"general" or "aesthetic" — drives the 5/6-day split family choice."""
+    split = (profile.current_split or "").strip().lower()
+    if split in {"bro_split", "arnold_split"}:
+        return "aesthetic"
+    if profile.goal in {"build_muscle", "recomp", "weak_point"} and (
+        set(profile.weak_points) & _AESTHETIC_WEAK_POINTS
+    ):
+        return "aesthetic"
+    return "general"
+
+
+def select_split(profile: ctp.ClientTrainingProfile) -> tuple[str, str]:
+    """Pick a split_code from the Splits sheet. Returns (split_code, reason)."""
+    days = max(1, min(6, int(profile.days_per_week or 3)))
+    style = _style_preference(profile)
+
+    # Honor a kept split when it maps cleanly onto a spec split at this frequency.
+    if profile.keep_current_split and profile.current_split:
+        kept = _KEEP_SPLIT_MAP.get(((profile.current_split or "").lower(), days))
+        if kept:
+            return kept, f"Kept your current {profile.current_split.replace('_', ' ')} split."
+
+    if days <= 2:
+        return "2_FBFB", "Two full-body days cover everything at your frequency."
+    if days == 3:
+        return "3_ULFB", "Upper / Lower / Full Body is the most balanced 3-day plan."
+    if days == 4:
+        return "4_ULUL", "Upper/Lower ×2 is the cleanest way to hit everything twice a week."
+    if days == 5:
+        if style == "aesthetic":
+            return "5_CBSLUL", "Chest/Back + Shoulders/Arms structure fits an aesthetics focus."
+        return "5_PPLUL", "PPL + Upper/Lower catches every muscle twice across 5 days."
+    # 6 days
+    if style == "aesthetic":
+        if (profile.current_split or "").lower() == "ppl":
+            return "6_PPLCBSL", "PPL first half plus a dedicated chest/back and delts/arms day."
+        return "6_CBSLCBSL", "Chest/Back + Shoulders/Arms ×2 maximizes the aesthetic focus."
+    return "6_PPLPPL", "PPL ×2 is the classic high-frequency 6-day structure."
+
+
+# ── Session budget (spec: 5-8 exercises/day, beginners 4-6) ───────────────────
+
+_BEGINNER_LEVELS = frozenset({"zero_to_three_months", "returning_after_layoff"})
+
+_SESSION_MINUTES: Dict[str, int] = {
+    "under_45": 40,
+    "fortyfive_to_60": 55,
+    "sixty_to_75": 70,
+    "seventyfive_to_90": 85,
+}
+
+
+def _session_minutes(profile: ctp.ClientTrainingProfile) -> int:
+    return _SESSION_MINUTES.get(profile.session_length, 60)
+
+
+def _max_exercises(profile: ctp.ClientTrainingProfile) -> int:
+    minutes = _session_minutes(profile)
+    if minutes < 45:
+        cap = 5
+    elif minutes < 62:
+        cap = 6
+    elif minutes < 78:
+        cap = 7
+    else:
+        cap = 8
+    if profile.experience_level in _BEGINNER_LEVELS:
+        cap = min(cap, 6)
+    return cap
+
+
+_PRIORITY_RANK = {"Required": 0, "Recommended": 1, "Optional": 2}
+
+
+def _budget_day_slots(day_slots: List[Dict[str, Any]], cap: int) -> List[Dict[str, Any]]:
+    """Trim a day to the session budget: Optional first, then Recommended,
+    always from the end of the day — Required slots are never dropped."""
+    kept = list(day_slots)
+    for priority in ("Optional", "Recommended"):
+        if len(kept) <= cap:
+            break
+        for slot in reversed([s for s in kept if s["priority"] == priority]):
+            if len(kept) <= cap:
+                break
+            kept.remove(slot)
+    return kept
+
+
+# ── Equipment filter ──────────────────────────────────────────────────────────
+
+# Intake equipment tokens → capability tokens the spec equipment parser checks.
+_CLIENT_TOKEN_GRANTS: Dict[str, tuple[str, ...]] = {
+    "barbell": ("barbell", "ez bar", "plates"),
+    "dumbbells": ("dumbbell", "kettlebell"),
+    "adjustable_dumbbells": ("dumbbell",),
+    "machines": ("machine", "smith machine", "leg press", "cable"),
+    "cables": ("cable",),
+    "bench": ("bench",),
+    "pullup_bar": ("pull-up bar",),
+    "bands": ("band",),
+    "bodyweight_only": ("bodyweight",),
+}
+
+_FULL_GYM_TOKENS = frozenset({"full_commercial_gym", "full_gym", "commercial_gym"})
+
+# Keyword → capability token when parsing a spec exercise's equipment string.
+# Order matters: longer, more specific phrases first.
+_EQUIPMENT_KEYWORDS: tuple[tuple[str, str], ...] = (
+    ("smith machine", "smith machine"),
+    ("pull-up bar", "pull-up bar"),
+    ("captain chair", "machine"),
+    ("preacher bench", "bench"),
+    ("decline bench", "bench"),
+    ("incline bench", "bench"),
+    ("lat pulldown", "machine"),
+    ("cable row", "machine"),
+    ("leg press", "leg press"),
+    ("hack squat", "machine"),
+    ("pendulum squat", "machine"),
+    ("v-squat", "machine"),
+    ("belt squat", "machine"),
+    ("back extension", "machine"),
+    ("ghr machine", "machine"),
+    ("reverse hyper", "machine"),
+    ("dip station", "dip station"),
+    ("dip machine", "machine"),
+    ("assisted dip", "machine"),
+    ("assisted pull-up", "machine"),
+    ("t-bar", "machine"),
+    ("trap bar", "gym-only"),
+    ("safety bar", "gym-only"),
+    ("landmine", "gym-only"),
+    ("gym rings", "gym-only"),
+    ("stability ball", "gym-only"),
+    ("sliders", "gym-only"),
+    ("ab wheel", "gym-only"),
+    ("trx", "gym-only"),
+    ("kettlebell", "kettlebell"),
+    ("dumbbell", "dumbbell"),
+    ("barbell", "barbell"),
+    ("ez bar", "ez bar"),
+    ("ez/db", "dumbbell"),
+    ("machine", "machine"),
+    ("cable", "cable"),
+    ("bench", "bench"),
+    ("band", "band"),
+    ("plates", "plates"),
+    ("plate", "plates"),
+    ("bodyweight", "bodyweight"),
+    ("mat", "bodyweight"),
+    ("box", "bodyweight"),
+    ("db", "dumbbell"),
+)
+
+
+def client_equipment_tokens(equipment: Sequence[str]) -> Optional[set[str]]:
+    """Capability tokens the client has. None = full gym (everything usable)."""
+    tokens = {str(e or "").strip().lower() for e in equipment if str(e or "").strip()}
+    if not tokens or tokens & _FULL_GYM_TOKENS:
+        return None
+    available: set[str] = {"bodyweight"}
+    for tok in tokens:
+        available.update(_CLIENT_TOKEN_GRANTS.get(tok, ()))
+    return available
+
+
+def _option_tokens(option: str) -> set[str]:
+    found: set[str] = set()
+    text = option.lower()
+    for keyword, token in _EQUIPMENT_KEYWORDS:
+        if keyword in text:
+            found.add(token)
+            text = text.replace(keyword, " ")
+    return found or {"gym-only"}
+
+
+@lru_cache(maxsize=1024)
+def _equipment_requirements(equipment_text: str) -> tuple[tuple[str, ...], ...]:
+    """Parse a spec equipment string into AND-groups of OR-token-sets.
+
+    "Dumbbells + bench"  → dumbbell AND bench
+    "Barbell or DB"      → (barbell | dumbbell)
+    "EZ/DB + incline bench" → (ez bar | dumbbell) AND bench
+    """
+    groups: List[tuple[str, ...]] = []
+    for part in equipment_text.split("+"):
+        part = part.strip()
+        if not part:
+            continue
+        options = re.split(r"/| or ", part)
+        tokens: set[str] = set()
+        for opt in options:
+            opt = opt.strip()
+            if opt:
+                tokens.update(_option_tokens(opt))
+        if tokens:
+            groups.append(tuple(sorted(tokens)))
+    return tuple(groups)
+
+
+def _exercise_usable(exercise: Mapping[str, Any], available: Optional[set[str]]) -> bool:
+    if available is None:
+        return True
+    for group in _equipment_requirements(str(exercise.get("equipment") or "")):
+        # A group is satisfied when ANY of its alternative tokens is available.
+        if not any(tok in available for tok in group):
+            return False
+    return True
+
+
+# ── Avoid + injury filters ────────────────────────────────────────────────────
+
+# Intake avoid tokens → predicate over spec exercises. Substitutes stay within
+# the same family (spec: "program a substitute in the same movement pattern").
+_AVOID_RULES: Dict[str, Dict[str, Any]] = {
+    "barbell_squat": {"families": {"SQUAT"}, "name_any": ("squat",), "equipment_any": ("barbell", "smith", "safety bar")},
+    "deadlift_rdl": {"families": {"HINGE"}, "name_any": ("deadlift", "rdl", "romanian", "stiff-leg", "good morning")},
+    "bench_press": {"name_any": ("bench press",)},
+    "overhead_press": {"name_any": ("overhead press", "push press", "z press", "seated barbell press")},
+    "pullups": {"name_any": ("pull-up", "chin-up")},
+    "lunges_bulgarian_split_squats": {"families": {"LUNGE_SPLIT"}},
+    "leg_press": {"name_any": ("leg press",)},
+    "hack_squat": {"name_any": ("hack",)},
+    "dips": {"name_any": ("dip",)},
+}
+
+
+def _is_avoided(exercise: Mapping[str, Any], avoid_tokens: Sequence[str]) -> bool:
+    name = str(exercise.get("exercise_name") or "").lower()
+    family = str(exercise.get("exercise_family") or "")
+    equipment = str(exercise.get("equipment") or "").lower()
+    for token in avoid_tokens:
+        rule = _AVOID_RULES.get(str(token or "").strip().lower())
+        if rule is None:
+            # Free-text avoid: block by name containment both ways.
+            t = str(token or "").strip().lower().replace("_", " ")
+            if t and (t in name or name in t):
+                return True
+            continue
+        if "families" in rule and family not in rule["families"]:
+            continue
+        name_any = rule.get("name_any")
+        if name_any and not any(n in name for n in name_any):
+            continue
+        equipment_any = rule.get("equipment_any")
+        if equipment_any and not any(e in equipment for e in equipment_any):
+            continue
+        return True
+    return False
+
+
+# Pain flag → blocked exercise predicates by severity tier. The spec doesn't
+# define an injury table (its Validation sheet only requires the filter exist),
+# so this is the minimal joint-protection map: moderate blocks the riskiest
+# variations, severe blocks the whole aggravating pattern.
+_INJURY_RULES: Dict[str, Dict[str, Dict[str, Any]]] = {
+    "shoulder": {
+        "moderate": {"name_any": ("dip", "behind-neck", "overhead press", "push press", "upright")},
+        "severe": {"families": {"SHOULDER_PRESS", "CHEST_PRESS_DECLINE_DIP"}},
+    },
+    "lower_back": {
+        "moderate": {"name_any": ("barbell row", "pendlay", "good morning", "conventional deadlift", "sumo deadlift", "stiff-leg")},
+        "severe": {"families": {"HINGE"}, "min_fatigue": 4},
+    },
+    "knee": {
+        "moderate": {"name_any": ("sissy", "pistol", "walking lunge", "forward lunge", "curtsy")},
+        "severe": {"families": {"LUNGE_SPLIT"}},
+    },
+    "elbow": {
+        "moderate": {"name_any": ("skullcrusher", "french press")},
+        "severe": {"families": {"TRICEP_OVERHEAD", "TRICEP_COMPOUND"}},
+    },
+    "wrist": {
+        "moderate": {"name_any": ("barbell curl", "straight-bar", "reverse wrist")},
+        "severe": {"name_any": ("barbell curl", "straight-bar", "wrist curl", "push-up")},
+    },
+    "hip": {
+        "moderate": {"name_any": ("sumo", "cossack", "lateral lunge")},
+        "severe": {"families": {"HIP_ABDUCTION_ADDUCTION", "LUNGE_SPLIT"}},
+    },
+    "neck": {
+        "moderate": {"name_any": ("behind-neck", "shrug")},
+        "severe": {"families": {"TRAPS_FOREARMS"}, "name_any": ("behind-neck", "shrug")},
+    },
+    "ankle": {
+        "moderate": {"name_any": ("walking lunge", "cossack", "pistol")},
+        "severe": {"families": {"LUNGE_SPLIT", "CALF"}},
+    },
+}
+
+
+def _matches_injury_rule(exercise: Mapping[str, Any], rule: Mapping[str, Any]) -> bool:
+    families = rule.get("families")
+    if families and str(exercise.get("exercise_family")) in families:
+        min_fatigue = rule.get("min_fatigue")
+        if min_fatigue is None or int(exercise.get("fatigue") or 3) >= int(min_fatigue):
+            return True
+    name = str(exercise.get("exercise_name") or "").lower()
+    name_any = rule.get("name_any") or ()
+    return any(n in name for n in name_any)
+
+
+def _is_injury_blocked(
+    exercise: Mapping[str, Any],
+    pain_flags: Sequence[str],
+    pain_severity: Mapping[str, str],
+) -> bool:
+    for flag in pain_flags:
+        f = str(flag or "").strip().lower()
+        rules = _INJURY_RULES.get(f)
+        if not rules:
+            continue
+        severity = str(pain_severity.get(f) or "moderate").strip().lower()
+        if severity == "mild":
+            continue
+        if _matches_injury_rule(exercise, rules.get("moderate", {})):
+            return True
+        if severity == "severe" and _matches_injury_rule(exercise, rules.get("severe", {})):
+            return True
+    return False
+
+
+# ── Exercise picking ──────────────────────────────────────────────────────────
+
+_COMPOUND_FAMILIES = frozenset({
+    "SQUAT", "LEG_PRESS_HACK", "HINGE", "LUNGE_SPLIT",
+    "CHEST_PRESS_INCLINE", "CHEST_PRESS_FLAT", "CHEST_PRESS_DECLINE_DIP",
+    "SHOULDER_PRESS", "VERTICAL_PULL", "HORIZONTAL_ROW", "ROW_LAT_BIAS",
+    "TRICEP_COMPOUND",
+})
+
+_MAIN_REST_SEC = 150
+_COMPOUND_REST_SEC = 120
+_ISOLATION_REST_SEC = 75
+
+
+def _stable_index(*parts: object) -> int:
+    digest = hashlib.md5("|".join(str(p) for p in parts).encode("utf-8")).hexdigest()
+    return int(digest[:8], 16)
+
+
+_UNLOADABLE_MARKERS = ("bodyweight", "band", "ring", "trx", "strap")
+_LOADABLE_MARKERS = ("barbell", "dumbbell", "machine", "cable", "smith", "leg press")
+
+
+def _is_unloadable(exercise: Mapping[str, Any]) -> bool:
+    equipment = str(exercise.get("equipment") or "").lower()
+    if any(m in equipment for m in _LOADABLE_MARKERS):
+        return False
+    loading = str(exercise.get("loading_type") or "").lower()
+    return (
+        any(m in equipment for m in _UNLOADABLE_MARKERS)
+        or loading.startswith("bodyweight")
+    )
+
+
+def _slot_pool(
+    slot: Mapping[str, Any],
+    profile: ctp.ClientTrainingProfile,
+    available: Optional[set[str]],
+    *,
+    low_fatigue: bool,
+) -> List[Dict[str, Any]]:
+    """Usable exercises for a slot, ordered family-first per the rotation rule."""
+    pool: List[Dict[str, Any]] = []
+    for family in slot["allowed_families"]:
+        for ex in _exercises_by_family().get(family, []):
+            if not _exercise_usable(ex, available):
+                continue
+            if _is_avoided(ex, profile.exercises_to_avoid):
+                continue
+            if _is_injury_blocked(ex, profile.pain_flags, profile.pain_severity):
+                continue
+            pool.append(ex)
+    if low_fatigue:
+        # Poor recovery: prefer lower-fatigue variations (stable sort keeps
+        # the family-first rotation order within each fatigue tier).
+        pool.sort(key=lambda e: int(e.get("fatigue") or 3))
+    if slot["slot_order"] == 1 and (available is None or available - {"bodyweight"}):
+        # Main slots rotate over loadable implements only when the client has
+        # them — push-ups/band work never headline a heavy slot in a stocked
+        # gym. Bodyweight-only clients keep their full pool.
+        loadable = [e for e in pool if not _is_unloadable(e)]
+        if loadable:
+            pool = loadable
+    return pool
+
+
+def _rotation_offset(slot: Mapping[str, Any], week: int) -> int:
+    # Main slots stay stable for a block; accessories rotate weekly.
+    if slot["slot_order"] == 1:
+        return (max(1, week) - 1) // MAIN_ROTATION_BLOCK_WEEKS
+    return max(1, week) - 1
+
+
+def _pick_exercise(
+    slot: Mapping[str, Any],
+    pool: List[Dict[str, Any]],
+    *,
+    seed: str,
+    week: int,
+    used_names: set[str],
+) -> Optional[Dict[str, Any]]:
+    if not pool:
+        return None
+    base = _stable_index(seed, slot["slot_id"])
+    start = (base + _rotation_offset(slot, week)) % len(pool)
+    for i in range(len(pool)):
+        candidate = pool[(start + i) % len(pool)]
+        if candidate["exercise_name"].lower() not in used_names:
+            return candidate
+    return pool[start]  # every option already used — accept the duplicate
+
+
+def _parse_range(text: str) -> tuple[int, int]:
+    m = re.match(r"\s*(\d+)\s*-\s*(\d+)", str(text or ""))
+    if m:
+        return int(m.group(1)), int(m.group(2))
+    try:
+        v = int(str(text).strip())
+        return v, v
+    except ValueError:
+        return 3, 3
+
+
+def _sets_for(slot: Mapping[str, Any], profile: ctp.ClientTrainingProfile) -> int:
+    lo, hi = _parse_range(slot["default_sets"])
+    if profile.experience_level in _BEGINNER_LEVELS or slot["priority"] == "Optional":
+        return lo
+    return min(hi, lo + 1)
+
+
+def _reps_for(slot: Mapping[str, Any]) -> str:
+    reps = str(slot["default_reps"]).replace(" or timed", "").strip()
+    return reps or "8-12"
+
+
+def _role_for(slot: Mapping[str, Any], exercise: Mapping[str, Any]) -> str:
+    if slot["slot_order"] == 1:
+        return "main"
+    if str(exercise.get("exercise_family")) in _COMPOUND_FAMILIES:
+        return "compound"
+    return "isolation"
+
+
+def _rest_for(role: str) -> int:
+    if role == "main":
+        return _MAIN_REST_SEC
+    if role == "compound":
+        return _COMPOUND_REST_SEC
+    return _ISOLATION_REST_SEC
+
+
+def _note_for(slot: Mapping[str, Any], role: str, week_note: str = "") -> str:
+    label = str(slot.get("slot_label") or "").strip()
+    target = str(slot.get("primary_target") or "").strip()
+    if role == "main":
+        effort = "Work up to a hard top set — add weight once you hit the top of the rep range."
+    elif role == "compound":
+        effort = "Take the last set within 1-2 reps of failure with clean form."
+    else:
+        effort = "Control the negative and chase the squeeze — the muscle, not the load."
+    parts = [p for p in (week_note, f"{label} ({target}).", effort) if p]
+    return " ".join(parts)
+
+
+def _resolve_exercise_id(name: str) -> Optional[str]:
+    """Best-effort match to the app's exercise library so media attaches."""
+    try:
+        match = cat.match_exercise(name, threshold=0.75)
+    except Exception:  # noqa: BLE001 - resolution must never break generation
+        return None
+    return match.entry.id if match else None
+
+
+# ── Week building ─────────────────────────────────────────────────────────────
+
+
+@dataclass
+class BuiltWeek:
+    week_doc: Dict[str, Any]
+    scheduled: List[Dict[str, Any]]
+    slots_used: List[tuple[Dict[str, Any], Dict[str, Any]]] = field(default_factory=list)
+    dropped_slots: List[Dict[str, Any]] = field(default_factory=list)
+
+
+def _build_week(
+    *,
+    split_code: str,
+    week: int,
+    profile: ctp.ClientTrainingProfile,
+    seed: str,
+    simplify: bool = False,
+    adjustment_notes: Optional[Sequence[str]] = None,
+) -> BuiltWeek:
+    available = client_equipment_tokens(profile.equipment)
+    recovery = profile.recovery or {}
+    low_fatigue = (
+        str(recovery.get("sleep") or "") in {"under_5", "five_to_6"}
+        or str(recovery.get("stress") or "") == "high"
+        or profile.recent_consistency in {"zero_per_week", "inconsistent_restart"}
+    )
+    cap = _max_exercises(profile)
+    minutes = _session_minutes(profile)
+    slots = _slots_by_split()[split_code]
+
+    days: Dict[int, List[Dict[str, Any]]] = {}
+    for slot in slots:
+        days.setdefault(slot["day_number"], []).append(slot)
+
+    week_note = ""
+    if simplify:
+        week_note = "Recovery week — hold the loads, cut the extras, prioritize sleep and form."
+    notes = list(adjustment_notes or [])
+
+    used_names: set[str] = set()
+    workouts: List[Dict[str, Any]] = []
+    scheduled: List[Dict[str, Any]] = []
+    slots_used: List[tuple[Dict[str, Any], Dict[str, Any]]] = []
+    dropped: List[Dict[str, Any]] = []
+
+    day_numbers = sorted(days)
+    training_days = list(profile.available_days or ())
+    for di, day_number in enumerate(day_numbers):
+        day_slots = _budget_day_slots(days[day_number], cap)
+        dropped.extend(s for s in days[day_number] if s not in day_slots)
+        if simplify:
+            # Recovery week: drop trailing Optional work entirely.
+            day_slots = [s for s in day_slots if s["priority"] != "Optional"]
+
+        ex_rows: List[Dict[str, Any]] = []
+        day_muscles: set[str] = set()
+        for j, slot in enumerate(day_slots):
+            pool = _slot_pool(slot, profile, available, low_fatigue=low_fatigue)
+            picked = _pick_exercise(slot, pool, seed=seed, week=week, used_names=used_names)
+            if picked is None:
+                dropped.append(slot)
+                continue
+            used_names.add(picked["exercise_name"].lower())
+            role = _role_for(slot, picked)
+            sets = _sets_for(slot, profile)
+            if simplify and sets > 1:
+                sets -= 1
+            note = _note_for(slot, role, week_note if j == 0 else "")
+            if j == 0 and notes:
+                note = f"{notes[0]} {note}".strip()
+            ex_rows.append({
+                "name": picked["exercise_name"],
+                "exercise_id": _resolve_exercise_id(picked["exercise_name"]),
+                "sets": str(sets),
+                "reps": _reps_for(slot),
+                "rest_sec": _rest_for(role),
+                "notes": note,
+                "substitution_group": picked["exercise_family"].lower(),
+                "role": role,
+                "slot_id": slot["slot_id"],
+            })
+            slots_used.append((slot, picked))
+            for part in str(slot.get("primary_target") or "").split("/"):
+                if part.strip():
+                    day_muscles.add(part.strip())
+
+        day_type = day_slots[0]["day_type"] if day_slots else f"Day {day_number}"
+        weekday = training_days[di % len(training_days)] if training_days else di
+        workouts.append({
+            "day": day_number,
+            "name": day_type,
+            "duration": minutes,
+            "weekday": weekday,
+            "exercises": ex_rows,
+        })
+        primary = ex_rows[0] if ex_rows else {"sets": "3", "reps": "8-12"}
+        scheduled.append({
+            "week": week,
+            "day": day_number,
+            "weekday": weekday,
+            "label": day_type,
+            "muscles": sorted(day_muscles),
+            "sets": int(str(primary["sets"]).split("-")[0] or "3"),
+            "reps": primary["reps"],
+            "duration": minutes,
+            "exercises": ex_rows,
+            "note": week_note or "Progress the top of every rep range before adding load.",
+        })
+
+    week_doc = {
+        "week": week,
+        "label": f"Week {week}" + (" · Recovery" if simplify else ""),
+        "status": WEEK_STATUS_GENERATED,
+        "workouts": workouts,
+    }
+    return BuiltWeek(week_doc, scheduled, slots_used, dropped)
+
+
+def _placeholder_week(week: int) -> Dict[str, Any]:
+    return {
+        "week": week,
+        "label": f"Week {week} — unlocks after check-in",
+        "status": WEEK_STATUS_LOCKED,
+        "workouts": [],
+    }
+
+
+# ── Validation (Validation sheet) ─────────────────────────────────────────────
+
+_MUSCLE_KEYWORDS: Dict[str, tuple[str, ...]] = {
+    "chest": ("chest",),
+    "back": ("lat", "back"),
+    "quads": ("quad",),
+    "hamstrings": ("hamstring",),
+    "delts": ("delt",),
+    "biceps": ("bicep", "brachialis"),
+    "triceps": ("tricep",),
+}
+
+_PRESS_FAMILIES = frozenset({
+    "CHEST_PRESS_INCLINE", "CHEST_PRESS_FLAT", "CHEST_PRESS_DECLINE_DIP",
+    "SHOULDER_PRESS", "TRICEP_COMPOUND",
+})
+_PULL_FAMILIES = frozenset({
+    "VERTICAL_PULL", "HORIZONTAL_ROW", "ROW_LAT_BIAS", "REAR_DELT_FACEPULL", "PULLOVER",
+})
+_QUAD_FAMILIES = frozenset({"SQUAT", "LEG_PRESS_HACK", "LUNGE_SPLIT", "QUAD_ISO"})
+_HAM_FAMILIES = frozenset({"HINGE", "HAM_CURL"})
+_LOWER_BACK_FAMILIES = frozenset({"SQUAT", "HINGE", "HORIZONTAL_ROW"})
+
+_CBS_SPLITS = frozenset({"5_CBSLUL", "6_PPLCBSL", "6_CBSLCBSL"})
+
+
+def _family_credits(family: str) -> str:
+    fam = _families().get(family, {})
+    return f"{fam.get('primary_credit', '')} {fam.get('secondary_credit', '')}".lower()
+
+
+def _muscle_hit(family: str, muscle: str) -> bool:
+    credits = _family_credits(family)
+    return any(k in credits for k in _MUSCLE_KEYWORDS[muscle])
+
+
+def validate_week(built: BuiltWeek, profile: ctp.ClientTrainingProfile, split_code: str) -> Dict[str, Any]:
+    """Run the spec's Validation-sheet rules over one built week."""
+    warnings: List[str] = []
+    days = max(1, min(6, int(profile.days_per_week or 3)))
+    families_by_day: List[List[tuple[str, int]]] = []
+    for wo in built.week_doc["workouts"]:
+        families_by_day.append([
+            (str(row.get("substitution_group") or "").upper(), int(str(row.get("sets") or "3").split("-")[0]))
+            for row in wo["exercises"]
+        ])
+    all_rows = [item for day in families_by_day for item in day]
+
+    # 1. Major muscle 2x/week frequency (days >= 3).
+    frequency: Dict[str, bool] = {}
+    for muscle in _MUSCLE_KEYWORDS:
+        count = sum(1 for fam, _ in all_rows if _muscle_hit(fam, muscle))
+        ok = count >= 2 if days >= 3 else count >= 1
+        frequency[f"{muscle}_2x"] = ok
+        if not ok:
+            warnings.append(f"{muscle} is trained {count}x this week — below the 2x/week target.")
+
+    # 2. Push/pull balance: pulling sets >= pressing sets * 0.85.
+    press_sets = sum(sets for fam, sets in all_rows if fam in _PRESS_FAMILIES)
+    pull_sets = sum(sets for fam, sets in all_rows if fam in _PULL_FAMILIES)
+    balance_ok = pull_sets >= press_sets * 0.85
+    if not balance_ok:
+        warnings.append(
+            f"Pulling volume ({pull_sets} sets) trails pressing ({press_sets} sets) beyond the 0.85 balance rule."
+        )
+
+    # 3. Quad/ham balance.
+    quad_slots = sum(1 for fam, _ in all_rows if fam in _QUAD_FAMILIES)
+    ham_slots = sum(1 for fam, _ in all_rows if fam in _HAM_FAMILIES)
+    if quad_slots < 2 or ham_slots < 2:
+        warnings.append(
+            f"Leg balance: {quad_slots} quad slots / {ham_slots} hamstring-hinge slots (need 2 of each)."
+        )
+
+    # 4. Lower-back fatigue stacking: <= 2 high-fatigue lower-back lifts in 72h.
+    fatigue_flags: List[str] = []
+    high_by_day: List[int] = []
+    by_family = _exercises_by_family()
+    for wo in built.week_doc["workouts"]:
+        count = 0
+        for row in wo["exercises"]:
+            fam = str(row.get("substitution_group") or "").upper()
+            if fam not in _LOWER_BACK_FAMILIES:
+                continue
+            spec_ex = next(
+                (e for e in by_family.get(fam, []) if e["exercise_name"] == row["name"]), None
+            )
+            if spec_ex and int(spec_ex.get("fatigue") or 3) >= 4:
+                count += 1
+        high_by_day.append(count)
+    for i in range(len(high_by_day) - 1):
+        if high_by_day[i] + high_by_day[i + 1] > 2:
+            fatigue_flags.append(
+                f"Days {i + 1}-{i + 2} stack {high_by_day[i] + high_by_day[i + 1]} high-fatigue lower-back lifts."
+            )
+    warnings.extend(fatigue_flags)
+
+    # 5. Duplicate guard: same exercise <= 1x/week.
+    seen: Dict[str, int] = {}
+    for wo in built.week_doc["workouts"]:
+        for row in wo["exercises"]:
+            seen[row["name"]] = seen.get(row["name"], 0) + 1
+    duplicates = sorted(n for n, c in seen.items() if c > 1)
+    if duplicates:
+        warnings.append(f"Duplicate exercises this week: {', '.join(duplicates)}.")
+
+    # 6. Session length: exercise count within budget.
+    cap = _max_exercises(profile)
+    for wo in built.week_doc["workouts"]:
+        if len(wo["exercises"]) > cap:
+            warnings.append(f"'{wo['name']}' has {len(wo['exercises'])} exercises (budget {cap}).")
+
+    # 7. Bodybuilding bias for CB/SHARMS splits.
+    if split_code in _CBS_SPLITS:
+        direct = {
+            "side delt": sum(1 for fam, _ in all_rows if fam == "LATERAL_RAISE"),
+            "rear delt": sum(1 for fam, _ in all_rows if fam == "REAR_DELT_FACEPULL"),
+            "biceps": sum(1 for fam, _ in all_rows if fam in {"BICEP_CURL", "PREACHER_CURL", "HAMMER_REVERSE_CURL"}),
+            "triceps": sum(1 for fam, _ in all_rows if fam in {"TRICEP_PRESSDOWN", "TRICEP_OVERHEAD", "TRICEP_COMPOUND"}),
+        }
+        for label, count in direct.items():
+            if count < 2:
+                warnings.append(f"Aesthetic split needs 2+ direct {label} slots; week has {count}.")
+
+    return {
+        **frequency,
+        "push_pull_balance": balance_ok,
+        "quad_ham_balance": quad_slots >= 2 and ham_slots >= 2,
+        "duplicates": duplicates,
+        "fatigue_flags": fatigue_flags,
+        "warnings": warnings,
+    }
+
+
+def validate_weeks_lite(weeks: Sequence[Mapping[str, Any]]) -> List[str]:
+    """Spec-level warnings for externally edited weeks (AI-edit preview).
+
+    Maps exercise names back to spec families by name; unknown exercises are
+    skipped so hand-written rows never produce false alarms.
+    """
+    by_name = {
+        e["exercise_name"].lower(): e["exercise_family"]
+        for fam in _exercises_by_family().values()
+        for e in fam
+    }
+    warnings: List[str] = []
+    for week in weeks or []:
+        workouts = week.get("workouts") or []
+        if not workouts:
+            continue
+        rows: List[tuple[str, int]] = []
+        for wo in workouts:
+            for row in wo.get("exercises") or []:
+                fam = by_name.get(str(row.get("name") or "").lower())
+                if fam:
+                    rows.append((fam, int(str(row.get("sets") or "3").split("-")[0] or 3)))
+        if not rows:
+            continue
+        press = sum(s for f, s in rows if f in _PRESS_FAMILIES)
+        pull = sum(s for f, s in rows if f in _PULL_FAMILIES)
+        if press and pull < press * 0.85:
+            warnings.append(
+                f"Week {week.get('week')}: pulling volume ({pull} sets) trails pressing ({press} sets) — spec wants ≥85% balance."
+            )
+        quad = sum(1 for f, _ in rows if f in _QUAD_FAMILIES)
+        ham = sum(1 for f, _ in rows if f in _HAM_FAMILIES)
+        if (quad or ham) and (quad < 2 or ham < 2):
+            warnings.append(
+                f"Week {week.get('week')}: leg balance is {quad} quad / {ham} hamstring-hinge slots — spec wants 2 of each."
+            )
+    return warnings
+
+
+# ── Public API ────────────────────────────────────────────────────────────────
+
+
+def _seed_for(snapshot: Mapping[str, Any], split_code: str) -> str:
+    prof = snapshot.get("profile") if isinstance(snapshot.get("profile"), dict) else {}
+    key = str(prof.get("username") or prof.get("name") or "client")
+    return f"{key}:{split_code}"
+
+
+_GOAL_LABELS = {
+    "build_muscle": "Muscle Building",
+    "lose_fat_keep_muscle": "Fat Loss",
+    "recomp": "Recomposition",
+    "get_stronger": "Strength",
+    "strength_and_size": "Strength & Size",
+    "athletic_performance": "Athletic Performance",
+    "weak_point": "Weak-Point Focus",
+}
+
+
+def build_spec_program(
+    snapshot: Mapping[str, Any],
+    *,
+    rolling: bool = True,
+    through_week: Optional[int] = None,
+    simplify_next: bool = False,
+    adjustment_notes: Optional[Sequence[str]] = None,
+) -> tuple[Dict[str, Any], Dict[str, Any]]:
+    """Build a program payload from a client snapshot using the spec engine.
+
+    Mirrors ``coaching_dynamic_program.build_dynamic_program`` exactly in
+    signature and output shape so plan delivery / review / rolling weeks work
+    unchanged. Fully deterministic for a given snapshot.
+    """
+    profile = ctp.build_client_training_profile(snapshot)
+    split_code, split_reason = select_split(profile)
+    split = _splits_by_code()[split_code]
+    seed = _seed_for(snapshot, split_code)
+
+    generate_through = through_week if through_week is not None else (1 if rolling else PLANNED_WEEKS)
+    generate_through = max(1, min(PLANNED_WEEKS, generate_through))
+
+    weeks: List[Dict[str, Any]] = []
+    scheduled: List[Dict[str, Any]] = []
+    validation: Dict[str, Any] = {}
+    warnings: List[str] = []
+    for week in range(1, PLANNED_WEEKS + 1):
+        if week > generate_through:
+            weeks.append(_placeholder_week(week))
+            continue
+        built = _build_week(
+            split_code=split_code,
+            week=week,
+            profile=profile,
+            seed=seed,
+            simplify=simplify_next and week == generate_through,
+            adjustment_notes=adjustment_notes,
+        )
+        weeks.append(built.week_doc)
+        scheduled.extend(built.scheduled)
+        if week == 1:
+            validation = validate_week(built, profile, split_code)
+            warnings.extend(validation.get("warnings", []))
+
+    goal_label = _GOAL_LABELS.get(profile.goal, "Training")
+    split_label = split["split_name"]
+    days = len({s["day_number"] for s in _slots_by_split()[split_code]})
+    minutes = _session_minutes(profile)
+
+    program_metadata = {
+        "generation_mode": GENERATION_MODE,
+        "selected_split": split_code,
+        "selected_split_label": split_label,
+        "why_this_split": split_reason,
+        "match_reason": split_reason,
+        "goal_overlay": profile.goal,
+        "goal_overlay_label": goal_label,
+        "personalization_summary": [
+            f"{days}-day {split_label} split chosen for your schedule.",
+            f"Sessions budgeted at {minutes} minutes.",
+        ],
+        "validation": {k: v for k, v in validation.items() if k != "warnings"},
+        "validation_warnings": list(dict.fromkeys(warnings)),
+        "warnings": list(dict.fromkeys(warnings)),
+        "adaptation_summary": [],
+        "adapted_days": days,
+        "reference_library": "fitfo_workout_programming_spec",
+    }
+
+    payload = {
+        "name": f"{goal_label} · {split_label}",
+        "description": (
+            f"Built from the FitFo programming system: {days} day(s)/week on a {split_label} split, "
+            f"{minutes}-minute sessions, exercises rotated within proven movement slots."
+        ),
+        "weeks": weeks,
+        "scheduled_workouts": scheduled,
+        "sessions_per_week": days,
+        "time_per_session": minutes,
+        "equipment": ", ".join(profile.equipment) if profile.equipment else None,
+        "metadata": {
+            "source": GENERATION_MODE,
+            "split_type": split_code,
+            "training_days": list(profile.available_days or ()),
+            "program_metadata": program_metadata,
+            "generation": {
+                "mode": "rolling" if rolling else "full",
+                "planned_weeks": PLANNED_WEEKS,
+                "generated_through": generate_through,
+                "engine": GENERATION_MODE,
+                "seed": seed,
+            },
+        },
+    }
+    info = {
+        "generation_mode": GENERATION_MODE,
+        "selected_split": split_code,
+        "selected_split_label": split_label,
+        "split_reason": split_reason,
+        "validation": {k: v for k, v in validation.items() if k != "warnings"},
+        "warnings": list(dict.fromkeys(warnings)),
+    }
+    return payload, info
+
+
+# ── Coach wizard entry point ──────────────────────────────────────────────────
+
+_SESSION_TEXT_TO_TOKEN = {
+    "under_45": "under_45", "45": "fortyfive_to_60", "45-60": "fortyfive_to_60",
+    "60": "fortyfive_to_60", "60-75": "sixty_to_75", "75": "sixty_to_75",
+    "75-90": "seventyfive_to_90", "90": "seventyfive_to_90",
+}
+
+
+def _session_token_from_text(text: Optional[str]) -> str:
+    t = str(text or "").strip().lower()
+    if t in _SESSION_MINUTES:
+        return t
+    for key, token in _SESSION_TEXT_TO_TOKEN.items():
+        if key in t:
+            return token
+    m = re.search(r"(\d+)", t)
+    if m:
+        minutes = int(m.group(1))
+        if minutes < 45:
+            return "under_45"
+        if minutes <= 60:
+            return "fortyfive_to_60"
+        if minutes <= 75:
+            return "sixty_to_75"
+        return "seventyfive_to_90"
+    return "sixty_to_75"
+
+
+_EQUIPMENT_TEXT_TOKENS = (
+    ("full", "full_commercial_gym"), ("gym", "full_commercial_gym"),
+    ("barbell", "barbell"), ("dumbbell", "dumbbells"), ("machine", "machines"),
+    ("cable", "cables"), ("bench", "bench"), ("pull", "pullup_bar"),
+    ("band", "bands"), ("bodyweight", "bodyweight_only"),
+)
+
+
+def _equipment_tokens_from_text(text: Optional[str]) -> tuple[str, ...]:
+    t = str(text or "").strip().lower()
+    if not t:
+        return ()
+    found = [token for key, token in _EQUIPMENT_TEXT_TOKENS if key in t]
+    return tuple(dict.fromkeys(found))
+
+
+def _split_hint(text: Optional[str]) -> Optional[str]:
+    """Normalize a coach's free-text split preference to an intake split token."""
+    t = str(text or "").strip().lower()
+    if not t:
+        return None
+    if "arnold" in t:
+        return "arnold_split"
+    if "bro" in t or ("chest" in t and "back" in t):
+        return "bro_split"
+    if "push" in t or "ppl" in t:
+        return "ppl"
+    if "upper" in t or "u/l" in t or "ul" == t.replace(" ", ""):
+        return "upper_lower"
+    if "full" in t:
+        return "full_body"
+    return None
+
+
+_EXPERIENCE_TEXT = (
+    ("new", "zero_to_three_months"), ("novice", "zero_to_three_months"),
+    ("returning", "returning_after_layoff"), ("beginner", "three_to_twelve_months"),
+    ("intermediate", "one_to_three_years"), ("advanced", "three_plus_years"),
+)
+
+
+def _experience_from_text(text: Optional[str]) -> Optional[str]:
+    t = str(text or "").strip().lower()
+    if not t:
+        return None
+    normalized = t.replace(" ", "_")
+    if normalized in {"zero_to_three_months", "three_to_twelve_months",
+                      "one_to_three_years", "three_plus_years", "returning_after_layoff"}:
+        return normalized
+    for key, token in _EXPERIENCE_TEXT:
+        if key in t:
+            return token
+    return None
+
+
+def generate_program_from_brief(
+    *,
+    goal: str,
+    days_per_week: int = 3,
+    weeks: int = 4,
+    split: Optional[str] = None,
+    equipment: Optional[str] = None,
+    session_length: Optional[str] = None,
+    experience_level: Optional[str] = None,
+    program_name: Optional[str] = None,
+    client_snapshot: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Coach-wizard generation: a launch brief in, a full validated draft out.
+
+    When ``client_snapshot`` is provided the client's intake constraints
+    (equipment, avoid list, pain flags…) apply on top of the brief.
+    """
+    if client_snapshot:
+        profile = ctp.build_client_training_profile(client_snapshot)
+    else:
+        profile = ctp.ClientTrainingProfile()
+    # The brief overrides whatever the profile defaulted to.
+    overrides: Dict[str, Any] = {
+        "goal": ctp.build_client_training_profile(
+            {"intake": {"primary_goal": goal, "extra": {}}, "profile": {}}
+        ).goal,
+        "days_per_week": max(1, min(6, int(days_per_week or 3))),
+        "session_length": _session_token_from_text(session_length),
+    }
+    experience_token = _experience_from_text(experience_level)
+    if experience_token:
+        overrides["experience_level"] = experience_token
+    brief_equipment = _equipment_tokens_from_text(equipment)
+    if brief_equipment:
+        overrides["equipment"] = brief_equipment
+    split_token = _split_hint(split)
+    if split_token:
+        overrides["current_split"] = split_token
+        overrides["keep_current_split"] = True
+    from dataclasses import replace
+
+    profile = replace(profile, **overrides)
+
+    split_code, split_reason = select_split(profile)
+    split_row = _splits_by_code()[split_code]
+    seed = f"{program_name or goal}:{split_code}"
+
+    total_weeks = max(1, min(16, int(weeks or 4)))
+    out_weeks: List[Dict[str, Any]] = []
+    warnings: List[str] = []
+    validation: Dict[str, Any] = {}
+    for week in range(1, total_weeks + 1):
+        built = _build_week(split_code=split_code, week=week, profile=profile, seed=seed)
+        out_weeks.append(built.week_doc)
+        if week == 1:
+            validation = validate_week(built, profile, split_code)
+            warnings.extend(validation.get("warnings", []))
+
+    goal_label = _GOAL_LABELS.get(profile.goal, "Training")
+    days = len({s["day_number"] for s in _slots_by_split()[split_code]})
+    return {
+        "name": program_name or f"{goal_label} · {split_row['split_name']}",
+        "description": (
+            f"{total_weeks}-week {split_row['split_name']} program built from the FitFo "
+            f"programming system — every day follows proven movement slots, validated for "
+            f"weekly muscle coverage and balance."
+        ),
+        "coach_notes": split_row.get("notes") or split_row.get("best_use_case") or "",
+        "weeks": out_weeks,
+        "warnings": list(dict.fromkeys(warnings)),
+        "model": GENERATION_MODE,
+        "recommended_split": split_code,
+        "split_reason": split_reason,
+        "validation": {k: v for k, v in validation.items() if k != "warnings"},
+    }

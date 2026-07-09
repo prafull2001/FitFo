@@ -1437,7 +1437,10 @@ export function CoachingIntakeCard({
   const questionNumber = questionIndexes.filter((n) => n <= idx).length;
   const progress =
     screen.kind === "review" ? 100 : Math.round((questionNumber / Math.max(1, questionTotal)) * 100);
-  const showFooter = ["multi", "days", "text", "stats", "pain", "duo", "review"].includes(screen.kind);
+  const showFooter =
+    screen.multiSelect ||
+    (screen.id === "currentSplit" && form.currentSplit === "custom") ||
+    ["multi", "days", "text", "stats", "pain", "duo", "review"].includes(screen.kind);
   const nextLabel = screen.kind === "review" ? `Send to ${coachFirst}` : "Continue";
 
   const renderFlow = () => {
