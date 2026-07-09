@@ -68,6 +68,8 @@ interface CoachingTabScreenProps {
   onPendingCoachingChatHandled?: () => void;
   /** Opens the app-level public lives viewer (free streams, no entitlement). */
   onOpenPublicLives?: () => void;
+  /** Opens the app-level AI coach chat screen. */
+  onOpenAiCoach?: () => void;
   hub: CoachingHubResponse | null;
   hubLoading?: boolean;
   hubError?: string | null;
@@ -103,6 +105,7 @@ export function CoachingTabScreen({
   pendingCoachingChat = null,
   onPendingCoachingChatHandled,
   onOpenPublicLives,
+  onOpenAiCoach,
   hub,
   hubLoading = false,
   hubError = null,

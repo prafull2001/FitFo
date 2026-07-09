@@ -8739,6 +8739,7 @@ export default function App() {
             pendingCoachingChat={pendingCoachingChat}
             onPendingCoachingChatHandled={() => setPendingCoachingChat(null)}
             onOpenPublicLives={openPublicLives}
+            onOpenAiCoach={() => setActiveTab("ai_coach")}
             hub={coachingHubPayload}
             hubLoading={coachingHubLoading}
             onRefetchHub={refetchCoachingHub}
