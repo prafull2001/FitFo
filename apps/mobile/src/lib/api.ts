@@ -2252,12 +2252,15 @@ export async function declineFriendChallenge(
 export async function inviteFriendsWorkoutTogether(
   accessToken: string,
   body: WorkoutTogetherInviteRequest,
-): Promise<void> {
-  await request<void>("/friend-challenges/workout-together/invite", {
-    method: "POST",
-    accessToken,
-    body: JSON.stringify(body),
-  });
+): Promise<FriendChallengeRecord[]> {
+  return request<FriendChallengeRecord[]>(
+    "/friend-challenges/workout-together/invite",
+    {
+      method: "POST",
+      accessToken,
+      body: JSON.stringify(body),
+    },
+  );
 }
 
 export async function listBodyWeightEntries(

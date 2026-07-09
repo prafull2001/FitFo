@@ -1179,7 +1179,8 @@ export interface FriendProfileResponse {
 export type FriendChallengeType =
   | "workout_count_week"
   | "exercise_pr_percent"
-  | "exercise_weight";
+  | "exercise_weight"
+  | "workout_together";
 
 export type FriendChallengeStatus =
   | "pending"
