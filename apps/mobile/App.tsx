@@ -5150,16 +5150,6 @@ export default function App() {
     setScheduleAgainError(null);
   }, [isSchedulingAgain]);
 
-  const handleConnectCalendarFromSchedule = useCallback(() => {
-    if (!isPro) {
-      openUpgradePrompt("calendar_sync");
-      return;
-    }
-    handleCloseScheduleAgain();
-    setOpenCalendarSettingsOnMount(true);
-    setIsSettingsVisible(true);
-  }, [handleCloseScheduleAgain, isPro, openUpgradePrompt]);
-
   const performScheduleAgain = useCallback(
     async (
       scheduledFor: string,
@@ -10357,7 +10347,6 @@ export default function App() {
         isScheduling={isSchedulingAgain}
         onClose={handleCloseScheduleAgain}
         onConfirm={handleConfirmScheduleAgain}
-        onConnectCalendar={handleConnectCalendarFromSchedule}
         pastWorkoutOptions={schedulePastWorkoutOptions}
         themeMode={themeMode}
         visible={scheduleAgainTarget != null}

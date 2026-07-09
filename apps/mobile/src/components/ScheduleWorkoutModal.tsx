@@ -58,8 +58,6 @@ interface ScheduleWorkoutModalProps {
     scheduledTimeMinutes: number | null,
     target: ScheduleWorkoutTarget,
   ) => void;
-  /** Opens FitFo calendar sync settings (connect flow). */
-  onConnectCalendar?: () => void;
   themeMode?: ThemeMode;
 }
 
@@ -189,7 +187,6 @@ export function ScheduleWorkoutModal({
   error,
   onClose,
   onConfirm,
-  onConnectCalendar,
   themeMode = "light",
 }: ScheduleWorkoutModalProps) {
   const theme = getTheme(themeMode);
@@ -744,7 +741,6 @@ export function ScheduleWorkoutModal({
                   themeMode={themeMode}
                 />
                 <ScheduleDayCalendarPanel
-                  onConnectCalendar={onConnectCalendar}
                   selectedDate={selectedDate}
                   themeMode={themeMode}
                 />
