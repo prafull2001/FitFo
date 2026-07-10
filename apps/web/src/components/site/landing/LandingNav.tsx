@@ -37,17 +37,46 @@ function NavDropdown({
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearCloseTimer = () => {
+    if (closeTimerRef.current != null) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const openMenu = () => {
+    clearCloseTimer();
+    setOpen(true);
+  };
+
+  const closeMenu = (delayMs = 0) => {
+    clearCloseTimer();
+    if (delayMs <= 0) {
+      setOpen(false);
+      return;
+    }
+    closeTimerRef.current = setTimeout(() => {
+      setOpen(false);
+      closeTimerRef.current = null;
+    }, delayMs);
+  };
+
+  useEffect(() => {
+    return () => clearCloseTimer();
+  }, []);
 
   useEffect(() => {
     if (!open) return;
 
     const onPointerDown = (event: MouseEvent) => {
       if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
-        setOpen(false);
+        closeMenu();
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") closeMenu();
     };
 
     document.addEventListener("mousedown", onPointerDown);
@@ -59,55 +88,72 @@ function NavDropdown({
   }, [open]);
 
   return (
-    <div ref={rootRef} className="relative">
+    <div
+      ref={rootRef}
+      className="relative"
+      onMouseEnter={openMenu}
+      onMouseLeave={() => closeMenu(140)}
+    >
       <button
         type="button"
         aria-expanded={open}
         aria-haspopup="menu"
-        onClick={() => setOpen((value) => !value)}
-        className="inline-flex items-center gap-1.5 text-sm font-medium text-[#a39b94] transition hover:text-[#f5f2ef]"
+        onClick={() => (open ? closeMenu() : openMenu())}
+        onFocus={openMenu}
+        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-sm font-medium transition ${
+          open
+            ? "bg-white/6 text-[#f5f2ef] ring-1 ring-sky-400/50"
+            : "text-[#a39b94] hover:text-[#f5f2ef]"
+        }`}
       >
         {label}
         <ChevronDown
           aria-hidden
-          className={`h-3.5 w-3.5 transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+          className={`h-3.5 w-3.5 transition-transform duration-200 ease-out ${
+            open ? "rotate-180" : ""
+          }`}
           strokeWidth={2.2}
         />
       </button>
 
-      {open ? (
-        <div
-          role="menu"
-          aria-label={label}
-          className="absolute right-0 top-[calc(100%+10px)] z-50 min-w-[210px] rounded-2xl border border-white/10 bg-[#141210]/95 p-1.5 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.65)] backdrop-blur-xl"
-        >
-          {items.map((item) =>
-            item.external ? (
-              <a
-                key={item.href}
-                role="menuitem"
-                href={item.href}
-                target="_blank"
-                rel="noreferrer"
-                onClick={() => setOpen(false)}
-                className="block rounded-xl px-3 py-2.5 text-[13.5px] font-medium text-[#a39b94] no-underline transition hover:bg-white/6 hover:text-[#f5f2ef]"
-              >
-                {item.label}
-              </a>
-            ) : (
-              <Link
-                key={item.href}
-                role="menuitem"
-                href={item.href}
-                onClick={() => setOpen(false)}
-                className="block rounded-xl px-3 py-2.5 text-[13.5px] font-medium text-[#a39b94] no-underline transition hover:bg-white/6 hover:text-[#f5f2ef]"
-              >
-                {item.label}
-              </Link>
-            ),
-          )}
-        </div>
-      ) : null}
+      <div
+        role="menu"
+        aria-label={label}
+        aria-hidden={!open}
+        className={`absolute right-0 top-[calc(100%+10px)] z-50 min-w-[210px] origin-top-right rounded-2xl border border-white/10 bg-[#141210]/95 p-1.5 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.65)] backdrop-blur-xl transition-[opacity,transform,visibility] duration-200 ease-out ${
+          open
+            ? "pointer-events-auto visible translate-y-0 scale-100 opacity-100"
+            : "pointer-events-none invisible -translate-y-1.5 scale-[0.98] opacity-0"
+        }`}
+      >
+        {items.map((item) =>
+          item.external ? (
+            <a
+              key={item.href}
+              role="menuitem"
+              tabIndex={open ? 0 : -1}
+              href={item.href}
+              target="_blank"
+              rel="noreferrer"
+              onClick={() => closeMenu()}
+              className="block rounded-xl px-3 py-2.5 text-[13.5px] font-medium text-[#a39b94] no-underline transition hover:bg-white/6 hover:text-[#f5f2ef]"
+            >
+              {item.label}
+            </a>
+          ) : (
+            <Link
+              key={item.href}
+              role="menuitem"
+              tabIndex={open ? 0 : -1}
+              href={item.href}
+              onClick={() => closeMenu()}
+              className="block rounded-xl px-3 py-2.5 text-[13.5px] font-medium text-[#a39b94] no-underline transition hover:bg-white/6 hover:text-[#f5f2ef]"
+            >
+              {item.label}
+            </Link>
+          ),
+        )}
+      </div>
     </div>
   );
 }

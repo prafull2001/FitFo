@@ -68,41 +68,44 @@ function InstagramLogo({ className }: { className?: string }) {
 function LandingHero() {
   return (
     <section id="top" className={`${SHELL} relative pb-16 pt-16 sm:pb-20 sm:pt-20`}>
-      <h1 className="max-w-[720px] text-balance text-[clamp(2.25rem,5.5vw,4rem)] font-bold leading-[1.08] tracking-[-0.03em]">
-        Training from your favorite fitness creators,{" "}
+      <h1 className="max-w-[820px] text-[clamp(2.25rem,5.5vw,4rem)] font-bold leading-[1.08] tracking-[-0.03em]">
+        Training from your favorite fitness creators,
+        <br />
         <span className="text-[#ff5a1f]">built for you.</span>
       </h1>
       <p className="text-pretty mt-6 max-w-[560px] text-lg leading-[1.65] text-[#a39b94]">
         FitFo turns creator content into real workouts, personalized plans, and coaching you can
         actually follow in the gym.
       </p>
-      <div className="mt-9 flex flex-col items-start gap-4 sm:flex-row sm:flex-wrap">
-        <a
-          href={APP_STORE_URL}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center justify-center gap-2.5 rounded-full border border-white/22 bg-white/4 px-[30px] py-[15px] text-[15px] font-semibold leading-none text-[#f5f2ef] no-underline transition hover:border-white/50"
-        >
-          <span className="inline-flex h-5 w-[15px] shrink-0 items-center justify-center">
-            <AppleLogo className="h-full w-full" />
-          </span>
-          App Store
-        </a>
-        <a
-          href={PLAY_STORE_URL}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center justify-center gap-2.5 rounded-full border border-white/22 bg-white/4 px-[30px] py-[15px] text-[15px] font-semibold leading-none text-[#f5f2ef] no-underline transition hover:border-white/50"
-        >
-          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center">
-            <GooglePlayLogo className="h-full w-full" />
-          </span>
-          Google Play
-        </a>
-      </div>
-      <div className="mt-5 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-[18px] py-2 text-[13.5px] font-semibold text-[#a39b94]">
-        <span className="landing-live-dot h-2 w-2 rounded-full bg-[#2fd082]" />
-        <strong className="text-[#f5f2ef]">21k+</strong> training rn
+      <div className="mt-9 inline-flex flex-col items-center gap-4">
+        <div className="flex flex-row flex-wrap items-center justify-center gap-4">
+          <a
+            href={APP_STORE_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center justify-center gap-2.5 rounded-full border border-white/22 bg-white/4 px-[30px] py-[15px] text-[15px] font-semibold leading-none text-[#f5f2ef] no-underline transition hover:border-white/50"
+          >
+            <span className="inline-flex h-5 w-[15px] shrink-0 items-center justify-center">
+              <AppleLogo className="h-full w-full" />
+            </span>
+            App Store
+          </a>
+          <a
+            href={PLAY_STORE_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center justify-center gap-2.5 rounded-full border border-white/22 bg-white/4 px-[30px] py-[15px] text-[15px] font-semibold leading-none text-[#f5f2ef] no-underline transition hover:border-white/50"
+          >
+            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center">
+              <GooglePlayLogo className="h-full w-full" />
+            </span>
+            Google Play
+          </a>
+        </div>
+        <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-[18px] py-2 text-[13.5px] font-semibold text-[#a39b94]">
+          <span className="landing-live-dot h-2 w-2 rounded-full bg-[#2fd082]" />
+          <strong className="text-[#f5f2ef]">22k+</strong> training rn
+        </div>
       </div>
     </section>
   );
