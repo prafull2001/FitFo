@@ -501,6 +501,11 @@ def _slot_pool(
         loadable = [e for e in pool if not _is_unloadable(e)]
         if loadable:
             pool = loadable
+        # And mains lead bilateral — single-arm/single-leg variants belong in
+        # accessory slots, not the heavy top slot.
+        bilateral = [e for e in pool if not e.get("unilateral")]
+        if bilateral:
+            pool = bilateral
     return pool
 
 
@@ -525,32 +530,185 @@ def _pick_exercise(
     start = (base + _rotation_offset(slot, week)) % len(pool)
     for i in range(len(pool)):
         candidate = pool[(start + i) % len(pool)]
-        if candidate["exercise_name"].lower() not in used_names:
+        # Dedupe on the clean display title so two variants of the same lift
+        # never read as a duplicate in the client's week.
+        if display_title(candidate["exercise_name"]).lower() not in used_names:
             return candidate
     return pool[start]  # every option already used — accept the duplicate
 
 
-def _parse_range(text: str) -> tuple[int, int]:
-    m = re.match(r"\s*(\d+)\s*-\s*(\d+)", str(text or ""))
-    if m:
-        return int(m.group(1)), int(m.group(2))
-    try:
-        v = int(str(text).strip())
-        return v, v
-    except ValueError:
-        return 3, 3
+# ── Output formatting (FitFo output rules) ───────────────────────────────────
+#
+# Titles stay clean and simple: variation details (grip, angle, stance,
+# attachment, unilateral) move into the notes. Every exercise is 2 working
+# sets to failure, with the rep range set by movement tier:
+#   compound 3-5 · middle/accessory 5-6 · hypertrophy/isolation pump 6-8
+
+WORKING_SETS = 2
+
+# Pump/isolation families always train 6-8 regardless of slot priority.
+_PUMP_FAMILIES = frozenset({
+    "LATERAL_RAISE", "REAR_DELT_FACEPULL", "CHEST_FLY", "CALF",
+    "HIP_ABDUCTION_ADDUCTION", "CORE",
+})
+
+# Variation modifiers stripped from titles (equipment words like DB/Barbell/
+# Cable/Machine stay — they identify the movement, not a variation of it).
+_TITLE_MODIFIERS = (
+    "Low-Incline", "High-Incline", "Incline", "Decline", "45-Degree", "Horizontal",
+    "Wide-Grip", "Close-Grip", "Neutral-Grip", "Underhand", "Reverse-Grip",
+    "MAG-Grip", "Fat-Grip", "Rope", "Straight-Bar", "V-Bar",
+    "Close-Stance", "Wide-Stance", "High-Foot", "Low-Foot",
+    "Heel-Elevated", "Front-Foot-Elevated", "Hands-Elevated", "Deficit",
+    "Behind-the-Back", "Behind-Neck", "Lean-Away", "Leaning", "Egyptian",
+    "Cross-Body", "Single-Arm", "Single-Leg", "One-Arm", "Alternating",
+    "Kneeling", "Half-Kneeling", "Bent-Over", "Chest-Supported", "Paused",
+    "Assisted", "Band-Assisted", "Weighted", "Supinating", "Cuff",
+)
+_TITLE_SUFFIXES = (
+    " Elbow Tucked", " to Hip", " to Chest", " Toes In", " Toes Out",
+    " Triceps Bias", " Lat Bias", " Neutral",
+)
 
 
-def _sets_for(slot: Mapping[str, Any], profile: ctp.ClientTrainingProfile) -> int:
-    lo, hi = _parse_range(slot["default_sets"])
-    if profile.experience_level in _BEGINNER_LEVELS or slot["priority"] == "Optional":
-        return lo
-    return min(hi, lo + 1)
+@lru_cache(maxsize=1024)
+def _title_and_stripped(name: str) -> tuple[str, tuple[str, ...]]:
+    """(clean title, variation modifiers removed from it)."""
+    title = str(name or "").strip()
+    stripped: List[str] = []
+    for suffix in _TITLE_SUFFIXES:
+        if title.lower().endswith(suffix.lower()):
+            title = title[: -len(suffix)]
+            stripped.append(suffix.strip())
+    for modifier in _TITLE_MODIFIERS:
+        if re.search(rf"\b{re.escape(modifier)}\s+", title, flags=re.IGNORECASE):
+            title = re.sub(rf"\b{re.escape(modifier)}\s+", "", title, flags=re.IGNORECASE)
+            stripped.append(modifier)
+    title = re.sub(r"\s{2,}", " ", title).strip(" -")
+    return (title or str(name or "").strip(), tuple(stripped))
 
 
-def _reps_for(slot: Mapping[str, Any]) -> str:
-    reps = str(slot["default_reps"]).replace(" or timed", "").strip()
-    return reps or "8-12"
+def display_title(name: str) -> str:
+    """Clean, app-friendly exercise title — variation details go to the notes."""
+    return _title_and_stripped(name)[0]
+
+
+_GENERIC_VARIATIONS = frozenset({
+    "", "standard", "standard grip", "machine", "standard machine", "beginner",
+})
+
+
+def _humanize(token: str) -> str:
+    text = token.replace("-", " ").strip().lower()
+    return text[0].upper() + text[1:] if text else ""
+
+
+def _variation_note(exercise: Mapping[str, Any], title: str) -> str:
+    """Short variation cue: the spec's variation_detail plus any modifier that
+    was stripped from the title, minus anything the title already says."""
+    detail = str(exercise.get("variation_detail") or "").split("/")[0].strip()
+    if detail.lower() in _GENERIC_VARIATIONS:
+        detail = ""
+    title_words = set(re.split(r"[\s-]+", title.lower()))
+    # Drop a detail that only repeats the title ("Machine row" on Machine Row).
+    if detail and all(w in title_words for w in re.split(r"[\s-]+", detail.lower()) if w):
+        detail = ""
+    parts: List[str] = []
+    _, stripped = _title_and_stripped(str(exercise.get("exercise_name") or ""))
+    for token in stripped:
+        human = _humanize(token)
+        if not human:
+            continue
+        if detail and any(w and w in detail.lower() for w in re.split(r"[\s-]+", human.lower())):
+            continue  # already described by the variation detail
+        if human.lower() in title.lower():
+            continue
+        parts.append(human)
+    if detail:
+        parts.append(detail[0].upper() + detail[1:])
+    return ". ".join(dict.fromkeys(parts))
+
+
+def _reps_for(slot: Mapping[str, Any], family: str) -> str:
+    if family in _PUMP_FAMILIES:
+        return "6-8"
+    if family in _COMPOUND_FAMILIES and slot["priority"] == "Required":
+        return "3-5"
+    return "5-6"
+
+
+# Failure verb per family — varied so notes don't read copy-paste.
+_ACTION_VERBS: Dict[str, str] = {
+    "CHEST_PRESS_INCLINE": "Press", "CHEST_PRESS_FLAT": "Press",
+    "CHEST_PRESS_DECLINE_DIP": "Press", "SHOULDER_PRESS": "Press",
+    "TRICEP_COMPOUND": "Press", "LEG_PRESS_HACK": "Press",
+    "VERTICAL_PULL": "Pull", "HORIZONTAL_ROW": "Pull", "ROW_LAT_BIAS": "Pull",
+    "PULLOVER": "Pull", "REAR_DELT_FACEPULL": "Pull", "HINGE": "Pull",
+    "LATERAL_RAISE": "Raise", "CALF": "Raise",
+    "BICEP_CURL": "Curl", "PREACHER_CURL": "Curl",
+    "HAMMER_REVERSE_CURL": "Curl", "HAM_CURL": "Curl",
+    "TRICEP_PRESSDOWN": "Push",
+    "TRICEP_OVERHEAD": "Extend", "QUAD_ISO": "Extend",
+    "SQUAT": "Squat",
+    "HIP_THRUST_GLUTE": "Drive",
+}
+
+
+def _action_verb(family: str) -> str:
+    return _ACTION_VERBS.get(family, "Go")
+
+
+# Two-part form cues per family; picked deterministically per exercise so the
+# cue "changes up" across a week without ever being random.
+_FORM_CUES: Dict[str, tuple[str, ...]] = {
+    "CHEST_PRESS_INCLINE": ("Shoulder blades pinned, feet planted", "Lower to upper chest, drive up and in"),
+    "CHEST_PRESS_FLAT": ("Shoulder blades pinned, slight arch", "Control down, press through mid-chest"),
+    "CHEST_PRESS_DECLINE_DIP": ("Slight forward lean, elbows 45°", "Deep stretch, press up and in"),
+    "CHEST_FLY": ("Deep stretch, slight elbow bend", "Hug the arc, squeeze at the top"),
+    "SHOULDER_PRESS": ("Ribs down, brace the core", "No lower-back arch, full lockout"),
+    "LATERAL_RAISE": ("Lead with elbows", "No swing, control the negative"),
+    "REAR_DELT_FACEPULL": ("Elbows wide, pull apart", "Squeeze rear delts, no shrug"),
+    "TRICEP_PRESSDOWN": ("Lock elbows by sides", "Full lockout, slow return"),
+    "TRICEP_OVERHEAD": ("Keep elbows high", "Deep stretch behind head"),
+    "TRICEP_COMPOUND": ("Elbows tucked, torso upright", "Press through full lockout"),
+    "VERTICAL_PULL": ("Drive elbows down", "Chest tall, no swinging"),
+    "HORIZONTAL_ROW": ("Pull toward lower ribs", "Squeeze shoulder blades, slow return"),
+    "ROW_LAT_BIAS": ("Elbow tucked, pull to hip", "Big lat stretch, no torso twist"),
+    "PULLOVER": ("Arms long, slight elbow bend", "Big stretch, pull with the lats"),
+    "BICEP_CURL": ("Keep elbows fixed", "Squeeze at top, slow negative"),
+    "PREACHER_CURL": ("Full stretch at the bottom", "No bounce, control the negative"),
+    "HAMMER_REVERSE_CURL": ("Keep elbow fixed", "Neutral wrist, slow negative"),
+    "TRAPS_FOREARMS": ("Straight up, pause at top", "No rolling, control down"),
+    "SQUAT": ("Brace hard, full depth", "Drive knees out, chest up"),
+    "LEG_PRESS_HACK": ("Full range, knees track toes", "Control the descent, no hard lockout"),
+    "LUNGE_SPLIT": ("Drop straight down", "Push through the front heel"),
+    "HINGE": ("Hinge back, soft knees", "Flat back, bar close to legs"),
+    "QUAD_ISO": ("Squeeze hard at top", "Slow negative, full lockout"),
+    "HAM_CURL": ("Control the stretch", "Squeeze hard, slow return"),
+    "HIP_THRUST_GLUTE": ("Drive through heels, pause at top", "Chin tucked, full lockout"),
+    "HIP_ABDUCTION_ADDUCTION": ("Pause at the peak", "Slow return, constant tension"),
+    "CALF": ("Pause the deep stretch", "Full rise, pause at top"),
+    "CORE": ("Brace, ribs to hips", "Slow reps, no momentum"),
+}
+
+
+def _form_cue(exercise: Mapping[str, Any]) -> str:
+    cues = _FORM_CUES.get(str(exercise.get("exercise_family") or ""), ())
+    if not cues:
+        return "Strict form"
+    return cues[_stable_index(exercise.get("exercise_id")) % len(cues)]
+
+
+def _target_for(exercise: Mapping[str, Any]) -> str:
+    """"Target: upper chest/front delts" — from the spec's muscle credits."""
+    primary = str(exercise.get("primary_muscle") or "").strip()
+    parts = [p.strip().lower() for p in primary.replace("/", ",").split(",") if p.strip()]
+    if len(parts) < 2:
+        secondary = str(exercise.get("secondary_muscles") or "").strip()
+        first_secondary = secondary.replace("/", ",").split(",")[0].strip().lower()
+        if first_secondary:
+            parts.append(first_secondary)
+    return "/".join(dict.fromkeys(parts[:2]))
 
 
 def _role_for(slot: Mapping[str, Any], exercise: Mapping[str, Any]) -> str:
@@ -569,16 +727,21 @@ def _rest_for(role: str) -> int:
     return _ISOLATION_REST_SEC
 
 
-def _note_for(slot: Mapping[str, Any], role: str, week_note: str = "") -> str:
-    label = str(slot.get("slot_label") or "").strip()
-    target = str(slot.get("primary_target") or "").strip()
-    if role == "main":
-        effort = "Work up to a hard top set — add weight once you hit the top of the rep range."
-    elif role == "compound":
-        effort = "Take the last set within 1-2 reps of failure with clean form."
-    else:
-        effort = "Control the negative and chase the squeeze — the muscle, not the load."
-    parts = [p for p in (week_note, f"{label} ({target}).", effort) if p]
+def _note_for(exercise: Mapping[str, Any], title: str, week_note: str = "") -> str:
+    """App-friendly note: Variation. Target: region. Cue. <Verb> to failure."""
+    variation = _variation_note(exercise, title)
+    target = _target_for(exercise)
+    cue = _form_cue(exercise)
+    verb = _action_verb(str(exercise.get("exercise_family") or ""))
+    parts = [
+        p for p in (
+            week_note,
+            f"{variation}." if variation else "",
+            f"Target: {target}." if target else "",
+            f"{cue}.",
+            f"{verb} to failure.",
+        ) if p
+    ]
     return " ".join(parts)
 
 
@@ -654,24 +817,23 @@ def _build_week(
             if picked is None:
                 dropped.append(slot)
                 continue
-            used_names.add(picked["exercise_name"].lower())
+            title = display_title(picked["exercise_name"])
+            used_names.add(title.lower())
             role = _role_for(slot, picked)
-            sets = _sets_for(slot, profile)
-            if simplify and sets > 1:
-                sets -= 1
-            note = _note_for(slot, role, week_note if j == 0 else "")
+            note = _note_for(picked, title, week_note if j == 0 else "")
             if j == 0 and notes:
                 note = f"{notes[0]} {note}".strip()
             ex_rows.append({
-                "name": picked["exercise_name"],
+                "name": title,
                 "exercise_id": _resolve_exercise_id(picked["exercise_name"]),
-                "sets": str(sets),
-                "reps": _reps_for(slot),
+                "sets": str(WORKING_SETS),
+                "reps": _reps_for(slot, picked["exercise_family"]),
                 "rest_sec": _rest_for(role),
                 "notes": note,
                 "substitution_group": picked["exercise_family"].lower(),
                 "role": role,
                 "slot_id": slot["slot_id"],
+                "spec_exercise_id": picked["exercise_id"],
             })
             slots_used.append((slot, picked))
             for part in str(slot.get("primary_target") or "").split("/"):
@@ -796,16 +958,14 @@ def validate_week(built: BuiltWeek, profile: ctp.ClientTrainingProfile, split_co
     # 4. Lower-back fatigue stacking: <= 2 high-fatigue lower-back lifts in 72h.
     fatigue_flags: List[str] = []
     high_by_day: List[int] = []
-    by_family = _exercises_by_family()
+    by_id = {e["exercise_id"]: e for fam in _exercises_by_family().values() for e in fam}
     for wo in built.week_doc["workouts"]:
         count = 0
         for row in wo["exercises"]:
             fam = str(row.get("substitution_group") or "").upper()
             if fam not in _LOWER_BACK_FAMILIES:
                 continue
-            spec_ex = next(
-                (e for e in by_family.get(fam, []) if e["exercise_name"] == row["name"]), None
-            )
+            spec_ex = by_id.get(str(row.get("spec_exercise_id") or ""))
             if spec_ex and int(spec_ex.get("fatigue") or 3) >= 4:
                 count += 1
         high_by_day.append(count)
@@ -859,11 +1019,13 @@ def validate_weeks_lite(weeks: Sequence[Mapping[str, Any]]) -> List[str]:
     Maps exercise names back to spec families by name; unknown exercises are
     skipped so hand-written rows never produce false alarms.
     """
-    by_name = {
-        e["exercise_name"].lower(): e["exercise_family"]
-        for fam in _exercises_by_family().values()
-        for e in fam
-    }
+    by_name: Dict[str, str] = {}
+    for fam_list in _exercises_by_family().values():
+        for e in fam_list:
+            by_name[e["exercise_name"].lower()] = e["exercise_family"]
+            # Rows produced by the engine carry clean display titles; map those
+            # too (title collisions stay within the same balance bucket).
+            by_name.setdefault(display_title(e["exercise_name"]).lower(), e["exercise_family"])
     warnings: List[str] = []
     for week in weeks or []:
         workouts = week.get("workouts") or []

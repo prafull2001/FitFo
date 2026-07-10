@@ -203,17 +203,21 @@ export function CoachingChatMessageRow({
             ) : null}
           </div>
         ) : null}
-        {message.reply_to ? <ChatReplyQuote replyTo={message.reply_to} /> : null}
-        {attachments}
-        {message.content ? (
-          <p className="whitespace-pre-wrap text-[14px] leading-relaxed text-text-secondary">
-            {message.content}
-          </p>
-        ) : null}
-        <div className="mt-1 flex items-center gap-0.5">
-          {secondaryActions}
-          <MessageReplyButton onReply={onReply} />
-          <MessageLikeButton message={message} onChange={onLikeChange} />
+        <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            {message.reply_to ? <ChatReplyQuote replyTo={message.reply_to} /> : null}
+            {attachments}
+            {message.content ? (
+              <p className="whitespace-pre-wrap text-[14px] leading-relaxed text-text-secondary">
+                {message.content}
+              </p>
+            ) : null}
+          </div>
+          <div className="flex shrink-0 items-center gap-0.5 pt-0.5">
+            {secondaryActions}
+            <MessageReplyButton onReply={onReply} />
+            <MessageLikeButton message={message} onChange={onLikeChange} />
+          </div>
         </div>
       </div>
     </div>
