@@ -207,28 +207,56 @@ class ProgramContentTests(unittest.TestCase):
 
 
 class DeliveryWiringTests(unittest.TestCase):
-    def test_build_program_payload_uses_dynamic_builder(self):
+    """The generation chain: spec engine → dynamic builder → template-first."""
+
+    def test_build_program_payload_uses_spec_engine_first(self):
         from app.services import coaching_plan_delivery as cpd
 
         payload, info = cpd._build_program_payload(_snapshot(days=3))
-        self.assertEqual(info["generation_mode"], "dynamic_program_builder")
-        self.assertEqual(payload["metadata"]["source"], "dynamic_program_builder")
+        self.assertEqual(info["generation_mode"], "spec_slot_engine_v1")
+        self.assertEqual(payload["metadata"]["source"], "spec_slot_engine_v1")
 
-    def test_dynamic_flag_off_falls_back_to_template_first(self):
+    def test_spec_flag_off_falls_back_to_dynamic_builder(self):
         import os
         from app.services import coaching_plan_delivery as cpd
 
-        original = os.environ.get("USE_DYNAMIC_PROGRAM_BUILDER")
+        original = os.environ.get("USE_SPEC_PROGRAM_ENGINE")
+        os.environ["USE_SPEC_PROGRAM_ENGINE"] = "0"
+        try:
+            payload, info = cpd._build_program_payload(_snapshot(days=3))
+            self.assertEqual(info["generation_mode"], "dynamic_program_builder")
+            self.assertEqual(payload["metadata"]["source"], "dynamic_program_builder")
+            self.assertIn("spec engine disabled", info.get("warnings", []))
+        finally:
+            if original is None:
+                os.environ.pop("USE_SPEC_PROGRAM_ENGINE", None)
+            else:
+                os.environ["USE_SPEC_PROGRAM_ENGINE"] = original
+
+    def test_both_flags_off_falls_back_to_template_first(self):
+        import os
+        from app.services import coaching_plan_delivery as cpd
+
+        originals = {
+            "USE_SPEC_PROGRAM_ENGINE": os.environ.get("USE_SPEC_PROGRAM_ENGINE"),
+            "USE_DYNAMIC_PROGRAM_BUILDER": os.environ.get("USE_DYNAMIC_PROGRAM_BUILDER"),
+        }
+        os.environ["USE_SPEC_PROGRAM_ENGINE"] = "0"
         os.environ["USE_DYNAMIC_PROGRAM_BUILDER"] = "0"
         try:
             payload, info = cpd._build_program_payload(_snapshot(days=3))
-            self.assertNotEqual(info.get("generation_mode"), "dynamic_program_builder")
-            self.assertIn("dynamic builder disabled", info.get("warnings", []))
+            self.assertNotIn(
+                info.get("generation_mode"),
+                ("spec_slot_engine_v1", "dynamic_program_builder"),
+            )
+            warnings = " ".join(info.get("warnings", []))
+            self.assertIn("dynamic builder disabled", warnings)
         finally:
-            if original is None:
-                os.environ.pop("USE_DYNAMIC_PROGRAM_BUILDER", None)
-            else:
-                os.environ["USE_DYNAMIC_PROGRAM_BUILDER"] = original
+            for key, value in originals.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
 
 
 if __name__ == "__main__":

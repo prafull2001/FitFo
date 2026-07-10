@@ -145,7 +145,24 @@ def generate_next_week(
     workout_logs = _workout_logs_for_week(profile_id, str(program["id"]), generated)
     adjustment = wa.build_weekly_adjustment(profile, program, workout_logs, questionnaire)
 
-    if str(meta.get("source") or "") == "dynamic_program_builder":
+    source = str(meta.get("source") or "")
+    if source == "spec_slot_engine_v1":
+        # Spec-engine programs regenerate weeks through the same engine so the
+        # seeded rotation stays consistent (mains hold their 4-week block,
+        # accessories rotate) and validation keeps running.
+        from app.services import coaching_spec_program as spec_engine
+
+        payload, _info = spec_engine.build_spec_program(
+            snapshot,
+            rolling=True,
+            through_week=next_week,
+            simplify_next=adjustment.simplify,
+            adjustment_notes=adjustment.notes + adjustment.flags,
+        )
+        draft_weeks = payload["weeks"]
+        draft_scheduled = payload["scheduled_workouts"]
+        draft_metadata = payload["metadata"]
+    elif source == "dynamic_program_builder":
         # Dynamically generated programs regenerate weeks through the dynamic
         # builder so progression phases and constraints stay consistent.
         from app.services import coaching_dynamic_program as dyn

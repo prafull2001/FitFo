@@ -160,6 +160,41 @@ export function sessionKeyForCoachingWorkout(week: number, day: number): string 
   return `${week}:${day}`;
 }
 
+function normalizeWorkoutName(value?: string | null): string {
+  return (value ?? "").trim().toLowerCase();
+}
+
+/**
+ * Match a finished workout's title back to a plan day in the given week so a
+ * completion made outside the plan's own "Start" button can still be recorded
+ * as a coaching session. Comparison is case-insensitive/trimmed to tolerate the
+ * title-casing applied when a workout becomes an active session. Returns null
+ * when there's no active program, no matching (non-rest) day, or a blank title.
+ */
+export function findCoachingPlanDayByName(
+  program: CoachingProgram | null | undefined,
+  weekNumber: number | null | undefined,
+  title: string | null | undefined,
+): { week: number; day: number; name: string; program_id: string } | null {
+  if (!program) return null;
+  const week = weekNumber ?? 1;
+  const target = normalizeWorkoutName(title);
+  if (!target) return null;
+  const workouts = program.weeks?.[week - 1]?.workouts ?? [];
+  for (let i = 0; i < workouts.length; i += 1) {
+    const workout = workouts[i];
+    if ((workout.exercises?.length ?? 0) === 0) continue;
+    if (normalizeWorkoutName(workout.name) !== target) continue;
+    return {
+      week,
+      day: workout.day ?? i + 1,
+      name: workout.name,
+      program_id: program.id,
+    };
+  }
+  return null;
+}
+
 export function isProgramWeekLocked(week?: { status?: string; workouts?: unknown[] } | null): boolean {
   if (!week) return true;
   if (week.status === "locked") return true;

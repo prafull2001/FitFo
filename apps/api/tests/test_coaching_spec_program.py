@@ -146,8 +146,8 @@ class ExercisePickingTests(unittest.TestCase):
             family = ex["substitution_group"].upper()
             self.assertIn(family, slot["allowed_families"], ex["name"])
             self.assertTrue(
-                any(e["exercise_name"] == ex["name"] for e in by_family[family]),
-                f"{ex['name']} not in spec family {family}",
+                any(e["exercise_id"] == ex["spec_exercise_id"] for e in by_family[family]),
+                f"{ex['name']} ({ex['spec_exercise_id']}) not in spec family {family}",
             )
 
     def test_no_duplicate_exercise_in_week(self):
@@ -195,8 +195,10 @@ class ExercisePickingTests(unittest.TestCase):
         snap = _snapshot(days=4)
         p1, _ = eng.build_spec_program(snap, through_week=1)
         p2, _ = eng.build_spec_program(snap, through_week=2)
-        week1 = {ex["slot_id"]: ex["name"] for ex in _week_exercises(p2, 0)}
-        week2 = {ex["slot_id"]: ex["name"] for ex in _week_exercises(p2, 1)}
+        # Compare by spec exercise id — display titles can collapse two
+        # variants of the same lift onto one clean name.
+        week1 = {ex["slot_id"]: ex["spec_exercise_id"] for ex in _week_exercises(p2, 0)}
+        week2 = {ex["slot_id"]: ex["spec_exercise_id"] for ex in _week_exercises(p2, 1)}
         # Main slots (slot_order 1) hold within the 4-week block.
         slots_by_id = {s["slot_id"]: s for s in eng._slots_by_split()["4_ULUL"]}
         mains = [sid for sid in week1 if slots_by_id[sid]["slot_order"] == 1]
@@ -207,7 +209,9 @@ class ExercisePickingTests(unittest.TestCase):
         changed = [sid for sid in accessories if week1[sid] != week2[sid]]
         self.assertTrue(changed, "no accessory rotation between weeks")
         # And week 1 is identical no matter how far we generate (determinism).
-        self.assertEqual({ex["slot_id"]: ex["name"] for ex in _week_exercises(p1, 0)}, week1)
+        self.assertEqual(
+            {ex["slot_id"]: ex["spec_exercise_id"] for ex in _week_exercises(p1, 0)}, week1
+        )
 
     def test_deterministic_output(self):
         snap = _snapshot(days=5)
@@ -230,6 +234,67 @@ class ExercisePickingTests(unittest.TestCase):
                     name = ex["name"].lower()
                     for marker in ("push-up", "bodyweight", "band", "ring"):
                         self.assertNotIn(marker, name, f"{days}d main: {ex['name']}")
+
+
+class OutputRulesTests(unittest.TestCase):
+    """FitFo output rules: clean titles, 2 sets, tiered reps, short failure notes."""
+
+    def test_titles_are_clean_of_variation_details(self):
+        self.assertEqual(eng.display_title("Low-Incline DB Press"), "DB Press")
+        self.assertEqual(eng.display_title("Seated Cable Row Elbow Tucked"), "Seated Cable Row")
+        self.assertEqual(eng.display_title("Lean-Away Lateral Raise"), "Lateral Raise")
+        self.assertEqual(eng.display_title("Wide-Grip Lat Pulldown"), "Lat Pulldown")
+        self.assertEqual(eng.display_title("Cross-Body Hammer Curl"), "Hammer Curl")
+        self.assertEqual(eng.display_title("Incline DB Fly"), "DB Fly")
+        # Named movements and equipment words stay — they ARE the identity.
+        self.assertEqual(eng.display_title("Arnold Press"), "Arnold Press")
+        self.assertEqual(eng.display_title("Barbell Romanian Deadlift"), "Barbell Romanian Deadlift")
+        self.assertEqual(eng.display_title("Reverse Pec Deck"), "Reverse Pec Deck")
+
+    def test_generated_names_carry_no_modifier_tokens(self):
+        for days in (3, 4, 6):
+            payload, _ = eng.build_spec_program(_snapshot(days=days))
+            for ex in _week_exercises(payload):
+                name = ex["name"].lower()
+                for token in ("wide-grip", "close-grip", "low-incline", "lean-away",
+                              "single-arm", "cross-body", "elbow tucked", "behind-the-back"):
+                    self.assertNotIn(token, name, f"{days}d: {ex['name']}")
+
+    def test_every_exercise_is_two_working_sets(self):
+        for days in (2, 4, 6):
+            payload, _ = eng.build_spec_program(_snapshot(days=days))
+            for ex in _week_exercises(payload):
+                self.assertEqual(ex["sets"], "2", ex["name"])
+
+    def test_rep_ranges_follow_movement_tiers(self):
+        payload, _ = eng.build_spec_program(_snapshot(days=4))
+        for ex in _week_exercises(payload):
+            self.assertIn(ex["reps"], ("3-5", "5-6", "6-8"), ex["name"])
+            family = ex["substitution_group"].upper()
+            if family in ("LATERAL_RAISE", "REAR_DELT_FACEPULL", "CHEST_FLY", "CALF"):
+                self.assertEqual(ex["reps"], "6-8", ex["name"])
+            if family in ("BICEP_CURL", "PREACHER_CURL", "HAMMER_REVERSE_CURL",
+                          "TRICEP_PRESSDOWN", "TRICEP_OVERHEAD", "QUAD_ISO", "HAM_CURL"):
+                self.assertEqual(ex["reps"], "5-6", ex["name"])
+            if ex["role"] == "main":
+                self.assertEqual(ex["reps"], "3-5", ex["name"])
+
+    def test_notes_follow_variation_target_cue_failure_format(self):
+        payload, _ = eng.build_spec_program(_snapshot(days=4))
+        verbs = ("Press", "Pull", "Raise", "Curl", "Push", "Extend", "Squat", "Drive", "Go")
+        seen_verbs = set()
+        for wo in _week1_workouts(payload):
+            for j, ex in enumerate(wo["exercises"]):
+                note = ex["notes"]
+                self.assertTrue(note.endswith("to failure."), note)
+                self.assertIn("Target:", note, note)
+                verb = note.rsplit(" to failure.", 1)[0].rsplit(". ", 1)[-1].split()[-1]
+                self.assertIn(verb, verbs, note)
+                seen_verbs.add(verb)
+                if j > 0:  # first row may carry the week banner
+                    self.assertLess(len(note), 140, note)
+        # "Change it up": the week uses several distinct failure verbs.
+        self.assertGreaterEqual(len(seen_verbs), 4, seen_verbs)
 
 
 class ValidationTests(unittest.TestCase):
@@ -266,6 +331,89 @@ class ValidationTests(unittest.TestCase):
         self.assertTrue(any("pulling volume" in w.lower() for w in warnings))
 
 
+class RegenerateVariantTests(unittest.TestCase):
+    """The Regenerate button: a bumped generation_variant must produce a
+    DIFFERENT (still deterministic, still valid) program for the same client."""
+
+    def test_variant_changes_selection_deterministically(self):
+        base = _snapshot(days=4)
+        v1 = {**base, "generation_variant": 1}
+        v2 = {**base, "generation_variant": 2}
+
+        p0, _ = eng.build_spec_program(base)
+        p1a, _ = eng.build_spec_program(v1)
+        p1b, _ = eng.build_spec_program(v1)
+        p2, info2 = eng.build_spec_program(v2)
+
+        self.assertEqual(p1a, p1b)  # same variant → identical (deterministic)
+
+        def picks(payload):
+            return {ex["slot_id"]: ex["spec_exercise_id"] for ex in _week_exercises(payload)}
+
+        self.assertNotEqual(picks(p0), picks(p1a), "variant 1 did not change the selection")
+        self.assertNotEqual(picks(p1a), picks(p2), "variant 2 did not change the selection")
+        # Regenerated drafts still pass the structural checks.
+        self.assertEqual(info2["selected_split"], "4_ULUL")
+        v = info2["validation"]
+        self.assertTrue(v["push_pull_balance"])
+        self.assertTrue(v["quad_ham_balance"])
+        self.assertEqual(v["duplicates"], [])
+
+    def test_regenerate_plan_draft_bumps_variant_and_changes_program(self):
+        from unittest.mock import patch
+        from app.services import coaching_plan_delivery as cpd
+
+        job = {
+            "id": "job-1",
+            "status": "pending_review",
+            "program_id": None,
+            "client_id": "c1",
+            "coach_id": "coach-1",
+            "input_snapshot": _snapshot(days=4),
+        }
+
+        class _Query:
+            def __init__(self, rows):
+                self._rows = rows
+
+            def select(self, *_a, **_k):
+                return self
+
+            def update(self, *_a, **_k):
+                return self
+
+            def eq(self, *_a, **_k):
+                return self
+
+            def limit(self, *_a, **_k):
+                return self
+
+            def execute(self):
+                return type("R", (), {"data": self._rows})()
+
+        class _Supa:
+            def table(self, name):
+                return _Query([job] if name == "coaching_plan_jobs" else [])
+
+        captured = {}
+
+        def _fake_generate(job_arg, *, now):
+            captured["snapshot"] = job_arg["input_snapshot"]
+            return {"status": "pending_review"}
+
+        with patch.object(cpd, "get_coaching_supabase", return_value=_Supa()), \
+             patch.object(cpd, "generate_plan_draft", side_effect=_fake_generate):
+            cpd.regenerate_plan_draft("job-1")
+        self.assertEqual(captured["snapshot"]["generation_variant"], 1)
+
+        # Second regenerate keeps counting up.
+        job["input_snapshot"] = dict(captured["snapshot"])
+        with patch.object(cpd, "get_coaching_supabase", return_value=_Supa()), \
+             patch.object(cpd, "generate_plan_draft", side_effect=_fake_generate):
+            cpd.regenerate_plan_draft("job-1")
+        self.assertEqual(captured["snapshot"]["generation_variant"], 2)
+
+
 class CoachBriefTests(unittest.TestCase):
     def test_brief_generates_requested_weeks(self):
         result = eng.generate_program_from_brief(
@@ -282,6 +430,13 @@ class CoachBriefTests(unittest.TestCase):
             goal="build muscle", days_per_week=6, split="ppl",
         )
         self.assertEqual(result["recommended_split"], "6_PPLPPL")
+
+    def test_brief_variant_produces_a_fresh_draft(self):
+        a = eng.generate_program_from_brief(goal="build muscle", days_per_week=4, variant=1)
+        b = eng.generate_program_from_brief(goal="build muscle", days_per_week=4, variant=2)
+        names_a = [ex["name"] for wo in a["weeks"][0]["workouts"] for ex in wo["exercises"]]
+        names_b = [ex["name"] for wo in b["weeks"][0]["workouts"] for ex in wo["exercises"]]
+        self.assertNotEqual(names_a, names_b)
 
 
 if __name__ == "__main__":

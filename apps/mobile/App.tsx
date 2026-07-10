@@ -341,6 +341,9 @@ import {
 import {
   coachingLogsFromSession,
   coachingWorkoutToPlan,
+  findCoachingPlanDayByName,
+  parseCoachingSessionNotes,
+  sessionKeyForCoachingWorkout,
 } from "./src/lib/coachingProgramPlan";
 import {
   ensureStarterWorkoutsSeeded,
@@ -3074,7 +3077,12 @@ export default function App() {
         programName: args.program.name,
         weekNumber: args.weekNumber,
       });
-      const day = args.workout.day ?? 1;
+      // Keep the fallback identical to HubPlanScreen's `workout.day ?? di + 1`
+      // so the recorded session key matches the plan card even when a program
+      // omits an explicit `day`.
+      const weekWorkouts = args.program.weeks?.[args.weekNumber - 1]?.workouts ?? [];
+      const workoutIndex = weekWorkouts.indexOf(args.workout);
+      const day = args.workout.day ?? (workoutIndex >= 0 ? workoutIndex + 1 : 1);
       workoutAnalyticsSourceRef.current = "coaching_program";
       activeSessionFirstSetLoggedRef.current = false;
       setActiveSession({
@@ -6364,19 +6372,64 @@ export default function App() {
         refreshLeaderboardCaches(accessToken);
 
         const coachingCtx = session.coachingContext;
-        if (coachingCtx && accessToken) {
+        // Prefer the explicit context set by the plan's "Start" button. When a
+        // plan workout is finished via any other route (Workouts tab, scheduled
+        // calendar, Library) there's no context, so reconcile by matching the
+        // title back to a plan day in the current week — otherwise the Hub plan
+        // never flips to "Done" and the coach never sees the session.
+        let coachingComplete:
+          | { week: number; day: number; name: string; programId: string }
+          | null = coachingCtx
+          ? {
+              week: coachingCtx.week,
+              day: coachingCtx.day,
+              name: session.title,
+              programId: coachingCtx.programId,
+            }
+          : null;
+        if (!coachingComplete && coachingMe?.program) {
+          const matched = findCoachingPlanDayByName(
+            coachingMe.program,
+            coachingMe.current_week,
+            session.title,
+          );
+          if (matched) {
+            const key = sessionKeyForCoachingWorkout(matched.week, matched.day);
+            const alreadyDone = (coachingMe.recent_sessions ?? []).some((s) => {
+              if (!s.completed_at) return false;
+              const meta = parseCoachingSessionNotes(s.notes);
+              const week = meta.week ?? matched.week;
+              const day = meta.day ?? s.day;
+              return day != null && sessionKeyForCoachingWorkout(week, day) === key;
+            });
+            if (!alreadyDone) {
+              coachingComplete = {
+                week: matched.week,
+                day: matched.day,
+                name: matched.name,
+                programId: matched.program_id,
+              };
+            }
+          }
+        }
+        if (coachingComplete && accessToken) {
           const durationMin = durationSec > 0 ? Math.max(1, Math.round(durationSec / 60)) : undefined;
           void completeCoachingWorkout(accessToken, {
-            week: coachingCtx.week,
-            day: coachingCtx.day,
-            name: session.title,
-            program_id: coachingCtx.programId,
+            week: coachingComplete.week,
+            day: coachingComplete.day,
+            name: coachingComplete.name,
+            program_id: coachingComplete.programId,
             duration_min: durationMin,
             started_at: new Date(session.startedAt).toISOString(),
             logs: coachingLogsFromSession(session),
-          }).then(() => {
-            void loadCoachingMe(accessToken);
-          });
+          })
+            .then(() => {
+              void loadCoachingMe(accessToken);
+            })
+            .catch(() => {
+              // Non-fatal: the general workout log already saved; the plan can
+              // still be reconciled on a later completion or manual "Mark done".
+            });
         }
       } catch (error) {
         finishingWorkoutStartedAtRef.current = null;
@@ -6389,6 +6442,7 @@ export default function App() {
       accessToken,
       activeSession,
       activationAnalyticsContext,
+      coachingMe,
       coachMessagesByStartedAt,
       completedWorkouts.length,
       completedWorkoutsLoaded,
