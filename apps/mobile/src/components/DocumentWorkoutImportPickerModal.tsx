@@ -1,8 +1,9 @@
 import { useMemo } from "react";
-import { Modal, Platform, Pressable, StyleSheet, View } from "react-native";
+import { Modal, Pressable, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 import { useDeviceInsets } from "../lib/appInsets";
+import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
 import { Text } from "./LocalizedText";
 
@@ -24,13 +25,13 @@ const MENU_ITEMS: ReadonlyArray<{
   {
     source: "photo",
     title: "Photos or screenshots",
-    subtitle: "Pick up to 5 from your camera roll",
+    subtitle: "Up to 5 from camera roll",
     icon: "images-outline",
   },
   {
     source: "document",
     title: "PDFs or files",
-    subtitle: "Choose up to 5 PDF or image files",
+    subtitle: "Up to 5 PDF or image files",
     icon: "document-text-outline",
   },
 ];
@@ -47,15 +48,11 @@ export function DocumentWorkoutImportPickerModal({
   const insets = useDeviceInsets();
 
   return (
-    <Modal animationType="fade" transparent visible={visible} onRequestClose={onClose}>
-      <Pressable accessibilityLabel="Dismiss" onPress={onClose} style={styles.backdrop}>
-        <Pressable
-          onPress={(event) => event.stopPropagation()}
-          style={[
-            styles.card,
-            Platform.OS === "android" ? { paddingBottom: 22 + insets.bottom } : null,
-          ]}
-        >
+    <Modal animationType="slide" transparent visible={visible} onRequestClose={onClose}>
+      <View style={styles.backdrop}>
+        <Pressable accessibilityLabel="Dismiss" onPress={onClose} style={styles.backdropTap} />
+        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+          <View style={styles.handle} />
           <View style={styles.header}>
             <Text accessibilityRole="header" style={styles.title}>
               Import workout
@@ -65,39 +62,44 @@ export function DocumentWorkoutImportPickerModal({
               accessibilityRole="button"
               hitSlop={8}
               onPress={onClose}
-              style={styles.closeButton}
+              style={({ pressed }) => [
+                styles.closeButton,
+                pressed ? styles.closeButtonPressed : null,
+              ]}
             >
-              <Ionicons color={theme.colors.textMuted} name="close" size={20} />
+              <Ionicons color={theme.colors.textMuted} name="close" size={18} />
             </Pressable>
           </View>
-          <Text style={styles.subtitle}>
-            Choose where your workout notes live.
-          </Text>
 
-          <View style={styles.menuList}>
-            {MENU_ITEMS.map((item) => (
-              <Pressable
-                key={item.source}
-                accessibilityRole="button"
-                onPress={() => onSelect(item.source)}
-                style={({ pressed }) => [
-                  styles.menuRow,
-                  pressed ? styles.menuRowPressed : null,
-                ]}
-              >
-                <View style={styles.menuIcon}>
-                  <Ionicons color={theme.colors.primary} name={item.icon} size={18} />
-                </View>
-                <View style={styles.menuCopy}>
-                  <Text style={styles.menuTitle}>{item.title}</Text>
-                  <Text style={styles.menuBody}>{item.subtitle}</Text>
-                </View>
-                <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
-              </Pressable>
+          <View style={styles.menuShell}>
+            {MENU_ITEMS.map((item, index) => (
+              <View key={item.source}>
+                {index > 0 ? <View style={styles.menuDivider} /> : null}
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => onSelect(item.source)}
+                  style={({ pressed }) => [
+                    styles.menuRow,
+                    pressed ? styles.menuRowPressed : null,
+                  ]}
+                >
+                  <Ionicons
+                    color={theme.colors.textMuted}
+                    name={item.icon}
+                    size={20}
+                    style={styles.menuIcon}
+                  />
+                  <View style={styles.menuCopy}>
+                    <Text style={styles.menuTitle}>{item.title}</Text>
+                    <Text style={styles.menuBody}>{item.subtitle}</Text>
+                  </View>
+                  <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
+                </Pressable>
+              </View>
             ))}
           </View>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </Modal>
   );
 }
@@ -108,70 +110,84 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flex: 1,
       justifyContent: "flex-end",
       backgroundColor: theme.colors.overlay,
-      padding: 20,
     },
-    card: {
-      borderRadius: 28,
-      backgroundColor: theme.colors.surface,
-      padding: 22,
-      gap: 12,
-      borderWidth: 1,
-      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
-      ...theme.shadows.card,
+    backdropTap: {
+      ...StyleSheet.absoluteFillObject,
     },
-    header: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      gap: 12,
+    sheet: {
+      backgroundColor: theme.mode === "dark" ? "#1A1A1A" : theme.colors.surface,
+      borderTopLeftRadius: 24,
+      borderTopRightRadius: 24,
+      paddingHorizontal: 20,
+      paddingTop: 8,
     },
-    closeButton: {
-      height: 32,
-      width: 32,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    title: {
-      flex: 1,
-      color: theme.colors.textPrimary,
-      fontSize: 22,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.35,
-    },
-    subtitle: {
-      color: theme.colors.textSecondary,
-      fontSize: 14,
-      lineHeight: 20,
-    },
-    menuList: {
-      gap: 8,
-      marginTop: 4,
-    },
-    menuRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 12,
-      borderRadius: 16,
-      backgroundColor: theme.colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      paddingHorizontal: 14,
-      paddingVertical: 14,
-    },
-    menuRowPressed: {
-      opacity: 0.85,
-    },
-    menuIcon: {
-      height: 38,
-      width: 38,
-      borderRadius: 12,
-      alignItems: "center",
-      justifyContent: "center",
+    handle: {
+      alignSelf: "center",
       backgroundColor:
         theme.mode === "dark"
-          ? "rgba(255, 138, 76, 0.14)"
-          : "rgba(255, 138, 76, 0.1)",
+          ? "rgba(255, 255, 255, 0.18)"
+          : theme.colors.borderSoft,
+      borderRadius: 999,
+      height: 4,
+      marginBottom: 12,
+      width: 36,
+    },
+    header: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+      marginBottom: 12,
+    },
+    closeButton: {
+      alignItems: "center",
+      height: 32,
+      justifyContent: "center",
+      width: 32,
+    },
+    closeButtonPressed: {
+      opacity: 0.7,
+    },
+    title: {
+      color: theme.colors.textPrimary,
+      flex: 1,
+      fontFamily: F.bold,
+      fontSize: 17,
+      letterSpacing: -0.25,
+    },
+    menuShell: {
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.04)" : theme.colors.surfaceMuted,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.08)"
+          : theme.colors.borderSoft,
+      borderRadius: 12,
+      borderWidth: 1,
+      marginBottom: 4,
+      overflow: "hidden",
+    },
+    menuDivider: {
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.08)"
+          : theme.colors.borderSoft,
+      height: StyleSheet.hairlineWidth,
+      width: "100%",
+    },
+    menuRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 12,
+      minHeight: 56,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    menuRowPressed: {
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : "rgba(0, 0, 0, 0.04)",
+    },
+    menuIcon: {
+      flexShrink: 0,
     },
     menuCopy: {
       flex: 1,
@@ -180,13 +196,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     menuTitle: {
       color: theme.colors.textPrimary,
-      fontSize: 15,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+      fontFamily: F.bold,
+      fontSize: 14,
+      letterSpacing: -0.15,
     },
     menuBody: {
       color: theme.colors.textMuted,
-      fontSize: 13,
-      lineHeight: 18,
+      fontFamily: F.medium,
+      fontSize: 12,
+      letterSpacing: -0.05,
+      lineHeight: 16,
     },
   });
