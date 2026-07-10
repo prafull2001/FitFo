@@ -17,7 +17,7 @@ export interface ChallengeMetricPreset {
   description: string;
   logicMode: ChallengeLogicMode;
   metricType: ChallengeMetricType;
-  targetExerciseName?: string;
+  targetExercises?: string[];
   targetValue?: number;
 }
 
@@ -36,7 +36,7 @@ export const CHALLENGE_PRESETS: ChallengeMetricPreset[] = [
     description: "First to log a 225 lb bench press wins.",
     logicMode: "competitive_race",
     metricType: "exercise_pr",
-    targetExerciseName: "Bench Press",
+    targetExercises: ["Bench Press"],
     targetValue: 225,
   },
   {
@@ -45,7 +45,7 @@ export const CHALLENGE_PRESETS: ChallengeMetricPreset[] = [
     description: "Combine everyone's best bench to reach 1,000 lbs together.",
     logicMode: "collaborative_coop",
     metricType: "exercise_pr",
-    targetExerciseName: "Bench Press",
+    targetExercises: ["Bench Press"],
     targetValue: 1000,
   },
   {

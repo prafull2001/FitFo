@@ -63,7 +63,9 @@ class ChallengeResponse(BaseModel):
     scope: ChallengeScope
     logic_mode: ChallengeLogicMode
     metric_type: ChallengeMetricType
-    target_exercise_name: Optional[str] = None
+    # Exercises this challenge tracks. Empty = any/all (best across any lift for
+    # exercise_pr; all logged volume for total_volume).
+    target_exercises: List[str] = []
     target_value: Optional[float] = None
     start_at: Optional[str] = None
     end_at: Optional[str] = None
@@ -97,7 +99,7 @@ class ChallengeCreateRequest(BaseModel):
     title: str = Field(..., min_length=1, max_length=120)
     logic_mode: ChallengeLogicMode = "competitive_race"
     metric_type: ChallengeMetricType
-    target_exercise_name: Optional[str] = Field(default=None, max_length=120)
+    target_exercises: List[str] = Field(default_factory=list, max_length=20)
     target_value: Optional[float] = Field(default=None, gt=0, le=1_000_000)
     end_at: Optional[str] = None
     verification_required: bool = False

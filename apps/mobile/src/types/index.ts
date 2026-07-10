@@ -1370,7 +1370,7 @@ export interface ChallengeRecord {
   scope: ChallengeScope;
   logic_mode: ChallengeLogicMode;
   metric_type: ChallengeMetricType;
-  target_exercise_name?: string | null;
+  target_exercises: string[];
   target_value?: number | null;
   start_at?: string | null;
   end_at?: string | null;
@@ -1404,7 +1404,7 @@ export interface ChallengeCreateRequest {
   title: string;
   logic_mode: ChallengeLogicMode;
   metric_type: ChallengeMetricType;
-  target_exercise_name?: string | null;
+  target_exercises?: string[];
   target_value?: number | null;
   end_at?: string | null;
   verification_required?: boolean;

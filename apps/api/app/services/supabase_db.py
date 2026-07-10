@@ -3891,12 +3891,13 @@ def total_volume_since(
     user_id: str,
     *,
     since_iso: str,
-    exercise_name: Optional[str] = None,
+    exercise_names: Optional[List[str]] = None,
 ) -> float:
     """Sum of weight_lbs * reps across logged sets since ``since_iso``.
 
-    Optionally scoped to a single exercise (fuzzy name match, mirroring
-    ``max_lift_weight_for_exercise``). Used for total_volume challenges.
+    Optionally scoped to a set of exercises (fuzzy name match against any of
+    them, mirroring ``max_lift_weight_for_exercise``). Empty/None = all lifts.
+    Used for total_volume challenges.
     """
     supa = get_supabase()
     result = (
@@ -3908,14 +3909,14 @@ def total_volume_since(
         .not_.is_("reps", "null")
         .execute()
     )
-    needle = (exercise_name or "").strip().lower()
+    needles = [n.strip().lower() for n in (exercise_names or []) if n and n.strip()]
     total = 0.0
     for row in result.data or []:
         if not isinstance(row, dict):
             continue
-        if needle:
+        if needles:
             name = str(row.get("exercise_name") or "").strip().lower()
-            if needle not in name and name not in needle:
+            if not any(needle in name or name in needle for needle in needles):
                 continue
         weight = row.get("weight_lbs")
         reps = row.get("reps")
@@ -3923,6 +3924,38 @@ def total_volume_since(
             continue
         total += float(weight) * int(reps)
     return total
+
+
+def max_lift_weight_for_exercises(
+    user_id: str, exercise_names: Optional[List[str]]
+) -> Optional[float]:
+    """Best logged weight across any of ``exercise_names``.
+
+    Empty/None = best weight across ANY lift (for 'any exercise' PR challenges).
+    Reuses the single-exercise helper for the scoped case.
+    """
+    names = [n.strip() for n in (exercise_names or []) if n and n.strip()]
+    if not names:
+        supa = get_supabase()
+        result = (
+            supa.table("lift_set_logs")
+            .select("weight_lbs")
+            .eq("user_id", user_id)
+            .not_.is_("weight_lbs", "null")
+            .order("weight_lbs", desc=True)
+            .limit(1)
+            .execute()
+        )
+        rows = list(result.data or [])
+        if rows and rows[0].get("weight_lbs") is not None:
+            return float(rows[0]["weight_lbs"])
+        return None
+    best: Optional[float] = None
+    for name in names:
+        value = max_lift_weight_for_exercise(user_id, name)
+        if value is not None and (best is None or value > best):
+            best = value
+    return best
 
 
 def create_challenge(payload: Dict[str, Any]) -> Dict[str, Any]:

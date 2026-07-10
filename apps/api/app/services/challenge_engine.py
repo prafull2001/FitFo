@@ -43,6 +43,21 @@ def _since_iso(challenge: Dict[str, Any]) -> str:
     return str(start) if start else _EPOCH_ISO
 
 
+def target_exercises(challenge: Dict[str, Any]) -> List[str]:
+    """The exercise set a challenge is scoped to (empty = any/all).
+
+    Prefers the new `target_exercises` list; falls back to the legacy single
+    `target_exercise_name` column for rows created before migration 118.
+    """
+    raw = challenge.get("target_exercises")
+    if isinstance(raw, list):
+        names = [str(n).strip() for n in raw if str(n).strip()]
+        if names:
+            return names
+    legacy = str(challenge.get("target_exercise_name") or "").strip()
+    return [legacy] if legacy else []
+
+
 def participant_value(challenge: Dict[str, Any], user_id: str) -> float:
     """Current progress value for one user under this challenge's metric."""
     metric = str(challenge.get("metric_type") or "")
@@ -53,15 +68,18 @@ def participant_value(challenge: Dict[str, Any], user_id: str) -> float:
             )
         )
     if metric == "exercise_pr":
-        exercise = str(challenge.get("target_exercise_name") or "").strip()
-        if not exercise:
-            return 0.0
-        return _to_float(supabase_db.max_lift_weight_for_exercise(user_id, exercise))
+        # Best weight across the scoped set (empty = any lift).
+        return _to_float(
+            supabase_db.max_lift_weight_for_exercises(
+                user_id, target_exercises(challenge)
+            )
+        )
     if metric == "total_volume":
+        # Summed volume across the scoped set (empty = all lifts).
         return supabase_db.total_volume_since(
             user_id,
             since_iso=_since_iso(challenge),
-            exercise_name=challenge.get("target_exercise_name"),
+            exercise_names=target_exercises(challenge) or None,
         )
     return 0.0
 

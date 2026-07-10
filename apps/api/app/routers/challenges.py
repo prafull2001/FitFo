@@ -119,7 +119,7 @@ def _serialize_challenge(
         scope=row.get("scope") or "micro_friends",
         logic_mode=row.get("logic_mode") or "competitive_race",
         metric_type=row.get("metric_type"),
-        target_exercise_name=row.get("target_exercise_name"),
+        target_exercises=challenge_engine.target_exercises(row),
         target_value=(
             _f(row.get("target_value")) if row.get("target_value") is not None else None
         ),
@@ -231,8 +231,13 @@ def create_challenge(
 
         if body.metric_type in {"exercise_pr", "total_volume"} and body.target_value is None:
             raise HTTPException(status_code=400, detail="Set a target value.")
-        if body.metric_type == "exercise_pr" and not (body.target_exercise_name or "").strip():
-            raise HTTPException(status_code=400, detail="Pick an exercise.")
+
+        # workout_count never tracks exercises; empty list = any/all otherwise.
+        exercises = (
+            []
+            if body.metric_type == "workout_count"
+            else [e.strip() for e in body.target_exercises if e and e.strip()][:20]
+        )
 
         now_iso = challenge_engine._utc_now().isoformat()
         payload = {
@@ -240,7 +245,7 @@ def create_challenge(
             "title": body.title.strip(),
             "logic_mode": body.logic_mode,
             "metric_type": body.metric_type,
-            "target_exercise_name": (body.target_exercise_name or None),
+            "target_exercises": exercises,
             "target_value": body.target_value,
             "start_at": now_iso,
             "end_at": body.end_at,

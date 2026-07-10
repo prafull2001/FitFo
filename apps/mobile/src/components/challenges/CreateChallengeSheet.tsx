@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
+import { ChallengeExercisePickerSheet } from "./ChallengeExercisePickerSheet";
 import { useEntitlements } from "../../context/EntitlementsContext";
 import { CHALLENGE_PRESETS, challengeModeLabel } from "../../lib/challenges";
 import { getTheme, type ThemeMode } from "../../theme";
@@ -40,6 +41,7 @@ const DURATIONS: { key: string; label: string; days: number | null }[] = [
   { key: "none", label: "No deadline", days: null },
   { key: "7", label: "1 week", days: 7 },
   { key: "30", label: "1 month", days: 30 },
+  { key: "custom", label: "Custom", days: null },
 ];
 
 export function CreateChallengeSheet({
@@ -61,24 +63,41 @@ export function CreateChallengeSheet({
 
   const [presetKey, setPresetKey] = useState(CHALLENGE_PRESETS[0].key);
   const [title, setTitle] = useState("");
-  const [exerciseName, setExerciseName] = useState("");
+  const [exercises, setExercises] = useState<string[]>([]);
+  const [anyExercise, setAnyExercise] = useState(false);
   const [targetValue, setTargetValue] = useState("");
   const [durationKey, setDurationKey] = useState("none");
+  const [customDays, setCustomDays] = useState("");
   const [verificationRequired, setVerificationRequired] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [pickerVisible, setPickerVisible] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (visible) {
-      setSelectedIds(preselectedFriendId ? [preselectedFriendId] : []);
-      setError(null);
-    }
-  }, [visible, preselectedFriendId]);
 
   const preset = useMemo(
     () => CHALLENGE_PRESETS.find((p) => p.key === presetKey) ?? CHALLENGE_PRESETS[0],
     [presetKey],
   );
+  const isExerciseMetric =
+    preset.metricType === "exercise_pr" || preset.metricType === "total_volume";
+  const anyLabel =
+    preset.metricType === "total_volume" ? "All exercises" : "Any exercise";
+
+  // Reset the whole form each time the sheet opens (predictable + no stale state).
+  useEffect(() => {
+    if (visible) {
+      const first = CHALLENGE_PRESETS[0];
+      setPresetKey(first.key);
+      setExercises(first.targetExercises ?? []);
+      setAnyExercise(false);
+      setTargetValue(first.targetValue != null ? String(first.targetValue) : "");
+      setTitle("");
+      setDurationKey("none");
+      setCustomDays("");
+      setVerificationRequired(false);
+      setSelectedIds(preselectedFriendId ? [preselectedFriendId] : []);
+      setError(null);
+    }
+  }, [visible, preselectedFriendId]);
 
   const remaining =
     createLimit == null ? null : Math.max(0, createLimit - hostedCount);
@@ -93,9 +112,16 @@ export function CreateChallengeSheet({
     const p = CHALLENGE_PRESETS.find((x) => x.key === key);
     setPresetKey(key);
     if (p) {
-      setExerciseName(p.targetExerciseName ?? "");
+      const presetExercises = p.targetExercises ?? [];
+      setExercises(presetExercises);
+      // total_volume with no preset exercises starts as "all"; PR presets start specific.
+      setAnyExercise(p.metricType !== "workout_count" && presetExercises.length === 0);
       setTargetValue(p.targetValue != null ? String(p.targetValue) : "");
     }
+  };
+
+  const addExercise = (name: string) => {
+    setExercises((cur) => (cur.includes(name) ? cur : [...cur, name]));
   };
 
   const handleSubmit = async () => {
@@ -119,15 +145,28 @@ export function CreateChallengeSheet({
       }
       targetNum = parsed;
     }
-    if (metricType === "exercise_pr" && !exerciseName.trim()) {
-      setError("Pick an exercise.");
+
+    // Empty list = any/all; workout_count never tracks exercises.
+    const targetExercises =
+      metricType === "workout_count" || anyExercise ? [] : exercises;
+    if (isExerciseMetric && !anyExercise && targetExercises.length === 0) {
+      setError(`Add an exercise, or choose ${anyLabel.toLowerCase()}.`);
       return;
     }
 
-    const duration = DURATIONS.find((d) => d.key === durationKey);
     let endAt: string | null = null;
-    if (duration?.days != null) {
-      endAt = new Date(Date.now() + duration.days * 86400000).toISOString();
+    if (durationKey === "custom") {
+      const days = Number(customDays);
+      if (!Number.isFinite(days) || days <= 0) {
+        setError("Enter a valid number of days for the deadline.");
+        return;
+      }
+      endAt = new Date(Date.now() + days * 86400000).toISOString();
+    } else {
+      const duration = DURATIONS.find((d) => d.key === durationKey);
+      if (duration?.days != null) {
+        endAt = new Date(Date.now() + duration.days * 86400000).toISOString();
+      }
     }
 
     setError(null);
@@ -136,8 +175,7 @@ export function CreateChallengeSheet({
         title: title.trim() || preset.title,
         logic_mode: logicMode,
         metric_type: metricType,
-        target_exercise_name:
-          metricType === "workout_count" ? null : exerciseName.trim() || null,
+        target_exercises: targetExercises,
         target_value: targetNum,
         end_at: endAt,
         verification_required: verificationRequired,
@@ -156,6 +194,7 @@ export function CreateChallengeSheet({
   };
 
   return (
+    <>
     <Modal animationType="slide" onRequestClose={onDismiss} transparent visible={visible}>
       <View style={styles.backdrop}>
         <Pressable accessibilityRole="button" onPress={onDismiss} style={styles.backdropTap} />
@@ -197,16 +236,69 @@ export function CreateChallengeSheet({
               value={title}
             />
 
-            {preset.metricType === "exercise_pr" ? (
+            {isExerciseMetric ? (
               <>
-                <Text style={styles.sectionLabel}>Exercise</Text>
-                <TextInput
-                  onChangeText={setExerciseName}
-                  placeholder="Bench Press"
-                  placeholderTextColor={theme.colors.textMuted}
-                  style={styles.input}
-                  value={exerciseName}
-                />
+                <Text style={styles.sectionLabel}>Exercises</Text>
+                <View style={styles.segmentRow}>
+                  <Pressable
+                    onPress={() => setAnyExercise(false)}
+                    style={[styles.segment, !anyExercise ? styles.segmentActive : null]}
+                  >
+                    <Text
+                      style={[
+                        styles.segmentText,
+                        !anyExercise ? styles.segmentTextActive : null,
+                      ]}
+                    >
+                      Specific
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setAnyExercise(true)}
+                    style={[styles.segment, anyExercise ? styles.segmentActive : null]}
+                  >
+                    <Text
+                      style={[
+                        styles.segmentText,
+                        anyExercise ? styles.segmentTextActive : null,
+                      ]}
+                    >
+                      {anyLabel}
+                    </Text>
+                  </Pressable>
+                </View>
+                {anyExercise ? (
+                  <Text style={styles.helperText}>
+                    {preset.metricType === "total_volume"
+                      ? "Every logged set counts toward the goal."
+                      : "Your best lift on any exercise counts."}
+                  </Text>
+                ) : (
+                  <View style={styles.exerciseWrap}>
+                    {exercises.map((name) => (
+                      <View key={name} style={styles.exerciseChip}>
+                        <Text style={styles.exerciseChipText}>{name}</Text>
+                        <Pressable
+                          hitSlop={8}
+                          onPress={() =>
+                            setExercises((cur) => cur.filter((n) => n !== name))
+                          }
+                        >
+                          <Ionicons color={theme.colors.textMuted} name="close" size={15} />
+                        </Pressable>
+                      </View>
+                    ))}
+                    <Pressable
+                      onPress={() => setPickerVisible(true)}
+                      style={styles.addExerciseBtn}
+                    >
+                      <Ionicons color={theme.colors.primary} name="add" size={18} />
+                      <Text style={styles.addExerciseText}>
+                        {exercises.length === 0 ? "Add exercise" : "Add another"}
+                      </Text>
+                    </Pressable>
+                  </View>
+                )}
               </>
             ) : null}
 
@@ -242,6 +334,19 @@ export function CreateChallengeSheet({
                 );
               })}
             </View>
+            {durationKey === "custom" ? (
+              <View style={styles.customDaysRow}>
+                <TextInput
+                  keyboardType="number-pad"
+                  onChangeText={setCustomDays}
+                  placeholder="30"
+                  placeholderTextColor={theme.colors.textMuted}
+                  style={[styles.input, styles.customDaysInput]}
+                  value={customDays}
+                />
+                <Text style={styles.customDaysLabel}>days from now</Text>
+              </View>
+            ) : null}
 
             <View style={styles.verifyRow}>
               <View style={styles.verifyCopy}>
@@ -309,6 +414,14 @@ export function CreateChallengeSheet({
         </View>
       </View>
     </Modal>
+    <ChallengeExercisePickerSheet
+      excludeNames={exercises}
+      onDismiss={() => setPickerVisible(false)}
+      onSelect={addExercise}
+      themeMode={themeMode}
+      visible={pickerVisible}
+    />
+    </>
   );
 }
 
@@ -365,12 +478,68 @@ const createStyles = (theme: ReturnType<typeof getTheme>, bottomInset: number) =
       borderColor: theme.colors.borderSoft,
       borderRadius: 14,
       paddingHorizontal: 14,
-      paddingVertical: 12,
+      paddingVertical: 0,
+      height: 48,
       color: theme.colors.textPrimary,
       fontSize: 16,
       backgroundColor: theme.colors.surface,
+      textAlignVertical: "center",
     },
-    durationRow: { flexDirection: "row", gap: 8 },
+    segmentRow: {
+      flexDirection: "row",
+      gap: 6,
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      borderRadius: 14,
+      padding: 4,
+    },
+    segment: {
+      flex: 1,
+      alignItems: "center",
+      paddingVertical: 9,
+      borderRadius: 10,
+    },
+    segmentActive: { backgroundColor: theme.colors.primary },
+    segmentText: { color: theme.colors.textSecondary, fontSize: 14, fontWeight: "700" },
+    segmentTextActive: { color: "#FFFFFF" },
+    helperText: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
+      lineHeight: 18,
+      paddingHorizontal: 2,
+    },
+    exerciseWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center" },
+    exerciseChip: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      paddingLeft: 12,
+      paddingRight: 8,
+      paddingVertical: 8,
+      borderRadius: 999,
+      backgroundColor: `${theme.colors.primary}14`,
+      borderWidth: 1,
+      borderColor: theme.colors.primary,
+    },
+    exerciseChipText: { color: theme.colors.textPrimary, fontSize: 13, fontWeight: "700" },
+    addExerciseBtn: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      borderStyle: "dashed",
+      backgroundColor: theme.colors.surface,
+    },
+    addExerciseText: { color: theme.colors.primary, fontSize: 13, fontWeight: "700" },
+    customDaysRow: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 8 },
+    customDaysInput: { flex: 0, width: 90, textAlign: "center" },
+    customDaysLabel: { color: theme.colors.textSecondary, fontSize: 14 },
+    durationRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
     durationChip: {
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
