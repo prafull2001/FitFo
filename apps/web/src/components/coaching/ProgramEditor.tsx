@@ -247,6 +247,11 @@ const AVOID_EXERCISE_PHRASES: Record<string, { label: string; phrases: string[] 
 
 const KNEE_SENSITIVE_EXERCISES = ["leg extension"];
 
+const LOWER_BACK_SENSITIVE_PHRASES = ["barbell squat", "back squat", "front squat", "deadlift", "rdl", "romanian deadlift"];
+
+const PAIN_SIGNAL_RE =
+  /\b(hurt|pain|ache|sore|injur|limit|avoid|aggrav|bother|flare|can'?t|cannot|issue|problem|uncomfort)\b/i;
+
 function normalizeExercisePhrase(text: string): string {
   return text
     .toLowerCase()
@@ -263,9 +268,37 @@ function exerciseMatchesPhrase(exerciseName: string, phrase: string): boolean {
   if (ex === ph || ex.includes(ph) || ph.includes(ex)) return true;
   const exWords = ex.split(" ").filter((w) => w.length > 2);
   const phWords = ph.split(" ").filter((w) => w.length > 2);
-  if (phWords.length >= 1 && phWords.every((w) => ex.includes(w))) return true;
+  if (phWords.length >= 2 && phWords.every((w) => ex.includes(w))) return true;
   if (exWords.length >= 2 && exWords.every((w) => ph.includes(w))) return true;
   return false;
+}
+
+function injuriesMentionPhrase(injuriesText: string, phrase: string): boolean {
+  const injuriesNorm = normalizeExercisePhrase(injuriesText);
+  const ph = normalizeExercisePhrase(phrase);
+  return ph.length > 0 && injuriesNorm.includes(ph);
+}
+
+/** Skip exercises the client named as a swap-in (e.g. "use hack squat instead"). */
+function isSubstitutionMention(injuriesText: string, phrase: string): boolean {
+  const norm = normalizeExercisePhrase(injuriesText);
+  const ph = normalizeExercisePhrase(phrase);
+  if (!ph) return false;
+  const escaped = ph.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const patterns = [
+    new RegExp(`\\buse\\s+${escaped}\\s+instead\\b`),
+    new RegExp(`\\b${escaped}\\s+instead\\b`),
+    new RegExp(`\\binstead\\s+of\\s+${escaped}\\b`),
+    new RegExp(`\\bswitch(?:ed)?\\s+to\\s+${escaped}\\b`),
+    new RegExp(`\\bprefer\\s+${escaped}\\b`),
+  ];
+  return patterns.some((re) => re.test(norm));
+}
+
+function injuryLimitationWarning(label: string, hasPainSignal: boolean): string {
+  return hasPainSignal
+    ? `Client reported pain with ${label} — swap or regress this movement.`
+    : `Client noted a limitation with ${label} in their intake.`;
 }
 
 /** Merge deep-dive + plan-review intake into one conflict-check payload. */
@@ -274,6 +307,7 @@ export function deriveExerciseConflictContext(
   review?: PlanReviewClientContext | null,
 ): ExerciseConflictContext | null {
   const fromDeep = deriveClientContext(deep);
+  const extra = (deep?.intake?.extra ?? {}) as Record<string, unknown>;
   const avoid = new Set<string>();
   const disliked = new Set<string>();
   const injuryParts: string[] = [];
@@ -284,6 +318,9 @@ export function deriveExerciseConflictContext(
   if (review?.avoid_exercises) review.avoid_exercises.forEach((item) => avoid.add(item));
   if (review?.injuries?.pain_notes) injuryParts.push(review.injuries.pain_notes);
   if (review?.disliked_exercises) review.disliked_exercises.forEach((item) => disliked.add(item));
+  for (const flag of toList(extra.pain_flags)) {
+    painFlags.add(flag);
+  }
   if (review?.injuries?.pain_flags) {
     review.injuries.pain_flags.forEach((flag) => painFlags.add(flag));
   }
@@ -326,14 +363,28 @@ export function getExerciseConflictWarning(
   }
 
   if (ctx.injuriesText) {
+    const hasPainSignal = PAIN_SIGNAL_RE.test(ctx.injuriesText);
     const injuriesNorm = normalizeExercisePhrase(ctx.injuriesText);
     const exNorm = normalizeExercisePhrase(name);
+
+    for (const spec of Object.values(AVOID_EXERCISE_PHRASES)) {
+      const mentioned = spec.phrases.some(
+        (phrase) =>
+          injuriesMentionPhrase(ctx.injuriesText, phrase) &&
+          !isSubstitutionMention(ctx.injuriesText, phrase),
+      );
+      const matchesExercise = spec.phrases.some((phrase) => exerciseMatchesPhrase(name, phrase));
+      if (mentioned && matchesExercise) {
+        return injuryLimitationWarning(spec.label, hasPainSignal);
+      }
+    }
+
     if (exNorm.length >= 4 && injuriesNorm.includes(exNorm)) {
-      return `Client noted a limitation with ${name} in their intake.`;
+      return injuryLimitationWarning(name, hasPainSignal);
     }
     const exWords = exNorm.split(" ").filter((w) => w.length > 2);
     if (exWords.length >= 2 && exWords.every((w) => injuriesNorm.includes(w))) {
-      return `Client noted a limitation involving ${name} in their intake.`;
+      return injuryLimitationWarning(name, hasPainSignal);
     }
   }
 
@@ -341,6 +392,12 @@ export function getExerciseConflictWarning(
     const exNorm = normalizeExercisePhrase(name);
     if (KNEE_SENSITIVE_EXERCISES.some((item) => exerciseMatchesPhrase(exNorm, item))) {
       return `Client flagged knee pain — review ${name} carefully.`;
+    }
+  }
+
+  if (ctx.painFlags.includes("lower_back")) {
+    if (LOWER_BACK_SENSITIVE_PHRASES.some((phrase) => exerciseMatchesPhrase(name, phrase))) {
+      return `Client flagged lower-back pain — review ${name} carefully.`;
     }
   }
 
@@ -467,11 +524,11 @@ export function ClientContextPanel({
       <ChipGroup label="Equipment" items={ctx.equipment} />
 
       {ctx.injuries ? (
-        <div className="rounded-[12px] border border-amber-500/30 bg-amber-500/10 px-3 py-2.5">
-          <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-amber-300">
+        <div className="rounded-[12px] border border-red-500/35 bg-red-500/10 px-3 py-2.5">
+          <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-red-300">
             <AlertTriangle size={12} /> Injuries / limits
           </span>
-          <p className="mt-1 text-[13px] leading-snug text-amber-100/90">{ctx.injuries}</p>
+          <p className="mt-1 text-[13px] leading-snug text-red-100/90">{ctx.injuries}</p>
         </div>
       ) : null}
 

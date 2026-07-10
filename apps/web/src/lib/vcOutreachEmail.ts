@@ -1,5 +1,5 @@
 /** Keep in sync with apps/api/app/services/vc_outreach.py (TEMPLATE_VERSION). */
-export const VC_OUTREACH_TEMPLATE_VERSION = 17;
+export const VC_OUTREACH_TEMPLATE_VERSION = 18;
 export const VC_OUTREACH_SITE_URL = "https://fitfo.app";
 
 export const ARJUN_SENDER = "Arjun <arjun@fitfo.app>";
@@ -24,51 +24,27 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
-export function formatUsd(amount: number): string {
-  if (amount >= 1_000_000) {
-    return `$${(amount / 1_000_000).toFixed(1)}M`;
-  }
-  if (amount >= 1_000) {
-    const rounded = amount / 1_000;
-    const label =
-      rounded === Math.trunc(rounded)
-        ? `$${Math.trunc(rounded)}K`
-        : `$${Math.round(rounded)}K`;
-    return label.replace(".0K", "K");
-  }
-  return `$${amount.toLocaleString("en-US")}`;
-}
-
-function fundLabel(fundName: string): string {
-  const clean = fundName.trim();
-  return clean || "your fund";
-}
-
-function senderVoice(fromEmail?: string): { intro: string; signoff: string } {
+function senderVoice(fromEmail?: string): { signoff: string } {
   if ((fromEmail || "").includes("nirv@fitfo.app")) {
-    return { intro: "I'm Nirv, CEO of FitFo.", signoff: "Nirv" };
+    return { signoff: "Nirv" };
   }
-  return { intro: "I'm Arjun, cofounder/CTO of FitFo.", signoff: "Arjun" };
+  return { signoff: "Arjun" };
 }
 
-export function buildOutreachSubject(metrics: OutreachMetrics, firstName = ""): string {
-  const base = `FitFo: ${formatUsd(metrics.arr_usd)}+ ARR in ${metrics.weeks_live} weeks, pre-seed open now (0 CAC)`;
+export function buildOutreachSubject(_metrics: OutreachMetrics, firstName = ""): string {
+  const base = "FitFo update: $500K committed, $1.5M left in our $2M pre-seed";
   const name = firstName.trim();
   return name ? `${base} - ${name}` : base;
 }
 
 export function buildOutreachEmailHtml(
-  metrics: OutreachMetrics,
+  _metrics: OutreachMetrics,
   firstName = "Alex",
-  fundName = "Accel",
+  _fundName = "Accel",
   fromEmail = ARJUN_SENDER,
 ): string {
   const name = escapeHtml(firstName.trim() || "there");
-  const fund = escapeHtml(fundLabel(fundName));
-  const arrLabel = escapeHtml(formatUsd(metrics.arr_usd));
-  const accountsLabel = escapeHtml(`${metrics.accounts.toLocaleString("en-US")}+`);
-  const weeks = metrics.weeks_live;
-  const { intro, signoff } = senderVoice(fromEmail);
+  const { signoff } = senderVoice(fromEmail);
 
   return `<!DOCTYPE html>
 <html>
@@ -81,22 +57,27 @@ export function buildOutreachEmailHtml(
       </a>
     </p>
     <p style="margin:0 0 16px;">Hey ${name},</p>
-    <p style="margin:0 0 16px;">${escapeHtml(intro)}</p>
     <p style="margin:0 0 16px;">
-      Creators have great content but nothing structured to sell. We give them one place
-      to launch coaching, programs, and training, and fans get personalized AI content
-      in the app.
+      Quick update on FitFo. We just received a <strong>$500K commitment</strong> from a
+      strategic operator/investor with deep consumer brand experience.
     </p>
     <p style="margin:0 0 16px;">
-      We launched ${weeks} weeks ago. <strong>${arrLabel}+ ARR</strong>,
-      <strong>${accountsLabel} accounts</strong>, <strong>$0 CAC</strong>,
-      <strong>$0 marketing spend</strong>. Opening pre-seed now and talking to angels
-      and early-stage funds over the <strong>next two weeks</strong>.
+      We are now raising a <strong>$2M pre-seed</strong> and have
+      <strong>$1.5M remaining</strong>. The plan is to close quickly so we can stay focused
+      on scaling creator-led coaching, improving the AI workout/programming layer, and
+      expanding our creator pipeline.
     </p>
-    <p style="margin:0 0 16px;">
-      ${fund} came to mind given your consumer marketplace work.
+    <p style="margin:0 0 8px;">Current traction:</p>
+    <ul style="margin:0 0 16px;padding-left:22px;">
+      <li style="margin:0 0 6px;"><strong>$100K+ ARR</strong> in ~6 weeks</li>
+      <li style="margin:0 0 6px;"><strong>20K+ users</strong></li>
+      <li style="margin:0 0 6px;"><strong>$0 CAC</strong> to date</li>
+      <li style="margin:0 0 6px;">Creator-led launches are already converting audiences into paid coaching/programs</li>
+      <li style="margin:0;">Early creator roster has <strong>2M+ combined reach</strong></li>
+    </ul>
+    <p style="margin:0 0 20px;">
+      Would love to get you the updated deck and see if it makes sense to talk this week.
     </p>
-    <p style="margin:0 0 20px;">Open to a 20-minute call in the next two weeks?</p>
     <p style="margin:0 0 4px;">Best,</p>
     <p style="margin:0;">${escapeHtml(signoff)}</p>
     <p style="margin:16px 0 0;font-size:14px;color:#666666;">

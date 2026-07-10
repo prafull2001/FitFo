@@ -103,7 +103,6 @@ export function CancellationFeedbackModal({
     onSubmit({ reason, freeText: freeText.trim() });
   };
 
-  const characterCounter = `${freeText.length}/${MAX_FREE_TEXT}`;
   const submitDisabled = !reason || isSubmitting;
 
   return (
@@ -149,39 +148,29 @@ export function CancellationFeedbackModal({
               },
             ]}
           >
-            <Pressable
-              accessibilityLabel="Close"
-              accessibilityRole="button"
-              hitSlop={10}
-              onPress={onClose}
-              style={styles.closeButton}
-            >
-              <Ionicons
-                color={theme.colors.textMuted}
-                name="close"
-                size={20}
-              />
-            </Pressable>
-
             <ScrollView
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={styles.scrollContent}
               showsVerticalScrollIndicator={false}
             >
-              <View style={styles.headerIcon}>
-                <Ionicons
-                  color={theme.colors.primary}
-                  name="megaphone-outline"
-                  size={22}
-                />
+              <View style={styles.header}>
+                <Text accessibilityRole="header" style={styles.title}>
+                  Why are you leaving?
+                </Text>
+                <Pressable
+                  accessibilityLabel="Close"
+                  accessibilityRole="button"
+                  hitSlop={10}
+                  onPress={onClose}
+                  style={styles.closeButton}
+                >
+                  <Ionicons
+                    color={theme.colors.textMuted}
+                    name="close"
+                    size={20}
+                  />
+                </Pressable>
               </View>
-              <Text accessibilityRole="header" style={styles.title}>
-                Help us improve before you cancel
-              </Text>
-              <Text style={styles.subtitle}>
-                This form will help us improve before you cancel. Mind sharing
-                why you're leaving?
-              </Text>
 
               <View style={styles.reasonsList}>
                 {CANCEL_REASONS.map((entry) => {
@@ -198,16 +187,6 @@ export function CancellationFeedbackModal({
                         pressed ? styles.reasonChipPressed : null,
                       ]}
                     >
-                      <View
-                        style={[
-                          styles.reasonRadio,
-                          isSelected ? styles.reasonRadioSelected : null,
-                        ]}
-                      >
-                        {isSelected ? (
-                          <View style={styles.reasonRadioDot} />
-                        ) : null}
-                      </View>
                       <Text
                         style={[
                           styles.reasonLabel,
@@ -216,29 +195,30 @@ export function CancellationFeedbackModal({
                       >
                         {entry.label}
                       </Text>
+                      {isSelected ? (
+                        <Ionicons
+                          color={theme.colors.primary}
+                          name="checkmark"
+                          size={18}
+                        />
+                      ) : null}
                     </Pressable>
                   );
                 })}
               </View>
 
-              <View style={styles.textBoxBlock}>
-                <Text style={styles.textBoxLabel}>
-                  Anything else? (optional)
-                </Text>
-                <TextInput
-                  editable={!isSubmitting}
-                  maxLength={MAX_FREE_TEXT}
-                  multiline
-                  numberOfLines={4}
-                  onChangeText={setFreeText}
-                  placeholder="We're a tiny team and we read every word. Tell us what would have made Fitfo great for your training."
-                  placeholderTextColor={theme.colors.textMuted}
-                  style={styles.textBox}
-                  textAlignVertical="top"
-                  value={freeText}
-                />
-                <Text style={styles.charCounter}>{characterCounter}</Text>
-              </View>
+              <TextInput
+                editable={!isSubmitting}
+                maxLength={MAX_FREE_TEXT}
+                multiline
+                numberOfLines={3}
+                onChangeText={setFreeText}
+                placeholder="Anything else? (optional)"
+                placeholderTextColor={theme.colors.textMuted}
+                style={styles.textBox}
+                textAlignVertical="top"
+                value={freeText}
+              />
 
               <Pressable
                 accessibilityRole="button"
@@ -259,9 +239,7 @@ export function CancellationFeedbackModal({
                     <Text style={styles.primaryButtonText}>Sending…</Text>
                   </View>
                 ) : (
-                  <Text style={styles.primaryButtonText}>
-                    Submit feedback & continue
-                  </Text>
+                  <Text style={styles.primaryButtonText}>Continue</Text>
                 )}
               </Pressable>
 
@@ -274,9 +252,7 @@ export function CancellationFeedbackModal({
                   pressed && !isSubmitting ? styles.skipButtonPressed : null,
                 ]}
               >
-                <Text style={styles.skipButtonText}>
-                  Skip and continue
-                </Text>
+                <Text style={styles.skipButtonText}>Skip</Text>
               </Pressable>
             </ScrollView>
           </Animated.View>
@@ -302,15 +278,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     cardRail: {
       ...StyleSheet.absoluteFillObject,
-      justifyContent: "center",
-      paddingHorizontal: 20,
-      paddingVertical: 28,
+      justifyContent: "flex-end",
+      padding: 20,
     },
     card: {
       width: "100%",
-      maxWidth: 400,
-      maxHeight: "92%",
-      alignSelf: "center",
+      maxHeight: "88%",
       borderRadius: 28,
       backgroundColor: theme.colors.surface,
       borderWidth: 1,
@@ -321,45 +294,29 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     scrollContent: {
       paddingHorizontal: 22,
-      paddingTop: 24,
+      paddingTop: 22,
       paddingBottom: 22,
     },
+    header: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 12,
+      marginBottom: 14,
+    },
     closeButton: {
-      position: "absolute",
-      top: 14,
-      right: 14,
-      zIndex: 5,
       height: 32,
       width: 32,
       alignItems: "center",
       justifyContent: "center",
-      borderRadius: 16,
-    },
-    headerIcon: {
-      height: 46,
-      width: 46,
-      borderRadius: 15,
-      alignItems: "center",
-      justifyContent: "center",
-      alignSelf: "center",
-      backgroundColor: theme.colors.surfaceMuted,
-      marginBottom: 14,
     },
     title: {
+      flex: 1,
       color: theme.colors.textPrimary,
       fontSize: 22,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       letterSpacing: -0.35,
-      textAlign: "center",
-    },
-    subtitle: {
-      color: theme.colors.textSecondary,
-      fontSize: 15,
-      lineHeight: 22,
-      textAlign: "center",
-      marginTop: 8,
-      marginBottom: 18,
     },
     reasonsList: {
       gap: 8,
@@ -385,24 +342,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     reasonChipPressed: {
       opacity: 0.85,
     },
-    reasonRadio: {
-      height: 20,
-      width: 20,
-      borderRadius: 10,
-      borderWidth: 1.5,
-      borderColor: theme.colors.border,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    reasonRadioSelected: {
-      borderColor: theme.colors.primary,
-    },
-    reasonRadioDot: {
-      height: 10,
-      width: 10,
-      borderRadius: 5,
-      backgroundColor: theme.colors.primary,
-    },
     reasonLabel: {
       flex: 1,
       color: theme.colors.textPrimary,
@@ -414,21 +353,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
     },
-    textBoxBlock: {
-      marginTop: 16,
-      gap: 6,
-    },
-    textBoxLabel: {
-      color: theme.colors.textMuted,
-      fontSize: 12,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      letterSpacing: 2,
-      textTransform: "uppercase",
-    },
     textBox: {
-      minHeight: 96,
-      maxHeight: 160,
+      marginTop: 12,
+      minHeight: 76,
+      maxHeight: 140,
       borderRadius: theme.radii.large,
       backgroundColor: theme.colors.surfaceMuted,
       borderWidth: 1,
@@ -439,19 +367,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 15,
       lineHeight: 21,
     },
-    charCounter: {
-      color: theme.colors.textMuted,
-      fontSize: 11,
-      textAlign: "right",
-    },
     primaryButton: {
-      marginTop: 18,
+      marginTop: 16,
       alignItems: "center",
       justifyContent: "center",
-      paddingVertical: 14,
-      borderRadius: 999,
+      height: 50,
+      borderRadius: 14,
       backgroundColor: theme.colors.primary,
-      ...theme.shadows.primary,
     },
     primaryButtonDisabled: {
       opacity: 0.45,
@@ -472,7 +394,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 8,
     },
     skipButton: {
-      marginTop: 10,
+      marginTop: 8,
       alignItems: "center",
       justifyContent: "center",
       paddingVertical: 12,
@@ -485,6 +407,5 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 15,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
-      textDecorationLine: "underline",
     },
   });

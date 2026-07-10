@@ -1,6 +1,5 @@
 import { Image, StyleSheet, View } from "react-native";
 import { Pressable } from "react-native-gesture-handler";
-import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 
 import { Text } from "../LocalizedText";
@@ -56,9 +55,6 @@ export function HubCoachHeader({
           <View style={[s.statusDot, { backgroundColor: theme.colors.success }]} />
           <Text style={[s.statusText, { color: theme.colors.success }]}>{statusLabel}</Text>
         </View>
-        {onPress ? (
-          <Ionicons color="rgba(255, 255, 255, 0.88)" name="chevron-forward" size={16} />
-        ) : null}
       </View>
     </>
   );

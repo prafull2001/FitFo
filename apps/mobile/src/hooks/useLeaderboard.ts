@@ -17,7 +17,9 @@ type LeaderboardData =
   | { mode: "streak"; data: LeaderboardResponse }
   | { mode: "live"; data: LiveWorkoutLeaderboardResponse };
 
-const LEADERBOARD_TOP_LIMIT = 10;
+const LEADERBOARD_STREAK_LIMIT = 10;
+/** Show everyone currently training, not just the top 10. */
+const LIVE_LEADERBOARD_LIMIT = 1000;
 
 function isOversizedStreakCache(
   data: LeaderboardResponse | LiveWorkoutLeaderboardResponse | null | undefined,
@@ -25,7 +27,7 @@ function isOversizedStreakCache(
   return (
     data != null &&
     "entries" in data &&
-    data.entries.length > LEADERBOARD_TOP_LIMIT
+    data.entries.length > LEADERBOARD_STREAK_LIMIT
   );
 }
 
@@ -63,14 +65,10 @@ function fetchAndCache(
     return Promise.reject(new Error("Sign in to view the leaderboard."));
   }
 
-  if (mode === "challenges") {
-    return Promise.resolve(null as unknown as LeaderboardData["data"]);
-  }
-
   const request =
     mode === "live"
-      ? fetchLiveWorkoutLeaderboard(accessToken, { limit: LEADERBOARD_TOP_LIMIT })
-      : fetchStreakLeaderboard(accessToken, { limit: LEADERBOARD_TOP_LIMIT });
+      ? fetchLiveWorkoutLeaderboard(accessToken, { limit: LIVE_LEADERBOARD_LIMIT })
+      : fetchStreakLeaderboard(accessToken, { limit: LEADERBOARD_STREAK_LIMIT });
 
   const promise = request
     .then((result) => {
@@ -154,13 +152,6 @@ export function useLeaderboard(
   }, []);
 
   useEffect(() => {
-    if (mode === "challenges") {
-      setData(null);
-      setIsLoading(false);
-      setError(null);
-      return;
-    }
-
     if (!accessToken && !USE_DEV_MOCK_DATA) {
       setData(null);
       setIsLoading(false);

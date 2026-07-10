@@ -1023,7 +1023,11 @@ export function resolveCoachProfileFromHub(
   const handle = hubHandle || "coach";
   const name = coach.name?.trim() || "Your coach";
   const avatarUrl = coach.avatarUrl?.trim() || null;
-  return {
+  const communityName = formatCoachingCommunityName({
+    coachName: name,
+    handle,
+  });
+  return withResolvedAccent({
     id: coach.id,
     name,
     specialty: "Coaching",
@@ -1038,9 +1042,15 @@ export function resolveCoachProfileFromHub(
       }) ?? DEFAULT_CREATOR_AVATAR,
     avatarUrl,
     profileUrls: [],
-    communityName: name,
+    communityName,
+    duoAvatarUrls: resolveDuoAvatarUrls({
+      apiUrls: null,
+      communityName,
+      avatarUrl,
+      handle,
+    }),
     workouts: [],
-  };
+  });
 }
 
 /**

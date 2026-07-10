@@ -288,7 +288,7 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
   body_progress: {
     title: "Track the metrics that matter",
     subtitle:
-      "Pro unlocks weight, BMI, and waist trends with goals and periodic check-ins.",
+      "Pro unlocks weight and BMI trends with goals and periodic check-ins.",
     highlightTitle: "Body progress over time",
     highlightBody:
       "Set targets, see trends, and get a friendly check-in every 15 workouts.",

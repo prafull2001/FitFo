@@ -313,6 +313,10 @@ export interface NutritionTargets {
   water_oz?: number | null;
   steps?: number | null;
   meals_per_day?: number | null;
+  /** Diet phase derived from the client's goal: cut / maintain / bulk. */
+  goal_tier?: "cut" | "maintain" | "bulk" | null;
+  /** Estimated maintenance calories (target = maintenance ± 500 by tier). */
+  maintenance_calories?: number | null;
 }
 
 export interface NutritionLogEntry {
@@ -384,21 +388,37 @@ export interface NutritionFoodItem {
   portion_label?: string | null;
 }
 
-export interface NutritionAiParseResult {
-  meal_name: string;
+export interface NutritionAiParsedItem {
+  name: string;
+  brand?: string | null;
+  amount: number;
+  unit: string;
   calories: number;
-  protein_g: number;
-  carbs_g: number;
-  fat_g: number;
-  confidence?: string;
-  tip?: string;
-  source?: string;
+  protein: number;
+  carbs: number;
+  fat: number;
+  confidence: "high" | "medium" | "low";
+  assumptions?: string[];
+}
+
+export interface NutritionAiParseResult {
+  meal_name: string | null;
+  items: NutritionAiParsedItem[];
+  total: {
+    calories: number;
+    protein: number;
+    carbs: number;
+    fat: number;
+  };
 }
 
 export interface ClientNutrition {
   enabled: boolean;
   wants_meal_plan: boolean;
   targets: NutritionTargets | null;
+  recommended_targets?: Partial<
+    Record<"cut" | "maintain" | "bulk", NutritionTargets>
+  > | null;
   meals_per_day?: number | null;
   meal_plan?: NutritionMealPlan | null;
   recent_foods?: NutritionFoodItem[];
@@ -774,6 +794,14 @@ export interface ActiveSetPreview {
   weightUnit?: "lb" | "kg";
   /** When true, this set was inserted by the warm-up calculator. */
   isWarmup?: boolean;
+  /**
+   * Body side for unilateral (single-arm / single-leg) exercises. Unset for
+   * normal bilateral sets. When present, each working set is split into a
+   * `left` and `right` row so the athlete can log — and later review — how each
+   * limb progresses independently. Persisted straight into the completed
+   * workout JSON (no schema change needed).
+   */
+  side?: "left" | "right" | null;
 }
 
 export interface ActiveExercisePreview {
@@ -788,6 +816,11 @@ export interface ActiveExercisePreview {
   isCustom?: boolean;
   /** Muscle group chosen when creating a local custom exercise. */
   customMuscleGroup?: string | null;
+  /**
+   * True for unilateral movements (single-arm/leg). Drives per-side set rows
+   * and add/remove-set behavior (sets are added/removed as left+right pairs).
+   */
+  isUnilateral?: boolean;
 }
 
 export interface ActiveSessionPreview {
@@ -1098,7 +1131,7 @@ export interface LiveWorkoutLeaderboardResponse {
   current_user_entry?: LiveWorkoutLeaderboardEntry | null;
 }
 
-export type LeaderboardMode = "streak" | "live" | "challenges";
+export type LeaderboardMode = "streak" | "live";
 export type LeaderboardScope = "global" | "friends";
 export type FriendRelationshipStatus =
   | "none"

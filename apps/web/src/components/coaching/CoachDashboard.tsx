@@ -40,6 +40,7 @@ import {
   workoutsThisWeekCount,
 } from "@/lib/coachClientWorkouts";
 import { ClientIntakePanel } from "./ClientIntakePanel";
+import { ClientDietPanel } from "./ClientDietPanel";
 import { ClientWorkoutLogDetail, WorkoutListRow } from "./ClientWorkoutLogDetail";
 
 import {
@@ -948,6 +949,7 @@ export function CoachDashboard() {
                 onInitialClientHandled={() => setMessageClientId(null)}
                 onClientUnreadCleared={markClientMessageRead}
                 onOpenClientProgram={openClientProgramEdit}
+                onOpenClientProfile={(clientId) => void openClientProfile(clientId, "intake")}
               />
             ) : view === "calls" ? (
               <CoachCallsPanel coachId={overview.coach.id} />
@@ -1337,10 +1339,11 @@ function ClientsTable({
   );
 }
 
-type ProfileTab = "intake" | "about" | "program" | "logs" | "checkins";
+type ProfileTab = "intake" | "diet" | "about" | "program" | "logs" | "checkins";
 
 const PROFILE_TABS: { key: ProfileTab; label: string }[] = [
   { key: "intake", label: "Intake" },
+  { key: "diet", label: "Diet" },
   { key: "about", label: "About" },
   { key: "program", label: "Program" },
   { key: "logs", label: "Logs" },
@@ -1624,6 +1627,8 @@ function ClientProfileScreen({
                 weeklyCheckIns={data.weekly_check_ins}
                 progressPhotos={data.progress_photos}
               />
+            ) : tab === "diet" ? (
+              <ClientDietPanel clientId={client.id} />
             ) : tab === "about" ? (
               <AboutTab data={data} />
             ) : tab === "program" ? (

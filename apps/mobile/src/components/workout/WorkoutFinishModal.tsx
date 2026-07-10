@@ -24,6 +24,12 @@ interface WorkoutFinishModalProps {
   elapsed: number;
   onConfirm: (selfGrade: WorkoutSelfGrade | null) => void;
   onCancel: () => void;
+  /**
+   * Add another movement instead of finishing. When provided, surfaces an
+   * "Add another exercise" action so users aren't forced to finish and start a
+   * new workout just to log one more lift.
+   */
+  onAddExercise?: () => void;
 }
 
 export default function WorkoutFinishModal({
@@ -31,6 +37,7 @@ export default function WorkoutFinishModal({
   elapsed,
   onConfirm,
   onCancel,
+  onAddExercise,
 }: WorkoutFinishModalProps) {
   const progress = countProgress(exercises);
   const totalVolume = computeVolume(exercises);
@@ -131,6 +138,17 @@ export default function WorkoutFinishModal({
               {isSubmitting ? "Saving…" : "Save & finish"}
             </Text>
           </Pressable>
+          {onAddExercise ? (
+            <Pressable
+              disabled={isSubmitting}
+              onPress={onAddExercise}
+              style={styles.addExerciseBtn}
+            >
+              <Text style={styles.addExerciseBtnText} translate={false}>
+                Add another exercise
+              </Text>
+            </Pressable>
+          ) : null}
           <Pressable onPress={onCancel} style={styles.cancelBtn}>
             <Text style={styles.cancelBtnText}>Keep going</Text>
           </Pressable>
@@ -301,6 +319,20 @@ const styles = StyleSheet.create({
     fontSize: 15,
     letterSpacing: 0.2,
     color: "#fff",
+  },
+  addExerciseBtn: {
+    paddingVertical: 13,
+    borderRadius: 14,
+    alignItems: "center",
+    backgroundColor: C.surfaceMuted,
+    borderWidth: 1,
+    borderColor: C.borderSoft,
+  },
+  addExerciseBtnText: {
+    fontFamily: F.bold,
+    fontSize: 14,
+    letterSpacing: 0.2,
+    color: C.textPrimary,
   },
   cancelBtn: {
     paddingVertical: 12,

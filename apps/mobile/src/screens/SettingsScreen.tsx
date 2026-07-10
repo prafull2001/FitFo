@@ -485,7 +485,7 @@ export function SettingsScreen({
             icon="leaf-outline"
             themeMode={themeMode}
             title="Recovery tips"
-            value="Stretch, nutrition, and hydration after workouts"
+            value="Stretch, fuel, hydrate"
             trailing={
               <Switch
                 accessibilityHint="Sends reminders with recovery tips after you log a workout."

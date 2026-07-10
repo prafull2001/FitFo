@@ -22,6 +22,7 @@ import {
 import WorkoutWeightUnitToggle from "./WorkoutWeightUnitToggle";
 import { ProBadge } from "../ProLock";
 import { isWeightBasedExercise } from "../../lib/warmUpCalculator";
+import { WarmUpIcon } from "./WarmUpIcon";
 
 const C = darkColors;
 
@@ -148,7 +149,7 @@ export default function WorkoutEditSheet({
               : null,
           ]}
         >
-          <Pressable>
+          <Pressable onPress={(event) => event.stopPropagation()}>
             <View style={styles.handle} />
 
             <View style={styles.sheetHeader}>
@@ -193,8 +194,13 @@ export default function WorkoutEditSheet({
             ) : null}
 
             {showWarmUpCalculator ? (
-              <Pressable onPress={onOpenWarmUpCalculator} style={styles.swapBtn}>
-                <Ionicons color={C.primaryBright} name="flame-outline" size={18} />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Add warm-up sets"
+                onPress={() => onOpenWarmUpCalculator?.()}
+                style={styles.swapBtn}
+              >
+                <WarmUpIcon color={C.primaryBright} size={18} />
                 <Text style={styles.swapBtnText}>Add warm-up sets</Text>
                 {!canUseWarmUpCalculator ? <ProBadge themeMode="dark" /> : null}
                 <Ionicons color={C.textMuted} name="chevron-forward" size={16} />

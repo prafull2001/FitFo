@@ -1,0 +1,221 @@
+"use client";
+
+import { useState } from "react";
+import { Heart, Reply } from "lucide-react";
+
+import type { CoachRoomChatMessage } from "@/lib/coachingApi";
+import { formatMessageTime, messageDayKey } from "@/lib/coachingChatFormat";
+import { replyPreviewText, shouldStartMessageGroup } from "@/lib/coachingChatMessageLayout";
+import { toggleCoachChatMessageLike } from "@/lib/coachingApi";
+
+export function chatMessageGroupStart(
+  messages: CoachRoomChatMessage[],
+  index: number,
+): boolean {
+  const current = messages[index];
+  if (!current) return true;
+  const previous = index > 0 ? messages[index - 1] : null;
+  if (
+    previous &&
+    messageDayKey(previous.created_at) !== messageDayKey(current.created_at)
+  ) {
+    return true;
+  }
+  return shouldStartMessageGroup(
+    previous
+      ? { id: previous.author.id, created_at: previous.created_at }
+      : null,
+    { id: current.author.id, created_at: current.created_at },
+  );
+}
+
+function ChatReplyQuote({ replyTo }: { replyTo: NonNullable<CoachRoomChatMessage["reply_to"]> }) {
+  const preview = replyPreviewText(replyTo.content);
+  return (
+    <div className="mb-1.5 flex items-stretch gap-2 rounded-lg border-l-2 border-primary/60 bg-surface-muted/60 px-2.5 py-1.5">
+      <div className="min-w-0">
+        <p className="text-[11px] font-semibold text-primary">{replyTo.author.name}</p>
+        {preview ? (
+          <p className="truncate text-[12px] text-text-muted">{preview}</p>
+        ) : (
+          <p className="text-[12px] italic text-text-muted">Attachment</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function MessageLikeButton({
+  message,
+  onChange,
+}: {
+  message: CoachRoomChatMessage;
+  onChange: (patch: Pick<CoachRoomChatMessage, "like_count" | "liked_by_me">) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const liked = Boolean(message.liked_by_me);
+  const count = message.like_count ?? 0;
+
+  const toggle = async () => {
+    if (busy) return;
+    setBusy(true);
+    const previous = { liked_by_me: liked, like_count: count };
+    onChange({
+      liked_by_me: !liked,
+      like_count: Math.max(0, count + (liked ? -1 : 1)),
+    });
+    try {
+      const result = await toggleCoachChatMessageLike(message.id);
+      onChange({ liked_by_me: result.liked, like_count: result.like_count });
+    } catch {
+      onChange(previous);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={() => void toggle()}
+      disabled={busy}
+      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition ${
+        liked
+          ? "text-orange-400"
+          : "text-text-muted hover:bg-surface-muted hover:text-text-secondary"
+      }`}
+      aria-pressed={liked}
+      aria-label={liked ? "Unlike message" : "Like message"}
+    >
+      <Heart size={12} className={liked ? "fill-current" : undefined} />
+      {count > 0 ? <span>{count}</span> : null}
+    </button>
+  );
+}
+
+function MessageReplyButton({ onReply }: { onReply: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onReply}
+      className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-text-muted opacity-0 transition group-hover:opacity-100 hover:bg-surface-muted hover:text-text-secondary"
+      aria-label="Reply to message"
+    >
+      <Reply size={12} />
+      Reply
+    </button>
+  );
+}
+
+export function ChatReplyComposeBar({
+  message,
+  onClear,
+}: {
+  message: CoachRoomChatMessage;
+  onClear: () => void;
+}) {
+  const preview = replyPreviewText(message.content);
+  return (
+    <div className="flex items-start gap-2 border-t border-border-soft px-4 py-2">
+      <div className="min-w-0 flex-1 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2">
+        <p className="text-[11px] font-semibold text-primary">
+          Replying to {message.author.name}
+        </p>
+        {preview ? (
+          <p className="truncate text-[12px] text-text-secondary">{preview}</p>
+        ) : (
+          <p className="text-[12px] italic text-text-muted">Attachment</p>
+        )}
+      </div>
+      <button
+        type="button"
+        onClick={onClear}
+        className="shrink-0 rounded-lg px-2 py-1 text-[12px] font-medium text-text-muted transition hover:bg-surface-muted hover:text-text-primary"
+      >
+        Cancel
+      </button>
+    </div>
+  );
+}
+
+export function CoachingChatMessageRow({
+  message,
+  meId,
+  isGroupStart,
+  onReply,
+  onLikeChange,
+  headerActions,
+  nameBadges,
+  secondaryActions,
+  attachments,
+}: {
+  message: CoachRoomChatMessage;
+  meId: string;
+  isGroupStart: boolean;
+  onReply: () => void;
+  onLikeChange: (patch: Pick<CoachRoomChatMessage, "like_count" | "liked_by_me">) => void;
+  headerActions?: React.ReactNode;
+  nameBadges?: React.ReactNode;
+  secondaryActions?: React.ReactNode;
+  attachments?: React.ReactNode;
+}) {
+  const mine = message.author.id === meId;
+  const isCoach = Boolean(message.author.is_coach) || mine;
+
+  return (
+    <div
+      className={`group flex items-start gap-2.5 ${isGroupStart ? "mt-4 first:mt-0" : "mt-0.5"}`}
+    >
+      {isGroupStart ? (
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-muted text-[12px] font-bold text-text-secondary">
+          {(message.author.name || "?").slice(0, 1).toUpperCase()}
+        </div>
+      ) : (
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center">
+          <span className="hidden text-[10px] text-text-muted group-hover:inline">
+            {formatMessageTime(message.created_at)}
+          </span>
+        </div>
+      )}
+      <div className="min-w-0 flex-1">
+        {isGroupStart ? (
+          <div className="flex items-center gap-2">
+            <span
+              className={`text-[13px] font-semibold ${
+                isCoach ? "text-orange-400" : "text-text-primary"
+              }`}
+            >
+              {mine ? "You" : message.author.name}
+            </span>
+            {isCoach ? (
+              <span className="rounded bg-orange-400/15 px-1.5 py-px text-[9px] font-bold tracking-wider text-orange-400">
+                COACH
+              </span>
+            ) : null}
+            {nameBadges}
+            <span className="text-[11px] text-text-muted">
+              {formatMessageTime(message.created_at)}
+            </span>
+            {headerActions ? (
+              <div className="relative ml-auto hidden items-center gap-1 group-hover:flex">
+                {headerActions}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+        {message.reply_to ? <ChatReplyQuote replyTo={message.reply_to} /> : null}
+        {attachments}
+        {message.content ? (
+          <p className="whitespace-pre-wrap text-[14px] leading-relaxed text-text-secondary">
+            {message.content}
+          </p>
+        ) : null}
+        <div className="mt-1 flex items-center gap-0.5">
+          {secondaryActions}
+          <MessageReplyButton onReply={onReply} />
+          <MessageLikeButton message={message} onChange={onLikeChange} />
+        </div>
+      </div>
+    </div>
+  );
+}

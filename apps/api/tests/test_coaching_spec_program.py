@@ -1,0 +1,288 @@
+# apps/api/tests/test_coaching_spec_program.py
+"""Acceptance criteria for the spec-driven slot programming engine.
+
+The engine must follow the FitFo programming spec exactly: split from the
+Splits sheet, days from Day Slots, exercises from the slot's allowed families,
+weekly checks from the Validation sheet — never freestyled.
+"""
+from __future__ import annotations
+
+import unittest
+
+from app.services import client_training_profile as ctp
+from app.services import coaching_spec_program as eng
+
+_WEEKDAYS = [0, 1, 2, 3, 4, 5, 6]
+
+
+def _snapshot(days=4, goal="build_muscle", experience="one_to_three_years",
+              equipment=None, extra=None, **intake_over):
+    e = {"days_per_week": str(days), "session_length": "sixty_to_75"}
+    if extra:
+        e.update(extra)
+    intake = {
+        "primary_goal": goal,
+        "experience_level": experience,
+        "equipment": equipment if equipment is not None else ["full_commercial_gym"],
+        "training_days": _WEEKDAYS[:days],
+        "sessions_per_week": days,
+        "extra": e,
+    }
+    intake.update(intake_over)
+    return {"intake": intake, "profile": {"username": "testclient"}, "client_constraints": {}}
+
+
+def _week1_workouts(payload):
+    return payload["weeks"][0]["workouts"]
+
+
+def _week_exercises(payload, week_index=0):
+    return [
+        ex
+        for wo in (payload["weeks"][week_index].get("workouts") or [])
+        for ex in wo["exercises"]
+    ]
+
+
+def _profile(**over):
+    base = dict(
+        goal="build_muscle", experience_level="one_to_three_years",
+        days_per_week=4, session_length="sixty_to_75",
+        equipment=("full_commercial_gym",),
+    )
+    base.update(over)
+    return ctp.ClientTrainingProfile(**base)
+
+
+class SplitSelectionTests(unittest.TestCase):
+    def test_split_by_days_per_week(self):
+        expected = {2: "2_FBFB", 3: "3_ULFB", 4: "4_ULUL", 5: "5_PPLUL", 6: "6_PPLPPL"}
+        for days, split in expected.items():
+            code, _ = eng.select_split(_profile(days_per_week=days))
+            self.assertEqual(code, split, f"{days} days")
+
+    def test_aesthetic_preference_five_and_six_days(self):
+        aesthetic = _profile(days_per_week=5, current_split="bro_split")
+        self.assertEqual(eng.select_split(aesthetic)[0], "5_CBSLUL")
+        aesthetic6 = _profile(days_per_week=6, goal="weak_point", weak_points=("arms", "shoulders"))
+        self.assertEqual(eng.select_split(aesthetic6)[0], "6_CBSLCBSL")
+
+    def test_keep_current_split_honored(self):
+        keep_ppl = _profile(days_per_week=6, current_split="ppl", keep_current_split=True)
+        self.assertEqual(eng.select_split(keep_ppl)[0], "6_PPLPPL")
+        keep_ul = _profile(days_per_week=4, current_split="upper_lower", keep_current_split=True)
+        self.assertEqual(eng.select_split(keep_ul)[0], "4_ULUL")
+
+
+class WeekStructureTests(unittest.TestCase):
+    def test_day_count_and_types_follow_split(self):
+        payload, info = eng.build_spec_program(_snapshot(days=4))
+        self.assertEqual(info["selected_split"], "4_ULUL")
+        workouts = _week1_workouts(payload)
+        self.assertEqual(len(workouts), 4)
+        self.assertEqual(
+            [w["name"] for w in workouts],
+            ["Upper A", "Lower A", "Upper B", "Lower B"],
+        )
+
+    def test_required_slots_always_survive(self):
+        # Even at the tightest budget, every Required slot for the day remains.
+        payload, _ = eng.build_spec_program(
+            _snapshot(days=4, experience="zero_to_three_months",
+                      extra={"session_length": "under_45"})
+        )
+        slots = eng._slots_by_split()["4_ULUL"]
+        required_day1 = [s["slot_id"] for s in slots if s["day_number"] == 1 and s["priority"] == "Required"]
+        day1_slot_ids = [ex["slot_id"] for ex in _week1_workouts(payload)[0]["exercises"]]
+        for slot_id in required_day1:
+            self.assertIn(slot_id, day1_slot_ids)
+
+    def test_session_budget_beginner(self):
+        payload, _ = eng.build_spec_program(
+            _snapshot(days=4, experience="zero_to_three_months",
+                      extra={"session_length": "under_45"})
+        )
+        for wo in _week1_workouts(payload):
+            self.assertLessEqual(len(wo["exercises"]), 5)
+
+    def test_rolling_generates_week1_and_locks_rest(self):
+        payload, _ = eng.build_spec_program(_snapshot())
+        self.assertEqual(len(payload["weeks"]), eng.PLANNED_WEEKS)
+        self.assertEqual(payload["weeks"][0]["status"], "generated")
+        for week in payload["weeks"][1:]:
+            self.assertEqual(week["status"], "locked")
+            self.assertEqual(week["workouts"], [])
+
+    def test_through_week_unlocks_more_weeks(self):
+        payload, _ = eng.build_spec_program(_snapshot(), through_week=3)
+        statuses = [w["status"] for w in payload["weeks"]]
+        self.assertEqual(statuses[:3], ["generated"] * 3)
+        self.assertEqual(statuses[3], "locked")
+
+    def test_payload_contract(self):
+        payload, info = eng.build_spec_program(_snapshot())
+        for key in ("name", "description", "weeks", "scheduled_workouts",
+                    "sessions_per_week", "time_per_session", "metadata"):
+            self.assertIn(key, payload)
+        row = _week_exercises(payload)[0]
+        for key in ("name", "exercise_id", "sets", "reps", "rest_sec", "notes",
+                    "substitution_group", "role", "slot_id"):
+            self.assertIn(key, row)
+        self.assertIsInstance(row["sets"], str)
+        self.assertEqual(
+            payload["metadata"]["program_metadata"]["generation_mode"],
+            eng.GENERATION_MODE,
+        )
+        self.assertEqual(info["generation_mode"], eng.GENERATION_MODE)
+
+
+class ExercisePickingTests(unittest.TestCase):
+    def test_exercises_come_from_allowed_families(self):
+        payload, _ = eng.build_spec_program(_snapshot(days=4))
+        slots_by_id = {s["slot_id"]: s for s in eng._slots_by_split()["4_ULUL"]}
+        by_family = eng._exercises_by_family()
+        for ex in _week_exercises(payload):
+            slot = slots_by_id[ex["slot_id"]]
+            family = ex["substitution_group"].upper()
+            self.assertIn(family, slot["allowed_families"], ex["name"])
+            self.assertTrue(
+                any(e["exercise_name"] == ex["name"] for e in by_family[family]),
+                f"{ex['name']} not in spec family {family}",
+            )
+
+    def test_no_duplicate_exercise_in_week(self):
+        payload, _ = eng.build_spec_program(_snapshot(days=6))
+        names = [ex["name"] for ex in _week_exercises(payload)]
+        self.assertEqual(len(names), len(set(names)))
+
+    def test_bodyweight_only_client_gets_executable_week(self):
+        payload, _ = eng.build_spec_program(
+            _snapshot(days=3, equipment=["bodyweight_only", "pullup_bar", "bands"])
+        )
+        blocked_words = ("barbell", "machine", "cable", "smith", "leg press", "dumbbell")
+        for ex in _week_exercises(payload):
+            name = ex["name"].lower()
+            for word in blocked_words:
+                self.assertNotIn(word, name, f"{ex['name']} needs unavailable equipment")
+
+    def test_avoid_list_blocks_and_substitutes_same_pattern(self):
+        payload, _ = eng.build_spec_program(
+            _snapshot(days=4, extra={"avoid_exercises": ["barbell_squat", "dips"]})
+        )
+        for ex in _week_exercises(payload):
+            name = ex["name"].lower()
+            self.assertNotIn("dip", name)
+            if ex["substitution_group"] == "squat":
+                self.assertNotIn("barbell", name.replace("smith", "barbell-ish"))
+        # The quad-compound slot still gets filled (substitute, not dropped).
+        day2 = _week1_workouts(payload)[1]
+        self.assertTrue(any(ex["slot_id"].endswith("LOWER_A_S1") for ex in day2["exercises"]))
+
+    def test_severe_lower_back_blocks_heavy_hinges(self):
+        payload, _ = eng.build_spec_program(
+            _snapshot(days=4, extra={
+                "pain_flags": ["lower_back"],
+                "pain_severity": {"lower_back": "severe"},
+            })
+        )
+        heavy_hinges = {"barbell romanian deadlift", "conventional deadlift", "sumo deadlift",
+                        "stiff-leg deadlift", "trap bar deadlift", "barbell row", "pendlay row",
+                        "good morning"}
+        for ex in _week_exercises(payload):
+            self.assertNotIn(ex["name"].lower(), heavy_hinges)
+
+    def test_rotation_accessories_change_mains_hold(self):
+        snap = _snapshot(days=4)
+        p1, _ = eng.build_spec_program(snap, through_week=1)
+        p2, _ = eng.build_spec_program(snap, through_week=2)
+        week1 = {ex["slot_id"]: ex["name"] for ex in _week_exercises(p2, 0)}
+        week2 = {ex["slot_id"]: ex["name"] for ex in _week_exercises(p2, 1)}
+        # Main slots (slot_order 1) hold within the 4-week block.
+        slots_by_id = {s["slot_id"]: s for s in eng._slots_by_split()["4_ULUL"]}
+        mains = [sid for sid in week1 if slots_by_id[sid]["slot_order"] == 1]
+        for sid in mains:
+            self.assertEqual(week1[sid], week2.get(sid), f"main slot {sid} rotated too early")
+        # At least some accessory rotated between weeks.
+        accessories = [sid for sid in week1 if sid in week2 and slots_by_id[sid]["slot_order"] != 1]
+        changed = [sid for sid in accessories if week1[sid] != week2[sid]]
+        self.assertTrue(changed, "no accessory rotation between weeks")
+        # And week 1 is identical no matter how far we generate (determinism).
+        self.assertEqual({ex["slot_id"]: ex["name"] for ex in _week_exercises(p1, 0)}, week1)
+
+    def test_deterministic_output(self):
+        snap = _snapshot(days=5)
+        a, _ = eng.build_spec_program(snap)
+        b, _ = eng.build_spec_program(snap)
+        self.assertEqual(a, b)
+
+    def test_main_slots_lead_with_loadable_implements_in_a_gym(self):
+        # A full-gym client's main (slot_order 1) lifts must never headline
+        # with bodyweight/band work — those lead only when nothing else exists.
+        for days in (2, 3, 4, 5, 6):
+            payload, info = eng.build_spec_program(_snapshot(days=days))
+            slots_by_id = {
+                s["slot_id"]: s for s in eng._slots_by_split()[info["selected_split"]]
+            }
+            for wo in _week1_workouts(payload):
+                for ex in wo["exercises"]:
+                    if slots_by_id[ex["slot_id"]]["slot_order"] != 1:
+                        continue
+                    name = ex["name"].lower()
+                    for marker in ("push-up", "bodyweight", "band", "ring"):
+                        self.assertNotIn(marker, name, f"{days}d main: {ex['name']}")
+
+
+class ValidationTests(unittest.TestCase):
+    def test_full_gym_four_day_week_passes_all_checks(self):
+        payload, info = eng.build_spec_program(_snapshot(days=4))
+        v = info["validation"]
+        for muscle in ("chest", "back", "quads", "hamstrings", "delts", "biceps", "triceps"):
+            self.assertTrue(v[f"{muscle}_2x"], f"{muscle} not hit 2x")
+        self.assertTrue(v["push_pull_balance"])
+        self.assertTrue(v["quad_ham_balance"])
+        self.assertEqual(v["duplicates"], [])
+
+    def test_aesthetic_split_meets_bodybuilding_bias(self):
+        payload, info = eng.build_spec_program(
+            _snapshot(days=6, extra={"current_split": "bro_split"})
+        )
+        self.assertEqual(info["selected_split"], "6_CBSLCBSL")
+        bias_warnings = [w for w in info["warnings"] if "direct" in w]
+        self.assertEqual(bias_warnings, [])
+
+    def test_validate_weeks_lite_flags_press_only_week(self):
+        weeks = [{
+            "week": 1,
+            "workouts": [{
+                "day": 1, "name": "Push only",
+                "exercises": [
+                    {"name": "Barbell Bench Press", "sets": "4", "reps": "6-10"},
+                    {"name": "Seated DB Shoulder Press", "sets": "4", "reps": "8-12"},
+                    {"name": "Incline DB Press", "sets": "3", "reps": "8-12"},
+                ],
+            }],
+        }]
+        warnings = eng.validate_weeks_lite(weeks)
+        self.assertTrue(any("pulling volume" in w.lower() for w in warnings))
+
+
+class CoachBriefTests(unittest.TestCase):
+    def test_brief_generates_requested_weeks(self):
+        result = eng.generate_program_from_brief(
+            goal="build muscle", days_per_week=4, weeks=6,
+            equipment="full gym", session_length="60 min",
+        )
+        self.assertEqual(len(result["weeks"]), 6)
+        self.assertEqual(result["model"], eng.GENERATION_MODE)
+        self.assertEqual(result["recommended_split"], "4_ULUL")
+        self.assertTrue(all(w["workouts"] for w in result["weeks"]))
+
+    def test_brief_split_hint_is_honored(self):
+        result = eng.generate_program_from_brief(
+            goal="build muscle", days_per_week=6, split="ppl",
+        )
+        self.assertEqual(result["recommended_split"], "6_PPLPPL")
+
+
+if __name__ == "__main__":
+    unittest.main()

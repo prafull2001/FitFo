@@ -231,17 +231,8 @@ export function CoachScreen({
     activeWorkoutMessages !== null && activeWorkoutMessages.length > 0;
 
   return (
-    <View style={[styles.screen, { paddingTop: topInset }]}>
-      <DeleteChatConfirmModal
-        chatTitle={
-          pendingDelete ? normalizeConversationTitle(pendingDelete.title) : null
-        }
-        onCancel={() => setPendingDelete(null)}
-        onConfirm={handleConfirmDelete}
-        themeMode={themeMode}
-        visible={pendingDelete != null}
-      />
-
+    <View style={styles.screen}>
+      <View style={[styles.flex, { paddingTop: topInset }]}>
       <View style={styles.navHeader}>
         {onBack ? (
           <Pressable
@@ -345,21 +336,32 @@ export function CoachScreen({
         ListEmptyComponent={
           !hasActiveWorkout ? (
             <View style={styles.emptyState}>
-              <Text style={styles.emptyTitle}>
-                A coach that knows everything about you
+              <Text
+                adjustsFontSizeToFit
+                minimumFontScale={0.88}
+                numberOfLines={1}
+                style={styles.emptySub}
+              >
+                Training advice with your history and goals built in.
               </Text>
-              <Text style={styles.emptySub}>
-                Talk through what you should have done, what to do next, or
-                anything about your training. Your coach already has your
-                history, goals, and workouts.
-              </Text>
-              <Text style={styles.emptyHint}>Tap + to start a chat.</Text>
+              <Text style={styles.emptyHint}>Tap + to start.</Text>
             </View>
           ) : null
         }
         ItemSeparatorComponent={() => <View style={styles.separator} />}
       />
       </ProLock>
+      </View>
+
+      <DeleteChatConfirmModal
+        chatTitle={
+          pendingDelete ? normalizeConversationTitle(pendingDelete.title) : null
+        }
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={handleConfirmDelete}
+        themeMode={themeMode}
+        visible={pendingDelete != null}
+      />
     </View>
   );
 }
@@ -461,21 +463,12 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       paddingHorizontal: 28,
       paddingTop: 40,
     },
-    emptyTitle: {
-      color: colors.textPrimary,
-      fontSize: 20,
-      fontFamily: F.bold,
-      letterSpacing: -0.4,
-      lineHeight: 26,
-      maxWidth: 300,
-      textAlign: "center",
-    },
     emptySub: {
       color: colors.textSecondary,
-      fontSize: 15,
+      fontSize: 14,
       fontFamily: F.regular,
-      lineHeight: 22,
-      maxWidth: 320,
+      lineHeight: 18,
+      width: "100%",
       textAlign: "center",
     },
     emptyHint: {

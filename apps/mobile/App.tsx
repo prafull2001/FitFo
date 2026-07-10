@@ -260,6 +260,7 @@ import { hasBillingBypassForUser } from "./src/lib/billingBypass";
 import {
   buildRevenueCatSyncSubscriptionSnapshot,
   getPaywallPackages,
+  hasFitfoPro,
   packageHasIntroTrial,
   REVENUECAT_PRODUCT_IDS,
 } from "./src/lib/revenueCat";
@@ -489,7 +490,7 @@ import {
 import { SavedLibraryScreen } from "./src/screens/SavedLibraryScreen";
 import { SavedWorkoutsScreen } from "./src/screens/SavedWorkoutsScreen";
 import { LeaderboardScreen } from "./src/screens/LeaderboardScreen";
-import { refreshLeaderboardCaches } from "./src/hooks/useLeaderboard";
+import { refreshLeaderboardCaches, refreshStreakLeaderboard } from "./src/hooks/useLeaderboard";
 import { refetchCoachingCoaches } from "./src/hooks/useCoachingCoaches";
 import { CreatorWorkoutsScreen } from "./src/screens/CreatorWorkoutsScreen";
 import { CreatorWorkoutLibraryScreen } from "./src/screens/CreatorWorkoutLibraryScreen";
@@ -1433,7 +1434,12 @@ export default function App() {
     void syncExpoPushTokenWithBackend(accessToken);
     // Sync timezone even when push is denied — the server streak buckets days
     // by profiles.timezone and falls back to UTC when it's unset.
-    void syncDeviceTimezone(accessToken).catch(() => {});
+    void syncDeviceTimezone(accessToken)
+      .then(() => {
+        refreshStreakLeaderboard(accessToken);
+      })
+      .catch(() => {});
+    refreshStreakLeaderboard(accessToken);
   }, [isAuthReady, accessToken, currentUser?.id]);
 
   useEffect(() => {
@@ -1532,16 +1538,65 @@ export default function App() {
     if (!isAuthReady || !accessToken?.trim() || !currentUser?.id || !revenueCat.customerInfo) {
       return;
     }
+    const token = accessToken;
     const subscription = buildRevenueCatSyncSubscriptionSnapshot(
       revenueCat.customerInfo,
     );
-    void syncRevenueCatUser(accessToken, subscription).catch((error) => {
-      logRevenueCatSyncError("sync-user snapshot failed", error, subscription);
-    });
+    // On-device the store entitlement already unlocks Pro via revenueCat.hasPro,
+    // but the server-authoritative profile flag (has_fitfo_pro_access) powers
+    // cross-device + server-gated surfaces. When the entitlement is active but
+    // the cached profile hasn't caught up, push the snapshot then re-pull the
+    // profile so the whole app reflects Pro immediately — no restart needed.
+    const entitled = hasFitfoPro(revenueCat.customerInfo);
+    const needsProfileRefresh =
+      entitled && currentUser?.has_fitfo_pro_access !== true;
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        await syncRevenueCatUser(token, subscription);
+      } catch (error) {
+        logRevenueCatSyncError("sync-user snapshot failed", error, subscription);
+      }
+
+      if (cancelled || !needsProfileRefresh) {
+        return;
+      }
+
+      // Retry briefly: the server may still be recording the RevenueCat sync /
+      // processing the store webhook when we first ask for the fresh profile.
+      for (let attempt = 0; attempt < 3 && !cancelled; attempt += 1) {
+        try {
+          const response = await getCurrentUser(token);
+          if (cancelled) {
+            return;
+          }
+          setCurrentUser((previous) => {
+            const merged = mergeProfilePreservingIdentity(
+              previous,
+              response.profile,
+            );
+            void storeAuthSession(token, merged);
+            return merged;
+          });
+          if (response.profile?.has_fitfo_pro_access === true) {
+            return;
+          }
+        } catch {
+          // Non-fatal: on-device RevenueCat entitlement already unlocks Pro.
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [
     isAuthReady,
     accessToken,
     currentUser?.id,
+    currentUser?.has_fitfo_pro_access,
     revenueCat.customerInfo,
   ]);
 
@@ -2193,6 +2248,16 @@ export default function App() {
 
     if (!activeSession || currentUser.show_on_live_leaderboard === false) {
       void clearActiveWorkoutPresence(accessToken);
+      return;
+    }
+
+    // A frozen hub timer means the workout UI was dismissed (or the session
+    // was restored from disk after a relaunch) — the athlete isn't actively
+    // training. Skip heartbeats so the row ages out via the server's 20-min
+    // staleness window instead of zombie-ing ("65h · 0/17 sets"). We don't
+    // DELETE here so a quick return to the workout doesn't look like a new
+    // session and re-fire "went live" friend notifications.
+    if (activeSession.hubTimerFrozenWallMs != null) {
       return;
     }
 
@@ -5100,25 +5165,14 @@ export default function App() {
       dismissHubQuickAccessSheets();
       setScheduleAgainError(null);
 
-      const schedulableSaved = savedWorkouts.filter(
-        (routine) => !isManualWorkoutInProgress(routine),
-      );
-      const target =
-        (schedulableSaved[0] &&
-          buildScheduleTargetFromSavedRoutine(schedulableSaved[0])) ||
-        buildPastScheduleWorkoutOptions(completedWorkouts)[0] ||
-        (savedWorkouts[0] &&
-          buildScheduleTargetFromSavedRoutine(savedWorkouts[0])) ||
-        buildQuickStartScheduleTarget();
-
       setScheduleAgainTarget({
-        ...target,
+        ...buildQuickStartScheduleTarget(),
         initialScheduledFor: scheduledFor?.trim() || null,
         initialScheduledTimeMinutes: DEFAULT_SCHEDULE_TIME_MINUTES,
         mode: "schedule",
       });
     },
-    [completedWorkouts, dismissHubQuickAccessSheets, savedWorkouts],
+    [dismissHubQuickAccessSheets],
   );
 
   const handleScheduleAgainFromCelebration = useCallback(() => {
@@ -5647,6 +5701,71 @@ export default function App() {
     setOpenManualExercisePicker(true);
     handleStartSession(preview, "manual");
   }, [handleStartSession, resetImportFlow]);
+
+  // "Build for later": author a workout plan ahead of time WITHOUT starting a
+  // live session (the restored "create in advance" flow). Saves an in-progress
+  // draft to the library and opens the plan editor with the exercise picker so
+  // users can build exercises + sets on a rest day, then save/schedule it for
+  // any future day. The draft's in-progress badge clears automatically once it
+  // has a real title + at least one exercise (see resolveManualWorkoutStatusFields).
+  const handleBuildWorkoutForLater = useCallback(() => {
+    if (!accessToken) {
+      return;
+    }
+    setSubmitError(null);
+    setIsAddWorkoutVisible(false);
+    resetImportFlow();
+    scheduleAddWorkoutCleanup();
+
+    void (async () => {
+      try {
+        if (!canSaveMoreWorkouts(savedWorkouts.length, isPro)) {
+          openUpgradePrompt("save_limit");
+          return;
+        }
+
+        await waitForAddWorkoutModalDismissal();
+        const saved = await saveWorkoutForLater(accessToken, {
+          title: CUSTOM_DRAFT_WORKOUT_TITLE,
+          description: null,
+          meta_left: null,
+          meta_right: null,
+          badge_label: MANUAL_WORKOUT_IN_PROGRESS_BADGE,
+          workout_plan: createEmptyCustomWorkoutPlan(),
+        });
+        const preview = createSavedRoutinePreviewFromRecord(saved);
+        setSavedWorkouts((current) => {
+          const withoutDuplicate = current.filter(
+            (item) => item.id !== preview.id,
+          );
+          return [preview, ...withoutDuplicate];
+        });
+        setSavedWorkoutsError(null);
+        setIsSavedLibraryVisible(false);
+        setActiveTab("saved");
+        setSelectedSavedRoutine(preview);
+        setOpenManualExercisePicker(true);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 402) {
+          openUpgradePrompt("save_limit");
+          return;
+        }
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Unable to create that workout right now.";
+        setSavedWorkoutsError(message);
+        Alert.alert("Couldn't create workout", message);
+      }
+    })();
+  }, [
+    accessToken,
+    isPro,
+    openUpgradePrompt,
+    resetImportFlow,
+    savedWorkouts,
+    scheduleAddWorkoutCleanup,
+  ]);
 
   // Voice flow from the create modal: persist the spoken draft as a fresh saved
   // workout and drop the user into the same editor as "Create manually", so the
@@ -8600,7 +8719,6 @@ export default function App() {
             onScheduleCoachingProgramWeek={handleScheduleCoachingProgramWeek}
             onSubmitIntake={handleSubmitCoachingIntake}
             onOpenCoachProfile={(coach) => setSelectedCreator(coach)}
-            onOpenAiCoach={() => setActiveTab("coach")}
             onCoachingImmersiveChange={setCoachingHubImmersive}
             onOpenWorkout={handleOpenSavedRoutine}
             onStartSession={handleStartSessionWithPreview}
@@ -8689,7 +8807,6 @@ export default function App() {
             onClaimCode={handleClaimCoachingCode}
             onOpenCreatorWorkouts={() => setIsCoachingDiscoveryVisible(true)}
             onOpenCoachProfile={(coach) => setSelectedCreator(coach)}
-            onOpenAiCoach={() => setActiveTab("coach")}
             onCoachingImmersiveChange={setCoachingHubImmersive}
             onboarding={currentUser.onboarding ?? null}
             themeMode={themeMode}
@@ -9659,6 +9776,7 @@ export default function App() {
                       onStartWorkout={handleOpenAddWorkout}
                       profile={currentUser}
                       themeMode={themeMode}
+                      variant="modal"
                     />
                   </View>
                 ) : null}
@@ -9898,7 +10016,7 @@ export default function App() {
       />
 
       {isManageProPlansVisible ? (
-        <View style={styles.upgradePaywallOverlay}>
+        <View style={[StyleSheet.absoluteFill, styles.upgradePaywallOverlay]}>
           <ViewPlansScreen
             currentProductId={activeSubscriptionProductId}
             error={revenueCat.error}
@@ -10021,6 +10139,24 @@ export default function App() {
           starterDemoTitle={starterDemoTitle}
           themeMode={themeMode}
         />
+        {/* Nested so iOS can present it above the library pageSheet — a
+            root-level sibling Modal silently fails while this sheet is up. */}
+        <RemoveWorkoutConfirmModal
+          isRemoving={isRemovingSavedWorkout}
+          onCancel={() => {
+            if (!isRemovingSavedWorkout) {
+              setRemoveSavedWorkoutConfirm(null);
+            }
+          }}
+          onConfirm={handleConfirmRemoveSavedWorkout}
+          themeMode={themeMode}
+          visible={
+            removeSavedWorkoutConfirm != null &&
+            hubQuickAccessBaseVisible &&
+            isSavedLibraryVisible
+          }
+          workoutTitle={removeSavedWorkoutConfirm?.workoutTitle}
+        />
       </HubQuickAccessModal>
 
       {storedCustomProgram ? (
@@ -10080,6 +10216,28 @@ export default function App() {
           weightEntries={bodyWeightEntries}
           workouts={completedWorkouts}
         />
+
+        {currentUser && hasProAccess ? (
+          <BodyMeasurementLogSheet
+            completedWorkoutCount={completedWorkouts.length}
+            goals={bodyProgressGoals}
+            heightInches={resolveAthleteHeightInches(currentUser)}
+            isCheckinPrompt={bodyMeasurementSheet.isCheckinPrompt}
+            isSubmitting={isBodyProgressSubmitting}
+            latestWaistIn={
+              bodyWaistEntries.length
+                ? bodyWaistEntries[bodyWaistEntries.length - 1]?.waist_in ?? null
+                : null
+            }
+            latestWeightLbs={resolveAthleteWeightLbs(currentUser, bodyWeightEntries).weightLbs}
+            onDismiss={() =>
+              setBodyMeasurementSheet({ visible: false, isCheckinPrompt: false })
+            }
+            onSubmit={handleBodyMeasurementLog}
+            themeMode={themeMode}
+            visible={bodyMeasurementSheet.visible}
+          />
+        ) : null}
       </HubQuickAccessModal>
 
       <HubQuickAccessModal
@@ -10109,6 +10267,7 @@ export default function App() {
             onStartWorkout={handleOpenAddWorkout}
             profile={currentUser}
             themeMode={themeMode}
+            variant="modal"
           />
         </HubQuickAccessModal>
       ) : null}
@@ -10139,7 +10298,10 @@ export default function App() {
         }}
         onConfirm={handleConfirmRemoveSavedWorkout}
         themeMode={themeMode}
-        visible={removeSavedWorkoutConfirm != null}
+        visible={
+          removeSavedWorkoutConfirm != null &&
+          !(hubQuickAccessBaseVisible && isSavedLibraryVisible)
+        }
         workoutTitle={removeSavedWorkoutConfirm?.workoutTitle}
       />
 
@@ -10189,7 +10351,9 @@ export default function App() {
         }
       />
 
-      {currentUser && hasProAccess ? (
+      {currentUser &&
+      hasProAccess &&
+      !(hubQuickAccessBaseVisible && hubSubpage === "progress") ? (
         <BodyMeasurementLogSheet
           completedWorkoutCount={completedWorkouts.length}
           goals={bodyProgressGoals}
@@ -10300,6 +10464,7 @@ export default function App() {
         onVoiceWorkoutDraft={handleVoiceWorkoutDraft}
         onContinueInBackground={handleSendImportToBackground}
         onCreateManual={handleStartEmptyWorkout}
+        onBuildForLater={handleBuildWorkoutForLater}
         onJoinCommunity={() => {
           handleCloseAddWorkout();
           setActiveTab("coaching");

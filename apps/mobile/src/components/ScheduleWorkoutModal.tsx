@@ -113,17 +113,24 @@ function resolveInitialScheduleTarget(
   initialTarget: ScheduleWorkoutTarget | null,
   choices: ScheduleWorkoutTarget[],
 ): ScheduleWorkoutTarget | null {
+  const customChoice =
+    choices.find((option) => option.id === QUICK_START_SCHEDULE_ID) ??
+    choices[0] ??
+    null;
+
   if (choices.length === 0) {
     return isPlaceholderTarget(initialTarget) ? null : initialTarget;
   }
-  if (
-    initialTarget &&
-    !isPlaceholderTarget(initialTarget) &&
-    choices.some((option) => scheduleTargetsMatch(option, initialTarget))
-  ) {
+
+  if (!initialTarget || isPlaceholderTarget(initialTarget)) {
+    return customChoice;
+  }
+
+  if (choices.some((option) => scheduleTargetsMatch(option, initialTarget))) {
     return initialTarget;
   }
-  return choices[0] ?? null;
+
+  return customChoice;
 }
 
 function buildScheduleDateStepCopy(
@@ -259,19 +266,19 @@ export function ScheduleWorkoutModal({
     if (visible && !wasVisibleRef.current) {
       setStep(initialStep);
       setSearchQuery("");
-    }
-    if (visible && !wasVisibleRef.current && initialTarget) {
-      setSelectedTarget(
-        isReschedule
-          ? initialTarget
-          : resolveInitialScheduleTarget(initialTarget, scheduleChoices),
-      );
+      if (!isReschedule) {
+        setSelectedTarget(
+          resolveInitialScheduleTarget(initialTarget, scheduleChoices),
+        );
+      } else if (initialTarget) {
+        setSelectedTarget(initialTarget);
+      }
       const nextDate = normalizeInitialDateIso(
-        initialTarget.initialScheduledFor,
+        initialTarget?.initialScheduledFor,
         defaultDateIso,
       );
       const nextTime = normalizeScheduleTimeMinutes(
-        initialTarget.initialScheduledTimeMinutes,
+        initialTarget?.initialScheduledTimeMinutes,
         defaultScheduleTimeMinutes,
       );
       setSelectedDate(nextDate);
@@ -411,9 +418,6 @@ export function ScheduleWorkoutModal({
   const skipTimeLabel = isReschedule ? "Save without time" : "Skip. No specific time.";
 
   const stepTitle = useMemo(() => {
-    if (step === "workout") {
-      return "Pick a workout";
-    }
     if (step === "time") {
       return "Pick a time";
     }

@@ -60,10 +60,9 @@ export function BottomNav({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const isDark = theme.mode === "dark";
+  const shellFill = isDark ? theme.colors.surfaceStrong : "rgba(255, 255, 255, 0.96)";
 
-  const inactiveColor = isDark
-    ? "rgba(255, 255, 255, 0.72)"
-    : "rgba(20, 25, 45, 0.62)";
+  const inactiveColor = isDark ? "rgba(255, 255, 255, 0.46)" : "rgba(20, 25, 45, 0.55)";
   const activeColor = isDark ? "#FFFFFF" : theme.colors.textPrimary;
 
   const tabRow = (
@@ -93,7 +92,7 @@ export function BottomNav({
               <Ionicons
                 color={iconColor}
                 name={isActive ? tab.activeIcon : tab.icon}
-                size={24}
+                size={isActive ? 25 : 23}
               />
             </View>
           </Pressable>
@@ -104,20 +103,23 @@ export function BottomNav({
 
   return (
     <View
-      style={[styles.shell, { left: sideInset, right: sideInset, bottom: bottomInset }]}
+      style={[
+        styles.shell,
+        { backgroundColor: shellFill, left: sideInset, right: sideInset, bottom: bottomInset },
+      ]}
       pointerEvents="box-none"
     >
       {Platform.OS === "ios" ? (
         <BlurView
           intensity={72}
           tint={isDark ? "dark" : "light"}
-          style={styles.blurContainer}
+          style={[styles.blurContainer, { backgroundColor: shellFill }]}
         >
           <View style={styles.glassTint} pointerEvents="none" />
           {tabRow}
         </BlurView>
       ) : (
-        <View style={styles.androidPill}>
+        <View style={[styles.androidPill, { backgroundColor: shellFill }]}>
           <View style={styles.glassTint} pointerEvents="none" />
           {tabRow}
         </View>
@@ -129,11 +131,9 @@ export function BottomNav({
 const createStyles = (theme: ReturnType<typeof getTheme>) => {
   const isDark = theme.mode === "dark";
   const pillBorderColor = isDark
-    ? "rgba(255, 255, 255, 0.18)"
-    : "rgba(15, 23, 42, 0.1)";
-  const pillFill = isDark
-    ? "rgba(42, 42, 44, 0.58)"
-    : "rgba(255, 255, 255, 0.72)";
+    ? "rgba(255, 255, 255, 0.20)"
+    : "rgba(15, 23, 42, 0.12)";
+  const pillFill = isDark ? theme.colors.surfaceStrong : "rgba(255, 255, 255, 0.96)";
 
   return StyleSheet.create({
     shell: {
@@ -141,39 +141,40 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       zIndex: 40,
       borderRadius: 999,
       overflow: "hidden",
+      backgroundColor: pillFill,
+      borderWidth: 1,
+      borderColor: pillBorderColor,
       ...(Platform.OS === "android"
         ? {
-            backgroundColor: pillFill,
-            borderWidth: StyleSheet.hairlineWidth,
-            borderColor: pillBorderColor,
-            elevation: 10,
+            elevation: 14,
           }
         : {
-            backgroundColor: "transparent",
-            shadowColor: "#000000",
-            shadowOpacity: isDark ? 0.38 : 0.14,
-            shadowRadius: 18,
-            shadowOffset: { width: 0, height: 10 },
+            shadowColor: isDark ? "#000000" : "#4758F0",
+            shadowOpacity: isDark ? 0.55 : 0.14,
+            shadowRadius: isDark ? 24 : 18,
+            shadowOffset: { width: 0, height: 12 },
           }),
     },
     blurContainer: {
       overflow: "hidden",
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: pillBorderColor,
+      borderRadius: 999,
+      backgroundColor: pillFill,
     },
     androidPill: {
       overflow: "hidden",
+      borderRadius: 999,
+      backgroundColor: pillFill,
     },
     glassTint: {
       ...StyleSheet.absoluteFillObject,
-      backgroundColor: Platform.OS === "ios" ? pillFill : "transparent",
+      backgroundColor: isDark ? "rgba(255, 255, 255, 0.06)" : "rgba(255, 255, 255, 0.35)",
     },
     row: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
-      paddingHorizontal: 14,
-      paddingVertical: 13,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
     },
     item: {
       flex: 1,
@@ -186,7 +187,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       ...(Platform.OS === "ios" ? { transform: [{ scale: 0.97 }] } : null),
     },
     iconWrap: {
-      width: 48,
+      width: 52,
       height: 44,
       borderRadius: 14,
       overflow: "hidden",
@@ -196,8 +197,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     iconWrapActive: {
       backgroundColor: isDark
-        ? "rgba(255, 255, 255, 0.16)"
+        ? "rgba(255, 255, 255, 0.14)"
         : "rgba(15, 23, 42, 0.08)",
+      ...(isDark
+        ? {
+            borderWidth: 1,
+            borderColor: "rgba(255, 255, 255, 0.10)",
+          }
+        : null),
     },
   });
 };

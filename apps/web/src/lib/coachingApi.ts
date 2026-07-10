@@ -751,6 +751,12 @@ export interface CoachRoomChatAttachment {
   filename: string;
 }
 
+export interface CoachRoomChatMessageReply {
+  id: string;
+  content: string;
+  author: { name: string };
+}
+
 export interface CoachRoomChatMessage {
   id: string;
   content: string;
@@ -760,6 +766,7 @@ export interface CoachRoomChatMessage {
   author: { id: string; name: string; is_coach?: boolean; client_id?: string };
   like_count?: number;
   liked_by_me?: boolean;
+  reply_to?: CoachRoomChatMessageReply;
 }
 
 export interface CoachMemberMute {
@@ -804,10 +811,18 @@ export function getClientDirectMessages(clientId: string): Promise<CoachDirectTh
 export async function sendClientDirectMessage(
   clientId: string,
   content: string,
+  options?: { replyToMessageId?: string },
 ): Promise<CoachRoomChatMessage> {
   const res = await request<{ message: CoachRoomChatMessage }>(
     `/clients/${encodeURIComponent(clientId)}/messages`,
-    { method: "POST", auth: "coach", body: { content } },
+    {
+      method: "POST",
+      auth: "coach",
+      body: {
+        content,
+        reply_to_message_id: options?.replyToMessageId,
+      },
+    },
   );
   return res.message;
 }
@@ -816,10 +831,18 @@ export async function sendClientDirectMessage(
 export async function sendRoomMessage(
   roomId: string,
   content: string,
+  options?: { replyToMessageId?: string },
 ): Promise<CoachRoomChatMessage> {
   const res = await request<{ message: CoachRoomChatMessage }>(
     `/me/chat/rooms/${encodeURIComponent(roomId)}/messages`,
-    { method: "POST", auth: "coach", body: { content } },
+    {
+      method: "POST",
+      auth: "coach",
+      body: {
+        content,
+        reply_to_message_id: options?.replyToMessageId,
+      },
+    },
   );
   return res.message;
 }
@@ -2140,6 +2163,84 @@ export function deleteCoachLiveChat(sessionId: string, messageId: string): Promi
 export function fetchClientDeepDive(clientId: string): Promise<ClientDeepDive> {
   return request<ClientDeepDive>(`/me-cohort?client_id=${encodeURIComponent(clientId)}`, {
     auth: "coach",
+  });
+}
+
+// ─── Client diet / nutrition targets (coach-facing) ─────────────────────────
+
+/** Cut = maintenance−500, maintain = maintenance, bulk = maintenance+500. */
+export type DietGoalTier = "cut" | "maintain" | "bulk";
+
+/** Where the current targets came from: the computed default or a hand override. */
+export type DietSource = "auto" | "manual" | "coach";
+
+export interface ClientDietTargets {
+  calories: number | null;
+  protein_g: number | null;
+  carbs_g: number | null;
+  fat_g: number | null;
+  water_oz: number | null;
+  steps: number | null;
+  meals_per_day: number | null;
+}
+
+export interface ClientDietConstraints {
+  allergies: string[];
+  allergy_notes: string | null;
+  dietary_restrictions: string[];
+  diet_notes: string | null;
+  foods_avoid: string | null;
+  medical_conditions: string[];
+  medical_notes: string | null;
+  supplements: string[];
+  supplement_notes: string | null;
+  sex: string | null;
+  age: number | null;
+  height_in: number | null;
+  weight_lbs: number | null;
+  primary_goal: string | null;
+}
+
+export interface ClientDiet {
+  client_id: string;
+  targets: ClientDietTargets;
+  goal_tier: DietGoalTier;
+  maintenance_calories: number | null;
+  bmr: number | null;
+  cut_calories: number | null;
+  bulk_calories: number | null;
+  source: DietSource;
+  constraints: ClientDietConstraints;
+}
+
+/** Patch body — send just `goal_tier` to recompute the split, or explicit macros to override. */
+export interface ClientDietPatch {
+  goal_tier?: DietGoalTier;
+  calories?: number;
+  protein_g?: number;
+  carbs_g?: number;
+  fat_g?: number;
+}
+
+/** The client's computed diet (targets, tier anchors, and intake constraints). */
+export function fetchClientDiet(clientId: string): Promise<ClientDiet> {
+  return request<ClientDiet>(`/clients/${encodeURIComponent(clientId)}/nutrition`, {
+    auth: "coach",
+  });
+}
+
+/**
+ * Adjust the client's diet. Sending `goal_tier` recomputes the macro split at
+ * that tier; sending explicit macro numbers overrides them. Returns the fresh diet.
+ */
+export function updateClientDiet(
+  clientId: string,
+  patch: ClientDietPatch,
+): Promise<ClientDiet> {
+  return request<ClientDiet>(`/clients/${encodeURIComponent(clientId)}/nutrition`, {
+    auth: "coach",
+    method: "PATCH",
+    body: patch,
   });
 }
 

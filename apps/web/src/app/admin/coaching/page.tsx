@@ -17,13 +17,37 @@ import {
 } from "@/components/admin/coachAdminShared";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { CoachActionsMenu } from "@/components/admin/CoachActionsMenu";
+import { CoachApplicationsSection } from "@/components/admin/CoachApplicationsSection";
+import { CoachingSubscribersSection } from "@/components/admin/CoachingSubscribersSection";
+import { CreatorsSection } from "@/components/admin/CreatorsSection";
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return coachAdminApi<T>(path, init);
 }
 
+type CoachingTab = "coaches" | "applications" | "subscribers" | "creators";
+
+function parseCoachingTab(search: string): CoachingTab {
+  const tab = new URLSearchParams(search).get("tab");
+  if (tab === "applications") return "applications";
+  if (tab === "subscribers") return "subscribers";
+  if (tab === "creators") return "creators";
+  return "coaches";
+}
+
+function coachingTabHref(tab: CoachingTab): string {
+  if (tab === "applications") return "/admin/coaching?tab=applications";
+  if (tab === "subscribers") return "/admin/coaching?tab=subscribers";
+  if (tab === "creators") return "/admin/coaching?tab=creators";
+  return "/admin/coaching";
+}
+
 export default function AdminCoachingPage() {
   const router = useRouter();
+  const [tab, setTab] = useState<CoachingTab>(() => {
+    if (typeof window === "undefined") return "coaches";
+    return parseCoachingTab(window.location.search);
+  });
   const [coaches, setCoaches] = useState<CoachSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -291,15 +315,58 @@ export default function AdminCoachingPage() {
 
       <div className="relative mx-auto flex min-h-screen w-full max-w-7xl flex-col px-5 py-8 sm:px-8 lg:px-10">
         <AdminPageHeader
-          title="Coaches"
+          title="Coaching"
           actions={
-            <>
-              <StatPill label="Total" value={loading ? "—" : String(coaches.length)} />
-              <StatPill label="Active" value={loading ? "—" : String(activeCount)} />
-            </>
+            tab === "coaches" ? (
+              <>
+                <StatPill label="Total" value={loading ? "—" : String(coaches.length)} />
+                <StatPill label="Active" value={loading ? "—" : String(activeCount)} />
+              </>
+            ) : undefined
           }
         />
 
+        <div className="mt-6 inline-flex rounded-xl border border-border-soft bg-surface-muted p-1 text-sm font-semibold">
+          {(
+            [
+              { id: "coaches", label: "Coaches" },
+              { id: "applications", label: "Applications" },
+              { id: "subscribers", label: "Subscribers" },
+              { id: "creators", label: "Creators" },
+            ] as { id: CoachingTab; label: string }[]
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => {
+                setTab(t.id);
+                window.history.replaceState(null, "", coachingTabHref(t.id));
+              }}
+              className={`rounded-lg px-4 py-1.5 transition ${
+                tab === t.id
+                  ? "bg-primary text-black"
+                  : "text-text-secondary hover:text-text-primary"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {tab === "applications" ? (
+          <div className="mt-6 pb-10">
+            <CoachApplicationsSection />
+          </div>
+        ) : tab === "subscribers" ? (
+          <div className="mt-6 pb-10">
+            <CoachingSubscribersSection />
+          </div>
+        ) : tab === "creators" ? (
+          <div className="mt-6 pb-10">
+            <CreatorsSection />
+          </div>
+        ) : (
+          <>
         {(error || success) && (
           <div
             className={`mt-6 rounded-xl border px-4 py-3 text-sm ${
@@ -626,6 +693,8 @@ export default function AdminCoachingPage() {
             </div>
           </section>
         </div>
+          </>
+        )}
       </div>
 
       {passwordTarget ? (

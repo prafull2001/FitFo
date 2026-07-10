@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Modal,
   Pressable,
@@ -31,6 +31,8 @@ interface CreateChallengeSheetProps {
   createLimit: number | null;
   isSubmitting?: boolean;
   onSubmit: (body: ChallengeCreateRequest) => Promise<void>;
+  /** Preselect one friend when opened from their profile's "Challenge" button. */
+  preselectedFriendId?: string | null;
   themeMode?: ThemeMode;
 }
 
@@ -49,6 +51,7 @@ export function CreateChallengeSheet({
   createLimit,
   isSubmitting = false,
   onSubmit,
+  preselectedFriendId = null,
   themeMode = "light",
 }: CreateChallengeSheetProps) {
   const insets = useSafeAreaInsets();
@@ -64,6 +67,13 @@ export function CreateChallengeSheet({
   const [verificationRequired, setVerificationRequired] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (visible) {
+      setSelectedIds(preselectedFriendId ? [preselectedFriendId] : []);
+      setError(null);
+    }
+  }, [visible, preselectedFriendId]);
 
   const preset = useMemo(
     () => CHALLENGE_PRESETS.find((p) => p.key === presetKey) ?? CHALLENGE_PRESETS[0],

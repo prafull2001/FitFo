@@ -11,6 +11,7 @@ import {
   sessionKeyForCoachingWorkout,
   isProgramWeekLocked,
 } from "../../lib/coachingProgramPlan";
+import { isWaitingForCoachDelivery } from "../../lib/coachingWaitState";
 import type {
   CoachingIntakeSubmission,
   CoachingPlanDelivery,
@@ -20,6 +21,7 @@ import type {
 import { CoachingPageHeader } from "../coaching/CoachingPageHeader";
 import { COACHING_PAGE, createCoachingPageStyles } from "../coaching/coachingTabStyles";
 import { CoachingIntakeCard } from "../coaching/CoachingIntakeCard";
+import { CoachPlanWaitingGate } from "../coaching/CoachPlanWaitingGate";
 import { PlanExerciseNotes } from "./PlanExerciseNotes";
 
 interface HubPlanScreenProps {
@@ -109,11 +111,11 @@ export function HubPlanScreen({
   const [schedulingWeek, setSchedulingWeek] = useState(false);
 
   const changePending = Boolean(planDelivery?.change_pending);
-  const awaitingCoachReview =
-    !program &&
-    (planDelivery?.status === "queued" ||
-      planDelivery?.status === "generating" ||
-      planDelivery?.status === "pending_review");
+  const waitingForCoach = isWaitingForCoachDelivery({
+    intakeCompleted: Boolean(clientId),
+    program,
+    planDelivery,
+  });
 
   const scheduleWeek = async () => {
     if (!onScheduleWeek || schedulingWeek) return;
@@ -177,22 +179,18 @@ export function HubPlanScreen({
         ]}
         showsVerticalScrollIndicator={false}
       >
-        {awaitingCoachReview ? (
-          <View style={s.waitingCard}>
-            <Text style={s.waitingTitle}>
-              {planDelivery?.status === "pending_review"
-                ? "Your coach is reviewing your plan"
-                : "Your plan is being built"}
-            </Text>
-            <Text style={s.waitingBody}>
-              {planDelivery?.status === "pending_review"
-                ? `${coachName} is reviewing your program now. You'll get a notification when it's ready to train.`
-                : `${coachName} is building your program from your questionnaire. Check back soon.`}
-            </Text>
-          </View>
+        {waitingForCoach ? (
+          <CoachPlanWaitingGate
+            clientId={clientId}
+            coachName={coachName}
+            planDelivery={planDelivery}
+            themeMode={themeMode}
+            variant="plan"
+            waiting
+          />
         ) : null}
 
-        {thisWeek && !weekLocked && !awaitingCoachReview ? (
+        {thisWeek && !weekLocked && !waitingForCoach ? (
           <View style={s.section}>
             <View style={s.sectionHead}>
               <Text style={s.eyebrow}>
@@ -306,7 +304,7 @@ export function HubPlanScreen({
 
         {onSubmitIntake && onLoadIntake ? (
           <View style={s.intakeSection}>
-            {changePending && !awaitingCoachReview ? (
+            {changePending && !waitingForCoach ? (
               <View style={s.pendingNote}>
                 <Ionicons name="time-outline" size={16} color={c.primary} />
                 <Text style={s.pendingText}>Update in progress</Text>
@@ -325,7 +323,7 @@ export function HubPlanScreen({
           </View>
         ) : null}
 
-        {weekLocked && !awaitingCoachReview ? (
+        {weekLocked && !waitingForCoach ? (
           <View style={s.section}>
             <View style={s.sectionHead}>
               <Text style={s.eyebrow}>Week {weekNumber}</Text>
@@ -343,7 +341,7 @@ export function HubPlanScreen({
           </View>
         ) : null}
 
-        {!thisWeek && !weekLocked && !awaitingCoachReview ? (
+        {!thisWeek && !weekLocked && !waitingForCoach ? (
           <View style={s.empty}>
             <Text style={s.emptyText}>{coachName} is preparing your plan.</Text>
           </View>

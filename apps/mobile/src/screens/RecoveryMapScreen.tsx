@@ -38,6 +38,7 @@ import {
   type StoredCustomProgramRecord,
 } from "../lib/customProgram";
 import { formatScheduleDateLabel } from "../lib/scheduleTime";
+import { useScreenTopInset } from "../lib/appInsets";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -69,6 +70,8 @@ interface RecoveryMapScreenProps {
   onStartWorkout?: () => void;
   profile?: UserProfile | null;
   themeMode?: ThemeMode;
+  /** Hub modal / full-screen overlay — applies status-bar inset for the close button. */
+  variant?: "default" | "modal";
 }
 
 /** Recompute the continuous % climb roughly once a minute while mounted. */
@@ -125,10 +128,17 @@ export function RecoveryMapScreen({
   onStartWorkout,
   profile = null,
   themeMode = "light",
+  variant = "default",
 }: RecoveryMapScreenProps) {
   const insets = useSafeAreaInsets();
   const tabBarScrollPad = useTabBarScrollPadding();
   const scrollBottomPad = onBack ? Math.max(insets.bottom, 24) : tabBarScrollPad;
+  const modalTopInset = useScreenTopInset(8);
+  const contentTopInset = onBack
+    ? variant === "modal"
+      ? modalTopInset
+      : 8
+    : 24;
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const accent = theme.colors.primary;
@@ -426,7 +436,7 @@ export function RecoveryMapScreen({
       style={styles.container}
       contentContainerStyle={[
         styles.content,
-        { paddingBottom: scrollBottomPad },
+        { paddingBottom: scrollBottomPad, paddingTop: contentTopInset },
       ]}
       showsVerticalScrollIndicator={false}
     >
@@ -1382,7 +1392,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     content: {
       paddingHorizontal: 20,
-      paddingTop: 24,
       gap: 8,
     },
     tipsSection: {
@@ -1484,8 +1493,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     headerCloseButton: {
       alignItems: "center",
-      height: 40,
+      height: 44,
       justifyContent: "center",
+      width: 44,
     },
     titleBlock: {
       flex: 1,

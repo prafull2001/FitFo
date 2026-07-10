@@ -10,7 +10,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { Text } from "../components/LocalizedText";
 import { ProLock } from "../components/ProLock";
 import { useEntitlements } from "../context/EntitlementsContext";
-import { useScreenTopInset } from "../lib/appInsets";
 import {
   formatCompletedWorkoutDate,
   getCompletedWorkoutDurationSeconds,
@@ -85,7 +84,6 @@ export function WorkoutHistoryTimelineScreen({
 }: WorkoutHistoryTimelineScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
-  const topInset = useScreenTopInset(8);
   const tabBarScrollPad = useTabBarScrollPadding();
   const { isPro, promptUpgrade } = useEntitlements();
 
@@ -98,7 +96,7 @@ export function WorkoutHistoryTimelineScreen({
     <ScrollView
       contentContainerStyle={[
         styles.content,
-        { paddingBottom: tabBarScrollPad, paddingTop: topInset },
+        { paddingBottom: tabBarScrollPad, paddingTop: 8 },
       ]}
       showsVerticalScrollIndicator={false}
       style={styles.container}

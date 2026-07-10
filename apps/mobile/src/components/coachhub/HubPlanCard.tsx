@@ -41,12 +41,14 @@ export function HubPlanCard({
 
   if (state.kind === "failed") {
     return (
-      <View style={[shared.card, shared.cardMuted]}>
-        <View style={s.topRow}>
-          <View style={[s.icon, s.iconMuted]}>
-            <Ionicons color={c.primary} name="alert-circle-outline" size={19} />
+      <View style={[shared.card, s.emptyPlanCard]}>
+        <View style={[s.topRow, s.topRowCentered]}>
+          <View style={s.iconEmpty}>
+            <Ionicons color={c.textMuted} name="document-text-outline" size={18} />
           </View>
-          <Text style={[s.title, { flex: 1 }]}>Plan needs attention</Text>
+          <View style={s.copy}>
+            <Text style={s.emptyTitle}>No plan yet</Text>
+          </View>
         </View>
       </View>
     );
@@ -170,6 +172,9 @@ function createStyles(mode: ThemeMode) {
       alignItems: "flex-start",
       gap: COACHING_PAGE.gap,
     },
+    topRowCentered: {
+      alignItems: "center",
+    },
     copy: { flex: 1, gap: 3, paddingTop: 1 },
     icon: {
       width: COACHING_PAGE.iconSize,
@@ -179,8 +184,25 @@ function createStyles(mode: ThemeMode) {
       justifyContent: "center",
       backgroundColor: c.primary,
     },
-    iconMuted: {
-      backgroundColor: mode === "dark" ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.10)",
+    emptyPlanCard: {
+      backgroundColor: mode === "dark" ? "rgba(255,255,255,0.04)" : c.surfaceMuted,
+      borderColor: c.borderSoft,
+      shadowOpacity: 0,
+      elevation: 0,
+    },
+    iconEmpty: {
+      width: COACHING_PAGE.iconSize,
+      height: COACHING_PAGE.iconSize,
+      borderRadius: COACHING_PAGE.iconRadius,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: mode === "dark" ? "rgba(255,255,255,0.06)" : "rgba(18,18,18,0.05)",
+    },
+    emptyTitle: {
+      fontFamily: F.medium,
+      fontSize: 15,
+      letterSpacing: -0.2,
+      color: c.textSecondary,
     },
     title: {
       fontFamily: F.semiBold,

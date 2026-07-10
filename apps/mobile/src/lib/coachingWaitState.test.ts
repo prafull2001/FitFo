@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+
+import { isWaitingForCoachDelivery } from "./coachingWaitState";
+import type { CoachingProgram } from "../types";
+
+const shellProgram: CoachingProgram = {
+  id: "p1",
+  name: "Starter",
+  status: "active",
+  weeks: [{ label: "Week 0", status: "locked", workouts: [] }],
+};
+
+describe("isWaitingForCoachDelivery", () => {
+  it("returns false before intake is completed", () => {
+    expect(
+      isWaitingForCoachDelivery({
+        intakeCompleted: false,
+        program: null,
+        planDelivery: null,
+      }),
+    ).toBe(false);
+  });
+
+  it("returns true when delivery is still generating", () => {
+    expect(
+      isWaitingForCoachDelivery({
+        intakeCompleted: true,
+        program: null,
+        planDelivery: { status: "generating" },
+      }),
+    ).toBe(true);
+  });
+
+  it("returns true when only locked week shells exist", () => {
+    expect(
+      isWaitingForCoachDelivery({
+        intakeCompleted: true,
+        program: shellProgram,
+        planDelivery: { status: "ready" },
+      }),
+    ).toBe(true);
+  });
+
+  it("returns false when a generated week is available", () => {
+    expect(
+      isWaitingForCoachDelivery({
+        intakeCompleted: true,
+        program: {
+          ...shellProgram,
+          weeks: [
+            {
+              label: "Week 1",
+              status: "generated",
+              workouts: [{ name: "Day 1", day: 1, exercises: [{ name: "Squat", sets: "3", reps: "8" }] }],
+            },
+          ],
+        },
+        planDelivery: { status: "ready" },
+      }),
+    ).toBe(false);
+  });
+});

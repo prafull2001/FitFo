@@ -35,6 +35,18 @@ export type IntakeFormPrefill = {
   trackingWillingness: string[];
   foodRestrictions: string;
   extraNotes: string;
+  // Body stat needed for the BMR term in the diet calc.
+  sex: string;
+  // "The Fuel" nutrition intake — feeds the client's diet + coach Diet view.
+  allergies: string[];
+  allergyNotes: string;
+  dietaryRestrictions: string[];
+  dietNotes: string;
+  foodsAvoid: string;
+  medicalConditions: string[];
+  medicalNotes: string;
+  supplements: string[];
+  supplementNotes: string;
 };
 
 export function intakeText(value: string | null | undefined): string {
@@ -75,6 +87,16 @@ export const EMPTY_INTAKE_PREFILL: IntakeFormPrefill = {
   trackingWillingness: [],
   foodRestrictions: "",
   extraNotes: "",
+  sex: "",
+  allergies: [],
+  allergyNotes: "",
+  dietaryRestrictions: [],
+  dietNotes: "",
+  foodsAvoid: "",
+  medicalConditions: [],
+  medicalNotes: "",
+  supplements: [],
+  supplementNotes: "",
 };
 
 // "Limited time" is a schedule constraint, not a goal — session length covers
@@ -197,6 +219,8 @@ export function mapOnboardingToIntakePrefill(
     height: onboarding.height_inches > 0 ? String(onboarding.height_inches) : "",
     currentWeight: onboarding.weight_lbs > 0 ? String(onboarding.weight_lbs) : "",
     age: onboarding.age > 0 ? String(onboarding.age) : "",
+    // BMR only distinguishes male/female; skip prefer-not-to-say.
+    sex: onboarding.sex === "male" || onboarding.sex === "female" ? onboarding.sex : "",
     currentSplit: onboarding.training_split ?? "",
     customSplitNotes: onboarding.custom_split_notes?.trim() || "",
     keepCurrentSplit: onboarding.training_split ? "yes" : "",

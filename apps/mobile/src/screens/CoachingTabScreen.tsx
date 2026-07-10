@@ -25,6 +25,7 @@ import {
 } from "../lib/creatorWorkouts";
 import { resolveHubEntitlements } from "../lib/coachHub";
 import { formatCoachingCommunityName } from "../lib/coachingCommunityDisplay";
+import { isWaitingForCoachDelivery } from "../lib/coachingWaitState";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
   CoachingClientMe,
@@ -52,7 +53,6 @@ interface CoachingTabScreenProps {
   onSubmitIntake: (submission: CoachingIntakeSubmission) => Promise<void>;
   onViewWorkoutLogs?: (sessionId: string) => void;
   onOpenCoachProfile: (coach: CreatorWorkoutCatalog) => void;
-  onOpenAiCoach?: () => void;
   onCoachingImmersiveChange?: (immersive: boolean) => void;
   onOpenWorkout: (routine: SavedRoutinePreview) => void;
   onStartSession: (routine: SavedRoutinePreview) => void;
@@ -89,7 +89,6 @@ export function CoachingTabScreen({
   onSubmitIntake,
   onViewWorkoutLogs,
   onOpenCoachProfile,
-  onOpenAiCoach,
   onCoachingImmersiveChange,
   onOpenWorkout,
   onStartSession,
@@ -341,6 +340,12 @@ export function CoachingTabScreen({
     );
   };
 
+  const waitingForCoach = isWaitingForCoachDelivery({
+    intakeCompleted: Boolean(me.client?.intake_completed_at),
+    program: me.program ?? null,
+    planDelivery,
+  });
+
   const renderNutrition = () => {
     return (
       <HubNutritionScreen
@@ -348,7 +353,10 @@ export function CoachingTabScreen({
         themeMode={themeMode}
         embedded
         active={tabActive && section === "nutrition"}
-        onOpenAiCoach={onOpenAiCoach}
+        waitingForCoach={waitingForCoach}
+        coachName={coachName}
+        clientId={me.client?.id ?? null}
+        planDelivery={planDelivery}
       />
     );
   };

@@ -30,7 +30,6 @@ import { ExercisePickerSheet } from "../components/ExercisePickerSheet";
 import { F } from "../lib/fonts";
 import { DEFAULT_REST_BETWEEN_SETS_SEC } from "../lib/fitfo";
 import { countLoggedSetsInSession } from "../lib/activeSessionStorage";
-import { suggestRestSecondsForExercise } from "../lib/exerciseRest";
 import { LiveWorkoutActivity } from "../lib/liveWorkoutActivity";
 import { darkColors, type ThemeMode } from "../theme";
 import type {
@@ -90,8 +89,6 @@ import WorkoutOverviewSheet from "../components/workout/WorkoutOverviewSheet";
 import WorkoutSwapSheet from "../components/workout/WorkoutSwapSheet";
 import WorkoutFinishModal from "../components/workout/WorkoutFinishModal";
 import { WarmUpCalculatorSheet } from "../components/workout/WarmUpCalculatorSheet";
-import { PlateCalculatorBar } from "../components/workout/PlateCalculatorBar";
-import { isPlateLoadedExercise } from "../lib/plateCalculator";
 import { isWeightBasedExercise } from "../lib/warmUpCalculator";
 import {
   addDislikedExercise,
@@ -762,16 +759,40 @@ export function ActiveWorkoutScreen({
       const next = deepCloneExercises(prev);
       const ex = next[cursor.exerciseIndex];
       const last = ex.sets[ex.sets.length - 1];
-      ex.sets.push({
-        id: `s-${ex.id}-extra-${Date.now()}`,
-        label: `Set ${ex.sets.length + 1}`,
+      const unilateral = ex.isUnilateral || ex.sets.some((s) => s.side);
+      const base = {
         targetReps: last.targetReps,
         targetDurationSec: last.targetDurationSec,
         loggedWeight: "",
         loggedReps: "",
         rir: "",
         completed: false,
-      });
+      };
+      if (unilateral) {
+        // Add a full left + right pair so the per-side structure stays intact.
+        const roundNumber = Math.ceil(ex.sets.length / 2) + 1;
+        const stamp = Date.now();
+        ex.sets.push(
+          {
+            ...base,
+            id: `s-${ex.id}-extra-${stamp}-left`,
+            label: `Set ${roundNumber} · Left`,
+            side: "left",
+          },
+          {
+            ...base,
+            id: `s-${ex.id}-extra-${stamp}-right`,
+            label: `Set ${roundNumber} · Right`,
+            side: "right",
+          },
+        );
+      } else {
+        ex.sets.push({
+          ...base,
+          id: `s-${ex.id}-extra-${Date.now()}`,
+          label: `Set ${ex.sets.length + 1}`,
+        });
+      }
       return next;
     });
   }, [cursor]);
@@ -781,7 +802,16 @@ export function ActiveWorkoutScreen({
     setExercises((prev) => {
       const next = deepCloneExercises(prev);
       const ex = next[cursor.exerciseIndex];
-      if (ex.sets.length > 1) ex.sets.pop();
+      const unilateral = ex.isUnilateral || ex.sets.some((s) => s.side);
+      if (unilateral) {
+        // Remove a whole left + right pair, keeping at least one pair.
+        if (ex.sets.length > 2) {
+          ex.sets.pop();
+          ex.sets.pop();
+        }
+      } else if (ex.sets.length > 1) {
+        ex.sets.pop();
+      }
       return next;
     });
   }, [cursor]);
@@ -871,7 +901,10 @@ export function ActiveWorkoutScreen({
   );
 
   const openWarmUpCalculator = useCallback((exerciseId: string) => {
-    setWarmUpExerciseId(exerciseId);
+    setEditingExerciseId(null);
+    requestAnimationFrame(() => {
+      setWarmUpExerciseId(exerciseId);
+    });
   }, []);
 
   const handleWarmUpInsert = useCallback(
@@ -1013,18 +1046,6 @@ export function ActiveWorkoutScreen({
     [exercises],
   );
 
-  const currentExercise = useMemo(
-    () => (cursor ? exercises[cursor.exerciseIndex] ?? null : null),
-    [cursor, exercises],
-  );
-  const showPlateCalculator = Boolean(
-    currentExercise &&
-      isPlateLoadedExercise(currentExercise) &&
-      !restState,
-  );
-  const suggestedPlateTotal = cursor
-    ? exercises[cursor.exerciseIndex]?.sets[cursor.setIndex]?.loggedWeight?.trim() || null
-    : null;
 
   const C = darkColors;
 
@@ -1175,17 +1196,12 @@ export function ActiveWorkoutScreen({
         ) : exercises.length === 0 ? (
           <EmptyWorkoutStartHero onAddExercise={handleBrowseExercises} />
         ) : (
-          <FinishedHero onFinish={() => setShowFinish(true)} />
+          <FinishedHero
+            onFinish={() => setShowFinish(true)}
+            onAddExercise={handleBrowseExercises}
+          />
         )}
       </View>
-
-      {showPlateCalculator ? (
-        <PlateCalculatorBar
-          suggestedTotalWeight={suggestedPlateTotal}
-          unit={preferredWeightUnit}
-          userId={userId}
-        />
-      ) : null}
       </View>
 
       {/* Rest overlay */}
@@ -1300,51 +1316,18 @@ export function ActiveWorkoutScreen({
               handleExerciseLimitReached();
               return;
             }
-            const ts = Date.now();
+            // Reuse the shared builder so quick-added unilateral movements get
+            // paired left/right sets just like catalog picks.
+            const newExercise = createActiveExercisePreviewFromWorkoutExercise({
+              name,
+              sets: 3,
+              reps: 10,
+              duration_sec: null,
+              rest_sec: null,
+              notes: null,
+            });
             setExercises((prev) => {
-              const next = [
-                ...prev,
-                {
-                  id: `ex-${ts}`,
-                  name,
-                  subtitle: "",
-                  blockName: "Accessory",
-                  notes: null,
-                  restSeconds: suggestRestSecondsForExercise(name),
-                  sets: [
-                    {
-                      id: `s-new-${ts}-1`,
-                      label: "Set 1",
-                      targetReps: 10,
-                      targetDurationSec: null,
-                      loggedWeight: "",
-                      loggedReps: "",
-                      rir: "",
-                      completed: false,
-                    },
-                    {
-                      id: `s-new-${ts}-2`,
-                      label: "Set 2",
-                      targetReps: 10,
-                      targetDurationSec: null,
-                      loggedWeight: "",
-                      loggedReps: "",
-                      rir: "",
-                      completed: false,
-                    },
-                    {
-                      id: `s-new-${ts}-3`,
-                      label: "Set 3",
-                      targetReps: 10,
-                      targetDurationSec: null,
-                      loggedWeight: "",
-                      loggedReps: "",
-                      rir: "",
-                      completed: false,
-                    },
-                  ],
-                },
-              ];
+              const next = [...prev, newExercise];
               const target = resolveExerciseJumpCursor(next, next.length - 1);
               if (!target) {
                 return next;
@@ -1373,6 +1356,14 @@ export function ActiveWorkoutScreen({
           elapsed={elapsed}
           onConfirm={handleFinish}
           onCancel={() => setShowFinish(false)}
+          onAddExercise={
+            canAddExercise
+              ? () => {
+                  setShowFinish(false);
+                  handleBrowseExercises();
+                }
+              : undefined
+          }
         />
       ) : null}
 
@@ -1440,7 +1431,13 @@ function EmptyWorkoutStartHero({
   );
 }
 
-function FinishedHero({ onFinish }: { onFinish: () => void }) {
+function FinishedHero({
+  onFinish,
+  onAddExercise,
+}: {
+  onFinish: () => void;
+  onAddExercise?: () => void;
+}) {
   const C = darkColors;
   return (
     <View style={heroStyles.container}>
@@ -1449,10 +1446,26 @@ function FinishedHero({ onFinish }: { onFinish: () => void }) {
       </View>
       <Text style={heroStyles.heading}>All sets done</Text>
       <Text style={heroStyles.subtitle}>
-        You crushed it. Hit finish to save and review your session.
+        Add another movement to keep going, or finish and save your session.
       </Text>
-      <Pressable onPress={onFinish} style={heroStyles.button}>
-        <Text style={heroStyles.buttonText}>Finish workout</Text>
+      {onAddExercise ? (
+        <Pressable onPress={onAddExercise} style={heroStyles.button}>
+          <Text style={heroStyles.buttonText} translate={false}>
+            Add another exercise
+          </Text>
+        </Pressable>
+      ) : null}
+      <Pressable
+        onPress={onFinish}
+        style={onAddExercise ? heroStyles.secondaryButton : heroStyles.button}
+      >
+        <Text
+          style={
+            onAddExercise ? heroStyles.secondaryButtonText : heroStyles.buttonText
+          }
+        >
+          Finish workout
+        </Text>
       </Pressable>
     </View>
   );
@@ -1524,6 +1537,20 @@ const heroStyles = StyleSheet.create({
     fontSize: 15,
     letterSpacing: 0.2,
     color: "#fff",
+  },
+  secondaryButton: {
+    paddingHorizontal: 28,
+    paddingVertical: 14,
+    borderRadius: 16,
+    backgroundColor: C.surfaceMuted,
+    borderWidth: 1,
+    borderColor: C.borderSoft,
+  },
+  secondaryButtonText: {
+    fontFamily: F.bold,
+    fontSize: 15,
+    letterSpacing: 0.2,
+    color: C.textPrimary,
   },
 });
 

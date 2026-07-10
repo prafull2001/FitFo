@@ -684,7 +684,11 @@ export function PaywallScreen({
         ) : null}
       </View>
 
-      <FitfoProExplainer pitch={proPitch} themeMode={themeMode} />
+      <FitfoProExplainer
+        pitch={proPitch}
+        showComparison={false}
+        themeMode={themeMode}
+      />
 
       {!sdkOk ? (
         <Text style={styles.hint}>
@@ -814,6 +818,12 @@ export function PaywallScreen({
           </View>
         </Pressable>
       </View>
+
+      <FitfoProExplainer
+        pitch={proPitch}
+        showHighlight={false}
+        themeMode={themeMode}
+      />
 
       <View style={styles.footerRow}>
         <Pressable

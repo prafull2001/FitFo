@@ -5,7 +5,6 @@ import {
   useState } from "react";
 import {
   Alert,
-  Image,
   Linking,
   Pressable,
   ScrollView,
@@ -20,6 +19,10 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { InlineEditableText, dismissActiveInlineEditor } from "../components/InlineEditableText";
 import { ExercisePickerSheet } from "../components/ExercisePickerSheet";
+import {
+  WorkoutDetailsEditModal,
+  type WorkoutDetailsDraft,
+} from "../components/WorkoutDetailsEditModal";
 import { ExerciseThumb } from "../components/workout/ExerciseThumb";
 import { CoachNotesCard } from "../components/workout/CoachNotesCard";
 import { VoiceWorkoutButton } from "../components/VoiceWorkoutButton";
@@ -337,9 +340,14 @@ export function SavedWorkoutDetailScreen({
   const canEdit = Boolean(onUpdate);
   const isDraftTitle = isDefaultCustomDraftTitle(routine.title);
   const showRenameHint = canEdit && isDraftTitle && totalExercises > 0;
+  // Fresh "build for later" / manual draft: no exercises yet. Strip the screen
+  // down to just naming + adding exercises so the flow is obvious. All the
+  // optional scaffolding (summary/est-time, muscle groups, notes, Start
+  // Session, schedule) reveals once the first exercise is added.
+  const isEmptyEditableDraft = canEdit && totalExercises === 0;
   const [isExercisePickerVisible, setIsExercisePickerVisible] = useState(false);
   const [isMuscleGroupPickerOpen, setIsMuscleGroupPickerOpen] = useState(false);
-  const [titleEditRequest, setTitleEditRequest] = useState(0);
+  const [isNameModalVisible, setIsNameModalVisible] = useState(false);
   const prevExerciseCountRef = useRef<number | null>(null);
   const openedExercisePickerFromMountRef = useRef(false);
 
@@ -379,7 +387,7 @@ export function SavedWorkoutDetailScreen({
       previousCount === 0 &&
       totalExercises > 0
     ) {
-      setTitleEditRequest((count) => count + 1);
+      setIsNameModalVisible(true);
     }
   }, [canEdit, isDraftTitle, totalExercises]);
 
@@ -393,18 +401,6 @@ export function SavedWorkoutDetailScreen({
 
   // Stable references to the commit handlers so InlineEditableText's `onSave`
   // doesn't churn on every render.
-  const handleSaveTitle = useMemo(
-    () => (next: string) => {
-      const trimmed = next.trim();
-      const resolved = trimmed || CUSTOM_DRAFT_WORKOUT_TITLE;
-      if (resolved === routine.title) {
-        return;
-      }
-      onUpdate?.({ title: resolved });
-    },
-    [onUpdate, routine.title],
-  );
-
   const handleSaveDescription = useMemo(
     () => (next: string) => {
       if (next === routine.description) {
@@ -428,6 +424,21 @@ export function SavedWorkoutDetailScreen({
     },
     [onUpdate, plan],
   );
+
+  const handleSaveDetails = (draft: WorkoutDetailsDraft) => {
+    const resolvedTitle = draft.name.trim() || CUSTOM_DRAFT_WORKOUT_TITLE;
+    const updates: SavedRoutineUpdate = {};
+    if (resolvedTitle !== routine.title) {
+      updates.title = resolvedTitle;
+    }
+    if (draft.description !== (routine.description || "")) {
+      updates.description = draft.description;
+    }
+    if (Object.keys(updates).length > 0) {
+      onUpdate?.(updates);
+    }
+    setIsNameModalVisible(false);
+  };
 
   const handleAddExercise = () => {
     if (!canEdit) {
@@ -542,50 +553,65 @@ export function SavedWorkoutDetailScreen({
         <Pressable onPress={onBack} style={styles.backButton}>
           <Ionicons color={theme.colors.primary} name="chevron-back" size={18} />
         </Pressable>
-        <Image
-          resizeMode="contain"
-          source={require("../../assets/vector-no-bg.png")}
-          style={styles.brandLogo}
-        />
-        <View style={styles.headerSpacer} />
+        {canEdit ? (
+          <Pressable
+            onPress={() => setIsNameModalVisible(true)}
+            style={({ pressed }) => [
+              styles.headerEditButton,
+              pressed ? styles.headerEditButtonPressed : null,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Edit workout details"
+            hitSlop={6}
+          >
+            <Ionicons
+              color={theme.colors.primary}
+              name="create-outline"
+              size={18}
+            />
+            <Text style={styles.headerEditText}>Edit</Text>
+          </Pressable>
+        ) : (
+          <View style={styles.headerSpacer} />
+        )}
       </View>
 
       <View style={styles.heroCard}>
         {canEdit ? (
           <View style={styles.titleBlock}>
-            <InlineEditableText
-              value={isDraftTitle ? "" : routine.title}
-              onSave={handleSaveTitle}
-              placeholder="Workout name"
-              maxLength={200}
-              textStyle={styles.title}
-              placeholderStyle={styles.titlePlaceholder}
-              containerStyle={styles.titleInputWrap}
-              themeMode={themeMode}
-              commitOnUnmount
-              hideHint
-              editRequestToken={titleEditRequest}
-              emptyFallback={
-                <View style={styles.titleRow}>
-                  <Text style={styles.title}>{CUSTOM_DRAFT_WORKOUT_TITLE}</Text>
-                  <Ionicons
-                    color={theme.colors.primarySoftText}
-                    name="pencil"
-                    size={18}
-                  />
-                </View>
-              }
-            />
+            <Pressable
+              onPress={() => setIsNameModalVisible(true)}
+              style={({ pressed }) => [
+                styles.titleRow,
+                pressed ? styles.titleRowPressed : null,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Edit workout name"
+            >
+              <Text
+                style={[
+                  styles.title,
+                  styles.titleFlex,
+                  isDraftTitle ? styles.titlePlaceholder : null,
+                ]}
+              >
+                {isDraftTitle ? CUSTOM_DRAFT_WORKOUT_TITLE : routine.title}
+              </Text>
+            </Pressable>
             {showRenameHint ? (
               <Text style={styles.titleRenameHint}>
                 Name your workout to finish saving
+              </Text>
+            ) : isEmptyEditableDraft ? (
+              <Text style={styles.titleRenameHint}>
+                Add exercises below, then name and save it.
               </Text>
             ) : null}
           </View>
         ) : (
           <Text style={styles.title}>{routine.title}</Text>
         )}
-        {canEdit ? (
+        {canEdit && !isEmptyEditableDraft ? (
           <InlineEditableText
             value={routine.description || ""}
             onSave={handleSaveDescription}
@@ -602,6 +628,7 @@ export function SavedWorkoutDetailScreen({
           <Text style={styles.summary}>{routine.description}</Text>
         ) : null}
 
+        {!isEmptyEditableDraft ? (
         <View style={styles.heroStats}>
           <View style={styles.heroStatCard}>
             <Text style={styles.heroStatLabel}>Summary</Text>
@@ -634,8 +661,10 @@ export function SavedWorkoutDetailScreen({
             </Text>
           </View>
         </View>
+        ) : null}
       </View>
 
+      {!isEmptyEditableDraft ? (
       <View style={styles.primaryActionRow}>
         <View
           style={styles.primaryButtonWrap}
@@ -724,14 +753,15 @@ export function SavedWorkoutDetailScreen({
           </Pressable>
         ) : null}
       </View>
+      ) : null}
 
       {(muscleGroups.length > 0 ||
         equipment.length > 0 ||
         creatorHandle ||
         sourceUrl ||
-        canEdit) && (
+        (canEdit && !isEmptyEditableDraft)) && (
         <View style={styles.section}>
-          {canEdit || muscleGroups.length > 0 ? (
+          {(canEdit && !isEmptyEditableDraft) || muscleGroups.length > 0 ? (
             <View style={styles.detailCard}>
               <Text style={styles.detailLabel}>Muscle Groups</Text>
               {canEdit ? (
@@ -860,7 +890,7 @@ export function SavedWorkoutDetailScreen({
             </View>
           ) : null}
 
-          {plan && (canEdit || planNotes) ? (
+          {plan && ((canEdit && !isEmptyEditableDraft) || planNotes) ? (
             <View style={styles.detailCard}>
               <Text style={styles.detailLabel}>Notes</Text>
               {canEdit ? (
@@ -1195,6 +1225,8 @@ export function SavedWorkoutDetailScreen({
               );
             })}
           </View>
+        ) : isEmptyEditableDraft ? (
+          <Text style={styles.emptyMinimal}>No exercises yet</Text>
         ) : (
           <View style={styles.emptyCard}>
             <Ionicons
@@ -1207,9 +1239,7 @@ export function SavedWorkoutDetailScreen({
             </Text>
             <Text style={styles.emptyBody}>
               {isManualWorkout
-                ? canEdit
-                  ? "Browse exercises or add by voice to build your workout."
-                  : "This workout doesn't have any exercises yet."
+                ? "This workout doesn't have any exercises yet."
                 : canEdit
                   ? "We couldn't pull exercises from this import. Add them here before you start."
                   : "You can still start a session and log them manually."}
@@ -1241,6 +1271,19 @@ export function SavedWorkoutDetailScreen({
             ) : null}
           </View>
         ) : null}
+        {isEmptyEditableDraft && onRemove ? (
+          <Pressable
+            onPress={onRemove}
+            style={({ pressed }) => [
+              styles.discardDraftButton,
+              pressed ? styles.discardDraftButtonPressed : null,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Discard draft"
+          >
+            <Text style={styles.discardDraftText}>Discard draft</Text>
+          </Pressable>
+        ) : null}
       </View>
 
     </ScrollView>
@@ -1252,6 +1295,15 @@ export function SavedWorkoutDetailScreen({
         excludeNames={existingExerciseNames}
         themeMode={themeMode}
         userId={userId}
+      />
+
+      <WorkoutDetailsEditModal
+        visible={isNameModalVisible}
+        initialName={isDraftTitle ? "" : routine.title}
+        initialDescription={routine.description || ""}
+        onCancel={() => setIsNameModalVisible(false)}
+        onSave={handleSaveDetails}
+        themeMode={themeMode}
       />
     </>
   );
@@ -1457,6 +1509,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
+      minHeight: 60,
     },
     backButton: {
       width: 36,
@@ -1469,13 +1522,34 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
       ...theme.shadows.softCard,
     },
-    brandLogo: {
-      width: 60,
-      height: 60,
-    },
     headerSpacer: {
       width: 36,
       height: 36,
+    },
+    headerEditButton: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 5,
+      height: 36,
+      paddingHorizontal: 14,
+      borderRadius: 999,
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.32)"
+          : "rgba(255, 111, 34, 0.2)",
+      ...theme.shadows.softCard,
+    },
+    headerEditButtonPressed: {
+      opacity: 0.85,
+      transform: [{ scale: 0.96 }],
+    },
+    headerEditText: {
+      color: theme.colors.primary,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      fontSize: 14,
     },
     heroCard: {
       borderRadius: theme.radii.xlarge,
@@ -1525,6 +1599,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       alignItems: "center",
       gap: 10,
+    },
+    titleRowPressed: {
+      opacity: 0.75,
+    },
+    titleFlex: {
+      flexShrink: 1,
     },
     titleInputWrap: {
       alignSelf: "stretch",
@@ -2012,6 +2092,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
       ...theme.shadows.card,
     },
+    emptyMinimal: {
+      color: theme.colors.textMuted,
+      fontSize: 14,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      paddingVertical: 4,
+      paddingHorizontal: 4,
+    },
     emptyTitle: {
       color: theme.colors.textPrimary,
       fontSize: 16,
@@ -2045,6 +2133,21 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     exerciseActionStack: {
       gap: 12,
+    },
+    discardDraftButton: {
+      alignSelf: "center",
+      marginTop: 4,
+      paddingVertical: 10,
+      paddingHorizontal: 16,
+    },
+    discardDraftButtonPressed: {
+      opacity: 0.6,
+    },
+    discardDraftText: {
+      color: theme.colors.textMuted,
+      fontSize: 14,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
     },
     exerciseActionStackAfterList: {
       marginTop: 0,

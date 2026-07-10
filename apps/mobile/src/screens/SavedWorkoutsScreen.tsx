@@ -836,9 +836,11 @@ type HubQuickLink = {
 };
 
 function HubQuickLinksList({
+  fillAvailable = false,
   links,
   theme,
 }: {
+  fillAvailable?: boolean;
   links: HubQuickLink[];
   theme: ReturnType<typeof getTheme>;
 }) {
@@ -850,15 +852,26 @@ function HubQuickLinksList({
   }
 
   return (
-    <View style={styles.hubLinksList}>
+    <View
+      style={[
+        styles.hubLinksList,
+        fillAvailable ? styles.hubLinksListFill : null,
+      ]}
+    >
       {links.map((link, index) => (
-        <View key={link.label}>
+        <View
+          key={link.label}
+          style={fillAvailable ? styles.hubQuickLinkRowWrap : null}
+        >
           {index > 0 ? <View style={styles.listRowDivider} /> : null}
           <Pressable
             accessibilityLabel={link.label}
             accessibilityRole="button"
             onPress={link.onPress}
-            style={({ pressed }) => [styles.hubQuickLinkRow, pressed ? styles.bentoPressed : null]}
+            style={({ pressed }) => [
+              styles.hubQuickLinkRow,
+              pressed ? styles.bentoPressed : null,
+            ]}
           >
             <View
               style={[
@@ -882,64 +895,6 @@ function HubQuickLinksList({
           </Pressable>
         </View>
       ))}
-    </View>
-  );
-}
-
-function TodayHubCleanEmpty({
-  onAddWorkout,
-  onOpenSavedList,
-  onOpenScheduleWorkout,
-  theme,
-}: {
-  onAddWorkout: () => void;
-  onOpenSavedList: () => void;
-  onOpenScheduleWorkout: () => void;
-  theme: ReturnType<typeof getTheme>;
-}) {
-  const styles = createStyles(theme);
-
-  return (
-    <View style={styles.cleanEmptyCard}>
-      <View style={styles.cleanEmptyHeader}>
-        <Text style={styles.cleanEmptySubtitle}>Nothing planned for today</Text>
-        <Text style={styles.cleanEmptyTitle}>No workout picked</Text>
-      </View>
-      <View style={styles.hubPrimarySecondaryRow}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={onAddWorkout}
-          style={({ pressed }) => [
-            styles.hubPrimarySecondaryButton,
-            pressed ? styles.hubPrimarySecondaryButtonPressed : null,
-          ]}
-        >
-          <Ionicons color={theme.colors.textSecondary} name="add" size={15} />
-          <Text style={styles.hubPrimarySecondaryLabel}>Create</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          onPress={onOpenSavedList}
-          style={({ pressed }) => [
-            styles.hubPrimarySecondaryButton,
-            pressed ? styles.hubPrimarySecondaryButtonPressed : null,
-          ]}
-        >
-          <Ionicons color={theme.colors.textSecondary} name="folder-outline" size={15} />
-          <Text style={styles.hubPrimarySecondaryLabel}>Library</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          onPress={onOpenScheduleWorkout}
-          style={({ pressed }) => [
-            styles.hubPrimarySecondaryButton,
-            pressed ? styles.hubPrimarySecondaryButtonPressed : null,
-          ]}
-        >
-          <Ionicons color={theme.colors.textSecondary} name="calendar-outline" size={15} />
-          <Text style={styles.hubPrimarySecondaryLabel}>Schedule</Text>
-        </Pressable>
-      </View>
     </View>
   );
 }
@@ -1168,7 +1123,7 @@ function HubPrimaryActions({
                 pressed ? styles.hubPrimarySecondaryButtonPressed : null,
               ]}
             >
-              <Ionicons color={theme.colors.textSecondary} name={action.icon} size={15} />
+              <Ionicons color={theme.colors.textPrimary} name={action.icon} size={15} />
               <Text style={styles.hubPrimarySecondaryLabel}>{action.label}</Text>
             </Pressable>
           ))}
@@ -1388,6 +1343,12 @@ export function SavedWorkoutsScreen({
   });
 
   const showHubBottomPanel = true;
+
+  const hubBottomHasExtraContent =
+    (!isViewingToday && showSelectedDayEmptyCard) ||
+    scheduleLoadingCold ||
+    (Boolean(scheduledError) && scheduledWorkouts.length === 0) ||
+    Boolean(nextUpcomingWorkout);
 
   const showTodaySecondaryActions = useMemo(() => {
     if (activeWorkout) {
@@ -1618,15 +1579,7 @@ export function SavedWorkoutsScreen({
   );
 
   const hubQuickLinks = useMemo(() => {
-    const links: HubQuickLink[] = [
-      {
-        hasNotif: savedHasNotif,
-        iconName: "folder-outline",
-        label: "Library",
-        onPress: onOpenSavedList,
-        subtitle: "Saved workouts and past sessions",
-      },
-    ];
+    const links: HubQuickLink[] = [];
     if (onOpenProgress) {
       links.push({
         hasNotif: progressHasNotif,
@@ -1656,10 +1609,8 @@ export function SavedWorkoutsScreen({
     onBuildCustomProgram,
     onOpenProgress,
     onOpenRecovery,
-    onOpenSavedList,
     progressHasNotif,
     recoveryHasNotif,
-    savedHasNotif,
   ]);
 
   const showAssignedByCoach =
@@ -1669,6 +1620,11 @@ export function SavedWorkoutsScreen({
     !todayCompletedWorkout &&
     !activeWorkout &&
     isCoachingProgramWorkout(todayScheduledWorkout!);
+
+  // Nothing planned today and the suggestion was dismissed: the date header and
+  // the create/library/schedule actions merge into one card.
+  const showTodayCleanEmpty =
+    isViewingToday && showTodaySecondaryActions && hubSuggestionDismissed;
 
   return (
     <ScrollView
@@ -1740,72 +1696,143 @@ export function SavedWorkoutsScreen({
         ) : null}
 
         <View style={styles.calendarSection}>
-          <View style={styles.dateHeaderRow}>
-            <View style={styles.dateHeaderNumberWrap}>
-              <Text style={[styles.dateHeaderNumber, { color: accent }]}>
-                {selectedDateObject.getDate()}
-              </Text>
-            </View>
-            <View style={styles.dateHeaderInfo}>
-              <Text style={styles.dateHeaderWeekday}>
-                {MONTH_LABELS_LONG[selectedDateObject.getMonth()]}
-              </Text>
-              <Text
-                style={styles.dateHeaderStatus}
-                translate={false}
-              >
-                {WEEKDAY_LABELS_LONG[selectedDateObject.getDay()]}
-                {" · "}
-                {selectedDayStatusLabel}
-              </Text>
-            </View>
-            <View style={styles.dateHeaderActions}>
-              {!isViewingToday ? (
+          <View style={isViewingToday ? styles.dateEmptyMergedCard : null}>
+            <View style={styles.dateHeaderRow}>
+              <View style={styles.dateHeaderNumberWrap}>
+                <Text style={[styles.dateHeaderNumber, { color: accent }]}>
+                  {selectedDateObject.getDate()}
+                </Text>
+              </View>
+              <View style={styles.dateHeaderInfo}>
+                <Text style={styles.dateHeaderWeekday}>
+                  {MONTH_LABELS_LONG[selectedDateObject.getMonth()]}
+                </Text>
+                <Text
+                  style={styles.dateHeaderStatus}
+                  translate={false}
+                >
+                  {WEEKDAY_LABELS_LONG[selectedDateObject.getDay()]}
+                  {" · "}
+                  {selectedDayStatusLabel}
+                </Text>
+              </View>
+              <View style={styles.dateHeaderActions}>
+                {!isViewingToday ? (
+                  <Pressable
+                    accessibilityLabel="Go to today"
+                    accessibilityRole="button"
+                    hitSlop={6}
+                    onPress={handleGoToToday}
+                    style={({ pressed }) => [
+                      styles.todayButton,
+                      { borderColor: accent },
+                      pressed && styles.bentoPressed,
+                    ]}
+                  >
+                    <Text style={[styles.todayButtonText, { color: accent }]}>
+                      Today
+                    </Text>
+                  </Pressable>
+                ) : null}
                 <Pressable
-                  accessibilityLabel="Go to today"
                   accessibilityRole="button"
-                  hitSlop={6}
-                  onPress={handleGoToToday}
+                  accessibilityLabel="Schedule workout"
+                  hitSlop={10}
+                  onPress={() => onOpenScheduleWorkout(selectedDate)}
                   style={({ pressed }) => [
-                    styles.todayButton,
-                    { borderColor: accent },
-                    pressed && styles.bentoPressed,
+                    styles.dateHeaderIconButton,
+                    pressed ? styles.bentoPressed : null,
                   ]}
                 >
-                  <Text style={[styles.todayButtonText, { color: accent }]}>
-                    Today
-                  </Text>
+                  <Ionicons
+                    color={theme.colors.textPrimary}
+                    name="calendar-outline"
+                    size={22}
+                  />
                 </Pressable>
-              ) : null}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Schedule workout"
-                hitSlop={10}
-                onPress={() => onOpenScheduleWorkout(selectedDate)}
-                style={({ pressed }) => [
-                  styles.dateHeaderIconButton,
-                  pressed ? styles.bentoPressed : null,
-                ]}
-              >
-                <Ionicons
-                  color={theme.colors.textPrimary}
-                  name="calendar-outline"
-                  size={22}
-                />
-              </Pressable>
+              </View>
             </View>
-          </View>
 
-          {onOpenLeaderboard ? (
-            <LeaderboardRankBanner
-              accessToken={accessToken}
-              onPress={onOpenLeaderboard}
-              themeMode={themeMode}
-              userId={userId}
-            />
-          ) : null}
+            {isViewingToday && !showTodayCleanEmpty ? (
+              activeWorkout ? (
+                <ResumeWorkoutRow
+                  activeWorkout={activeWorkout}
+                  onDiscardWorkout={onDiscardWorkout}
+                  onEndWorkout={onEndWorkout}
+                  onPress={onResumeWorkout}
+                  onSwapQuickStart={onSwapQuickStart}
+                  onSwapWorkout={onSwapWorkout}
+                  recommendedQuickStart={recommendedQuickStart}
+                  savedWorkouts={importedWorkouts}
+                  scheduledWorkouts={scheduledWorkouts}
+                  theme={theme}
+                />
+              ) : (
+                <HubPrimaryActions
+                  assignedByCoachName={assignedByCoachName}
+                  onDiscardWorkout={onDiscardWorkout}
+                  onEndWorkout={onEndWorkout}
+                  onOpenOptions={
+                    showTodaySuggestionCard ? () => openSuggestionSheet("menu") : undefined
+                  }
+                  onPressPrimary={todayPrimaryAction.onPress}
+                  primaryAccessibilityLabel={todayPrimaryAction.accessibilityLabel}
+                  primaryEyebrow={todayPrimaryAction.eyebrow}
+                  primaryIcon={todayPrimaryAction.icon}
+                  primaryPulse={Boolean(todayPrimaryAction.pulse)}
+                  primarySubtitle={todayPrimaryAction.subtitle}
+                  primaryTitle={todayPrimaryAction.title}
+                  showAssignedByCoach={showAssignedByCoach}
+                  theme={theme}
+                />
+              )
+            ) : null}
+
+            {showTodayCleanEmpty ? (
+              <View style={styles.hubPrimarySecondaryRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={onAddWorkout}
+                  style={({ pressed }) => [
+                    styles.hubPrimarySecondaryButton,
+                    { backgroundColor: accent, borderColor: accent },
+                    pressed ? styles.hubPrimarySecondaryButtonPressed : null,
+                  ]}
+                >
+                  <Ionicons color="#1A0A02" name="add" size={15} />
+                  <Text style={styles.hubEmptyCreateLabel}>Create</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={onOpenSavedList}
+                  style={({ pressed }) => [
+                    styles.hubPrimarySecondaryButton,
+                    pressed ? styles.hubPrimarySecondaryButtonPressed : null,
+                  ]}
+                >
+                  <Ionicons
+                    color={theme.colors.textPrimary}
+                    name="folder-outline"
+                    size={15}
+                  />
+                  <Text style={styles.hubPrimarySecondaryLabel}>Library</Text>
+                </Pressable>
+              </View>
+            ) : null}
+          </View>
         </View>
       </View>
+
+      {onOpenLeaderboard ? (
+        <View style={styles.hubRankBannerBridge}>
+          <LeaderboardRankBanner
+            accessToken={accessToken}
+            onPress={onOpenLeaderboard}
+            themeMode={themeMode}
+            userId={userId}
+          />
+        </View>
+      ) : null}
 
       {completedWorkoutsError ? (
         <FeedbackCard
@@ -1816,50 +1843,6 @@ export function SavedWorkoutsScreen({
           theme={theme}
           title="Couldn't load workout history"
         />
-      ) : null}
-
-      {isViewingToday ? (
-        <View style={styles.hubNavBridge}>
-          {activeWorkout ? (
-            <ResumeWorkoutRow
-              activeWorkout={activeWorkout}
-              onDiscardWorkout={onDiscardWorkout}
-              onEndWorkout={onEndWorkout}
-              onPress={onResumeWorkout}
-              onSwapQuickStart={onSwapQuickStart}
-              onSwapWorkout={onSwapWorkout}
-              recommendedQuickStart={recommendedQuickStart}
-              savedWorkouts={importedWorkouts}
-              scheduledWorkouts={scheduledWorkouts}
-              theme={theme}
-            />
-          ) : showTodaySecondaryActions && hubSuggestionDismissed ? (
-            <TodayHubCleanEmpty
-              onAddWorkout={onAddWorkout}
-              onOpenSavedList={onOpenSavedList}
-              onOpenScheduleWorkout={() => onOpenScheduleWorkout()}
-              theme={theme}
-            />
-          ) : (
-            <HubPrimaryActions
-              assignedByCoachName={assignedByCoachName}
-              onDiscardWorkout={onDiscardWorkout}
-              onEndWorkout={onEndWorkout}
-              onOpenOptions={
-                showTodaySuggestionCard ? () => openSuggestionSheet("menu") : undefined
-              }
-              onPressPrimary={todayPrimaryAction.onPress}
-              primaryAccessibilityLabel={todayPrimaryAction.accessibilityLabel}
-              primaryEyebrow={todayPrimaryAction.eyebrow}
-              primaryIcon={todayPrimaryAction.icon}
-              primaryPulse={Boolean(todayPrimaryAction.pulse)}
-              primarySubtitle={todayPrimaryAction.subtitle}
-              primaryTitle={todayPrimaryAction.title}
-              showAssignedByCoach={showAssignedByCoach}
-              theme={theme}
-            />
-          )}
-        </View>
       ) : null}
 
       <WorkoutOptionsSheet
@@ -1889,7 +1872,11 @@ export function SavedWorkoutsScreen({
           ]}
         >
           <View style={styles.hubBottomPanelInner}>
-            <HubQuickLinksList links={hubQuickLinks} theme={theme} />
+            <HubQuickLinksList
+              fillAvailable={!hubBottomHasExtraContent}
+              links={hubQuickLinks}
+              theme={theme}
+            />
 
             {!isViewingToday && showSelectedDayEmptyCard ? (
               <View style={styles.dayHeroSection}>
@@ -1984,11 +1971,16 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 0,
       marginHorizontal: -20,
       paddingHorizontal: 20,
-      paddingTop: 12,
-      paddingBottom: 10,
+      paddingTop: 14,
+      paddingBottom: 18,
       borderBottomLeftRadius: 32,
       borderBottomRightRadius: 32,
-      backgroundColor: theme.colors.surface,
+      backgroundColor: theme.colors.hubShellTop,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.05)"
+          : "rgba(18, 18, 18, 0.06)",
       overflow: "hidden",
     },
     hubPublicLiveBanner: {
@@ -2184,33 +2176,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       minWidth: 0,
     },
 
-    cleanEmptyCard: {
+    // Date header + today's primary card / empty actions share one block.
+    dateEmptyMergedCard: {
       borderRadius: 18,
-      paddingHorizontal: 18,
-      paddingVertical: 22,
+      paddingHorizontal: 10,
+      paddingTop: 8,
+      paddingBottom: 14,
       backgroundColor: "transparent",
-      borderWidth: 1.5,
-      borderColor: theme.colors.borderSoft,
-      borderStyle: "dashed",
-      gap: 16,
-      alignItems: "flex-start",
-    },
-    cleanEmptyHeader: {
-      alignItems: "flex-start",
-      gap: 3,
-    },
-    cleanEmptySubtitle: {
-      color: theme.colors.textMuted,
-      fontSize: 13,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-    },
-    cleanEmptyTitle: {
-      color: theme.colors.textPrimary,
-      fontSize: 20,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.35,
+      gap: 18,
     },
     todayWorkoutCard: {
       borderRadius: 22,
@@ -2347,7 +2320,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingTop: 0,
       paddingBottom: 0,
     },
-    hubNavBridge: {
+    // Rank banner sits in the gap below the top shell.
+    hubRankBannerBridge: {
       marginTop: 12,
       marginBottom: 16,
       flexShrink: 0,
@@ -2367,18 +2341,26 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 6,
       borderRadius: 12,
       paddingVertical: 10,
-      backgroundColor: theme.colors.surface,
-      borderWidth: StyleSheet.hairlineWidth,
+      minHeight: 42,
+      borderWidth: 1.5,
+      backgroundColor:
+        theme.mode === "dark" ? "#111111" : theme.colors.surfaceMuted,
       borderColor: theme.colors.borderSoft,
     },
     hubPrimarySecondaryButtonPressed: {
       opacity: 0.82,
     },
-    hubPrimarySecondaryLabel: {
-      color: theme.colors.textSecondary,
+    hubEmptyCreateLabel: {
+      color: "#1A0A02",
       fontSize: 13,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
+      fontWeight: "800",
+    },
+    hubPrimarySecondaryLabel: {
+      color: theme.colors.textPrimary,
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
     },
     hubPrimaryCardShell: {
       position: "relative",
@@ -2483,14 +2465,18 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     hubQuickLinkRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 14,
-      paddingVertical: 16,
-      paddingHorizontal: 4,
+      gap: 16,
+      paddingVertical: 22,
+      paddingHorizontal: 6,
+    },
+    hubQuickLinkRowWrap: {
+      flex: 1,
+      justifyContent: "center",
     },
     hubQuickLinkIcon: {
-      width: 44,
-      height: 44,
-      borderRadius: 14,
+      width: 48,
+      height: 48,
+      borderRadius: 15,
       alignItems: "center",
       justifyContent: "center",
       flexShrink: 0,
@@ -2504,10 +2490,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderRadius: 5,
       backgroundColor: getBrandAccent(theme),
       borderWidth: 2,
-      borderColor: theme.colors.surface,
+      borderColor: theme.colors.hubShellTop,
     },
     hubBottomPanel: {
-      flexGrow: 0,
+      flexGrow: 1,
       flexShrink: 0,
       alignSelf: "stretch",
       marginHorizontal: -20,
@@ -2516,12 +2502,17 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderTopLeftRadius: 32,
       borderTopRightRadius: 32,
       overflow: "hidden",
-      backgroundColor: theme.colors.surface,
+      backgroundColor: theme.colors.hubShellTop,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.05)"
+          : "rgba(18, 18, 18, 0.05)",
       ...Platform.select({
         ios: {
           shadowColor: "#000",
           shadowOffset: { width: 0, height: -4 },
-          shadowOpacity: theme.mode === "dark" ? 0.35 : 0.08,
+          shadowOpacity: theme.mode === "dark" ? 0.28 : 0.06,
           shadowRadius: 16,
         },
         android: {
@@ -2530,15 +2521,16 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       }),
     },
     hubBottomPanelInner: {
-      gap: 14,
-      paddingBottom: 4,
+      flex: 1,
+      gap: 18,
+      paddingBottom: 8,
     },
     hubBottomSurfaceBleed: {
       flexGrow: 1,
       alignSelf: "stretch",
       marginHorizontal: -20,
       marginTop: -1,
-      backgroundColor: theme.colors.surface,
+      backgroundColor: theme.colors.hubShellTop,
     },
     hubAssignedByLabel: {
       color: theme.colors.textMuted,
@@ -2568,9 +2560,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 8,
     },
     hubLinksList: {
-      paddingTop: 6,
-      paddingBottom: 16,
-      paddingHorizontal: 2,
+      paddingTop: 10,
+      paddingBottom: 20,
+      paddingHorizontal: 4,
+    },
+    hubLinksListFill: {
+      flex: 1,
+      justifyContent: "space-evenly",
+      paddingTop: 16,
+      paddingBottom: 28,
     },
     hubIconRow: {
       flexDirection: "row",
@@ -2717,26 +2715,27 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     listRowTextBlock: {
       flex: 1,
-      gap: 3,
+      gap: 5,
     },
     listRowTitle: {
       color: theme.colors.textPrimary,
-      fontSize: 15,
+      fontSize: 16,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       letterSpacing: -0.3,
     },
     listRowSub: {
       color: theme.colors.textMuted,
-      fontSize: 12,
+      fontSize: 13,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
+      lineHeight: 18,
     },
     listRowDivider: {
       height: StyleSheet.hairlineWidth,
       backgroundColor: theme.colors.borderSoft,
-      marginLeft: 58,
-      marginRight: 4,
+      marginLeft: 62,
+      marginRight: 6,
     },
 
     dateHeaderRow: {
@@ -2980,9 +2979,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
 
     calendarSection: {
       gap: 0,
-      marginTop: 4,
-      paddingHorizontal: 2,
-      paddingBottom: 2,
+      marginTop: 6,
+      paddingHorizontal: 6,
+      paddingTop: 4,
+      paddingBottom: 6,
     },
     section: {
       gap: 12,

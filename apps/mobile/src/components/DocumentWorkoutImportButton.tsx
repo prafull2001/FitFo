@@ -41,6 +41,7 @@ interface DocumentWorkoutImportButtonProps {
   sublabel?: string;
   labelStyle?: StyleProp<TextStyle>;
   sublabelStyle?: StyleProp<TextStyle>;
+  variant?: "default" | "bento";
 }
 
 async function requestPhotoLibraryPermission(): Promise<boolean> {
@@ -64,13 +65,15 @@ export function DocumentWorkoutImportButton({
   sublabel = "Up to 5 screenshots, photos, or PDFs",
   labelStyle,
   sublabelStyle,
+  variant = "default",
 }: DocumentWorkoutImportButtonProps) {
   const theme = getTheme(themeMode);
   const { isPro, isProLoading, promptUpgrade } = useEntitlements();
   const importLocked = !isPro && !isProLoading;
   const importPending = isProLoading;
   const accent = theme.colors.primary;
-  const styles = createStyles(theme);
+  const isBento = variant === "bento";
+  const styles = createStyles(theme, isBento);
   const [isImporting, setIsImporting] = useState(false);
   const [pickerVisible, setPickerVisible] = useState(false);
 
@@ -205,7 +208,11 @@ export function DocumentWorkoutImportButton({
         {isImporting || importPending ? (
           <ActivityIndicator color={accent} size="small" />
         ) : (
-          <Ionicons color={accent} name="document-text-outline" size={18} />
+          <Ionicons
+            color={isBento ? theme.colors.textMuted : accent}
+            name="document-text-outline"
+            size={isBento ? 20 : 18}
+          />
         )}
       </View>
       <View style={styles.copy}>
@@ -229,37 +236,51 @@ export function DocumentWorkoutImportButton({
   );
 }
 
-const createStyles = (theme: ReturnType<typeof getTheme>) =>
+const createStyles = (theme: ReturnType<typeof getTheme>, isBento = false) =>
   StyleSheet.create({
     button: {
       alignItems: "center",
-      backgroundColor:
-        theme.mode === "dark" ? "rgba(255, 255, 255, 0.05)" : theme.colors.surfaceMuted,
-      borderColor: theme.colors.borderSoft,
-      borderRadius: 14,
-      borderStyle: "dashed",
-      borderWidth: 1,
+      backgroundColor: isBento
+        ? "transparent"
+        : theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.05)"
+          : theme.colors.surfaceMuted,
+      borderColor: isBento ? "transparent" : theme.colors.borderSoft,
+      borderRadius: isBento ? 0 : 14,
+      borderStyle: isBento ? "solid" : "dashed",
+      borderWidth: isBento ? 0 : 1,
       flexDirection: "row",
-      gap: 12,
-      minHeight: 64,
-      paddingHorizontal: 14,
-      paddingVertical: 12,
+      gap: isBento ? 12 : 12,
+      minHeight: isBento ? 56 : 64,
+      paddingHorizontal: isBento ? 14 : 14,
+      paddingVertical: isBento ? 12 : 12,
     },
     buttonDisabled: {
       opacity: 0.65,
     },
     buttonPressed: {
-      opacity: 0.9,
+      backgroundColor: isBento
+        ? theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.06)"
+          : "rgba(0, 0, 0, 0.04)"
+        : undefined,
+      opacity: isBento ? 1 : 0.9,
     },
-    iconWrap: {
-      alignItems: "center",
-      backgroundColor:
-        theme.mode === "dark" ? "rgba(255, 111, 34, 0.12)" : "rgba(255, 111, 34, 0.1)",
-      borderRadius: 12,
-      height: 40,
-      justifyContent: "center",
-      width: 40,
-    },
+    iconWrap: isBento
+      ? {
+          flexShrink: 0,
+        }
+      : {
+          alignItems: "center",
+          backgroundColor:
+            theme.mode === "dark"
+              ? "rgba(255, 111, 34, 0.12)"
+              : "rgba(255, 111, 34, 0.1)",
+          borderRadius: 12,
+          height: 40,
+          justifyContent: "center",
+          width: 40,
+        },
     copy: {
       flex: 1,
       gap: 2,

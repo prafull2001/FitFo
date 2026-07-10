@@ -24,7 +24,6 @@ import { ChallengesPanel } from "../components/challenges/ChallengesPanel";
 import { ChallengeDashboardModal } from "../components/challenges/ChallengeDashboardModal";
 import { FriendHubSheet } from "../components/friends/FriendHubSheet";
 import { getBrandAccent } from "../components/WorkoutCard";
-import { useFriendChallenges } from "../hooks/useFriendChallenges";
 import { useChallenges } from "../hooks/useChallenges";
 import { useFriendRequests } from "../hooks/useFriendRequests";
 import { useLeaderboard, refreshStreakLeaderboard } from "../hooks/useLeaderboard";
@@ -227,6 +226,23 @@ function displayName(entry: ProfileEntry): string {
   }
   const fullName = entry.full_name?.trim();
   return fullName || "Member";
+}
+
+/** Shorter list label when full_name would crowd the live row. */
+function compactDisplayName(entry: ProfileEntry): string {
+  const username = entry.username?.trim();
+  if (username) {
+    return `@${username.replace(/^@/, "")}`;
+  }
+  const fullName = entry.full_name?.trim();
+  if (!fullName) {
+    return "Member";
+  }
+  const parts = fullName.split(/\s+/).filter(Boolean);
+  if (parts.length <= 2) {
+    return fullName;
+  }
+  return `${parts[0]} ${parts[parts.length - 1]}`;
 }
 
 function initialsFor(entry: ProfileEntry): string {
@@ -440,6 +456,69 @@ function buildRankHeroContent(
   };
 }
 
+function buildFriendsRankHeroContent(
+  user: LeaderboardEntry | null,
+  allRanked: LeaderboardEntry[],
+  ownStreakDays: number,
+): {
+  title: string;
+  detail: string;
+  streakDays: number;
+  interactive: boolean;
+} {
+  const boardSize = allRanked.length;
+
+  if (!user || boardSize <= 1) {
+    return {
+      title: "No friends ranked yet",
+      detail: "Invite friends to start competing.",
+      streakDays: Math.max(0, ownStreakDays),
+      interactive: Boolean(user),
+    };
+  }
+
+  const title = `#${user.rank.toLocaleString()} of ${boardSize.toLocaleString()} friends`;
+
+  if (ownStreakDays <= 0) {
+    return {
+      title,
+      detail: "Train today to restart your streak.",
+      streakDays: 0,
+      interactive: true,
+    };
+  }
+
+  if (user.rank === 1) {
+    const challenger = entryByRank(allRanked, 2);
+    const cushion = challenger
+      ? ownStreakDays - challenger.current_streak_days
+      : 0;
+    return {
+      title,
+      detail:
+        challenger && cushion > 0
+          ? `${cushion} day${cushion === 1 ? "" : "s"} ahead of ${displayName(challenger)}.`
+          : "Keep training to hold the top spot.",
+      streakDays: ownStreakDays,
+      interactive: true,
+    };
+  }
+
+  const above = entryByRank(allRanked, user.rank - 1);
+  const gapToAbove = above
+    ? Math.max(0, above.current_streak_days - ownStreakDays)
+    : 0;
+  return {
+    title,
+    detail:
+      above && gapToAbove > 0
+        ? `${gapToAbove} day${gapToAbove === 1 ? "" : "s"} behind ${displayName(above)}.`
+        : "Keep your streak alive to climb.",
+    streakDays: ownStreakDays,
+    interactive: true,
+  };
+}
+
 function competitiveHeadline(
   user: LeaderboardEntry,
   allRanked: LeaderboardEntry[],
@@ -448,8 +527,8 @@ function competitiveHeadline(
   const streak = ownStreakDays;
   if (streak <= 0) {
     return {
-      title: "Start your streak today",
-      detail: "Complete a workout to join the board.",
+      title: formatRankLabel(user.rank),
+      detail: "Train today to restart your streak.",
     };
   }
 
@@ -652,16 +731,12 @@ function LiveBadge({ paused = false }: { paused?: boolean }) {
     return () => animation.stop();
   }, [paused, pulse]);
 
-  const liveColor = paused ? "#94A3B8" : LIVE_COLOR;
-
   return (
     <View
       style={[
         badgeStyles.liveWrap,
         {
-          backgroundColor: paused
-            ? "rgba(148, 163, 184, 0.18)"
-            : "rgba(34, 197, 94, 0.16)",
+          backgroundColor: paused ? "rgba(148, 163, 184, 0.18)" : LIVE_COLOR,
         },
       ]}
     >
@@ -669,7 +744,7 @@ function LiveBadge({ paused = false }: { paused?: boolean }) {
         style={[
           badgeStyles.liveDot,
           {
-            backgroundColor: liveColor,
+            backgroundColor: paused ? "#94A3B8" : "#FFFFFF",
             opacity: paused ? 1 : pulse,
           },
         ]}
@@ -678,7 +753,7 @@ function LiveBadge({ paused = false }: { paused?: boolean }) {
         style={[
           badgeStyles.liveLabel,
           {
-            color: liveColor,
+            color: paused ? "#94A3B8" : "#FFFFFF",
             opacity: paused ? 1 : pulse,
           },
         ]}
@@ -696,14 +771,12 @@ function LeaderboardToolbar({
   onScopeChange,
   onModeChange,
   theme,
-  accent,
 }: {
   scope: LeaderboardScope;
   mode: LeaderboardMode;
   onScopeChange: (scope: LeaderboardScope) => void;
   onModeChange: (mode: LeaderboardMode) => void;
   theme: ReturnType<typeof getTheme>;
-  accent: string;
 }) {
   const styles = createStyles(theme);
   const scopeTabs: {
@@ -717,7 +790,6 @@ function LeaderboardToolbar({
   const modeTabs: { key: LeaderboardMode; label: string }[] = [
     { key: "streak", label: "Streak" },
     { key: "live", label: "Live" },
-    { key: "challenges", label: "Challenges" },
   ];
 
   return (
@@ -734,14 +806,14 @@ function LeaderboardToolbar({
               onPress={() => onScopeChange(tab.key)}
               style={({ pressed }) => [
                 styles.scopeTab,
-                active ? [styles.scopeTabActive, { borderColor: accent }] : null,
+                active ? styles.scopeTabActive : null,
                 pressed ? styles.pressed : null,
               ]}
             >
               <Ionicons
                 color={active ? theme.colors.textPrimary : theme.colors.textMuted}
                 name={tab.icon}
-                size={17}
+                size={16}
               />
             </Pressable>
           );
@@ -759,7 +831,7 @@ function LeaderboardToolbar({
                 onPress={() => onModeChange(tab.key)}
                 style={({ pressed }) => [
                   styles.modeTab,
-                  active ? [styles.modeTabActive, { borderColor: accent }] : null,
+                  active ? styles.modeTabActive : null,
                   pressed ? styles.pressed : null,
                 ]}
               >
@@ -767,7 +839,7 @@ function LeaderboardToolbar({
                   numberOfLines={1}
                   style={[
                     styles.modeTabLabel,
-                    active ? { color: theme.colors.textPrimary } : null,
+                    active ? styles.modeTabLabelActive : null,
                   ]}
                 >
                   {tab.label}
@@ -798,7 +870,7 @@ function LiveLeaderboardVisibilityRow({
       <View style={styles.liveVisibilityCopy}>
         <Text style={styles.liveVisibilityTitle}>Show on live board</Text>
         <Text style={styles.liveVisibilityBody}>
-          Appear on the global live workout tab while training.
+          Others can see you while training.
         </Text>
       </View>
       <Switch
@@ -839,6 +911,7 @@ const badgeStyles = StyleSheet.create({
     alignItems: "center",
     borderRadius: 999,
     flexDirection: "row",
+    flexShrink: 0,
     gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 4,
@@ -972,7 +1045,13 @@ function liveDetailLine(entry: LiveWorkoutLeaderboardEntry): string {
     entry.total_set_count && entry.total_set_count > 0
       ? `${entry.completed_set_count ?? 0}/${entry.total_set_count} sets`
       : null;
-  return [entry.workout_title, elapsed, sets].filter(Boolean).join(" · ");
+  const title = entry.workout_title?.trim();
+  const genericTitle =
+    !title || title.toLowerCase() === "workout" || title.toLowerCase() === "training";
+  if (genericTitle) {
+    return [elapsed, sets].filter(Boolean).join(" · ");
+  }
+  return [title, elapsed, sets].filter(Boolean).join(" · ");
 }
 
 function LiveLeaderboardRow({
@@ -1005,19 +1084,17 @@ function LiveLeaderboardRow({
       </Text>
       <Avatar entry={entry} size={40} theme={theme} />
       <View style={styles.rowInfo}>
-        <View style={styles.rowTitleLine}>
-          <Text numberOfLines={1} style={styles.rowName} translate={false}>
-            {displayName(entry)}
-            {entry.is_current_user ? " · You" : ""}
-          </Text>
-          <LiveBadge paused={entry.is_paused} />
-        </View>
-        <Text numberOfLines={2} style={styles.rowDetail} translate={false}>
+        <Text numberOfLines={1} style={styles.rowName} translate={false}>
+          {compactDisplayName(entry)}
+          {entry.is_current_user ? " · You" : ""}
+        </Text>
+        <Text numberOfLines={1} style={styles.rowDetail} translate={false}>
           {liveDetailLine(entry)}
         </Text>
       </View>
+      <LiveBadge paused={entry.is_paused} />
       <Ionicons
-        color={theme.colors.textMuted}
+        color={theme.mode === "dark" ? "rgba(255, 255, 255, 0.52)" : theme.colors.textMuted}
         name="chevron-forward"
         size={16}
       />
@@ -1385,19 +1462,6 @@ export function LeaderboardScreen({
     [incoming],
   );
   const {
-    challenges,
-    sentCount,
-    sentLimit,
-    canSendMore,
-    isLoading: challengesLoading,
-    error: challengesError,
-    isMutating: challengesMutating,
-    refresh: refreshChallenges,
-    createChallenge,
-    acceptChallenge,
-    declineChallenge,
-  } = useFriendChallenges(accessToken);
-  const {
     challenges: socialChallenges,
     hostedCount: challengeHostedCount,
     createLimit: challengeCreateLimit,
@@ -1469,18 +1533,21 @@ export function LeaderboardScreen({
   );
   const rankHero = useMemo(
     () =>
-      buildRankHeroContent(
-        currentUser,
-        allRanked,
-        topEntries,
-        ownStreakDays,
-        completedWorkouts.length,
-      ),
+      scope === "friends"
+        ? buildFriendsRankHeroContent(currentUser, allRanked, ownStreakDays)
+        : buildRankHeroContent(
+            currentUser,
+            allRanked,
+            topEntries,
+            ownStreakDays,
+            completedWorkouts.length,
+          ),
     [
       allRanked,
       completedWorkouts.length,
       currentUser,
       ownStreakDays,
+      scope,
       topEntries,
     ],
   );
@@ -1757,7 +1824,6 @@ export function LeaderboardScreen({
       </View>
 
       <LeaderboardToolbar
-        accent={accent}
         mode={mode}
         onModeChange={setMode}
         onScopeChange={setScope}
@@ -1823,11 +1889,13 @@ export function LeaderboardScreen({
                   {rankHero.detail}
                 </Text>
               </View>
-              <StreakBadge
-                accent={accent}
-                days={rankHero.streakDays}
-                large
-              />
+              {rankHero.streakDays > 0 ? (
+                <StreakBadge
+                  accent={accent}
+                  days={rankHero.streakDays}
+                  large
+                />
+              ) : null}
             </View>
           </Pressable>
         ) : (
@@ -1869,19 +1937,19 @@ export function LeaderboardScreen({
                 refreshFriendsBoard();
                 refreshRequests();
                 refreshFriends();
-                void refreshChallenges();
+                void refreshSocialChallenges();
               }}
               refreshing={friendsBoardLoading}
               tintColor={accent}
             />
-          ) : mode !== "challenges" ? (
+          ) : (
           <RefreshControl
             colors={[accent]}
             onRefresh={refresh}
             refreshing={false}
             tintColor={accent}
           />
-          ) : undefined
+          )
         }
         showsVerticalScrollIndicator={false}
         style={styles.scroll}
@@ -1975,30 +2043,35 @@ export function LeaderboardScreen({
               <Text style={styles.footNote}>
                 Friends leaderboard ranks everyone you are connected with.
               </Text>
-              <ChallengesPanel
-                canCreate={canCreateChallenge}
-                challenges={socialChallenges}
-                createLimit={challengeCreateLimit}
-                error={socialChallengesError}
-                hostedCount={challengeHostedCount}
-                isLoading={socialChallengesLoading}
-                isMutating={socialChallengesMutating}
-                onAccept={(challengeId) => {
-                  void acceptSocialChallenge(challengeId);
-                }}
-                onCreatePress={() => setCreateChallengeVisible(true)}
-                onDecline={(challengeId) => {
-                  void declineSocialChallenge(challengeId);
-                }}
-                onOpenChallenge={(challengeId) =>
-                  setDashboardChallengeId(challengeId)
-                }
-                onRefresh={() => {
-                  void refreshSocialChallenges();
-                }}
-                themeMode={themeMode}
-                viewerUserId={userId}
-              />
+              <View style={styles.challengesSection}>
+                <ChallengesPanel
+                  canCreate={canCreateChallenge}
+                  challenges={socialChallenges}
+                  createLimit={challengeCreateLimit}
+                  error={socialChallengesError}
+                  hostedCount={challengeHostedCount}
+                  isLoading={socialChallengesLoading}
+                  isMutating={socialChallengesMutating}
+                  onAccept={(challengeId) => {
+                    void acceptSocialChallenge(challengeId);
+                  }}
+                  onCreatePress={() => {
+                    setChallengeFriendId(null);
+                    setCreateChallengeVisible(true);
+                  }}
+                  onDecline={(challengeId) => {
+                    void declineSocialChallenge(challengeId);
+                  }}
+                  onOpenChallenge={(challengeId) =>
+                    setDashboardChallengeId(challengeId)
+                  }
+                  onRefresh={() => {
+                    void refreshSocialChallenges();
+                  }}
+                  themeMode={themeMode}
+                  viewerUserId={userId}
+                />
+              </View>
             </>
           )
         ) : isLoading ? (
@@ -2027,31 +2100,6 @@ export function LeaderboardScreen({
               <Text style={styles.retryLabel}>Try again</Text>
             </Pressable>
           </View>
-        ) : scope === "global" && mode === "challenges" ? (
-          <ChallengesPanel
-            canCreate={canCreateChallenge}
-            challenges={socialChallenges}
-            createLimit={challengeCreateLimit}
-            error={socialChallengesError}
-            hostedCount={challengeHostedCount}
-            isLoading={socialChallengesLoading}
-            isMutating={socialChallengesMutating}
-            onAccept={(challengeId) => {
-              void acceptSocialChallenge(challengeId);
-            }}
-            onCreatePress={() => setCreateChallengeVisible(true)}
-            onDecline={(challengeId) => {
-              void declineSocialChallenge(challengeId);
-            }}
-            onOpenChallenge={(challengeId) =>
-              setDashboardChallengeId(challengeId)
-            }
-            onRefresh={() => {
-              void refreshSocialChallenges();
-            }}
-            themeMode={themeMode}
-            viewerUserId={userId}
-          />
         ) : scope === "global" && mode === "live" ? (
           liveEntries.length === 0 ? (
             <View style={styles.stateWrap}>
@@ -2233,6 +2281,7 @@ export function LeaderboardScreen({
         onSubmit={async (body) => {
           await createSocialChallenge(body);
         }}
+        preselectedFriendId={challengeFriendId}
         themeMode={themeMode}
         visible={createChallengeVisible}
       />
@@ -2413,47 +2462,50 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       paddingHorizontal: 20,
     },
     scopeGroup: {
+      backgroundColor: theme.colors.surface,
+      borderRadius: 999,
       flexDirection: "row",
       flexShrink: 0,
-      gap: 6,
+      padding: 3,
     },
     scopeTab: {
       alignItems: "center",
-      borderColor: theme.colors.borderSoft,
       borderRadius: 999,
-      borderWidth: 1,
-      height: 34,
+      height: 30,
       justifyContent: "center",
       width: 34,
     },
     scopeTabActive: {
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1.5,
+      backgroundColor: theme.colors.surfaceStrong,
     },
     modeGroup: {
+      backgroundColor: theme.colors.surface,
+      borderRadius: 999,
       flex: 1,
       flexDirection: "row",
-      gap: 6,
       minWidth: 0,
+      padding: 3,
     },
     modeTab: {
-      borderColor: theme.colors.borderSoft,
+      alignItems: "center",
       borderRadius: 999,
-      borderWidth: 1,
       flex: 1,
+      justifyContent: "center",
       minWidth: 0,
       paddingHorizontal: 8,
-      paddingVertical: 7,
+      paddingVertical: 6,
     },
     modeTabActive: {
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1.5,
+      backgroundColor: theme.colors.surfaceStrong,
     },
     modeTabLabel: {
       color: theme.colors.textMuted,
       fontFamily: F.medium,
       fontSize: 12,
       textAlign: "center",
+    },
+    modeTabLabelActive: {
+      color: theme.colors.textPrimary,
     },
     liveVisibilityRow: {
       alignItems: "center",
@@ -2525,8 +2577,8 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       paddingVertical: 12,
     },
     heroCardPinned: {
-      marginHorizontal: 16,
-      marginBottom: 8,
+      marginHorizontal: 20,
+      marginBottom: 12,
     },
     heroCopy: {
       flex: 1,
@@ -2626,6 +2678,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     rowName: {
       color: theme.colors.textPrimary,
+      flexShrink: 1,
       fontFamily: F.medium,
       fontSize: 15,
     },
@@ -2638,6 +2691,9 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     pinnedSection: {
       marginTop: 16,
       gap: 8,
+    },
+    challengesSection: {
+      marginTop: 28,
     },
     pinnedLabel: {
       color: theme.colors.textMuted,

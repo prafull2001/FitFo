@@ -3,32 +3,10 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
+import { resolveCurrentUserLeaderboardEntry } from "../lib/leaderboardCurrentUser";
 import { useLeaderboard } from "../hooks/useLeaderboard";
 import { getTheme, type ThemeMode } from "../theme";
 import type { LeaderboardEntry, LeaderboardResponse } from "../types";
-
-function resolveCurrentUserEntry(
-  data: LeaderboardResponse | null,
-  userId?: string | null,
-): LeaderboardEntry | null {
-  if (!data) {
-    return null;
-  }
-  if (userId) {
-    const matched = data.entries.find((entry) => entry.user_id === userId);
-    if (matched) {
-      return matched;
-    }
-    if (data.current_user_entry?.user_id === userId) {
-      return data.current_user_entry;
-    }
-  }
-  return (
-    data.entries.find((entry) => entry.is_current_user) ??
-    data.current_user_entry ??
-    null
-  );
-}
 
 function formatRankLabel(entry: LeaderboardEntry | null, isLoading: boolean): string {
   if (isLoading) {
@@ -69,7 +47,8 @@ export function LeaderboardRankBanner({
   const { data, isLoading } = useLeaderboard(accessToken, "streak");
 
   const entry = useMemo(
-    () => resolveCurrentUserEntry(data as LeaderboardResponse | null, userId),
+    () =>
+      resolveCurrentUserLeaderboardEntry(data as LeaderboardResponse | null, userId),
     [data, userId],
   );
   const rankLabel = formatRankLabel(entry, isLoading);
@@ -87,14 +66,6 @@ export function LeaderboardRankBanner({
       onPress={onPress}
       style={({ pressed }) => [styles.banner, pressed ? styles.bannerPressed : null]}
     >
-      <View style={styles.iconWrap}>
-        <Ionicons
-          color={theme.mode === "dark" ? "#150803" : "#FFFFFF"}
-          name="flame"
-          size={20}
-        />
-      </View>
-
       <View style={styles.copy}>
         <Text style={styles.eyebrow}>Your FitFo rank</Text>
         {isLoading ? (
@@ -136,15 +107,6 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     bannerPressed: {
       opacity: 0.9,
       transform: [{ scale: 0.992 }],
-    },
-    iconWrap: {
-      width: 40,
-      height: 40,
-      borderRadius: 12,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: theme.colors.primary,
-      ...theme.shadows.primary,
     },
     copy: {
       flex: 1,

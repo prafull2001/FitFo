@@ -575,13 +575,13 @@ function makeStyles(theme: ReturnType<typeof getTheme>) {
     warnBox: {
       borderRadius: 12,
       borderWidth: 1,
-      borderColor: "rgba(245,158,11,0.3)",
-      backgroundColor: "rgba(245,158,11,0.1)",
+      borderColor: "rgba(239,68,68,0.35)",
+      backgroundColor: "rgba(239,68,68,0.1)",
       padding: 10,
       gap: 3,
     },
-    warnLabel: { color: "#FBBF24", fontFamily: F.bold, fontSize: 10.5, letterSpacing: 0.6 },
-    warnBody: { color: "#FDE68A", fontFamily: F.medium, fontSize: 13, lineHeight: 18 },
+    warnLabel: { color: "#FCA5A5", fontFamily: F.bold, fontSize: 10.5, letterSpacing: 0.6 },
+    warnBody: { color: "#FECACA", fontFamily: F.medium, fontSize: 13, lineHeight: 18 },
     inputWrap: { position: "relative" },
     input: {
       minHeight: 96,
