@@ -47,6 +47,7 @@ type PreviewState =
   | { status: "found"; coach: NonNullable<CoachClaimPreview["coach"]> }
   | { status: "notfound" }
   | { status: "claimed" }
+  | { status: "lapsed" }
   | { status: "error" };
 
 /** Access codes are uppercase, no spaces/dashes (e.g. "ABCD2345"). */
@@ -78,6 +79,9 @@ async function resolvePreview(
     if (res.already_claimed_by_me) {
       return { status: "claimed" };
     }
+    if (res.claim_lapsed) {
+      return { status: "lapsed" };
+    }
     if (res.coach) {
       return { status: "found", coach: res.coach };
     }
@@ -92,6 +96,9 @@ async function resolvePreview(
     const launch = await previewLaunchCommunityCode(accessToken, code);
     if (launch.already_claimed_by_me) {
       return { status: "claimed" };
+    }
+    if (launch.claim_lapsed) {
+      return { status: "lapsed" };
     }
     const coach = launch.coach ?? {
       id: "launch-community",
@@ -205,6 +212,9 @@ export function JoinCommunityScreen({
     }
     if (preview.status === "claimed") {
       return "You're already in this community.";
+    }
+    if (preview.status === "lapsed") {
+      return "Your access to this community has lapsed. Resubscribe to rejoin.";
     }
     if (preview.status === "notfound") {
       return "We couldn't find that code. Double-check what your coach sent.";
@@ -337,7 +347,9 @@ export function JoinCommunityScreen({
               style={[
                 styles.hint,
                 preview.status === "claimed" && styles.hintValid,
-                (preview.status === "notfound" || preview.status === "error") &&
+                (preview.status === "notfound" ||
+                  preview.status === "error" ||
+                  preview.status === "lapsed") &&
                   styles.hintError,
               ]}
             >

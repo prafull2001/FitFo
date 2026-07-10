@@ -2694,6 +2694,8 @@ export interface CoachClaimPreview {
     bio: string | null;
   } | null;
   already_claimed_by_me: boolean;
+  /** Redeemed by me before, but access has since lapsed (cancelled). */
+  claim_lapsed?: boolean;
   status: string | null;
 }
 
@@ -2716,6 +2718,8 @@ export interface LaunchCommunityPreview {
   coach: CoachClaimPreview["coach"];
   community_name: string;
   already_claimed_by_me: boolean;
+  /** Redeemed by me before, but access has since lapsed (cancelled). */
+  claim_lapsed?: boolean;
 }
 
 /**

@@ -552,6 +552,35 @@ def _launch_profile_still_claimed(profile_id: str) -> bool:
         return False
 
 
+def _launch_access_active(profile_id: str) -> bool:
+    """True when the profile still holds an ACTIVE launch coaching entitlement.
+
+    ``access_active`` is flipped off by the Stripe cancellation webhook, so a
+    member who cancelled reads False here even though their code-redemption stamp
+    on the lead survives. Scoped to the launch owner coach so being active in a
+    DIFFERENT community never counts as being in the launch community — that's
+    what lets one person hold codes for multiple subscriptions independently.
+    """
+    pid = str(profile_id or "").strip()
+    if not pid:
+        return False
+    try:
+        spec = LAUNCH_COACHES[0]
+        coach_id = _find_coach_id(handle=spec["handle"], email=spec["email"])
+        query = (
+            get_coaching_supabase()
+            .table("coaching_entitlements")
+            .select("id")
+            .eq("profile_id", pid)
+            .eq("access_active", True)
+        )
+        if coach_id:
+            query = query.eq("coach_id", coach_id)
+        return bool((query.limit(1).execute().data) or [])
+    except Exception:
+        return False
+
+
 def release_launch_redemption_for_profile(profile_id: str) -> None:
     """Clear launch-code redemption so a deleted member can redeem again."""
     pid = (profile_id or "").strip()
@@ -1238,7 +1267,14 @@ def preview_code(*, code: str, profile_id: str) -> Dict[str, Any]:
 
     already = lead.get("code_redeemed_at")
     redeemed_profile_id = str(lead.get("redeemed_profile_id") or "")
-    already_mine = bool(already) and redeemed_profile_id == profile_id
+    redeemed_by_me = bool(already) and redeemed_profile_id == profile_id
+    # "Already in this community" only when they redeemed this code AND still hold
+    # active launch access. A cancelled member (access_active off) is "lapsed",
+    # not in — so we don't falsely claim membership, while their redemption stamp
+    # is left untouched (no billing change here; redeem_code owns that).
+    has_access = redeemed_by_me and _launch_access_active(profile_id)
+    already_mine = has_access
+    claim_lapsed = redeemed_by_me and not has_access
     if (
         already
         and redeemed_profile_id not in ("", profile_id)
@@ -1251,6 +1287,7 @@ def preview_code(*, code: str, profile_id: str) -> Dict[str, Any]:
         "coach": get_launch_owner_coach(),
         "community_name": LAUNCH_COMMUNITY_NAME,
         "already_claimed_by_me": already_mine,
+        "claim_lapsed": claim_lapsed,
         "paid": paid,
         "checkout_url": None if paid else launch_checkout_url_for_lead(lead),
     }

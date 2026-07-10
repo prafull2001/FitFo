@@ -1270,8 +1270,15 @@ def preview_claim_code(profile_id: str, code: str) -> Dict[str, Any]:
     entitlement = ent[0]
 
     existing_profile = entitlement.get("profile_id")
-    already_mine = bool(existing_profile) and existing_profile == profile_id
-    if existing_profile and not already_mine:
+    redeemed_by_me = bool(existing_profile) and existing_profile == profile_id
+    # "Already in" only when the entitlement is mine AND still active. A cancelled
+    # entitlement (access_active off) reads as "lapsed" so the user isn't falsely
+    # told they're a member. Scoped to this specific entitlement, so a lapsed
+    # claim never blocks a different code for another coach/community.
+    access_active = bool(entitlement.get("access_active"))
+    already_mine = redeemed_by_me and access_active
+    claim_lapsed = redeemed_by_me and not access_active
+    if existing_profile and not redeemed_by_me:
         other = None
         try:
             from app.services.supabase_db import get_profile_by_id
@@ -1285,6 +1292,7 @@ def preview_claim_code(profile_id: str, code: str) -> Dict[str, Any]:
     return {
         "coach": _coach_public(entitlement.get("coach_id")),
         "already_claimed_by_me": already_mine,
+        "claim_lapsed": claim_lapsed,
         "status": entitlement.get("status"),
     }
 
