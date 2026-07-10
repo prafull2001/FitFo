@@ -1295,6 +1295,7 @@ export function SavedWorkoutDetailScreen({
         excludeNames={existingExerciseNames}
         themeMode={themeMode}
         userId={userId}
+        accessToken={accessToken}
       />
 
       <WorkoutDetailsEditModal

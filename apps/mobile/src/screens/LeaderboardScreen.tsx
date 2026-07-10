@@ -32,7 +32,7 @@ import { formatElapsedDuration } from "../lib/activeWorkoutPresence";
 import { resolvePublicAvatarUrl } from "../lib/avatarUrl";
 import { useFriends } from "../hooks/useFriends";
 import { F } from "../lib/fonts";
-import { getStreakDays } from "../lib/stats";
+import { useCurrentUserStreak } from "../hooks/useCurrentUserStreak";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
   CompletedWorkoutRecord,
@@ -1548,11 +1548,10 @@ export function LeaderboardScreen({
   const showPinnedUser =
     pinnedUser &&
     !topEntries.some((entry) => entry.user_id === pinnedUser.user_id);
-  // Server streak (rank basis) is the source of truth; fall back to the
-  // on-device value only until the board loads / when the user isn't ranked.
-  const ownStreakDays = useMemo(
-    () => currentUser?.current_streak_days ?? getStreakDays(completedWorkouts),
-    [currentUser, completedWorkouts],
+  const { streakDays: ownStreakDays } = useCurrentUserStreak(
+    accessToken,
+    completedWorkouts,
+    userId,
   );
   const rankHero = useMemo(
     () =>
@@ -1640,7 +1639,7 @@ export function LeaderboardScreen({
     return () => {
       cancelled = true;
     };
-  }, [accessToken, scope, friends.length, incoming.length]);
+  }, [accessToken, scope, friends.length, incoming.length, streakMeta]);
 
   const refreshFriendsBoard = useCallback(() => {
     if (!accessToken || scope !== "friends") {

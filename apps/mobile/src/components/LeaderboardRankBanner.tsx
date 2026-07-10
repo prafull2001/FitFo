@@ -3,10 +3,11 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
-import { resolveCurrentUserLeaderboardEntry } from "../lib/leaderboardCurrentUser";
+import { useCurrentUserStreak } from "../hooks/useCurrentUserStreak";
 import { useLeaderboard } from "../hooks/useLeaderboard";
+import { resolveCurrentUserLeaderboardEntry } from "../lib/leaderboardCurrentUser";
 import { getTheme, type ThemeMode } from "../theme";
-import type { LeaderboardEntry, LeaderboardResponse } from "../types";
+import type { CompletedWorkoutRecord, LeaderboardEntry, LeaderboardResponse } from "../types";
 
 function formatRankLabel(entry: LeaderboardEntry | null, isLoading: boolean): string {
   if (isLoading) {
@@ -18,19 +19,22 @@ function formatRankLabel(entry: LeaderboardEntry | null, isLoading: boolean): st
   return `#${entry.rank.toLocaleString()}`;
 }
 
-function formatStreakDetail(entry: LeaderboardEntry | null, isLoading: boolean): string | null {
-  if (isLoading || !entry) {
+function formatStreakDetail(
+  streakDays: number,
+  isLoading: boolean,
+): string | null {
+  if (isLoading) {
     return null;
   }
-  const days = entry.current_streak_days;
-  if (days > 0) {
-    return `${days}-day streak`;
+  if (streakDays > 0) {
+    return `${streakDays}-day streak`;
   }
   return null;
 }
 
 interface LeaderboardRankBannerProps {
   accessToken?: string | null;
+  completedWorkouts?: CompletedWorkoutRecord[];
   onPress: () => void;
   themeMode?: ThemeMode;
   userId?: string | null;
@@ -38,21 +42,28 @@ interface LeaderboardRankBannerProps {
 
 export function LeaderboardRankBanner({
   accessToken = null,
+  completedWorkouts = [],
   onPress,
   themeMode = "dark",
   userId = null,
 }: LeaderboardRankBannerProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
-  const { data, isLoading } = useLeaderboard(accessToken, "streak");
+  const { data, isLoading: rankLoading } = useLeaderboard(accessToken, "streak");
+  const { streakDays, isLoading: streakLoading } = useCurrentUserStreak(
+    accessToken,
+    completedWorkouts,
+    userId,
+  );
 
   const entry = useMemo(
     () =>
       resolveCurrentUserLeaderboardEntry(data as LeaderboardResponse | null, userId),
     [data, userId],
   );
-  const rankLabel = formatRankLabel(entry, isLoading);
-  const streakDetail = formatStreakDetail(entry, isLoading);
+  const isLoading = rankLoading || streakLoading;
+  const rankLabel = formatRankLabel(entry, rankLoading);
+  const streakDetail = formatStreakDetail(streakDays, isLoading);
 
   return (
     <Pressable

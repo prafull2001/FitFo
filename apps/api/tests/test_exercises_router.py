@@ -154,6 +154,50 @@ class ExercisesRouterTests(unittest.TestCase):
         self.assertEqual(body["common_mistakes"], ["Rushing the stretch."])
         self.assertEqual(body["about"], "A seated chest fly machine.")
 
+    def test_get_exercise_enriches_form_guide_when_media_exists_without_copy(self):
+        row = _fake_rows(1)[0]
+        row.update({
+            "id": "lat_pulldown",
+            "name": "Lat Pulldown",
+            "poster_url": "https://example.r2.dev/movekit/v1/posters/lat-pulldown.webp",
+            "animation_url": None,
+            "benefits": [],
+            "step_instructions": [],
+            "common_mistakes": [],
+            "about": None,
+            "media_match_quality": "exact",
+        })
+        source_row = _fake_rows(1)[0]
+        source_row.update({
+            "id": "wide_grip_lat_pulldown",
+            "name": "Wide-Grip Lat Pulldown",
+            "benefits": ["Builds back width."],
+            "step_instructions": [{"step": 1, "text": "Drive elbows down to your sides."}],
+            "common_mistakes": ["Leaning too far back."],
+            "about": "A vertical pull for the lats.",
+        })
+        resolver = MagicMock()
+        resolver.find_form_guide_source_exercise.return_value = "wide_grip_lat_pulldown"
+        with (
+            self._patch_get(row),
+            patch("app.routers.exercises.get_resolver", return_value=resolver),
+            patch(
+                "app.routers.exercises.exercise_catalog_db.get_exercise_by_id",
+                return_value=source_row,
+            ),
+        ):
+            resp = self.client.get("/exercises/lat_pulldown")
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["poster_url"], row["poster_url"])
+        self.assertEqual(body["benefits"], ["Builds back width."])
+        self.assertEqual(
+            body["step_instructions"],
+            [{"step": 1, "text": "Drive elbows down to your sides."}],
+        )
+        resolver.get_video_for_exercise.assert_not_called()
+
     def test_get_exercise_upgrades_inexact_direct_media(self):
         row = _fake_rows(1)[0]
         row.update({

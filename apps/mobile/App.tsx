@@ -251,7 +251,6 @@ import {
 } from "./src/lib/scheduleTime";
 import {
   getNextUpcomingScheduledWorkout,
-  getStreakDays,
   type NextSessionSummary,
 } from "./src/lib/stats";
 import { humanizeIngestError } from "./src/lib/ingestErrors";
@@ -493,7 +492,8 @@ import {
 import { SavedLibraryScreen } from "./src/screens/SavedLibraryScreen";
 import { SavedWorkoutsScreen } from "./src/screens/SavedWorkoutsScreen";
 import { LeaderboardScreen } from "./src/screens/LeaderboardScreen";
-import { refreshLeaderboardCaches, refreshStreakLeaderboard } from "./src/hooks/useLeaderboard";
+import { refreshLeaderboardCaches, refreshStreakLeaderboard, getCachedLeaderboard } from "./src/hooks/useLeaderboard";
+import { resolveCurrentUserStreakDays } from "./src/lib/currentUserStreak";
 import { refetchCoachingCoaches } from "./src/hooks/useCoachingCoaches";
 import { CreatorWorkoutsScreen } from "./src/screens/CreatorWorkoutsScreen";
 import { CreatorWorkoutLibraryScreen } from "./src/screens/CreatorWorkoutLibraryScreen";
@@ -535,6 +535,7 @@ import type {
   WorkoutPlan,
   CoachingClientMe,
   CoachingIntakeSubmission,
+  LeaderboardResponse,
 } from "./src/types";
 
 // Fabric: skipped inside `fonts.ts`; Paper legacy may patch Text/TextInput.
@@ -6309,7 +6310,13 @@ export default function App() {
               (item) => item.id !== scheduledWorkoutIdToComplete,
             )
           : scheduledWorkoutsRef.current;
-        const streakDays = getStreakDays([completed, ...completedWorkouts]);
+        const allCompleted = dedupeCompletedWorkouts([completed, ...completedWorkouts]);
+        const { streakDays } = resolveCurrentUserStreakDays({
+          accessToken,
+          completedWorkouts: allCompleted,
+          leaderboardData: getCachedLeaderboard("streak") as LeaderboardResponse | null,
+          userId: currentUser?.id ?? null,
+        });
         const nextSession = getNextUpcomingScheduledWorkout(remainingScheduled);
         const nextWorkoutOffer = resolveNextWorkoutOffer({
           completedWorkout: completed,

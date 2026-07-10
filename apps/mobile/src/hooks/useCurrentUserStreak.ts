@@ -1,53 +1,35 @@
 import { useMemo } from "react";
 
-import { resolveCurrentUserLeaderboardEntry } from "../lib/leaderboardCurrentUser";
-import { getStreakDays } from "../lib/stats";
-import { USE_DEV_MOCK_DATA } from "../lib/devMockData";
-import type { CompletedWorkoutRecord } from "../types";
+import { resolveCurrentUserStreakDays } from "../lib/currentUserStreak";
+import type { CompletedWorkoutRecord, LeaderboardResponse } from "../types";
 import { useLeaderboard } from "./useLeaderboard";
 
-export interface CurrentUserStreakState {
-  streakDays: number;
-  /** True while waiting on the authoritative server streak row. */
-  isLoading: boolean;
-}
+export type {
+  CurrentUserStreakState,
+  ResolveCurrentUserStreakArgs,
+} from "../lib/currentUserStreak";
+export { resolveCurrentUserStreakDays } from "../lib/currentUserStreak";
 
 /**
- * Signed-in user's workout streak. The server value (profile timezone bucketed
- * streak_leaderboard RPC) is authoritative and matches the leaderboard rank.
- * Local getStreakDays() is only used before the board loads or when signed out.
+ * Signed-in user's workout streak. Uses {@link resolveCurrentUserStreakDays} so
+ * profile, leaderboard, celebration, and rank banner stay in sync.
  */
 export function useCurrentUserStreak(
   accessToken: string | null,
   completedWorkouts: CompletedWorkoutRecord[],
   userId?: string | null,
-): CurrentUserStreakState {
+) {
   const { data, isLoading } = useLeaderboard(accessToken, "streak");
 
-  const localStreak = useMemo(
-    () => getStreakDays(completedWorkouts),
-    [completedWorkouts],
+  return useMemo(
+    () =>
+      resolveCurrentUserStreakDays({
+        accessToken,
+        completedWorkouts,
+        leaderboardData: data as LeaderboardResponse | null,
+        userId,
+        isLoading,
+      }),
+    [accessToken, completedWorkouts, data, isLoading, userId],
   );
-
-  const serverEntry = useMemo(
-    () => resolveCurrentUserLeaderboardEntry(data, userId),
-    [data, userId],
-  );
-
-  if (USE_DEV_MOCK_DATA) {
-    return { streakDays: localStreak, isLoading: false };
-  }
-
-  if (serverEntry != null) {
-    return {
-      streakDays: serverEntry.current_streak_days,
-      isLoading: false,
-    };
-  }
-
-  if (accessToken && isLoading) {
-    return { streakDays: 0, isLoading: true };
-  }
-
-  return { streakDays: localStreak, isLoading: false };
 }

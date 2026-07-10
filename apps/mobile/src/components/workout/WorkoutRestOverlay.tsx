@@ -77,11 +77,15 @@ export default function WorkoutRestOverlay({
   onDoneRef.current = onDone;
   pauseRef.current = { isWorkoutPaused, pausedAtWallMs };
 
+  const isRestTimerPaused = isWorkoutPaused && pausedAtWallMs != null;
+
   const readTimer = useCallback(() => {
     const endAtMs = computeRestEndAtMs(startedAtMs, targetSeconds);
     const pause = pauseRef.current;
+    const restPaused =
+      pause.isWorkoutPaused && pause.pausedAtWallMs != null;
     const nowMs = resolveRestTimerNowMs(Date.now(), {
-      isPaused: pause.pausedAtWallMs != null,
+      isPaused: restPaused,
       pausedAtWallMs: pause.pausedAtWallMs,
     });
     const nextRemaining = computeRestRemainingSeconds(endAtMs, nowMs);
@@ -129,26 +133,34 @@ export default function WorkoutRestOverlay({
     hasAutoEndedRef.current = false;
     tick();
 
-    if (isWorkoutPaused && pausedAtWallMs != null) {
+    const handleAppStateChange = (nextState: string) => {
+      if (nextState !== "active") {
+        return;
+      }
+      tick();
+      if (!pauseRef.current.isWorkoutPaused || pauseRef.current.pausedAtWallMs == null) {
+        startInterval();
+      }
+    };
+
+    const appStateSub = AppState.addEventListener("change", handleAppStateChange);
+
+    if (isRestTimerPaused) {
       stopInterval();
-      return;
+      return () => {
+        stopInterval();
+        appStateSub.remove();
+      };
     }
 
     startInterval();
-
-    const appStateSub = AppState.addEventListener("change", (nextState) => {
-      if (nextState === "active") {
-        tick();
-      }
-    });
 
     return () => {
       stopInterval();
       appStateSub.remove();
     };
   }, [
-    isWorkoutPaused,
-    pausedAtWallMs,
+    isRestTimerPaused,
     startInterval,
     startedAtMs,
     stopInterval,
@@ -167,35 +179,14 @@ export default function WorkoutRestOverlay({
     return () => {
       void cancelRestCompleteCue();
     };
-    // Intentionally mount/unmount only; ±15s adjustments re-schedule directly.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    if (!isWorkoutPaused) {
-      return;
-    }
-    tick();
-    void scheduleRestCompleteCue({
-      secondsRemaining: remainingSecondsNow(),
-      nextExerciseName: exerciseName,
-      nextSetLabel,
-    });
   }, [
     exerciseName,
-    isWorkoutPaused,
+    isRestTimerPaused,
     nextSetLabel,
-    remainingSecondsNow,
-    tick,
+    pausedAtWallMs,
+    startedAtMs,
+    targetSeconds,
   ]);
-
-  useEffect(() => {
-    void scheduleRestCompleteCue({
-      secondsRemaining: remainingSecondsNow(),
-      nextExerciseName: exerciseName,
-      nextSetLabel,
-    });
-  }, [exerciseName, nextSetLabel, remainingSecondsNow, targetSeconds]);
 
   const pct = Math.min(1, elapsed / Math.max(1, targetSeconds));
   const dashOffset = CIRCUMFERENCE * (1 - pct);
@@ -281,7 +272,7 @@ export default function WorkoutRestOverlay({
           <View style={styles.ringCenter}>
             <Text style={styles.remainingText}>{formatClock(remaining)}</Text>
             <Text style={styles.restingLabel}>
-              {isWorkoutPaused ? "PAUSED" : isReady ? "READY" : "RESTING"}
+              {isRestTimerPaused ? "PAUSED" : isReady ? "READY" : "RESTING"}
             </Text>
           </View>
         </View>

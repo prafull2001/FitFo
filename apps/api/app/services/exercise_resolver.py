@@ -276,6 +276,56 @@ class ExerciseResolver:
 
         return None
 
+    def find_form_guide_source_exercise(self, exercise_id: str) -> Optional[str]:
+        """Return an exercise id whose written form guide can backfill a sparse row."""
+        ex = self._db.get_exercise_by_id(exercise_id)
+        if ex is None:
+            return None
+        if self._row_has_form_guide(ex):
+            return exercise_id
+
+        self._ensure_index()
+
+        name_match = self._find_closest_media_exercise(
+            ex.get("name") or exercise_id,
+            exclude_id=exercise_id,
+            min_score=MEDIA_NAME_MATCH_THRESHOLD,
+        )
+        if name_match:
+            matched_id, _, _ = name_match
+            candidate = self._db.get_exercise_by_id(matched_id)
+            if candidate and self._row_has_form_guide(candidate):
+                return matched_id
+
+        for fallback_id in self._db.get_fallbacks_for_exercise(exercise_id):
+            candidate = self._db.get_exercise_by_id(fallback_id)
+            if candidate and self._row_has_form_guide(candidate):
+                return fallback_id
+
+        mp = ex.get("movement_pattern")
+        pmg = ex.get("primary_muscle_group")
+        if mp and pmg:
+            matched_id = self._find_form_guide_by_pattern_and_muscle(
+                mp,
+                pmg,
+                exclude_id=exercise_id,
+                require_pattern_match=True,
+            )
+            if matched_id:
+                return matched_id
+
+        if pmg:
+            matched_id = self._find_form_guide_by_pattern_and_muscle(
+                mp or "",
+                pmg,
+                exclude_id=exercise_id,
+                require_pattern_match=False,
+            )
+            if matched_id:
+                return matched_id
+
+        return None
+
     def resolve_closest_media_exercise(
         self,
         name: str,
@@ -454,6 +504,36 @@ class ExerciseResolver:
     @staticmethod
     def _signal_tokens(norm: str) -> list[str]:
         return [token for token in norm.split() if token not in _LOW_SIGNAL_TOKENS]
+
+    @staticmethod
+    def _row_has_form_guide(row: dict) -> bool:
+        for field in ("benefits", "step_instructions", "common_mistakes", "about"):
+            value = row.get(field)
+            if value is None or value == "" or value == []:
+                continue
+            return True
+        return False
+
+    def _find_form_guide_by_pattern_and_muscle(
+        self,
+        movement_pattern: str,
+        primary_muscle_group: str,
+        *,
+        exclude_id: str,
+        require_pattern_match: bool,
+    ) -> Optional[str]:
+        media = self._db.find_exercise_with_media_by_pattern_and_muscle(
+            movement_pattern,
+            primary_muscle_group,
+            exclude_id=exclude_id,
+            require_pattern_match=require_pattern_match,
+        )
+        if not media:
+            return None
+        candidate = self._db.get_exercise_by_id(media["exercise_id"])
+        if candidate and self._row_has_form_guide(candidate):
+            return media["exercise_id"]
+        return None
 
     @staticmethod
     def _make_video_result(

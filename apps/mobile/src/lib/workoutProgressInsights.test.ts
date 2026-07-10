@@ -6,9 +6,11 @@ import type {
   LiftLatestSetSnapshot,
 } from "../types";
 import {
+  buildWeeklyProgressInsights,
   buildWorkoutProgressInsights,
   findPriorComparableWorkout,
   getComparisonDayLabel,
+  getWeeklyProgressSnapshot,
   getWorkoutComparisonKey,
   sessionHasNewRepRecord,
 } from "./workoutProgressInsights";
@@ -199,5 +201,96 @@ describe("buildWorkoutProgressInsights", () => {
     expect(
       sessionHasNewRepRecord(snapshotWorkout.exercises, [], snapshots),
     ).toBe(true);
+  });
+});
+
+describe("getWeeklyProgressSnapshot", () => {
+  it("counts workouts in rolling 7-day windows", () => {
+    const nowMs = new Date("2026-06-13T18:00:00.000Z").getTime();
+    const workouts = [
+      makeWorkout({ id: "w1", completed_at: "2026-06-13T12:00:00.000Z" }),
+      makeWorkout({ id: "w2", completed_at: "2026-06-10T12:00:00.000Z" }),
+      makeWorkout({ id: "w3", completed_at: "2026-06-04T12:00:00.000Z" }),
+      makeWorkout({ id: "w4", completed_at: "2026-06-02T12:00:00.000Z" }),
+    ];
+
+    const snapshot = getWeeklyProgressSnapshot(workouts, { nowMs });
+
+    expect(snapshot.thisWeek.workoutCount).toBe(2);
+    expect(snapshot.lastWeek.workoutCount).toBe(2);
+  });
+});
+
+describe("buildWeeklyProgressInsights", () => {
+  it("celebrates more workouts than last week", () => {
+    const nowMs = new Date("2026-06-13T18:00:00.000Z").getTime();
+    const workouts = [
+      makeWorkout({
+        id: "current",
+        completed_at: "2026-06-13T12:00:00.000Z",
+        exercises: [makeExercise("Row", [{ weight: "135", reps: "8" }])],
+      }),
+      makeWorkout({
+        id: "w2",
+        completed_at: "2026-06-10T12:00:00.000Z",
+        exercises: [makeExercise("Row", [{ weight: "135", reps: "8" }])],
+      }),
+      makeWorkout({
+        id: "w3",
+        completed_at: "2026-06-04T12:00:00.000Z",
+        exercises: [makeExercise("Row", [{ weight: "135", reps: "8" }])],
+      }),
+    ];
+
+    const insights = buildWeeklyProgressInsights({
+      allWorkouts: workouts,
+      nowMs,
+    });
+
+    expect(insights.some((row) => row.kind === "workout_count")).toBe(true);
+    expect(insights[0]?.message).toContain("more than last week");
+  });
+
+  it("includes volume progress when weekly volume is up", () => {
+    const nowMs = new Date("2026-06-13T18:00:00.000Z").getTime();
+    const workouts = [
+      makeWorkout({
+        id: "current",
+        completed_at: "2026-06-13T12:00:00.000Z",
+        exercises: [
+          makeExercise("Bench", [
+            { weight: "225", reps: "5" },
+            { weight: "225", reps: "5" },
+            { weight: "225", reps: "5" },
+          ]),
+        ],
+      }),
+      makeWorkout({
+        id: "prior-week",
+        completed_at: "2026-06-04T12:00:00.000Z",
+        exercises: [makeExercise("Bench", [{ weight: "135", reps: "8" }])],
+      }),
+    ];
+
+    const insights = buildWeeklyProgressInsights({
+      allWorkouts: workouts,
+      nowMs,
+    });
+
+    expect(insights.some((row) => row.kind === "volume_vs_last_week")).toBe(true);
+  });
+
+  it("welcomes first-time lifters", () => {
+    const insights = buildWeeklyProgressInsights({
+      allWorkouts: [
+        makeWorkout({
+          id: "first",
+          completed_at: "2026-06-13T12:00:00.000Z",
+          exercises: [makeExercise("Row", [{ weight: "95", reps: "10" }])],
+        }),
+      ],
+    });
+
+    expect(insights[0]?.message).toContain("First workout complete");
   });
 });

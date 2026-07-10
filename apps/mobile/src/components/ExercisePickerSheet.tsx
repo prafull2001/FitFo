@@ -5,6 +5,7 @@ import {
   useState,
 } from "react";
 import {
+  ActivityIndicator,
   Animated,
   Modal,
   Platform,
@@ -24,11 +25,18 @@ import {
   PICKER_MUSCLE_LABELS,
   browseCatalogExercises,
   catalogExerciseToWorkoutExercise,
+  getCatalogExerciseById,
   getCatalogExerciseDefaults,
   type CatalogExercise,
   type PickerMuscleFilter,
   type PickerMuscleGroup,
 } from "../lib/exerciseSubstitutions";
+import {
+  AUTO_PICK_SCAN_CONFIDENCE,
+  scanExerciseMachine,
+  type ExerciseMachineScanCandidate,
+} from "../lib/exerciseMachineScan";
+import { pickExerciseMachinePhoto } from "../lib/pickExerciseMachinePhoto";
 import {
   deleteLocalCustomExercise,
   listLocalCustomExercises,
@@ -48,6 +56,7 @@ interface ExercisePickerSheetProps {
   excludeNames?: string[];
   themeMode?: ThemeMode;
   userId?: string | null;
+  accessToken?: string | null;
 }
 
 type SheetMode = "browse" | "detail" | "custom";
@@ -72,6 +81,7 @@ export function ExercisePickerSheet({
   excludeNames = [],
   themeMode = "dark",
   userId = null,
+  accessToken = null,
 }: ExercisePickerSheetProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -91,6 +101,12 @@ export function ExercisePickerSheet({
   );
   const [customExercises, setCustomExercises] = useState<LocalCustomExerciseRecord[]>([]);
   const [isSavingCustom, setIsSavingCustom] = useState(false);
+  const [isScanning, setIsScanning] = useState(false);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const [scanLabel, setScanLabel] = useState<string | null>(null);
+  const [scanCandidates, setScanCandidates] = useState<ExerciseMachineScanCandidate[]>(
+    [],
+  );
 
   const selectedDefaults = useMemo(
     () => (selectedEntry ? getCatalogExerciseDefaults(selectedEntry) : null),
@@ -111,6 +127,10 @@ export function ExercisePickerSheet({
       setTargetReps(10);
       setCustomName("");
       setCustomMuscleGroup(null);
+      setIsScanning(false);
+      setScanError(null);
+      setScanLabel(null);
+      setScanCandidates([]);
       Animated.spring(slideAnim, {
         toValue: 0,
         useNativeDriver: true,
@@ -173,6 +193,64 @@ export function ExercisePickerSheet({
     setWorkingSets(defaults.sets);
     setTargetReps(defaults.reps ?? 10);
     setSheetMode("detail");
+  };
+
+  const handleSelectScanCandidate = (candidate: ExerciseMachineScanCandidate) => {
+    const entry = getCatalogExerciseById(candidate.exercise_id);
+    if (!entry) {
+      setScanError("Couldn't load that exercise. Try searching instead.");
+      return;
+    }
+    handleSelectEntry(entry);
+  };
+
+  const handleScanMachine = () => {
+    if (!isPro) {
+      promptUpgrade("machine_scan");
+      return;
+    }
+    if (!accessToken?.trim()) {
+      setScanError("Sign in to scan equipment.");
+      return;
+    }
+    if (isScanning) {
+      return;
+    }
+
+    void (async () => {
+      const photo = await pickExerciseMachinePhoto();
+      if (!photo) {
+        return;
+      }
+
+      setIsScanning(true);
+      setScanError(null);
+      setScanLabel(null);
+      setScanCandidates([]);
+
+      try {
+        const result = await scanExerciseMachine(accessToken, photo);
+        setScanCandidates(result.candidates);
+        setScanLabel(result.equipment_label);
+
+        const top = result.candidates[0];
+        if (top && top.confidence >= AUTO_PICK_SCAN_CONFIDENCE) {
+          handleSelectScanCandidate(top);
+          return;
+        }
+        if (top) {
+          setQuery(top.name);
+        }
+      } catch (error) {
+        setScanError(
+          error instanceof Error
+            ? error.message
+            : "Couldn't identify that machine. Try another angle.",
+        );
+      } finally {
+        setIsScanning(false);
+      }
+    })();
   };
 
   const handleAddSelected = () => {
@@ -599,7 +677,68 @@ export function ExercisePickerSheet({
                     style={styles.searchInput}
                     value={query}
                   />
+                  <Pressable
+                    accessibilityHint={
+                      isPro
+                        ? "Take a photo of the machine to identify the exercise"
+                        : "Fitfo Pro feature"
+                    }
+                    accessibilityLabel="Scan machine"
+                    disabled={isScanning}
+                    hitSlop={8}
+                    onPress={handleScanMachine}
+                    style={({ pressed }) => [
+                      styles.scanButton,
+                      pressed ? styles.scanButtonPressed : null,
+                      isScanning ? styles.scanButtonDisabled : null,
+                    ]}
+                  >
+                    {isScanning ? (
+                      <ActivityIndicator color={theme.colors.primary} size="small" />
+                    ) : (
+                      <>
+                        <Ionicons color={theme.colors.primary} name="camera-outline" size={18} />
+                        {!isPro ? (
+                          <Ionicons color={theme.colors.primary} name="lock-closed" size={11} />
+                        ) : null}
+                      </>
+                    )}
+                  </Pressable>
                 </View>
+
+                {isScanning ? (
+                  <View style={styles.scanStatusRow}>
+                    <ActivityIndicator color={theme.colors.primaryBright} size="small" />
+                    <Text style={styles.scanStatusText}>Identifying machine…</Text>
+                  </View>
+                ) : null}
+
+                {scanError ? (
+                  <Text style={styles.scanErrorText}>{scanError}</Text>
+                ) : null}
+
+                {scanCandidates.length > 0 && !isScanning ? (
+                  <View style={styles.scanResultsBlock}>
+                    <Text style={styles.scanResultsLabel}>
+                      {scanLabel ? `Looks like ${scanLabel}` : "Matches from your photo"}
+                    </Text>
+                    <ScrollView
+                      horizontal
+                      contentContainerStyle={styles.scanChipRow}
+                      showsHorizontalScrollIndicator={false}
+                    >
+                      {scanCandidates.map((candidate) => (
+                        <Pressable
+                          key={candidate.exercise_id}
+                          onPress={() => handleSelectScanCandidate(candidate)}
+                          style={styles.scanChip}
+                        >
+                          <Text style={styles.scanChipText}>{candidate.name}</Text>
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                  </View>
+                ) : null}
 
                 <ScrollView
                   contentContainerStyle={styles.list}
@@ -780,6 +919,69 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       minHeight: 24,
       includeFontPadding: false,
       textAlignVertical: "center",
+    },
+    scanButton: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      paddingLeft: 4,
+    },
+    scanButtonPressed: {
+      opacity: 0.75,
+    },
+    scanButtonDisabled: {
+      opacity: 0.6,
+    },
+    scanStatusRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      marginTop: -4,
+      marginBottom: 10,
+      paddingHorizontal: 4,
+    },
+    scanStatusText: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      color: theme.colors.textSecondary,
+    },
+    scanErrorText: {
+      fontFamily: F.regular,
+      fontSize: 12,
+      lineHeight: 17,
+      color: theme.colors.error,
+      marginTop: -4,
+      marginBottom: 10,
+      paddingHorizontal: 4,
+    },
+    scanResultsBlock: {
+      gap: 8,
+      marginBottom: 10,
+    },
+    scanResultsLabel: {
+      fontFamily: F.bold,
+      fontSize: 11,
+      letterSpacing: 0.8,
+      textTransform: "uppercase",
+      color: theme.colors.primaryBright,
+      paddingHorizontal: 4,
+    },
+    scanChipRow: {
+      gap: 8,
+      paddingHorizontal: 2,
+    },
+    scanChip: {
+      borderRadius: 999,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: theme.colors.primary,
+    },
+    scanChipText: {
+      fontFamily: F.bold,
+      fontSize: 13,
+      color: theme.colors.textPrimary,
     },
     fieldBlock: {
       marginBottom: 4,

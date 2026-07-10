@@ -33,7 +33,9 @@ import {
   isInstagramStoriesShareAvailable,
 } from "../lib/shareToInstagramStories";
 import {
+  buildWeeklyProgressInsights,
   buildWorkoutProgressInsights,
+  type WeeklyProgressInsightKind,
   type WorkoutProgressInsightKind,
 } from "../lib/workoutProgressInsights";
 import {
@@ -70,6 +72,21 @@ function progressInsightIcon(kind: WorkoutProgressInsightKind): keyof typeof Ion
       return "ribbon";
     case "weight_pr":
       return "medal-outline";
+    default:
+      return "sparkles";
+  }
+}
+
+function weeklyProgressInsightIcon(
+  kind: WeeklyProgressInsightKind,
+): keyof typeof Ionicons.glyphMap {
+  switch (kind) {
+    case "workout_count":
+      return "calendar-outline";
+    case "volume_vs_last_week":
+      return "trending-up";
+    case "streak":
+      return "flame-outline";
     default:
       return "sparkles";
   }
@@ -138,6 +155,15 @@ export function WorkoutCelebrationScreen({
     [liftSnapshots, priorWorkouts, workout],
   );
 
+  const weeklyProgressInsights = useMemo(
+    () =>
+      buildWeeklyProgressInsights({
+        allWorkouts: [workout, ...priorWorkouts],
+        streakDays,
+      }),
+    [priorWorkouts, streakDays, workout],
+  );
+
   const fitfoScore = useMemo(
     () =>
       recomputeFitFoWorkoutScoreForRecord(
@@ -178,6 +204,7 @@ export function WorkoutCelebrationScreen({
       has_next_session: Boolean(nextSession),
       has_next_workout_offer: Boolean(nextWorkoutOffer),
       progress_insight_count: progressInsights.length,
+      weekly_progress_insight_count: weeklyProgressInsights.length,
       streak_days: streakDays,
     });
   }, [
@@ -185,6 +212,7 @@ export function WorkoutCelebrationScreen({
     nextWorkoutOffer,
     posthog,
     progressInsights.length,
+    weeklyProgressInsights.length,
     stats.hasPersonalRecord,
     stats.topLift,
     streakDays,
@@ -319,6 +347,22 @@ export function WorkoutCelebrationScreen({
             energy={resolvedEnergySummary}
             themeMode={themeMode}
           />
+        ) : null}
+
+        {weeklyProgressInsights.length > 0 ? (
+          <View style={styles.progressCard}>
+            <Text style={styles.progressEyebrow}>SINCE LAST WEEK</Text>
+            {weeklyProgressInsights.map((insight) => (
+              <View key={insight.kind} style={styles.progressRow}>
+                <Ionicons
+                  color={theme.colors.primary}
+                  name={weeklyProgressInsightIcon(insight.kind)}
+                  size={18}
+                />
+                <Text style={styles.progressText}>{insight.message}</Text>
+              </View>
+            ))}
+          </View>
         ) : null}
 
         {progressInsights.length > 0 ? (

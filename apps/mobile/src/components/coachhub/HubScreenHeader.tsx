@@ -3,6 +3,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
+import { useScreenTopInset } from "../../lib/appInsets";
 import { getTheme, type ThemeMode } from "../../theme";
 
 interface HubScreenHeaderProps {
@@ -21,12 +22,19 @@ const SIDE_BTN = 44;
 export function HubScreenHeader({ themeMode, title, onBack, rightAction }: HubScreenHeaderProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
+  const topInset = useScreenTopInset(4);
   const showTitle = Boolean(title?.trim());
 
   return (
-    <View style={[s.wrapper, !showTitle ? s.wrapperCompact : null]}>
+    <View style={[s.wrapper, !showTitle ? s.wrapperCompact : null, { paddingTop: topInset }]}>
       <View style={s.navRow}>
-        <Pressable accessibilityRole="button" onPress={onBack} style={s.sideBtn} hitSlop={10}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          onPress={onBack}
+          style={s.sideBtn}
+          hitSlop={10}
+        >
           <Ionicons name="chevron-back" size={24} color={theme.colors.textPrimary} />
         </Pressable>
         {showTitle ? (

@@ -468,8 +468,9 @@ export function ActiveWorkoutScreen({
       restState.targetSeconds,
     );
     const update = () => {
+      const restPaused = isPaused && pausedAtWallMs != null;
       const nowMs = resolveRestTimerNowMs(Date.now(), {
-        isPaused: pausedAtWallMs != null,
+        isPaused: restPaused,
         pausedAtWallMs,
       });
       setRestElapsed(
@@ -477,7 +478,7 @@ export function ActiveWorkoutScreen({
       );
     };
     update();
-    if (pausedAtWallMs != null) {
+    if (isPaused && pausedAtWallMs != null) {
       return;
     }
     const id = setInterval(update, 250);
@@ -490,7 +491,7 @@ export function ActiveWorkoutScreen({
       clearInterval(id);
       appStateSub.remove();
     };
-  }, [restState, pausedAtWallMs]);
+  }, [isPaused, pausedAtWallMs, restState]);
 
   // ── Pause toggle ───────────────────────────────────────────────────────────
   // Capturing pausedAtWallMs lets us add the pause duration to
@@ -575,9 +576,17 @@ export function ActiveWorkoutScreen({
   // ── Auto-open finish when all sets done ─────────────────────────────────────
   useEffect(() => {
     if (!cursor && progress.total > 0 && progress.done > 0) {
+      setRestState(null);
       setShowFinish(true);
     }
   }, [cursor, progress.done, progress.total]);
+
+  // Rest only makes sense while another set is still waiting — drop stale timers.
+  useEffect(() => {
+    if (restState && !findCursor(exercises)) {
+      setRestState(null);
+    }
+  }, [exercises, restState]);
 
   // ── Live Activity ───────────────────────────────────────────────────────────
   const liveActivityProgress = useMemo(
@@ -712,7 +721,8 @@ export function ActiveWorkoutScreen({
 
     const exerciseRestSeconds =
       nextExercises[cursor.exerciseIndex]?.restSeconds ?? globalRestSeconds;
-    if (exerciseRestSeconds > 0) {
+    const nextCursor = findCursor(nextExercises);
+    if (exerciseRestSeconds > 0 && nextCursor) {
       if (pausedAtWallMs != null) {
         resumeWorkoutClock();
       }
@@ -722,10 +732,11 @@ export function ActiveWorkoutScreen({
         startedAt: Date.now(),
         id: restPeriodIdRef.current,
       });
+    } else {
+      setRestState(null);
     }
 
     const requestId = ++coachRecRequestIdRef.current;
-    const nextCursor = findCursor(nextExercises);
     const nextProgress = countProgress(nextExercises);
     const recommendationIntent = resolveCoachSetRecommendationIntent({
       exercises: nextExercises,
@@ -909,7 +920,7 @@ export function ActiveWorkoutScreen({
   );
   const restExerciseName = restNextCursor
     ? exercises[restNextCursor.exerciseIndex]?.name ?? "Next exercise"
-    : "Workout complete";
+    : "";
   const restNextSetLabel = restNextCursor
     ? `Set ${restNextCursor.setIndex + 1} of ${exercises[restNextCursor.exerciseIndex]?.sets.length ?? 0}`
     : "";
@@ -1012,16 +1023,15 @@ export function ActiveWorkoutScreen({
   }, []);
 
   const handleBrowseExercises = useCallback(() => {
-    if (restState) {
-      return;
-    }
     if (!canAddExercise) {
       handleExerciseLimitReached();
       return;
     }
     setShowOverview(false);
+    setShowFinish(false);
+    setRestState(null);
     setIsExercisePickerVisible(true);
-  }, [canAddExercise, handleExerciseLimitReached, restState]);
+  }, [canAddExercise, handleExerciseLimitReached]);
 
   useEffect(() => {
     if (
@@ -1247,7 +1257,7 @@ export function ActiveWorkoutScreen({
       </View>
 
       {/* Rest overlay */}
-      {restState ? (
+      {restState && restNextCursor ? (
         <WorkoutRestOverlay
           key={restState.id}
           startedAtMs={restState.startedAt}
@@ -1389,6 +1399,7 @@ export function ActiveWorkoutScreen({
         excludeNames={existingExerciseNames}
         themeMode={themeMode}
         userId={userId}
+        accessToken={accessToken}
       />
 
       {/* Finish modal */}

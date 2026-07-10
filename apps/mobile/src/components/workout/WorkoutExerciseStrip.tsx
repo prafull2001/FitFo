@@ -124,6 +124,7 @@ export default function WorkoutExerciseStrip({
         onPress={onAddExercise}
         accessibilityRole="button"
         accessibilityLabel="Add exercise"
+        hitSlop={8}
         style={({ pressed }) => [
           styles.addChip,
           pressed ? styles.addChipPressed : null,
@@ -136,26 +137,38 @@ export default function WorkoutExerciseStrip({
   }, [onAddExercise]);
 
   return (
-    <DraggableFlatList
-      ref={listRef}
-      horizontal
-      data={exercises}
-      keyExtractor={(item) => item.id}
-      renderItem={renderItem}
-      activationDistance={12}
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={styles.strip}
-      ListFooterComponent={onAddExercise ? renderFooter : undefined}
-      onDragEnd={({ data, from, to }) => {
-        if (from !== to) onReorder(data);
-      }}
-    />
+    <View style={styles.stripRow}>
+      <DraggableFlatList
+        ref={listRef}
+        horizontal
+        data={exercises}
+        keyExtractor={(item) => item.id}
+        renderItem={renderItem}
+        activationDistance={12}
+        showsHorizontalScrollIndicator={false}
+        style={styles.stripList}
+        contentContainerStyle={styles.strip}
+        onDragEnd={({ data, from, to }) => {
+          if (from !== to) onReorder(data);
+        }}
+      />
+      {onAddExercise ? renderFooter() : null}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  stripRow: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    paddingRight: 14,
+    gap: 6,
+  },
+  stripList: {
+    flex: 1,
+  },
   strip: {
-    paddingHorizontal: 14,
+    paddingLeft: 14,
     paddingTop: 4,
     paddingBottom: 10,
     gap: 6,
@@ -228,6 +241,7 @@ const styles = StyleSheet.create({
     borderStyle: "dashed",
     borderColor: C.borderSoft,
     minWidth: 52,
+    alignSelf: "stretch",
     alignItems: "center",
     justifyContent: "center",
     gap: 2,

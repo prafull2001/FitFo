@@ -17,6 +17,15 @@ describe("workoutRestTimer", () => {
     ).toBe(1_000);
   });
 
+  it("does not freeze when only pausedAtWallMs is set without an active pause", () => {
+    expect(
+      resolveRestTimerNowMs(5_000, {
+        isPaused: false,
+        pausedAtWallMs: 1_000,
+      }),
+    ).toBe(5_000);
+  });
+
   it("counts down from an end timestamp", () => {
     const endAtMs = computeRestEndAtMs(1_000, 90);
     expect(computeRestRemainingSeconds(endAtMs, 1_000)).toBe(90);

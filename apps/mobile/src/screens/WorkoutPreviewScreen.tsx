@@ -442,6 +442,7 @@ export function WorkoutPreviewScreen({
         themeMode={themeMode}
         visible={isExercisePickerVisible}
         userId={userId}
+        accessToken={accessToken}
       />
 
       {/* exerciseId omitted: workout exercise ids are local keys, not DB catalog ids; name-resolve is correct */}

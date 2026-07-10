@@ -920,14 +920,53 @@ Notifications.setNotificationHandler({
 // sets still gets pinged to start the next one. Only one is ever pending at a
 // time; starting/adjusting a rest re-schedules and skipping/finishing cancels.
 
-let restTimerNotificationId: string | null = null;
+export const REST_TIMER_NOTIFICATION_IDENTIFIER = "fitfo-rest-timer-complete";
 
-const REST_COMPLETE_TITLES = [
-  "Rest's up.",
-  "Back to work.",
-  "Time's up. Go.",
-  "Next set's calling.",
-];
+let restTimerScheduleChain: Promise<void> = Promise.resolve();
+
+function buildRestCompleteNotificationCopy(args: {
+  nextExerciseName?: string | null;
+  nextSetLabel?: string | null;
+}): { title: string; body: string } | null {
+  const name = args.nextExerciseName?.trim();
+  const setLabel = args.nextSetLabel?.trim();
+  if (!name || !setLabel) {
+    return null;
+  }
+  if (/^workout complete$/i.test(name)) {
+    return null;
+  }
+
+  return {
+    title: "Rest's up",
+    body: `Up next: ${name}, ${setLabel}.`,
+  };
+}
+
+async function cancelAllRestTimerNotifications(): Promise<void> {
+  try {
+    const pending = await Notifications.getAllScheduledNotificationsAsync();
+    for (const notification of pending) {
+      const kind = notification.content?.data?.kind;
+      if (
+        kind === REST_TIMER_NOTIFICATION_KIND ||
+        notification.identifier === REST_TIMER_NOTIFICATION_IDENTIFIER
+      ) {
+        await Notifications.cancelScheduledNotificationAsync(notification.identifier);
+      }
+    }
+  } catch {
+    // Non-fatal — sweep best-effort before re-scheduling.
+  }
+
+  try {
+    await Notifications.cancelScheduledNotificationAsync(
+      REST_TIMER_NOTIFICATION_IDENTIFIER,
+    );
+  } catch {
+    // already fired or cancelled
+  }
+}
 
 /**
  * Schedule (or re-schedule) the "rest is over" ping for `secondsRemaining`
@@ -939,62 +978,68 @@ export async function scheduleRestCompleteCue(args: {
   nextExerciseName?: string | null;
   nextSetLabel?: string | null;
 }): Promise<void> {
-  await cancelRestCompleteCue();
+  const run = async () => {
+    await cancelAllRestTimerNotifications();
 
-  const seconds = Math.round(args.secondsRemaining);
-  if (!Number.isFinite(seconds) || seconds <= 0) {
-    return;
-  }
-
-  try {
-    const existing = await Notifications.getPermissionsAsync();
-    if (!existing.granted) {
+    const seconds = Math.round(args.secondsRemaining);
+    if (!Number.isFinite(seconds) || seconds <= 0) {
       return;
     }
-  } catch {
-    return;
-  }
 
-  await ensureReminderNotificationChannel();
+    const copy = buildRestCompleteNotificationCopy(args);
+    if (!copy) {
+      return;
+    }
 
-  const name = args.nextExerciseName?.trim();
-  const setLabel = args.nextSetLabel?.trim();
-  const body = name
-    ? setLabel
-      ? `Up next: ${name}, ${setLabel}.`
-      : `Up next: ${name}.`
-    : "Your rest is over. Back to the bar.";
+    try {
+      const existing = await Notifications.getPermissionsAsync();
+      if (!existing.granted) {
+        return;
+      }
+    } catch {
+      return;
+    }
 
-  try {
-    restTimerNotificationId = await Notifications.scheduleNotificationAsync({
-      content: {
-        title: pickRandom(REST_COMPLETE_TITLES),
-        body,
-        sound: "default",
-        data: { kind: REST_TIMER_NOTIFICATION_KIND },
-      },
-      trigger: {
-        type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
-        seconds,
-      },
-    });
-  } catch {
-    restTimerNotificationId = null;
-  }
+    await ensureReminderNotificationChannel();
+
+    try {
+      await Notifications.scheduleNotificationAsync({
+        identifier: REST_TIMER_NOTIFICATION_IDENTIFIER,
+        content: {
+          title: copy.title,
+          body: copy.body,
+          sound: "default",
+          data: { kind: REST_TIMER_NOTIFICATION_KIND },
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+          seconds,
+        },
+      });
+    } catch {
+      // Non-fatal: scheduling APIs can fail on simulators / permission edge cases.
+    }
+  };
+
+  const next = restTimerScheduleChain.then(run, run);
+  restTimerScheduleChain = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  await next;
 }
 
 /** Drop any pending rest-timer ping (rest skipped, adjusted, or finished). */
 export async function cancelRestCompleteCue(): Promise<void> {
-  const id = restTimerNotificationId;
-  restTimerNotificationId = null;
-  if (!id) {
-    return;
-  }
-  try {
-    await Notifications.cancelScheduledNotificationAsync(id);
-  } catch {
-    // already fired or cancelled
-  }
+  const run = async () => {
+    await cancelAllRestTimerNotifications();
+  };
+  const next = restTimerScheduleChain.then(run, run);
+  restTimerScheduleChain = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  await next;
 }
 
 // ─── Import-ready notifications ────────────────────────────────────────────

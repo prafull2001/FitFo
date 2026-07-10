@@ -1,5 +1,6 @@
 import { useEffect, useMemo, type ReactNode } from "react";
 import {
+  ActivityIndicator,
   Dimensions,
   Modal,
   Pressable,
@@ -16,6 +17,7 @@ import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import { useExerciseFormGuide } from "../../hooks/useExerciseFormGuide";
+import { getExerciseFormCue } from "../../lib/exerciseFormCues";
 import {
   trackFormGuideOpened,
   trackFormGuideOpenedDuringWorkout,
@@ -48,7 +50,23 @@ export function ExerciseFormGuide({
   const theme = getTheme(themeMode);
   const C = theme.colors;
   const insets = useDeviceInsets();
-  const { data, isLoading } = useExerciseFormGuide(exerciseName, exerciseId);
+  const { data, isLoading } = useExerciseFormGuide(exerciseName, exerciseId, visible);
+  const localCue = useMemo(() => getExerciseFormCue(exerciseName), [exerciseName]);
+  const stepInstructions = useMemo(() => {
+    const apiSteps = data?.step_instructions ?? [];
+    if (apiSteps.length > 0) {
+      return apiSteps;
+    }
+    if (!isLoading && localCue) {
+      return [{ step: 1, text: localCue }];
+    }
+    return [];
+  }, [data?.step_instructions, isLoading, localCue]);
+  const hasWrittenGuide =
+    (data?.benefits ?? []).length > 0 ||
+    stepInstructions.length > 0 ||
+    (data?.common_mistakes ?? []).length > 0 ||
+    Boolean(data?.about?.trim());
 
   const player = useVideoPlayer(null, (p) => {
     p.loop = true;
@@ -94,6 +112,10 @@ export function ExerciseFormGuide({
   const hasMedia = !isLoading && !!data?.animation_url;
   const hasPoster = !isLoading && !!data?.poster_url;
   const hasNoMedia = !isLoading && !data?.animation_url && !data?.poster_url;
+  const usingLocalFallback =
+    !isLoading &&
+    (data?.step_instructions ?? []).length === 0 &&
+    stepInstructions.length > 0;
 
   return (
     <Modal
@@ -150,8 +172,15 @@ export function ExerciseFormGuide({
             {/* Exercise name */}
             <Text style={styles.exerciseName}>{exerciseName}</Text>
 
+            {isLoading ? (
+              <View style={styles.loadingBlock}>
+                <ActivityIndicator color={C.primary} size="small" />
+                <Text style={styles.loadingText}>Loading form guide…</Text>
+              </View>
+            ) : null}
+
             {/* No media coming soon */}
-            {hasNoMedia && (
+            {hasNoMedia && !hasWrittenGuide ? (
               <View style={styles.comingSoon}>
                 <Ionicons
                   name="videocam-off-outline"
@@ -162,10 +191,10 @@ export function ExerciseFormGuide({
                   Form guide coming soon
                 </Text>
               </View>
-            )}
+            ) : null}
 
             {/* Benefits */}
-            {(data?.benefits ?? []).length > 0 && (
+            {(data?.benefits ?? []).length > 0 ? (
               <FormSection title="What You'll Gain" styles={styles}>
                 <View style={styles.sectionCard}>
                   {data!.benefits.map((b, i) => (
@@ -178,16 +207,19 @@ export function ExerciseFormGuide({
                   ))}
                 </View>
               </FormSection>
-            )}
+            ) : null}
 
             {/* Step instructions */}
-            {(data?.step_instructions ?? []).length > 0 && (
-              <FormSection title="How To Do It" styles={styles}>
+            {stepInstructions.length > 0 ? (
+              <FormSection
+                title={usingLocalFallback ? "Quick Form Cue" : "How To Do It"}
+                styles={styles}
+              >
                 <View style={styles.sectionCard}>
-                  {data!.step_instructions.map(({ step, text }, i) => (
+                  {stepInstructions.map(({ step, text }, i) => (
                     <StepRow
                       key={step}
-                      isLast={i === data!.step_instructions.length - 1}
+                      isLast={i === stepInstructions.length - 1}
                       step={step}
                       styles={styles}
                       text={text}
@@ -195,10 +227,10 @@ export function ExerciseFormGuide({
                   ))}
                 </View>
               </FormSection>
-            )}
+            ) : null}
 
             {/* Common mistakes */}
-            {(data?.common_mistakes ?? []).length > 0 && (
+            {(data?.common_mistakes ?? []).length > 0 ? (
               <FormSection title="What to Avoid" styles={styles}>
                 <View style={styles.sectionCard}>
                   {data!.common_mistakes.map((m, i) => (
@@ -212,16 +244,29 @@ export function ExerciseFormGuide({
                   ))}
                 </View>
               </FormSection>
-            )}
+            ) : null}
 
             {/* About */}
-            {!!data?.about && (
+            {data?.about ? (
               <FormSection title="About" styles={styles}>
                 <View style={styles.sectionCard}>
                   <Text style={styles.aboutText}>{data.about}</Text>
                 </View>
               </FormSection>
-            )}
+            ) : null}
+
+            {!isLoading && !hasWrittenGuide && !hasNoMedia ? (
+              <View style={styles.comingSoon}>
+                <Ionicons
+                  name="information-circle-outline"
+                  size={28}
+                  color={C.textMuted}
+                />
+                <Text style={styles.comingSoonText}>
+                  Detailed form tips for this movement are on the way.
+                </Text>
+              </View>
+            ) : null}
           </ScrollView>
         </View>
       </View>
@@ -357,6 +402,16 @@ function createStyles(C: ReturnType<typeof getTheme>["colors"]) {
       fontFamily: F.bold,
       letterSpacing: -0.4,
       marginBottom: 20,
+    },
+    loadingBlock: {
+      alignItems: "center",
+      gap: 10,
+      paddingBottom: 18,
+    },
+    loadingText: {
+      color: C.textMuted,
+      fontSize: 14,
+      fontFamily: F.medium,
     },
     comingSoon: {
       alignItems: "center",

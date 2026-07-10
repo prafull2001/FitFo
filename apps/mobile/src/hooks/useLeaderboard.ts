@@ -116,6 +116,13 @@ export function refreshLeaderboardCaches(accessToken: string | null): void {
   refreshLiveWorkoutLeaderboard(accessToken);
 }
 
+/** Read-through access to the in-memory streak/live leaderboard cache. */
+export function getCachedLeaderboard(
+  mode: LeaderboardMode,
+): LeaderboardData["data"] | null | undefined {
+  return _cache[mode];
+}
+
 export function useLeaderboard(
   accessToken: string | null,
   mode: LeaderboardMode = "streak",

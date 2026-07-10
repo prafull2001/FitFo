@@ -17,6 +17,7 @@ export type UpgradePromptKey =
   | "document_workout"
   | "exercise_limit"
   | "custom_exercise"
+  | "machine_scan"
   | "calendar_sync"
   | "workout_share"
   | "warmup_calculator"
@@ -248,6 +249,15 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
     highlightBody:
       "Name any movement, tag the muscles it hits, and reuse it across workouts — built for lifters whose gym doesn't match our catalog.",
     spotlightIds: ["structure", "library"],
+  },
+  machine_scan: {
+    title: "Scan the machine",
+    subtitle:
+      "Snap a photo of the equipment you're on and Fitfo picks the exercise for you.",
+    highlightTitle: "Point. Shoot. Log.",
+    highlightBody:
+      "Pro reads the machine or setup in your photo and matches it to the right exercise — no scrolling through the catalog mid-set.",
+    spotlightIds: ["structure", "coach"],
   },
   calendar_sync: {
     title: "Sync workouts to your calendar",

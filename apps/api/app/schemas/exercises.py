@@ -1,5 +1,18 @@
 from typing import Any, Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+
+class ExerciseIdentifyCandidateResponse(BaseModel):
+    exercise_id: str
+    name: str
+    confidence: float = Field(ge=0.0, le=1.0)
+    method: str
+
+
+class ExerciseIdentifyFromPhotoResponse(BaseModel):
+    candidates: list[ExerciseIdentifyCandidateResponse]
+    equipment_label: Optional[str] = None
+    vision_confidence: float = Field(default=0.0, ge=0.0, le=1.0)
 
 
 class ExerciseResponse(BaseModel):

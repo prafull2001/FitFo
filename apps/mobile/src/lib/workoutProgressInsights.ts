@@ -9,6 +9,165 @@ import type {
   LiftLatestSetSnapshot,
 } from "../types";
 
+const DAY_MS = 1000 * 60 * 60 * 24;
+
+function startOfLocalDay(date: Date): Date {
+  const next = new Date(date);
+  next.setHours(0, 0, 0, 0);
+  return next;
+}
+
+function getCompletedTime(record: CompletedWorkoutRecord): number {
+  const time = new Date(record.completed_at).getTime();
+  return Number.isFinite(time) ? time : 0;
+}
+
+function formatCompactVolume(value: number): string {
+  const rounded = Math.round(value);
+  if (rounded >= 1_000_000) {
+    const millions = rounded / 1_000_000;
+    return `${millions >= 10 ? Math.round(millions) : millions.toFixed(1)}M`;
+  }
+  if (rounded >= 1_000) {
+    const thousands = rounded / 1_000;
+    return `${thousands >= 10 ? Math.round(thousands) : thousands.toFixed(1)}k`;
+  }
+  return `${rounded}`;
+}
+
+export interface WeeklyProgressSnapshot {
+  workoutCount: number;
+  totalVolume: number;
+}
+
+export function getWeeklyProgressSnapshot(
+  workouts: readonly CompletedWorkoutRecord[],
+  options?: { nowMs?: number },
+): { thisWeek: WeeklyProgressSnapshot; lastWeek: WeeklyProgressSnapshot } {
+  const nowMs = options?.nowMs ?? Date.now();
+  const startOfToday = startOfLocalDay(new Date(nowMs)).getTime();
+  const thisWeekStart = startOfToday - 6 * DAY_MS;
+  const lastWeekStart = startOfToday - 13 * DAY_MS;
+  const lastWeekEnd = startOfToday - 7 * DAY_MS + (DAY_MS - 1);
+
+  const empty = (): WeeklyProgressSnapshot => ({
+    workoutCount: 0,
+    totalVolume: 0,
+  });
+
+  const thisWeek = empty();
+  const lastWeek = empty();
+
+  for (const workout of workouts) {
+    const time = getCompletedTime(workout);
+    if (time === 0) {
+      continue;
+    }
+
+    let bucket: WeeklyProgressSnapshot | null = null;
+    if (time >= thisWeekStart && time <= nowMs) {
+      bucket = thisWeek;
+    } else if (time >= lastWeekStart && time <= lastWeekEnd) {
+      bucket = lastWeek;
+    }
+    if (!bucket) {
+      continue;
+    }
+
+    bucket.workoutCount += 1;
+    bucket.totalVolume += getCompletedWorkoutVolume(workout.exercises);
+  }
+
+  return { thisWeek, lastWeek };
+}
+
+export type WeeklyProgressInsightKind =
+  | "workout_count"
+  | "volume_vs_last_week"
+  | "streak";
+
+export interface WeeklyProgressInsight {
+  kind: WeeklyProgressInsightKind;
+  message: string;
+}
+
+export function buildWeeklyProgressInsights(args: {
+  allWorkouts: readonly CompletedWorkoutRecord[];
+  streakDays?: number;
+  nowMs?: number;
+}): WeeklyProgressInsight[] {
+  const { allWorkouts, streakDays = 0, nowMs } = args;
+  const insights: WeeklyProgressInsight[] = [];
+  const { thisWeek, lastWeek } = getWeeklyProgressSnapshot(allWorkouts, { nowMs });
+  const workoutDelta = thisWeek.workoutCount - lastWeek.workoutCount;
+
+  if (allWorkouts.length <= 1) {
+    insights.push({
+      kind: "workout_count",
+      message: "First workout complete — your progress starts here.",
+    });
+  } else if (workoutDelta > 0) {
+    insights.push({
+      kind: "workout_count",
+      message: `${thisWeek.workoutCount} workouts this week — ${workoutDelta} more than last week. Keep it going.`,
+    });
+  } else if (workoutDelta === 0 && thisWeek.workoutCount > 1) {
+    insights.push({
+      kind: "workout_count",
+      message: `${thisWeek.workoutCount} workouts this week — you're matching last week's pace.`,
+    });
+  } else if (thisWeek.workoutCount === 1 && lastWeek.workoutCount === 0) {
+    insights.push({
+      kind: "workout_count",
+      message: "First workout of the week logged. Great way to start.",
+    });
+  } else if (thisWeek.workoutCount > 0 && workoutDelta < 0) {
+    const needed = lastWeek.workoutCount - thisWeek.workoutCount + 1;
+    insights.push({
+      kind: "workout_count",
+      message: `${thisWeek.workoutCount} workouts this week. ${needed} more puts you ahead of last week.`,
+    });
+  }
+
+  if (thisWeek.totalVolume > 0) {
+    if (lastWeek.totalVolume > 0) {
+      const deltaPct = Math.round(
+        ((thisWeek.totalVolume - lastWeek.totalVolume) / lastWeek.totalVolume) * 100,
+      );
+      if (deltaPct >= 3) {
+        insights.push({
+          kind: "volume_vs_last_week",
+          message: `Training volume is up ${deltaPct}% vs last week — real progress.`,
+        });
+      } else if (deltaPct >= 0) {
+        insights.push({
+          kind: "volume_vs_last_week",
+          message: `You've moved ${formatCompactVolume(thisWeek.totalVolume)} lb this week and stayed on pace with last week.`,
+        });
+      }
+    } else {
+      insights.push({
+        kind: "volume_vs_last_week",
+        message: `You've already moved ${formatCompactVolume(thisWeek.totalVolume)} lb this week. Strong start.`,
+      });
+    }
+  }
+
+  if (streakDays >= 3) {
+    insights.push({
+      kind: "streak",
+      message: `${streakDays}-day streak — consistency compounds.`,
+    });
+  } else if (streakDays === 2) {
+    insights.push({
+      kind: "streak",
+      message: "2-day streak — you're building a habit.",
+    });
+  }
+
+  return insights.slice(0, 3);
+}
+
 export type WorkoutProgressInsightKind =
   | "sets_completed"
   | "volume_vs_previous"

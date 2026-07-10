@@ -1,12 +1,27 @@
 from __future__ import annotations
 
+import asyncio
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 
-from app.schemas.exercises import ExerciseResponse
-from app.services import exercise_catalog_db
+from app.routers.deps import require_profile_id
+from app.schemas.exercises import (
+    ExerciseIdentifyCandidateResponse,
+    ExerciseIdentifyFromPhotoResponse,
+    ExerciseResponse,
+)
+from app.services import exercise_catalog_db, fitfo_pro_access, supabase_db
+from app.services.exercise_photo_identify import (
+    ExercisePhotoIdentifyError,
+    identify_exercise_from_photo,
+)
 from app.services.exercise_resolver import get_resolver
+from app.services.rate_limit import voice_draft_limiter
+
+_MAX_PHOTO_BYTES = 8 * 1024 * 1024
+_SCAN_RATE_LIMIT = 20
+_SCAN_RATE_WINDOW_SECONDS = 60.0
 
 router = APIRouter(prefix="/exercises", tags=["exercises"])
 
@@ -22,6 +37,10 @@ def _missing(value: object) -> bool:
     return value is None or value == "" or value == []
 
 
+def _form_guide_is_empty(row: dict) -> bool:
+    return all(_missing(row.get(field)) for field in _FORM_GUIDE_FIELDS)
+
+
 def _copy_missing_form_guide_fields(row: dict, source: dict) -> None:
     for field in _FORM_GUIDE_FIELDS:
         if _missing(row.get(field)) and not _missing(source.get(field)):
@@ -35,17 +54,39 @@ def _mark_as_closest_demo(row: dict) -> dict:
     return row
 
 
-def _apply_video_fallback(row: dict) -> dict:
-    """Attach media from the canonical video fallback chain when direct URLs are missing."""
-    has_media = row.get("poster_url") or row.get("animation_url")
-    if has_media and row.get("media_match_quality") not in ("equipment_variant", "similar_movement"):
+def _enrich_missing_form_guide(row: dict) -> dict:
+    """Backfill written form-guide fields when media exists but copy is sparse."""
+    if not _form_guide_is_empty(row):
         return row
 
-    video = get_resolver().get_video_for_exercise(row["id"])
-    if not video:
+    source_id = get_resolver().find_form_guide_source_exercise(row["id"])
+    if not source_id:
+        return row
+
+    source = exercise_catalog_db.get_exercise_by_id(source_id)
+    if not source:
         return row
 
     row = dict(row)
+    _copy_missing_form_guide_fields(row, source)
+    if _missing(row.get("media_match_quality")):
+        row["media_match_quality"] = "similar_movement"
+    if _missing(row.get("media_canonical_name")) and source.get("name"):
+        row["media_canonical_name"] = source["name"]
+    return row
+
+
+def _apply_video_fallback(row: dict) -> dict:
+    """Attach media from the canonical video fallback chain when direct URLs are missing."""
+    row = dict(row)
+    has_media = row.get("poster_url") or row.get("animation_url")
+    if has_media and row.get("media_match_quality") not in ("equipment_variant", "similar_movement"):
+        return _enrich_missing_form_guide(row)
+
+    video = get_resolver().get_video_for_exercise(row["id"])
+    if not video:
+        return _enrich_missing_form_guide(row)
+
     row["poster_url"] = video.poster_url
     row["animation_url"] = video.animation_url
     row["poster_path"] = video.poster_path
@@ -62,7 +103,7 @@ def _apply_video_fallback(row: dict) -> dict:
             source_name = source["name"]
         row["media_canonical_name"] = source_name
 
-    return row
+    return _enrich_missing_form_guide(row)
 
 
 @router.get("/resolve", response_model=ExerciseResponse)
@@ -98,6 +139,63 @@ def list_exercises(
         updated_since=updated_since,
     )
     return [ExerciseResponse(**row) for row in rows]
+
+
+@router.post("/identify-from-photo", response_model=ExerciseIdentifyFromPhotoResponse)
+async def identify_exercise_from_photo_route(
+    photo: UploadFile = File(...),
+    profile_id: str = Depends(require_profile_id),
+) -> ExerciseIdentifyFromPhotoResponse:
+    if not voice_draft_limiter.check(
+        f"exercise-scan:{profile_id}",
+        limit=_SCAN_RATE_LIMIT,
+        window_seconds=_SCAN_RATE_WINDOW_SECONDS,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="You're scanning too quickly. Please wait a moment.",
+        )
+
+    raw = await photo.read()
+    if not raw:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Photo was empty.",
+        )
+    if len(raw) > _MAX_PHOTO_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Photo must be under 8 MB.",
+        )
+
+    profile = await asyncio.to_thread(supabase_db.get_profile_by_id, profile_id)
+    if not fitfo_pro_access.profile_has_fitfo_pro_access(profile or {}):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Machine scan requires Fitfo Pro.",
+        )
+
+    try:
+        result = await identify_exercise_from_photo(raw, photo.content_type or "")
+    except ExercisePhotoIdentifyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc) or "Couldn't identify that machine. Try another angle.",
+        ) from exc
+
+    return ExerciseIdentifyFromPhotoResponse(
+        candidates=[
+            ExerciseIdentifyCandidateResponse(
+                exercise_id=item.exercise_id,
+                name=item.name,
+                confidence=item.confidence,
+                method=item.method,
+            )
+            for item in result.candidates
+        ],
+        equipment_label=result.equipment_label,
+        vision_confidence=result.vision_confidence,
+    )
 
 
 @router.get("/{exercise_id}", response_model=ExerciseResponse)

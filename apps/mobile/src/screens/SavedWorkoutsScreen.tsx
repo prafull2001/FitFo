@@ -1860,6 +1860,7 @@ export function SavedWorkoutsScreen({
         <View style={styles.hubRankBannerBridge}>
           <LeaderboardRankBanner
             accessToken={accessToken}
+            completedWorkouts={completedWorkouts}
             onPress={onOpenLeaderboard}
             themeMode={themeMode}
             userId={userId}
