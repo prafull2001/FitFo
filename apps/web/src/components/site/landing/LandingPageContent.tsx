@@ -10,7 +10,7 @@ const CREATORS = [
   {
     name: "Jacob",
     handle: "@jacoboestreichercoaching",
-    followers: "1.6M",
+    followers: "1.7M",
     src: "/assets/team/jacob.jpg",
   },
   {
@@ -136,7 +136,7 @@ function LandingCreatorBoard() {
         <span className="text-[#ff5a1f]">favorite fitness influencers</span>
       </h2>
       <p className="mx-auto mb-12 mt-3.5 max-w-[480px] text-[15.5px] text-[#a39b94]">
-        Backed by <strong className="text-[#ff5a1f]">2.6M+</strong> combined
+        Backed by <strong className="text-[#ff5a1f]">2.7M+</strong> combined
         followers across our creator network
       </p>
       <div className="flex flex-wrap justify-center gap-6">
