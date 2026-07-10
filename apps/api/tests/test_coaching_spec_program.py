@@ -103,7 +103,12 @@ class WeekStructureTests(unittest.TestCase):
                       extra={"session_length": "under_45"})
         )
         for wo in _week1_workouts(payload):
-            self.assertLessEqual(len(wo["exercises"]), 5)
+            # A forced ab finisher (rule 6) may push its day to cap+1 (6).
+            has_abs_finisher = any(
+                str(ex.get("slot_id") or "").startswith("ABS_FINISHER")
+                for ex in wo["exercises"]
+            )
+            self.assertLessEqual(len(wo["exercises"]), 6 if has_abs_finisher else 5)
 
     def test_rolling_generates_week1_and_locks_rest(self):
         payload, _ = eng.build_spec_program(_snapshot())
@@ -229,7 +234,12 @@ class ExercisePickingTests(unittest.TestCase):
             }
             for wo in _week1_workouts(payload):
                 for ex in wo["exercises"]:
-                    if slots_by_id[ex["slot_id"]]["slot_order"] != 1:
+                    slot_id = ex["slot_id"]
+                    # Synthetic ab finishers (rule 6) aren't split slots and are
+                    # never a main lift.
+                    if slot_id.startswith("ABS_FINISHER"):
+                        continue
+                    if slots_by_id[slot_id]["slot_order"] != 1:
                         continue
                     name = ex["name"].lower()
                     for marker in ("push-up", "bodyweight", "band", "ring"):

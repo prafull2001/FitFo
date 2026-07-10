@@ -457,6 +457,171 @@ def _stable_index(*parts: object) -> int:
     return int(digest[:8], 16)
 
 
+# ── Exercise priority (FitFo ordering + priority rules) ──────────────────────
+#
+# Programs should feel basic, effective, and coach-built: common gym staples
+# first, variety from angle/grip/implement — never from obscure movements.
+
+# Niche movements are never programmed unless nothing else fits the client.
+_NICHE_BLOCKLIST = frozenset(name.lower() for name in (
+    "Sissy Squat", "Zercher Squat", "Spanish Squat", "Pistol Squat Regression",
+    "Front-Foot-Elevated Split Squat", "Z Press", "Push Press", "Svend Press",
+    "Plate Squeeze Press", "Guillotine Cable Curl", "High Cable Curl", "Drag Curl",
+    "Behind-Neck Pulldown", "PJR Pullover", "JM Press", "Frog Pump",
+    "Copenhagen Plank", "Reverse Nordic Curl", "Terminal Knee Extension",
+))
+
+# Proven staples per family. When at least two are usable for a client, the
+# slot rotates within these; the long tail only appears when equipment or
+# injuries leave fewer than two staples.
+_PREFERRED_RAW: Dict[str, tuple[str, ...]] = {
+        "CHEST_PRESS_INCLINE": (
+            "Incline DB Press", "Low-Incline DB Press", "Incline Barbell Bench Press",
+            "Incline Smith Machine Press", "Incline Machine Chest Press",
+            "Plate-Loaded Incline Press", "Incline Cable Press", "Converging Incline Press",
+        ),
+        "CHEST_PRESS_FLAT": (
+            "Barbell Bench Press", "Flat DB Press", "Machine Chest Press",
+            "Smith Machine Bench Press", "Plate-Loaded Chest Press", "Cable Chest Press",
+            "Converging Machine Chest Press", "Neutral-Grip Flat DB Press", "Push-Up",
+        ),
+        "CHEST_PRESS_DECLINE_DIP": (
+            "Machine Decline Press", "Decline DB Press", "Decline Barbell Bench Press",
+            "Chest Dip", "Assisted Chest Dip", "Weighted Chest Dip", "High-to-Low Cable Press",
+        ),
+        "CHEST_FLY": (
+            "Cable Chest Fly", "Pec Deck Fly", "Machine Chest Fly", "Incline Cable Fly",
+            "Seated Cable Fly", "Standing Cable Fly", "Low-to-High Cable Fly",
+            "High-to-Low Cable Fly", "Incline DB Fly", "Flat DB Fly",
+        ),
+        "SHOULDER_PRESS": (
+            "Machine Shoulder Press", "Seated DB Shoulder Press", "Standing DB Shoulder Press",
+            "Plate-Loaded Shoulder Press", "Smith Machine Shoulder Press",
+            "Seated Barbell Press", "Barbell Overhead Press", "Arnold Press",
+        ),
+        "LATERAL_RAISE": (
+            "Cable Lateral Raise", "DB Lateral Raise", "Machine Lateral Raise",
+            "Single-Arm Cable Lateral Raise", "Seated DB Lateral Raise",
+            "Leaning Cable Lateral Raise", "Lean-Away Lateral Raise",
+        ),
+        "REAR_DELT_FACEPULL": (
+            "Reverse Pec Deck", "Cable Rear Delt Fly", "Face Pull",
+            "Bent-Over DB Rear Delt Raise", "Single-Arm Cable Rear Delt Fly",
+            "Chest-Supported Rear Delt Row", "Rope Face Pull to External Rotation",
+        ),
+        "VERTICAL_PULL": (
+            "Wide-Grip Lat Pulldown", "Close-Grip Lat Pulldown", "Neutral-Grip Lat Pulldown",
+            "Underhand Lat Pulldown", "Machine Lat Pulldown", "Plate-Loaded Pulldown",
+            "Chest-Supported Pulldown", "Pull-Up", "Weighted Pull-Up", "Chin-Up",
+            "Weighted Chin-Up", "Assisted Pull-Up", "Neutral-Grip Pull-Up",
+            "Band-Assisted Pull-Up", "V-Bar Pulldown",
+        ),
+        "HORIZONTAL_ROW": (
+            "Seated Cable Row", "Close-Grip Cable Row", "Wide-Grip Cable Row",
+            "Neutral-Grip Cable Row", "Machine Row", "Chest-Supported Machine Row",
+            "Chest-Supported DB Row", "Plate-Loaded Row", "T-Bar Row",
+            "Chest-Supported T-Bar Row", "One-Arm DB Row", "Barbell Row",
+            "Hammer Strength Row", "Cable Row to Chest", "Low Row Machine",
+        ),
+        "ROW_LAT_BIAS": (
+            "One-Arm Cable Row to Hip", "Chest-Supported Lat Row", "Low Row to Hip",
+            "Machine Low Row Neutral", "DB Row Elbow Tucked", "Seated Cable Row Elbow Tucked",
+            "Single-Arm Machine Row", "Hammer Strength Low Row",
+        ),
+        "PULLOVER": (
+            "Straight-Arm Cable Pulldown", "Rope Straight-Arm Pulldown", "Cable Pullover",
+            "DB Pullover", "Machine Pullover",
+        ),
+        "BICEP_CURL": (
+            "Standing DB Curl", "Alternating DB Curl", "Incline DB Curl", "Barbell Curl",
+            "EZ-Bar Curl", "Cable Curl", "Machine Bicep Curl", "Single-Arm Cable Curl",
+            "Concentration Curl",
+        ),
+        "PREACHER_CURL": (
+            "EZ-Bar Preacher Curl", "DB Preacher Curl", "Machine Preacher Curl",
+            "Cable Preacher Curl", "Single-Arm Preacher Curl",
+        ),
+        "HAMMER_REVERSE_CURL": (
+            "DB Hammer Curl", "Rope Cable Hammer Curl", "Cross-Body Hammer Curl",
+            "Machine Hammer Curl", "Incline Hammer Curl",
+        ),
+        "TRICEP_PRESSDOWN": (
+            "Rope Tricep Pressdown", "Straight-Bar Tricep Pressdown", "V-Bar Tricep Pressdown",
+            "EZ-Bar Cable Pressdown", "Single-Arm Cable Pressdown", "Machine Tricep Pressdown",
+        ),
+        "TRICEP_OVERHEAD": (
+            "Overhead Rope Cable Extension", "Single-Arm Overhead Cable Extension",
+            "DB Overhead Tricep Extension", "EZ-Bar Overhead Extension",
+            "EZ-Bar Skullcrusher", "DB Skullcrusher", "Cable Skullcrusher",
+        ),
+        "TRICEP_COMPOUND": (
+            "Close-Grip Bench Press", "Smith Close-Grip Bench Press", "Machine Dip",
+            "Assisted Dip Triceps Bias", "Weighted Dip Triceps Bias", "Diamond Push-Up",
+        ),
+        "SQUAT": (
+            "High-Bar Back Squat", "Low-Bar Back Squat", "Smith Machine Squat",
+            "Front Squat", "Goblet Squat", "Box Squat", "Safety Bar Squat",
+        ),
+        "LEG_PRESS_HACK": (
+            "45-Degree Leg Press", "Horizontal Leg Press", "Hack Squat", "Reverse Hack Squat",
+            "Pendulum Squat", "V-Squat Machine", "Smith Machine Leg Press",
+            "Close-Stance Leg Press", "Wide-Stance Leg Press", "High-Foot Leg Press",
+            "Low-Foot Leg Press",
+        ),
+        "LUNGE_SPLIT": (
+            "Bulgarian Split Squat", "DB Bulgarian Split Squat", "Smith Bulgarian Split Squat",
+            "Walking Lunge", "Reverse Lunge", "Split Squat", "DB Step-Up", "Step-Up",
+            "Single-Leg Press",
+        ),
+        "HINGE": (
+            "Barbell Romanian Deadlift", "DB Romanian Deadlift", "Smith Machine RDL",
+            "Conventional Deadlift", "Trap Bar Deadlift", "Stiff-Leg Deadlift",
+            "45-Degree Back Extension", "Hip Hinge Machine",
+        ),
+        "QUAD_ISO": (
+            "Leg Extension", "Single-Leg Leg Extension", "Leg Extension Toes Out",
+            "Leg Extension Toes In", "Cable Leg Extension",
+        ),
+        "HAM_CURL": (
+            "Seated Leg Curl", "Lying Leg Curl", "Standing Single-Leg Curl",
+            "Kneeling Leg Curl", "Cable Hamstring Curl",
+        ),
+        "HIP_THRUST_GLUTE": (
+            "Barbell Hip Thrust", "Smith Machine Hip Thrust", "Machine Hip Thrust",
+            "DB Hip Thrust", "Barbell Glute Bridge", "Machine Glute Bridge",
+            "Cable Glute Kickback", "Machine Glute Kickback", "Glute-Focused Back Extension",
+        ),
+        "HIP_ABDUCTION_ADDUCTION": (
+            "Hip Abduction Machine", "Seated Hip Abduction", "Standing Hip Abduction Machine",
+            "Hip Adduction Machine", "Cable Hip Abduction", "Cable Hip Adduction",
+        ),
+        "CALF": (
+            "Standing Calf Raise", "Seated Calf Raise", "Leg Press Calf Raise",
+            "Smith Machine Calf Raise", "Machine Standing Calf Raise",
+            "Single-Leg Standing Calf Raise", "DB Calf Raise",
+        ),
+        # Rule 6: abs come from the common movement list only.
+        "CORE": (
+            "Cable Crunch", "Hanging Knee Raise", "Hanging Leg Raise", "Machine Crunch",
+            "Decline Sit-Up", "Plank", "Ab Wheel Rollout",
+        ),
+        "TRAPS_FOREARMS": (
+            "DB Shrug", "Barbell Shrug", "Smith Machine Shrug", "Machine Shrug",
+            "Cable Shrug", "Trap Bar Shrug", "Farmer Carry",
+        ),
+}
+
+# Derived views: a lowercase-name set for membership tests, and a name→rank map
+# per family so the pool can be sorted staple-first (lower rank = more preferred).
+_PREFERRED_NAMES: Dict[str, frozenset] = {
+    key: frozenset(n.lower() for n in names) for key, names in _PREFERRED_RAW.items()
+}
+_PREFERRED_ORDER: Dict[str, Dict[str, int]] = {
+    key: {n.lower(): i for i, n in enumerate(names)}
+    for key, names in _PREFERRED_RAW.items()
+}
+
+
 _UNLOADABLE_MARKERS = ("bodyweight", "band", "ring", "trx", "strap")
 _LOADABLE_MARKERS = ("barbell", "dumbbell", "machine", "cable", "smith", "leg press")
 
@@ -470,6 +635,31 @@ def _is_unloadable(exercise: Mapping[str, Any]) -> bool:
         any(m in equipment for m in _UNLOADABLE_MARKERS)
         or loading.startswith("bodyweight")
     )
+
+
+def _prioritize_pool(pool: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Bias a family pool toward proven staples (FitFo rules 7 & 8).
+
+    Niche movements are dropped when enough staples remain, and the survivors
+    are sorted staple-first. The sort is stable, so the seeded family-first
+    rotation order is preserved within the staple tier and within the tail.
+    """
+    if not pool:
+        return pool
+    staples = [e for e in pool if str(e.get("exercise_name") or "").lower()
+               not in _NICHE_BLOCKLIST]
+    # Only drop niche movements when a couple of staples survive; otherwise keep
+    # the full pool so equipment/injury-limited clients still get a valid pick.
+    if len(staples) >= 2:
+        pool = staples
+
+    def rank(ex: Mapping[str, Any]) -> int:
+        order = _PREFERRED_ORDER.get(str(ex.get("exercise_family") or ""), {})
+        name = str(ex.get("exercise_name") or "").lower()
+        # Preferred staples first (by their listed order), then everything else.
+        return order.get(name, len(order) + 1)
+
+    return sorted(pool, key=rank)
 
 
 def _slot_pool(
@@ -490,6 +680,7 @@ def _slot_pool(
             if _is_injury_blocked(ex, profile.pain_flags, profile.pain_severity):
                 continue
             pool.append(ex)
+    pool = _prioritize_pool(pool)
     if low_fatigue:
         # Poor recovery: prefer lower-fatigue variations (stable sort keeps
         # the family-first rotation order within each fatigue tier).
@@ -535,6 +726,124 @@ def _pick_exercise(
         if display_title(candidate["exercise_name"]).lower() not in used_names:
             return candidate
     return pool[start]  # every option already used — accept the duplicate
+
+
+# ── Exercise ordering (FitFo rules 2-5) ──────────────────────────────────────
+#
+# Within a day, don't hit the same muscle group back-to-back (rule 2), and for
+# specific day types follow the coach's rotation pattern (rules 3-5). The
+# slot_order-1 main lift always stays first; the remaining picks are re-sequenced
+# by muscle group. Re-sequencing only reorders picks already chosen — it never
+# swaps exercises, so equipment/injury/dedupe filtering upstream still holds.
+
+# Family → coarse muscle group used for interleaving and pattern matching.
+_MUSCLE_GROUP: Dict[str, str] = {
+    "CHEST_PRESS_INCLINE": "chest", "CHEST_PRESS_FLAT": "chest",
+    "CHEST_PRESS_DECLINE_DIP": "chest", "CHEST_FLY": "chest",
+    "VERTICAL_PULL": "back", "HORIZONTAL_ROW": "back", "ROW_LAT_BIAS": "back",
+    "PULLOVER": "back",
+    "SHOULDER_PRESS": "shoulders", "LATERAL_RAISE": "shoulders",
+    "REAR_DELT_FACEPULL": "shoulders",
+    "BICEP_CURL": "biceps", "PREACHER_CURL": "biceps", "HAMMER_REVERSE_CURL": "biceps",
+    "TRICEP_PRESSDOWN": "triceps", "TRICEP_OVERHEAD": "triceps", "TRICEP_COMPOUND": "triceps",
+    "SQUAT": "quads", "LEG_PRESS_HACK": "quads", "LUNGE_SPLIT": "quads", "QUAD_ISO": "quads",
+    "HINGE": "hamstrings", "HAM_CURL": "hamstrings",
+    "HIP_THRUST_GLUTE": "glutes", "HIP_ABDUCTION_ADDUCTION": "glutes",
+    "CALF": "calves", "CORE": "core", "TRAPS_FOREARMS": "traps",
+}
+
+
+def _pick_group(exercise: Mapping[str, Any]) -> str:
+    return _MUSCLE_GROUP.get(str(exercise.get("exercise_family") or ""), "other")
+
+
+# day_type substring → ordered muscle-group rotation pattern (rules 3-5).
+_DAY_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("shoulders+arms", ("shoulders", "biceps", "triceps")),
+    ("chest/back", ("chest", "back")),
+    ("push", ("chest", "shoulders", "triceps")),
+)
+
+
+def _day_pattern(day_type: str) -> Optional[tuple[str, ...]]:
+    text = str(day_type or "").strip().lower()
+    for key, pattern in _DAY_PATTERNS:
+        if key in text:
+            return pattern
+    return None
+
+
+def _round_robin(groups_in_order: Sequence[str], buckets: Dict[str, List[Any]]) -> List[Any]:
+    """Deal one pick at a time following ``groups_in_order``, cycling until every
+    bucket is empty. Groups not named in the pattern are appended at the end."""
+    ordered: List[Any] = []
+    remaining = {g: list(items) for g, items in buckets.items()}
+    # Cycle through the named pattern first.
+    while any(remaining.get(g) for g in groups_in_order):
+        for g in groups_in_order:
+            if remaining.get(g):
+                ordered.append(remaining[g].pop(0))
+    # Anything outside the pattern (e.g. rear-delt/arms tail on a chest/back day)
+    # is interleaved afterward so it still avoids back-to-back repeats.
+    leftover_groups = [g for g in remaining if g not in groups_in_order and remaining[g]]
+    ordered.extend(_interleave({g: remaining[g] for g in leftover_groups}))
+    return ordered
+
+
+def _interleave(buckets: Dict[str, List[Any]]) -> List[Any]:
+    """Greedily order picks so the same muscle group is never adjacent (rule 2),
+    always taking from the largest remaining group whose last pick differs."""
+    remaining = {g: list(items) for g, items in buckets.items() if items}
+    ordered: List[Any] = []
+    last_group: Optional[str] = None
+    while remaining:
+        candidates = [g for g in remaining if g != last_group] or list(remaining)
+        # Largest bucket first keeps a big group from clumping at the end;
+        # ties break on group name so the result stays deterministic.
+        group = max(candidates, key=lambda g: (len(remaining[g]), g))
+        ordered.append(remaining[group].pop(0))
+        last_group = group
+        if not remaining[group]:
+            del remaining[group]
+    return ordered
+
+
+def _order_picks(
+    picks: List[tuple[Dict[str, Any], Dict[str, Any]]],
+    day_type: str,
+) -> List[tuple[Dict[str, Any], Dict[str, Any]]]:
+    """Re-sequence a day's (slot, exercise) picks per FitFo rules 2-5.
+
+    The slot_order-1 main lift is pinned first; the rest are grouped by muscle
+    and dealt out via the day's rotation pattern (rules 3-5) or a general
+    no-back-to-back interleave (rule 2)."""
+    if len(picks) <= 2:
+        return picks
+    main = [p for p in picks if p[0]["slot_order"] == 1]
+    rest = [p for p in picks if p[0]["slot_order"] != 1]
+    if not rest:
+        return picks
+
+    buckets: Dict[str, List[tuple[Dict[str, Any], Dict[str, Any]]]] = {}
+    for slot, ex in rest:
+        buckets.setdefault(_pick_group(ex), []).append((slot, ex))
+
+    pattern = _day_pattern(day_type)
+    if pattern is not None:
+        ordered_rest = _round_robin(pattern, buckets)
+    else:
+        ordered_rest = _interleave(buckets)
+
+    # If the pinned main shares a group with the first re-sequenced pick, try to
+    # rotate the tail so the day doesn't open with two of the same group.
+    if main and ordered_rest:
+        main_group = _pick_group(main[-1][1])
+        if _pick_group(ordered_rest[0][1]) == main_group:
+            for i in range(1, len(ordered_rest)):
+                if _pick_group(ordered_rest[i][1]) != main_group:
+                    ordered_rest.insert(0, ordered_rest.pop(i))
+                    break
+    return main + ordered_rest
 
 
 # ── Output formatting (FitFo output rules) ───────────────────────────────────
@@ -754,6 +1063,158 @@ def _resolve_exercise_id(name: str) -> Optional[str]:
     return match.entry.id if match else None
 
 
+# ── Incline chest guarantee (FitFo rule 1) ───────────────────────────────────
+#
+# A chest-focused day must carry at least one incline press or incline chest
+# movement — never only flat press, dips, or flys. We prefer swapping a non-main
+# accessory chest slot to an incline variant so the heavy main press can keep
+# rotating flat/incline across the block; only fall back to the main slot when no
+# accessory can supply an incline option.
+
+_CHEST_FAMILIES = frozenset({
+    "CHEST_PRESS_INCLINE", "CHEST_PRESS_FLAT", "CHEST_PRESS_DECLINE_DIP", "CHEST_FLY",
+})
+
+
+def _is_incline_chest(exercise: Mapping[str, Any]) -> bool:
+    """An incline press or an incline/low-to-high chest fly (rule 1)."""
+    family = str(exercise.get("exercise_family") or "")
+    if family == "CHEST_PRESS_INCLINE":
+        return True
+    name = str(exercise.get("exercise_name") or "").lower()
+    return family == "CHEST_FLY" and ("incline" in name or "low-to-high" in name)
+
+
+def _enforce_incline_chest(
+    picks: List[tuple[Dict[str, Any], Dict[str, Any]]],
+    profile: ctp.ClientTrainingProfile,
+    available: Optional[set[str]],
+    *,
+    low_fatigue: bool,
+    seed: str,
+    week: int,
+    used_names: set[str],
+) -> None:
+    """Ensure a chest-focused day has an incline chest movement (rule 1).
+
+    Mutates ``picks`` and ``used_names`` in place. No-op on days without chest
+    work or days that already include an incline chest movement.
+    """
+    chest_idx = [
+        i for i, (_, ex) in enumerate(picks)
+        if str(ex.get("exercise_family") or "") in _CHEST_FAMILIES
+    ]
+    if not chest_idx or any(_is_incline_chest(picks[i][1]) for i in chest_idx):
+        return
+    # Try accessory chest slots (slot_order != 1) before touching the main press.
+    for i in sorted(chest_idx, key=lambda idx: (picks[idx][0]["slot_order"] == 1,
+                                                picks[idx][0]["slot_order"])):
+        slot, current = picks[i]
+        incline_pool = [
+            e for e in _slot_pool(slot, profile, available, low_fatigue=low_fatigue)
+            if _is_incline_chest(e)
+        ]
+        if not incline_pool:
+            continue
+        old_title = display_title(current["exercise_name"]).lower()
+        # Let the replacement reuse the slot's own title but nothing else's.
+        replacement = _pick_exercise(
+            slot, incline_pool, seed=seed, week=week,
+            used_names=used_names - {old_title},
+        )
+        if replacement is None:
+            continue
+        picks[i] = (slot, replacement)
+        used_names.discard(old_title)
+        used_names.add(display_title(replacement["exercise_name"]).lower())
+        return
+
+
+# ── Abs frequency guarantee (FitFo rule 6) ───────────────────────────────────
+#
+# Abs are programmed ~2x/week, appended to the end of Lower, Legs, Full Body, or
+# Pull days using common ab movements. The finisher is forced onto eligible days
+# even when it pushes that day one exercise over the normal session budget, so
+# the 2x/week rule holds literally every week (recovery weeks included).
+
+_AB_STAPLES: tuple[str, ...] = (
+    "Cable Crunch", "Hanging Knee Raise", "Hanging Leg Raise", "Machine Crunch",
+    "Decline Sit-Up", "Plank", "Ab Wheel Rollout",
+)
+_AB_STAPLE_ORDER = {name.lower(): i for i, name in enumerate(_AB_STAPLES)}
+_ABS_DAY_KEYWORDS = ("lower", "legs", "full body", "pull")
+_ABS_TARGET_DAYS = 2
+
+
+def _is_abs_day(day_type: str) -> bool:
+    text = str(day_type or "").lower()
+    return any(keyword in text for keyword in _ABS_DAY_KEYWORDS)
+
+
+def _abs_slot(day_number: int) -> Dict[str, Any]:
+    """Synthetic finisher slot for a forced ab movement (rule 6)."""
+    return {
+        "slot_id": f"ABS_FINISHER_D{day_number}",
+        "slot_order": 99,
+        "priority": "Recommended",
+        "allowed_families": ["CORE"],
+        "primary_target": "Abs/obliques",
+        "day_type": "",
+    }
+
+
+def _core_pool(
+    profile: ctp.ClientTrainingProfile, available: Optional[set[str]]
+) -> List[Dict[str, Any]]:
+    """Usable core exercises, common ab staples first (rule 6)."""
+    pool = [
+        ex for ex in _exercises_by_family().get("CORE", [])
+        if _exercise_usable(ex, available)
+        and not _is_avoided(ex, profile.exercises_to_avoid)
+        and not _is_injury_blocked(ex, profile.pain_flags, profile.pain_severity)
+    ]
+    pool.sort(key=lambda e: _AB_STAPLE_ORDER.get(
+        str(e.get("exercise_name") or "").lower(), len(_AB_STAPLE_ORDER)))
+    return pool
+
+
+def _assign_abs(
+    records: List[Dict[str, Any]],
+    profile: ctp.ClientTrainingProfile,
+    available: Optional[set[str]],
+    *,
+    seed: str,
+    week: int,
+    used_names: set[str],
+) -> None:
+    """Force abs onto up to 2 eligible days/week (rule 6).
+
+    Stores the chosen finisher on ``record["abs"]``; days that already train core
+    count toward the 2x target and are left untouched. Mutates ``used_names``.
+    """
+    def _has_core(picks: List[tuple[Dict[str, Any], Dict[str, Any]]]) -> bool:
+        return any(str(ex.get("exercise_family")) == "CORE" for _, ex in picks)
+
+    needed = _ABS_TARGET_DAYS - sum(1 for r in records if _has_core(r["picks"]))
+    if needed <= 0:
+        return
+    pool = _core_pool(profile, available)
+    if not pool:
+        return
+    for record in records:
+        if needed <= 0:
+            break
+        if not _is_abs_day(record["day_type"]) or _has_core(record["picks"]):
+            continue
+        slot = _abs_slot(record["day_number"])
+        pick = _pick_exercise(slot, pool, seed=seed, week=week, used_names=used_names)
+        if pick is None:
+            continue
+        used_names.add(display_title(pick["exercise_name"]).lower())
+        record["abs"] = (slot, pick)
+        needed -= 1
+
+
 # ── Week building ─────────────────────────────────────────────────────────────
 
 
@@ -802,6 +1263,9 @@ def _build_week(
 
     day_numbers = sorted(days)
     training_days = list(profile.available_days or ())
+
+    # Pass 1: pick each day's exercises (dedupe runs across the whole week).
+    records: List[Dict[str, Any]] = []
     for di, day_number in enumerate(day_numbers):
         day_slots = _budget_day_slots(days[day_number], cap)
         dropped.extend(s for s in days[day_number] if s not in day_slots)
@@ -809,16 +1273,42 @@ def _build_week(
             # Recovery week: drop trailing Optional work entirely.
             day_slots = [s for s in day_slots if s["priority"] != "Optional"]
 
-        ex_rows: List[Dict[str, Any]] = []
-        day_muscles: set[str] = set()
-        for j, slot in enumerate(day_slots):
+        picks: List[tuple[Dict[str, Any], Dict[str, Any]]] = []
+        for slot in day_slots:
             pool = _slot_pool(slot, profile, available, low_fatigue=low_fatigue)
             picked = _pick_exercise(slot, pool, seed=seed, week=week, used_names=used_names)
             if picked is None:
                 dropped.append(slot)
                 continue
+            used_names.add(display_title(picked["exercise_name"]).lower())
+            picks.append((slot, picked))
+
+        records.append({
+            "day_number": day_number,
+            "day_type": day_slots[0]["day_type"] if day_slots else f"Day {day_number}",
+            "weekday": training_days[di % len(training_days)] if training_days else di,
+            "picks": picks,
+            "abs": None,
+        })
+
+    # Rule 6: guarantee abs land on ~2 eligible days across the week.
+    _assign_abs(records, profile, available, seed=seed, week=week, used_names=used_names)
+
+    # Pass 2: rule 1 (incline chest), rules 2-5 (ordering), abs finisher, format.
+    for record in records:
+        picks = record["picks"]
+        _enforce_incline_chest(
+            picks, profile, available,
+            low_fatigue=low_fatigue, seed=seed, week=week, used_names=used_names,
+        )
+        ordered = _order_picks(picks, record["day_type"])
+        if record["abs"]:
+            ordered = list(ordered) + [record["abs"]]  # abs close the session
+
+        ex_rows: List[Dict[str, Any]] = []
+        day_muscles: set[str] = set()
+        for j, (slot, picked) in enumerate(ordered):
             title = display_title(picked["exercise_name"])
-            used_names.add(title.lower())
             role = _role_for(slot, picked)
             note = _note_for(picked, title, week_note if j == 0 else "")
             if j == 0 and notes:
@@ -840,10 +1330,10 @@ def _build_week(
                 if part.strip():
                     day_muscles.add(part.strip())
 
-        day_type = day_slots[0]["day_type"] if day_slots else f"Day {day_number}"
-        weekday = training_days[di % len(training_days)] if training_days else di
+        day_type = record["day_type"]
+        weekday = record["weekday"]
         workouts.append({
-            "day": day_number,
+            "day": record["day_number"],
             "name": day_type,
             "duration": minutes,
             "weekday": weekday,
@@ -852,7 +1342,7 @@ def _build_week(
         primary = ex_rows[0] if ex_rows else {"sets": "3", "reps": "8-12"}
         scheduled.append({
             "week": week,
-            "day": day_number,
+            "day": record["day_number"],
             "weekday": weekday,
             "label": day_type,
             "muscles": sorted(day_muscles),
@@ -985,10 +1475,16 @@ def validate_week(built: BuiltWeek, profile: ctp.ClientTrainingProfile, split_co
     if duplicates:
         warnings.append(f"Duplicate exercises this week: {', '.join(duplicates)}.")
 
-    # 6. Session length: exercise count within budget.
+    # 6. Session length: exercise count within budget. A forced ab finisher
+    # (rule 6) is allowed to push its day one exercise over the normal budget.
     cap = _max_exercises(profile)
     for wo in built.week_doc["workouts"]:
-        if len(wo["exercises"]) > cap:
+        has_abs_finisher = any(
+            str(ex.get("slot_id") or "").startswith("ABS_FINISHER")
+            for ex in wo["exercises"]
+        )
+        day_cap = cap + 1 if has_abs_finisher else cap
+        if len(wo["exercises"]) > day_cap:
             warnings.append(f"'{wo['name']}' has {len(wo['exercises'])} exercises (budget {cap}).")
 
     # 7. Bodybuilding bias for CB/SHARMS splits.
