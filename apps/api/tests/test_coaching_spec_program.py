@@ -331,6 +331,89 @@ class ValidationTests(unittest.TestCase):
         self.assertTrue(any("pulling volume" in w.lower() for w in warnings))
 
 
+class RegenerateVariantTests(unittest.TestCase):
+    """The Regenerate button: a bumped generation_variant must produce a
+    DIFFERENT (still deterministic, still valid) program for the same client."""
+
+    def test_variant_changes_selection_deterministically(self):
+        base = _snapshot(days=4)
+        v1 = {**base, "generation_variant": 1}
+        v2 = {**base, "generation_variant": 2}
+
+        p0, _ = eng.build_spec_program(base)
+        p1a, _ = eng.build_spec_program(v1)
+        p1b, _ = eng.build_spec_program(v1)
+        p2, info2 = eng.build_spec_program(v2)
+
+        self.assertEqual(p1a, p1b)  # same variant → identical (deterministic)
+
+        def picks(payload):
+            return {ex["slot_id"]: ex["spec_exercise_id"] for ex in _week_exercises(payload)}
+
+        self.assertNotEqual(picks(p0), picks(p1a), "variant 1 did not change the selection")
+        self.assertNotEqual(picks(p1a), picks(p2), "variant 2 did not change the selection")
+        # Regenerated drafts still pass the structural checks.
+        self.assertEqual(info2["selected_split"], "4_ULUL")
+        v = info2["validation"]
+        self.assertTrue(v["push_pull_balance"])
+        self.assertTrue(v["quad_ham_balance"])
+        self.assertEqual(v["duplicates"], [])
+
+    def test_regenerate_plan_draft_bumps_variant_and_changes_program(self):
+        from unittest.mock import patch
+        from app.services import coaching_plan_delivery as cpd
+
+        job = {
+            "id": "job-1",
+            "status": "pending_review",
+            "program_id": None,
+            "client_id": "c1",
+            "coach_id": "coach-1",
+            "input_snapshot": _snapshot(days=4),
+        }
+
+        class _Query:
+            def __init__(self, rows):
+                self._rows = rows
+
+            def select(self, *_a, **_k):
+                return self
+
+            def update(self, *_a, **_k):
+                return self
+
+            def eq(self, *_a, **_k):
+                return self
+
+            def limit(self, *_a, **_k):
+                return self
+
+            def execute(self):
+                return type("R", (), {"data": self._rows})()
+
+        class _Supa:
+            def table(self, name):
+                return _Query([job] if name == "coaching_plan_jobs" else [])
+
+        captured = {}
+
+        def _fake_generate(job_arg, *, now):
+            captured["snapshot"] = job_arg["input_snapshot"]
+            return {"status": "pending_review"}
+
+        with patch.object(cpd, "get_coaching_supabase", return_value=_Supa()), \
+             patch.object(cpd, "generate_plan_draft", side_effect=_fake_generate):
+            cpd.regenerate_plan_draft("job-1")
+        self.assertEqual(captured["snapshot"]["generation_variant"], 1)
+
+        # Second regenerate keeps counting up.
+        job["input_snapshot"] = dict(captured["snapshot"])
+        with patch.object(cpd, "get_coaching_supabase", return_value=_Supa()), \
+             patch.object(cpd, "generate_plan_draft", side_effect=_fake_generate):
+            cpd.regenerate_plan_draft("job-1")
+        self.assertEqual(captured["snapshot"]["generation_variant"], 2)
+
+
 class CoachBriefTests(unittest.TestCase):
     def test_brief_generates_requested_weeks(self):
         result = eng.generate_program_from_brief(
@@ -347,6 +430,13 @@ class CoachBriefTests(unittest.TestCase):
             goal="build muscle", days_per_week=6, split="ppl",
         )
         self.assertEqual(result["recommended_split"], "6_PPLPPL")
+
+    def test_brief_variant_produces_a_fresh_draft(self):
+        a = eng.generate_program_from_brief(goal="build muscle", days_per_week=4, variant=1)
+        b = eng.generate_program_from_brief(goal="build muscle", days_per_week=4, variant=2)
+        names_a = [ex["name"] for wo in a["weeks"][0]["workouts"] for ex in wo["exercises"]]
+        names_b = [ex["name"] for wo in b["weeks"][0]["workouts"] for ex in wo["exercises"]]
+        self.assertNotEqual(names_a, names_b)
 
 
 if __name__ == "__main__":

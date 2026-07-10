@@ -1060,7 +1060,15 @@ def validate_weeks_lite(weeks: Sequence[Mapping[str, Any]]) -> List[str]:
 def _seed_for(snapshot: Mapping[str, Any], split_code: str) -> str:
     prof = snapshot.get("profile") if isinstance(snapshot.get("profile"), dict) else {}
     key = str(prof.get("username") or prof.get("name") or "client")
-    return f"{key}:{split_code}"
+    seed = f"{key}:{split_code}"
+    # A regenerate bumps generation_variant in the job snapshot: same client,
+    # different (still deterministic) exercise rotation. The variant persists on
+    # the job so later rolling weeks stay consistent with the approved draft.
+    try:
+        variant = int(snapshot.get("generation_variant") or 0)
+    except (TypeError, ValueError):
+        variant = 0
+    return f"{seed}:v{variant}" if variant else seed
 
 
 _GOAL_LABELS = {
@@ -1274,11 +1282,14 @@ def generate_program_from_brief(
     experience_level: Optional[str] = None,
     program_name: Optional[str] = None,
     client_snapshot: Optional[Mapping[str, Any]] = None,
+    variant: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Coach-wizard generation: a launch brief in, a full validated draft out.
 
     When ``client_snapshot`` is provided the client's intake constraints
-    (equipment, avoid list, pain flags…) apply on top of the brief.
+    (equipment, avoid list, pain flags…) apply on top of the brief. ``variant``
+    shifts the exercise rotation so clicking Generate again yields a fresh
+    (still spec-valid) draft instead of the identical program.
     """
     if client_snapshot:
         profile = ctp.build_client_training_profile(client_snapshot)
@@ -1309,6 +1320,8 @@ def generate_program_from_brief(
     split_code, split_reason = select_split(profile)
     split_row = _splits_by_code()[split_code]
     seed = f"{program_name or goal}:{split_code}"
+    if variant:
+        seed = f"{seed}:v{int(variant)}"
 
     total_weeks = max(1, min(16, int(weeks or 4)))
     out_weeks: List[Dict[str, Any]] = []
