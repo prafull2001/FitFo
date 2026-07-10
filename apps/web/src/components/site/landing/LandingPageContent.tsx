@@ -68,17 +68,17 @@ function InstagramLogo({ className }: { className?: string }) {
 function LandingHero() {
   return (
     <section id="top" className={`${SHELL} relative pb-16 pt-16 sm:pb-20 sm:pt-20`}>
-      <h1 className="max-w-[820px] text-[clamp(2.25rem,5.5vw,4rem)] font-bold leading-[1.08] tracking-[-0.03em]">
-        Training from your favorite fitness creators,
+      <h1 className="max-w-[820px] text-left text-[clamp(2rem,5.2vw,4rem)] font-bold leading-[1.08] tracking-[-0.03em]">
+        Training from your favorite fitness
         <br />
-        <span className="text-[#ff5a1f]">built for you.</span>
+        creators, <span className="text-[#ff5a1f]">built for you.</span>
       </h1>
-      <p className="text-pretty mt-6 max-w-[560px] text-lg leading-[1.65] text-[#a39b94]">
+      <p className="text-pretty mt-6 max-w-[560px] text-left text-lg leading-[1.65] text-[#a39b94]">
         FitFo turns creator content into real workouts, personalized plans, and coaching you can
         actually follow in the gym.
       </p>
-      <div className="mt-9 inline-flex flex-col items-center gap-4">
-        <div className="flex flex-row flex-wrap items-center justify-center gap-4">
+      <div className="mt-9 flex flex-col items-start gap-4">
+        <div className="flex flex-row flex-wrap items-center justify-start gap-4">
           <a
             href={APP_STORE_URL}
             target="_blank"
