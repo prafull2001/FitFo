@@ -100,9 +100,9 @@ function NavDropdown({
         aria-haspopup="menu"
         onClick={() => (open ? closeMenu() : openMenu())}
         onFocus={openMenu}
-        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-sm font-medium transition ${
+        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-sm font-medium outline-none transition ${
           open
-            ? "bg-white/6 text-[#f5f2ef] ring-1 ring-sky-400/50"
+            ? "bg-white/6 text-[#f5f2ef]"
             : "text-[#a39b94] hover:text-[#f5f2ef]"
         }`}
       >
@@ -170,7 +170,7 @@ export function LandingNav() {
 
   return (
     <header
-      className={`sticky top-0 z-50 border-b transition-[background-color,border-color,backdrop-filter] duration-300 ${
+      className={`fixed inset-x-0 top-0 z-50 border-b transition-[background-color,border-color,backdrop-filter] duration-300 ${
         scrolled
           ? "border-white/8 bg-[#0b0a09]/88 backdrop-blur-xl"
           : "border-transparent bg-transparent"
@@ -178,7 +178,7 @@ export function LandingNav() {
     >
       <div className={`${SHELL} flex h-[72px] items-center gap-6`}>
         <Link href="/#top" className="inline-flex shrink-0 no-underline" aria-label="FitFo home">
-          <SiteFullLogo className="h-9 w-auto object-contain sm:h-10" priority />
+          <SiteFullLogo className="h-11 w-auto object-contain sm:h-12" priority />
         </Link>
 
         <div className="ml-auto flex items-center gap-5 sm:gap-6">

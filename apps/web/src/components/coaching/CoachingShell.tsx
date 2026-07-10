@@ -3,8 +3,124 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown } from "lucide-react";
 
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
+
+const MENU_ITEMS = [
+  { label: "Help", href: "/support" },
+  { label: "Apply", href: "/coaching/apply" },
+  { label: "Sign in", href: "/coaching/dashboard" },
+] as const;
+
+function AccountMenu() {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearCloseTimer = () => {
+    if (closeTimerRef.current != null) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const openMenu = () => {
+    clearCloseTimer();
+    setOpen(true);
+  };
+
+  const closeMenu = (delayMs = 0) => {
+    clearCloseTimer();
+    if (delayMs <= 0) {
+      setOpen(false);
+      return;
+    }
+    closeTimerRef.current = setTimeout(() => {
+      setOpen(false);
+      closeTimerRef.current = null;
+    }, delayMs);
+  };
+
+  useEffect(() => {
+    return () => clearCloseTimer();
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const onPointerDown = (event: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
+        closeMenu();
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeMenu();
+    };
+
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div
+      ref={rootRef}
+      className="relative"
+      onMouseEnter={openMenu}
+      onMouseLeave={() => closeMenu(140)}
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        onClick={() => (open ? closeMenu() : openMenu())}
+        className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium outline-none transition sm:text-sm ${
+          open
+            ? "bg-surface-muted text-text-primary"
+            : "text-text-secondary hover:bg-surface-muted hover:text-text-primary"
+        }`}
+      >
+        More
+        <ChevronDown
+          aria-hidden
+          className={`h-3.5 w-3.5 transition-transform duration-200 ease-out ${
+            open ? "rotate-180" : ""
+          }`}
+          strokeWidth={2.2}
+        />
+      </button>
+
+      <div
+        role="menu"
+        aria-label="More"
+        aria-hidden={!open}
+        className={`absolute right-0 top-[calc(100%+8px)] z-50 min-w-[160px] origin-top-right rounded-xl border border-border-soft bg-bg p-1.5 shadow-lg transition-[opacity,transform,visibility] duration-200 ease-out ${
+          open
+            ? "pointer-events-auto visible translate-y-0 scale-100 opacity-100"
+            : "pointer-events-none invisible -translate-y-1.5 scale-[0.98] opacity-0"
+        }`}
+      >
+        {MENU_ITEMS.map((item) => (
+          <Link
+            key={item.href}
+            role="menuitem"
+            tabIndex={open ? 0 : -1}
+            href={item.href}
+            onClick={() => closeMenu()}
+            className="block rounded-lg px-3 py-2 text-sm font-medium text-text-secondary no-underline transition hover:bg-surface-muted hover:text-text-primary"
+          >
+            {item.label}
+          </Link>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 /** Coach-portal chrome only — no consumer home, admin, or public sign-in links. */
 export function CoachingShell() {
@@ -48,27 +164,8 @@ export function CoachingShell() {
               Coach home
             </Link>
           ) : (
-            <Link
-              href="/support"
-              className="rounded-lg px-3 py-1.5 text-xs font-medium text-text-secondary transition hover:bg-surface-muted hover:text-text-primary sm:text-sm"
-            >
-              Help
-            </Link>
-          )}
-          {!onDashboard ? (
             <>
-              <Link
-                href="/coaching/apply"
-                className="rounded-lg px-3 py-1.5 text-xs font-medium text-text-secondary transition hover:bg-surface-muted hover:text-text-primary sm:text-sm"
-              >
-                Apply
-              </Link>
-              <Link
-                href="/coaching/dashboard"
-                className="rounded-lg px-3 py-1.5 text-xs font-medium text-text-secondary transition hover:bg-surface-muted hover:text-text-primary sm:text-sm"
-              >
-                Sign in
-              </Link>
+              <AccountMenu />
               <Link
                 href="/coaching/join"
                 className="rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-black transition hover:bg-primary-bright sm:px-4 sm:text-sm"
@@ -76,7 +173,7 @@ export function CoachingShell() {
                 Get started
               </Link>
             </>
-          ) : null}
+          )}
         </nav>
       </div>
     </header>
