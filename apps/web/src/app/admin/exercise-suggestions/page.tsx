@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { AdminPageHeader, ADMIN_PAGE_MAIN_CLASS } from "@/components/admin/AdminPageHeader";
@@ -355,7 +356,14 @@ export default function ExerciseSuggestionsPage() {
             {loading ? "Loading…" : "Refresh"}
           </button>
         }
-      />
+      >
+        <Link
+          href="/admin/users"
+          className="mt-2 inline-block text-sm text-text-muted hover:text-text-primary"
+        >
+          ← Users
+        </Link>
+      </AdminPageHeader>
 
       <section className="mt-6 rounded-2xl border border-border bg-surface p-4 sm:p-5">
         <div className="flex items-center justify-between">

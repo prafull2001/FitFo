@@ -38,7 +38,6 @@ import {
   type StoredCustomProgramRecord,
 } from "../lib/customProgram";
 import { formatScheduleDateLabel } from "../lib/scheduleTime";
-import { useScreenTopInset } from "../lib/appInsets";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -133,12 +132,7 @@ export function RecoveryMapScreen({
   const insets = useSafeAreaInsets();
   const tabBarScrollPad = useTabBarScrollPadding();
   const scrollBottomPad = onBack ? Math.max(insets.bottom, 24) : tabBarScrollPad;
-  const modalTopInset = useScreenTopInset(8);
-  const contentTopInset = onBack
-    ? variant === "modal"
-      ? modalTopInset
-      : 8
-    : 24;
+  const contentTopInset = onBack ? (variant === "modal" ? 12 : 8) : 24;
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const accent = theme.colors.primary;
@@ -1481,6 +1475,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       alignItems: "center",
       paddingHorizontal: 2,
+      paddingTop: 6,
       marginBottom: 8,
     },
     headerSideSpacer: {

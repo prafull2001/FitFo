@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   Modal,
   Platform,
   Pressable,
@@ -13,8 +14,17 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { useDeviceInsets } from "../../lib/appInsets";
 import { getRoutineDisplayTitle } from "../../lib/fitfo";
-import { TODAY_WORKOUT_FOCUSES } from "../../lib/generateTodayWorkout";
-import type { QuickStartWorkoutType } from "../../lib/quickStart/workoutGenerator";
+import {
+  formatTodayWorkoutSetLabel,
+  TODAY_WORKOUT_FOCUSES,
+} from "../../lib/generateTodayWorkout";
+import { readGeneratedWorkoutHistory } from "../../lib/quickStart/generatedWorkoutHistory";
+import {
+  generateQuickStartWorkout,
+  summarizeQuickStartWorkout,
+  type GeneratedQuickStartWorkout,
+  type QuickStartWorkoutType,
+} from "../../lib/quickStart/workoutGenerator";
 import { getTheme, type ThemeMode } from "../../theme";
 import type { SavedRoutinePreview } from "../../types";
 
@@ -25,7 +35,7 @@ interface WorkoutOptionsSheetProps {
   onClose: () => void;
   onDiscard: () => void;
   onFinish?: () => void;
-  onPickSwapQuickStart?: (focus: QuickStartWorkoutType) => void;
+  onPickSwapQuickStart?: (workout: GeneratedQuickStartWorkout) => void;
   onPickSwapWorkout: (routine: SavedRoutinePreview) => void;
   recommendedQuickStart?: QuickStartWorkoutType;
   savedWorkouts: SavedRoutinePreview[];
@@ -34,6 +44,7 @@ interface WorkoutOptionsSheetProps {
   mode?: "active" | "suggestion";
   initialStep?: SheetStep;
   themeMode?: ThemeMode;
+  userId?: string | null;
   workoutTitle?: string;
 }
 
@@ -111,6 +122,7 @@ export function WorkoutOptionsSheet({
   mode = "active",
   initialStep = "menu",
   themeMode = "dark",
+  userId = null,
   workoutTitle,
 }: WorkoutOptionsSheetProps) {
   const isSuggestion = mode === "suggestion";
@@ -119,6 +131,17 @@ export function WorkoutOptionsSheet({
   const styles = useMemo(() => createStyles(theme), [theme]);
   const insets = useDeviceInsets();
   const [step, setStep] = useState<SheetStep>(initialStep);
+  const defaultQuickStartFocus = recommendedQuickStart ?? "push";
+  const [selectedQuickStartFocus, setSelectedQuickStartFocus] =
+    useState<QuickStartWorkoutType>(defaultQuickStartFocus);
+  const [previewWorkout, setPreviewWorkout] = useState<GeneratedQuickStartWorkout | null>(
+    null,
+  );
+  const [quickStartHistoryReady, setQuickStartHistoryReady] = useState(false);
+  const [quickStartHistory, setQuickStartHistory] = useState<
+    Awaited<ReturnType<typeof readGeneratedWorkoutHistory>>
+  >([]);
+  const previewSignaturesRef = useRef(new Set<string>());
 
   useEffect(() => {
     if (!visible) {
@@ -127,6 +150,75 @@ export function WorkoutOptionsSheet({
     }
     setStep(initialStep);
   }, [initialStep, visible]);
+
+  useEffect(() => {
+    if (!visible || step !== "swap" || !onPickSwapQuickStart) {
+      return;
+    }
+    setSelectedQuickStartFocus(defaultQuickStartFocus);
+    previewSignaturesRef.current.clear();
+    setPreviewWorkout(null);
+    setQuickStartHistoryReady(false);
+  }, [defaultQuickStartFocus, onPickSwapQuickStart, step, visible]);
+
+  useEffect(() => {
+    if (!visible || !onPickSwapQuickStart) {
+      return;
+    }
+    let alive = true;
+    void readGeneratedWorkoutHistory(userId).then((entries) => {
+      if (!alive) {
+        return;
+      }
+      setQuickStartHistory(entries);
+      setQuickStartHistoryReady(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [onPickSwapQuickStart, userId, visible]);
+
+  const replacePreviewWorkout = useCallback(
+    (focus: QuickStartWorkoutType) => {
+      const next = generateQuickStartWorkout({
+        workoutType: focus,
+        acceptedHistory: quickStartHistory,
+        excludedSignatures: previewSignaturesRef.current,
+      });
+      previewSignaturesRef.current.add(next.signature);
+      setPreviewWorkout(next);
+    },
+    [quickStartHistory],
+  );
+
+  useEffect(() => {
+    if (!visible || step !== "swap" || !onPickSwapQuickStart || !quickStartHistoryReady) {
+      return;
+    }
+    replacePreviewWorkout(selectedQuickStartFocus);
+  }, [
+    onPickSwapQuickStart,
+    quickStartHistoryReady,
+    replacePreviewWorkout,
+    selectedQuickStartFocus,
+    step,
+    visible,
+  ]);
+
+  const previewSummary = previewWorkout ? summarizeQuickStartWorkout(previewWorkout) : null;
+  const previewExercises =
+    previewWorkout?.plan.blocks.flatMap((block) => block.exercises) ?? [];
+
+  const handleSelectQuickStartFocus = useCallback(
+    (focus: QuickStartWorkoutType) => {
+      if (focus === selectedQuickStartFocus) {
+        return;
+      }
+      previewSignaturesRef.current.clear();
+      setSelectedQuickStartFocus(focus);
+    },
+    [selectedQuickStartFocus],
+  );
 
   const swapSavedOptions = useMemo(
     () => savedWorkouts.slice(0, 12),
@@ -176,7 +268,7 @@ export function WorkoutOptionsSheet({
         >
           <Ionicons color={theme.colors.primary} name="swap-horizontal-outline" size={20} />
           <Text style={styles.rowTitle}>
-            {isSuggestion ? "Pick another workout" : "Swap workout"}
+            {isSuggestion ? "Switch workout" : "Swap workout"}
           </Text>
           <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={15} />
         </Pressable>
@@ -190,7 +282,7 @@ export function WorkoutOptionsSheet({
         >
           <Ionicons color={theme.colors.error} name="trash-outline" size={20} />
           <Text style={[styles.rowTitle, styles.rowTitleDestructive]}>
-            {isSuggestion ? "Dismiss suggestion" : "Discard workout"}
+            {isSuggestion ? "Delete workout" : "Discard workout"}
           </Text>
         </Pressable>
       </View>
@@ -251,7 +343,7 @@ export function WorkoutOptionsSheet({
         </Pressable>
         <View style={styles.headerCopy}>
           <Text accessibilityRole="header" style={styles.title}>
-            Swap workout
+            {isSuggestion ? "Switch workout" : "Swap workout"}
           </Text>
           <Text style={styles.subtitle}>Pick a new workout to start instead</Text>
         </View>
@@ -281,37 +373,102 @@ export function WorkoutOptionsSheet({
               showsHorizontalScrollIndicator={false}
             >
               {TODAY_WORKOUT_FOCUSES.map((option) => {
-                const recommended = option.id === recommendedQuickStart;
+                const selected = option.id === selectedQuickStartFocus;
+                const suggested = option.id === recommendedQuickStart;
                 return (
                   <Pressable
                     key={option.id}
                     accessibilityRole="button"
-                    accessibilityState={{ selected: recommended }}
-                    onPress={() => {
-                      closeSheet();
-                      onPickSwapQuickStart(option.id);
-                    }}
+                    accessibilityState={{ selected }}
+                    onPress={() => handleSelectQuickStartFocus(option.id)}
                     style={({ pressed }) => [
                       styles.quickPickPill,
-                      recommended ? styles.quickPickPillRecommended : null,
+                      selected ? styles.quickPickPillRecommended : null,
                       pressed ? styles.quickPickPillPressed : null,
                     ]}
                   >
                     <Text
                       style={[
                         styles.quickPickText,
-                        recommended ? styles.quickPickTextRecommended : null,
+                        selected ? styles.quickPickTextRecommended : null,
                       ]}
                     >
                       {option.label}
                     </Text>
-                    {recommended ? (
+                    {suggested && !selected ? (
                       <Text style={styles.quickPickHint}>Suggested</Text>
                     ) : null}
                   </Pressable>
                 );
               })}
             </ScrollView>
+
+            <View style={styles.quickPreviewCard}>
+              {!quickStartHistoryReady || !previewWorkout || !previewSummary ? (
+                <View style={styles.quickPreviewLoading}>
+                  <ActivityIndicator color={theme.colors.primary} size="small" />
+                  <Text style={styles.quickPreviewLoadingText}>Building workout…</Text>
+                </View>
+              ) : (
+                <>
+                  <View style={styles.quickPreviewHeader}>
+                    <View style={styles.quickPreviewHeaderCopy}>
+                      <Text style={styles.quickPreviewTitle}>{previewWorkout.label}</Text>
+                      <Text style={styles.quickPreviewMeta}>
+                        {previewSummary.exerciseCount} exercises · {previewSummary.setCount}{" "}
+                        sets · ~{previewSummary.estimatedMinutes} min
+                      </Text>
+                    </View>
+                    <Pressable
+                      accessibilityLabel="Roll a new workout"
+                      accessibilityRole="button"
+                      onPress={() => replacePreviewWorkout(selectedQuickStartFocus)}
+                      style={({ pressed }) => [
+                        styles.quickPreviewRollButton,
+                        pressed ? styles.quickPreviewRollButtonPressed : null,
+                      ]}
+                    >
+                      <Ionicons color={theme.colors.primary} name="dice-outline" size={18} />
+                    </Pressable>
+                  </View>
+
+                  <View style={styles.quickPreviewExerciseList}>
+                    {previewExercises.map((exercise, index) => (
+                      <View
+                        key={`${previewWorkout.signature}:${exercise.name}:${index}`}
+                        style={styles.quickPreviewExerciseRow}
+                      >
+                        <View style={styles.quickPreviewExerciseIndex}>
+                          <Text style={styles.quickPreviewExerciseIndexText}>{index + 1}</Text>
+                        </View>
+                        <Text numberOfLines={1} style={styles.quickPreviewExerciseName}>
+                          {exercise.name}
+                        </Text>
+                        <Text style={styles.quickPreviewExerciseSets}>
+                          {formatTodayWorkoutSetLabel(exercise)}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      closeSheet();
+                      onPickSwapQuickStart(previewWorkout);
+                    }}
+                    style={({ pressed }) => [
+                      styles.quickPreviewUseButton,
+                      pressed ? styles.quickPreviewUseButtonPressed : null,
+                    ]}
+                  >
+                    <Text style={styles.quickPreviewUseButtonText}>
+                      {isSuggestion ? "Switch to this workout" : "Use this workout"}
+                    </Text>
+                  </Pressable>
+                </>
+              )}
+            </View>
           </View>
         ) : null}
 
@@ -357,11 +514,11 @@ export function WorkoutOptionsSheet({
         </Pressable>
         <View style={styles.headerCopy}>
           <Text accessibilityRole="header" style={styles.title}>
-            {isSuggestion ? "Dismiss suggestion?" : "Discard workout?"}
+            {isSuggestion ? "Delete workout?" : "Discard workout?"}
           </Text>
           <Text style={styles.subtitle}>
             {isSuggestion
-              ? "Remove this workout suggestion from today"
+              ? "Remove this workout from today"
               : "This session won't be saved"}
           </Text>
         </View>
@@ -378,9 +535,7 @@ export function WorkoutOptionsSheet({
             pressed ? styles.rowPressed : null,
           ]}
         >
-          <Text style={styles.confirmSecondaryText}>
-            {isSuggestion ? "Keep suggestion" : "Keep workout"}
-          </Text>
+          <Text style={styles.confirmSecondaryText}>Keep workout</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -395,7 +550,7 @@ export function WorkoutOptionsSheet({
           ]}
         >
           <Text style={styles.confirmDestructiveText}>
-            {isSuggestion ? "Dismiss" : "Discard"}
+            {isSuggestion ? "Delete" : "Discard"}
           </Text>
         </Pressable>
       </View>
@@ -467,7 +622,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       justifyContent: "flex-end",
     },
     sheetTall: {
-      maxHeight: "82%",
+      maxHeight: "88%",
     },
     handle: {
       alignSelf: "center",
@@ -562,7 +717,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       marginLeft: 48,
     },
     swapScroll: {
-      maxHeight: 420,
+      maxHeight: 520,
     },
     swapList: {
       gap: 16,
@@ -629,6 +784,128 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       letterSpacing: 0.2,
       marginTop: 2,
       textTransform: "uppercase",
+    },
+    quickPreviewCard: {
+      borderRadius: 18,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.05)"
+          : "rgba(255, 255, 255, 0.42)",
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.08)"
+          : "rgba(255, 255, 255, 0.65)",
+      gap: 12,
+      marginTop: 4,
+      padding: 14,
+    },
+    quickPreviewLoading: {
+      alignItems: "center",
+      gap: 8,
+      justifyContent: "center",
+      minHeight: 160,
+      paddingVertical: 24,
+    },
+    quickPreviewLoadingText: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
+    },
+    quickPreviewHeader: {
+      alignItems: "flex-start",
+      flexDirection: "row",
+      gap: 12,
+      justifyContent: "space-between",
+    },
+    quickPreviewHeaderCopy: {
+      flex: 1,
+      gap: 4,
+      minWidth: 0,
+    },
+    quickPreviewTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: 20,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: -0.4,
+    },
+    quickPreviewMeta: {
+      color: theme.colors.textMuted,
+      fontSize: 12,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
+    },
+    quickPreviewRollButton: {
+      alignItems: "center",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.06)"
+          : "rgba(255, 255, 255, 0.55)",
+      borderRadius: 10,
+      height: 36,
+      justifyContent: "center",
+      width: 36,
+    },
+    quickPreviewRollButtonPressed: {
+      opacity: 0.85,
+    },
+    quickPreviewExerciseList: {
+      gap: 8,
+    },
+    quickPreviewExerciseRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 10,
+    },
+    quickPreviewExerciseIndex: {
+      alignItems: "center",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.14)"
+          : "rgba(71, 88, 240, 0.10)",
+      borderRadius: 8,
+      height: 28,
+      justifyContent: "center",
+      width: 28,
+    },
+    quickPreviewExerciseIndexText: {
+      color: theme.colors.primary,
+      fontSize: 13,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+    },
+    quickPreviewExerciseName: {
+      color: theme.colors.textPrimary,
+      flex: 1,
+      fontSize: 14,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+      minWidth: 0,
+    },
+    quickPreviewExerciseSets: {
+      color: theme.colors.textMuted,
+      fontSize: 12,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
+    },
+    quickPreviewUseButton: {
+      alignItems: "center",
+      backgroundColor: theme.colors.primary,
+      borderRadius: 14,
+      justifyContent: "center",
+      minHeight: 48,
+      paddingHorizontal: 16,
+    },
+    quickPreviewUseButtonPressed: {
+      opacity: 0.9,
+    },
+    quickPreviewUseButtonText: {
+      color: theme.colors.surface,
+      fontSize: 15,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
     },
     swapCopy: {
       flex: 1,

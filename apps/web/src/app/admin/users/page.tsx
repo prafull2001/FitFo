@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 
 import { AdminPageHeader, ADMIN_PAGE_MAIN_CLASS } from "@/components/admin/AdminPageHeader";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
 
@@ -435,12 +435,11 @@ export default function AdminUsersPage() {
       <AdminPageHeader
         title="Users"
         actions={
-          <Link
-            href="/admin/cancellations"
-            className="cta-lift inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-primary/25 ring-2 ring-primary/40 transition hover:bg-primary-bright hover:shadow-primary/40"
-          >
-            View cancellations →
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <UsersSubNavLink href="/admin/cancellations">Cancellations</UsersSubNavLink>
+            <UsersSubNavLink href="/admin/exercise-suggestions">Suggestions</UsersSubNavLink>
+            <UsersSubNavLink href="/admin/moderator-applications">Moderators</UsersSubNavLink>
+          </div>
         }
       />
 
@@ -1097,6 +1096,25 @@ function RecentList({
         <p className="mt-2 text-sm text-text-muted">{empty}</p>
       )}
     </div>
+  );
+}
+
+// ── Users sub-pages ─────────────────────────────────────────────────────
+
+function UsersSubNavLink({
+  href,
+  children,
+}: {
+  href: string;
+  children: ReactNode;
+}) {
+  return (
+    <Link
+      href={href}
+      className="rounded-lg border border-border px-3 py-1.5 text-sm text-text-secondary transition hover:text-text-primary"
+    >
+      {children}
+    </Link>
   );
 }
 

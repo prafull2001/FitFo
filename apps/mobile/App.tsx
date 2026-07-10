@@ -5852,10 +5852,8 @@ export default function App() {
   );
 
   const handleStartQuickStartFromHub = useCallback(
-    (workoutType: QuickStartWorkoutType) => {
-      handleStartGeneratedTodayWorkout(
-        generateQuickStartWorkout({ workoutType }),
-      );
+    (workout: GeneratedQuickStartWorkout) => {
+      handleStartGeneratedTodayWorkout(workout);
     },
     [handleStartGeneratedTodayWorkout],
   );
@@ -7762,14 +7760,13 @@ export default function App() {
   );
 
   const handleSwapToQuickStart = useCallback(
-    (workoutType: QuickStartWorkoutType) => {
+    (workout: GeneratedQuickStartWorkout) => {
       if (!activeSession) {
         return;
       }
-      const generated = generateQuickStartWorkout({ workoutType });
-      void recordGeneratedWorkoutSignature(currentUser?.id, generated.signature);
+      void recordGeneratedWorkoutSignature(currentUser?.id, workout.signature);
       replaceActiveWorkoutWithRoutine(
-        createTodayWorkoutRoutinePreview(generated),
+        createTodayWorkoutRoutinePreview(workout),
         "quick_start",
       );
     },

@@ -21,6 +21,7 @@ export function PresaleReserveCheckout({
   coachId,
   coachName,
   chargeNow = false,
+  launchWhen = null,
   audienceQuiz,
   onBackToQuiz,
 }: {
@@ -29,6 +30,7 @@ export function PresaleReserveCheckout({
   /** Coach (or community) name, used to make the reservation copy concrete. */
   coachName?: string | null;
   chargeNow?: boolean;
+  launchWhen?: string | null;
   audienceQuiz: Record<PresaleQuizQuestionId, string>;
   onBackToQuiz?: () => void;
 }) {
@@ -98,7 +100,14 @@ export function PresaleReserveCheckout({
           <span className="font-semibold text-text-primary">
             {reservingFor ? `${reservingFor}'s` : "this"} coaching group
           </span>
-          . Your FitFo account and onboarding instructions will be sent before
+          . $0 today
+          {launchWhen ? (
+            <>
+              {" "}
+              — you&apos;re charged <span className="font-semibold text-text-primary">{launchWhen}</span>.
+            </>
+          ) : null}{" "}
+          Your FitFo account and onboarding instructions will be sent before
           launch.
         </>
       )}
@@ -248,7 +257,7 @@ export function PresaleReserveCheckout({
         {starting ? (
           <Loader2 size={20} className="animate-spin" />
         ) : (
-          "Continue to payment"
+          "Save card · $0 today"
         )}
       </button>
 

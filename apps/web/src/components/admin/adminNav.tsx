@@ -4,11 +4,9 @@ import {
   DollarSign,
   Dumbbell,
   KeyRound,
-  Lightbulb,
   Mail,
   PieChart,
   Receipt,
-  Shield,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -25,14 +23,12 @@ export type AdminNavCategory =
   | "Users & insights"
   | "Business"
   | "Coaching"
-  | "Creators & content"
   | "Operations";
 
 export const ADMIN_NAV_CATEGORIES: AdminNavCategory[] = [
   "Users & insights",
   "Business",
   "Coaching",
-  "Creators & content",
   "Operations",
 ];
 
@@ -42,7 +38,7 @@ export const ADMIN_NAV: AdminNavItem[] = [
     label: "Users",
     href: "/admin/users",
     icon: Users,
-    description: "Accounts, subscriptions, and activity.",
+    description: "Accounts, subscriptions, cancellations, and community submissions.",
     category: "Users & insights",
   },
   {
@@ -86,20 +82,6 @@ export const ADMIN_NAV: AdminNavItem[] = [
     icon: DollarSign,
     description: "Earnings, fees, and payout status.",
     category: "Coaching",
-  },
-  {
-    label: "Suggestions",
-    href: "/admin/exercise-suggestions",
-    icon: Lightbulb,
-    description: "Review community exercise submissions.",
-    category: "Creators & content",
-  },
-  {
-    label: "Moderators",
-    href: "/admin/moderator-applications",
-    icon: Shield,
-    description: "Vet moderator applications.",
-    category: "Creators & content",
   },
   {
     label: "Notifications",

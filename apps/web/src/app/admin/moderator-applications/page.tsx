@@ -194,6 +194,12 @@ export default function ModeratorApplicationsPage() {
           </div>
         }
       >
+        <Link
+          href="/admin/users"
+          className="mt-2 inline-block text-sm text-text-muted hover:text-text-primary"
+        >
+          ← Users
+        </Link>
         <p className="mt-2 max-w-2xl text-sm text-text-muted">
           Review community moderator applicants before granting access. Check social
           links, scenario answers, and references to make sure they&apos;re good people.

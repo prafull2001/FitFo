@@ -1058,12 +1058,14 @@ function LiveLeaderboardRow({
   entry,
   onPress,
   showDivider,
+  variant = "default",
   theme,
   styles,
 }: {
   entry: LiveWorkoutLeaderboardEntry;
   onPress: (entry: LiveWorkoutLeaderboardEntry) => void;
   showDivider: boolean;
+  variant?: "default" | "friend";
   theme: ReturnType<typeof getTheme>;
   styles: ReturnType<typeof createStyles>;
 }) {
@@ -1079,9 +1081,19 @@ function LiveLeaderboardRow({
         pressed ? styles.pressed : null,
       ]}
     >
-      <Text numberOfLines={1} style={styles.rowRank} translate={false}>
-        {entry.rank}
-      </Text>
+      {variant === "friend" ? (
+        <View style={styles.rowFriendRank}>
+          <Ionicons
+            color={theme.colors.textMuted}
+            name="people-outline"
+            size={15}
+          />
+        </View>
+      ) : (
+        <Text numberOfLines={1} style={styles.rowRank} translate={false}>
+          {entry.rank}
+        </Text>
+      )}
       <Avatar entry={entry} size={40} theme={theme} />
       <View style={styles.rowInfo}>
         <Text numberOfLines={1} style={styles.rowName} translate={false}>
@@ -1505,6 +1517,17 @@ export function LeaderboardScreen({
   const liveFriendEntries = useMemo(
     () => liveEntries.filter((entry) => friendIds.has(entry.user_id)),
     [friendIds, liveEntries],
+  );
+  const liveFriendIds = useMemo(
+    () => new Set(liveFriendEntries.map((entry) => entry.user_id)),
+    [liveFriendEntries],
+  );
+  const liveGlobalEntries = useMemo(
+    () =>
+      liveFriendEntries.length > 0
+        ? liveEntries.filter((entry) => !liveFriendIds.has(entry.user_id))
+        : liveEntries,
+    [liveEntries, liveFriendEntries.length, liveFriendIds],
   );
   const pinnedLiveUser = liveData?.current_user_entry ?? null;
   const allRanked = useMemo(
@@ -2109,10 +2132,14 @@ export function LeaderboardScreen({
             </View>
           ) : (
             <>
-              {liveFriendEntries.length > 0 ? (
-                <View style={styles.pinnedSection}>
-                  <Text style={styles.pinnedLabel}>Friends training now</Text>
-                  <View style={styles.listCard}>
+              <View style={styles.listCard}>
+                {liveFriendEntries.length > 0 ? (
+                  <>
+                    <View style={styles.liveSectionHeader}>
+                      <Text style={styles.liveSectionLabel}>
+                        Friends training now
+                      </Text>
+                    </View>
                     {liveFriendEntries.map((entry, index) => (
                       <LiveLeaderboardRow
                         key={`friend-${entry.user_id}`}
@@ -2121,22 +2148,33 @@ export function LeaderboardScreen({
                         showDivider={index > 0}
                         styles={styles}
                         theme={theme}
+                        variant="friend"
                       />
                     ))}
-                  </View>
-                </View>
-              ) : null}
-              <View style={styles.listCard}>
-                {liveEntries.map((entry, index) => (
-                  <LiveLeaderboardRow
-                    key={entry.user_id}
-                    entry={entry}
-                    onPress={setSelectedLiveEntry}
-                    showDivider={index > 0}
-                    styles={styles}
-                    theme={theme}
-                  />
-                ))}
+                    {liveGlobalEntries.length > 0 ? (
+                      <View style={styles.liveSectionDivider} />
+                    ) : null}
+                  </>
+                ) : null}
+                {liveGlobalEntries.length > 0 ? (
+                  <>
+                    {liveFriendEntries.length > 0 ? (
+                      <View style={styles.liveSectionHeader}>
+                        <Text style={styles.liveSectionLabel}>Everyone live</Text>
+                      </View>
+                    ) : null}
+                    {liveGlobalEntries.map((entry, index) => (
+                      <LiveLeaderboardRow
+                        key={entry.user_id}
+                        entry={entry}
+                        onPress={setSelectedLiveEntry}
+                        showDivider={index > 0}
+                        styles={styles}
+                        theme={theme}
+                      />
+                    ))}
+                  </>
+                ) : null}
               </View>
               {pinnedLiveUser &&
               !liveEntries.some((entry) => entry.user_id === pinnedLiveUser.user_id) ? (
@@ -2666,6 +2704,12 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontSize: 14,
       textAlign: "right",
     },
+    rowFriendRank: {
+      alignItems: "center",
+      flexShrink: 0,
+      justifyContent: "center",
+      minWidth: 36,
+    },
     rowInfo: {
       flex: 1,
       minWidth: 0,
@@ -2700,6 +2744,23 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontFamily: F.medium,
       fontSize: 12,
       paddingHorizontal: 2,
+    },
+    liveSectionHeader: {
+      backgroundColor: theme.colors.surfaceMuted,
+      paddingHorizontal: 14,
+      paddingTop: 10,
+      paddingBottom: 6,
+    },
+    liveSectionLabel: {
+      color: theme.colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 11,
+      letterSpacing: 0.4,
+      textTransform: "uppercase",
+    },
+    liveSectionDivider: {
+      borderTopColor: theme.colors.borderSoft,
+      borderTopWidth: StyleSheet.hairlineWidth,
     },
     footNote: {
       color: theme.colors.textMuted,

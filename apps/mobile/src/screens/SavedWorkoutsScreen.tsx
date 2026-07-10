@@ -63,7 +63,12 @@ import {
   recommendTodayWorkoutFocus,
   TODAY_WORKOUT_FOCUSES,
 } from "../lib/generateTodayWorkout";
-import type { QuickStartWorkoutType } from "../lib/quickStart/workoutGenerator";
+import {
+  generateQuickStartWorkout,
+  summarizeQuickStartWorkout,
+  type GeneratedQuickStartWorkout,
+  type QuickStartWorkoutType,
+} from "../lib/quickStart/workoutGenerator";
 
 interface SavedWorkoutsScreenProps {
   activeWorkout?: ActiveSessionPreview | null;
@@ -100,9 +105,9 @@ interface SavedWorkoutsScreenProps {
   /** Replace the in-progress session with a saved workout. */
   onSwapWorkout?: (routine: SavedRoutinePreview) => void;
   /** Replace the in-progress session with a generated quick-start workout. */
-  onSwapQuickStart?: (focus: QuickStartWorkoutType) => void;
+  onSwapQuickStart?: (workout: GeneratedQuickStartWorkout) => void;
   /** Start a generated quick-start workout (no active session). */
-  onStartQuickStart?: (focus: QuickStartWorkoutType) => void;
+  onStartQuickStart?: (workout: GeneratedQuickStartWorkout) => void;
   onRetry: () => void;
   onScheduleWorkout: (routine: SavedRoutinePreview) => void;
   onRescheduleScheduledWorkout: (routine: SavedRoutinePreview) => void;
@@ -152,17 +157,19 @@ function ResumeWorkoutRow({
   savedWorkouts,
   scheduledWorkouts,
   theme,
+  userId = null,
 }: {
   activeWorkout: ActiveSessionPreview;
   onDiscardWorkout?: () => void;
   onEndWorkout?: () => void;
   onPress: () => void;
-  onSwapQuickStart?: (focus: QuickStartWorkoutType) => void;
+  onSwapQuickStart?: (workout: GeneratedQuickStartWorkout) => void;
   onSwapWorkout?: (routine: SavedRoutinePreview) => void;
   recommendedQuickStart?: QuickStartWorkoutType;
   savedWorkouts: SavedRoutinePreview[];
   scheduledWorkouts: SavedRoutinePreview[];
   theme: ReturnType<typeof getTheme>;
+  userId?: string | null;
 }) {
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
@@ -246,12 +253,13 @@ function ResumeWorkoutRow({
         onClose={() => setOptionsVisible(false)}
         onDiscard={() => onDiscardWorkout?.()}
         onFinish={() => onEndWorkout?.()}
-        onPickSwapQuickStart={(focus) => onSwapQuickStart?.(focus)}
+        onPickSwapQuickStart={(workout) => onSwapQuickStart?.(workout)}
         onPickSwapWorkout={(routine) => onSwapWorkout?.(routine)}
         recommendedQuickStart={recommendedQuickStart}
         savedWorkouts={savedWorkouts}
         scheduledWorkouts={scheduledWorkouts}
         themeMode={theme.mode}
+        userId={userId}
         visible={optionsVisible}
         workoutTitle={activeWorkout.title}
       />
@@ -859,10 +867,7 @@ function HubQuickLinksList({
       ]}
     >
       {links.map((link, index) => (
-        <View
-          key={link.label}
-          style={fillAvailable ? styles.hubQuickLinkRowWrap : null}
-        >
+        <View key={link.label}>
           {index > 0 ? <View style={styles.listRowDivider} /> : null}
           <Pressable
             accessibilityLabel={link.label}
@@ -1191,6 +1196,8 @@ export function SavedWorkoutsScreen({
   const [suggestionSheetStep, setSuggestionSheetStep] = useState<"menu" | "swap">("menu");
   const [suggestedFocusOverride, setSuggestedFocusOverride] =
     useState<QuickStartWorkoutType | null>(null);
+  const [suggestedQuickStartOverride, setSuggestedQuickStartOverride] =
+    useState<GeneratedQuickStartWorkout | null>(null);
   const [suggestedSavedOverride, setSuggestedSavedOverride] =
     useState<SavedRoutinePreview | null>(null);
 
@@ -1385,6 +1392,9 @@ export function SavedWorkoutsScreen({
     if (suggestedSavedOverride) {
       return suggestedSavedOverride.title;
     }
+    if (suggestedQuickStartOverride) {
+      return suggestedQuickStartOverride.label;
+    }
     const focus = suggestedFocusOverride ?? recommendTodayWorkoutFocus(completedWorkouts);
     const focusLabel =
       TODAY_WORKOUT_FOCUSES.find((option) => option.id === focus)?.label ?? "Push";
@@ -1392,7 +1402,12 @@ export function SavedWorkoutsScreen({
       return `Start ${focusLabel}`;
     }
     return completedWorkouts.length === 0 ? "Start your first workout" : `Start ${focusLabel}`;
-  }, [completedWorkouts, suggestedFocusOverride, suggestedSavedOverride]);
+  }, [
+    completedWorkouts,
+    suggestedFocusOverride,
+    suggestedQuickStartOverride,
+    suggestedSavedOverride,
+  ]);
 
   const openSuggestionSheet = useCallback((step: "menu" | "swap" = "menu") => {
     setSuggestionSheetStep(step);
@@ -1411,14 +1426,15 @@ export function SavedWorkoutsScreen({
   }, [closeSuggestionSheet, todayIso, userId]);
 
   const handlePickQuickStartFromSuggestion = useCallback(
-    (focus: QuickStartWorkoutType) => {
+    (workout: GeneratedQuickStartWorkout) => {
       closeSuggestionSheet();
       setHubSuggestionDismissed(false);
       void setHubSuggestionDismissedForDay(userId, "");
       // Swapping just updates the queued suggestion — don't drop the user
       // straight into the workout. They start it by tapping the hub card.
       setSuggestedSavedOverride(null);
-      setSuggestedFocusOverride(focus);
+      setSuggestedFocusOverride(workout.workoutType);
+      setSuggestedQuickStartOverride(workout);
     },
     [closeSuggestionSheet, userId],
   );
@@ -1429,6 +1445,7 @@ export function SavedWorkoutsScreen({
       setHubSuggestionDismissed(false);
       void setHubSuggestionDismissedForDay(userId, "");
       setSuggestedFocusOverride(null);
+      setSuggestedQuickStartOverride(null);
       setSuggestedSavedOverride(routine);
     },
     [closeSuggestionSheet, userId],
@@ -1516,6 +1533,17 @@ export function SavedWorkoutsScreen({
         title: suggestedSavedOverride.title,
       };
     }
+    if (suggestedQuickStartOverride && onStartQuickStart) {
+      const summary = summarizeQuickStartWorkout(suggestedQuickStartOverride);
+      return {
+        accessibilityLabel: `Start ${suggestedQuickStartOverride.label}`,
+        eyebrow: "READY TO GO",
+        icon: "play" as const,
+        onPress: () => onStartQuickStart(suggestedQuickStartOverride),
+        subtitle: `${summary.exerciseCount} exercises · ${summary.setCount} sets · ~${summary.estimatedMinutes} min`,
+        title: suggestedQuickStartOverride.label,
+      };
+    }
     if (suggestedFocusOverride && onStartQuickStart) {
       const focusLabel =
         TODAY_WORKOUT_FOCUSES.find((option) => option.id === suggestedFocusOverride)
@@ -1524,7 +1552,10 @@ export function SavedWorkoutsScreen({
         accessibilityLabel: `Start ${focusLabel} workout`,
         eyebrow: "READY TO GO",
         icon: "play" as const,
-        onPress: () => onStartQuickStart(suggestedFocusOverride),
+        onPress: () =>
+          onStartQuickStart(
+            generateQuickStartWorkout({ workoutType: suggestedFocusOverride }),
+          ),
         subtitle: `${focusLabel} workout is ready`,
         title: `Start ${focusLabel}`,
       };
@@ -1568,6 +1599,7 @@ export function SavedWorkoutsScreen({
     onStartQuickWorkout,
     onStartSession,
     suggestedFocusOverride,
+    suggestedQuickStartOverride,
     suggestedSavedOverride,
     todayCompletedWorkout,
     todayScheduledWorkout,
@@ -1766,6 +1798,7 @@ export function SavedWorkoutsScreen({
                   savedWorkouts={importedWorkouts}
                   scheduledWorkouts={scheduledWorkouts}
                   theme={theme}
+                  userId={userId}
                 />
               ) : (
                 <HubPrimaryActions
@@ -1858,6 +1891,7 @@ export function SavedWorkoutsScreen({
         savedWorkouts={importedWorkouts}
         scheduledWorkouts={scheduledWorkouts}
         themeMode={theme.mode}
+        userId={userId}
         visible={suggestionSheetVisible}
         workoutTitle={todaySuggestionTitle}
       />
@@ -2466,12 +2500,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       alignItems: "center",
       gap: 16,
-      paddingVertical: 22,
+      paddingVertical: 20,
       paddingHorizontal: 6,
-    },
-    hubQuickLinkRowWrap: {
-      flex: 1,
-      justifyContent: "center",
     },
     hubQuickLinkIcon: {
       width: 48,
@@ -2497,7 +2527,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexShrink: 0,
       alignSelf: "stretch",
       marginHorizontal: -20,
-      paddingTop: 10,
+      paddingTop: 6,
       paddingHorizontal: 20,
       borderTopLeftRadius: 32,
       borderTopRightRadius: 32,
@@ -2560,15 +2590,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 8,
     },
     hubLinksList: {
-      paddingTop: 10,
-      paddingBottom: 20,
+      paddingTop: 6,
+      paddingBottom: 12,
       paddingHorizontal: 4,
     },
     hubLinksListFill: {
       flex: 1,
-      justifyContent: "space-evenly",
-      paddingTop: 16,
-      paddingBottom: 28,
+      justifyContent: "flex-start",
+      paddingTop: 6,
+      paddingBottom: 12,
     },
     hubIconRow: {
       flexDirection: "row",
@@ -2715,7 +2745,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     listRowTextBlock: {
       flex: 1,
-      gap: 5,
+      gap: 6,
     },
     listRowTitle: {
       color: theme.colors.textPrimary,
