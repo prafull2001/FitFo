@@ -13,12 +13,89 @@ export interface LaunchLeadFields {
   last_inbound_intent?: string | null;
   launch_paid_at?: string | null;
   card_saved_at?: string | null;
+  launch_subscription_id?: string | null;
   community_access_code?: string | null;
   created_at?: string | null;
+  code_redeemed_at?: string | null;
+  outreach_count?: number | null;
+  inbound_count?: number | null;
+  notified_at?: string | null;
+  email_notified_at?: string | null;
 }
 
 export function leadHasCardOnFile(lead: LaunchLeadFields): boolean {
   return Boolean(lead.card_saved_at || lead.launch_paid_at);
+}
+
+/** Card saved, not charged yet — Stripe hold until launch. */
+export function leadPaymentOnHold(lead: LaunchLeadFields): boolean {
+  return Boolean(lead.card_saved_at) && !lead.launch_paid_at && !lead.code_redeemed_at;
+}
+
+export function leadOutreachCount(lead: LaunchLeadFields): number {
+  const counted = Number(lead.outreach_count ?? 0);
+  if (counted > 0) return counted;
+  if (lead.notified_at || lead.email_notified_at) return 1;
+  return 0;
+}
+
+export type LaunchRosterFilter =
+  | "all"
+  | "paid"
+  | "on_hold"
+  | "card_down"
+  | "no_card"
+  | "failed"
+  | "in_conversation"
+  | "needs_help"
+  | "joined"
+  | "never_reached";
+
+export const LAUNCH_ROSTER_FILTER_LABELS: Record<LaunchRosterFilter, string> = {
+  all: "All",
+  paid: "Paid",
+  on_hold: "On hold",
+  card_down: "Card down",
+  no_card: "No card",
+  failed: "Failed / lapsed",
+  in_conversation: "In conversation",
+  needs_help: "Needs help",
+  joined: "Joined",
+  never_reached: "Never reached",
+};
+
+export function matchesLaunchRosterFilter(
+  lead: LaunchLeadFields,
+  filter: LaunchRosterFilter,
+): boolean {
+  switch (filter) {
+    case "all":
+      return true;
+    case "paid":
+      return Boolean(lead.launch_paid_at);
+    case "on_hold":
+      return leadPaymentOnHold(lead);
+    case "card_down":
+      return leadHasCardOnFile(lead);
+    case "no_card":
+      return !leadHasCardOnFile(lead) && !lead.code_redeemed_at;
+    case "failed":
+      return lead.pipeline_status === "needs_help";
+    case "in_conversation":
+      return Boolean(lead.texted_in_at) && !lead.launch_paid_at && !lead.code_redeemed_at;
+    case "needs_help":
+      return lead.pipeline_status === "needs_help";
+    case "joined":
+      return Boolean(lead.code_redeemed_at);
+    case "never_reached":
+      return (
+        leadOutreachCount(lead) === 0 &&
+        !lead.texted_in_at &&
+        !lead.launch_paid_at
+      );
+    default:
+      return true;
+  }
 }
 
 export interface LaunchOverviewStats {
@@ -32,6 +109,10 @@ export interface LaunchOverviewStats {
   needs_help: number;
   need_first_text: number;
   in_conversation: number;
+  card_down?: number;
+  on_hold?: number;
+  no_card?: number;
+  never_reached?: number;
   collected_mrr_cents: number;
   projected_mrr_cents: number;
   sendblue_configured?: boolean;

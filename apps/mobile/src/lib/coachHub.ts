@@ -22,11 +22,16 @@ function entitlementFromCommunity(community: CoachingHubCommunity): CoachingHubE
     return null;
   }
 
+  const displayName =
+    community.name?.trim() ||
+    coach?.name ||
+    null;
+
   return {
     id: `community:${community.id}`,
     coach: {
       id: coachId,
-      name: coach?.name ?? null,
+      name: displayName,
       handle: coach?.handle ?? null,
       avatarUrl: coach?.avatarUrl ?? null,
     },

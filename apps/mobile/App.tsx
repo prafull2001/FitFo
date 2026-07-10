@@ -3755,7 +3755,12 @@ export default function App() {
       if (!key) {
         return null;
       }
-      const snapshot = latestLiftSnapshotLookup.get(key)?.get(setPositionOneBased);
+      // Prefer this set slot from the newest session (same rules as suggestions),
+      // so LAST still shows when set counts differ across workouts.
+      const snapshot = selectHistoricalSetSnapshot(
+        latestLiftSnapshotLookup.get(key)?.values(),
+        setPositionOneBased,
+      );
       if (!snapshot) {
         return null;
       }

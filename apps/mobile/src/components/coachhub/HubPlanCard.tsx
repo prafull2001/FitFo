@@ -56,13 +56,18 @@ export function HubPlanCard({
 
   const isBuilding = state.kind === "building";
   const coachLabel = (coachName ?? "").trim();
+  const isDuo = /&/.test(coachLabel);
   const planTitle = isBuilding
     ? state.revision
       ? coachLabel
-        ? `${coachLabel} is updating your plan`
+        ? isDuo
+          ? `${coachLabel} are updating your plan`
+          : `${coachLabel} is updating your plan`
         : "Updating your plan"
       : coachLabel
-        ? `${coachLabel} is building your plan`
+        ? isDuo
+          ? `${coachLabel} are building your plan`
+          : `${coachLabel} is building your plan`
         : "Building your plan"
     : "Your plan";
   const cardProgress = state.kind === "ready" ? state.progress : progress;

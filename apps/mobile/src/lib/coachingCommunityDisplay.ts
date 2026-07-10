@@ -21,6 +21,20 @@ function isJacobOrNunoCommunity(...parts: Array<string | null | undefined>): boo
   return mentionsJacob(combined) || mentionsNuno(combined);
 }
 
+export function isJacobNunoDuoIdentity(input: {
+  coachName?: string | null;
+  brandName?: string | null;
+  handle?: string | null;
+  communityName?: string | null;
+}): boolean {
+  return isJacobOrNunoCommunity(
+    input.communityName,
+    input.brandName,
+    input.coachName,
+    input.handle,
+  );
+}
+
 export function formatCoachingCommunityName(input: {
   coachName?: string | null;
   brandName?: string | null;
@@ -37,4 +51,54 @@ export function formatCoachingCommunityName(input: {
     input.coachName?.trim() ||
     "Your community"
   );
+}
+
+/** Display name for hub header, chips, chat, plan cards, etc. */
+export function formatCoachDisplayName(input: {
+  coachName?: string | null;
+  brandName?: string | null;
+  handle?: string | null;
+  communityName?: string | null;
+  fallback?: string;
+}): string {
+  if (isJacobNunoDuoIdentity(input)) {
+    return JACOB_NUNO_COMMUNITY;
+  }
+  return (
+    input.brandName?.trim() ||
+    input.coachName?.trim() ||
+    input.communityName?.trim() ||
+    input.fallback ||
+    "Your coach"
+  );
+}
+
+/**
+ * Short label for intake / conversational copy.
+ * Duo → "Jacob & Nuno"; solo → first name.
+ */
+export function formatCoachCopyLabel(input: {
+  coachName?: string | null;
+  brandName?: string | null;
+  handle?: string | null;
+  communityName?: string | null;
+}): { label: string; isDuo: boolean; eyebrow: string } {
+  if (isJacobNunoDuoIdentity(input)) {
+    return {
+      label: JACOB_NUNO_COMMUNITY,
+      isDuo: true,
+      eyebrow: "YOUR COACHES",
+    };
+  }
+  const full =
+    input.brandName?.trim() ||
+    input.coachName?.trim() ||
+    input.communityName?.trim() ||
+    "your coach";
+  const first = full.split(/\s+/)[0] || "your coach";
+  return {
+    label: first,
+    isDuo: false,
+    eyebrow: "YOUR COACH",
+  };
 }

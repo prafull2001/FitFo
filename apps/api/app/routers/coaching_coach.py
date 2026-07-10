@@ -2078,6 +2078,7 @@ class LiveSessionUpdate(BaseModel):
     status: Optional[str] = Field(default=None, max_length=20)
     join_url: Optional[str] = Field(default=None, max_length=1000)
     replay_url: Optional[str] = Field(default=None, max_length=1000)
+    recording_url: Optional[str] = Field(default=None, max_length=1000)
 
 
 class LiveStartRequest(BaseModel):

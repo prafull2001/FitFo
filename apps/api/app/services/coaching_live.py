@@ -232,6 +232,15 @@ def audience_count(session_id: str) -> int:
         return 0
 
 
+def session_watch_url(session: Dict[str, Any]) -> Optional[str]:
+    """Prefer explicit replay link, then FitFo/Agora recording URL."""
+    for key in ("replay_url", "recording_url"):
+        value = session.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+
 def derive_status(session: Dict[str, Any], now: Optional[datetime] = None) -> str:
     """Map stored status + schedule to a member-facing state.
 
@@ -248,7 +257,7 @@ def derive_status(session: Dict[str, Any], now: Optional[datetime] = None) -> st
     end = _parse_dt(session.get("scheduled_end_at"))
 
     if raw == "ended" or (end and now > end):
-        return "replay" if session.get("replay_url") else "ended"
+        return "replay" if session_watch_url(session) else "ended"
     if start and end and start <= now <= end:
         return "live"
     if start and end is None and now >= start:
@@ -423,7 +432,7 @@ def summary_for_coach(coach_id: str, *, now: Optional[datetime] = None) -> Dict[
             "title": s.get("title"),
             "scheduledStartAt": s.get("scheduled_start_at"),
             "joinUrl": s.get("join_url"),
-            "replayUrl": s.get("replay_url"),
+            "replayUrl": session_watch_url(s),
             "provider": s.get("provider"),
         }
 

@@ -28,7 +28,7 @@ import { canAddWorkoutExercise } from "../lib/freemium";
 import type { CoachChatMessage } from "../types";
 import { ExercisePickerSheet } from "../components/ExercisePickerSheet";
 import { F } from "../lib/fonts";
-import { DEFAULT_REST_BETWEEN_SETS_SEC } from "../lib/fitfo";
+import { DEFAULT_REST_BETWEEN_SETS_SEC, formatWeightForLiftHint } from "../lib/fitfo";
 import { countLoggedSetsInSession } from "../lib/activeSessionStorage";
 import { LiveWorkoutActivity } from "../lib/liveWorkoutActivity";
 import { darkColors, type ThemeMode } from "../theme";
@@ -42,6 +42,8 @@ import type {
 import type { MeasurementUnitSystem } from "../lib/measurementUnits";
 import {
   convertLoggedWeightString,
+  formatMetricNumber,
+  lbsToKg,
   weightUnitForSystem,
 } from "../lib/measurementUnits";
 import type { WorkoutContext as ChatWorkoutContext } from "../lib/chat";
@@ -217,6 +219,32 @@ function deriveLiveActivityProgress(
     restEndAt,
     nextSet,
   };
+}
+
+function formatPreviousWeightText(
+  snapshot: LiftLatestSetSnapshot | null,
+  displayUnit: "lb" | "kg",
+): string | null {
+  if (snapshot?.weight_lbs == null || !(snapshot.weight_lbs > 0)) {
+    return null;
+  }
+  if (displayUnit === "kg") {
+    return formatMetricNumber(lbsToKg(snapshot.weight_lbs), 1);
+  }
+  return formatWeightForLiftHint(snapshot.weight_lbs);
+}
+
+function formatPreviousRepsText(
+  snapshot: LiftLatestSetSnapshot | null,
+): string | null {
+  if (!snapshot) return null;
+  if (snapshot.duration_sec != null && snapshot.duration_sec >= 0) {
+    return `${snapshot.duration_sec}`;
+  }
+  if (snapshot.reps != null && snapshot.reps >= 0) {
+    return String(snapshot.reps);
+  }
+  return null;
 }
 
 // ─── Main component ───────────────────────────────────────────────────────────
@@ -1108,6 +1136,19 @@ export function ActiveWorkoutScreen({
                   item.exercise,
                   item.setIndex,
                 );
+                const historicalSet =
+                  resolveHistoricalLiftSetSnapshot?.(
+                    item.exercise.name,
+                    item.setIndex + 1,
+                  ) ?? null;
+                const liftSummary = resolveExerciseLiftSummary?.(
+                  item.exercise.name,
+                );
+                const previousWeightText = formatPreviousWeightText(
+                  historicalSet,
+                  preferredWeightUnit,
+                );
+                const previousRepsText = formatPreviousRepsText(historicalSet);
                 return (
                   <WorkoutSetCard
                     key={`${item.exercise.id}-${item.set.id}`}
@@ -1184,9 +1225,10 @@ export function ActiveWorkoutScreen({
                         ? resolveLastLiftLabel(item.exercise.name, item.setIndex + 1)
                         : null
                     }
-                    personalRecordLabel={
-                      resolveExerciseLiftSummary?.(item.exercise.name)?.personalRecordLabel ?? null
-                    }
+                    lastSessionLabel={liftSummary?.lastSessionLabel ?? null}
+                    previousWeightText={previousWeightText}
+                    previousRepsText={previousRepsText}
+                    personalRecordLabel={liftSummary?.personalRecordLabel ?? null}
                     suggestedNextSet={suggestedNextSet}
                     weightUnit={preferredWeightUnit}
                   />

@@ -100,7 +100,8 @@ def _run_leads_for_source(source: str, *, limit: Optional[int] = None) -> List[M
             "email_confirmation_sent_at, card_saved_at, created_at, "
             "pipeline_status, texted_in_at, last_inbound_at, last_inbound_text, "
             "last_inbound_intent, launch_opened_at, ios_clicked_at, android_clicked_at, "
-            "launch_paid_at, community_access_code, code_redeemed_at, redeemed_profile_id"
+            "launch_paid_at, launch_subscription_id, community_access_code, "
+            "code_redeemed_at, redeemed_profile_id"
         )
     except Exception:
         _LOG.warning("2on1 list_leads_for_source: launch columns missing (072 pending?)")
@@ -145,7 +146,8 @@ def list_leads(*, limit: Optional[int] = None) -> List[Mapping[str, Any]]:
             "email_confirmation_sent_at, card_saved_at, created_at, audience_quiz, "
             "pipeline_status, texted_in_at, last_inbound_at, last_inbound_text, "
             "last_inbound_intent, launch_opened_at, ios_clicked_at, android_clicked_at, "
-            "launch_paid_at, community_access_code, code_redeemed_at, redeemed_profile_id"
+            "launch_paid_at, launch_subscription_id, community_access_code, "
+            "code_redeemed_at, redeemed_profile_id"
         )
     except Exception:
         _LOG.warning("2on1 list_leads: launch columns missing (072 pending?)")

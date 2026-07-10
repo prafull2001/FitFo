@@ -186,6 +186,7 @@ function SelectOption({
 export function WeeklyCheckInScreen({
   accessToken,
   coachId,
+  coachName,
   themeMode,
   onBack,
   onSubmitted,
@@ -542,7 +543,11 @@ export function WeeklyCheckInScreen({
           contentContainerStyle={[s.content, { paddingBottom: 28 + bottomInset }]}
           showsVerticalScrollIndicator={false}
         >
-          <SubmittedView themeMode={themeMode} onDone={onBack} />
+          <SubmittedView
+            coachName={coachName}
+            themeMode={themeMode}
+            onDone={onBack}
+          />
         </ScrollView>
       ) : (
         <>
@@ -594,13 +599,17 @@ export function WeeklyCheckInScreen({
 }
 
 function SubmittedView({
+  coachName,
   themeMode,
   onDone,
 }: {
+  coachName: string;
   themeMode: ThemeMode;
   onDone: () => void;
 }) {
   const s = createStyles(themeMode);
+  const isDuo = /&/.test(coachName);
+  const who = coachName.trim() || (isDuo ? "Your coaches" : "Your coach");
 
   return (
     <View style={s.submittedCard}>
@@ -608,7 +617,9 @@ function SubmittedView({
         <Ionicons name="checkmark" size={28} color="#fff" />
       </View>
       <Text style={s.submittedTitle}>Check-in complete</Text>
-      <Text style={s.submittedBody}>Your coach has your update.</Text>
+      <Text style={s.submittedBody}>
+        {isDuo ? `${who} have your update.` : `${who} has your update.`}
+      </Text>
 
       <Pressable onPress={onDone} style={s.doneBtn}>
         <Text style={s.doneBtnText}>Done</Text>

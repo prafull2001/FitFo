@@ -9,6 +9,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 SEND_WINDOW_START_HOUR = 10
 SEND_WINDOW_END_HOUR = 20
 
+# Evening window for "haven't logged today's workout" SMS (MyFitnessPal-style).
+MISSED_DAY_SMS_START_HOUR = 17
+MISSED_DAY_SMS_END_HOUR = 21
+
 _FALLBACK_TZ = ZoneInfo("UTC")
 
 
@@ -32,3 +36,9 @@ def local_hour(*, moment: datetime, timezone_name: str | None) -> int:
 def is_local_daytime(*, moment: datetime, timezone_name: str | None) -> bool:
     hour = local_hour(moment=moment, timezone_name=timezone_name)
     return SEND_WINDOW_START_HOUR <= hour < SEND_WINDOW_END_HOUR
+
+
+def is_local_missed_day_sms_window(*, moment: datetime, timezone_name: str | None) -> bool:
+    """True during the evening local window used for missed-workout texts."""
+    hour = local_hour(moment=moment, timezone_name=timezone_name)
+    return MISSED_DAY_SMS_START_HOUR <= hour < MISSED_DAY_SMS_END_HOUR

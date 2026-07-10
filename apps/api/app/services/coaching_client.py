@@ -36,6 +36,9 @@ def get_client_by_profile(
     coach (entitlement, checkout, and roster flows) must therefore scope this
     lookup to that coach; the unscoped form remains for the legacy single-coach
     client endpoints.
+
+    For Jacob & Nuno members who have roster rows under both coaches, prefer
+    the launch owner (Jacob) so /me and intake always resolve the same coach.
     """
     query = (
         get_coaching_supabase()
@@ -45,11 +48,41 @@ def get_client_by_profile(
     )
     if coach_id:
         query = query.eq("coach_id", coach_id)
-    res = query.limit(1).execute()
-    for row in res.data or []:
-        if row.get("status") in _ACTIVE_ROSTER_STATUSES:
-            return row
-    return None
+        res = query.limit(1).execute()
+        for row in res.data or []:
+            if row.get("status") in _ACTIVE_ROSTER_STATUSES:
+                return row
+        return None
+
+    res = query.execute()
+    active = [
+        row
+        for row in (res.data or [])
+        if row.get("status") in _ACTIVE_ROSTER_STATUSES
+    ]
+    if not active:
+        return None
+    if len(active) == 1:
+        return active[0]
+
+    try:
+        from app.services.coaching_cohort import _jacob_nuno_coach_ids
+        from app.services.coaching_2on1_launch import get_launch_owner_coach
+
+        jn_ids = _jacob_nuno_coach_ids()
+        jn_rows = [row for row in active if str(row.get("coach_id") or "") in jn_ids]
+        if jn_rows:
+            owner = get_launch_owner_coach()
+            owner_id = str((owner or {}).get("id") or "")
+            if owner_id:
+                for row in jn_rows:
+                    if str(row.get("coach_id") or "") == owner_id:
+                        return row
+            return jn_rows[0]
+    except Exception:
+        pass
+
+    return active[0]
 
 
 def get_client_by_coach_email(
@@ -481,7 +514,19 @@ def _coach_public(coach_id: Optional[str]) -> Optional[Dict[str, Any]]:
         .execute()
     )
     rows = res.data or []
-    return rows[0] if rows else None
+    if not rows:
+        return None
+    coach = dict(rows[0])
+    try:
+        from app.services.coaching_cohort import _is_jacob_nuno_coach
+        from app.services.coaching_2on1_launch import LAUNCH_COMMUNITY_NAME
+
+        if _is_jacob_nuno_coach(coach):
+            coach["name"] = LAUNCH_COMMUNITY_NAME
+            coach["brand_name"] = LAUNCH_COMMUNITY_NAME
+    except Exception:
+        pass
+    return coach
 
 
 def _active_program(client_id: str) -> Optional[Dict[str, Any]]:

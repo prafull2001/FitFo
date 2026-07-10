@@ -28,6 +28,7 @@ import {
   mapOnboardingToIntakePrefill,
   type IntakeFormPrefill,
 } from "../../lib/coachingIntakePrefill";
+import { formatCoachCopyLabel } from "../../lib/coachingCommunityDisplay";
 import { getTheme, type ThemeMode } from "../../theme";
 
 type Choice = { label: string; value: string };
@@ -732,7 +733,8 @@ export function CoachingIntakeCard({
   const styles = useMemo(() => createStyles(theme), [theme]);
   const insets = useDeviceInsets();
   const { height: windowHeight } = useWindowDimensions();
-  const coachFirst = (coachName || "your coach").split(" ")[0] || "your coach";
+  const coachCopy = formatCoachCopyLabel({ coachName });
+  const coachFirst = coachCopy.label;
   const screens = useMemo(() => buildScreens(coachFirst), [coachFirst]);
 
   const [isOpen, setIsOpen] = useState(false);
@@ -1455,13 +1457,19 @@ export function CoachingIntakeCard({
               <Ionicons color={theme.colors.background} name="checkmark" size={12} />
             </View>
           </View>
-          <Text style={styles.welcomeEyebrow}>YOUR COACH</Text>
-          <Text style={styles.welcomeTitle}>{coachFirst} builds your plan from this.</Text>
+          <Text style={styles.welcomeEyebrow}>{coachCopy.eyebrow}</Text>
+          <Text style={styles.welcomeTitle}>
+            {coachCopy.isDuo
+              ? `${coachFirst} build your plan from this.`
+              : `${coachFirst} builds your plan from this.`}
+          </Text>
           <View style={styles.welcomeBullets}>
             {[
               "Training + nutrition — most answers are one tap",
               "About 5 minutes, honest answers",
-              "Only your coach sees this",
+              coachCopy.isDuo
+                ? "Only your coaches see this"
+                : "Only your coach sees this",
             ].map((b) => (
               <View key={b} style={styles.welcomeBullet}>
                 <View style={styles.welcomeBulletDot} />
@@ -1484,9 +1492,15 @@ export function CoachingIntakeCard({
           <View style={styles.doneCheck}>
             <Ionicons color={theme.colors.background} name="checkmark" size={40} />
           </View>
-          <Text style={styles.doneTitle}>Sent. {coachFirst} is on it.</Text>
+          <Text style={styles.doneTitle}>
+            {coachCopy.isDuo
+              ? `Sent. ${coachFirst} are on it.`
+              : `Sent. ${coachFirst} is on it.`}
+          </Text>
           <Text style={styles.doneBody}>
-            Your coach reviews this and builds your program — usually within 48 hours.
+            {coachCopy.isDuo
+              ? "Your coaches review this and build your program — usually within 48 hours."
+              : "Your coach reviews this and builds your program — usually within 48 hours."}
           </Text>
           <View style={styles.donePill}>
             <Text style={styles.donePillText}>You can edit your answers anytime</Text>
@@ -1602,8 +1616,12 @@ export function CoachingIntakeCard({
           </Text>
           <Text style={styles.completeBody}>
             {isPlanUpdate
-              ? "Edit your questionnaire and your coach will rebuild your program from your latest answers."
-              : `${coachName} has your answers. Your coach will review your program and send it when it's ready.`}
+              ? coachCopy.isDuo
+                ? "Edit your questionnaire and your coaches will rebuild your program from your latest answers."
+                : "Edit your questionnaire and your coach will rebuild your program from your latest answers."
+              : coachCopy.isDuo
+                ? `${coachName} have your answers. Your coaches will review your program and send it when it's ready.`
+                : `${coachName} has your answers. Your coach will review your program and send it when it's ready.`}
           </Text>
           <Pressable
             accessibilityRole="button"

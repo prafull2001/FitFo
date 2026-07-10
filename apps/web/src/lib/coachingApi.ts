@@ -1715,6 +1715,7 @@ export interface CohortLead {
   status?: string | null;
   kind?: "presale" | "pipeline" | "2on1_presale" | string;
   notified_at?: string | null;
+  email_notified_at?: string | null;
   created_at: string | null;
   pipeline_status?: string | null;
   texted_in_at?: string | null;
@@ -1723,12 +1724,17 @@ export interface CohortLead {
   last_inbound_intent?: string | null;
   launch_paid_at?: string | null;
   card_saved_at?: string | null;
+  launch_subscription_id?: string | null;
   launch_opened_at?: string | null;
   ios_clicked_at?: string | null;
   android_clicked_at?: string | null;
   community_access_code?: string | null;
   code_redeemed_at?: string | null;
   redeemed_profile_id?: string | null;
+  /** Outbound texts / blast touches to this lead. */
+  outreach_count?: number | null;
+  inbound_count?: number | null;
+  message_count?: number | null;
 }
 
 export interface LaunchOverviewStats {
@@ -1742,6 +1748,10 @@ export interface LaunchOverviewStats {
   needs_help: number;
   need_first_text: number;
   in_conversation: number;
+  card_down?: number;
+  on_hold?: number;
+  no_card?: number;
+  never_reached?: number;
   collected_mrr_cents: number;
   projected_mrr_cents: number;
   sendblue_configured?: boolean;
@@ -2069,13 +2079,18 @@ export interface CoachLiveSession {
   id: string;
   coach_id: string;
   title: string | null;
-  status: "scheduled" | "live" | "ended" | "cancelled" | string;
+  description?: string | null;
+  status: "scheduled" | "live" | "ended" | "cancelled" | "replay" | string;
   provider?: "agora" | "livekit" | string | null;
   provider_channel_id?: string | null;
   started_at?: string | null;
   ended_at?: string | null;
   scheduled_start_at?: string | null;
   scheduled_end_at?: string | null;
+  join_url?: string | null;
+  replay_url?: string | null;
+  recording_url?: string | null;
+  is_public?: boolean | null;
 }
 
 export interface CoachLiveJoin {
@@ -2109,6 +2124,24 @@ export function fetchCoachLiveSessions(): Promise<{ sessions: CoachLiveSession[]
 
 export function fetchCurrentCoachLive(): Promise<CoachLiveSession | { status: "none" }> {
   return request<CoachLiveSession | { status: "none" }>("/live/current", { auth: "coach" });
+}
+
+export function updateCoachLiveSession(
+  sessionId: string,
+  patch: {
+    title?: string;
+    description?: string;
+    replay_url?: string;
+    recording_url?: string;
+    join_url?: string;
+    status?: string;
+  },
+): Promise<CoachLiveSession> {
+  return request<CoachLiveSession>(`/live-sessions/${encodeURIComponent(sessionId)}`, {
+    method: "PATCH",
+    auth: "coach",
+    body: patch,
+  });
 }
 
 export function startCoachLive(title?: string, isPublic = false): Promise<CoachLiveJoin> {

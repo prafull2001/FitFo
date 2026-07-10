@@ -6,12 +6,16 @@ import { ChevronRight, Search } from "lucide-react";
 import type { CohortClient, CohortLead, CohortOverview } from "@/lib/coachingApi";
 import {
   LAUNCH_PIPELINE_META,
+  LAUNCH_ROSTER_FILTER_LABELS,
   canLaunchSms,
-  formatLaunchRelative,
   launchLeadPriority,
-  matchesLaunchLeadSearch,
-  openLaunchLeadSms,
   leadHasCardOnFile,
+  leadOutreachCount,
+  leadPaymentOnHold,
+  matchesLaunchLeadSearch,
+  matchesLaunchRosterFilter,
+  openLaunchLeadSms,
+  type LaunchRosterFilter,
 } from "@/lib/coaching2on1Launch";
 
 type ClientPulse = "on_track" | "at_risk" | "needs_attention" | "new" | "paused" | "other";
@@ -271,6 +275,8 @@ function BentoTile({
   className = "",
   hero = false,
   footer,
+  active = false,
+  onClick,
 }: {
   label: string;
   value: ReactNode;
@@ -279,15 +285,19 @@ function BentoTile({
   className?: string;
   hero?: boolean;
   footer?: ReactNode;
+  active?: boolean;
+  onClick?: () => void;
 }) {
   const tone = BENTO_ACCENT[accent];
-  return (
-    <div
-      className={`group relative flex min-h-[108px] flex-col overflow-hidden rounded-[22px] border bg-surface/80 p-4 backdrop-blur-sm transition-[border-color,box-shadow] duration-300 hover:border-white/14 sm:p-5 ${tone.ring} ${className}`}
-      style={{
-        boxShadow: `inset 0 1px 0 rgba(255,255,255,.06), 0 20px 50px -28px rgba(0,0,0,.55)`,
-      }}
-    >
+  const interactive = Boolean(onClick);
+  const classNames = `group relative flex min-h-[108px] flex-col overflow-hidden rounded-[22px] border bg-surface/80 p-4 text-left backdrop-blur-sm transition-[border-color,box-shadow,transform] duration-300 hover:border-white/14 sm:p-5 ${tone.ring} ${className} ${
+    interactive ? "cursor-pointer hover:-translate-y-0.5 active:scale-[0.99]" : ""
+  } ${active ? "ring-2 ring-primary/50 border-primary/40" : ""}`;
+  const style = {
+    boxShadow: `inset 0 1px 0 rgba(255,255,255,.06), 0 20px 50px -28px rgba(0,0,0,.55)`,
+  } as const;
+  const body = (
+    <>
       <div
         aria-hidden
         className="pointer-events-none absolute -right-6 -top-8 h-32 w-32 rounded-full opacity-70 blur-3xl transition-opacity duration-500 group-hover:opacity-100"
@@ -306,11 +316,18 @@ function BentoTile({
         />
       ) : null}
       <div className="relative flex flex-1 flex-col">
-        <p
-          className={`text-[10px] font-semibold uppercase tracking-[0.16em] ${tone.label}`}
-        >
-          {label}
-        </p>
+        <div className="flex items-center justify-between gap-2">
+          <p
+            className={`text-[10px] font-semibold uppercase tracking-[0.16em] ${tone.label}`}
+          >
+            {label}
+          </p>
+          {interactive ? (
+            <span className="text-[10px] font-medium text-text-muted opacity-0 transition group-hover:opacity-100">
+              View →
+            </span>
+          ) : null}
+        </div>
         <p
           className={`mt-2 font-bold tabular-nums leading-none tracking-[-0.04em] text-text-primary ${
             hero ? "text-[clamp(2.25rem,5vw,3.25rem)]" : "text-[clamp(1.75rem,3.5vw,2.125rem)]"
@@ -326,6 +343,18 @@ function BentoTile({
         ) : null}
         <div className="mt-auto pt-2">{footer ?? <Sparkline accent={accent} tall={hero} />}</div>
       </div>
+    </>
+  );
+  if (interactive) {
+    return (
+      <button type="button" onClick={onClick} className={classNames} style={style}>
+        {body}
+      </button>
+    );
+  }
+  return (
+    <div className={classNames} style={style}>
+      {body}
     </div>
   );
 }
@@ -334,66 +363,105 @@ function LaunchBentoStats({
   launch,
   joinedClientCount,
   coachingPriceCents,
+  activeFilter,
+  onFilter,
 }: {
   launch: NonNullable<CohortOverview["stats"]>["launch"] & object;
   joinedClientCount: number;
   coachingPriceCents: number | null | undefined;
+  activeFilter: LaunchRosterFilter;
+  onFilter: (filter: LaunchRosterFilter) => void;
 }) {
   const priceLabel = formatMoney(coachingPriceCents ?? 10_000);
   const joined = launch.joined ?? joinedClientCount;
+  const cardDown = launch.card_down ?? 0;
+  const onHold = launch.on_hold ?? 0;
+  const noCard = launch.no_card ?? 0;
+  const failed = (launch.lapsed ?? 0) + (launch.needs_help ?? 0);
+  const neverReached = launch.never_reached ?? 0;
+  const toggle = (filter: LaunchRosterFilter) =>
+    onFilter(activeFilter === filter ? "all" : filter);
 
   return (
-    <section className="grid grid-cols-2 gap-3 md:grid-cols-4 md:grid-rows-3 md:gap-4">
+    <section className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
       <BentoTile
         label="Projected MRR"
         value={formatMoney(launch.projected_mrr_cents)}
         sub={`${priceLabel} / mo × ${launch.total} signups`}
         accent="orange"
         hero
-        className="col-span-2 row-span-2 min-h-[200px] md:min-h-[240px]"
+        className="col-span-2 min-h-[160px] md:min-h-[180px]"
+        onClick={() => toggle("all")}
+        active={activeFilter === "all"}
       />
       <BentoTile
-        label="Joined"
-        value={String(joined)}
-        sub={
-          launch.recurring != null && launch.recurring > 0
-            ? `${launch.recurring} recurring${launch.no_billing ? ` · ${launch.no_billing} no billing` : ""}`
-            : "Redeemed a JN- code"
-        }
+        label="Paid"
+        value={String(launch.paid)}
+        sub={`${formatMoney(launch.collected_mrr_cents)} collected`}
         accent="emerald"
-        className="col-span-1"
+        onClick={() => toggle("paid")}
+        active={activeFilter === "paid"}
+      />
+      <BentoTile
+        label="On hold"
+        value={String(onHold)}
+        sub="Card down · not charged yet"
+        accent="sky"
+        onClick={() => toggle("on_hold")}
+        active={activeFilter === "on_hold"}
+      />
+      <BentoTile
+        label="Card down"
+        value={String(cardDown)}
+        sub={`${noCard} still need a card`}
+        accent="violet"
+        onClick={() => toggle("card_down")}
+        active={activeFilter === "card_down"}
+      />
+      <BentoTile
+        label="No card"
+        value={String(noCard)}
+        sub="Haven't saved payment yet"
+        accent="orange"
+        onClick={() => toggle("no_card")}
+        active={activeFilter === "no_card"}
+      />
+      <BentoTile
+        label="Failed / help"
+        value={String(failed)}
+        sub={`${launch.lapsed ?? 0} lapsed · ${launch.needs_help} need help`}
+        accent="orange"
+        onClick={() => toggle("failed")}
+        active={activeFilter === "failed"}
       />
       <BentoTile
         label="In conversation"
         value={String(launch.in_conversation)}
         sub="Texted in, not joined"
         accent="sky"
-        className="col-span-1"
+        onClick={() => toggle("in_conversation")}
+        active={activeFilter === "in_conversation"}
       />
       <BentoTile
-        label="Paid"
-        value={String(launch.paid)}
+        label="Joined"
+        value={String(joined)}
         sub={
-          launch.needs_help > 0
-            ? `${launch.needs_help} need${launch.needs_help === 1 ? "s" : ""} help`
-            : "Launch members"
+          launch.recurring != null && launch.recurring > 0
+            ? `${launch.recurring} recurring`
+            : "Redeemed a JN- code"
         }
         accent="emerald"
-        className="col-span-2"
+        onClick={() => toggle("joined")}
+        active={activeFilter === "joined"}
       />
       <BentoTile
-        label="Signups"
-        value={String(launch.total)}
-        sub="Jacob & Nuno presale list"
+        label="Never reached"
+        value={String(neverReached)}
+        sub="No outreach yet"
         accent="violet"
-        className="col-span-1 md:col-span-2"
-      />
-      <BentoTile
-        label="Collected MRR"
-        value={formatMoney(launch.collected_mrr_cents)}
-        sub={`${priceLabel} / mo × ${launch.paid} paid`}
-        accent="emerald"
-        className="col-span-1 md:col-span-2"
+        className="col-span-2"
+        onClick={() => toggle("never_reached")}
+        active={activeFilter === "never_reached"}
       />
     </section>
   );
@@ -414,14 +482,17 @@ export function CoachOverviewPanel({
   overview,
   stats,
   onPick,
+  onPickLead,
   onViewAllClients,
 }: {
   overview: CohortOverview;
   stats: CohortOverview["stats"] | undefined;
   onPick: (c: CohortClient) => void;
+  onPickLead?: (l: CohortLead) => void;
   onViewAllClients: () => void;
 }) {
   const [search, setSearch] = useState("");
+  const [rosterFilter, setRosterFilter] = useState<LaunchRosterFilter>("all");
 
   const clients = overview.clients;
   const presaleLeads = overview.leads ?? [];
@@ -449,12 +520,25 @@ export function CoachOverviewPanel({
   const filteredLeads = useMemo(() => {
     const q = search.trim();
     const rows = presaleLeads.filter((l) => {
-      if (l.kind === "2on1_presale" && l.code_redeemed_at) {
-        return false;
-      }
       if (l.kind === "2on1_presale") {
+        if (rosterFilter === "joined") {
+          return Boolean(l.code_redeemed_at) && matchesLaunchLeadSearch(l, q);
+        }
+        if (l.code_redeemed_at) {
+          // Redeemed leads live on the client roster unless a billing filter applies.
+          if (
+            rosterFilter === "paid" ||
+            rosterFilter === "card_down" ||
+            rosterFilter === "failed"
+          ) {
+            return matchesLaunchRosterFilter(l, rosterFilter) && matchesLaunchLeadSearch(l, q);
+          }
+          return false;
+        }
+        if (!matchesLaunchRosterFilter(l, rosterFilter)) return false;
         return matchesLaunchLeadSearch(l, q);
       }
+      if (rosterFilter !== "all") return false;
       const ql = q.toLowerCase();
       if (!ql) return true;
       return `${leadLabel(l)} ${l.phone ?? ""} ${l.email ?? ""}`.toLowerCase().includes(ql);
@@ -467,16 +551,28 @@ export function CoachOverviewPanel({
         new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
       );
     });
-  }, [presaleLeads, search]);
+  }, [presaleLeads, search, rosterFilter]);
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
     return enriched.filter(({ client }) => {
       if (client.status !== "active") return false;
+      if (launchMode) {
+        const billing = client.launch_billing?.status;
+        if (rosterFilter === "joined") {
+          // keep
+        } else if (rosterFilter === "failed") {
+          if (billing !== "lapsed" && billing !== "no_billing") return false;
+        } else if (rosterFilter === "paid") {
+          if (billing !== "active" && billing !== "cancel_pending") return false;
+        } else if (rosterFilter !== "all") {
+          return false;
+        }
+      }
       if (!q) return true;
       return `${clientLabel(client)} ${client.email ?? ""}`.toLowerCase().includes(q);
     });
-  }, [enriched, search]);
+  }, [enriched, search, launchMode, rosterFilter]);
 
   const signupLeadCount = useMemo(
     () =>
@@ -538,6 +634,17 @@ export function CoachOverviewPanel({
           launch={launch}
           joinedClientCount={joinedClientCount}
           coachingPriceCents={coachingPriceCents}
+          activeFilter={rosterFilter}
+          onFilter={(filter) => {
+            setRosterFilter(filter);
+            // Scroll roster into view after a filter click.
+            requestAnimationFrame(() => {
+              document.getElementById("launch-roster")?.scrollIntoView({
+                behavior: "smooth",
+                block: "start",
+              });
+            });
+          }}
         />
       ) : (
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -607,28 +714,80 @@ export function CoachOverviewPanel({
         </section>
       )}
 
-      <section className="overflow-hidden rounded-[24px] border border-border-soft bg-surface">
+      <section
+        id="launch-roster"
+        className="overflow-hidden rounded-[24px] border border-border-soft bg-surface"
+      >
         <div className="border-b border-border-soft px-5 py-4">
-          <div className="flex items-center gap-2 rounded-xl border border-border-soft bg-surface-muted px-3 py-2 sm:max-w-sm">
-            <Search size={15} className="text-text-muted" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={launchMode ? "Search name, phone, message, status…" : "Search clients & leads"}
-              className="w-full bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted"
-            />
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2 rounded-xl border border-border-soft bg-surface-muted px-3 py-2 sm:max-w-sm sm:flex-1">
+              <Search size={15} className="text-text-muted" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={launchMode ? "Search name, phone, message, status…" : "Search clients & leads"}
+                className="w-full bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted"
+              />
+            </div>
+            {launchMode && rosterFilter !== "all" ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
+                  {LAUNCH_ROSTER_FILTER_LABELS[rosterFilter]}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setRosterFilter("all")}
+                  className="text-xs font-medium text-text-muted transition hover:text-text-primary"
+                >
+                  Clear filter
+                </button>
+              </div>
+            ) : null}
           </div>
+          {launchMode ? (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {(
+                [
+                  "all",
+                  "paid",
+                  "on_hold",
+                  "card_down",
+                  "no_card",
+                  "failed",
+                  "in_conversation",
+                  "never_reached",
+                  "joined",
+                ] as LaunchRosterFilter[]
+              ).map((key) => {
+                const active = rosterFilter === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setRosterFilter(key)}
+                    className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                      active
+                        ? "border-primary/40 bg-primary/15 text-primary"
+                        : "border-border-soft bg-surface-muted text-text-muted hover:text-text-secondary"
+                    }`}
+                  >
+                    {LAUNCH_ROSTER_FILTER_LABELS[key]}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
         </div>
 
         <div className="max-h-[calc(100vh-10rem)] overflow-auto">
-          <table className="w-full min-w-[880px] text-left text-sm">
+          <table className="w-full min-w-[980px] text-left text-sm">
             <thead className="sticky top-0 z-10 bg-surface">
               <tr className="border-b border-border-soft text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">
                 <th className="bg-surface px-5 py-5">{launchMode ? "Lead" : "Client"}</th>
-                <th className="bg-surface px-5 py-5">{launchMode ? "Billing" : "Program"}</th>
-                <th className="bg-surface px-5 py-5">{launchMode ? "Last message" : "Adherence"}</th>
-                <th className="bg-surface px-5 py-5">{launchMode ? "Signed up" : "Streak"}</th>
-                <th className="bg-surface px-5 py-5">{launchMode ? "Last activity" : "Last check-in"}</th>
+                <th className="bg-surface px-5 py-5">{launchMode ? "Card / billing" : "Program"}</th>
+                <th className="bg-surface px-5 py-5">{launchMode ? "Outreach" : "Adherence"}</th>
+                <th className="bg-surface px-5 py-5">{launchMode ? "Last message" : "Streak"}</th>
+                <th className="bg-surface px-5 py-5">{launchMode ? "Signed up" : "Last check-in"}</th>
                 <th className="bg-surface px-5 py-5">Status</th>
                 {launchMode ? (
                   <th className="bg-surface px-5 py-5 text-right">Text</th>
@@ -656,14 +815,21 @@ export function CoachOverviewPanel({
                   {visibleLeads.map((lead) => {
                     if (lead.kind === "2on1_presale") {
                       return (
-                        <LaunchLeadRow key={`lead-${lead.id}`} lead={lead} />
+                        <LaunchLeadRow
+                          key={`lead-${lead.id}`}
+                          lead={lead}
+                          onPick={onPickLead}
+                        />
                       );
                     }
                     const name = leadLabel(lead);
                     return (
                       <tr
                         key={`lead-${lead.id}`}
-                        className="border-b border-border-soft/70 transition last:border-0 hover:bg-surface-muted/40"
+                        onClick={onPickLead ? () => onPickLead(lead) : undefined}
+                        className={`border-b border-border-soft/70 transition last:border-0 hover:bg-surface-muted/40 ${
+                          onPickLead ? "cursor-pointer" : ""
+                        }`}
                       >
                         <td className="px-5 py-5">
                           <div className="flex items-center gap-3">
@@ -724,39 +890,50 @@ export function CoachOverviewPanel({
                           <span className="text-text-secondary">{programLabel(client)}</span>
                         )}
                       </td>
-                      <td className="px-5 py-5">
-                        <div className="flex min-w-[120px] items-center gap-3">
-                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/8">
-                            <div
-                              className={`h-full rounded-full ${adherenceBarColor(pct)}`}
-                              style={{ width: `${pct ?? 0}%` }}
-                            />
-                          </div>
-                          <span className="w-10 text-right text-text-secondary">
-                            {pct == null ? "-" : `${pct}%`}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="px-5 py-5 text-text-secondary">{streakLabel(client)}</td>
-                      <td className="px-5 py-5 text-text-secondary">
-                        {formatCheckInTime(client.last_activity_at)}
-                      </td>
-                      <td className="px-5 py-5">
-                        {launchMode ? (
-                          <span className="inline-flex items-center gap-2 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-300">
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                            Joined
-                          </span>
-                        ) : (
-                          <span
-                            className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium ${meta.badge}`}
-                          >
-                            <span className={`h-1.5 w-1.5 rounded-full ${meta.dot}`} />
-                            {meta.label}
-                          </span>
-                        )}
-                      </td>
-                      {launchMode ? <td className="px-5 py-5" /> : null}
+                      {launchMode ? (
+                        <>
+                          <td className="px-5 py-5 text-text-muted">-</td>
+                          <td className="px-5 py-5 text-text-muted">-</td>
+                          <td className="px-5 py-5 text-text-secondary">
+                            {formatCheckInTime(client.created_at)}
+                          </td>
+                          <td className="px-5 py-5">
+                            <span className="inline-flex items-center gap-2 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-300">
+                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                              Joined
+                            </span>
+                          </td>
+                          <td className="px-5 py-5" />
+                        </>
+                      ) : (
+                        <>
+                          <td className="px-5 py-5">
+                            <div className="flex min-w-[120px] items-center gap-3">
+                              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/8">
+                                <div
+                                  className={`h-full rounded-full ${adherenceBarColor(pct)}`}
+                                  style={{ width: `${pct ?? 0}%` }}
+                                />
+                              </div>
+                              <span className="w-10 text-right text-text-secondary">
+                                {pct == null ? "-" : `${pct}%`}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-5 py-5 text-text-secondary">{streakLabel(client)}</td>
+                          <td className="px-5 py-5 text-text-secondary">
+                            {formatCheckInTime(client.last_activity_at)}
+                          </td>
+                          <td className="px-5 py-5">
+                            <span
+                              className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium ${meta.badge}`}
+                            >
+                              <span className={`h-1.5 w-1.5 rounded-full ${meta.dot}`} />
+                              {meta.label}
+                            </span>
+                          </td>
+                        </>
+                      )}
                     </tr>
                   );
                 })}
@@ -840,21 +1017,31 @@ function LaunchClientBillingCell({ client }: { client: CohortClient }) {
   );
 }
 
-function LaunchLeadRow({ lead }: { lead: CohortLead }) {
+function LaunchLeadRow({
+  lead,
+  onPick,
+}: {
+  lead: CohortLead;
+  onPick?: (l: CohortLead) => void;
+}) {
   const name = leadLabel(lead);
   const pipeline = (lead.pipeline_status || "").trim();
   const meta = pipeline ? LAUNCH_PIPELINE_META[pipeline] : null;
   const isPaid = Boolean(lead.launch_paid_at);
+  const onHold = leadPaymentOnHold(lead);
+  const hasCard = leadHasCardOnFile(lead);
+  const outreach = leadOutreachCount(lead);
+  const inbound = Number(lead.inbound_count ?? 0);
   const preview = (lead.last_inbound_text || "").trim();
   const canText = canLaunchSms(lead.phone);
-  const activityAt = lead.last_inbound_at || lead.texted_in_at || lead.created_at;
   const [textBusy, setTextBusy] = useState(false);
 
   return (
     <tr
+      onClick={onPick ? () => onPick(lead) : undefined}
       className={`border-b border-border-soft/70 transition last:border-0 hover:bg-surface-muted/40 ${
-        pipeline === "needs_help" ? "bg-amber-500/5" : ""
-      }`}
+        onPick ? "cursor-pointer" : ""
+      } ${pipeline === "needs_help" ? "bg-amber-500/5" : ""}`}
     >
       <td className="px-5 py-5">
         <div className="flex items-center gap-3">
@@ -872,15 +1059,35 @@ function LaunchLeadRow({ lead }: { lead: CohortLead }) {
         </div>
       </td>
       <td className="px-5 py-5">
-        {meta ? (
-          <span
-            className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${meta.className}`}
-          >
-            {meta.label}
+        <div className="flex flex-wrap gap-1.5">
+          {isPaid ? (
+            <span className="inline-flex rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+              Paid
+            </span>
+          ) : onHold ? (
+            <span className="inline-flex rounded-full border border-sky-500/20 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-300">
+              On hold
+            </span>
+          ) : hasCard ? (
+            <span className="inline-flex rounded-full border border-violet-500/20 bg-violet-500/10 px-2 py-0.5 text-[10px] font-semibold text-violet-300">
+              Card down
+            </span>
+          ) : (
+            <span className="inline-flex rounded-full border border-zinc-500/20 bg-zinc-500/10 px-2 py-0.5 text-[10px] font-semibold text-text-muted">
+              No card
+            </span>
+          )}
+        </div>
+      </td>
+      <td className="px-5 py-5">
+        <div className="space-y-0.5">
+          <span className="font-medium tabular-nums text-text-primary">
+            {outreach} outreach{outreach === 1 ? "" : "s"}
           </span>
-        ) : (
-          <span className="text-text-muted">-</span>
-        )}
+          <span className="block text-xs text-text-muted">
+            {inbound > 0 ? `${inbound} reply${inbound === 1 ? "" : "ies"}` : "No replies"}
+          </span>
+        </div>
       </td>
       <td className="max-w-[200px] px-5 py-5">
         {preview ? (
@@ -894,14 +1101,17 @@ function LaunchLeadRow({ lead }: { lead: CohortLead }) {
       <td className="px-5 py-5 text-xs text-text-secondary">
         {formatCheckInTime(lead.created_at)}
       </td>
-      <td className="px-5 py-5 text-xs text-text-secondary">{formatLaunchRelative(activityAt)}</td>
       <td className="px-5 py-5">
         <div className="flex flex-wrap gap-1.5">
-          {isPaid ? (
-            <span className="inline-flex rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
-              Paid
+          {meta ? (
+            <span
+              className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${meta.className}`}
+            >
+              {meta.label}
             </span>
-          ) : null}
+          ) : (
+            <span className="text-text-muted">-</span>
+          )}
           {lead.last_inbound_intent ? (
             <span className="inline-flex rounded-full border border-border-soft bg-surface-muted px-2 py-0.5 text-[10px] font-medium text-text-muted">
               {lead.last_inbound_intent}
@@ -914,7 +1124,8 @@ function LaunchLeadRow({ lead }: { lead: CohortLead }) {
           <button
             type="button"
             disabled={textBusy}
-            onClick={() => {
+            onClick={(e) => {
+              e.stopPropagation();
               setTextBusy(true);
               void openLaunchLeadSms({
                 phone: lead.phone,

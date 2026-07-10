@@ -57,18 +57,30 @@ export function ExerciseFormGuide({
 
   // Start / stop video based on visibility and data readiness
   useEffect(() => {
-    if (visible && data?.animation_url) {
+    if (!visible) {
+      try {
+        player.pause();
+        player.replace(null);
+      } catch {
+        // Player may already be released while the modal unmounts.
+      }
+      return;
+    }
+    if (!data?.animation_url) {
+      return;
+    }
+    try {
       player.replace(data.animation_url);
       player.play();
       trackFormVideoPlayed(exerciseName);
-    } else if (!visible) {
-      player.pause();
+    } catch {
+      // Ignore replace races when switching exercises quickly.
     }
-  }, [visible, data?.animation_url, player]);
+  }, [visible, data?.animation_url, exerciseName, player]);
 
   // Fire analytics when the sheet opens
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || !exerciseName.trim()) return;
     const source = workoutId ? "active_workout" : "preview";
     trackFormGuideOpened(exerciseName, source);
     if (workoutId) {
@@ -99,24 +111,26 @@ export function ExerciseFormGuide({
 
             {/* Media area with close button overlaid */}
             <View style={styles.mediaWrapper}>
-              {hasMedia && (
+              {hasMedia ? (
                 <VideoView
+                  key={`${exerciseName}:${data!.animation_url}`}
                   player={player}
                   style={styles.mediaBox}
                   contentFit="contain"
                   nativeControls={false}
                 />
-              )}
-              {!hasMedia && hasPoster && (
+              ) : null}
+              {!hasMedia && hasPoster ? (
                 <Image
+                  key={`${exerciseName}:poster`}
                   source={{ uri: data!.poster_url! }}
                   style={styles.mediaBox}
                   contentFit="contain"
                 />
-              )}
-              {!hasMedia && !hasPoster && (
+              ) : null}
+              {!hasMedia && !hasPoster ? (
                 <View style={[styles.mediaBox, styles.mediaPlaceholder]} />
-              )}
+              ) : null}
               <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={8}>
                 <View style={styles.closeBtnBg}>
                   <Ionicons name="close" size={18} color="#fff" />
@@ -290,7 +304,7 @@ function createStyles(C: ReturnType<typeof getTheme>["colors"]) {
       borderTopRightRadius: 28,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: C.borderSoft,
-      maxHeight: "100%",
+      maxHeight: "88%",
       flex: 1,
       overflow: "hidden",
     },

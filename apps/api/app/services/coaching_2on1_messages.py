@@ -99,20 +99,96 @@ def list_recent_messages(*, phone: str, limit: int = 12) -> list[dict[str, Any]]
     phone = (phone or "").strip()
     if len(phone) < 7:
         return []
-    cap = max(1, min(limit, 30))
     try:
         rows = (
             get_coaching_supabase()
             .table(_TABLE)
-            .select("direction, content, created_at, intent")
+            .select(
+                "id, lead_id, phone, direction, content, pipeline_status, intent, "
+                "intent_source, created_at"
+            )
             .eq("phone", phone)
             .order("created_at", desc=True)
-            .limit(cap)
+            .limit(max(1, min(limit, 50)))
             .execute()
             .data
             or []
         )
-        return list(reversed(rows))
     except Exception:
-        _LOG.warning("2on1-messages: history fetch failed phone=%s", phone, exc_info=True)
+        _LOG.warning("2on1-messages: list failed phone=%s", phone, exc_info=True)
         return []
+    return list(reversed(rows))
+
+
+def outreach_counts_for_leads(
+    leads: list[Mapping[str, Any]],
+) -> dict[str, dict[str, int]]:
+    """Outbound/inbound message counts keyed by lead id.
+
+    Falls back to phone matching when ``lead_id`` is null on older rows.
+    """
+    lead_ids = [str(row["id"]) for row in leads if row.get("id")]
+    phones = {
+        str(row.get("phone") or "").strip()
+        for row in leads
+        if (row.get("phone") or "").strip()
+    }
+    if not lead_ids and not phones:
+        return {}
+
+    out: dict[str, dict[str, int]] = {
+        lid: {"outbound": 0, "inbound": 0, "total": 0} for lid in lead_ids
+    }
+    phone_to_lead = {
+        str(row.get("phone") or "").strip(): str(row["id"])
+        for row in leads
+        if row.get("id") and (row.get("phone") or "").strip()
+    }
+
+    try:
+        supa = get_coaching_supabase()
+        rows: list[dict[str, Any]] = []
+        if lead_ids:
+            chunk = 200
+            for i in range(0, len(lead_ids), chunk):
+                part = (
+                    supa.table(_TABLE)
+                    .select("lead_id, phone, direction")
+                    .in_("lead_id", lead_ids[i : i + chunk])
+                    .execute()
+                    .data
+                    or []
+                )
+                rows.extend(part)
+        # Also pick up phone-only rows (lead_id null) for known phones.
+        if phones:
+            phone_list = sorted(phones)
+            chunk = 100
+            for i in range(0, len(phone_list), chunk):
+                part = (
+                    supa.table(_TABLE)
+                    .select("lead_id, phone, direction")
+                    .in_("phone", phone_list[i : i + chunk])
+                    .is_("lead_id", "null")
+                    .execute()
+                    .data
+                    or []
+                )
+                rows.extend(part)
+    except Exception:
+        _LOG.warning("2on1-messages: outreach counts failed", exc_info=True)
+        return out
+
+    for row in rows:
+        lead_id = str(row.get("lead_id") or "").strip()
+        if not lead_id:
+            lead_id = phone_to_lead.get(str(row.get("phone") or "").strip(), "")
+        if not lead_id or lead_id not in out:
+            continue
+        direction = str(row.get("direction") or "").strip().lower()
+        if direction == "outbound":
+            out[lead_id]["outbound"] += 1
+        elif direction == "inbound":
+            out[lead_id]["inbound"] += 1
+        out[lead_id]["total"] += 1
+    return out

@@ -533,6 +533,31 @@ def _merge_jacob_nuno_2on1_leads(
         )
 
     leads.sort(key=lambda r: r.get("created_at") or "", reverse=True)
+
+    # Attach outbound/inbound outreach counts for launch leads.
+    jn_leads = [l for l in leads if l.get("kind") == "2on1_presale" and l.get("id")]
+    if jn_leads:
+        try:
+            from app.services.coaching_2on1_messages import outreach_counts_for_leads
+
+            counts = outreach_counts_for_leads(jn_leads)
+            for lead in leads:
+                if lead.get("kind") != "2on1_presale":
+                    continue
+                lid = str(lead.get("id") or "")
+                stats = counts.get(lid) or {"outbound": 0, "inbound": 0, "total": 0}
+                # Blast / email flags count as outreach even before message log existed.
+                outbound = int(stats.get("outbound") or 0)
+                if outbound == 0 and (
+                    lead.get("notified_at") or lead.get("email_notified_at")
+                ):
+                    outbound = 1
+                lead["outreach_count"] = outbound
+                lead["inbound_count"] = int(stats.get("inbound") or 0)
+                lead["message_count"] = outbound + int(stats.get("inbound") or 0)
+        except Exception:
+            _LOG.warning("cohort: outreach counts failed", exc_info=True)
+
     return leads
 
 
@@ -552,6 +577,34 @@ def _launch_stats_for_leads(leads: List[Dict[str, Any]]) -> Dict[str, Any]:
         and not l.get("launch_paid_at")
         and not l.get("code_redeemed_at")
     )
+    # Card on file (includes paid + unpaid holds).
+    card_down = sum(
+        1 for l in rows if l.get("card_saved_at") or l.get("launch_paid_at")
+    )
+    # Card saved, not yet charged — payment on hold until launch charge.
+    on_hold = sum(
+        1
+        for l in rows
+        if l.get("card_saved_at")
+        and not l.get("launch_paid_at")
+        and not l.get("code_redeemed_at")
+    )
+    no_card = sum(
+        1
+        for l in rows
+        if not l.get("card_saved_at")
+        and not l.get("launch_paid_at")
+        and not l.get("code_redeemed_at")
+    )
+    never_reached = sum(
+        1
+        for l in rows
+        if not l.get("outreach_count")
+        and not l.get("notified_at")
+        and not l.get("email_notified_at")
+        and not l.get("texted_in_at")
+        and not l.get("launch_paid_at")
+    )
     return {
         "total": len(rows),
         "paid": paid,
@@ -559,6 +612,10 @@ def _launch_stats_for_leads(leads: List[Dict[str, Any]]) -> Dict[str, Any]:
         "needs_help": needs_help,
         "need_first_text": need_first_text,
         "in_conversation": in_conversation,
+        "card_down": card_down,
+        "on_hold": on_hold,
+        "no_card": no_card,
+        "never_reached": never_reached,
         "collected_mrr_cents": paid * _JACOB_NUNO_LAUNCH_PRICE_CENTS,
         "projected_mrr_cents": len(rows) * _JACOB_NUNO_LAUNCH_PRICE_CENTS,
     }

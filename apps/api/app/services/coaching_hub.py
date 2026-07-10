@@ -46,6 +46,29 @@ def _checkin_block(client_id: Optional[str], today) -> Dict[str, Any]:
     }
 
 
+def _hub_coach_display(coach: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Public coach block for hub payloads. Jacob & Nuno always show as a duo."""
+    if not coach:
+        return None
+    name = coach.get("name")
+    handle = coach.get("handle")
+    avatar = coach.get("photo_url") or coach.get("avatarUrl")
+    try:
+        from app.services.coaching_cohort import _is_jacob_nuno_coach
+        from app.services.coaching_2on1_launch import LAUNCH_COMMUNITY_NAME
+
+        if _is_jacob_nuno_coach(coach):
+            name = LAUNCH_COMMUNITY_NAME
+    except Exception:
+        pass
+    return {
+        "id": coach.get("id"),
+        "name": name,
+        "handle": handle,
+        "avatarUrl": avatar,
+    }
+
+
 def _member_communities(profile_id: str) -> List[Dict[str, Any]]:
     """Active in-app communities this profile belongs to (launch + coach groups)."""
     supa = get_coaching_supabase()
@@ -83,21 +106,17 @@ def _member_communities(profile_id: str) -> List[Dict[str, Any]]:
     for row in rows:
         coach_id = row.get("coach_id")
         coach = coaching_entitlements._coach_public(str(coach_id)) if coach_id else None
+        community_name = row.get("name")
+        display_coach = _hub_coach_display(coach)
+        if display_coach and community_name:
+            # Prefer the community label (e.g. "Jacob & Nuno") over solo coach name.
+            display_coach = {**display_coach, "name": community_name}
         out.append(
             {
                 "id": str(row["id"]),
-                "name": row.get("name"),
+                "name": community_name,
                 "coachId": str(coach_id) if coach_id else None,
-                "coach": (
-                    {
-                        "id": coach.get("id"),
-                        "name": coach.get("name"),
-                        "handle": coach.get("handle"),
-                        "avatarUrl": coach.get("photo_url"),
-                    }
-                    if coach
-                    else None
-                ),
+                "coach": display_coach,
             }
         )
     return out
@@ -244,7 +263,7 @@ def get_hub(profile_id: str, *, now: Optional[datetime] = None) -> Dict[str, Any
         out.append(
             {
                 "id": ent["id"],
-                "coach": {
+                "coach": _hub_coach_display(coach) or {
                     "id": coach_id,
                     "name": coach.get("name"),
                     "handle": coach.get("handle"),

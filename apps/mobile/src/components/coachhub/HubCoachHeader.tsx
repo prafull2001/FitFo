@@ -1,4 +1,5 @@
-import { Image, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { Image } from "expo-image";
 import { Pressable } from "react-native-gesture-handler";
 import { LinearGradient } from "expo-linear-gradient";
 
@@ -6,12 +7,19 @@ import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import type { CoachingHubCoach } from "../../lib/api";
+import {
+  formatCoachDisplayName,
+  isJacobNunoDuoIdentity,
+} from "../../lib/coachingCommunityDisplay";
+import { resolveDuoAvatarUrls } from "../../lib/creatorWorkouts";
+import { resolveCommunityAvatarSource } from "../../lib/communityFacepile";
 import { COACHING_PAGE, coachingHubGradientColors } from "../coaching/coachingTabStyles";
 
 interface HubCoachHeaderProps {
   coach: CoachingHubCoach;
   themeMode: ThemeMode;
   statusLabel?: string;
+  communityName?: string | null;
   onPress?: () => void;
 }
 
@@ -23,28 +31,91 @@ function coachInitials(name: string | null | undefined): string {
   return (parts[0]?.slice(0, 2) ?? "CO").toUpperCase();
 }
 
+function CoachAvatars({
+  coach,
+  displayName,
+  styles,
+}: {
+  coach: CoachingHubCoach;
+  displayName: string;
+  styles: ReturnType<typeof createStyles>;
+}) {
+  const duo = isJacobNunoDuoIdentity({
+    coachName: coach.name,
+    handle: coach.handle,
+    communityName: displayName,
+  });
+  const duoUrls = duo
+    ? resolveDuoAvatarUrls({
+        communityName: displayName,
+        avatarUrl: coach.avatarUrl,
+        handle: coach.handle,
+      })
+    : null;
+
+  if (duoUrls && duoUrls.length >= 2) {
+    return (
+      <View style={styles.duoWrap}>
+        {duoUrls.slice(0, 2).map((url, index) => (
+          <Image
+            key={url}
+            source={resolveCommunityAvatarSource(url)}
+            style={[
+              styles.duoAvatar,
+              index > 0 ? styles.duoAvatarTrail : styles.duoAvatarLead,
+            ]}
+            contentFit="cover"
+            transition={0}
+          />
+        ))}
+      </View>
+    );
+  }
+
+  if (coach.avatarUrl) {
+    return (
+      <Image
+        source={{ uri: coach.avatarUrl }}
+        style={styles.avatar}
+        contentFit="cover"
+        transition={0}
+      />
+    );
+  }
+
+  return (
+    <View style={styles.avatarFallback}>
+      <Text style={styles.avatarInitials}>{coachInitials(displayName)}</Text>
+    </View>
+  );
+}
+
 export function HubCoachHeader({
   coach,
   themeMode,
   statusLabel = "Active",
+  communityName = null,
   onPress,
 }: HubCoachHeaderProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
-  const name = coach.name ?? "Your coach";
+  const name = formatCoachDisplayName({
+    coachName: coach.name,
+    handle: coach.handle,
+    communityName,
+  });
+  const isDuo = isJacobNunoDuoIdentity({
+    coachName: coach.name,
+    handle: coach.handle,
+    communityName,
+  });
 
   const content = (
     <>
-      {coach.avatarUrl ? (
-        <Image source={{ uri: coach.avatarUrl }} style={s.avatar} />
-      ) : (
-        <View style={s.avatarFallback}>
-          <Text style={s.avatarInitials}>{coachInitials(coach.name)}</Text>
-        </View>
-      )}
+      <CoachAvatars coach={coach} displayName={name} styles={s} />
 
       <View style={s.copy}>
-        <Text style={s.eyebrow}>Your coach</Text>
+        <Text style={s.eyebrow}>{isDuo ? "Your coaches" : "Your coach"}</Text>
         <Text style={s.name} numberOfLines={1}>
           {name}
         </Text>
@@ -117,6 +188,29 @@ function createStyles(mode: ThemeMode) {
       backgroundColor: "rgba(255, 255, 255, 0.18)",
       borderWidth: 2,
       borderColor: "rgba(255, 255, 255, 0.28)",
+    },
+    duoWrap: {
+      width: 64,
+      height: 52,
+      position: "relative",
+    },
+    duoAvatar: {
+      position: "absolute",
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      top: 4,
+      backgroundColor: "rgba(255, 255, 255, 0.18)",
+      borderWidth: 2,
+      borderColor: "rgba(255, 255, 255, 0.35)",
+    },
+    duoAvatarLead: {
+      left: 0,
+      zIndex: 2,
+    },
+    duoAvatarTrail: {
+      left: 18,
+      zIndex: 1,
     },
     avatarFallback: {
       width: 52,

@@ -133,10 +133,29 @@ describe("exerciseFormCues", () => {
       targetReps: 5,
     });
     expect(lines.length).toBeLessThanOrEqual(3);
-    expect(lines.some((line) => /feet planted/i.test(line))).toBe(true);
     expect(lines.some((line) => /last set|rep shy/i.test(line))).toBe(true);
+    expect(lines.some((line) => /feet planted/i.test(line))).toBe(true);
     expect(lines.every((line) => !/goal-anchor|baseline week|advanced:/i.test(line))).toBe(
       true,
     );
+  });
+
+  it("surfaces coach notes ahead of catalog mechanical cues", () => {
+    const lines = resolveActiveSetCueLines({
+      exerciseName: "Barbell Bench Press",
+      exerciseNotes: "Pause one count on the chest. Drive through your heels.",
+      targetReps: 5,
+    });
+    expect(lines[0]).toMatch(/pause one count/i);
+    expect(lines.some((line) => /feet planted/i.test(line))).toBe(true);
+  });
+
+  it("falls back to a short coach note when only plan-level lines exist", () => {
+    const lines = resolveActiveSetCueLines({
+      exerciseName: "Quantum Flux Press",
+      exerciseNotes: "Goal-anchor movement — keep this pattern every week.",
+    });
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines[0]!.length).toBeLessThanOrEqual(96);
   });
 });

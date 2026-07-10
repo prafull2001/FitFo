@@ -10,7 +10,7 @@ current trial volume.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 
 from app.services.supabase_db import get_supabase
@@ -137,6 +137,65 @@ def get_last_activity_at(user_id: str) -> Optional[datetime]:
         if latest is None or parsed > latest:
             latest = parsed
     return latest
+
+
+def local_calendar_date(
+    *,
+    moment: Optional[datetime] = None,
+    timezone_name: Optional[str] = None,
+) -> date:
+    """Return the local calendar date for ``moment`` in ``timezone_name``."""
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    when = moment or datetime.now(timezone.utc)
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    raw = (timezone_name or "").strip() or "UTC"
+    try:
+        tz = ZoneInfo(raw)
+    except (ZoneInfoNotFoundError, KeyError):
+        tz = ZoneInfo("UTC")
+    return when.astimezone(tz).date()
+
+
+def has_completed_workout_on_local_date(
+    user_id: str,
+    *,
+    local_date: Optional[date] = None,
+    timezone_name: Optional[str] = None,
+) -> bool:
+    """True when the user logged at least one completed workout on that local day."""
+    if not user_id:
+        return False
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    day = local_date or local_calendar_date(timezone_name=timezone_name)
+    raw = (timezone_name or "").strip() or "UTC"
+    try:
+        tz = ZoneInfo(raw)
+    except (ZoneInfoNotFoundError, KeyError):
+        tz = ZoneInfo("UTC")
+
+    start_local = datetime(day.year, day.month, day.day, 0, 0, 0, tzinfo=tz)
+    end_local = start_local + timedelta(days=1)
+    start_utc = start_local.astimezone(timezone.utc)
+    end_utc = end_local.astimezone(timezone.utc)
+
+    try:
+        result = (
+            get_supabase()
+            .table("completed_workouts")
+            .select("id", count="exact")
+            .eq("user_id", user_id)
+            .gte("completed_at", start_utc.isoformat())
+            .lt("completed_at", end_utc.isoformat())
+            .limit(1)
+            .execute()
+        )
+    except Exception as exc:
+        _LOG.warning("has_completed_workout_on_local_date failed user=%s: %s", user_id, exc)
+        return False
+    return int(result.count or 0) > 0
 
 
 def build_engagement_context(user_id: str) -> "EngagementContext":

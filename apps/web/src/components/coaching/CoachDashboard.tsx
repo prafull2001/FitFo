@@ -64,6 +64,7 @@ import {
   sendCoachLiveChat,
   startCoachLive,
   updateClientSettings,
+  updateCoachLiveSession,
   updateCoachPassword,
   updateCoachProfile,
   uploadCoachAvatar,
@@ -186,7 +187,6 @@ export function CoachDashboard() {
   const [messageClientId, setMessageClientId] = useState<string | null>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [profileInitialTab, setProfileInitialTab] = useState<ProfileTab>("intake");
-  const [clientsListView, setClientsListView] = useState<"clients" | "leads">("clients");
 
   const openClientProfile = useCallback(
     async (clientId: string, tab: ProfileTab = "intake") => {
@@ -522,22 +522,7 @@ export function CoachDashboard() {
     return sortClientsByLastActivity(filtered);
   }, [overview?.clients, search]);
 
-  const filteredLeads = useMemo(() => {
-    const list = overview?.leads ?? [];
-    if (!search.trim()) {
-      return list.filter(
-        (l) => !(l.kind === "2on1_presale" && l.code_redeemed_at),
-      );
-    }
-    const q = search.trim().toLowerCase();
-    return list.filter((l) => {
-      if (l.kind === "2on1_presale" && l.code_redeemed_at) return false;
-      return `${leadLabel(l)} ${l.phone ?? ""} ${l.email ?? ""}`.toLowerCase().includes(q);
-    });
-  }, [overview?.leads, search]);
-
   const clientCount = overview?.clients_pagination?.total ?? overview?.clients.length ?? 0;
-  const leadCount = filteredLeads.length;
 
   const linkedProfileIds = useMemo(() => {
     const ids = new Set<string>();
@@ -754,9 +739,7 @@ export function CoachDashboard() {
                   <input
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder={
-                      clientsListView === "leads" ? "Search leads" : "Search clients"
-                    }
+                    placeholder="Search clients"
                     className="w-40 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted sm:w-56"
                   />
                 </div>
@@ -903,6 +886,7 @@ export function CoachDashboard() {
                   overview={overview}
                   stats={stats}
                   onPick={openClient}
+                  onPickLead={openLead}
                   onViewAllClients={() => setView("clients")}
                 />
               </div>
@@ -919,14 +903,9 @@ export function CoachDashboard() {
                   </button>
                 </div>
                 <ClientsTable
-                  listView={clientsListView}
-                  onListViewChange={setClientsListView}
                   clients={filteredClients}
-                  leads={filteredLeads}
                   totalClients={clientCount}
-                  totalLeads={leadCount}
                   onPick={openClient}
-                  onPickLead={openLead}
                   onOpenMessage={openClientMessage}
                   hasMoreClients={overview.clients_pagination?.has_more ?? false}
                   loadingMoreClients={loadingMoreClients}
@@ -1133,36 +1112,24 @@ function NotificationsBell({
 }
 
 function ClientsTable({
-  listView,
-  onListViewChange,
   clients,
-  leads,
   totalClients,
-  totalLeads,
   onPick,
-  onPickLead,
   onOpenMessage,
   hasMoreClients = false,
   loadingMoreClients = false,
   onLoadMoreClients,
 }: {
-  listView: "clients" | "leads";
-  onListViewChange: (view: "clients" | "leads") => void;
   clients: CohortClient[];
-  leads: CohortLead[];
   totalClients: number;
-  totalLeads: number;
   onPick: (c: CohortClient) => void;
-  onPickLead: (l: CohortLead) => void;
   onOpenMessage: (clientId: string) => void;
   hasMoreClients?: boolean;
   loadingMoreClients?: boolean;
   onLoadMoreClients?: () => void;
 }) {
-  const showingClients = listView === "clients";
-  const visibleRows = showingClients ? clients.length : leads.length;
   const clientSummary =
-    showingClients && totalClients > 0
+    totalClients > 0
       ? hasMoreClients
         ? `Showing ${clients.length} of ${totalClients}`
         : `${totalClients} total`
@@ -1170,44 +1137,6 @@ function ClientsTable({
 
   return (
     <section className="overflow-hidden rounded-xl border border-border-soft bg-surface">
-      <div className="flex border-b border-border-soft">
-        <button
-          type="button"
-          onClick={() => onListViewChange("clients")}
-          className={`flex flex-1 items-center justify-center gap-2 px-4 py-3.5 text-sm font-semibold transition ${
-            showingClients
-              ? "border-b-2 border-primary text-text-primary"
-              : "text-text-muted hover:text-text-secondary"
-          }`}
-        >
-          Clients
-          <span
-            className={`rounded-full px-2 py-0.5 text-xs ${
-              showingClients ? "bg-primary/15 text-primary" : "bg-surface-muted text-text-muted"
-            }`}
-          >
-            {totalClients}
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onListViewChange("leads")}
-          className={`flex flex-1 items-center justify-center gap-2 px-4 py-3.5 text-sm font-semibold transition ${
-            !showingClients
-              ? "border-b-2 border-primary text-text-primary"
-              : "text-text-muted hover:text-text-secondary"
-          }`}
-        >
-          Leads
-          <span
-            className={`rounded-full px-2 py-0.5 text-xs ${
-              !showingClients ? "bg-primary/15 text-primary" : "bg-surface-muted text-text-muted"
-            }`}
-          >
-            {totalLeads}
-          </span>
-        </button>
-      </div>
       {clientSummary ? (
         <div className="border-b border-border-soft px-5 py-2.5 text-xs text-text-muted">
           {clientSummary}
@@ -1217,17 +1146,14 @@ function ClientsTable({
         <table className="w-full text-left text-sm">
           <thead className="sticky top-0 z-10 bg-surface text-text-muted">
             <tr className="border-b border-border-soft">
-              <th className="bg-surface px-5 py-4 font-medium">
-                {showingClients ? "Client" : "Lead"}
-              </th>
+              <th className="bg-surface px-5 py-4 font-medium">Client</th>
               <th className="bg-surface px-5 py-4 font-medium">Last active</th>
               <th className="bg-surface px-5 py-4 font-medium">Workouts/wk</th>
               <th className="bg-surface px-5 py-4 font-medium">Messages</th>
             </tr>
           </thead>
           <tbody>
-            {showingClients
-              ? clients.map((c) => {
+            {clients.map((c) => {
               const unread = c.unread_message_count ?? 0;
               const subtitle = c.phone || c.email;
               return (
@@ -1283,45 +1209,18 @@ function ClientsTable({
                   </td>
                 </tr>
               );
-            })
-              : leads.map((l) => {
-              const name = leadLabel(l);
-              return (
-                <tr
-                  key={`lead-${l.id}`}
-                  onClick={() => onPickLead(l)}
-                  className="cursor-pointer border-b border-border-soft/60 transition last:border-0 hover:bg-surface-muted"
-                >
-                  <td className="px-5 py-5">
-                    <span className="font-medium text-text-primary">{name}</span>
-                    {l.phone ? (
-                      <span className="mt-0.5 block text-xs text-text-muted">{l.phone}</span>
-                    ) : l.email ? (
-                      <span className="mt-0.5 block text-xs text-text-muted">{l.email}</span>
-                    ) : null}
-                    <span className="mt-1 inline-flex rounded-full border border-sky-500/20 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-300">
-                      Lead
-                    </span>
-                  </td>
-                  <td className="px-5 py-5 text-text-secondary">
-                    {relativeTime(l.last_inbound_at || l.texted_in_at || l.created_at)}
-                  </td>
-                  <td className="px-5 py-5 text-text-muted">—</td>
-                  <td className="px-5 py-5 text-text-muted">—</td>
-                </tr>
-              );
             })}
-            {visibleRows === 0 ? (
+            {clients.length === 0 ? (
               <tr>
                 <td colSpan={4} className="px-5 py-12 text-center text-text-muted">
-                  {showingClients ? "No clients found." : "No leads found."}
+                  No clients found.
                 </td>
               </tr>
             ) : null}
           </tbody>
         </table>
       </div>
-      {showingClients && hasMoreClients ? (
+      {hasMoreClients ? (
         <div className="border-t border-border-soft px-5 py-4">
           <button
             type="button"
@@ -1401,7 +1300,7 @@ function LeadProfileScreen({ lead, onBack }: { lead: CohortLead; onBack: () => v
         onClick={onBack}
         className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-text-secondary transition hover:text-text-primary"
       >
-        ← Back to clients
+        ← Back to overview
       </button>
 
       <div className="flex items-center gap-4">
@@ -2559,7 +2458,7 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
       } else {
         setCurrent(null);
       }
-      setRecent((sessionsPayload.sessions ?? []).slice(0, 4));
+      setRecent((sessionsPayload.sessions ?? []).slice(0, 12));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load live status.");
     } finally {
@@ -3043,29 +2942,133 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
 
       {activeSessionId ? (
         <CoachLiveChatPanel sessionId={activeSessionId} live={hasServerLive} />
-      ) : recent.length ? (
-        <div className="mt-5 border-t border-border-soft pt-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
-            Recent live sessions
-          </p>
-          <div className="mt-2 space-y-2">
-            {recent.map((session) => (
-              <div
-                key={session.id}
-                className="flex items-center justify-between rounded-lg bg-surface-muted px-3 py-2 text-sm"
-              >
-                <span className="truncate text-text-secondary">
-                  {session.title || "Live coaching"}
-                </span>
-                <span className="ml-3 shrink-0 text-xs capitalize text-text-muted">
-                  {session.status}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : null}
+      ) : (
+        <CoachVideoLibraryPanel
+          sessions={recent}
+          onUpdated={() => void loadLiveState()}
+        />
+      )}
     </section>
+  );
+}
+
+function CoachVideoLibraryPanel({
+  sessions,
+  onUpdated,
+}: {
+  sessions: CoachLiveSession[];
+  onUpdated: () => void;
+}) {
+  const past = sessions.filter((session) => {
+    const status = (session.status || "").toLowerCase();
+    return status === "ended" || status === "replay" || Boolean(session.ended_at);
+  });
+
+  if (past.length === 0) {
+    return (
+      <div className="mt-5 border-t border-border-soft pt-4">
+        <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+          Video library
+        </p>
+        <p className="mt-2 text-sm text-text-secondary">
+          After you end a live call, paste a replay link here so members can watch anything they
+          missed.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-5 border-t border-border-soft pt-4">
+      <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+        Video library
+      </p>
+      <p className="mt-1 text-sm text-text-secondary">
+        Add a Zoom / Drive / MP4 link so clients can catch missed calls in the app.
+      </p>
+      <div className="mt-3 space-y-3">
+        {past.slice(0, 8).map((session) => (
+          <CoachReplayRow key={session.id} session={session} onUpdated={onUpdated} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function CoachReplayRow({
+  session,
+  onUpdated,
+}: {
+  session: CoachLiveSession;
+  onUpdated: () => void;
+}) {
+  const existing = (session.replay_url || session.recording_url || "").trim();
+  const [url, setUrl] = useState(existing);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    setUrl((session.replay_url || session.recording_url || "").trim());
+    setSaved(false);
+    setError(null);
+  }, [session.id, session.replay_url, session.recording_url]);
+
+  const save = async () => {
+    const next = url.trim();
+    if (!next) {
+      setError("Paste a replay URL first.");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    setSaved(false);
+    try {
+      await updateCoachLiveSession(session.id, { replay_url: next });
+      setSaved(true);
+      onUpdated();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save replay link.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="rounded-xl border border-border-soft bg-surface-muted px-3 py-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold text-text-primary">
+            {session.title || "Live coaching"}
+          </p>
+          <p className="mt-0.5 text-xs capitalize text-text-muted">
+            {existing ? "In video library" : session.status || "ended"}
+          </p>
+        </div>
+      </div>
+      <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+        <input
+          type="url"
+          value={url}
+          onChange={(e) => {
+            setUrl(e.target.value);
+            setSaved(false);
+          }}
+          placeholder="https://… replay or recording link"
+          className="min-w-0 flex-1 rounded-lg border border-border-soft bg-surface px-3 py-2 text-sm text-text-primary outline-none placeholder:text-text-muted focus:border-primary/40"
+        />
+        <button
+          type="button"
+          onClick={() => void save()}
+          disabled={saving}
+          className="shrink-0 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:opacity-60"
+        >
+          {saving ? "Saving…" : existing ? "Update" : "Add to library"}
+        </button>
+      </div>
+      {error ? <p className="mt-2 text-xs text-red-400">{error}</p> : null}
+      {saved ? <p className="mt-2 text-xs text-emerald-400">Saved — members can watch this now.</p> : null}
+    </div>
   );
 }
 

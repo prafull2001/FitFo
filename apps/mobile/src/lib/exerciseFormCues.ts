@@ -446,13 +446,25 @@ export function resolveActiveSetCueLines({
   targetDurationSec?: number | null;
 }): string[] {
   const mechanical = getExerciseFormCue(exerciseName);
-  const segments = expandInlineCueSegments(
+  const rawSegments = expandInlineCueSegments(
     extractCoachingSegments(exerciseNotes)
       .map((segment) => alignRepMentionsWithTarget(segment, targetReps))
       .map((segment) => stripGenericProgrammingFragments(segment))
-      .filter(Boolean)
-      .filter((segment) => !isActiveSetSkip(segment)),
-  ).sort((a, b) => activeSetPriority(a) - activeSetPriority(b));
+      .filter(Boolean),
+  );
+  const preferredSegments = rawSegments
+    .filter((segment) => !isActiveSetSkip(segment))
+    .sort((a, b) => activeSetPriority(a) - activeSetPriority(b));
+  // If every coach note matched a plan-level skip pattern, still surface the
+  // shortest usable line so coached workouts aren't left with an empty cue.
+  const segments =
+    preferredSegments.length > 0
+      ? preferredSegments
+      : rawSegments
+          .map((segment) => segment.trim())
+          .filter((segment) => segment.length > 0 && segment.length <= 96)
+          .sort((a, b) => a.length - b.length)
+          .slice(0, 2);
 
   const lines: string[] = [];
   const seen = new Set<string>();
@@ -467,10 +479,8 @@ export function resolveActiveSetCueLines({
     lines.push(trimmed);
   };
 
-  if (mechanical) {
-    add(mechanical);
-  }
-
+  // Prefer coach-written cues first when present — mechanical catalog cues
+  // are a fallback, not a replacement for the coach's note.
   for (const segment of segments) {
     if (lines.length >= 3) {
       break;
@@ -482,6 +492,10 @@ export function resolveActiveSetCueLines({
       continue;
     }
     add(segment);
+  }
+
+  if (mechanical && lines.length < 3) {
+    add(mechanical);
   }
 
   if (targetDurationSec != null) {

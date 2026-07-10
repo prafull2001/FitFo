@@ -20,6 +20,7 @@ import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
 import { F } from "../lib/fonts";
 import { getCoachingIntake } from "../lib/api";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
+import { formatCoachDisplayName } from "../lib/coachingCommunityDisplay";
 import {
   resolveCoachProfileFromHub,
   type CreatorWorkoutCatalog,
@@ -84,7 +85,11 @@ export function CoachingScreen({
   const [claimError, setClaimError] = useState<string | null>(null);
   const [usernameCopied, setUsernameCopied] = useState(false);
   const { catalog: coachingCoaches } = useCoachingCoaches();
-  const coachName = me?.coach?.brand_name || me?.coach?.name || "Your coach";
+  const coachName = formatCoachDisplayName({
+    coachName: me?.coach?.name,
+    brandName: me?.coach?.brand_name,
+    handle: me?.coach?.handle,
+  });
   const needsIntakeGate = Boolean(me?.client?.id) && !me?.client?.intake_completed_at;
 
   const loadSavedIntake = useCallback(async () => {

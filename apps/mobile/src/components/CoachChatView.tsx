@@ -633,7 +633,7 @@ export default function CoachChatView({
         )}
       </ScrollView>
 
-      {!pending && quickPrompts.length > 0 ? (
+      {quickPrompts.length > 0 ? (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -652,6 +652,7 @@ export default function CoachChatView({
               style={({ pressed }) => [
                 styles.quickPromptChip,
                 pressed ? styles.quickPromptChipPressed : null,
+                pending ? styles.quickPromptChipDisabled : null,
               ]}
               disabled={pending}
             >
@@ -844,6 +845,9 @@ function createStyles(theme: ReturnType<typeof getTheme>, composerBottomInset: n
     quickPromptChipPressed: {
       opacity: 0.75,
       borderColor: colors.primary,
+    },
+    quickPromptChipDisabled: {
+      opacity: 0.45,
     },
     quickPromptText: {
       color: colors.textSecondary,

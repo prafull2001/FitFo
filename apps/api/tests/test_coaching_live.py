@@ -71,6 +71,14 @@ class LiveStatusTests(unittest.TestCase):
         }
         self.assertEqual(svc.derive_status(replay, NOW), "replay")
 
+        recording = {
+            "status": "ended",
+            "scheduled_end_at": "2026-06-20T21:00:00Z",
+            "recording_url": "https://cdn.example/call.mp4",
+        }
+        self.assertEqual(svc.derive_status(recording, NOW), "replay")
+        self.assertEqual(svc.session_watch_url(recording), "https://cdn.example/call.mp4")
+
         future = {"status": "scheduled", "scheduled_start_at": "2026-06-30T19:00:00Z"}
         self.assertEqual(svc.derive_status(future, NOW), "scheduled")
 

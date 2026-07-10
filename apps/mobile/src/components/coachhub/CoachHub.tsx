@@ -14,9 +14,10 @@ import {
   planCardState,
   planProgressSummary,
 } from "../../lib/coachHub";
-import type { CoachingHubCoach, CoachingHubEntitlement } from "../../lib/api";
+import type { CoachingHubCoach, CoachingHubCommunity, CoachingHubEntitlement } from "../../lib/api";
 import { getClientChatConfig } from "../../lib/api";
 import type { CoachingIntakeSubmission, CoachingPlanDelivery, CoachingProgram } from "../../types";
+import { formatCoachDisplayName } from "../../lib/coachingCommunityDisplay";
 import { HubPlanCard } from "./HubPlanCard";
 import { HubPlanScreen } from "./HubPlanScreen";
 import { WeeklyCheckInScreen } from "./WeeklyCheckInScreen";
@@ -42,6 +43,7 @@ import { COACHING_PAGE } from "../coaching/coachingTabStyles";
 interface CoachHubProps {
   accessToken: string;
   entitlements: CoachingHubEntitlement[];
+  communities?: CoachingHubCommunity[];
   themeMode: ThemeMode;
   onRefresh: () => void;
   onOpenDiscover?: () => void;
@@ -85,6 +87,7 @@ type SubView =
 export function CoachHub({
   accessToken,
   entitlements,
+  communities = [],
   themeMode,
   onRefresh,
   onViewCoachProfile,
@@ -202,7 +205,11 @@ export function CoachHub({
       </View>
     );
   }
-  const coachName = active.coach.name ?? "Your coach";
+  const coachName = formatCoachDisplayName({
+    coachName: active.coach.name,
+    handle: active.coach.handle,
+    communityName: communities[0]?.name,
+  });
   const coachId = active.coach.id;
 
   const openChat = (kind: CoachingChatKind) => {
@@ -275,6 +282,7 @@ export function CoachHub({
       >
         <HubCoachHeader
           coach={active.coach}
+          communityName={communities[0]?.name}
           themeMode={themeMode}
           onPress={
             onViewCoachProfile ? () => onViewCoachProfile(active.coach) : undefined
@@ -289,6 +297,11 @@ export function CoachHub({
           >
             {entitlements.map((ent, index) => {
               const selectedChip = index === selected;
+              const chipName = formatCoachDisplayName({
+                coachName: ent.coach.name,
+                handle: ent.coach.handle,
+                communityName: communities[0]?.name,
+              });
               return (
                 <Pressable
                   key={ent.id}
@@ -296,7 +309,7 @@ export function CoachHub({
                   style={[s.chip, selectedChip ? s.chipActive : null]}
                 >
                   <Text style={[s.chipText, selectedChip ? s.chipTextActive : null]} numberOfLines={1}>
-                    {ent.coach.name ?? "Coach"}
+                    {chipName}
                   </Text>
                 </Pressable>
               );
@@ -325,7 +338,7 @@ export function CoachHub({
           />
           <HubGridCard
             themeMode={themeMode}
-            title="Live calls"
+            title="Calls"
             subtitle={liveSubtitle}
             primaryLabel={livePrimary.label}
             onPrimaryPress={livePrimary.onPress}
@@ -505,7 +518,7 @@ function liveSubtitleText(live: CoachingHubEntitlement["live"]): string {
   if (live.status === "scheduled") {
     return live.title?.trim() || "Upcoming call";
   }
-  if (live.status === "replay") return "Replay available";
+  if (live.status === "replay") return "Video library";
   return "None scheduled";
 }
 
@@ -524,9 +537,9 @@ function computeLivePrimary(
     return { label: when ?? "Upcoming", onPress: openLive };
   }
   if (live.status === "replay" && live.replayUrl) {
-    return { label: "Replay", onPress: () => void Linking.openURL(live.replayUrl as string) };
+    return { label: "Watch", onPress: openLive };
   }
-  return { label: "View", onPress: openLive };
+  return { label: "Library", onPress: openLive };
 }
 
 function HubLinkRow({

@@ -24,7 +24,7 @@ import {
   type CreatorWorkoutCatalog,
 } from "../lib/creatorWorkouts";
 import { resolveHubEntitlements } from "../lib/coachHub";
-import { formatCoachingCommunityName } from "../lib/coachingCommunityDisplay";
+import { formatCoachDisplayName, formatCoachingCommunityName } from "../lib/coachingCommunityDisplay";
 import { isWaitingForCoachDelivery } from "../lib/coachingWaitState";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
@@ -123,7 +123,12 @@ export function CoachingTabScreen({
   const hubEntitlements = useMemo(() => resolveHubEntitlements(hub), [hub]);
   const hasHub = hubEntitlements.length > 0;
   const planDelivery = me.plan_delivery ?? null;
-  const coachName = me.coach?.brand_name || me.coach?.name || "Your coach";
+  const coachName = formatCoachDisplayName({
+    coachName: me.coach?.name,
+    brandName: me.coach?.brand_name,
+    handle: me.coach?.handle,
+    communityName: hub?.communities?.[0]?.name,
+  });
   const needsIntakeGate = Boolean(me.client?.id) && !me.client?.intake_completed_at;
   const waitingForIntakeStatus =
     coachingLoading && hasHub && !me.client?.intake_completed_at && !me.client?.id;
@@ -267,6 +272,7 @@ export function CoachingTabScreen({
       <CoachHub
         accessToken={accessToken}
         entitlements={hubEntitlements}
+        communities={hub?.communities ?? []}
         themeMode={themeMode}
         onImmersiveChange={handleImmersiveChange}
         program={me.program ?? null}

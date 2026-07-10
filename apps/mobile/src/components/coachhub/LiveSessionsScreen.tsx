@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Linking,
@@ -19,6 +19,10 @@ import {
 } from "../../lib/api";
 import { HubScreenHeader } from "./HubScreenHeader";
 import { LiveStreamViewerScreen } from "./LiveStreamViewerScreen";
+import {
+  LiveReplayPlayerScreen,
+  sessionWatchUrl,
+} from "./LiveReplayPlayerScreen";
 
 interface LiveSessionsScreenProps {
   accessToken: string;
@@ -27,6 +31,8 @@ interface LiveSessionsScreenProps {
   themeMode: ThemeMode;
   onBack: () => void;
 }
+
+type LibraryTab = "live" | "library";
 
 export function LiveSessionsScreen({
   accessToken,
@@ -42,6 +48,8 @@ export function LiveSessionsScreen({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [viewerSession, setViewerSession] = useState<CoachingLiveSession | null>(null);
+  const [replaySession, setReplaySession] = useState<CoachingLiveSession | null>(null);
+  const [tab, setTab] = useState<LibraryTab>("live");
 
   const load = () => {
     setLoading(true);
@@ -54,6 +62,43 @@ export function LiveSessionsScreen({
   };
 
   useEffect(load, [accessToken, coachId]);
+
+  const { liveNow, upcoming, library } = useMemo(() => {
+    const live: CoachingLiveSession[] = [];
+    const soon: CoachingLiveSession[] = [];
+    const videos: CoachingLiveSession[] = [];
+    for (const session of sessions) {
+      if (session.status === "live") {
+        live.push(session);
+        continue;
+      }
+      if (session.status === "scheduled") {
+        soon.push(session);
+        continue;
+      }
+      if (session.status === "replay" || sessionWatchUrl(session)) {
+        videos.push(session);
+      }
+    }
+    soon.sort((a, b) => {
+      const aTime = a.scheduled_start_at ? new Date(a.scheduled_start_at).getTime() : 0;
+      const bTime = b.scheduled_start_at ? new Date(b.scheduled_start_at).getTime() : 0;
+      return aTime - bTime;
+    });
+    videos.sort((a, b) => {
+      const aTime = new Date(a.ended_at || a.scheduled_start_at || 0).getTime();
+      const bTime = new Date(b.ended_at || b.scheduled_start_at || 0).getTime();
+      return bTime - aTime;
+    });
+    return { liveNow: live, upcoming: soon, library: videos };
+  }, [sessions]);
+
+  useEffect(() => {
+    if (loading) return;
+    if (liveNow.length === 0 && upcoming.length === 0 && library.length > 0) {
+      setTab("library");
+    }
+  }, [loading, liveNow.length, upcoming.length, library.length]);
 
   if (viewerSession) {
     return (
@@ -68,9 +113,43 @@ export function LiveSessionsScreen({
     );
   }
 
+  if (replaySession) {
+    const watchUrl = sessionWatchUrl(replaySession);
+    if (watchUrl) {
+      return (
+        <LiveReplayPlayerScreen
+          title={replaySession.title?.trim() || "Coaching call replay"}
+          watchUrl={watchUrl}
+          themeMode={themeMode}
+          onBack={() => setReplaySession(null)}
+        />
+      );
+    }
+  }
+
+  const showLiveTab = tab === "live";
+
   return (
     <View style={s.container}>
-      <HubScreenHeader themeMode={themeMode} title="Live Coaching Calls" onBack={onBack} />
+      <HubScreenHeader themeMode={themeMode} title="Calls & video library" onBack={onBack} />
+      <View style={s.tabs}>
+        <Pressable
+          onPress={() => setTab("live")}
+          style={[s.tab, showLiveTab ? s.tabActive : null]}
+        >
+          <Text style={[s.tabText, showLiveTab ? s.tabTextActive : null]}>Live</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => setTab("library")}
+          style={[s.tab, !showLiveTab ? s.tabActive : null]}
+        >
+          <Text style={[s.tabText, !showLiveTab ? s.tabTextActive : null]}>
+            Video library
+            {library.length > 0 ? ` · ${library.length}` : ""}
+          </Text>
+        </Pressable>
+      </View>
+
       <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
         {loading ? (
           <View style={s.center}>
@@ -83,66 +162,138 @@ export function LiveSessionsScreen({
               <Text style={s.ghostText}>Retry</Text>
             </Pressable>
           </View>
-        ) : sessions.length === 0 ? (
+        ) : showLiveTab ? (
+          liveNow.length === 0 && upcoming.length === 0 ? (
+            <View style={s.empty}>
+              <Ionicons name="videocam-outline" size={34} color={theme.colors.textMuted} />
+              <Text style={s.emptyTitle}>No live calls right now</Text>
+              <Text style={s.emptyBody}>
+                When {coachName} goes live, join here. Missed a call? Catch the replay in Video
+                library.
+              </Text>
+              {library.length > 0 ? (
+                <Pressable onPress={() => setTab("library")} style={s.ghostBtn}>
+                  <Text style={s.ghostText}>Open video library</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : (
+            <>
+              {liveNow.map((session) => (
+                <SessionCard
+                  key={session.id}
+                  session={session}
+                  themeMode={themeMode}
+                  onJoinLive={() => {
+                    if (session.provider_channel_id) {
+                      setViewerSession(session);
+                      return;
+                    }
+                    if (session.join_url) {
+                      void Linking.openURL(session.join_url);
+                    }
+                  }}
+                />
+              ))}
+              {upcoming.length > 0 ? (
+                <Text style={s.sectionLabel}>Upcoming</Text>
+              ) : null}
+              {upcoming.map((session) => (
+                <SessionCard
+                  key={session.id}
+                  session={session}
+                  themeMode={themeMode}
+                />
+              ))}
+            </>
+          )
+        ) : library.length === 0 ? (
           <View style={s.empty}>
-            <Ionicons name="videocam-outline" size={34} color={theme.colors.textMuted} />
-            <Text style={s.emptyTitle}>No lives scheduled yet</Text>
+            <Ionicons name="library-outline" size={34} color={theme.colors.textMuted} />
+            <Text style={s.emptyTitle}>No replays yet</Text>
             <Text style={s.emptyBody}>
-              When {coachName} schedules a live call, you&apos;ll see it here and can join.
+              After a live call ends, {coachName} can post the recording here so you can watch
+              anything you missed.
             </Text>
           </View>
         ) : (
-          sessions.map((session) => {
-            const isLive = session.status === "live";
-            const isReplay = session.status === "replay";
-            const when = formatLiveTime(session.scheduled_start_at);
-            return (
-              <View key={session.id} style={[s.card, isLive ? s.cardLive : null]}>
-                <View style={s.cardHead}>
-                  <Text style={[s.cardTitle, isLive ? s.cardTitleLive : null]} numberOfLines={2}>
-                    {session.title ?? "Live coaching call"}
-                  </Text>
-                  <View style={[s.pill, isLive ? s.pillLive : null]}>
-                    <Text style={[s.pillText, isLive ? s.pillTextLive : null]}>
-                      {isLive ? "LIVE NOW" : isReplay ? "REPLAY" : when ?? "Scheduled"}
-                    </Text>
-                  </View>
-                </View>
-                {session.description ? (
-                  <Text style={s.cardBody} numberOfLines={3}>
-                    {session.description}
-                  </Text>
-                ) : null}
-
-                <View style={s.actions}>
-                  {isLive && session.provider_channel_id ? (
-                    <Pressable
-                      style={s.joinBtn}
-                      onPress={() => setViewerSession(session)}
-                    >
-                      <Text style={s.joinText}>Join live</Text>
-                    </Pressable>
-                  ) : isLive && session.join_url ? (
-                    <Pressable
-                      style={s.joinBtn}
-                      onPress={() => void Linking.openURL(session.join_url as string)}
-                    >
-                      <Text style={s.joinText}>Join live →</Text>
-                    </Pressable>
-                  ) : isReplay && session.replay_url ? (
-                    <Pressable
-                      style={s.joinBtn}
-                      onPress={() => void Linking.openURL(session.replay_url as string)}
-                    >
-                      <Text style={s.joinText}>Watch replay</Text>
-                    </Pressable>
-                  ) : null}
-                </View>
-              </View>
-            );
-          })
+          <>
+            <Text style={s.sectionIntro}>
+              Watch past coaching calls you missed — newest first.
+            </Text>
+            {library.map((session) => (
+              <SessionCard
+                key={session.id}
+                session={session}
+                themeMode={themeMode}
+                onWatchReplay={() => setReplaySession(session)}
+              />
+            ))}
+          </>
         )}
       </ScrollView>
+    </View>
+  );
+}
+
+function SessionCard({
+  session,
+  themeMode,
+  onJoinLive,
+  onWatchReplay,
+}: {
+  session: CoachingLiveSession;
+  themeMode: ThemeMode;
+  onJoinLive?: () => void;
+  onWatchReplay?: () => void;
+}) {
+  const s = createStyles(themeMode);
+  const isLive = session.status === "live";
+  const watchUrl = sessionWatchUrl(session);
+  const isReplay = Boolean(watchUrl) && !isLive && session.status !== "scheduled";
+  const when =
+    formatLiveTime(session.scheduled_start_at) ||
+    formatLiveTime(session.ended_at) ||
+    formatLiveTime(session.started_at);
+
+  return (
+    <View style={[s.card, isLive ? s.cardLive : null]}>
+      <View style={s.cardHead}>
+        <Text style={s.cardTitle} numberOfLines={2}>
+          {session.title?.trim() || (isReplay ? "Call replay" : "Live coaching call")}
+        </Text>
+        <View style={[s.pill, isLive ? s.pillLive : isReplay ? s.pillReplay : null]}>
+          <Text style={[s.pillText, isLive || isReplay ? s.pillTextLive : null]}>
+            {isLive ? "LIVE NOW" : isReplay ? "REPLAY" : when ?? "Scheduled"}
+          </Text>
+        </View>
+      </View>
+      {session.description ? (
+        <Text style={s.cardBody} numberOfLines={3}>
+          {session.description}
+        </Text>
+      ) : isReplay && when ? (
+        <Text style={s.cardBody}>Recorded {when}</Text>
+      ) : null}
+
+      <View style={s.actions}>
+        {isLive && (session.provider_channel_id || session.join_url) && onJoinLive ? (
+          <Pressable style={s.joinBtn} onPress={onJoinLive}>
+            <Text style={s.joinText}>Join live</Text>
+          </Pressable>
+        ) : null}
+        {isReplay && onWatchReplay ? (
+          <Pressable style={s.joinBtn} onPress={onWatchReplay}>
+            <Ionicons
+              name="play"
+              size={14}
+              color={themeMode === "dark" ? "#1a1208" : "#fff"}
+              style={{ marginRight: 6 }}
+            />
+            <Text style={s.joinText}>Watch</Text>
+          </Pressable>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -152,13 +303,68 @@ function createStyles(mode: ThemeMode) {
   const c = theme.colors;
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
+    tabs: {
+      flexDirection: "row",
+      gap: 8,
+      paddingHorizontal: 20,
+      paddingTop: 4,
+      paddingBottom: 8,
+    },
+    tab: {
+      paddingVertical: 8,
+      paddingHorizontal: 14,
+      borderRadius: 999,
+      backgroundColor: c.surfaceMuted,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+    },
+    tabActive: {
+      backgroundColor: c.primary,
+      borderColor: c.primary,
+    },
+    tabText: {
+      fontFamily: F.semiBold,
+      fontSize: 13,
+      color: c.textSecondary,
+    },
+    tabTextActive: {
+      color: mode === "dark" ? "#1a1208" : "#fff",
+    },
     content: { padding: 20, paddingBottom: 60, gap: 14 },
     center: { paddingVertical: 60, alignItems: "center" },
     empty: { alignItems: "center", gap: 10, paddingVertical: 50, paddingHorizontal: 24 },
     emptyTitle: { fontFamily: F.display, fontSize: 18, color: c.textPrimary },
-    emptyBody: { fontFamily: F.regular, fontSize: 14, lineHeight: 20, color: c.textSecondary, textAlign: "center" },
-    ghostBtn: { marginTop: 8, paddingVertical: 10, paddingHorizontal: 20, borderRadius: 999, borderWidth: 1, borderColor: c.border },
+    emptyBody: {
+      fontFamily: F.regular,
+      fontSize: 14,
+      lineHeight: 20,
+      color: c.textSecondary,
+      textAlign: "center",
+    },
+    ghostBtn: {
+      marginTop: 8,
+      paddingVertical: 10,
+      paddingHorizontal: 20,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: c.border,
+    },
     ghostText: { fontFamily: F.semiBold, fontSize: 14, color: c.textPrimary },
+    sectionLabel: {
+      marginTop: 6,
+      fontFamily: F.bold,
+      fontSize: 11,
+      letterSpacing: 0.8,
+      textTransform: "uppercase",
+      color: c.textMuted,
+    },
+    sectionIntro: {
+      fontFamily: F.regular,
+      fontSize: 14,
+      lineHeight: 20,
+      color: c.textSecondary,
+      marginBottom: 2,
+    },
     card: {
       borderRadius: theme.radii.large,
       backgroundColor: c.surface,
@@ -168,16 +374,37 @@ function createStyles(mode: ThemeMode) {
       gap: 10,
     },
     cardLive: { borderColor: c.primary, ...theme.shadows.primary },
-    cardHead: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 10 },
+    cardHead: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      justifyContent: "space-between",
+      gap: 10,
+    },
     cardTitle: { flex: 1, fontFamily: F.display, fontSize: 18, color: c.textPrimary },
-    cardTitleLive: { color: c.textPrimary },
     cardBody: { fontFamily: F.regular, fontSize: 14, lineHeight: 20, color: c.textSecondary },
-    pill: { paddingVertical: 5, paddingHorizontal: 10, borderRadius: 999, backgroundColor: c.surfaceMuted },
+    pill: {
+      paddingVertical: 5,
+      paddingHorizontal: 10,
+      borderRadius: 999,
+      backgroundColor: c.surfaceMuted,
+    },
     pillLive: { backgroundColor: c.primary },
+    pillReplay: { backgroundColor: "rgba(56, 189, 248, 0.2)" },
     pillText: { fontFamily: F.bold, fontSize: 11, letterSpacing: 0.4, color: c.textSecondary },
     pillTextLive: { color: "#fff" },
     actions: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 2 },
-    joinBtn: { backgroundColor: c.primary, paddingVertical: 11, paddingHorizontal: 18, borderRadius: 999 },
-    joinText: { fontFamily: F.bold, fontSize: 14, color: mode === "dark" ? "#1a1208" : "#fff" },
+    joinBtn: {
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: c.primary,
+      paddingVertical: 11,
+      paddingHorizontal: 18,
+      borderRadius: 999,
+    },
+    joinText: {
+      fontFamily: F.bold,
+      fontSize: 14,
+      color: mode === "dark" ? "#1a1208" : "#fff",
+    },
   });
 }

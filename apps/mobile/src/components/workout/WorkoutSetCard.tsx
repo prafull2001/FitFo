@@ -4,13 +4,17 @@ import {
   Modal,
   View,
   Pressable,
-  ScrollView,
   StyleSheet,
   type KeyboardTypeOptions,
 } from "react-native";
 import { Text, TextInput } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
-import { GestureDetector, Gesture } from "react-native-gesture-handler";
+import {
+  GestureDetector,
+  Gesture,
+  ScrollView as GHScrollView,
+  Pressable as GHPressable,
+} from "react-native-gesture-handler";
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -52,6 +56,9 @@ interface WorkoutSetCardProps {
   onOpenWarmUpCalculator?: () => void;
   showWarmUpCalculator?: boolean;
   lastLiftLabel?: string | null;
+  lastSessionLabel?: string | null;
+  previousWeightText?: string | null;
+  previousRepsText?: string | null;
   personalRecordLabel?: string | null;
   suggestedNextSet?: SuggestedNextSet | null;
   /**
@@ -85,6 +92,9 @@ export default function WorkoutSetCard({
   onOpenWarmUpCalculator,
   showWarmUpCalculator = false,
   lastLiftLabel,
+  lastSessionLabel,
+  previousWeightText,
+  previousRepsText,
   personalRecordLabel,
   suggestedNextSet,
   weightUnit = "lb",
@@ -121,10 +131,14 @@ export default function WorkoutSetCard({
   }, [canCommit]);
 
   const headerTapGesture = Gesture.Native();
+  const scrollGesture = Gesture.Native();
   const panGesture = Gesture.Pan()
     .enabled(isTopCard)
-    .activeOffsetX([-8, 8])
-    .simultaneousWithExternalGesture(headerTapGesture)
+    // Require a clear horizontal swipe before logging/skipping so vertical
+    // scroll (form cues) and header taps (form guide) aren't stolen.
+    .activeOffsetX([-18, 18])
+    .failOffsetY([-14, 14])
+    .simultaneousWithExternalGesture(headerTapGesture, scrollGesture)
     .onStart(() => {
       runOnJS(dismissKeyboard)();
     })
@@ -246,12 +260,14 @@ export default function WorkoutSetCard({
             <Text style={styles.logHintText}>LOG</Text>
           </Animated.View>
 
-          <ScrollView
+          <GestureDetector gesture={scrollGesture}>
+          <GHScrollView
             style={styles.cardScroll}
             contentContainerStyle={styles.cardScrollContent}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             bounces={false}
+            nestedScrollEnabled
           >
             {/* Header */}
             <View style={styles.header}>
@@ -261,7 +277,7 @@ export default function WorkoutSetCard({
                 </Text>
                 <GestureDetector gesture={headerTapGesture}>
                   <View style={styles.headerActions}>
-                    <Pressable
+                    <GHPressable
                       accessibilityRole="button"
                       accessibilityLabel={`View form guide for ${exercise.name}`}
                       onPress={onOpenFormGuide}
@@ -273,9 +289,9 @@ export default function WorkoutSetCard({
                         size={18}
                         color={C.textMuted}
                       />
-                    </Pressable>
+                    </GHPressable>
                     {showWarmUpCalculator && onOpenWarmUpCalculator ? (
-                      <Pressable
+                      <GHPressable
                         accessibilityRole="button"
                         accessibilityLabel={`Open warm-up calculator for ${exercise.name}`}
                         onPress={onOpenWarmUpCalculator}
@@ -283,9 +299,9 @@ export default function WorkoutSetCard({
                         hitSlop={8}
                       >
                         <WarmUpIcon color={C.primary} size={18} />
-                      </Pressable>
+                      </GHPressable>
                     ) : null}
-                    <Pressable
+                    <GHPressable
                       accessibilityRole="button"
                       accessibilityLabel={`Edit ${exercise.name}`}
                       onPress={onEditExercise}
@@ -293,7 +309,7 @@ export default function WorkoutSetCard({
                       hitSlop={8}
                     >
                       <Text style={styles.editBtnDots}>•••</Text>
-                    </Pressable>
+                    </GHPressable>
                   </View>
                 </GestureDetector>
               </View>
@@ -364,17 +380,24 @@ export default function WorkoutSetCard({
               </View>
             </View>
 
-            {/* Last lift hint */}
-            {lastLiftLabel || prText ? (
+            {/* Last session performance — primary progress reference */}
+            {lastLiftLabel || prText || lastSessionLabel ? (
               <View style={styles.lastLiftRow}>
-                {lastLiftLabel ? (
-                  <View style={styles.lastLiftLeft}>
-                    <Text style={styles.lastLiftLabel}>LAST</Text>
-                    <Text style={styles.lastLiftValue} numberOfLines={1}>
-                      {lastLiftLabel}
-                    </Text>
+                <View style={styles.lastLiftLeft}>
+                  <Text style={styles.lastLiftLabel}>LAST</Text>
+                  <View style={styles.lastLiftCopy}>
+                    {lastLiftLabel ? (
+                      <Text style={styles.lastLiftValue} numberOfLines={1}>
+                        {lastLiftLabel}
+                      </Text>
+                    ) : null}
+                    {lastSessionLabel ? (
+                      <Text style={styles.lastSessionLabel} numberOfLines={1}>
+                        {lastSessionLabel}
+                      </Text>
+                    ) : null}
                   </View>
-                ) : null}
+                </View>
                 {prText ? (
                   <Text style={styles.personalRecordValue} numberOfLines={1}>
                     {prText}
@@ -393,6 +416,7 @@ export default function WorkoutSetCard({
                   unit="sec"
                   value={set.loggedReps}
                   placeholder={String(set.targetDurationSec ?? 60)}
+                  previousText={previousRepsText}
                   onChangeText={(v) => onRepsChange(v.replace(/\D/g, ""))}
                 />
               ) : (
@@ -409,6 +433,7 @@ export default function WorkoutSetCard({
                       unit={displayWeightUnit}
                       value={set.loggedWeight}
                       placeholder={suggestedWeightPlaceholder}
+                      previousText={previousWeightText}
                       onChangeText={(v) => onWeightChange(v.replace(/[^0-9.]/g, ""))}
                       flex={1.2}
                     />
@@ -420,6 +445,7 @@ export default function WorkoutSetCard({
                       unit=""
                       value={set.loggedReps}
                       placeholder={suggestedRepsPlaceholder}
+                      previousText={previousRepsText}
                       onChangeText={(v) => onRepsChange(v.replace(/\D/g, ""))}
                       flex={1}
                     />
@@ -430,9 +456,12 @@ export default function WorkoutSetCard({
                 value={set.rir ?? ""}
                 onChangeText={(v) => onRirChange(v.replace(/\D/g, "").slice(0, 2))}
               />
-              {formCueLines.length > 0 ? <FormCueRow lines={formCueLines} /> : null}
+              {formCueLines.length > 0 ? (
+                <FormCueRow lines={formCueLines} onPress={onOpenFormGuide} />
+              ) : null}
             </View>
-          </ScrollView>
+          </GHScrollView>
+          </GestureDetector>
 
           {/* Bottom buttons */}
           <View style={styles.bottomRow}>
@@ -495,6 +524,7 @@ function BigInput({
   unit,
   value,
   placeholder,
+  previousText,
   onChangeText,
   flex,
 }: {
@@ -504,6 +534,7 @@ function BigInput({
   unit: string;
   value: string;
   placeholder: string;
+  previousText?: string | null;
   onChangeText: (v: string) => void;
   flex?: number;
 }) {
@@ -554,6 +585,13 @@ function BigInput({
           />
           {unit ? <Text style={styles.bigInputUnit}>{unit}</Text> : null}
         </View>
+        {previousText ? (
+          <Text style={styles.bigInputPrevious} numberOfLines={1}>
+            <Text style={styles.bigInputPreviousLabel}>LAST </Text>
+            {previousText}
+            {unit === "sec" ? "s" : ""}
+          </Text>
+        ) : null}
       </Pressable>
     </>
   );
@@ -642,11 +680,18 @@ function RirInput({
   );
 }
 
-function FormCueRow({ lines }: { lines: string[] }) {
+function FormCueRow({
+  lines,
+  onPress,
+}: {
+  lines: string[];
+  onPress?: () => void;
+}) {
   return (
-    <View
+    <GHPressable
       accessibilityLabel={`Form cue: ${lines.join(". ")}`}
-      accessibilityRole="text"
+      accessibilityRole={onPress ? "button" : "text"}
+      onPress={onPress}
       style={styles.formCueCard}
     >
       <View style={styles.formCueIconWrap}>
@@ -654,14 +699,14 @@ function FormCueRow({ lines }: { lines: string[] }) {
       </View>
       <View style={styles.formCueCopy}>
         <Text style={styles.formCueLabel}>Form cue</Text>
-        {lines.map((line) => (
-          <View key={line} style={styles.formCueLineRow}>
+        {lines.map((line, index) => (
+          <View key={`${index}-${line}`} style={styles.formCueLineRow}>
             <View style={styles.formCueDot} />
             <Text style={styles.formCueText}>{line}</Text>
           </View>
         ))}
       </View>
-    </View>
+    </GHPressable>
   );
 }
 
@@ -878,6 +923,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
   },
+  lastLiftCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
   lastLiftLabel: {
     fontFamily: F.bold,
     fontSize: 10,
@@ -885,9 +935,14 @@ const styles = StyleSheet.create({
     color: C.textMuted,
   },
   lastLiftValue: {
-    fontFamily: F.medium,
-    fontSize: 13,
+    fontFamily: F.semiBold,
+    fontSize: 15,
     color: C.textPrimary,
+  },
+  lastSessionLabel: {
+    fontFamily: F.medium,
+    fontSize: 11,
+    color: C.textMuted,
   },
   personalRecordValue: {
     marginLeft: "auto",
@@ -928,6 +983,18 @@ const styles = StyleSheet.create({
   bigInputFocused: {
     backgroundColor: "rgba(255,111,34,0.06)",
     borderColor: C.primary,
+  },
+  bigInputPrevious: {
+    marginTop: 6,
+    fontFamily: F.medium,
+    fontSize: 11,
+    color: C.textPrimary,
+  },
+  bigInputPreviousLabel: {
+    fontFamily: F.bold,
+    fontSize: 10,
+    letterSpacing: 0.8,
+    color: C.textMuted,
   },
   bigInputLabel: {
     fontFamily: F.bold,

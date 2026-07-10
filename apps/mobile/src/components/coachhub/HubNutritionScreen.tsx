@@ -226,8 +226,9 @@ export function HubNutritionScreen({
           <View style={s.card}>
             <Text style={s.cardTitle}>Nutrition plan coming soon</Text>
             <Text style={s.cardBody}>
-              {coachName} is setting up your nutrition plan. You&apos;ll see calories,
-              macros, and logging here once it&apos;s ready.
+              {/&/.test(coachName)
+                ? `${coachName} are setting up your nutrition plan. You'll see calories, macros, and logging here once it's ready.`
+                : `${coachName} is setting up your nutrition plan. You'll see calories, macros, and logging here once it's ready.`}
             </Text>
           </View>
         ) : null}
