@@ -2,6 +2,7 @@ fastapi>=0.115.0
 uvicorn[standard]>=0.32.0
 python-dotenv>=1.0.0
 supabase>=2.10.0
+psycopg[binary]>=3.2.0
 httpx>=0.26.0
 celery[redis]>=5.4.0
 redis>=5.0.0

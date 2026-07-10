@@ -64,6 +64,7 @@ from app.routers import (
     workout_posts,
 )
 from app.services import notification_scheduler
+from app.services.schema_migrations import ensure_pending_schema
 
 
 _DEFAULT_WEB_ALLOWED_ORIGINS = [
@@ -99,6 +100,7 @@ def _scheduler_enabled() -> bool:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    ensure_pending_schema()
     # Trial / conversion push notifications run in-process via APScheduler.
     # Only one replica should run the scheduler — set DISABLE_NOTIFICATION_SCHEDULER=1
     # on all other instances behind HAProxy.

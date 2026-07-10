@@ -11,7 +11,7 @@ from app.schemas.friends import (
     FriendWorkoutSummary,
     FriendsListResponse,
 )
-from app.services import friend_notifications, supabase_db
+from app.services import friend_notifications, schema_migrations, supabase_db
 
 router = APIRouter(prefix="/friends", tags=["friends"])
 
@@ -48,6 +48,14 @@ def list_friend_requests(
     except supabase_db.SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
+        if schema_migrations.is_missing_table_error(exc, "friend_requests"):
+            raise HTTPException(
+                status_code=503,
+                detail=schema_migrations.missing_table_http_detail(
+                    "friend_requests",
+                    "111_friend_requests.sql",
+                ),
+            ) from exc
         raise HTTPException(
             status_code=500, detail=f"Failed to load friend requests: {exc}"
         ) from exc
@@ -145,6 +153,14 @@ def send_friend_request(
     except supabase_db.SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
+        if schema_migrations.is_missing_table_error(exc, "friend_requests"):
+            raise HTTPException(
+                status_code=503,
+                detail=schema_migrations.missing_table_http_detail(
+                    "friend_requests",
+                    "111_friend_requests.sql",
+                ),
+            ) from exc
         raise HTTPException(
             status_code=500, detail=f"Failed to send friend request: {exc}"
         ) from exc

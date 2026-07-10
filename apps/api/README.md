@@ -88,6 +88,17 @@ If you see **`scheduled_workouts.thumbnail_url does not exist`** (error `42703`)
 
 If you see **`scheduled_workouts.calendar_event_id does not exist`** (error `42703`) after enabling calendar sync: execute **`sql/103_scheduled_workouts_calendar_event.sql`** in the Supabase SQL editor. The API falls back without this column until the migration runs, but calendar event IDs will not persist server-side until it is applied.
 
+If you see **`Could not find the table 'public.friend_requests'`** (PostgREST `PGRST205`) when sending friend requests: execute **`sql/111_friend_requests.sql`** in the Supabase SQL editor, or run:
+
+```bash
+cd apps/api
+pip install -r requirements.txt
+# Add SUPABASE_DB_URL to .env (Database → Connection string in Supabase dashboard)
+python scripts/apply_sql_files.py sql/111_friend_requests.sql
+```
+
+For live-workout visibility preference, also apply **`sql/112_live_leaderboard_visibility.sql`** (included in the script default).
+
 `sql/003_profiles_auth_link.sql` is legacy and only applies to an older `auth.users`-linked profile setup. The current backend OTP flow uses `sql/004_profiles_backend_auth.sql`, which preserves `profiles` data and detaches any stale `auth.users` linkage instead of dropping the table.
 
 `005_workout_persistence.sql` creates account-scoped import/workout persistence:
