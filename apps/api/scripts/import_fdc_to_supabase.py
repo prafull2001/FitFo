@@ -214,7 +214,8 @@ def _import_reference_tables(conn, csv_dir: Path, limit: int | None) -> None:
         print(f"  loaded nutrition.{table}")
 
 
-def _import_foods(
+_BATCH_FILTER_PLACEHOLDER = "__BATCH_FILTER__"
+
     conn,
     csv_dir: Path,
     limit: int | None,
@@ -278,7 +279,7 @@ def _import_foods(
         where f."data_type" in ({', '.join(f"'{k}'" for k in _DATA_TYPE_LABELS)})
           and trim(f."fdc_id") ~ '^[0-9]+$'
           and nullif(trim(f."description"), '') is not null
-          {{batch_filter}}
+          {_BATCH_FILTER_PLACEHOLDER}
           {country_filter}
         on conflict (fdc_id) do update set
             data_type = excluded.data_type,
@@ -311,7 +312,7 @@ def _import_foods(
             cur.execute("analyze fdc_stage.branded_food")
 
         if limit is not None:
-            cur.execute(insert_sql.format(batch_filter=""))
+            cur.execute(insert_sql.replace(_BATCH_FILTER_PLACEHOLDER, ""))
             total = cur.rowcount
             print(f"  upserted {total:,} foods in {time.monotonic() - started:.0f}s")
         else:
@@ -333,7 +334,7 @@ def _import_foods(
                     batch_filter = (
                         f' and f."fdc_id"::bigint between {batch_start} and {batch_end}'
                     )
-                    cur.execute(insert_sql.format(batch_filter=batch_filter))
+                    cur.execute(insert_sql.replace(_BATCH_FILTER_PLACEHOLDER, batch_filter))
                     batch_count = cur.rowcount
                     total += batch_count
                     elapsed = time.monotonic() - started
