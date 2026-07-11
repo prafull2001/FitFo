@@ -24,6 +24,8 @@ interface ChallengeExercisePickerSheetProps {
   excludeNames?: string[];
   onSelect: (exerciseName: string) => void;
   themeMode?: ThemeMode;
+  /** Render inside an existing modal instead of opening a second native modal. */
+  embedded?: boolean;
 }
 
 /**
@@ -37,6 +39,7 @@ export function ChallengeExercisePickerSheet({
   excludeNames = [],
   onSelect,
   themeMode = "dark",
+  embedded = false,
 }: ChallengeExercisePickerSheetProps) {
   const insets = useSafeAreaInsets();
   const theme = getTheme(themeMode);
@@ -65,84 +68,96 @@ export function ChallengeExercisePickerSheet({
     [muscleFilter, query, excludeNames],
   );
 
+  if (!visible) {
+    return null;
+  }
+
+  const sheet = (
+    <View style={[styles.backdrop, embedded ? styles.embeddedBackdrop : null]}>
+      <Pressable accessibilityRole="button" onPress={onDismiss} style={styles.backdropTap} />
+      <View style={styles.sheet}>
+        <View style={styles.handle} />
+        <View style={styles.header}>
+          <Text style={styles.title}>Add an exercise</Text>
+          <Pressable hitSlop={10} onPress={onDismiss}>
+            <Ionicons color={theme.colors.textMuted} name="close" size={22} />
+          </Pressable>
+        </View>
+
+        <View style={styles.searchRow}>
+          <Ionicons color={theme.colors.textMuted} name="search" size={16} />
+          <TextInput
+            autoFocus
+            onChangeText={setQuery}
+            placeholder="Search exercises"
+            placeholderTextColor={theme.colors.textMuted}
+            returnKeyType="search"
+            style={styles.searchInput}
+            value={query}
+          />
+        </View>
+
+        <ScrollView
+          horizontal
+          contentContainerStyle={styles.chipRow}
+          showsHorizontalScrollIndicator={false}
+        >
+          {PICKER_MUSCLE_FILTERS.map((filter) => {
+            const active = muscleFilter === filter;
+            return (
+              <Pressable
+                key={filter}
+                onPress={() => setMuscleFilter(filter)}
+                style={[styles.chip, active ? styles.chipActive : null]}
+              >
+                <Text style={[styles.chipText, active ? styles.chipTextActive : null]}>
+                  {PICKER_MUSCLE_LABELS[filter]}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+
+        <ScrollView
+          contentContainerStyle={styles.list}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          style={styles.listScroll}
+        >
+          {results.length === 0 ? (
+            <Text style={styles.empty}>No matches. Try another search.</Text>
+          ) : (
+            results.map((entry) => (
+              <Pressable
+                key={entry.id}
+                onPress={() => {
+                  onSelect(entry.name);
+                  onDismiss();
+                }}
+                style={styles.row}
+              >
+                <View style={styles.rowCopy}>
+                  <Text style={styles.rowName}>{entry.name}</Text>
+                  <Text numberOfLines={1} style={styles.rowMeta}>
+                    {PICKER_MUSCLE_LABELS[entry.pickerGroup]} · {entry.movement}
+                  </Text>
+                </View>
+                <Ionicons color={theme.colors.primary} name="add-circle" size={22} />
+              </Pressable>
+            ))
+          )}
+        </ScrollView>
+      </View>
+    </View>
+  );
+
+  if (embedded) {
+    return sheet;
+  }
+
   return (
     <Modal animationType="slide" onRequestClose={onDismiss} transparent visible={visible}>
-      <View style={styles.backdrop}>
-        <Pressable accessibilityRole="button" onPress={onDismiss} style={styles.backdropTap} />
-        <View style={styles.sheet}>
-          <View style={styles.handle} />
-          <View style={styles.header}>
-            <Text style={styles.title}>Add an exercise</Text>
-            <Pressable hitSlop={10} onPress={onDismiss}>
-              <Ionicons color={theme.colors.textMuted} name="close" size={22} />
-            </Pressable>
-          </View>
-
-          <View style={styles.searchRow}>
-            <Ionicons color={theme.colors.textMuted} name="search" size={16} />
-            <TextInput
-              autoFocus
-              onChangeText={setQuery}
-              placeholder="Search exercises"
-              placeholderTextColor={theme.colors.textMuted}
-              returnKeyType="search"
-              style={styles.searchInput}
-              value={query}
-            />
-          </View>
-
-          <ScrollView
-            horizontal
-            contentContainerStyle={styles.chipRow}
-            showsHorizontalScrollIndicator={false}
-          >
-            {PICKER_MUSCLE_FILTERS.map((filter) => {
-              const active = muscleFilter === filter;
-              return (
-                <Pressable
-                  key={filter}
-                  onPress={() => setMuscleFilter(filter)}
-                  style={[styles.chip, active ? styles.chipActive : null]}
-                >
-                  <Text style={[styles.chipText, active ? styles.chipTextActive : null]}>
-                    {PICKER_MUSCLE_LABELS[filter]}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-
-          <ScrollView
-            contentContainerStyle={styles.list}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-            style={styles.listScroll}
-          >
-            {results.length === 0 ? (
-              <Text style={styles.empty}>No matches. Try another search.</Text>
-            ) : (
-              results.map((entry) => (
-                <Pressable
-                  key={entry.id}
-                  onPress={() => {
-                    onSelect(entry.name);
-                    onDismiss();
-                  }}
-                  style={styles.row}
-                >
-                  <View style={styles.rowCopy}>
-                    <Text style={styles.rowName}>{entry.name}</Text>
-                    <Text numberOfLines={1} style={styles.rowMeta}>
-                      {PICKER_MUSCLE_LABELS[entry.pickerGroup]} · {entry.movement}
-                    </Text>
-                  </View>
-                  <Ionicons color={theme.colors.primary} name="add-circle" size={22} />
-                </Pressable>
-              ))
-            )}
-          </ScrollView>
-        </View>
-      </View>
+      {sheet}
     </Modal>
   );
 }
@@ -150,6 +165,10 @@ export function ChallengeExercisePickerSheet({
 const createStyles = (theme: ReturnType<typeof getTheme>, bottomInset: number) =>
   StyleSheet.create({
     backdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.55)" },
+    embeddedBackdrop: {
+      ...StyleSheet.absoluteFillObject,
+      zIndex: 20,
+    },
     backdropTap: { flex: 1 },
     sheet: {
       height: "82%",
