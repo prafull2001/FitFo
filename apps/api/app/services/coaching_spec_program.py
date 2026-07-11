@@ -662,6 +662,171 @@ def _prioritize_pool(pool: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return sorted(pool, key=rank)
 
 
+# ── Intake-based exercise difficulty (dynamic, never hardcoded tiers) ─────────
+#
+# The spec ships a manual ``skill_level`` per exercise, but we deliberately do
+# NOT read it: a movement's suitability is decided by its own attributes across
+# the seven coach factors, then compared against a ceiling derived from the
+# client's intake. Lower score = simpler, more stable, safer, more common.
+#
+#   1. Stability        supported/guided (machine, cable, seated, chest-supported)
+#                       is easy; unsupported free-weight work is harder.
+#   2. Technical        olympic/complex barbell patterns are harder than simple
+#      complexity        machine/cable movements.
+#   3. Loading risk     heavy spinal/awkward loading (squats, deadlifts, OHP).
+#   4. Mobility demand  deep/overhead/front-rack positions need more mobility.
+#   5. Balance demand   single-leg / unilateral / standing free work.
+#   6. Failure safety   free-weight lifts that trap you under load are riskier.
+#   7. Commonality      niche movements are penalised; staples stay cheap.
+
+_TECHNICAL_MARKERS = (
+    "clean", "snatch", "jerk", "olympic", "zercher", "jefferson", "sissy",
+    "pistol", "z press", "push press", "front squat", "overhead squat",
+    "good morning", "nordic", "cossack", "sots", "landmine", "turkish",
+    "skater squat", "snatch-grip",
+)
+_SPINAL_LOAD_MARKERS = (
+    "back squat", "front squat", "barbell squat", "deadlift", "romanian deadlift",
+    "stiff-leg", "barbell row", "bent-over row", "pendlay", "overhead press",
+    "good morning",
+)
+_MOBILITY_MARKERS = (
+    "front squat", "overhead", "snatch", "deep", "atg", "cossack", "sots",
+    "overhead squat", "deficit", "ass-to-grass",
+)
+_BALANCE_MARKERS = (
+    "single-leg", "single leg", "pistol", "bulgarian", "split squat", "step-up",
+    "step up", "walking lunge", "cossack", "skater",
+)
+_RISKY_FAILURE_MARKERS = (
+    "bench press", "back squat", "barbell squat", "overhead press", "front squat",
+    "barbell row",
+)
+# Implement markers read from ``equipment`` (the row's actual implement) — NOT
+# ``loading_type``, which lists the family's whole menu ("Free/machine/...") and
+# would wrongly flag a barbell squat as machine-guided.
+_GUIDED_EQUIP_MARKERS = (
+    "machine", "cable", "smith", "leg press", "assisted", "pec deck",
+    "captain chair", "hack", "pendulum", "v-squat", "belt squat",
+)
+_FREE_EQUIP_MARKERS = ("barbell", "dumbbell", "ez", "kettlebell", "ssb", "trap bar")
+# Supported/guided cues that live in the name or variation rather than equipment.
+_SUPPORTED_NAME_MARKERS = (
+    "chest-supported", "chest supported", "seated", "lying", "prone",
+    "preacher", "supported", "incline bench", "decline bench",
+)
+
+
+def _exercise_text(exercise: Mapping[str, Any]) -> str:
+    return " ".join(
+        str(exercise.get(k) or "")
+        for k in ("exercise_name", "equipment", "variation_detail", "pattern")
+    ).lower()
+
+
+def _difficulty_score(exercise: Mapping[str, Any]) -> float:
+    """Attribute-derived difficulty, 0 (easiest) upward. See factors above."""
+    text = _exercise_text(exercise)
+    name = str(exercise.get("exercise_name") or "").lower()
+    equipment = str(exercise.get("equipment") or "").lower()
+
+    guided = any(m in equipment for m in _GUIDED_EQUIP_MARKERS)
+    supported = guided or any(m in text for m in _SUPPORTED_NAME_MARKERS)
+    free = (not guided) and any(m in equipment for m in _FREE_EQUIP_MARKERS)
+
+    score = 0.0
+    # 1. Stability.
+    if supported:
+        score += 0.0
+    elif free:
+        score += 2.0
+    else:
+        score += 1.0  # bodyweight / band: unloaded but unsupported
+    # 2. Technical complexity.
+    if any(m in text for m in _TECHNICAL_MARKERS):
+        score += 2.0
+    elif free and not supported and "compound" in text:
+        score += 1.5
+    # 3. Loading risk.
+    if any(m in text for m in _SPINAL_LOAD_MARKERS):
+        score += 1.5
+    # 4. Mobility demand.
+    if any(m in text for m in _MOBILITY_MARKERS):
+        score += 1.0
+    # 5. Balance demand.
+    if exercise.get("unilateral"):
+        score += 1.0
+    if any(m in text for m in _BALANCE_MARKERS):
+        score += 0.5
+    # 6. Failure safety.
+    if free and not supported and any(m in text for m in _RISKY_FAILURE_MARKERS):
+        score += 1.0
+    # 7. Commonality.
+    if name in _NICHE_BLOCKLIST:
+        score += 3.0
+    # Systemic-demand nudge from the spec's 1-5 fatigue rating.
+    score += (int(exercise.get("fatigue") or 3) - 3) * 0.25
+    return score
+
+
+# Ceiling on acceptable difficulty per experience band. Advanced is effectively
+# uncapped — the staple-first ordering (rule 7) still keeps basics on top, so
+# "advanced" means "may reach for demanding variations", never "must use weird".
+_EXPERIENCE_CEILING: Dict[str, float] = {
+    "zero_to_three_months": 3.0,
+    "returning_after_layoff": 3.5,
+    "three_to_twelve_months": 4.0,
+    "one_to_three_years": 6.5,
+    "three_plus_years": 99.0,
+}
+# Failure/free-weight confidence proxy: how well the client gauges effort.
+_COMFORT_ADJ: Dict[str, float] = {
+    "does_not_know_failure": -1.0,
+    "can_push_with_guidance": 0.0,
+    "trains_one_to_two_rir": 0.5,
+}
+_STRENGTH_GOALS = frozenset({"get_stronger", "strength_and_size", "athletic_performance"})
+
+
+def _difficulty_ceiling(profile: ctp.ClientTrainingProfile) -> float:
+    """Highest difficulty score this client should be assigned, from intake."""
+    base = _EXPERIENCE_CEILING.get(profile.experience_level, 4.0)
+    if base >= 90:  # advanced: no practical cap
+        return base
+    base += _COMFORT_ADJ.get(profile.intensity_comfort, 0.0)
+    if profile.goal in _STRENGTH_GOALS:
+        base += 1.0  # strength work leans on barbell compounds
+    severe = any(s == "severe" for s in profile.pain_severity.values())
+    if severe:
+        base -= 1.0  # stay on the safer, more supported end
+    elif len(profile.pain_flags) >= 2:
+        base -= 0.5
+    return max(2.5, base)
+
+
+def _filter_by_intake(
+    pool: List[Dict[str, Any]], profile: ctp.ClientTrainingProfile
+) -> List[Dict[str, Any]]:
+    """Drop movements too advanced for the client for this slot.
+
+    The ceiling comes from intake (experience, failure confidence, goal, pain),
+    never from a manual per-exercise tier. Incoming order is preserved: the
+    staple-first ranking from ``_prioritize_pool`` already surfaces the common,
+    simple, effective options first (rule 7 / selection-rule step 5), and the
+    seeded main-slot block rotation depends on that stable order, so this stage
+    only removes over-ceiling movements — it never re-sorts.
+
+    If nothing clears the ceiling — e.g. a slot whose whole family is demanding
+    — the pool is kept rather than the slot left empty, so the client still gets
+    the most suitable available movement.
+    """
+    if not pool:
+        return pool
+    ceiling = _difficulty_ceiling(profile)
+    within = [ex for ex in pool if _difficulty_score(ex) <= ceiling]
+    return within or pool
+
+
 def _slot_pool(
     slot: Mapping[str, Any],
     profile: ctp.ClientTrainingProfile,
@@ -681,6 +846,7 @@ def _slot_pool(
                 continue
             pool.append(ex)
     pool = _prioritize_pool(pool)
+    pool = _filter_by_intake(pool, profile)
     if low_fatigue:
         # Poor recovery: prefer lower-fatigue variations (stable sort keeps
         # the family-first rotation order within each fatigue tier).

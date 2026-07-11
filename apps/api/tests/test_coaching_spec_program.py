@@ -246,6 +246,72 @@ class ExercisePickingTests(unittest.TestCase):
                         self.assertNotIn(marker, name, f"{days}d main: {ex['name']}")
 
 
+class IntakeSelectionTests(unittest.TestCase):
+    """Exercise suitability is scored from attributes + intake, not fixed tiers."""
+
+    def _byname(self, name):
+        for lst in eng._exercises_by_family().values():
+            for e in lst:
+                if e["exercise_name"] == name:
+                    return e
+        raise AssertionError(f"{name} not in spec")
+
+    def test_difficulty_score_orders_by_the_seven_factors(self):
+        # Guided/machine < supported free weight < heavy free-weight compound.
+        score = lambda n: eng._difficulty_score(self._byname(n))
+        self.assertLess(score("Machine Chest Press"), score("Flat DB Press"))
+        self.assertLess(score("Flat DB Press"), score("Barbell Bench Press"))
+        self.assertLess(score("45-Degree Leg Press"), score("High-Bar Back Squat"))
+        self.assertLess(score("High-Bar Back Squat"), score("Front Squat"))
+        # Niche movements are penalised on commonality.
+        self.assertGreater(score("Sissy Squat"), score("Hack Squat"))
+
+    def test_ceiling_rises_with_experience(self):
+        levels = ["zero_to_three_months", "three_to_twelve_months",
+                  "one_to_three_years", "three_plus_years"]
+        ceilings = [eng._difficulty_ceiling(_profile(experience_level=lv)) for lv in levels]
+        self.assertEqual(ceilings, sorted(ceilings))
+        self.assertGreater(ceilings[-1], ceilings[0])
+
+    def _quad_pool_names(self, **over):
+        slot = {"slot_id": "X", "slot_order": 1,
+                "allowed_families": ["SQUAT", "LEG_PRESS_HACK"]}
+        pool = eng._slot_pool(slot, _profile(**over), None, low_fatigue=False)
+        return {e["exercise_name"] for e in pool}
+
+    def test_beginner_excludes_demanding_lifts_advanced_keeps_them(self):
+        beginner = self._quad_pool_names(experience_level="zero_to_three_months")
+        advanced = self._quad_pool_names(experience_level="three_plus_years")
+        # Machine/guided staples are available to everyone.
+        self.assertIn("45-Degree Leg Press", beginner)
+        # A heavy barbell squat and a mobility-heavy front squat are gated off
+        # for a brand-new lifter but allowed for the advanced one.
+        self.assertNotIn("High-Bar Back Squat", beginner)
+        self.assertNotIn("Front Squat", beginner)
+        self.assertIn("High-Bar Back Squat", advanced)
+        self.assertIn("Front Squat", advanced)
+        self.assertTrue(beginner.issubset(advanced))
+
+    def test_intermediate_reaches_basic_barbell_but_not_specialized(self):
+        inter = self._quad_pool_names(experience_level="one_to_three_years")
+        self.assertIn("High-Bar Back Squat", inter)  # standard gym barbell work
+        self.assertNotIn("Front Squat", inter)       # specialized: advanced only
+
+    def test_low_failure_confidence_pulls_the_ceiling_down(self):
+        cautious = eng._difficulty_ceiling(
+            _profile(experience_level="one_to_three_years",
+                     intensity_comfort="does_not_know_failure"))
+        confident = eng._difficulty_ceiling(
+            _profile(experience_level="one_to_three_years",
+                     intensity_comfort="trains_one_to_two_rir"))
+        self.assertLess(cautious, confident)
+
+    def test_filter_never_empties_a_pool(self):
+        pool = list(eng._exercises_by_family()["SQUAT"])
+        kept = eng._filter_by_intake(pool, _profile(experience_level="zero_to_three_months"))
+        self.assertTrue(kept)
+
+
 class OutputRulesTests(unittest.TestCase):
     """FitFo output rules: clean titles, 2 sets, tiered reps, short failure notes."""
 
