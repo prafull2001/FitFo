@@ -26,7 +26,7 @@ import {
   type CreatorBrainState,
 } from "@/lib/coachingApi";
 
-const POLL_MS = 2500;
+const POLL_MS = 1500;
 
 const SECTION_ORDER = [
   "programming_philosophy",
@@ -88,6 +88,13 @@ const SECTION_META: Record<
 };
 
 type FlowPhase = "setup" | "building" | "active";
+
+function brainIsSyncing(brain: CreatorBrain | null | undefined): boolean {
+  if (!brain) return false;
+  if (brain.status === "running") return true;
+  const stage = brain.source_stats?.stage;
+  return stage === "scraping" || stage === "transcribing" || stage === "distilling";
+}
 
 function brainIsLive(brain: CreatorBrain | null | undefined): boolean {
   if (!brain) return false;
@@ -320,11 +327,79 @@ function SetupPhase({
   );
 }
 
-function BuildingPhase({ brain }: { brain: CreatorBrain | null }) {
+function SyncProgressCard({ brain }: { brain: CreatorBrain | null }) {
   const steps = buildSteps(brain);
   const snippets = brain?.source_stats?.recent_snippets ?? [];
   const captions = brain?.source_stats?.captions ?? 0;
 
+  return (
+    <div className="space-y-3 rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3">
+      <div className="flex items-start gap-3">
+        <Loader2 className="mt-0.5 shrink-0 animate-spin text-primary" size={16} />
+        <div className="min-w-0 flex-1">
+          <p className="text-[14px] font-semibold text-text-primary">{stageLabel(brain)}</p>
+          <p className="mt-0.5 text-[12px] text-text-secondary">
+            Updates appear below as each step finishes — no need to wait on this screen.
+          </p>
+        </div>
+      </div>
+
+      <ol className="grid gap-2 sm:grid-cols-3">
+        {steps.map((step) => (
+          <li
+            key={step.key}
+            className={`rounded-xl border px-3 py-2.5 ${
+              step.active
+                ? "border-primary/35 bg-primary/10"
+                : step.done
+                  ? "border-border-soft bg-surface/60"
+                  : "border-border-soft/70 bg-surface/30"
+            }`}
+          >
+            <p
+              className={`text-[12px] font-semibold ${
+                step.active || step.done ? "text-text-primary" : "text-text-muted"
+              }`}
+            >
+              {step.label}
+            </p>
+            <p className="mt-0.5 text-[11px] text-text-muted">{step.detail}</p>
+          </li>
+        ))}
+      </ol>
+
+      {captions || snippets.length ? (
+        <div className="rounded-xl border border-border-soft/80 bg-surface/50 px-3.5 py-3">
+          <p className="text-[10px] font-bold uppercase tracking-wide text-text-muted">
+            Latest from TikTok
+          </p>
+          {captions ? (
+            <p className="mt-1.5 text-[12px] text-text-secondary">
+              {captions} captions collected
+              {brain?.source_stats?.transcribed
+                ? ` · ${brain.source_stats.transcribed} transcripts ready`
+                : ""}
+            </p>
+          ) : null}
+          {snippets.length ? (
+            <div className="mt-2 space-y-1.5">
+              {snippets.slice(-2).map((snippet) => (
+                <p
+                  key={snippet}
+                  className="text-[12px] italic leading-relaxed text-text-secondary"
+                >
+                  &ldquo;{snippet}&rdquo;
+                </p>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function BuildingPhase({ brain }: { brain: CreatorBrain | null }) {
   return (
     <div className="mx-auto max-w-xl space-y-6 py-8">
       <div className="text-center">
@@ -347,56 +422,7 @@ function BuildingPhase({ brain }: { brain: CreatorBrain | null }) {
         ) : null}
       </div>
 
-      <div className="rounded-2xl border border-border-soft bg-surface p-5">
-        <ol className="space-y-4">
-          {steps.map((step) => (
-            <li key={step.key} className="flex gap-3">
-              <span
-                className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
-                  step.done
-                    ? "bg-primary text-black"
-                    : step.active
-                      ? "border border-primary text-primary"
-                      : "border border-border-soft text-text-muted"
-                }`}
-              >
-                {step.done ? "✓" : step.active ? <Loader2 className="animate-spin" size={12} /> : ""}
-              </span>
-              <div>
-                <p className={`text-[14px] font-semibold ${step.active || step.done ? "text-text-primary" : "text-text-muted"}`}>
-                  {step.label}
-                </p>
-                <p className="text-[12px] text-text-muted">{step.detail}</p>
-              </div>
-            </li>
-          ))}
-        </ol>
-      </div>
-
-      {captions || snippets.length ? (
-        <div className="rounded-2xl border border-border-soft bg-surface p-5">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">
-            Coming in from TikTok
-          </p>
-          {captions ? (
-            <p className="mt-2 text-[13px] text-text-secondary">
-              {captions} captions collected from your posts
-            </p>
-          ) : null}
-          {snippets.length ? (
-            <div className="mt-3 space-y-2">
-              {snippets.map((snippet) => (
-                <p
-                  key={snippet}
-                  className="rounded-xl border border-border-soft bg-surface-muted/50 px-3.5 py-2.5 text-[13px] italic leading-relaxed text-text-secondary"
-                >
-                  &ldquo;{snippet}&rdquo;
-                </p>
-              ))}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+      <SyncProgressCard brain={brain} />
     </div>
   );
 }
@@ -482,29 +508,36 @@ function ActivePhase({
   brain: CreatorBrain;
   stillBuilding?: boolean;
 }) {
+  const sectionsDone = brain.source_stats?.sections_done ?? 0;
+  const distilling = brain.source_stats?.stage === "distilling";
   const defaultKey =
-    entries.find((entry) => entry.section.points.length > 0)?.key ?? entries[0]?.key ?? SECTION_ORDER[0];
+    entries.find((entry, index) => {
+      if (distilling && index === sectionsDone) return true;
+      return entry.section.points.length > 0;
+    })?.key ?? entries[0]?.key ?? SECTION_ORDER[0];
   const [activeKey, setActiveKey] = useState<SectionKey>(defaultKey);
+  const prevSectionsDone = useRef(sectionsDone);
+
+  useEffect(() => {
+    if (sectionsDone > prevSectionsDone.current && distilling) {
+      const nextKey = SECTION_ORDER[Math.min(sectionsDone, SECTION_ORDER.length - 1)];
+      setActiveKey(nextKey);
+    }
+    prevSectionsDone.current = sectionsDone;
+  }, [distilling, sectionsDone]);
+
   const active = entries.find((entry) => entry.key === activeKey)?.section ?? entries[0]?.section;
 
-  const filledCount = entries.filter((entry) => entry.section.points.length > 0).length;
+  const filledCount = distilling
+    ? sectionsDone
+    : entries.filter((entry) => entry.section.points.length > 0).length;
   const totalIngested =
     brain.ingestion?.total_ingested ?? brain.source_stats?.total_ingested ?? 0;
   const lastSynced = brain.last_synced_at || brain.generated_at;
 
   return (
     <div className="space-y-4">
-      {stillBuilding ? (
-        <div className="flex items-start gap-3 rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3">
-          <Loader2 className="mt-0.5 shrink-0 animate-spin text-primary" size={16} />
-          <div>
-            <p className="text-[14px] font-semibold text-text-primary">{stageLabel(brain)}</p>
-            <p className="mt-0.5 text-[12px] text-text-secondary">
-              New areas fill in as we finish each one — no need to wait on this screen.
-            </p>
-          </div>
-        </div>
-      ) : null}
+      {stillBuilding ? <SyncProgressCard brain={brain} /> : null}
       <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-border-soft bg-surface px-4 py-3 sm:px-5">
         <div className="min-w-0 flex-1">
           <p className="text-[11px] font-bold uppercase tracking-wide text-primary">Always learning</p>
@@ -536,11 +569,13 @@ function ActivePhase({
         <div className="flex min-h-[min(68vh,640px)] flex-col lg:flex-row">
           <nav className="border-b border-border-soft lg:w-56 lg:shrink-0 lg:border-b-0 lg:border-r">
             <div className="flex gap-1 overflow-x-auto p-2 lg:flex-col lg:overflow-visible">
-              {entries.map(({ key, section }) => {
+              {entries.map(({ key, section }, index) => {
                 const meta = SECTION_META[key];
                 const Icon = meta.icon;
                 const selected = key === activeKey;
                 const hasContent = section.points.length > 0;
+                const isLearning = distilling && index === sectionsDone;
+                const isPending = distilling && index > sectionsDone && !hasContent;
                 return (
                   <button
                     key={key}
@@ -556,16 +591,24 @@ function ActivePhase({
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[13px] font-semibold">{meta.label}</span>
                       <span className="block text-[11px] text-text-muted">
-                        {hasContent ? `${section.points.length} rules` : "Needs content"}
+                        {isLearning
+                          ? "Learning now…"
+                          : hasContent
+                            ? `${section.points.length} rules`
+                            : isPending
+                              ? "Queued"
+                              : "Needs content"}
                       </span>
                     </span>
                     <span
                       className={`h-2 w-2 shrink-0 rounded-full ${
-                        section.confidence === "high"
-                          ? "bg-emerald-400"
-                          : section.confidence === "medium"
-                            ? "bg-amber-400"
-                            : "bg-border-soft"
+                        isLearning
+                          ? "animate-pulse bg-primary"
+                          : section.confidence === "high"
+                            ? "bg-emerald-400"
+                            : section.confidence === "medium"
+                              ? "bg-amber-400"
+                              : "bg-border-soft"
                       }`}
                     />
                   </button>
@@ -597,6 +640,7 @@ export function CreatorBrainPanel() {
   const pollTimer = useRef<number | null>(null);
 
   const brain = state?.brain ?? null;
+  const syncing = brainIsSyncing(brain);
   const running = brain?.status === "running";
 
   const load = useCallback(async () => {
@@ -624,12 +668,12 @@ export function CreatorBrainPanel() {
   }, [handleTouched, state]);
 
   useEffect(() => {
-    if (!running) return;
+    if (!syncing) return;
     pollTimer.current = window.setInterval(() => void load(), POLL_MS);
     return () => {
       if (pollTimer.current) window.clearInterval(pollTimer.current);
     };
-  }, [load, running]);
+  }, [load, syncing]);
 
   const startBuild = async () => {
     if (starting || running) return;
@@ -655,8 +699,8 @@ export function CreatorBrainPanel() {
     }).filter(Boolean) as { key: SectionKey; section: CreatorBrainSection }[];
   }, [brain?.sections]);
 
-  const showPartialBrain = running && hasSectionContent(brain);
-  const flowPhase: FlowPhase = running
+  const showPartialBrain = syncing && hasSectionContent(brain);
+  const flowPhase: FlowPhase = syncing
     ? "building"
     : brainIsLive(brain)
       ? "active"
@@ -717,10 +761,10 @@ export function CreatorBrainPanel() {
         />
       ) : null}
 
-      {running && !showPartialBrain ? <BuildingPhase brain={brain} /> : null}
+      {syncing && !showPartialBrain ? <BuildingPhase brain={brain} /> : null}
 
       {showBrainContent && brain ? (
-        <ActivePhase brain={brain} entries={entries} stillBuilding={running} />
+        <ActivePhase brain={brain} entries={entries} stillBuilding={syncing} />
       ) : null}
     </div>
   );

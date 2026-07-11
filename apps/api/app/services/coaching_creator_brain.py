@@ -445,13 +445,127 @@ def _video_key(item: Mapping[str, Any]) -> Optional[str]:
     return apify_tiktok_profile.pick_video_id(item)
 
 
+def _corpus_from_stats(stats: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    captions = stats.get("corpus_captions")
+    if not isinstance(captions, list):
+        return None
+    transcripts = stats.get("corpus_transcripts")
+    if not isinstance(transcripts, list):
+        transcripts = []
+    video_ids = stats.get("corpus_video_ids")
+    if not isinstance(video_ids, list):
+        video_ids = []
+    return {
+        "videos_found": int(stats.get("videos_found") or 0),
+        "new_items": int(stats.get("new_items") or 0),
+        "captions": [str(c).strip() for c in captions if str(c).strip()],
+        "transcripts": [str(t).strip() for t in transcripts if str(t).strip()],
+        "new_video_ids": [str(v).strip() for v in video_ids if str(v).strip()],
+    }
+
+
+def _persist_corpus_stats(
+    coach_id: str,
+    corpus: Mapping[str, Any],
+    *,
+    extra: Optional[Mapping[str, Any]] = None,
+) -> None:
+    patch: Dict[str, Any] = {
+        "corpus_captions": list(corpus.get("captions") or []),
+        "corpus_transcripts": list(corpus.get("transcripts") or []),
+        "corpus_video_ids": list(corpus.get("new_video_ids") or []),
+    }
+    if extra:
+        patch.update(dict(extra))
+    _patch_source_stats(coach_id, patch)
+
+
 async def _gather_new_material(
     coach_id: str,
     handle: str,
     ingested: Set[str],
     *,
     initial: bool,
+    resume_stats: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
+    target = _transcribe_target(initial=initial)
+
+    if resume_stats and str(resume_stats.get("stage") or "") == "transcribing":
+        saved = _corpus_from_stats(resume_stats)
+        queue = resume_stats.get("transcribe_queue")
+        if saved and isinstance(queue, list) and queue:
+            transcripts = list(saved["transcripts"])
+            resume_captions = list(saved["captions"])
+            snippets = list(resume_stats.get("recent_snippets") or [])
+            if len(transcripts) < target:
+                _patch_source_stats(
+                    coach_id,
+                    {
+                        "stage": "transcribing",
+                        "sync_mode": "initial" if initial else "incremental",
+                        "videos_found": saved["videos_found"],
+                        "new_items": saved["new_items"],
+                        "captions": len(resume_captions),
+                        "transcribe_target": target,
+                        "transcribed": len(transcripts),
+                        "recent_snippets": snippets,
+                        "transcribe_queue": queue,
+                        "corpus_captions": resume_captions,
+                        "corpus_transcripts": transcripts,
+                        "corpus_video_ids": saved["new_video_ids"],
+                    },
+                )
+                timeout_sec = _transcribe_timeout_sec()
+                wall_deadline = asyncio.get_running_loop().time() + _transcribe_wall_sec()
+                for url in queue[len(transcripts) :]:
+                    if len(transcripts) >= target:
+                        break
+                    if asyncio.get_running_loop().time() >= wall_deadline:
+                        break
+                    if not str(url).strip():
+                        continue
+                    try:
+                        result = await asyncio.wait_for(
+                            transcribe_only.transcribe_tiktok_url(str(url)),
+                            timeout=timeout_sec,
+                        )
+                    except asyncio.TimeoutError:
+                        _LOG.info("creator brain transcript timed out after %ss for %s", timeout_sec, url)
+                        continue
+                    except transcribe_only.TranscribeOnlyError as exc:
+                        _LOG.info("creator brain transcript failed for %s: %s", url, exc)
+                        continue
+                    if result.text.strip():
+                        text = result.text.strip()[:_TRANSCRIPT_CHARS]
+                        transcripts.append(text)
+                        snippets = _append_snippet(text, snippets)
+                        _patch_source_stats(
+                            coach_id,
+                            {
+                                "stage": "transcribing",
+                                "sync_mode": "initial" if initial else "incremental",
+                                "videos_found": saved["videos_found"],
+                                "new_items": saved["new_items"],
+                                "captions": len(resume_captions),
+                                "transcribe_target": target,
+                                "transcribed": len(transcripts),
+                                "recent_snippets": snippets,
+                                "transcribe_queue": queue,
+                                "corpus_captions": resume_captions,
+                                "corpus_transcripts": transcripts,
+                                "corpus_video_ids": saved["new_video_ids"],
+                            },
+                        )
+            corpus = {
+                "videos_found": saved["videos_found"],
+                "new_items": saved["new_items"],
+                "captions": resume_captions,
+                "transcripts": transcripts,
+                "new_video_ids": saved["new_video_ids"],
+            }
+            _persist_corpus_stats(coach_id, corpus)
+            return corpus
+
     videos = await apify_tiktok_profile.fetch_profile_videos(handle)
     if not videos:
         if initial:
@@ -495,7 +609,6 @@ async def _gather_new_material(
         if vid and vid not in new_video_ids:
             new_video_ids.append(vid)
 
-    target = _transcribe_target(initial=initial)
     snippets: List[str] = []
     _patch_source_stats(
         coach_id,
@@ -512,6 +625,30 @@ async def _gather_new_material(
     )
 
     ranked = sorted(pool, key=_play_count, reverse=True)
+    transcribe_queue: List[str] = []
+    for item in ranked:
+        url = apify_tiktok_profile.pick_video_url(item)
+        if url:
+            transcribe_queue.append(url)
+    transcribe_queue = transcribe_queue[: target * 2]
+    _patch_source_stats(
+        coach_id,
+        {
+            "stage": "transcribing",
+            "sync_mode": "initial" if initial else "incremental",
+            "videos_found": len(videos),
+            "new_items": len(pool),
+            "captions": len(captions),
+            "transcribe_target": target,
+            "transcribed": 0,
+            "recent_snippets": [],
+            "transcribe_queue": transcribe_queue,
+            "corpus_captions": captions,
+            "corpus_transcripts": [],
+            "corpus_video_ids": new_video_ids,
+        },
+    )
+
     transcripts: List[str] = []
     attempted = 0
     timeout_sec = _transcribe_timeout_sec()
@@ -557,6 +694,10 @@ async def _gather_new_material(
                     "transcribe_target": target,
                     "transcribed": len(transcripts),
                     "recent_snippets": snippets,
+                    "transcribe_queue": transcribe_queue,
+                    "corpus_captions": captions,
+                    "corpus_transcripts": transcripts,
+                    "corpus_video_ids": new_video_ids,
                 },
             )
 
@@ -567,13 +708,15 @@ async def _gather_new_material(
             attempted,
         )
 
-    return {
+    corpus = {
         "videos_found": len(videos),
         "new_items": len(pool),
         "captions": captions,
         "transcripts": transcripts,
         "new_video_ids": new_video_ids,
     }
+    _persist_corpus_stats(coach_id, corpus)
+    return corpus
 
 
 def _normalize_one_section(key: str, title: str, value: Any) -> Dict[str, Any]:
@@ -614,13 +757,15 @@ async def _distill_sections_incremental(
     *,
     initial: bool,
     existing_sections: Optional[Mapping[str, Any]],
+    start_index: int = 0,
 ) -> Dict[str, Any]:
     """Distill one section at a time so the dashboard can show partial results."""
     sections: Dict[str, Any] = {}
-    if existing_sections and not initial:
+    if existing_sections:
         sections = _normalize_sections(existing_sections)
 
     total = len(SECTION_ORDER)
+    start_index = max(0, min(start_index, total))
     base_stats = {
         "stage": "distilling",
         "sync_mode": "initial" if initial else "incremental",
@@ -629,7 +774,7 @@ async def _distill_sections_incremental(
         "captions": len(corpus["captions"]),
         "transcribed": len(corpus["transcripts"]),
         "sections_total": total,
-        "sections_done": 0,
+        "sections_done": start_index,
     }
     _upsert(
         coach_id,
@@ -638,8 +783,11 @@ async def _distill_sections_incremental(
             "sections": sections or None,
         },
     )
+    _persist_corpus_stats(coach_id, corpus, extra=base_stats)
 
     for index, (key, title) in enumerate(SECTION_ORDER):
+        if index < start_index:
+            continue
         if initial:
             payload = {
                 "creator_tiktok_handle": handle,
@@ -689,6 +837,7 @@ async def _distill_sections_incremental(
                 ),
             },
         )
+        _persist_corpus_stats(coach_id, corpus, extra={**base_stats, "sections_done": index + 1})
 
     return sections
 
@@ -718,8 +867,73 @@ async def _run_sync_inner(coach_id: str, handle: str) -> None:
         )
         ingested = _ingested_ids(ingestion_state)
         initial = not bool(existing_sections)
+        stats = row.get("source_stats") if isinstance(row.get("source_stats"), Mapping) else {}
+        stage = str(stats.get("stage") or "")
+        sections_done = int(stats.get("sections_done") or 0)
 
-        corpus = await _gather_new_material(coach_id, handle, ingested, initial=initial)
+        if (
+            row.get("status") == "running"
+            and stage == "distilling"
+            and existing_sections
+            and 0 < sections_done < len(SECTION_ORDER)
+        ):
+            corpus = _corpus_from_stats(stats)
+            if corpus:
+                sections = await _distill_sections_incremental(
+                    coach_id,
+                    handle,
+                    corpus,
+                    initial=initial,
+                    existing_sections=existing_sections,
+                    start_index=sections_done,
+                )
+                if not any(section["points"] or section["summary"] for section in sections.values()):
+                    if existing_sections:
+                        sections = _normalize_sections(existing_sections)
+                    else:
+                        raise CreatorBrainError("distillation_empty")
+
+                next_ingestion = _merge_ingestion_state(
+                    ingestion_state,
+                    list(corpus.get("new_video_ids") or []),
+                )
+                now = _now_iso()
+                _upsert(
+                    coach_id,
+                    {
+                        "status": "active",
+                        "sections": sections,
+                        "error": None,
+                        "generated_at": now,
+                        "last_synced_at": now,
+                        "ingestion_state": next_ingestion,
+                        "source_stats": {
+                            "stage": "done",
+                            "sync_mode": str(stats.get("sync_mode") or ("initial" if initial else "incremental")),
+                            "videos_found": corpus["videos_found"],
+                            "new_items": corpus["new_items"],
+                            "captions": len(corpus["captions"]),
+                            "transcribed": len(corpus["transcripts"]),
+                            "total_ingested": next_ingestion["total_ingested"],
+                        },
+                    },
+                )
+                _LOG.info(
+                    "creator brain resumed distill for coach %s (@%s) from section %d",
+                    coach_id,
+                    handle,
+                    sections_done,
+                )
+                return
+
+        resume_stats = stats if row.get("status") == "running" and stage == "transcribing" else None
+        corpus = await _gather_new_material(
+            coach_id,
+            handle,
+            ingested,
+            initial=initial,
+            resume_stats=resume_stats,
+        )
 
         if not initial and corpus["new_items"] == 0:
             _upsert(
