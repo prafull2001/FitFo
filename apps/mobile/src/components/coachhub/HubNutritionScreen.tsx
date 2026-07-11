@@ -11,6 +11,7 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import Svg, { Circle } from "react-native-svg";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
@@ -831,26 +832,125 @@ export function HubNutritionScreen({
   );
 }
 
-function MacroBar({
+const MACRO_RING_COLORS = {
+  protein: "#F87171",
+  carbs: "#60A5FA",
+  fat: "#FBBF24",
+} as const;
+
+function ProgressRing({
+  size,
+  stroke,
+  progress,
+  trackColor,
+  fillColor,
+}: {
+  size: number;
+  stroke: number;
+  progress: number;
+  trackColor: string;
+  fillColor: string;
+}) {
+  const radius = (size - stroke) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const clamped = Math.max(0, Math.min(1, progress));
+  const offset = circumference * (1 - clamped);
+
+  return (
+    <Svg height={size} width={size}>
+      <Circle cx={size / 2} cy={size / 2} fill="none" r={radius} stroke={trackColor} strokeWidth={stroke} />
+      <Circle
+        cx={size / 2}
+        cy={size / 2}
+        fill="none"
+        r={radius}
+        stroke={fillColor}
+        strokeDasharray={`${circumference} ${circumference}`}
+        strokeDashoffset={offset}
+        strokeLinecap="round"
+        strokeWidth={stroke}
+        transform={`rotate(-90 ${size / 2} ${size / 2})`}
+      />
+    </Svg>
+  );
+}
+
+function CalorieProgressRing({
+  caloriesLogged,
+  caloriesTarget,
+  styles,
+  themeMode,
+}: {
+  caloriesLogged: number;
+  caloriesTarget: number;
+  styles: ReturnType<typeof createStyles>;
+  themeMode: ThemeMode;
+}) {
+  const theme = getTheme(themeMode);
+  const progress = macroProgressRatio(caloriesLogged, caloriesTarget);
+  const remaining = Math.max(0, caloriesTarget - caloriesLogged);
+  const size = 188;
+  const stroke = 14;
+  const track = theme.mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.08)";
+
+  return (
+    <View
+      accessibilityLabel={`${Math.round(progress * 100)} percent of calorie goal. ${remaining} calories remaining.`}
+      style={styles.calorieRingWrap}
+    >
+      <View style={styles.calorieRingBox}>
+        <ProgressRing
+          fillColor={theme.colors.primary}
+          progress={progress}
+          size={size}
+          stroke={stroke}
+          trackColor={track}
+        />
+        <View style={styles.calorieRingCenter}>
+          <Text style={styles.calorieRingValue}>{remaining.toLocaleString()}</Text>
+          <Text style={styles.calorieRingLabel}>cal left</Text>
+        </View>
+      </View>
+      <Text style={styles.calorieRingMeta}>
+        {caloriesLogged.toLocaleString()} of {caloriesTarget.toLocaleString()} eaten
+      </Text>
+    </View>
+  );
+}
+
+function MacroProgressRing({
   label,
   logged,
   target,
+  color,
   styles,
+  themeMode,
 }: {
   label: string;
   logged: number;
   target: number;
+  color: string;
   styles: ReturnType<typeof createStyles>;
+  themeMode: ThemeMode;
 }) {
+  const theme = getTheme(themeMode);
   const progress = macroProgressRatio(logged, target);
+  const size = 72;
+  const stroke = 7;
+  const track = theme.mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.08)";
+
   return (
-    <View style={styles.macroBarRow}>
-      <Text style={styles.macroBarLabel}>{label}</Text>
-      <View style={styles.macroBarTrack}>
-        <View style={[styles.macroBarFill, { width: `${Math.round(progress * 100)}%` as `${number}%` }]} />
+    <View
+      accessibilityLabel={`${label} ${Math.round(logged)} of ${Math.round(target)} grams, ${Math.round(progress * 100)} percent`}
+      style={styles.macroRingCell}
+    >
+      <View style={styles.macroRingWrap}>
+        <ProgressRing fillColor={color} progress={progress} size={size} stroke={stroke} trackColor={track} />
+        <Text style={styles.macroRingLetter}>{label}</Text>
       </View>
-      <Text style={styles.macroBarValue}>
-        {Math.round(logged)}/{Math.round(target)}g
+      <Text style={styles.macroRingValue}>
+        {Math.round(logged)}
+        <Text style={styles.macroRingTarget}>/{Math.round(target)}g</Text>
       </Text>
     </View>
   );
@@ -913,8 +1013,6 @@ function NutritionSummaryCard({
   styles: ReturnType<typeof createStyles>;
   themeMode: ThemeMode;
 }) {
-  const remaining = Math.max(0, caloriesTarget - caloriesLogged);
-
   return (
     <View style={styles.summaryCard}>
       <View style={styles.summaryTop}>
@@ -934,15 +1032,38 @@ function NutritionSummaryCard({
         </Pressable>
       </View>
 
-      <Text style={styles.summaryCalories}>{remaining.toLocaleString()}</Text>
-      <Text style={styles.summaryMeta}>
-        cal left · {caloriesLogged.toLocaleString()} of {caloriesTarget.toLocaleString()}
-      </Text>
+      <CalorieProgressRing
+        caloriesLogged={caloriesLogged}
+        caloriesTarget={caloriesTarget}
+        styles={styles}
+        themeMode={themeMode}
+      />
 
-      <View style={styles.macroBars}>
-        <MacroBar label="Protein" logged={proteinLogged} styles={styles} target={proteinTarget} />
-        <MacroBar label="Carbs" logged={carbsLogged} styles={styles} target={carbsTarget} />
-        <MacroBar label="Fat" logged={fatLogged} styles={styles} target={fatTarget} />
+      <View style={styles.macroRingRow}>
+        <MacroProgressRing
+          color={MACRO_RING_COLORS.protein}
+          label="P"
+          logged={proteinLogged}
+          styles={styles}
+          target={proteinTarget}
+          themeMode={themeMode}
+        />
+        <MacroProgressRing
+          color={MACRO_RING_COLORS.carbs}
+          label="C"
+          logged={carbsLogged}
+          styles={styles}
+          target={carbsTarget}
+          themeMode={themeMode}
+        />
+        <MacroProgressRing
+          color={MACRO_RING_COLORS.fat}
+          label="F"
+          logged={fatLogged}
+          styles={styles}
+          target={fatTarget}
+          themeMode={themeMode}
+        />
       </View>
 
       {isViewingToday ? (
@@ -1034,14 +1155,23 @@ const createStyles = (mode: ThemeMode) => {
       backgroundColor: c.surface,
     },
     summaryTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
-    summaryCalories: { fontFamily: F.black, fontSize: 40, lineHeight: 42, color: c.textPrimary, letterSpacing: -1.2 },
-    summaryMeta: { fontFamily: F.medium, fontSize: 13, color: c.textMuted },
-    macroBars: { gap: 10, marginTop: 2 },
-    macroBarRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-    macroBarLabel: { width: 52, fontFamily: F.semiBold, fontSize: 12, color: c.textSecondary },
-    macroBarTrack: { flex: 1, height: 6, borderRadius: 3, overflow: "hidden", backgroundColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.08)" },
-    macroBarFill: { height: "100%", borderRadius: 3, backgroundColor: c.primary },
-    macroBarValue: { width: 72, fontFamily: F.medium, fontSize: 11, color: c.textMuted, textAlign: "right" },
+    calorieRingWrap: { alignItems: "center", paddingVertical: 4 },
+    calorieRingBox: { width: 188, height: 188, alignItems: "center", justifyContent: "center" },
+    calorieRingCenter: { position: "absolute", alignItems: "center" },
+    calorieRingValue: { fontFamily: F.black, fontSize: 34, lineHeight: 36, color: c.textPrimary, letterSpacing: -1 },
+    calorieRingLabel: { fontFamily: F.semiBold, fontSize: 12, color: c.textMuted, marginTop: 2 },
+    calorieRingMeta: { marginTop: 8, fontFamily: F.medium, fontSize: 13, color: c.textMuted },
+    macroRingRow: { flexDirection: "row", justifyContent: "space-around", paddingHorizontal: 8 },
+    macroRingCell: { alignItems: "center", gap: 6 },
+    macroRingWrap: { width: 72, height: 72, alignItems: "center", justifyContent: "center" },
+    macroRingLetter: {
+      position: "absolute",
+      fontFamily: F.bold,
+      fontSize: 13,
+      color: c.textSecondary,
+    },
+    macroRingValue: { fontFamily: F.bold, fontSize: 13, color: c.textPrimary },
+    macroRingTarget: { fontFamily: F.medium, fontSize: 11, color: c.textMuted },
     utilityRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 2 },
     utilityChip: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: isDark ? "rgba(96,165,250,0.14)" : "rgba(59,130,246,0.12)" },
     utilityChipText: { fontFamily: F.bold, fontSize: 11, color: "#60A5FA" },

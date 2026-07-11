@@ -41,6 +41,16 @@ describe("isWaitingForCoachDelivery", () => {
     ).toBe(true);
   });
 
+  it("returns true when delivery is ready but no program exists yet", () => {
+    expect(
+      isWaitingForCoachDelivery({
+        intakeCompleted: true,
+        program: null,
+        planDelivery: { status: "ready" },
+      }),
+    ).toBe(true);
+  });
+
   it("returns false when a generated week is available", () => {
     expect(
       isWaitingForCoachDelivery({
