@@ -233,6 +233,8 @@ def _import_reference_tables(conn, csv_dir: Path, limit: int | None) -> None:
 
 _BATCH_FILTER_PLACEHOLDER = "__BATCH_FILTER__"
 
+
+def _import_foods(
     conn,
     csv_dir: Path,
     limit: int | None,
