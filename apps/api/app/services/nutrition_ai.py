@@ -25,7 +25,7 @@ from typing import Any, Dict, List, Mapping, Optional
 
 import httpx
 
-from app.services import openai_retry
+from app.services import nutrition_macros, openai_retry
 
 _LOG = logging.getLogger(__name__)
 
@@ -40,7 +40,9 @@ _ITEMS_SCHEMA_HINT = (
     '"assumptions": string[]}], "tip": string}. '
     "One item per distinct food. amount+unit describe the portion you assumed "
     '(e.g. 150 "g", 1 "cup", 2 "eggs"). Macros are for that portion, whole '
-    "numbers. Put any portion guesses into assumptions (max 2, short). "
+    "numbers. Never return all-zero macros for a named food — always give a "
+    "realistic estimate (single macros like carbs:0 for chicken are fine). "
+    "Put any portion guesses into assumptions (max 2, short). "
     "Do not give medical advice."
 )
 
@@ -282,15 +284,36 @@ def _normalize_item(raw: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
         if str(a).strip()
     ][:4]
     brand = str(raw.get("brand") or "").strip()[:80] or None
+
+    raw_cal = raw.get("calories")
+    raw_p = raw.get("protein")
+    raw_c = raw.get("carbs")
+    raw_f = raw.get("fat")
+    had_any = any(v is not None and v != "" for v in (raw_cal, raw_p, raw_c, raw_f))
+    macros = nutrition_macros.estimate_item_macros(
+        name,
+        calories=raw_cal,
+        protein=raw_p,
+        carbs=raw_c,
+        fat=raw_f,
+    )
+    # If we had to invent macros from staples/heuristics, mark confidence low.
+    if not had_any or nutrition_macros.macros_sum(
+        {"calories": _as_round_int(raw_cal), "protein": _as_round_int(raw_p), "carbs": _as_round_int(raw_c), "fat": _as_round_int(raw_f)}
+    ) == 0:
+        confidence = "low"
+        if not any("estimat" in a.lower() for a in assumptions):
+            assumptions = (assumptions + ["Macros estimated — adjust if needed"])[:4]
+
     return {
         "name": name,
         "brand": brand,
         "amount": _as_amount(raw.get("amount")),
         "unit": str(raw.get("unit") or "serving").strip()[:40] or "serving",
-        "calories": _as_round_int(raw.get("calories")),
-        "protein": _as_round_int(raw.get("protein")),
-        "carbs": _as_round_int(raw.get("carbs")),
-        "fat": _as_round_int(raw.get("fat")),
+        "calories": macros["calories"],
+        "protein": macros["protein"],
+        "carbs": macros["carbs"],
+        "fat": macros["fat"],
         "confidence": confidence,
         "assumptions": assumptions,
     }
@@ -356,15 +379,45 @@ def _normalize_parse_result(parsed: Mapping[str, Any], description: str) -> Dict
 
 
 def _fallback_parse(description: str) -> Dict[str, Any]:
+    """Heuristic estimate when OpenAI is missing or fails — never all-zero items."""
+    desc = description.strip()[:500] or "Meal"
+    estimated = nutrition_macros.estimate_from_description(desc)
+    items: List[Dict[str, Any]] = []
+    for raw in estimated:
+        item = _normalize_item(raw)
+        if item:
+            items.append(item)
+    if not items:
+        # Absolute last resort so the client always gets a reviewable guess.
+        items = [
+            {
+                "name": desc[:120],
+                "brand": None,
+                "amount": 1.0,
+                "unit": "serving",
+                "calories": 450,
+                "protein": 30,
+                "carbs": 40,
+                "fat": 15,
+                "confidence": "low",
+                "assumptions": ["Rough estimate — adjust macros in review"],
+            }
+        ]
+    total = {
+        "calories": sum(i["calories"] for i in items),
+        "protein": sum(i["protein"] for i in items),
+        "carbs": sum(i["carbs"] for i in items),
+        "fat": sum(i["fat"] for i in items),
+    }
     return {
-        "meal_name": description.strip()[:200] or "Meal",
-        "items": [],
-        "total": {"calories": 0, "protein": 0, "carbs": 0, "fat": 0},
-        "calories": 0,
-        "protein_g": 0,
-        "carbs_g": 0,
-        "fat_g": 0,
+        "meal_name": desc[:200] or "Meal",
+        "items": items,
+        "total": total,
+        "calories": total["calories"],
+        "protein_g": total["protein"],
+        "carbs_g": total["carbs"],
+        "fat_g": total["fat"],
         "confidence": "low",
-        "tip": "Add macros manually or pick a food from search.",
+        "tip": "Estimated offline — tweak portions or macros before logging.",
         "source": "fallback",
     }

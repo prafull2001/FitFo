@@ -16,6 +16,7 @@ from app.services import (
     coaching_chat,
     coaching_client,
     coaching_cohort,
+    coaching_nutrition_service,
     coaching_reply_suggest,
     coaching_live,
     coaching_plan_delivery,
@@ -154,6 +155,16 @@ class CreateClientRequest(BaseModel):
 
 class ClientSettingsPatch(BaseModel):
     check_in_interval_days: Optional[int] = Field(default=None, ge=1, le=30)
+
+
+class ClientDietPatch(BaseModel):
+    """Coach Diet panel — send goal_tier to recompute, or explicit macros to override."""
+
+    goal_tier: Optional[str] = Field(default=None, max_length=20)
+    calories: Optional[int] = Field(default=None, ge=500, le=20000)
+    protein_g: Optional[int] = Field(default=None, ge=0, le=1000)
+    carbs_g: Optional[int] = Field(default=None, ge=0, le=2000)
+    fat_g: Optional[int] = Field(default=None, ge=0, le=500)
 
 
 class ClientMessageRequest(BaseModel):
@@ -2107,6 +2118,45 @@ def patch_client_settings(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not update client: {exc}") from exc
+
+
+@router.get("/clients/{client_id}/nutrition")
+def get_client_nutrition_diet(
+    client_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Coach Diet panel — targets, tier anchors, and intake constraints."""
+    if not coaching_chat._coach_owns_client(str(coach["id"]), client_id):
+        raise HTTPException(status_code=404, detail="client_not_found")
+    try:
+        return coaching_nutrition_service.get_client_diet(client_id)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="client_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not load diet: {exc}") from exc
+
+
+@router.patch("/clients/{client_id}/nutrition")
+def patch_client_nutrition_diet(
+    client_id: str,
+    body: ClientDietPatch,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Adjust a client's diet (tier switch or explicit macro override)."""
+    if not coaching_chat._coach_owns_client(str(coach["id"]), client_id):
+        raise HTTPException(status_code=404, detail="client_not_found")
+    try:
+        return coaching_nutrition_service.update_client_diet(
+            client_id, body.model_dump(exclude_none=True)
+        )
+    except LookupError:
+        raise HTTPException(status_code=404, detail="client_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not update diet: {exc}") from exc
 
 
 @router.get("/clients/{client_id}/messages")

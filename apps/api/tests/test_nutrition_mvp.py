@@ -71,6 +71,51 @@ class ParseResultNormalizationTests(unittest.TestCase):
         result = nutrition_ai._normalize_parse_result(parsed, "eggs")
         self.assertEqual([i["name"] for i in result["items"]], ["Egg"])
 
+    def test_zero_macro_named_items_get_estimated(self):
+        parsed = {
+            "items": [
+                {"name": "Grilled chicken breast", "amount": 150, "unit": "g", "calories": 0, "protein": 0, "carbs": 0, "fat": 0},
+            ],
+        }
+        result = nutrition_ai._normalize_parse_result(parsed, "chicken")
+        self.assertEqual(len(result["items"]), 1)
+        item = result["items"][0]
+        self.assertGreater(item["calories"], 0)
+        self.assertGreater(item["protein"], 0)
+        self.assertEqual(item["confidence"], "low")
+        self.assertGreater(result["total"]["calories"], 0)
+
+    def test_atwater_fills_missing_calories_from_macros(self):
+        parsed = {
+            "items": [
+                {"name": "Whey scoop", "calories": None, "protein": 25, "carbs": 3, "fat": 1},
+            ],
+        }
+        result = nutrition_ai._normalize_parse_result(parsed, "shake")
+        self.assertEqual(result["items"][0]["calories"], 25 * 4 + 3 * 4 + 1 * 9)
+
+    def test_legitimate_zero_carbs_preserved(self):
+        parsed = {
+            "items": [
+                {"name": "Chicken breast", "calories": 165, "protein": 31, "carbs": 0, "fat": 4},
+            ],
+        }
+        result = nutrition_ai._normalize_parse_result(parsed, "chicken")
+        self.assertEqual(result["items"][0]["carbs"], 0)
+        self.assertEqual(result["items"][0]["calories"], 165)
+
+    def test_fallback_parse_never_returns_empty_zeros(self):
+        result = nutrition_ai._fallback_parse("chicken and rice")
+        self.assertEqual(result["source"], "fallback")
+        self.assertTrue(result["items"])
+        self.assertGreater(result["total"]["calories"], 0)
+        self.assertGreater(result["protein_g"], 0)
+
+    def test_fallback_parse_splits_multi_food_description(self):
+        result = nutrition_ai._fallback_parse("eggs and oatmeal")
+        self.assertGreaterEqual(len(result["items"]), 1)
+        self.assertGreater(sum(i["calories"] for i in result["items"]), 0)
+
 
 class FdcFoodMappingTests(unittest.TestCase):
     def test_parse_fdc_food_id(self):
@@ -119,6 +164,32 @@ class FdcFoodMappingTests(unittest.TestCase):
         self.assertEqual(item["serving_size_g"], 100.0)
         self.assertEqual(item["serving_size_label"], "100 g")
         self.assertIsNone(item["brand"])
+
+    def test_missing_calories_imputed_from_macros(self):
+        row = {
+            "fdc_id": 99,
+            "description": "Whey protein powder",
+            "calories_per_100g": None,
+            "protein_g_per_100g": 80,
+            "carbs_g_per_100g": 8,
+            "fat_g_per_100g": 4,
+        }
+        item = fdc_foods.serialize_food_row(row)
+        self.assertEqual(item["kcal_per_serving"], 80 * 4 + 8 * 4 + 4 * 9)
+        self.assertFalse(item.get("nutrients_incomplete"))
+
+    def test_fully_empty_nutrients_marked_incomplete(self):
+        row = {
+            "fdc_id": 1,
+            "description": "Mystery powder",
+            "calories_per_100g": None,
+            "protein_g_per_100g": None,
+            "carbs_g_per_100g": None,
+            "fat_g_per_100g": None,
+        }
+        item = fdc_foods.serialize_food_row(row)
+        self.assertTrue(item.get("nutrients_incomplete"))
+        self.assertIsNone(item["kcal_per_serving"])
 
 
 class MealPlanAiTests(unittest.TestCase):
@@ -238,6 +309,24 @@ class MealPlanAiTests(unittest.TestCase):
         self.assertEqual(by_slot["lunch"]["source"], "fitfo_ai")
         # Dinner failed validation, so the fallback template filled it.
         self.assertEqual(by_slot["dinner"]["source"], "fallback_template")
+
+    def test_clean_macros_rejects_zero_when_slot_has_targets(self):
+        spec = {"calories": 600, "protein_g": 45, "carbs_g": 55, "fat_g": 18}
+        cleaned = meal_plan_ai._clean_macros(
+            {"calories": 0, "protein_g": 0, "carbs_g": 0, "fat_g": 0},
+            spec,
+        )
+        self.assertEqual(cleaned["calories"], 600)
+        self.assertEqual(cleaned["protein_g"], 45)
+
+    def test_clean_macros_atwater_when_calories_missing(self):
+        spec = {"calories": 600, "protein_g": 45, "carbs_g": 55, "fat_g": 18}
+        cleaned = meal_plan_ai._clean_macros(
+            {"calories": 0, "protein_g": 40, "carbs_g": 50, "fat_g": 15},
+            spec,
+        )
+        self.assertEqual(cleaned["calories"], 40 * 4 + 50 * 4 + 15 * 9)
+        self.assertEqual(cleaned["protein_g"], 40)
 
 
 if __name__ == "__main__":

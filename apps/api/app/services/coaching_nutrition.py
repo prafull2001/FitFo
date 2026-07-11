@@ -100,6 +100,81 @@ def calorie_delta_for_goal(goal: object) -> int:
     return _GOAL_CALORIE_DELTA.get(str(goal or "").strip().lower(), _DEFAULT_CALORIE_DELTA)
 
 
+# Cut / maintain / bulk anchors used by the coach Diet panel and mobile Goals sheet.
+TIER_CALORIE_DELTA: dict[str, int] = {
+    "cut": -500,
+    "maintain": 0,
+    "bulk": 500,
+}
+VALID_GOAL_TIERS = frozenset(TIER_CALORIE_DELTA)
+
+
+def infer_goal_tier(
+    *,
+    calorie_delta: object = None,
+    target_calories: object = None,
+    maintenance_calories: object = None,
+    goal: object = None,
+) -> str:
+    """Map a calorie delta (or goal string) onto cut / maintain / bulk."""
+    try:
+        if calorie_delta is not None:
+            delta = int(calorie_delta)  # type: ignore[arg-type]
+        elif target_calories is not None and maintenance_calories is not None:
+            delta = int(target_calories) - int(maintenance_calories)  # type: ignore[arg-type]
+        else:
+            delta = calorie_delta_for_goal(goal)
+    except (TypeError, ValueError):
+        delta = calorie_delta_for_goal(goal)
+    if delta <= -300:
+        return "cut"
+    if delta >= 200:
+        return "bulk"
+    return "maintain"
+
+
+def macros_for_calorie_target(
+    calories: int,
+    protein_g: int,
+    weight_lbs: object = 170.0,
+) -> dict[str, int]:
+    """Fill carbs/fat around a calorie + protein target (same heuristic as plan delivery)."""
+    weight_kg = _to_float(weight_lbs, 170.0) / LB_PER_KG
+    fat = int(round(max(45, weight_kg * 0.7)))
+    carbs = int(round(max(80, (calories - protein_g * 4 - fat * 9) / 4)))
+    return {
+        "calories": int(calories),
+        "protein_g": int(protein_g),
+        "carbs_g": carbs,
+        "fat_g": fat,
+    }
+
+
+def recommended_tier_targets(
+    *,
+    maintenance_calories: int,
+    protein_g: int,
+    water_oz: int = 64,
+    steps: int = 8000,
+    weight_lbs: object = 170.0,
+    bmr: int | None = None,
+) -> dict[str, dict[str, object]]:
+    """Cut / maintain / bulk target cards for the Goals sheet."""
+    out: dict[str, dict[str, object]] = {}
+    for tier, delta in TIER_CALORIE_DELTA.items():
+        calories = _round_to_25(maintenance_calories + delta)
+        macros = macros_for_calorie_target(calories, protein_g, weight_lbs)
+        out[tier] = {
+            **macros,
+            "water_oz": int(water_oz),
+            "steps": int(steps),
+            "goal_tier": tier,
+            "maintenance_calories": int(maintenance_calories),
+            "bmr": bmr,
+        }
+    return out
+
+
 def estimate_bmr(weight_lbs: object, height_inches: object, age: object, sex: object) -> float:
     """Mifflin-St Jeor resting metabolic rate in kcal/day."""
     weight_kg = _to_float(weight_lbs, 170.0) / LB_PER_KG
