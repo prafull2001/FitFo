@@ -28,12 +28,15 @@ from app.services.vc_outreach import (
     clear_outreach_cancel,
     create_contact,
     delete_contact,
+    disable_autopilot,
+    enable_autopilot,
     get_outreach_status,
     is_outreach_cancelled,
     load_contacts,
     list_pipeline,
     preview_email,
     request_outreach_cancel,
+    run_autopilot_cycle,
     run_outreach_blast,
     send_test_email,
     update_contact,
@@ -320,7 +323,34 @@ def _run_blast_task(
 @router.post("/cancel", dependencies=[Depends(require_admin_users_access)])
 def vc_outreach_cancel() -> dict[str, Any]:
     request_outreach_cancel()
+    disable_autopilot("cancelled")
     return {"ok": True, "cancel_requested": True}
+
+
+def _run_autopilot_task() -> None:
+    try:
+        run_autopilot_cycle()
+    except Exception:
+        _LOG.exception("VC outreach autopilot run failed")
+
+
+@router.post("/autopilot", dependencies=[Depends(require_admin_users_access)])
+def vc_outreach_autopilot(background_tasks: BackgroundTasks) -> dict[str, Any]:
+    if not email_send.email_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="RESEND_API_KEY is not configured. Emails cannot send.",
+        )
+    status = get_outreach_status()
+    if status.get("autopilot", {}).get("running"):
+        return {"ok": True, "already_running": True, "autopilot": status["autopilot"]}
+
+    if is_outreach_cancelled():
+        clear_outreach_cancel()
+
+    enable_autopilot()
+    background_tasks.add_task(_run_autopilot_task)
+    return {"ok": True, "autopilot": get_outreach_status()["autopilot"]}
 
 
 @router.post("/send", dependencies=[Depends(require_admin_users_access)])

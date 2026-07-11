@@ -343,10 +343,11 @@ def create_checkout_session(
     so the buyer pays inside FitFo's own UI. When embedded=False, returns a
     hosted checkout url for redirect flows.
 
-    When ``trial_end`` (a unix timestamp) is set on a subscription offer, the
-    subscription is created with that trial end so $0 is charged now and Stripe
-    auto-charges the full amount on that date — the presale "reserve now, billed
-    at launch" flow.
+    When ``trial_end`` (a unix timestamp) is set on a subscription offer, checkout
+    runs in ``setup`` mode so Stripe shows "save your card" instead of "X days
+    free". The webhook creates a trialing subscription server-side so the first
+    charge still auto-runs on that date — the presale "reserve now, billed at
+    launch" flow.
 
     Managed Payments (merchant of record) is enabled by default for higher
     approval rates / tax handling. Managed Payments only supports ui_mode
@@ -377,34 +378,57 @@ def create_checkout_session(
     if recurring:
         price_data["recurring"] = recurring
 
-    common: Dict[str, Any] = {
-        "line_items": [{"price_data": price_data, "quantity": 1}],
-        "metadata": dict(metadata),
-        "client_reference_id": metadata.get("offer_id"),
-        "mode": "subscription" if recurring else "payment",
-        # Full billing address is required on every charge. Embedded Checkout
-        # collects it inline. Managed Payments also requires name + billing
-        # address for tax.
-        "billing_address_collection": "required",
-    }
-    if managed_payments_enabled():
-        common["managed_payments"] = {"enabled": True}
+    if trial_end is not None:
+        if not recurring:
+            raise ValueError("trial_end requires a subscription offer")
+        # Setup mode: card on file today, subscription queued server-side so
+        # Checkout does not present the subscription as an "X days free" trial.
+        reserve_meta = dict(metadata)
+        reserve_meta.update(
+            {
+                "trial_end": str(int(trial_end)),
+                "reserve_amount_cents": str(amount),
+                "reserve_currency": offer.get("currency") or "usd",
+                "reserve_interval": recurring.get("interval") or "month",
+                "reserve_product_name": product_data.get("name") or "Coaching",
+            }
+        )
+        common = {
+            "mode": "setup",
+            "metadata": reserve_meta,
+            "billing_address_collection": "required",
+            "custom_text": {
+                "submit": {"message": "Save card · $0 today"},
+            },
+        }
+        if managed_payments_enabled():
+            common["managed_payments"] = {"enabled": True}
+    else:
+        common = {
+            "line_items": [{"price_data": price_data, "quantity": 1}],
+            "metadata": dict(metadata),
+            "client_reference_id": metadata.get("offer_id"),
+            "mode": "subscription" if recurring else "payment",
+            # Full billing address is required on every charge. Embedded Checkout
+            # collects it inline. Managed Payments also requires name + billing
+            # address for tax.
+            "billing_address_collection": "required",
+        }
+        if managed_payments_enabled():
+            common["managed_payments"] = {"enabled": True}
 
-    if recurring:
-        sub_data: Dict[str, Any] = {"metadata": dict(metadata)}
-        if offer_type == "payment_plan":
-            installments = int(offer.get("installment_count") or 0)
-            if installments < 2:
-                raise ValueError("payment_plan offer requires installment_count >= 2")
-            # Stripe has no native "N payments then stop"; we tag the count and
-            # the webhook cancels the subscription once N invoices are paid.
-            sub_data["metadata"]["installment_count"] = str(installments)
-        if trial_end is not None:
-            # Card now, first charge on the launch date. Do not set
-            # payment_method_collection — unsupported with Managed Payments;
-            # Checkout still collects a payment method for the trial.
-            sub_data["trial_end"] = int(trial_end)
-        common["subscription_data"] = sub_data
+        if recurring:
+            sub_data: Dict[str, Any] = {"metadata": dict(metadata)}
+            if offer_type == "payment_plan":
+                installments = int(offer.get("installment_count") or 0)
+                if installments < 2:
+                    raise ValueError(
+                        "payment_plan offer requires installment_count >= 2"
+                    )
+                # Stripe has no native "N payments then stop"; we tag the count and
+                # the webhook cancels the subscription once N invoices are paid.
+                sub_data["metadata"]["installment_count"] = str(installments)
+            common["subscription_data"] = sub_data
 
     if embedded:
         # Managed Payments rejects ui_mode=custom (Checkout Elements). Embedded
@@ -443,10 +467,58 @@ def create_setup_checkout_session(
 ) -> Dict[str, str]:
     """Checkout Session in setup mode — saves a card on file, charges $0 today.
 
-    NOTE: Prefer :func:`create_checkout_session` with a trial subscription for
-    card-on-file / reserve flows (Managed Payments + embedded Checkout).
+    Prefer :func:`create_checkout_session` with ``trial_end`` for presale reserves;
+    it routes to setup mode automatically.
     """
     raise ValueError("setup_checkout_unsupported_use_trial_subscription")
+
+
+def create_presale_reserve_subscription(
+    *,
+    customer_id: str,
+    checkout_session_id: str,
+    trial_end: int,
+    amount_cents: int,
+    currency: str,
+    billing_interval: str,
+    product_name: str,
+    metadata: Mapping[str, str],
+) -> str:
+    """Create a trialing subscription after a presale setup checkout completes.
+
+    The buyer only saw setup Checkout (card on file). This queues billing for
+    ``trial_end`` without exposing Stripe's "X days free" trial headline.
+    """
+    stripe = _stripe()
+    pm_id = ensure_customer_default_payment_method(
+        customer_id,
+        checkout_session_id=checkout_session_id,
+    )
+    if not pm_id:
+        raise ValueError("customer_missing_payment_method")
+
+    product_data: Dict[str, Any] = {"name": product_name}
+    if managed_payments_enabled():
+        product_data["tax_code"] = managed_payments_tax_code()
+
+    params: Dict[str, Any] = {
+        "customer": customer_id,
+        "default_payment_method": pm_id,
+        "trial_end": int(trial_end),
+        "metadata": dict(metadata),
+        "items": [
+            {
+                "price_data": {
+                    "currency": currency,
+                    "unit_amount": int(amount_cents),
+                    "recurring": {"interval": billing_interval},
+                    "product_data": product_data,
+                }
+            }
+        ],
+    }
+    sub = stripe.Subscription.create(**params)
+    return str(sub.id)
 
 
 def checkout_session_value(session: Any, key: str, default: Any = None) -> Any:

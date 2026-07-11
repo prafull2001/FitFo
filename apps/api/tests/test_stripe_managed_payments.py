@@ -56,7 +56,7 @@ def test_create_checkout_session_enables_managed_payments():
     assert kwargs["billing_address_collection"] == "required"
 
 
-def test_create_checkout_session_trial_omits_payment_method_collection():
+def test_create_checkout_session_presale_reserve_uses_setup_mode():
     fake_session = SimpleNamespace(id="cs_test_2", client_secret="sec_2", url=None)
     mock_stripe = MagicMock()
     mock_stripe.checkout.Session.create.return_value = fake_session
@@ -70,15 +70,21 @@ def test_create_checkout_session_trial_omits_payment_method_collection():
             customer_email="buyer@example.com",
             success_url="https://fitfo.app/ok",
             cancel_url="https://fitfo.app/cancel",
-            metadata={"offer_id": "off_2"},
+            metadata={"offer_id": "off_2", "reserve": "true"},
             embedded=True,
             trial_end=1_800_000_000,
         )
 
     kwargs = mock_stripe.checkout.Session.create.call_args.kwargs
     assert kwargs["managed_payments"] == {"enabled": True}
+    assert kwargs["mode"] == "setup"
+    assert kwargs["ui_mode"] == "embedded"
+    assert "line_items" not in kwargs
+    assert "subscription_data" not in kwargs
     assert "payment_method_collection" not in kwargs
-    assert kwargs["subscription_data"]["trial_end"] == 1_800_000_000
+    assert kwargs["metadata"]["trial_end"] == "1800000000"
+    assert kwargs["metadata"]["reserve_amount_cents"] == "9900"
+    assert kwargs["custom_text"]["submit"]["message"] == "Save card · $0 today"
 
 
 def test_create_checkout_session_can_disable_managed_payments():

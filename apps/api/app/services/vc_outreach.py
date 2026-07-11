@@ -14,6 +14,7 @@ import re
 import time
 import uuid
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
@@ -26,9 +27,11 @@ _SENT_LOG_PATH = Path(__file__).resolve().parents[2] / "data" / "vc_outreach_sen
 _SEND_STATE_PATH = Path(__file__).resolve().parents[2] / "data" / "vc_outreach_send_state.json"
 _CANCEL_PATH = Path(__file__).resolve().parents[2] / "data" / "vc_outreach_cancel.flag"
 
+_AUTOPILOT_STATE_PATH = Path(__file__).resolve().parents[2] / "data" / "vc_outreach_autopilot.json"
+
 # Deliverability-first send pacing (override via env on the API).
 DEFAULT_DAILY_CAP = 100
-DEFAULT_BATCH_CAP = 25
+DEFAULT_BATCH_CAP = 100
 DEFAULT_MIN_DELAY_SEC = 45.0
 DEFAULT_MAX_DELAY_SEC = 90.0
 
@@ -36,6 +39,7 @@ DEFAULT_ARR_USD = 115_000
 DEFAULT_ACCOUNTS = 20_000
 DEFAULT_WEEKS_LIVE = 6
 DEFAULT_REPLY_TO = "arjun@fitfo.app"
+OUTREACH_CC = "nirv@fitfo.app"
 ARJUN_SENDER = "Arjun <arjun@fitfo.app>"
 NIRVAAN_SENDER = "Nirv <nirv@fitfo.app>"
 # Rotate outbound across founder inboxes so no single sender burns domain reputation.
@@ -936,14 +940,9 @@ def _sender_signoff(from_email: Optional[str] = None) -> str:
     return "Arjun"
 
 
-def _outreach_bcc(from_email: str) -> Optional[str]:
-    """BCC the other founder so both stay in the loop without Gmail threading CC copies."""
-    addr = _sender_address(from_email)
-    if addr == "arjun@fitfo.app":
-        return "nirv@fitfo.app"
-    if addr == "nirv@fitfo.app":
-        return "arjun@fitfo.app"
-    return DEFAULT_REPLY_TO
+def _outreach_cc() -> str:
+    """CC Nirv on every investor outreach email."""
+    return OUTREACH_CC
 
 
 def request_outreach_cancel() -> None:
@@ -986,7 +985,7 @@ def _send_outreach_email(
         text=text,
         from_email=from_email,
         reply_to=reply_to.strip() or DEFAULT_REPLY_TO,
-        bcc=_outreach_bcc(from_email),
+        cc=_outreach_cc(),
         headers={"X-Entity-Ref-ID": str(uuid.uuid4())},
     )
 
@@ -1026,11 +1025,11 @@ def build_investor_email_html(
     </p>
     <p style="margin:0 0 8px;">Current traction:</p>
     <ul style="margin:0 0 16px;padding-left:22px;">
-      <li style="margin:0 0 6px;"><strong>$100K+ ARR</strong> in ~6 weeks</li>
-      <li style="margin:0 0 6px;"><strong>20K+ users</strong></li>
+      <li style="margin:0 0 6px;"><strong>$150K+ ARR</strong> in ~6 weeks</li>
+      <li style="margin:0 0 6px;"><strong>22K+ users</strong></li>
       <li style="margin:0 0 6px;"><strong>$0 CAC</strong> to date</li>
       <li style="margin:0 0 6px;">Creator-led launches are already converting audiences into paid coaching/programs</li>
-      <li style="margin:0;">Early creator roster has <strong>2M+ combined reach</strong></li>
+      <li style="margin:0;">Early creator roster has <strong>2.7M+ followers</strong></li>
     </ul>
     <p style="margin:0 0 20px;">
       Would love to get you the updated deck and see if it makes sense to talk this week.
@@ -1065,11 +1064,11 @@ def build_investor_email_text(
         f"close quickly so we can stay focused on scaling creator-led coaching, "
         f"improving the AI workout/programming layer, and expanding our creator pipeline.\n\n"
         f"Current traction:\n"
-        f"- $100K+ ARR in ~6 weeks\n"
-        f"- 20K+ users\n"
+        f"- $150K+ ARR in ~6 weeks\n"
+        f"- 22K+ users\n"
         f"- $0 CAC to date\n"
         f"- Creator-led launches are already converting audiences into paid coaching/programs\n"
-        f"- Early creator roster has 2M+ combined reach\n\n"
+        f"- Early creator roster has 2.7M+ followers\n\n"
         f"Would love to get you the updated deck and see if it makes sense to talk this week.\n\n"
         f"Best,\n"
         f"{signoff}\n"
@@ -1145,6 +1144,7 @@ def get_outreach_status() -> dict[str, Any]:
         ),
         "send_plan": get_send_plan_status(),
         "cancel_requested": is_outreach_cancelled(),
+        "autopilot": get_autopilot_status(),
     }
 
 
@@ -1258,3 +1258,179 @@ def run_outreach_blast(
     if result.skipped == 0:
         result.skipped = result.deferred
     return result
+
+
+# ---------------------------------------------------------------------------
+# Autopilot: email every pending investor (100/day), scrape more when the list
+# runs dry, and keep going until everyone has been emailed.
+# ---------------------------------------------------------------------------
+
+_AUTOPILOT_RUNNING_STALE_SEC = 3 * 3600
+
+
+def _load_autopilot_state() -> dict[str, Any]:
+    if not _AUTOPILOT_STATE_PATH.exists():
+        return {"enabled": False}
+    try:
+        data = json.loads(_AUTOPILOT_STATE_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {"enabled": False}
+    except Exception:
+        return {"enabled": False}
+
+
+def _save_autopilot_state(state: dict[str, Any]) -> None:
+    state["updated_at"] = datetime.now(timezone.utc).isoformat()
+    _AUTOPILOT_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    _AUTOPILOT_STATE_PATH.write_text(json.dumps(state, indent=2), encoding="utf-8")
+
+
+def enable_autopilot() -> dict[str, Any]:
+    state = _load_autopilot_state()
+    state.update(
+        {
+            "enabled": True,
+            "running": False,
+            "note": "queued",
+            "finished_reason": None,
+            "sent_total": int(state.get("sent_total") or 0),
+            "scraped_total": int(state.get("scraped_total") or 0),
+        }
+    )
+    _save_autopilot_state(state)
+    return state
+
+
+def disable_autopilot(reason: str = "") -> None:
+    state = _load_autopilot_state()
+    state["enabled"] = False
+    state["running"] = False
+    if reason:
+        state["finished_reason"] = reason
+    state["note"] = reason or "stopped"
+    _save_autopilot_state(state)
+
+
+def get_autopilot_status() -> dict[str, Any]:
+    state = _load_autopilot_state()
+    updated = state.get("updated_at")
+    running = bool(state.get("running"))
+    if running and updated:
+        try:
+            ts = datetime.fromisoformat(str(updated).replace("Z", "+00:00"))
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=timezone.utc)
+            age = (datetime.now(timezone.utc) - ts).total_seconds()
+            if age > _AUTOPILOT_RUNNING_STALE_SEC:
+                running = False
+        except ValueError:
+            running = False
+    return {
+        "enabled": bool(state.get("enabled")),
+        "running": running,
+        "note": state.get("note"),
+        "finished_reason": state.get("finished_reason"),
+        "sent_total": int(state.get("sent_total") or 0),
+        "scraped_total": int(state.get("scraped_total") or 0),
+        "updated_at": updated,
+    }
+
+
+def _autopilot_scrape() -> int:
+    from app.services import apollo_investors
+
+    if not apollo_investors.apollo_configured():
+        return 0
+    added = 0
+    for segment in (SEGMENT_MICRO, SEGMENT_WARM):
+        try:
+            result = apollo_investors.run_apollo_import(
+                limit=100,
+                dry_run=False,
+                mode="general",
+                segment=segment,
+            )
+            added += int(getattr(result, "added", 0) or 0)
+        except Exception:
+            _LOG.exception("autopilot Apollo scrape failed segment=%s", segment)
+    return added
+
+
+def run_autopilot_cycle(*, metrics: Optional[OutreachMetrics] = None) -> None:
+    """Send today's batch (up to daily cap), scrape if empty, repeat until cap."""
+    state = _load_autopilot_state()
+    if not state.get("enabled"):
+        return
+    if is_outreach_cancelled():
+        disable_autopilot("cancelled")
+        return
+
+    state["running"] = True
+    state["note"] = "sending"
+    _save_autopilot_state(state)
+
+    m = metrics or OutreachMetrics()
+    try:
+        while True:
+            state = _load_autopilot_state()
+            if not state.get("enabled"):
+                return
+            if is_outreach_cancelled():
+                disable_autopilot("cancelled")
+                return
+
+            _targets, meta = plan_outreach_send()
+            pending_total = int(meta["pending_total"])
+            remaining_today = int(meta["remaining_today"])
+
+            if pending_total <= 0:
+                state["note"] = "scraping more leads"
+                _save_autopilot_state(state)
+                added = _autopilot_scrape()
+                state = _load_autopilot_state()
+                state["scraped_total"] = int(state.get("scraped_total") or 0) + added
+                _save_autopilot_state(state)
+                if added <= 0:
+                    disable_autopilot("all_done")
+                    return
+                continue
+
+            if remaining_today <= 0:
+                state["running"] = False
+                state["note"] = "daily cap reached — resumes tomorrow"
+                _save_autopilot_state(state)
+                return
+
+            result = run_outreach_blast(
+                metrics=m,
+                dry_run=False,
+                limit=None,
+                skip_already_sent=True,
+                segment=None,
+            )
+            state = _load_autopilot_state()
+            state["sent_total"] = int(state.get("sent_total") or 0) + int(result.sent)
+            state["note"] = f"sent {result.sent} this batch"
+            _save_autopilot_state(state)
+
+            if result.sent <= 0:
+                if remaining_today <= 0 or int(meta.get("deferred") or 0) > 0:
+                    state["running"] = False
+                    state["note"] = "daily cap reached — resumes tomorrow"
+                    _save_autopilot_state(state)
+                return
+    finally:
+        state = _load_autopilot_state()
+        if state.get("enabled"):
+            state["running"] = False
+            _save_autopilot_state(state)
+
+
+def autopilot_tick() -> None:
+    """Scheduler hook: resume autopilot when enabled and not already running."""
+    state = _load_autopilot_state()
+    if not state.get("enabled"):
+        return
+    status = get_autopilot_status()
+    if status.get("running"):
+        return
+    run_autopilot_cycle()

@@ -300,6 +300,38 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
     # charged" marker so activation happens exactly once, race-free.
     is_reserve = str(metadata.get("reserve")) == "true"
 
+    subscription_id = stripe_billing.normalize_stripe_subscription_id(
+        session.get("subscription")
+    )
+    if is_reserve and not subscription_id:
+        customer_id = stripe_billing.normalize_stripe_customer_id(session.get("customer"))
+        trial_end_raw = metadata.get("trial_end")
+        amount_raw = metadata.get("reserve_amount_cents")
+        if customer_id and trial_end_raw and amount_raw:
+            try:
+                subscription_id = stripe_billing.create_presale_reserve_subscription(
+                    customer_id=customer_id,
+                    checkout_session_id=str(session.get("id") or ""),
+                    trial_end=int(trial_end_raw),
+                    amount_cents=int(amount_raw),
+                    currency=str(metadata.get("reserve_currency") or "usd"),
+                    billing_interval=str(metadata.get("reserve_interval") or "month"),
+                    product_name=str(metadata.get("reserve_product_name") or "Coaching"),
+                    metadata=metadata,
+                )
+            except Exception as exc:  # noqa: BLE001
+                _LOG.exception(
+                    "presale reserve subscription create failed session=%s: %s",
+                    session.get("id"),
+                    exc,
+                )
+        else:
+            _LOG.warning(
+                "presale reserve missing billing fields session=%s customer=%s",
+                session.get("id"),
+                customer_id,
+            )
+
     # Email is captured for receipts/support only — it is NOT the link key.
     # The buyer attaches their FitFo profile later via the claim code.
     email = (
@@ -334,9 +366,7 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
         "stripe_customer_id": stripe_billing.normalize_stripe_customer_id(
             session.get("customer")
         ),
-        "stripe_subscription_id": stripe_billing.normalize_stripe_subscription_id(
-            session.get("subscription")
-        ),
+        "stripe_subscription_id": subscription_id,
         "stripe_checkout_session_id": session_id,
         "granted_at": None if is_reserve else now,
         "revoked_at": None,
@@ -380,8 +410,12 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
             coaching_emails.send_reservation_confirmation(
                 buyer_email=payload["email"],
                 coach_id=coach_id,
-                amount_cents=int(session.get("amount_total") or 0),
-                currency=str(session.get("currency") or "usd"),
+                amount_cents=int(
+                    metadata.get("reserve_amount_cents")
+                    or session.get("amount_total")
+                    or 0
+                ),
+                currency=str(metadata.get("reserve_currency") or session.get("currency") or "usd"),
                 launch_at=str(metadata.get("launch_at") or "") or None,
             )
         return

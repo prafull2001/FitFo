@@ -15,10 +15,10 @@ import {
 /**
  * Stripe Embedded Checkout for coaching sales.
  *
- * Backend creates the session with ui_mode=embedded (required for Managed
- * Payments — custom/Checkout Elements is not supported). The session still
- * completes as checkout.session.completed, so webhook / claim-code flow is
- * unchanged.
+ * Backend creates the session with ui_mode=embedded. Presale reserves use setup
+ * mode (card on file) so Stripe does not show an "X days free" trial headline.
+ * Sessions still complete as checkout.session.completed, so webhook / claim-code
+ * flow is unchanged.
  */
 export function CoachingCheckoutForm({
   clientSecret,

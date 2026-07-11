@@ -25,16 +25,21 @@ def _db():
 def _reserve_session():
     return {
         "id": "cs_reserve_1",
+        "mode": "setup",
         "payment_status": "no_payment_required",
-        "amount_total": 9900,
+        "amount_total": 0,
         "currency": "usd",
         "customer": "cus_1",
-        "subscription": "sub_1",
         "customer_details": {"email": "buyer@example.com"},
         "metadata": {
             "coach_id": "coach-1",
             "reserve": "true",
             "launch_at": "2026-07-01T00:00:00+00:00",
+            "trial_end": "1782864000",
+            "reserve_amount_cents": "9900",
+            "reserve_currency": "usd",
+            "reserve_interval": "month",
+            "reserve_product_name": "Coaching",
         },
     }
 
@@ -54,6 +59,10 @@ class PresaleReserveWebhookTests(unittest.TestCase):
             patch(
                 "app.services.coaching_webhook_handlers._record_transaction",
                 self.record_txn,
+            ),
+            patch(
+                "app.services.coaching_webhook_handlers.stripe_billing.create_presale_reserve_subscription",
+                return_value="sub_1",
             ),
         ]
         for p in self._patches:

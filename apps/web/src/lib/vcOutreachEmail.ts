@@ -69,11 +69,11 @@ export function buildOutreachEmailHtml(
     </p>
     <p style="margin:0 0 8px;">Current traction:</p>
     <ul style="margin:0 0 16px;padding-left:22px;">
-      <li style="margin:0 0 6px;"><strong>$100K+ ARR</strong> in ~6 weeks</li>
-      <li style="margin:0 0 6px;"><strong>20K+ users</strong></li>
+      <li style="margin:0 0 6px;"><strong>$150K+ ARR</strong> in ~6 weeks</li>
+      <li style="margin:0 0 6px;"><strong>22K+ users</strong></li>
       <li style="margin:0 0 6px;"><strong>$0 CAC</strong> to date</li>
       <li style="margin:0 0 6px;">Creator-led launches are already converting audiences into paid coaching/programs</li>
-      <li style="margin:0;">Early creator roster has <strong>2M+ combined reach</strong></li>
+      <li style="margin:0;">Early creator roster has <strong>2.7M+ followers</strong></li>
     </ul>
     <p style="margin:0 0 20px;">
       Would love to get you the updated deck and see if it makes sense to talk this week.

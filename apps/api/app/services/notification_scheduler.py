@@ -244,6 +244,15 @@ def fire_trial_converted_confirmations() -> int:
 _scheduler: Any = None  # type: BackgroundScheduler | None
 
 
+def _vc_outreach_autopilot_tick() -> None:
+    try:
+        from app.services.vc_outreach import autopilot_tick
+
+        autopilot_tick()
+    except Exception:
+        _LOG.exception("VC outreach autopilot tick failed")
+
+
 def start_scheduler() -> None:
     """Start the APScheduler background scheduler. Idempotent."""
     global _scheduler
@@ -313,12 +322,21 @@ def start_scheduler() -> None:
         coalesce=True,
         misfire_grace_time=300,
     )
+    sched.add_job(
+        _vc_outreach_autopilot_tick,
+        trigger="interval",
+        minutes=30,
+        id="vc_outreach_autopilot",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=600,
+    )
     sched.start()
     _scheduler = sched
     _LOG.info(
         "notification scheduler started "
         "(pre_charge=15m, converted=5m, plans=5m, engagement=30m, "
-        "sms_nudge=30m, launch_calendar=15m)"
+        "sms_nudge=30m, launch_calendar=15m, vc_outreach_autopilot=30m)"
     )
 
 

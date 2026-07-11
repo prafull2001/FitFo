@@ -45,7 +45,7 @@ class VcOutreachTests(unittest.TestCase):
         self.assertIn(_LOGO_URL, html)
         self.assertIn("https://fitfo.app", html)
         self.assertIn("$500K commitment", html)
-        self.assertIn("$100K+ ARR", html)
+        self.assertIn("$150K+ ARR", html)
         self.assertNotIn("\u2014", html)
 
     def test_email_text_matches_meeting_copy(self):
@@ -58,10 +58,10 @@ class VcOutreachTests(unittest.TestCase):
         self.assertIn("$500K commitment", text)
         self.assertIn("$2M pre-seed", text)
         self.assertIn("$1.5M remaining", text)
-        self.assertIn("$100K+ ARR", text)
-        self.assertIn("20K+ users", text)
+        self.assertIn("$150K+ ARR", text)
+        self.assertIn("22K+ users", text)
         self.assertIn("$0 CAC to date", text)
-        self.assertIn("2M+ combined reach", text)
+        self.assertIn("2.7M+ followers", text)
         self.assertIn("updated deck", text)
         self.assertIn("fitfo.app\n", text)
         self.assertNotIn("Just reply to this email", text)
@@ -107,7 +107,7 @@ class VcOutreachTests(unittest.TestCase):
         self.assertNotIn("\u2014", subject)
         self.assertIn("FitFo update:", subject)
 
-    def test_send_outreach_email_bccs_other_founder_with_thread_breaker(self):
+    def test_send_outreach_email_ccs_nirv(self):
         with unittest.mock.patch("app.services.vc_outreach.email_send.send_email") as send:
             vo._send_outreach_email(
                 to="investor@example.com",
@@ -120,12 +120,11 @@ class VcOutreachTests(unittest.TestCase):
         send.assert_called_once()
         kwargs = send.call_args.kwargs
         self.assertEqual(kwargs["to"], "investor@example.com")
-        self.assertEqual(kwargs["subject"], "FitFo intro - Alex")
         self.assertEqual(kwargs["from_email"], vo.NIRVAAN_SENDER)
         self.assertEqual(kwargs["reply_to"], "arjun@fitfo.app")
-        self.assertEqual(kwargs["bcc"], "arjun@fitfo.app")
+        self.assertEqual(kwargs["cc"], "nirv@fitfo.app")
+        self.assertNotIn("bcc", kwargs)
         self.assertIn("X-Entity-Ref-ID", kwargs["headers"])
-        self.assertTrue(kwargs["headers"]["X-Entity-Ref-ID"])
 
     def test_pick_sender_alternates_between_arjun_and_nirvaan(self):
         cfg = vo._send_config()
@@ -587,6 +586,35 @@ class ReplyTrackingTests(unittest.TestCase):
         self.assertIsNone(
             vo.record_inbound_reply(from_address="arjun@fitfo.app", subject="Fwd")
         )
+
+
+class AutopilotTests(unittest.TestCase):
+    def setUp(self):
+        self._tmpdir = tempfile.TemporaryDirectory()
+        autopilot_path = Path(self._tmpdir.name) / "vc_outreach_autopilot.json"
+        self._patches = [
+            unittest.mock.patch.object(vo, "_AUTOPILOT_STATE_PATH", autopilot_path),
+        ]
+        for p in self._patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self._patches:
+            p.stop()
+        self._tmpdir.cleanup()
+
+    def test_enable_and_status(self):
+        vo.enable_autopilot()
+        status = vo.get_autopilot_status()
+        self.assertTrue(status["enabled"])
+        self.assertFalse(status["running"])
+
+    def test_disable_sets_reason(self):
+        vo.enable_autopilot()
+        vo.disable_autopilot("cancelled")
+        status = vo.get_autopilot_status()
+        self.assertFalse(status["enabled"])
+        self.assertEqual(status["finished_reason"], "cancelled")
 
 
 if __name__ == "__main__":

@@ -599,7 +599,7 @@ export default function AdminVcOutreachPage() {
                   /day. When the list runs dry it scrapes more from Apollo (Track A:
                   micro / pre-seed funds for $250K–$750K checks; Track B: strategic
                   angels and operators for $25K–$100K checks) and keeps going every day
-                  until everyone is emailed. No CC. Use Preview to send one [TEST]
+                  until everyone is emailed. CCs nirv@fitfo.app. Use Preview to send one [TEST]
                   email to {PREVIEW_INBOX} before starting autopilot.
                 </p>
               </div>
