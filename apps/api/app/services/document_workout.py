@@ -99,12 +99,19 @@ async def extract_text_from_images(images: Sequence[tuple[bytes, str]]) -> str:
         return ""
 
     prompt = (
-        "Extract the full workout from this image as plain text."
+        "Extract the full workout from this image as plain text. Start with the "
+        "workout's title/heading if one is shown (e.g. the screen title, day or "
+        "session name like \"Anterior\", \"Posterior\", \"Push\", \"Day 1\"), "
+        "then list its exercises."
         if len(image_blocks) == 1
         else (
-            "Extract the full workout from these images as plain text. "
-            "The images are pages/parts of the same workout — read them in order "
-            "and combine into one continuous workout."
+            "Extract the full workout from these images as plain text. Read them "
+            "in order. Each image may be a separate training day/session — for "
+            "each one, first write its title/heading if shown (e.g. the screen "
+            "title or day/session name like \"Anterior\", \"Posterior\", "
+            "\"Push\", \"Day 1\"), then its exercises. Keep distinct "
+            "sessions/days separate; only merge images that are clearly pages of "
+            "the same single workout."
         )
     )
     payload = {
@@ -114,9 +121,11 @@ async def extract_text_from_images(images: Sequence[tuple[bytes, str]]) -> str:
                 "role": "system",
                 "content": (
                     "You extract workout plans from photos and screenshots. "
-                    "Return only the workout text you can read — exercise names, "
-                    "sets, reps, rest, and notes. Preserve list structure. "
-                    "No commentary."
+                    "Return only the workout text you can read — the day/session "
+                    "title or heading (including a screen/header title such as "
+                    "\"Anterior\" or \"Posterior\"), then exercise names, sets, "
+                    "reps, rest, and notes. Preserve list structure and keep each "
+                    "session's title attached to its exercises. No commentary."
                 ),
             },
             {
