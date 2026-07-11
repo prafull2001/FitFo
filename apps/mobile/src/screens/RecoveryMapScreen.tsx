@@ -21,11 +21,9 @@ import Body, {
 } from "react-native-body-highlighter";
 
 import { CustomProgramBuilderModal } from "../components/CustomProgramBuilderModal";
-import { ProBadge, ProLock } from "../components/ProLock";
-import { PersonalizedRecoveryTipsSheet } from "../components/workout/PersonalizedRecoveryTipsSheet";
+import { ProLock } from "../components/ProLock";
 import { useEntitlements } from "../context/EntitlementsContext";
 import { getProPitch } from "../lib/fitfoProContent";
-import { buildPersonalizedRecoveryPlan } from "../lib/workoutRecoveryTips";
 import {
   formatProgramScheduleLabel,
   getProgramSplitLabel,
@@ -138,7 +136,6 @@ export function RecoveryMapScreen({
   const accent = theme.colors.primary;
   const { isPro, promptUpgrade } = useEntitlements();
   const proPitch = useMemo(() => getProPitch("recovery"), []);
-  const recoveryTipsPitch = useMemo(() => getProPitch("recovery_tips"), []);
   const { width: screenWidth } = useWindowDimensions();
   const isDark = theme.mode === "dark";
 
@@ -155,7 +152,6 @@ export function RecoveryMapScreen({
   const [recoveryOverrides, setRecoveryOverrides] = useState<RecoveryOverrideEvent[]>([]);
   const [statePickerMuscle, setStatePickerMuscle] = useState<RecoveryMuscle | null>(null);
   const [isDemandStatusModalOpen, setIsDemandStatusModalOpen] = useState(false);
-  const [isPersonalizedRecoveryVisible, setIsPersonalizedRecoveryVisible] = useState(false);
 
   useEffect(() => {
     const interval = setInterval(() => setNow(Date.now()), TICK_MS);
@@ -264,16 +260,6 @@ export function RecoveryMapScreen({
     }
     return next;
   }, [completedWorkouts, now, recoveryOverrides]);
-
-  const personalizedRecoveryPlan = useMemo(
-    () =>
-      buildPersonalizedRecoveryPlan({
-        profile,
-        completedWorkouts,
-        recoveryMap,
-      }),
-    [completedWorkouts, profile, recoveryMap],
-  );
 
   // Each body part can take one color; if a muscle maps to multiple slugs
   // (e.g. back = upper-back + lower-back + trapezius), we paint all of them
@@ -557,68 +543,6 @@ export function RecoveryMapScreen({
         />
       ) : null}
       </ProLock>
-
-      <View style={styles.tipsSection}>
-        <View style={styles.tipsHeaderRow}>
-          <View style={styles.tipsHeaderCopy}>
-            <Text style={styles.tipsEyebrow}>RECOVERY TIPS</Text>
-            <Text style={styles.tipsTitle}>{personalizedRecoveryPlan.headline}</Text>
-          </View>
-          {!isPro ? <ProBadge themeMode={themeMode} /> : null}
-        </View>
-
-        <ProLock
-          locked={!isPro}
-          minHeight={220}
-          onUnlock={() => promptUpgrade("recovery_tips")}
-          subtitle={recoveryTipsPitch.subtitle}
-          themeMode={themeMode}
-          title={recoveryTipsPitch.title}
-        >
-          <View style={styles.tipsPreviewCard}>
-            <Text style={styles.tipsPreviewSummary}>{personalizedRecoveryPlan.summary}</Text>
-            {personalizedRecoveryPlan.insights.slice(0, 2).map((insight) => (
-              <View key={insight.id} style={styles.tipsPreviewRow}>
-                <Ionicons color={accent} name="sparkles" size={15} />
-                <View style={styles.tipsPreviewCopy}>
-                  <Text style={styles.tipsPreviewLabel}>{insight.title}</Text>
-                  <Text style={styles.tipsPreviewBody}>{insight.body}</Text>
-                </View>
-              </View>
-            ))}
-            {personalizedRecoveryPlan.tips.slice(0, 2).map((tip) => (
-              <View key={tip.id} style={styles.tipsPreviewRow}>
-                <Ionicons color={accent} name="checkmark-circle-outline" size={15} />
-                <View style={styles.tipsPreviewCopy}>
-                  <Text style={styles.tipsPreviewLabel}>{tip.title}</Text>
-                  <Text style={styles.tipsPreviewBody}>{tip.body}</Text>
-                </View>
-              </View>
-            ))}
-          </View>
-        </ProLock>
-
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setIsPersonalizedRecoveryVisible(true)}
-          style={({ pressed }) => [
-            styles.tipsOpenButton,
-            pressed ? styles.pressed : null,
-          ]}
-        >
-          <Text style={styles.tipsOpenButtonText}>See all recovery tips</Text>
-          <Ionicons color={accent} name="chevron-forward" size={16} />
-        </Pressable>
-      </View>
-
-      <PersonalizedRecoveryTipsSheet
-        isPro={isPro}
-        onClose={() => setIsPersonalizedRecoveryVisible(false)}
-        onPromptUpgrade={() => promptUpgrade("recovery_tips")}
-        plan={personalizedRecoveryPlan}
-        themeMode={themeMode}
-        visible={isPersonalizedRecoveryVisible}
-      />
 
       {profile ? (
         <CustomProgramBuilderModal
@@ -1387,89 +1311,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     content: {
       paddingHorizontal: 20,
       gap: 8,
-    },
-    tipsSection: {
-      marginTop: 8,
-      gap: 10,
-    },
-    tipsHeaderRow: {
-      flexDirection: "row",
-      alignItems: "flex-start",
-      justifyContent: "space-between",
-      gap: 12,
-      paddingHorizontal: 2,
-    },
-    tipsHeaderCopy: {
-      flex: 1,
-      gap: 4,
-    },
-    tipsEyebrow: {
-      color: theme.colors.primary,
-      fontSize: 11,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      letterSpacing: 1,
-    },
-    tipsTitle: {
-      color: theme.colors.textPrimary,
-      fontSize: 20,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      letterSpacing: -0.3,
-    },
-    tipsPreviewCard: {
-      borderRadius: 16,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      backgroundColor: theme.colors.surface,
-      padding: 14,
-      gap: 10,
-    },
-    tipsPreviewSummary: {
-      color: theme.colors.textSecondary,
-      fontSize: 13,
-      lineHeight: 18,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-    },
-    tipsPreviewRow: {
-      flexDirection: "row",
-      gap: 10,
-    },
-    tipsPreviewCopy: {
-      flex: 1,
-      gap: 2,
-    },
-    tipsPreviewLabel: {
-      color: theme.colors.textPrimary,
-      fontSize: 14,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-    },
-    tipsPreviewBody: {
-      color: theme.colors.textSecondary,
-      fontSize: 12,
-      lineHeight: 17,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-    },
-    tipsOpenButton: {
-      minHeight: 48,
-      borderRadius: 14,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      backgroundColor: theme.colors.surface,
-      paddingHorizontal: 14,
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      ...theme.shadows.card,
-    },
-    tipsOpenButtonText: {
-      color: theme.colors.textPrimary,
-      fontSize: 14,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
     },
     headerRow: {
       flexDirection: "row",
