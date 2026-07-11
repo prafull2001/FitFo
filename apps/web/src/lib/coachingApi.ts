@@ -2472,6 +2472,35 @@ export function generateClientNutritionPlan(
   );
 }
 
+export interface NutritionAiEditInput {
+  instruction: string;
+  nutrition_markdown: string;
+  nutrition_plan?: Record<string, unknown> | null;
+}
+
+export interface NutritionAiEditPreview {
+  summary: string;
+  proposed_markdown: string;
+  proposed_plan?: Record<string, unknown> | null;
+  warnings: string[];
+  model?: string | null;
+}
+
+export function previewNutritionAiEdit(
+  clientId: string,
+  input: NutritionAiEditInput,
+): Promise<NutritionAiEditPreview> {
+  return request<NutritionAiEditPreview>(
+    `/clients/${encodeURIComponent(clientId)}/nutrition/ai-edit/preview`,
+    {
+      auth: "coach",
+      method: "POST",
+      body: { client_id: clientId, ...input },
+      timeoutMs: AI_REQUEST_TIMEOUT_MS,
+    },
+  );
+}
+
 export function updateClientNutritionPlan(
   clientId: string,
   patch: ClientNutritionPlanPatch,
@@ -2652,7 +2681,10 @@ export interface ClientNutritionPlan {
   meal_plan: Record<string, unknown> | null;
   status: ClientNutritionStatus;
   constraints: Record<string, unknown>;
+  enrichment_status?: NutritionEnrichmentStatus;
 }
+
+export type NutritionEnrichmentStatus = "none" | "ready" | "running" | "completed";
 
 export interface ClientNutritionPlanPatch {
   nutrition_markdown?: string;

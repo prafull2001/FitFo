@@ -179,6 +179,15 @@ class ClientNutritionPlanPatch(BaseModel):
     meals_per_day: Optional[int] = Field(default=None, ge=1, le=8)
 
 
+class NutritionAiEditRequest(BaseModel):
+    """Natural-language edit against a client's nutrition plan (preview only)."""
+
+    client_id: str = Field(..., min_length=1, max_length=64)
+    instruction: str = Field(..., min_length=1, max_length=4000)
+    nutrition_markdown: str = Field(..., min_length=1, max_length=50000)
+    nutrition_plan: Optional[Dict[str, Any]] = None
+
+
 class ClientMessageRequest(BaseModel):
     content: str = Field(..., min_length=1, max_length=4000)
 
@@ -2174,13 +2183,20 @@ def patch_client_nutrition_diet(
 @router.get("/clients/{client_id}/nutrition/plan")
 def get_client_nutrition_plan(
     client_id: str,
+    background_tasks: BackgroundTasks,
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
     """Full nutrition plan for coach authoring (macros, markdown, weekly recipes)."""
     if not coaching_chat._coach_owns_client(str(coach["id"]), client_id):
         raise HTTPException(status_code=404, detail="client_not_found")
     try:
-        return {"plan": coaching_nutrition_service.get_client_nutrition_plan(client_id)}
+        plan = coaching_nutrition_service.get_client_nutrition_plan(client_id)
+        if coaching_nutrition_service.maybe_enqueue_nutrition_enrichment(client_id):
+            background_tasks.add_task(
+                coaching_nutrition_service.run_nutrition_llm_enrichment, client_id
+            )
+            plan["enrichment_status"] = "running"
+        return {"plan": plan}
     except LookupError:
         raise HTTPException(status_code=404, detail="client_not_found")
     except SupabaseNotConfiguredError as exc:
@@ -2192,13 +2208,20 @@ def get_client_nutrition_plan(
 @router.post("/clients/{client_id}/nutrition/generate-plan")
 def generate_client_nutrition_plan(
     client_id: str,
+    background_tasks: BackgroundTasks,
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
-    """Generate macro targets + markdown guidance from the client's intake."""
+    """Ensure intake-based draft exists and queue LLM enrichment in the background."""
     if not coaching_chat._coach_owns_client(str(coach["id"]), client_id):
         raise HTTPException(status_code=404, detail="client_not_found")
     try:
-        return {"plan": coaching_nutrition_service.generate_client_nutrition_plan(client_id)}
+        plan = coaching_nutrition_service.generate_client_nutrition_plan(client_id)
+        if coaching_nutrition_service.maybe_enqueue_nutrition_enrichment(client_id):
+            background_tasks.add_task(
+                coaching_nutrition_service.run_nutrition_llm_enrichment, client_id
+            )
+            plan["enrichment_status"] = "running"
+        return {"plan": plan}
     except LookupError:
         raise HTTPException(status_code=404, detail="client_not_found")
     except SupabaseNotConfiguredError as exc:
@@ -2232,6 +2255,35 @@ def patch_client_nutrition_plan(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not update nutrition plan: {exc}") from exc
+
+
+@router.post("/clients/{client_id}/nutrition/ai-edit/preview")
+async def preview_nutrition_ai_edit(
+    client_id: str,
+    body: NutritionAiEditRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Preview a natural-language edit to nutrition guidance (no writes)."""
+    if str(body.client_id) != str(client_id):
+        raise HTTPException(status_code=400, detail="client_id_mismatch")
+    if not coaching_chat._coach_owns_client(str(coach["id"]), client_id):
+        raise HTTPException(status_code=404, detail="client_not_found")
+    client_context: Optional[str] = None
+    deep = coaching_cohort.get_client_deep_dive(coach, client_id)
+    if deep is not None:
+        client_context = coaching_program_ai.format_client_context(deep)
+    try:
+        return await coaching_nutrition_service.preview_nutrition_ai_edit(
+            client_id=client_id,
+            instruction=body.instruction,
+            nutrition_markdown=body.nutrition_markdown,
+            nutrition_plan=body.nutrition_plan or {},
+            client_context=client_context,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not preview nutrition edit: {exc}") from exc
 
 
 @router.post("/clients/{client_id}/nutrition/generate-meal-plan")

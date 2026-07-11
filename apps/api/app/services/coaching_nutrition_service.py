@@ -12,11 +12,16 @@ work end-to-end **without** the external fitfo-planner service deployed:
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
+import os
 from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Mapping, Optional
 
-from app.services import coaching_plan_delivery, fdc_foods, fitfo_planner, meal_plan_ai
+import httpx
+
+from app.services import coaching_plan_delivery, fdc_foods, fitfo_planner, meal_plan_ai, openai_retry
 from app.services import coaching_nutrition as nutrition_math
 from app.services.coaching_db import get_coaching_supabase
 from app.data.nutrition_staples import NUTRITION_STAPLES
@@ -27,6 +32,11 @@ _LOG = logging.getLogger(__name__)
 _MEAL_PLAN_OPT_INS = frozenset({"nutrition_plan"})
 _DEFAULT_MEALS_PER_DAY = 3
 _DEFAULT_STEPS = 8000
+_OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions"
+_NUTRITION_LLM_SOURCES = frozenset({"llm", "coach", "manual"})
+_ENRICHMENT_ELIGIBLE_SOURCES = frozenset(
+    {"", "auto", "draft_fallback", "fitfo_planner", "fitfo_safe_fallback"}
+)
 
 _SLOT_TEMPLATES: Dict[int, List[str]] = {
     1: ["dinner"],
@@ -460,7 +470,16 @@ def update_targets(
                         payload[key] = value
 
     resolved_source = source or patch.get("source")
-    if resolved_source in {"auto", "manual", "coach"}:
+    if resolved_source in {
+        "auto",
+        "manual",
+        "coach",
+        "draft_fallback",
+        "llm_generating",
+        "llm",
+        "fitfo_planner",
+        "fitfo_safe_fallback",
+    }:
         payload["source"] = resolved_source
     elif any(
         key in patch and patch[key] is not None
@@ -1070,13 +1089,207 @@ def _nutrition_plan_payload_from_row(row: Mapping[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _enrichment_status(row: Optional[Mapping[str, Any]]) -> str:
+    """Coach UI status for background LLM enrichment of nutrition markdown."""
+    if not row:
+        return "none"
+    source = str(row.get("source") or "").strip().lower()
+    if source == "llm_generating":
+        return "running"
+    if source == "llm" and str(row.get("nutrition_markdown") or "").strip():
+        return "completed"
+    if str(row.get("nutrition_markdown") or "").strip():
+        return "ready"
+    return "none"
+
+
+def ensure_nutrition_draft(client_id: str) -> Dict[str, Any]:
+    """Ensure macros + intake-based markdown exist before the coach opens the editor."""
+    client = _client_by_id(client_id)
+    if not client:
+        raise LookupError("client_not_found")
+    ensure_targets(client_id, client=client)
+    row = _read_targets_row(client_id) or {}
+    markdown = str(row.get("nutrition_markdown") or "").strip()
+    if markdown:
+        return row
+
+    snapshot = coaching_plan_delivery.build_snapshot_for_client(client_id)
+    nutrition_plan, nutrition_markdown = coaching_plan_delivery._nutrition_fallback(snapshot)
+    patch = {
+        key: nutrition_plan.get(key)
+        for key in ("calories", "protein_g", "carbs_g", "fat_g", "water_oz", "steps", "meals_per_day")
+        if nutrition_plan.get(key) is not None
+    }
+    patch["nutrition_markdown"] = nutrition_markdown
+    return update_targets(client_id, patch, source="draft_fallback")
+
+
+def should_queue_nutrition_enrichment(row: Optional[Mapping[str, Any]]) -> bool:
+    if not row:
+        return False
+    source = str(row.get("source") or "").strip().lower()
+    if source in _NUTRITION_LLM_SOURCES or source == "llm_generating":
+        return False
+    if source not in _ENRICHMENT_ELIGIBLE_SOURCES:
+        return False
+    return bool(str(row.get("nutrition_markdown") or "").strip())
+
+
+def try_start_nutrition_enrichment(client_id: str) -> bool:
+    """Claim a background LLM enrichment slot (idempotent across duplicate GETs)."""
+    row = _read_targets_row(client_id) or {}
+    if not should_queue_nutrition_enrichment(row):
+        return False
+    source = str(row.get("source") or "").strip().lower() or "auto"
+    now = datetime.now(timezone.utc).isoformat()
+    res = (
+        get_coaching_supabase()
+        .table("coaching_nutrition_targets")
+        .update({"source": "llm_generating", "updated_at": now})
+        .eq("client_id", client_id)
+        .eq("source", source)
+        .execute()
+    )
+    return bool(res.data)
+
+
+def run_nutrition_llm_enrichment(client_id: str) -> None:
+    """Background task: replace the intake draft with an LLM-authored nutrition plan."""
+    row = _read_targets_row(client_id) or {}
+    source = str(row.get("source") or "").strip().lower()
+    if source in _NUTRITION_LLM_SOURCES:
+        return
+    if source != "llm_generating" and not try_start_nutrition_enrichment(client_id):
+        return
+    try:
+        snapshot = coaching_plan_delivery.build_snapshot_for_client(client_id)
+        nutrition_plan, nutrition_markdown = coaching_plan_delivery.generate_nutrition_plan(snapshot)
+        patch = {
+            key: nutrition_plan.get(key)
+            for key in ("calories", "protein_g", "carbs_g", "fat_g", "water_oz", "steps", "meals_per_day")
+            if nutrition_plan.get(key) is not None
+        }
+        patch["nutrition_markdown"] = nutrition_markdown.strip()
+        update_targets(client_id, patch, source="llm")
+    except Exception as exc:  # noqa: BLE001 - keep the intake draft on failure
+        _LOG.warning("nutrition LLM enrichment failed for %s: %s", client_id, exc)
+        try:
+            update_targets(client_id, {"source": "draft_fallback"}, source="draft_fallback")
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _nutrition_model() -> str:
+    return (os.environ.get("COACHING_NUTRITION_MODEL") or "gpt-4.1-mini").strip()
+
+
+async def preview_nutrition_ai_edit(
+    *,
+    client_id: str,
+    instruction: str,
+    nutrition_markdown: str,
+    nutrition_plan: Mapping[str, Any],
+    client_context: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Preview a natural-language edit to nutrition guidance (no writes)."""
+    api_key = (os.environ.get("OPENAI_API_KEY") or "").strip()
+    if not api_key:
+        raise RuntimeError("OPENAI_API_KEY is not configured")
+
+    safe_context = (client_context or "").strip()[:12_000]
+    safe_plan = json.dumps(dict(nutrition_plan), ensure_ascii=False)[:4_000]
+    safe_markdown = nutrition_markdown.strip()[:30_000]
+    payload = {
+        "model": _nutrition_model(),
+        "temperature": 0.35,
+        "response_format": {"type": "json_object"},
+        "messages": [
+            {
+                "role": "system",
+                "content": (
+                    "You edit fitness nutrition plans for FitFo coaches. Apply ONLY the coach's "
+                    "requested change to the existing markdown plan. Respect food restrictions in "
+                    "client context. Do not diagnose, prescribe treatment, or promise outcomes. "
+                    "Return JSON only with keys: summary (string, 1-2 sentences), "
+                    "nutrition_markdown (full updated markdown), nutrition_plan (object with any "
+                    "changed macro keys among calories, protein_g, carbs_g, fat_g, water_oz, "
+                    "steps, meals_per_day — omit unchanged keys), warnings (string array, may be empty)."
+                ),
+            },
+            {
+                "role": "user",
+                "content": (
+                    f"Client id: {client_id}\n"
+                    f"Client context:\n{safe_context or '(none)'}\n\n"
+                    f"Current macros: {safe_plan}\n\n"
+                    f"Current nutrition plan markdown:\n{safe_markdown}\n\n"
+                    f"Coach instruction:\n{instruction.strip()}"
+                ),
+            },
+        ],
+    }
+    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    async with httpx.AsyncClient(timeout=60.0) as client:
+        response = await openai_retry.post_with_retries(
+            lambda: client.post(_OPENAI_CHAT_URL, headers=headers, json=payload),
+            log_label="nutrition_ai_edit",
+            max_attempts=3,
+        )
+    if response.status_code >= 400:
+        raise RuntimeError(f"OpenAI nutrition edit failed ({response.status_code})")
+    content = (
+        ((response.json().get("choices") or [{}])[0].get("message") or {}).get("content")
+    )
+    if not isinstance(content, str) or not content.strip():
+        raise RuntimeError("OpenAI nutrition edit returned no content")
+    parsed = json.loads(content)
+    if not isinstance(parsed, dict):
+        raise RuntimeError("OpenAI nutrition edit returned invalid JSON")
+
+    proposed_markdown = str(parsed.get("nutrition_markdown") or "").strip()
+    if not proposed_markdown:
+        raise RuntimeError("OpenAI nutrition edit returned empty markdown")
+
+    proposed_plan: Dict[str, Any] = {}
+    raw_plan = parsed.get("nutrition_plan")
+    if isinstance(raw_plan, Mapping):
+        for key in ("calories", "protein_g", "carbs_g", "fat_g", "water_oz", "steps", "meals_per_day"):
+            if raw_plan.get(key) is not None:
+                proposed_plan[key] = raw_plan.get(key)
+
+    warnings = parsed.get("warnings")
+    if not isinstance(warnings, list):
+        warnings = []
+    warnings = [str(w).strip() for w in warnings if str(w).strip()]
+
+    return {
+        "summary": str(parsed.get("summary") or "Updated the nutrition plan.").strip(),
+        "proposed_markdown": proposed_markdown,
+        "proposed_plan": proposed_plan or None,
+        "warnings": warnings,
+        "model": _nutrition_model(),
+    }
+
+
+def preview_nutrition_ai_edit_sync(**kwargs: Any) -> Dict[str, Any]:
+    return asyncio.run(preview_nutrition_ai_edit(**kwargs))
+
+
+def maybe_enqueue_nutrition_enrichment(client_id: str) -> bool:
+    """Return True when a background LLM enrichment job was claimed."""
+    row = _read_targets_row(client_id) or {}
+    if not should_queue_nutrition_enrichment(row):
+        return False
+    return try_start_nutrition_enrichment(client_id)
+
+
 def get_client_nutrition_plan(client_id: str) -> Dict[str, Any]:
     """Coach-facing nutrition plan read model (macros, guidance, weekly recipes)."""
     client = _client_by_id(client_id)
     if not client:
         raise LookupError("client_not_found")
-    targets = ensure_targets(client_id, client=client) or {}
-    row = _read_targets_row(client_id) or targets
+    row = ensure_nutrition_draft(client_id)
     meal_plan = row.get("meal_plan") if isinstance(row.get("meal_plan"), Mapping) else None
     return {
         "client_id": client_id,
@@ -1086,23 +1299,22 @@ def get_client_nutrition_plan(client_id: str) -> Dict[str, Any]:
         "meal_plan": meal_plan,
         "status": nutrition_status_from_row(row),
         "constraints": _diet_constraints_from_intake(_latest_intake_row(client_id)),
+        "enrichment_status": _enrichment_status(row),
     }
 
 
 def generate_client_nutrition_plan(client_id: str) -> Dict[str, Any]:
-    """Generate macro targets + markdown guidance from the client's intake snapshot."""
-    client = _client_by_id(client_id)
-    if not client:
-        raise LookupError("client_not_found")
+    """Re-draft from intake and return immediately; LLM enrichment runs in the background."""
+    ensure_nutrition_draft(client_id)
     snapshot = coaching_plan_delivery.build_snapshot_for_client(client_id)
-    nutrition_plan, nutrition_markdown = coaching_plan_delivery.generate_nutrition_plan(snapshot)
+    nutrition_plan, nutrition_markdown = coaching_plan_delivery._nutrition_fallback(snapshot)
     patch = {
         key: nutrition_plan.get(key)
         for key in ("calories", "protein_g", "carbs_g", "fat_g", "water_oz", "steps", "meals_per_day")
         if nutrition_plan.get(key) is not None
     }
-    patch["nutrition_markdown"] = nutrition_markdown.strip()
-    update_targets(client_id, patch, source="coach")
+    patch["nutrition_markdown"] = nutrition_markdown
+    update_targets(client_id, patch, source="draft_fallback")
     return get_client_nutrition_plan(client_id)
 
 

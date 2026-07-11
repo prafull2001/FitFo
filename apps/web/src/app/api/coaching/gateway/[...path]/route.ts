@@ -18,6 +18,7 @@ function gatewayTimeoutMs(pathname: string): number {
   if (
     path.includes("ai-edit") ||
     path.includes("/programs/generate") ||
+    path.includes("/nutrition/generate-plan") ||
     path.includes("/plan-reviews/") && path.endsWith("/regenerate") ||
     path.endsWith("/transcribe")
   ) {

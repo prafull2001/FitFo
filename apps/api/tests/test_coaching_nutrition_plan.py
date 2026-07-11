@@ -28,35 +28,84 @@ class NutritionStatusTests(unittest.TestCase):
         self.assertTrue(status["has_guidance"])
 
 
-class GenerateClientNutritionPlanTests(unittest.TestCase):
-    def test_generate_persists_targets_and_markdown(self):
+class EnrichmentStatusTests(unittest.TestCase):
+    def test_running_when_llm_generating(self):
+        self.assertEqual(cns._enrichment_status({"source": "llm_generating"}), "running")
+
+    def test_ready_for_draft_fallback(self):
+        self.assertEqual(
+            cns._enrichment_status(
+                {"source": "draft_fallback", "nutrition_markdown": "# Draft"}
+            ),
+            "ready",
+        )
+
+    def test_completed_for_llm_source(self):
+        self.assertEqual(
+            cns._enrichment_status({"source": "llm", "nutrition_markdown": "# Plan"}),
+            "completed",
+        )
+
+
+class EnsureNutritionDraftTests(unittest.TestCase):
+    def test_ensure_draft_writes_fallback_when_missing_markdown(self):
         fake_client = {"id": "client-1", "name": "Noah"}
         with (
             mock.patch.object(cns, "_client_by_id", return_value=fake_client),
+            mock.patch.object(cns, "ensure_targets", return_value={"client_id": "client-1"}),
+            mock.patch.object(
+                cns,
+                "_read_targets_row",
+                side_effect=[{"client_id": "client-1", "calories": 2000}, {"client_id": "client-1"}],
+            ),
             mock.patch(
                 "app.services.coaching_plan_delivery.build_snapshot_for_client",
                 return_value={"goal": "fat_loss"},
             ),
             mock.patch(
-                "app.services.coaching_plan_delivery.generate_nutrition_plan",
+                "app.services.coaching_plan_delivery._nutrition_fallback",
                 return_value=(
                     {"calories": 2100, "protein_g": 180, "carbs_g": 180, "fat_g": 70},
                     "# Noah nutrition plan",
                 ),
             ),
-            mock.patch.object(cns, "update_targets", return_value={"client_id": "client-1"}) as update,
-            mock.patch.object(
-                cns,
-                "get_client_nutrition_plan",
-                return_value={"client_id": "client-1", "status": {"status": "guidance"}},
+            mock.patch.object(cns, "update_targets", return_value={"client_id": "client-1", "nutrition_markdown": "# Noah nutrition plan"}) as update,
+        ):
+            row = cns.ensure_nutrition_draft("client-1")
+        update.assert_called_once()
+        patch = update.call_args.args[1]
+        self.assertEqual(patch["nutrition_markdown"], "# Noah nutrition plan")
+        self.assertEqual(row["nutrition_markdown"], "# Noah nutrition plan")
+
+
+class GenerateClientNutritionPlanTests(unittest.TestCase):
+    def test_generate_refreshes_draft_and_returns_plan(self):
+        fake_plan = {
+            "client_id": "client-1",
+            "nutrition_markdown": "# Draft",
+            "status": {"status": "guidance"},
+            "enrichment_status": "ready",
+        }
+        with (
+            mock.patch.object(cns, "ensure_nutrition_draft", return_value={"client_id": "client-1"}),
+            mock.patch(
+                "app.services.coaching_plan_delivery.build_snapshot_for_client",
+                return_value={"goal": "fat_loss"},
             ),
+            mock.patch(
+                "app.services.coaching_plan_delivery._nutrition_fallback",
+                return_value=(
+                    {"calories": 2100, "protein_g": 180, "carbs_g": 180, "fat_g": 70},
+                    "# Refreshed draft",
+                ),
+            ),
+            mock.patch.object(cns, "update_targets", return_value={"client_id": "client-1"}) as update,
+            mock.patch.object(cns, "get_client_nutrition_plan", return_value=fake_plan),
         ):
             result = cns.generate_client_nutrition_plan("client-1")
         update.assert_called_once()
-        patch = update.call_args.args[1]
-        self.assertEqual(patch["calories"], 2100)
-        self.assertEqual(patch["nutrition_markdown"], "# Noah nutrition plan")
-        self.assertEqual(result["status"]["status"], "guidance")
+        self.assertEqual(update.call_args.kwargs.get("source"), "draft_fallback")
+        self.assertEqual(result["nutrition_markdown"], "# Draft")
 
 
 if __name__ == "__main__":

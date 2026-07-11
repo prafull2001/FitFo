@@ -23,8 +23,10 @@ import {
 } from "lucide-react";
 
 import {
+  previewNutritionAiEdit,
   previewProgramAiEdit,
   type ClientDeepDive,
+  type NutritionAiEditPreview,
   type PlanReviewClientContext,
   type ProgramAiEditPreview,
   type ProgramWeek,
@@ -817,7 +819,199 @@ export function AiProgramEditBox({
             <span className="text-[12px] text-text-muted">
               {listening ? "Listening…" : "Preview before anything is saved."}
             </span>
-            <button type="button" onClick={() => void runPreview()} disabled={loading || !instruction.trim()} className={primaryBtn}>
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function NutritionAiDiffPreview({ preview }: { preview: NutritionAiEditPreview }) {
+  return (
+    <div className="space-y-3 rounded-[14px] border border-border-soft bg-bg px-4 py-3.5">
+      <p className="text-[14px] leading-snug text-text-primary">{preview.summary}</p>
+      {preview.warnings.length ? (
+        <div className="rounded-[12px] border border-amber-500/30 bg-amber-500/10 px-4 py-3">
+          <p className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wide text-amber-300">
+            <AlertTriangle size={13} /> Coaching cautions
+          </p>
+          <ul className="mt-1.5 list-disc space-y-1 pl-4">
+            {preview.warnings.map((w, i) => (
+              <li key={i} className="text-[13px] leading-snug text-amber-100/90">
+                {w}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function AiNutritionEditBox({
+  clientId,
+  nutritionMarkdown,
+  nutritionPlan,
+  onApply,
+}: {
+  clientId: string;
+  nutritionMarkdown: string;
+  nutritionPlan: Record<string, unknown> | null;
+  onApply: (markdown: string, planPatch: Record<string, unknown> | null) => void;
+}) {
+  const [instruction, setInstruction] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<NutritionAiEditPreview | null>(null);
+  const [listening, setListening] = useState(false);
+
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const baseTextRef = useRef("");
+  const speechSupported = useMemo(() => getSpeechRecognition() !== null, []);
+
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.stop();
+    };
+  }, []);
+
+  const toggleMic = () => {
+    if (listening) {
+      recognitionRef.current?.stop();
+      return;
+    }
+    const Ctor = getSpeechRecognition();
+    if (!Ctor) return;
+    const rec = new Ctor();
+    rec.lang = "en-US";
+    rec.interimResults = true;
+    rec.continuous = false;
+    baseTextRef.current = instruction ? instruction.trim() + " " : "";
+    rec.onresult = (event) => {
+      let transcript = "";
+      for (let i = 0; i < event.results.length; i += 1) {
+        transcript += event.results[i][0].transcript;
+      }
+      setInstruction(baseTextRef.current + transcript);
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+    recognitionRef.current = rec;
+    setListening(true);
+    try {
+      rec.start();
+    } catch {
+      setListening(false);
+    }
+  };
+
+  const runPreview = async () => {
+    if (loading || !instruction.trim() || !nutritionMarkdown.trim()) return;
+    if (listening) recognitionRef.current?.stop();
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await previewNutritionAiEdit(clientId, {
+        instruction: instruction.trim(),
+        nutrition_markdown: nutritionMarkdown,
+        nutrition_plan: nutritionPlan,
+      });
+      setPreview(result);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't preview those changes. Try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const apply = () => {
+    if (!preview) return;
+    onApply(preview.proposed_markdown, preview.proposed_plan ?? null);
+    setPreview(null);
+    setInstruction("");
+  };
+
+  return (
+    <div className={`${panelCard} space-y-4`}>
+      <div className="flex items-center gap-2.5">
+        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/15 text-primary-bright">
+          <Sparkles size={17} />
+        </span>
+        <div>
+          <h3 className="text-[15px] font-semibold text-text-primary">Edit with FitFo</h3>
+          <p className="text-[12px] text-text-muted">
+            Describe the change in plain English — macros and guidance update together.
+            {loading ? " This can take up to a minute." : ""}
+          </p>
+        </div>
+      </div>
+
+      {preview ? (
+        <>
+          <NutritionAiDiffPreview preview={preview} />
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={apply} className={primaryBtn}>
+              <Check size={16} /> Apply changes
+            </button>
+            <button type="button" onClick={() => setPreview(null)} className={ghostBtn}>
+              <RotateCcw size={15} /> Try again
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPreview(null);
+                setInstruction("");
+              }}
+              className={ghostBtn}
+            >
+              <X size={15} /> Cancel
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="relative">
+            <textarea
+              value={instruction}
+              onChange={(e) => setInstruction(e.target.value)}
+              placeholder="Ask FitFo to change this nutrition plan… e.g. “Drop carbs on rest days and add a high-protein breakfast option.”"
+              rows={4}
+              className={`${fieldInput} w-full resize-none pr-12`}
+            />
+            {speechSupported ? (
+              <button
+                type="button"
+                onClick={toggleMic}
+                aria-label={listening ? "Stop dictation" : "Dictate instruction"}
+                className={`absolute right-2.5 top-2.5 flex h-9 w-9 items-center justify-center rounded-full border transition ${
+                  listening
+                    ? "border-red-500/40 bg-red-500/15 text-red-300 animate-pulse"
+                    : "border-border-soft bg-surface-muted text-text-secondary hover:text-text-primary"
+                }`}
+              >
+                <Mic size={16} />
+              </button>
+            ) : null}
+          </div>
+
+          {error ? (
+            <div className="flex items-center gap-2 rounded-[12px] border border-red-500/30 bg-red-500/10 px-3 py-2.5 text-sm text-red-300">
+              <span className="shrink-0 text-red-400">!</span>
+              {error}
+            </div>
+          ) : null}
+
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[12px] text-text-muted">
+              {listening ? "Listening…" : "Preview before anything is saved."}
+            </span>
+            <button
+              type="button"
+              onClick={() => void runPreview()}
+              disabled={loading || !instruction.trim() || !nutritionMarkdown.trim()}
+              className={primaryBtn}
+            >
               {loading ? (
                 <>
                   <Loader2 size={16} className="animate-spin" /> Previewing…

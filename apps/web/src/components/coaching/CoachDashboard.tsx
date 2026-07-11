@@ -922,8 +922,8 @@ export function CoachDashboard() {
           </div>
         ) : null}
 
-        <main className="flex-1 px-3 py-5 sm:px-5">
-          <div className="mx-auto max-w-6xl">
+        <main className={`flex-1 py-5 ${view === "programs" ? "px-2 sm:px-4" : "px-3 sm:px-5"}`}>
+          <div className={`mx-auto w-full ${view === "programs" ? "max-w-none" : "max-w-6xl"}`}>
             {selected ? (
               <ClientProfileScreen
                 client={selected}

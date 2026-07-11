@@ -41,6 +41,14 @@
     "plugins": [
       "expo-video",
       [
+        "expo-camera",
+        {
+          "cameraPermission": "FitFo needs camera access to scan food barcodes.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
         "expo-share-intent",
         {
           "iosActivationRules": {
