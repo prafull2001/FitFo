@@ -336,7 +336,7 @@ export function CoachRoomChatScreen({
       behavior={Platform.OS === "ios" ? "padding" : undefined}
       keyboardVerticalOffset={0}
     >
-      <View style={[styles.header, { paddingTop: 8 }]}>
+      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
         <Pressable onPress={onBack} hitSlop={8} style={styles.back}>
           <Ionicons color={theme.colors.textMuted} name="chevron-back" size={22} />
         </Pressable>

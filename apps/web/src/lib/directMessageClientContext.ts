@@ -147,6 +147,32 @@ export function deriveNutritionStatus(deep: ClientDeepDive | null): string | nul
   return approach ? approach.replace(/_/g, " ") : null;
 }
 
+export function formatHeightInches(value: string | number | null | undefined): string | null {
+  if (value == null || String(value).trim() === "") return null;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return String(value).trim();
+  if (n <= 0) return null;
+  const inches = Math.round(n);
+  return `${Math.floor(inches / 12)}'${inches % 12}"`;
+}
+
+function statAge(deep: ClientDeepDive | null): string | null {
+  const bodyData = deep?.intake?.extra?.body_data;
+  const fromIntake = bodyData?.age;
+  if (fromIntake != null && String(fromIntake).trim()) return String(fromIntake).trim();
+  const fromMobile = deep?.mobile?.onboarding?.age;
+  if (typeof fromMobile === "number" && Number.isFinite(fromMobile)) return String(fromMobile);
+  return null;
+}
+
+function statHeight(deep: ClientDeepDive | null): string | null {
+  const bodyData = deep?.intake?.extra?.body_data;
+  return (
+    formatHeightInches(bodyData?.height_inches) ??
+    formatHeightInches(deep?.mobile?.onboarding?.height_inches)
+  );
+}
+
 export function buildDirectMessageProfileSummary(
   deep: ClientDeepDive | null,
   cohort: CohortClient | null,
@@ -156,7 +182,12 @@ export function buildDirectMessageProfileSummary(
   const summary = buildClientIntakeSummary(intake, mobile, deep?.weight);
   const client = deep?.client ?? null;
 
+  const weightToday = cohort?.weight_today?.weight_lbs ?? null;
+
   return {
+    age: statAge(deep),
+    height: statHeight(deep),
+    weight: weightToday != null ? `${Math.round(weightToday)} lb` : summary.currentBodyweight,
     summary,
     displayName:
       cohort?.preferred_name?.trim() ||

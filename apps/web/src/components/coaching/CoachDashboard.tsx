@@ -1017,6 +1017,7 @@ export function CoachDashboard() {
                 onClientUnreadCleared={markClientMessageRead}
                 onOpenClientProgram={openClientProgramEdit}
                 onOpenClientProfile={(clientId) => void openClientProfile(clientId, "intake")}
+                onOpenClientCheckIns={(clientId) => void openClientProfile(clientId, "checkins")}
               />
             ) : view === "calls" ? (
               <CoachCallsPanel coachId={overview.coach.id} />

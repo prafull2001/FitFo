@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ExternalLink, Loader2, UserRound } from "lucide-react";
+import { Camera, ExternalLink, Loader2, UserRound } from "lucide-react";
 
 import {
   CoachingApiError,
@@ -14,16 +14,13 @@ import {
   analyzeClientMessages,
   buildDirectMessageProfileSummary,
   deriveClientPlanStatus,
-  deriveNutritionStatus,
-  fmtMessageTime,
 } from "@/lib/directMessageClientContext";
 
-function Field({ label, value }: { label: string; value: string | null | undefined }) {
-  if (!value) return null;
+function StatTile({ label, value }: { label: string; value: string | null | undefined }) {
   return (
-    <div className="rounded-lg border border-border-soft bg-surface-muted/50 px-3 py-2.5">
+    <div className="rounded-lg border border-border-soft bg-surface-muted/50 px-2 py-2 text-center">
       <p className="text-[10px] font-bold uppercase tracking-wide text-text-muted">{label}</p>
-      <p className="mt-1 whitespace-pre-wrap text-[13px] leading-snug text-text-primary">{value}</p>
+      <p className="mt-0.5 truncate text-[14px] font-semibold text-text-primary">{value || "—"}</p>
     </div>
   );
 }
@@ -58,6 +55,7 @@ export function DirectMessageClientContext({
   meId,
   onOpenProgram,
   onOpenProfile,
+  onOpenCheckIns,
 }: {
   clientId: string;
   cohortClient?: CohortClient | null;
@@ -65,6 +63,7 @@ export function DirectMessageClientContext({
   meId: string;
   onOpenProgram?: () => void;
   onOpenProfile?: () => void;
+  onOpenCheckIns?: () => void;
 }) {
   const [deep, setDeep] = useState<ClientDeepDive | null>(null);
   const [loading, setLoading] = useState(true);
@@ -98,18 +97,15 @@ export function DirectMessageClientContext({
     [cohortClient, deep],
   );
   const planStatus = useMemo(() => deriveClientPlanStatus(deep), [deep]);
-  const nutritionNote = useMemo(() => deriveNutritionStatus(deep), [deep]);
-  const { highlights, topics } = useMemo(
-    () => analyzeClientMessages(messages, meId),
-    [messages, meId],
-  );
+  const { topics } = useMemo(() => analyzeClientMessages(messages, meId), [messages, meId]);
 
-  const rosterBits = [
-    profile.workoutsThisWeek != null ? `${profile.workoutsThisWeek} workouts this week` : null,
-    profile.adherencePct != null ? `${Math.round(profile.adherencePct)}% adherence` : null,
-    profile.weightToday != null ? `${Math.round(profile.weightToday)} lb today` : null,
-    profile.lastActivityAt ? `Active ${fmtMessageTime(profile.lastActivityAt)}` : null,
-  ].filter(Boolean) as string[];
+  const goalLine = [
+    profile.summary.goal,
+    profile.summary.trainingExperience,
+    profile.summary.daysPerWeek,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <aside className="flex w-[min(100%,320px)] shrink-0 flex-col border-l border-border-soft bg-surface-muted/20">
@@ -149,95 +145,68 @@ export function DirectMessageClientContext({
 
         {!loading ? (
           <>
-            <section className="space-y-2">
-              <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">
-                What they asked
-              </p>
-              {highlights.length === 0 ? (
-                <p className="text-[13px] leading-relaxed text-text-muted">
-                  No client messages in this thread yet.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {topics.length ? (
-                    <div className="flex flex-wrap gap-1.5">
-                      {topics.map((topic) => (
-                        <span
-                          key={topic.id}
-                          title={topic.hint}
-                          className="rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary"
-                        >
-                          {topic.label}
-                        </span>
-                      ))}
-                    </div>
-                  ) : null}
-                  {highlights.map((item) => (
-                    <div
-                      key={item.id}
-                      className="rounded-xl border border-border-soft bg-surface px-3 py-2.5"
-                    >
-                      <p className="text-[11px] text-text-muted">{fmtMessageTime(item.created_at)}</p>
-                      <p className="mt-1 whitespace-pre-wrap text-[13px] leading-snug text-text-primary">
-                        {item.body}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
+            <div className="grid grid-cols-3 gap-2">
+              <StatTile label="Age" value={profile.age} />
+              <StatTile label="Height" value={profile.height} />
+              <StatTile label="Weight" value={profile.weight} />
+            </div>
 
-            <section className="space-y-2">
-              <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">Plan status</p>
-              <StatusPill {...planStatus} />
-              {nutritionNote ? (
-                <Field label="Nutrition preference (intake)" value={nutritionNote} />
-              ) : (
-                <p className="text-[12px] leading-relaxed text-text-muted">
-                  No meal-plan preference captured in intake yet.
-                </p>
-              )}
+            <div className="grid gap-2">
+              {onOpenCheckIns ? (
+                <button
+                  type="button"
+                  onClick={onOpenCheckIns}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-[12px] font-semibold text-primary transition hover:bg-primary/20"
+                >
+                  <Camera size={14} />
+                  View check-ins & progress pics
+                </button>
+              ) : null}
               {onOpenProgram ? (
                 <button
                   type="button"
                   onClick={onOpenProgram}
-                  className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-primary transition hover:underline"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border-soft px-3 py-2 text-[12px] font-semibold text-text-secondary transition hover:border-primary/40 hover:text-primary"
                 >
-                  <ExternalLink size={13} />
+                  <ExternalLink size={14} />
                   Open program editor
                 </button>
               ) : null}
+            </div>
+
+            <section className="space-y-2">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">Plan status</p>
+              <StatusPill {...planStatus} />
             </section>
 
             <section className="space-y-2">
-              <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">Profile</p>
-              {profile.summary.hasIntake ? (
-                <div className="grid gap-2">
-                  <Field label="Goal" value={profile.summary.goal} />
-                  <Field label="Experience" value={profile.summary.trainingExperience} />
-                  <Field label="Schedule" value={profile.summary.daysPerWeek} />
-                  <Field label="Session length" value={profile.summary.sessionLength} />
-                  <Field label="Gym access" value={profile.summary.gymAccess} />
-                  <Field label="Bodyweight" value={profile.summary.currentBodyweight} />
-                  <Field label="Success looks like" value={profile.summary.mainStruggle} />
-                  <Field label="Injuries / limits" value={profile.summary.injuriesLimitations} />
+              <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">
+                Asked about
+              </p>
+              {topics.length ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {topics.map((topic) => (
+                    <span
+                      key={topic.id}
+                      title={topic.hint}
+                      className="rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary"
+                    >
+                      {topic.label}
+                    </span>
+                  ))}
                 </div>
               ) : (
-                <p className="text-[13px] text-text-muted">Intake not submitted yet.</p>
+                <p className="text-[13px] leading-relaxed text-text-muted">
+                  No client messages in this thread yet.
+                </p>
               )}
-              {rosterBits.length ? (
-                <div className="rounded-lg border border-border-soft bg-surface-muted/50 px-3 py-2.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wide text-text-muted">Activity</p>
-                  <ul className="mt-2 space-y-1">
-                    {rosterBits.map((line) => (
-                      <li key={line} className="text-[12px] text-text-secondary">
-                        {line}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
             </section>
+
+            {goalLine ? (
+              <p className="text-[12px] leading-relaxed text-text-secondary">{goalLine}</p>
+            ) : (
+              <p className="text-[12px] leading-relaxed text-text-muted">Intake not submitted yet.</p>
+            )}
           </>
         ) : null}
       </div>
