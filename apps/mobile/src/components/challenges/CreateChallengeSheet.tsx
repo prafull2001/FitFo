@@ -210,6 +210,9 @@ export function CreateChallengeSheet({
             </Text>
 
             <Text style={styles.sectionLabel}>Pick a format</Text>
+            <Text style={styles.sectionHint}>
+              Each format is a template — set the exercise and target below.
+            </Text>
             {CHALLENGE_PRESETS.map((p) => {
               const selected = p.key === presetKey;
               return (
@@ -455,6 +458,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>, bottomInset: number) =
     title: { color: theme.colors.textPrimary, fontSize: 24, fontWeight: "700" },
     body: { color: theme.colors.textSecondary, fontSize: 14, lineHeight: 20, marginBottom: 4 },
     sectionLabel: { color: theme.colors.textPrimary, fontSize: 14, fontWeight: "700", marginTop: 6 },
+    sectionHint: {
+      color: theme.colors.textMuted,
+      fontSize: 12,
+      lineHeight: 17,
+      marginTop: -4,
+      marginBottom: 2,
+    },
     presetCard: {
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,

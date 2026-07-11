@@ -219,8 +219,7 @@ export function ChallengesPanel({
           <Ionicons color={theme.colors.primary} name="trophy-outline" size={28} />
           <Text style={styles.emptyTitle}>No challenges yet</Text>
           <Text style={styles.emptyBody}>
-            Race a friend to a goal, or team up on a shared target like the 1,000 lb
-            bench club.
+            Race a friend to a goal, or team up on a shared lift or volume target.
           </Text>
         </View>
       ) : null}

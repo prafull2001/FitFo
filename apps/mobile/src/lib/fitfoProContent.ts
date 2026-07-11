@@ -310,7 +310,7 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
       "Free includes 3 challenges you create and 5 you join. Pro unlocks unlimited — every feature (video proof, dashboards, chat) is included either way.",
     highlightTitle: "Compete and train with friends",
     highlightBody:
-      "Race to goals, team up on shared targets like the 1,000 lb bench club, and verify attempts with group-voted video proof.",
+      "Race to goals, team up on shared lift or volume targets, and verify attempts with group-voted video proof.",
     spotlightIds: ["progress", "structure"],
   },
 };

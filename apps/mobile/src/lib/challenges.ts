@@ -32,8 +32,8 @@ export const CHALLENGE_PRESETS: ChallengeMetricPreset[] = [
   },
   {
     key: "race_bench_pr",
-    title: "First to bench 225",
-    description: "First to log a 225 lb bench press wins.",
+    title: "First to a weight PR",
+    description: "Choose any exercise and target — first friend to log it wins.",
     logicMode: "competitive_race",
     metricType: "exercise_pr",
     targetExercises: ["Bench Press"],
@@ -41,8 +41,8 @@ export const CHALLENGE_PRESETS: ChallengeMetricPreset[] = [
   },
   {
     key: "coop_bench_club",
-    title: "1,000 lb bench club",
-    description: "Combine everyone's best bench to reach 1,000 lbs together.",
+    title: "Combined PR club",
+    description: "Pick a lift and add everyone's best numbers toward a shared goal.",
     logicMode: "collaborative_coop",
     metricType: "exercise_pr",
     targetExercises: ["Bench Press"],
@@ -50,8 +50,8 @@ export const CHALLENGE_PRESETS: ChallengeMetricPreset[] = [
   },
   {
     key: "coop_volume",
-    title: "100k lb volume grind",
-    description: "Stack every rep's volume toward a shared 100,000 lb goal.",
+    title: "Volume grind",
+    description: "Stack total training volume from any workouts toward a shared target.",
     logicMode: "collaborative_coop",
     metricType: "total_volume",
     targetValue: 100000,
