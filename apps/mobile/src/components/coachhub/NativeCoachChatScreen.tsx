@@ -39,6 +39,11 @@ import {
 import { isCoachingChatMuted, setCoachingChatMuted } from "../../lib/coachingChatMute";
 import { HubScreenHeader } from "./HubScreenHeader";
 import { ChatMediaPickerModal, type ChatMediaSource } from "./ChatMediaPickerModal";
+import {
+  ChatMeetingButton,
+  extractStandaloneUrl,
+  LinkifiedText,
+} from "./LinkifiedText";
 
 interface NativeCoachChatScreenProps {
   accessToken: string;
@@ -418,6 +423,7 @@ export function NativeCoachChatScreen({
         ) : (
           messages.map((message) => {
             const mine = message.author.id === currentUserId;
+            const standaloneUrl = extractStandaloneUrl(message.content);
             return (
               <View key={message.id} style={[s.messageRow, mine ? s.messageRowMine : null]}>
                 {!mine ? (
@@ -441,9 +447,21 @@ export function NativeCoachChatScreen({
                   <View style={[s.bubble, mine ? s.bubbleMine : s.bubbleOther]}>
                     <MessageMedia message={message} />
                     {message.content.trim() ? (
-                      <Text style={[s.messageText, mine ? s.messageTextMine : null]}>
-                        {message.content}
-                      </Text>
+                      standaloneUrl ? (
+                        <ChatMeetingButton
+                          colors={theme.colors}
+                          darkMode={themeMode === "dark"}
+                          mine={mine}
+                          url={standaloneUrl}
+                        />
+                      ) : (
+                        <LinkifiedText
+                          linkStyle={mine ? s.messageLinkMine : s.messageLink}
+                          style={[s.messageText, mine ? s.messageTextMine : null]}
+                        >
+                          {message.content}
+                        </LinkifiedText>
+                      )
                     ) : null}
                   </View>
                   <View style={[s.messageMetaRow, mine ? s.messageMetaRowMine : null]}>
@@ -491,6 +509,7 @@ export function NativeCoachChatScreen({
     s,
     scrollToBottom,
     theme.colors,
+    themeMode,
     toggleLike,
   ]);
 
@@ -614,7 +633,7 @@ function createStyles(mode: ThemeMode, bottomInset: number) {
   const c = theme.colors;
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
-    subheaderWrap: { alignItems: "center", marginTop: 12, paddingBottom: 16 },
+    subheaderWrap: { alignItems: "center", marginTop: 6, paddingBottom: 12 },
     subheader: {
       flexDirection: "row",
       alignItems: "center",
@@ -708,6 +727,8 @@ function createStyles(mode: ThemeMode, bottomInset: number) {
     bubbleOther: { backgroundColor: c.surface, borderWidth: 1, borderColor: c.borderSoft, borderBottomLeftRadius: 5 },
     messageText: { fontFamily: F.regular, fontSize: 15, lineHeight: 21, color: c.textPrimary },
     messageTextMine: { color: c.primarySoftText },
+    messageLink: { color: c.primary, textDecorationLine: "underline" },
+    messageLinkMine: { color: c.primarySoftText, textDecorationLine: "underline" },
     timestamp: { fontFamily: F.medium, fontSize: 10, color: c.textMuted },
     timestampMine: { marginRight: 0 },
     messageMetaRow: {

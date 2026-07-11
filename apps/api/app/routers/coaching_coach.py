@@ -16,6 +16,7 @@ from app.services import (
     coaching_chat,
     coaching_client,
     coaching_cohort,
+    coaching_reply_suggest,
     coaching_live,
     coaching_plan_delivery,
     coaching_program_ai,
@@ -26,6 +27,7 @@ from app.services import (
 )
 from app.services.coaching_auth import hash_password, require_coach
 from app.services.coaching_db import SupabaseNotConfiguredError, get_coaching_supabase
+from app.services.rate_limit import coach_suggest_reply_limiter
 
 _LOG = logging.getLogger(__name__)
 
@@ -2053,6 +2055,30 @@ def send_client_message(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=400, detail=f"Could not send message: {exc}") from exc
+
+
+@router.post("/clients/{client_id}/messages/suggest")
+async def suggest_client_reply(
+    client_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Draft a recommended reply for the coach's 1:1 thread (never auto-sends)."""
+    if not coach_suggest_reply_limiter.check(
+        str(coach["id"]), limit=15, window_seconds=60.0
+    ):
+        raise HTTPException(status_code=429, detail="Too many suggestions — give it a moment.")
+    try:
+        return await coaching_reply_suggest.suggest_reply(coach, client_id)
+    except PermissionError as exc:
+        raise HTTPException(status_code=404, detail="client_not_found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc) or "no_client_messages") from exc
+    except coaching_reply_suggest.SuggestionUnavailable as exc:
+        raise HTTPException(status_code=503, detail="suggestion_unavailable") from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=503, detail="suggestion_unavailable") from exc
 
 
 @router.post("/clients/{client_id}/link")

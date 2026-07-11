@@ -22,6 +22,13 @@ const BottomSheetDragContext = createContext<BottomSheetDragContextValue | null>
   null,
 );
 
+/** Hub sheets skip status-bar padding — the modal already clears the top edge. */
+const HubModalSheetContext = createContext(false);
+
+export function useHubModalSheet(): boolean {
+  return useContext(HubModalSheetContext);
+}
+
 /** Spread on a header or top chrome region inside a custom HubQuickAccessModal sheet. */
 export function useBottomSheetDrag() {
   return useContext(BottomSheetDragContext);
@@ -120,9 +127,11 @@ function CustomBottomSheet({
             <View style={[styles.handle, { backgroundColor: theme.colors.borderSoft }]} />
           </View>
           <SafeAreaView edges={["left", "right", "bottom"]} style={styles.customBody}>
-            <BottomSheetDragContext.Provider value={{ panHandlers: panResponder.panHandlers }}>
-              {children}
-            </BottomSheetDragContext.Provider>
+            <HubModalSheetContext.Provider value>
+              <BottomSheetDragContext.Provider value={{ panHandlers: panResponder.panHandlers }}>
+                {children}
+              </BottomSheetDragContext.Provider>
+            </HubModalSheetContext.Provider>
           </SafeAreaView>
         </Animated.View>
       </View>
@@ -188,7 +197,11 @@ export function HubQuickAccessModal({
             <View
               style={[styles.handle, { backgroundColor: theme.colors.borderSoft }]}
             />
-            <View style={styles.body}>{children}</View>
+            <View style={styles.body}>
+              <HubModalSheetContext.Provider value>
+                {children}
+              </HubModalSheetContext.Provider>
+            </View>
           </SafeAreaView>
         </View>
       </Modal>
@@ -215,7 +228,11 @@ export function HubQuickAccessModal({
             style={[styles.handle, { backgroundColor: theme.colors.borderSoft }]}
           />
         ) : null}
-        <View style={styles.body}>{children}</View>
+        <View style={styles.body}>
+          <HubModalSheetContext.Provider value={useSheetPresentation}>
+            {children}
+          </HubModalSheetContext.Provider>
+        </View>
       </SafeAreaView>
     </Modal>
   );

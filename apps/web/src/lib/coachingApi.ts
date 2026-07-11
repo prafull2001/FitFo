@@ -807,6 +807,22 @@ export function getClientDirectMessages(clientId: string): Promise<CoachDirectTh
   });
 }
 
+export interface CoachSuggestedReply {
+  suggestion: string;
+  focus?: string[];
+}
+
+/** AI-draft the coach's next reply for a client's direct thread (never auto-sends). */
+export function suggestClientReply(clientId: string): Promise<CoachSuggestedReply> {
+  return request<CoachSuggestedReply>(
+    `/clients/${encodeURIComponent(clientId)}/messages/suggest`,
+    {
+      method: "POST",
+      auth: "coach",
+    },
+  );
+}
+
 /** Post to a client's direct thread as the coach. */
 export async function sendClientDirectMessage(
   clientId: string,

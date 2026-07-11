@@ -3,6 +3,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
+import { useHubModalSheet } from "../HubQuickAccessModal";
 import { useScreenTopInset } from "../../lib/appInsets";
 import { getTheme, type ThemeMode } from "../../theme";
 
@@ -22,7 +23,9 @@ const SIDE_BTN = 44;
 export function HubScreenHeader({ themeMode, title, onBack, rightAction }: HubScreenHeaderProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
-  const topInset = useScreenTopInset(4);
+  const inModalSheet = useHubModalSheet();
+  const screenTopInset = useScreenTopInset(4);
+  const topInset = inModalSheet ? 8 : screenTopInset;
   const showTitle = Boolean(title?.trim());
 
   return (

@@ -7,6 +7,7 @@ import {
   type TextStyle,
   View,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 
 import { Text } from "../LocalizedText";
@@ -33,6 +34,23 @@ function splitLinkSegments(input: string): Segment[] {
     segments.push({ type: "text", value: input.slice(lastIndex) });
   }
   return segments.length > 0 ? segments : [{ type: "text", value: input }];
+}
+
+/** True when the message is only a single http(s) URL (optional surrounding whitespace). */
+export function extractStandaloneUrl(content: string): string | null {
+  const trimmed = content.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const match = trimmed.match(/^https?:\/\/[^\s<>"']+$/i);
+  return match ? trimmed : null;
+}
+
+function meetingButtonLabel(url: string): string {
+  if (/meet\.google\.com|zoom\.us|teams\.microsoft\.com/i.test(url)) {
+    return "Join meeting";
+  }
+  return "Open link";
 }
 
 interface LinkifiedTextProps {
@@ -79,6 +97,46 @@ export function LinkifiedText({ children, style, linkStyle, onCopied }: Linkifie
         );
       })}
     </Text>
+  );
+}
+
+interface ChatMeetingButtonProps {
+  url: string;
+  colors: JoinUrlRowProps["colors"];
+  darkMode?: boolean;
+  /** User's own message bubble (orange) — invert button colors for contrast. */
+  mine?: boolean;
+}
+
+/** Single CTA for chat messages that are only a meeting / external link. */
+export function ChatMeetingButton({
+  url,
+  colors,
+  darkMode = false,
+  mine = false,
+}: ChatMeetingButtonProps) {
+  const label = meetingButtonLabel(url);
+  const iconColor = mine ? colors.primary : darkMode ? "#1a1208" : "#fff";
+  const textColor = iconColor;
+
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={label}
+      onPress={() => void Linking.openURL(url).catch(() => undefined)}
+      onLongPress={() => void Clipboard.setStringAsync(url)}
+      style={[
+        styles.meetingBtn,
+        mine
+          ? { backgroundColor: "rgba(255,255,255,0.18)", borderColor: "rgba(255,255,255,0.28)" }
+          : { backgroundColor: colors.primary, borderColor: colors.primary },
+      ]}
+    >
+      <Ionicons color={textColor} name="videocam-outline" size={16} />
+      <Text style={[styles.meetingBtnText, { fontFamily: F.bold, color: textColor }]}>
+        {label}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -191,5 +249,18 @@ const styles = StyleSheet.create({
   },
   joinActionText: {
     fontSize: 13,
+  },
+  meetingBtn: {
+    alignItems: "center",
+    alignSelf: "flex-start",
+    borderRadius: 999,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
+  meetingBtnText: {
+    fontSize: 14,
   },
 });

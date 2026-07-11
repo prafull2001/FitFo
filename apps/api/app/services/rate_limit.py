@@ -54,3 +54,6 @@ voice_draft_limiter = RateLimiter()
 
 # Nutrition photo/voice logging endpoints (each calls a paid OpenAI model).
 nutrition_media_limiter = RateLimiter()
+
+# Coach-inbox AI reply suggestions (one paid OpenAI call per draft).
+coach_suggest_reply_limiter = RateLimiter()

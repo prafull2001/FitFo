@@ -36,7 +36,12 @@ import {
   scanExerciseMachine,
   type ExerciseMachineScanCandidate,
 } from "../lib/exerciseMachineScan";
-import { pickExerciseMachinePhoto } from "../lib/pickExerciseMachinePhoto";
+import { ExerciseMachineScanModal } from "./ExerciseMachineScanModal";
+import {
+  pickExerciseMachinePhotoFromCamera,
+  pickExerciseMachinePhotoFromLibrary,
+  type ExerciseMachinePhotoSource,
+} from "../lib/pickExerciseMachinePhoto";
 import {
   deleteLocalCustomExercise,
   listLocalCustomExercises,
@@ -107,6 +112,7 @@ export function ExercisePickerSheet({
   const [scanCandidates, setScanCandidates] = useState<ExerciseMachineScanCandidate[]>(
     [],
   );
+  const [scanModalVisible, setScanModalVisible] = useState(false);
 
   const selectedDefaults = useMemo(
     () => (selectedEntry ? getCatalogExerciseDefaults(selectedEntry) : null),
@@ -131,6 +137,7 @@ export function ExercisePickerSheet({
       setScanError(null);
       setScanLabel(null);
       setScanCandidates([]);
+      setScanModalVisible(false);
       Animated.spring(slideAnim, {
         toValue: 0,
         useNativeDriver: true,
@@ -217,8 +224,17 @@ export function ExercisePickerSheet({
       return;
     }
 
+    setScanModalVisible(true);
+  };
+
+  const handleScanSource = (source: ExerciseMachinePhotoSource) => {
+    setScanModalVisible(false);
+
     void (async () => {
-      const photo = await pickExerciseMachinePhoto();
+      const photo =
+        source === "camera"
+          ? await pickExerciseMachinePhotoFromCamera()
+          : await pickExerciseMachinePhotoFromLibrary();
       if (!photo) {
         return;
       }
@@ -229,7 +245,7 @@ export function ExercisePickerSheet({
       setScanCandidates([]);
 
       try {
-        const result = await scanExerciseMachine(accessToken, photo);
+        const result = await scanExerciseMachine(accessToken!, photo);
         setScanCandidates(result.candidates);
         setScanLabel(result.equipment_label);
 
@@ -448,7 +464,8 @@ export function ExercisePickerSheet({
   );
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <>
+      <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Animated.View
           style={[
@@ -790,6 +807,14 @@ export function ExercisePickerSheet({
         </Animated.View>
       </Pressable>
     </Modal>
+
+      <ExerciseMachineScanModal
+        onClose={() => setScanModalVisible(false)}
+        onSelectSource={handleScanSource}
+        themeMode={themeMode}
+        visible={scanModalVisible}
+      />
+    </>
   );
 }
 

@@ -159,12 +159,30 @@ def _stage_cols(conn, stage_table: str) -> set[str]:
         return {r[0] for r in cur.fetchall()}
 
 
+# The USDA dump has dirty columns (e.g. food.csv sometimes carries the
+# branded category *text* in food_category_id), so every cast validates the
+# value first and nulls out anything malformed instead of aborting the COPY.
+_CAST_PATTERNS = {
+    "::bigint": r"^[0-9]+$",
+    "::integer": r"^-?[0-9]+$",
+    "::numeric": r"^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$",
+    "::date": r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+}
+
+
+def _safe_cast(expr: str, cast: str) -> str:
+    pattern = _CAST_PATTERNS.get(cast)
+    if not pattern:
+        return f"({expr}){cast}"
+    return f"(case when {expr} ~ '{pattern}' then ({expr}){cast} end)"
+
+
 def _col_or_null(available: set[str], name: str, cast: str = "") -> str:
     """Stage column reference with empty-string → null, or NULL if absent."""
     if name not in available:
         return "null"
     expr = f'nullif(trim("{name}"), \'\')'
-    return f"({expr}){cast}" if cast else expr
+    return _safe_cast(expr, cast) if cast else expr
 
 
 def _import_reference_tables(conn, csv_dir: Path, limit: int | None) -> None:
@@ -216,7 +234,10 @@ def _import_foods(conn, csv_dir: Path, limit: int | None, us_only: bool) -> None
         if not has_branded or name not in b:
             return "null"
         expr = f'nullif(trim(b."{name}"), \'\')'
-        return f"({expr}){cast}" if cast else expr
+        return _safe_cast(expr, cast) if cast else expr
+
+    category_id_cast = _safe_cast('nullif(trim(f."food_category_id"), \'\')', "::bigint")
+    publication_date_cast = _safe_cast('nullif(trim(f."publication_date"), \'\')', "::date")
 
     insert_sql = f"""
         insert into nutrition.foods (
@@ -229,8 +250,8 @@ def _import_foods(conn, csv_dir: Path, limit: int | None, us_only: bool) -> None
             f."fdc_id"::bigint,
             {data_type_case},
             nullif(trim(f."description"), ''),
-            nullif(trim(f."food_category_id"), '')::bigint,
-            nullif(trim(f."publication_date"), '')::date,
+            {category_id_cast},
+            {publication_date_cast},
             {bcol('brand_owner')},
             {bcol('brand_name')},
             {bcol('subbrand_name')},
@@ -245,6 +266,7 @@ def _import_foods(conn, csv_dir: Path, limit: int | None, us_only: bool) -> None
         from fdc_stage.food f
         {branded_join}
         where f."data_type" in ({', '.join(f"'{k}'" for k in _DATA_TYPE_LABELS)})
+          and trim(f."fdc_id") ~ '^[0-9]+$'
           and nullif(trim(f."description"), '') is not null
           {country_filter}
         on conflict (fdc_id) do update set
@@ -290,7 +312,8 @@ def _import_food_children(conn, csv_dir: Path, csv_name: str, table: str, cols: 
         cur.execute(
             f"insert into nutrition.{table} ({', '.join(cols)}) "
             f"select {select_list} from fdc_stage.{stage} s "
-            f'where exists (select 1 from nutrition.foods f where f.fdc_id = nullif(trim(s."fdc_id"), \'\')::bigint)'
+            f"where trim(s.\"fdc_id\") ~ '^[0-9]+$' "
+            f'and exists (select 1 from nutrition.foods f where f.fdc_id = trim(s."fdc_id")::bigint)'
         )
         inserted = cur.rowcount
         cur.execute(f"drop table fdc_stage.{stage}")

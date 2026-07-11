@@ -1,4 +1,4 @@
-import { ActionSheetIOS, Alert, Platform } from "react-native";
+import { Alert } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 
 export type ExerciseMachinePhotoSource = "camera" | "library";
@@ -14,7 +14,7 @@ const SCAN_PHOTO_OPTIONS: ImagePicker.ImagePickerOptions = {
   quality: 0.85,
 };
 
-async function pickFromCamera(): Promise<PickedExerciseMachinePhoto | null> {
+export async function pickExerciseMachinePhotoFromCamera(): Promise<PickedExerciseMachinePhoto | null> {
   const permission = await ImagePicker.requestCameraPermissionsAsync();
   if (!permission.granted) {
     Alert.alert(
@@ -36,7 +36,7 @@ async function pickFromCamera(): Promise<PickedExerciseMachinePhoto | null> {
   };
 }
 
-async function pickFromLibrary(): Promise<PickedExerciseMachinePhoto | null> {
+export async function pickExerciseMachinePhotoFromLibrary(): Promise<PickedExerciseMachinePhoto | null> {
   const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
   if (!permission.granted) {
     Alert.alert(
@@ -56,36 +56,4 @@ async function pickFromLibrary(): Promise<PickedExerciseMachinePhoto | null> {
     fileUri: asset.uri,
     mimeType: asset.mimeType?.trim() || "image/jpeg",
   };
-}
-
-export async function pickExerciseMachinePhoto(): Promise<PickedExerciseMachinePhoto | null> {
-  if (Platform.OS === "ios") {
-    return new Promise((resolve) => {
-      ActionSheetIOS.showActionSheetWithOptions(
-        {
-          options: ["Take photo", "Choose from library", "Cancel"],
-          cancelButtonIndex: 2,
-        },
-        (index) => {
-          if (index === 0) {
-            void pickFromCamera().then(resolve);
-            return;
-          }
-          if (index === 1) {
-            void pickFromLibrary().then(resolve);
-            return;
-          }
-          resolve(null);
-        },
-      );
-    });
-  }
-
-  return new Promise((resolve) => {
-    Alert.alert("Scan machine", "Snap the equipment you're about to use.", [
-      { text: "Take photo", onPress: () => void pickFromCamera().then(resolve) },
-      { text: "Choose photo", onPress: () => void pickFromLibrary().then(resolve) },
-      { text: "Cancel", style: "cancel", onPress: () => resolve(null) },
-    ]);
-  });
 }

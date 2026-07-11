@@ -242,7 +242,13 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   gradeBlock: {
-    gap: 8,
+    gap: 10,
+    paddingVertical: 16,
+    paddingHorizontal: 14,
+    backgroundColor: C.surfaceMuted,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: C.borderSoft,
   },
   gradePrompt: {
     fontFamily: F.bold,
@@ -260,7 +266,9 @@ const styles = StyleSheet.create({
   },
   gradeRow: {
     gap: 8,
-    paddingVertical: 2,
+    paddingVertical: 4,
+    justifyContent: "center",
+    flexGrow: 1,
   },
   gradeChip: {
     width: 42,

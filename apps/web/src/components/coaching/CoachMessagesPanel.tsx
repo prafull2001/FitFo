@@ -8,7 +8,9 @@ import {
   Loader2,
   UserRound,
   HelpCircle,
+  RefreshCw,
   SendHorizontal,
+  Sparkles,
   Trash2,
   Volume2,
   VolumeX,
@@ -37,6 +39,7 @@ import {
   sendRoomMessage,
   sendRoomMessageWithMedia,
   setMemberMute,
+  suggestClientReply,
   type CoachChatConfig,
   type CoachChatRoom,
   type CoachMemberMute,
@@ -722,8 +725,49 @@ function DirectClientChat({
   const [draft, setDraft] = useState("");
   const [replyingTo, setReplyingTo] = useState<CoachRoomChatMessage | null>(null);
   const [sending, setSending] = useState(false);
+  const [suggestion, setSuggestion] = useState<{ forId: string; text: string } | null>(null);
+  const [suggestBusy, setSuggestBusy] = useState(false);
+  const [suggestError, setSuggestError] = useState(false);
+  const [suggestHiddenFor, setSuggestHiddenFor] = useState<string | null>(null);
+  const suggestReqFor = useRef<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const draftRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // The thread is "awaiting the coach" when its newest message is from the
+  // client; that message id keys the auto-drafted suggestion.
+  const lastMessage = messages.length ? messages[messages.length - 1] : null;
+  const awaitingReplyToId =
+    lastMessage && !lastMessage.author.is_coach ? lastMessage.id : null;
+
+  const fetchSuggestion = useCallback(
+    async (forId: string) => {
+      suggestReqFor.current = forId;
+      setSuggestBusy(true);
+      setSuggestError(false);
+      try {
+        const res = await suggestClientReply(clientId);
+        if (suggestReqFor.current === forId) {
+          setSuggestion({ forId, text: res.suggestion });
+        }
+      } catch {
+        if (suggestReqFor.current === forId) {
+          setSuggestion(null);
+          setSuggestError(true);
+        }
+      } finally {
+        if (suggestReqFor.current === forId) setSuggestBusy(false);
+      }
+    },
+    [clientId],
+  );
+
+  useEffect(() => {
+    if (!awaitingReplyToId || loading) return;
+    if (suggestHiddenFor === awaitingReplyToId) return;
+    if (suggestion?.forId === awaitingReplyToId) return;
+    if (suggestReqFor.current === awaitingReplyToId) return;
+    void fetchSuggestion(awaitingReplyToId);
+  }, [awaitingReplyToId, fetchSuggestion, loading, suggestHiddenFor, suggestion?.forId]);
 
   const patchMessageLike = useCallback(
     (messageId: string, patch: Pick<CoachRoomChatMessage, "like_count" | "liked_by_me">) => {
@@ -897,6 +941,70 @@ function DirectClientChat({
 
       {replyingTo ? (
         <ChatReplyComposeBar message={replyingTo} onClear={() => setReplyingTo(null)} />
+      ) : null}
+
+      {awaitingReplyToId && suggestHiddenFor !== awaitingReplyToId ? (
+        <div className="border-t border-primary/20 bg-primary/5 px-4 py-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-primary">
+              <Sparkles size={12} />
+              Suggested reply
+            </p>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                title="Write a new suggestion"
+                disabled={suggestBusy}
+                onClick={() => void fetchSuggestion(awaitingReplyToId)}
+                className="rounded-full p-1 text-text-muted transition hover:text-primary disabled:opacity-40"
+              >
+                <RefreshCw size={13} className={suggestBusy ? "animate-spin" : undefined} />
+              </button>
+              <button
+                type="button"
+                title="Dismiss suggestion"
+                onClick={() => setSuggestHiddenFor(awaitingReplyToId)}
+                className="rounded-full p-1 text-text-muted transition hover:text-text-primary"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          </div>
+          {suggestBusy ? (
+            <p className="mt-1.5 inline-flex items-center gap-2 text-[13px] text-text-muted">
+              <Loader2 className="animate-spin" size={13} />
+              Drafting a reply from the thread and client profile…
+            </p>
+          ) : suggestion?.forId === awaitingReplyToId ? (
+            <>
+              <p className="mt-1.5 whitespace-pre-wrap text-[13px] leading-snug text-text-primary">
+                {suggestion.text}
+              </p>
+              <div className="mt-2 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraft(suggestion.text);
+                    setSuggestHiddenFor(awaitingReplyToId);
+                    window.requestAnimationFrame(() => draftRef.current?.focus());
+                  }}
+                  className="rounded-full bg-primary px-3.5 py-1.5 text-[12px] font-semibold text-black transition hover:opacity-90"
+                >
+                  Use reply
+                </button>
+                <p className="text-[11px] text-text-muted">Edit before sending — nothing sends automatically.</p>
+              </div>
+            </>
+          ) : suggestError ? (
+            <button
+              type="button"
+              onClick={() => void fetchSuggestion(awaitingReplyToId)}
+              className="mt-1.5 text-[13px] font-medium text-text-secondary underline-offset-2 transition hover:text-primary hover:underline"
+            >
+              Couldn&apos;t draft a reply — try again
+            </button>
+          ) : null}
+        </div>
       ) : null}
 
       <div className="flex items-end gap-2 border-t border-border-soft px-4 py-3">
