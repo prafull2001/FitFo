@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  activityMultiplier,
   analyzeClientMessages,
   buildDirectMessageProfileSummary,
+  buildDmNutritionTargets,
+  computeNutritionTargets,
   formatHeightInches,
   topicsForMessageText,
 } from "./directMessageClientContext";
@@ -95,5 +98,97 @@ describe("directMessageClientContext", () => {
     expect(profile.age).toBeNull();
     expect(profile.height).toBeNull();
     expect(profile.weight).toBeNull();
+  });
+
+  describe("nutrition targets", () => {
+    it("maps training frequency onto the activity multiplier (backend parity)", () => {
+      expect(activityMultiplier(1)).toBe(1.3);
+      expect(activityMultiplier(3)).toBe(1.375);
+      expect(activityMultiplier(4)).toBe(1.45);
+      expect(activityMultiplier(5)).toBe(1.55);
+      expect(activityMultiplier(6)).toBe(1.65);
+      expect(activityMultiplier(null)).toBe(1.375);
+    });
+
+    it("computes maintenance + macro split for a male client", () => {
+      const t = computeNutritionTargets({
+        weightLbs: 180,
+        heightInches: 70,
+        age: 30,
+        sex: "male",
+        daysPerWeek: 4,
+      });
+      expect(t).not.toBeNull();
+      expect(t!.bmr).toBe(1783);
+      expect(t!.activityMult).toBe(1.45);
+      expect(t!.maintenance).toBe(2575);
+      expect(t!.sexKnown).toBe(true);
+      // 1 g/lb protein, 0.3 g/lb fat, rest carbs.
+      expect(t!.protein).toBe(180);
+      expect(t!.fat).toBe(54);
+      expect(t!.carbs).toBe(342);
+      expect(t!.proteinKcal).toBe(720);
+      expect(t!.fatKcal).toBe(486);
+      // Calories roughly reconcile to maintenance.
+      expect(t!.proteinKcal + t!.fatKcal + t!.carbsKcal).toBeCloseTo(t!.maintenance, -2);
+    });
+
+    it("uses the female sex term (lower maintenance than male)", () => {
+      const female = computeNutritionTargets({
+        weightLbs: 180,
+        heightInches: 70,
+        age: 30,
+        sex: "female",
+        daysPerWeek: 4,
+      });
+      expect(female!.maintenance).toBe(2350);
+      expect(female!.sexKnown).toBe(true);
+    });
+
+    it("falls back to the neutral midpoint when sex is unknown", () => {
+      const t = computeNutritionTargets({
+        weightLbs: 180,
+        heightInches: 70,
+        age: 30,
+        sex: null,
+        daysPerWeek: 4,
+      });
+      expect(t!.maintenance).toBe(2475);
+      expect(t!.sexKnown).toBe(false);
+    });
+
+    it("returns null when weight, height, or age is missing", () => {
+      expect(
+        computeNutritionTargets({ weightLbs: null, heightInches: 70, age: 30, sex: "male", daysPerWeek: 4 }),
+      ).toBeNull();
+      expect(
+        computeNutritionTargets({ weightLbs: 180, heightInches: null, age: 30, sex: "male", daysPerWeek: 4 }),
+      ).toBeNull();
+      expect(
+        computeNutritionTargets({ weightLbs: 180, heightInches: 70, age: null, sex: "male", daysPerWeek: 4 }),
+      ).toBeNull();
+    });
+
+    it("resolves inputs from the deep-dive payload and today's weight", () => {
+      const deep = {
+        client: { id: "client-1" },
+        intake: { extra: { body_data: { age: 30, height_inches: 70 } } },
+        mobile: {
+          profile: {},
+          onboarding: { sex: "male", days_per_week: 4, weight_lbs: 175 },
+          body_weight: [],
+          completed_workouts: [],
+          lifts: [],
+        },
+      } as unknown as ClientDeepDive;
+      const cohort = {
+        id: "client-1",
+        weight_today: { weight_lbs: 180, rolling_7day_lbs: null },
+      } as unknown as CohortClient;
+
+      const t = buildDmNutritionTargets(deep, cohort, "4 days / week");
+      expect(t!.maintenance).toBe(2575);
+      expect(t!.protein).toBe(180);
+    });
   });
 });

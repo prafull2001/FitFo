@@ -217,6 +217,7 @@ export function CoachDashboard() {
   const [programClientId, setProgramClientId] = useState<string | null>(null);
   const [programReviewClientId, setProgramReviewClientId] = useState<string | null>(null);
   const [messageClientId, setMessageClientId] = useState<string | null>(null);
+  const [messageHighlightId, setMessageHighlightId] = useState<string | null>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [profileInitialTab, setProfileInitialTab] = useState<ProfileTab>("intake");
 
@@ -550,9 +551,10 @@ export function CoachDashboard() {
   }, []);
 
   const openClientMessage = useCallback(
-    (clientId: string) => {
+    (clientId: string, messageId?: string) => {
       markClientMessageRead(clientId);
       setMessageClientId(clientId);
+      setMessageHighlightId(messageId ?? null);
       setSelected(null);
       setSelectedLead(null);
       setView("messages");
@@ -1007,12 +1009,15 @@ export function CoachDashboard() {
                 onInitialClientHandled={() => setProgramClientId(null)}
                 onPlanReviewResolved={markPlanReviewCleared}
                 onNutritionPlanCreated={markNutritionPlanCreated}
+                onOpenClientMessage={openClientMessage}
               />
             ) : view === "messages" ? (
               <CoachMessagesPanel
                 clients={rosterForPrograms}
                 onAddClient={() => setShowAddClient(true)}
                 initialClientId={messageClientId}
+                initialMessageId={messageHighlightId}
+                onInitialMessageHandled={() => setMessageHighlightId(null)}
                 onInitialClientHandled={() => setMessageClientId(null)}
                 onClientUnreadCleared={markClientMessageRead}
                 onOpenClientProgram={openClientProgramEdit}

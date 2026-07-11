@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   Check,
   GripVertical,
+  ImagePlus,
   Loader2,
   Plus,
   Search,
@@ -29,6 +30,8 @@ import {
   generateClientMealPlan,
   generateClientNutritionPlan,
   generateProgram,
+  getClientProgramNotes,
+  importProgramFromPhotos,
   listPlanReviews,
   regeneratePlanReview,
   removeCoachClient,
@@ -46,11 +49,12 @@ import {
   type GeneratedProgram,
   type PlanReviewCard,
   type PlanReviewDetail,
+  type ProgramMessageNote,
   type ProgramWeek,
 } from "@/lib/coachingApi";
 import { ExerciseCombobox } from "./ExerciseCombobox";
 import { cueForCatalogExercise } from "@/lib/exerciseCues";
-import { AiNutritionEditBox, AiProgramEditBox, ClientContextPanel, deriveExerciseConflictContext, getExerciseConflictWarning } from "./ProgramEditor";
+import { AiNutritionEditBox, AiProgramEditBox, ClientContextPanel, ProgramMessageNotes, deriveExerciseConflictContext, getExerciseConflictWarning } from "./ProgramEditor";
 
 // ── Draft model ─────────────────────────────────────────────────────────
 interface DraftExercise {
@@ -343,6 +347,7 @@ export function ProgramsPanel({
   onInitialClientHandled,
   onPlanReviewResolved,
   onNutritionPlanCreated,
+  onOpenClientMessage,
 }: {
   clients: CohortClient[];
   initialClientId?: string | null;
@@ -351,6 +356,8 @@ export function ProgramsPanel({
   onInitialClientHandled?: () => void;
   onPlanReviewResolved?: () => void;
   onNutritionPlanCreated?: () => void;
+  /** Jump to the client's chat thread, optionally scrolling to a message. */
+  onOpenClientMessage?: (clientId: string, messageId?: string) => void;
 }) {
   const [step, setStep] = useState<Step>("start");
   const [brief, setBrief] = useState<Brief>(emptyBrief);
@@ -359,6 +366,8 @@ export function ProgramsPanel({
   const [activeWeek, setActiveWeek] = useState(0);
   const [genWarnings, setGenWarnings] = useState<string[]>([]);
   const [generating, setGenerating] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
 
   const [bulkResult, setBulkResult] = useState<BulkAssignResult | null>(null);
   const [lastSaveMode, setLastSaveMode] = useState<"update" | "assign" | "library" | null>(
@@ -386,6 +395,8 @@ export function ProgramsPanel({
   const [showScratch, setShowScratch] = useState(false);
   const [clientDeep, setClientDeep] = useState<ClientDeepDive | null>(null);
   const [clientDeepLoading, setClientDeepLoading] = useState(false);
+  const [programNotes, setProgramNotes] = useState<ProgramMessageNote[]>([]);
+  const [programNotesLoading, setProgramNotesLoading] = useState(false);
   const [reviewProgramLogic, setReviewProgramLogic] = useState<PlanReviewDetail["program_logic"] | null>(null);
   const [reviewClientContext, setReviewClientContext] = useState<PlanReviewDetail["client_context"] | null>(null);
   const [nutritionMarkdown, setNutritionMarkdown] = useState("");
@@ -442,12 +453,30 @@ export function ProgramsPanel({
     [clients, selectedClientId],
   );
 
+  // Program message notes are best-effort: never block or error the editor.
+  const loadProgramNotes = async (clientId: string) => {
+    setProgramNotesLoading(true);
+    try {
+      const result = await getClientProgramNotes(clientId);
+      // Ignore if the coach switched clients while this was in flight.
+      if (lastLoadedClientRef.current === clientId) {
+        setProgramNotes(result.notes ?? []);
+      }
+    } catch {
+      if (lastLoadedClientRef.current === clientId) setProgramNotes([]);
+    } finally {
+      if (lastLoadedClientRef.current === clientId) setProgramNotesLoading(false);
+    }
+  };
+
   const selectClient = async (client: CohortClient) => {
     lastLoadedClientRef.current = client.id;
     setProgramTarget("client");
     setSelectedClientId(client.id);
     setLoadingClient(true);
+    setProgramNotes([]);
     setError(null);
+    void loadProgramNotes(client.id);
     try {
       const deep = await fetchClientDeepDive(client.id);
       setClientDeep(deep);
@@ -473,6 +502,7 @@ export function ProgramsPanel({
     setProgramTarget("community");
     setSelectedClientId(null);
     setClientDeep(null);
+    setProgramNotes([]);
     setError(null);
   };
 
@@ -507,6 +537,32 @@ export function ProgramsPanel({
       d.weeks = programToWeeks({ weeks });
     });
     setActiveWeek(0);
+  };
+
+  // Start a brand-new program by importing photos/PDF of an existing plan.
+  const importFromPhotos = async (files: File[]) => {
+    if (!files.length || importing) return;
+    setImporting(true);
+    setError(null);
+    setGenWarnings([]);
+    setReviewingJobId(null);
+    try {
+      const result = await importProgramFromPhotos({ files });
+      setDraft({
+        id: null,
+        name: "Imported Program",
+        description: "",
+        weeks: programToWeeks({ weeks: result.proposed_weeks }),
+      });
+      setGenWarnings(result.warnings ?? []);
+      setActiveWeek(0);
+      setShowScratch(true);
+      setStep("build");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't import that plan. Try clearer photos.");
+    } finally {
+      setImporting(false);
+    }
   };
 
   // Heart of the launch flow: turn the coach's brief into a structured program.
@@ -725,6 +781,9 @@ export function ProgramsPanel({
       setLastSaveMode("update");
       setStep("done");
       void loadLibrary();
+      // The save advanced the program's updated_at, so message asks up to now
+      // are handled — refresh the reminder card to reflect that.
+      if (selectedClientId) void loadProgramNotes(selectedClientId);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't save the program.");
     } finally {
@@ -884,7 +943,7 @@ export function ProgramsPanel({
                 onDeleteProgram={(programId, programName) => void deleteProgram(programId, programName)}
                 onRemoveClient={(clientId, clientName) => void removeClient(clientId, clientName)}
               />
-              <div className="flex justify-center border-t border-border-soft pt-5">
+              <div className="flex flex-wrap items-center justify-center gap-3 border-t border-border-soft pt-5">
                 <button
                   type="button"
                   onClick={() => {
@@ -894,6 +953,34 @@ export function ProgramsPanel({
                   className={ghostBtn}
                 >
                   <Plus size={16} /> Build from scratch
+                </button>
+                <input
+                  ref={importInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/heic,application/pdf"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    const files = e.target.files ? Array.from(e.target.files) : [];
+                    e.target.value = "";
+                    if (files.length) void importFromPhotos(files);
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => importInputRef.current?.click()}
+                  disabled={importing}
+                  className={ghostBtn}
+                >
+                  {importing ? (
+                    <>
+                      <Loader2 size={16} className="animate-spin" /> Importing…
+                    </>
+                  ) : (
+                    <>
+                      <ImagePlus size={16} /> Import from photos
+                    </>
+                  )}
                 </button>
               </div>
             </>
@@ -933,6 +1020,13 @@ export function ProgramsPanel({
           warnings={genWarnings}
           clientDeep={clientDeep}
           clientDeepLoading={clientDeepLoading}
+          programNotes={programNotes}
+          programNotesLoading={programNotesLoading}
+          onOpenMessage={
+            selectedClientId && onOpenClientMessage
+              ? (messageId) => onOpenClientMessage(selectedClientId, messageId)
+              : undefined
+          }
           reviewingJobId={reviewingJobId}
           reviewProgramLogic={reviewProgramLogic}
           reviewClientContext={reviewClientContext}
@@ -2725,6 +2819,9 @@ function BuildStep(props: {
   warnings: string[];
   clientDeep: ClientDeepDive | null;
   clientDeepLoading: boolean;
+  programNotes: ProgramMessageNote[];
+  programNotesLoading: boolean;
+  onOpenMessage?: (messageId: string) => void;
   reviewingJobId: string | null;
   reviewProgramLogic: PlanReviewDetail["program_logic"] | null;
   reviewClientContext: PlanReviewDetail["client_context"] | null;
@@ -2752,6 +2849,9 @@ function BuildStep(props: {
     warnings,
     clientDeep,
     clientDeepLoading,
+    programNotes,
+    programNotesLoading,
+    onOpenMessage,
     reviewingJobId,
     reviewProgramLogic,
     reviewClientContext,
@@ -2773,6 +2873,9 @@ function BuildStep(props: {
   const wi = Math.min(activeWeek, Math.max(0, draft.weeks.length - 1));
   const week = draft.weeks[wi];
   const hasClientContext = clientDeepLoading || Boolean(clientDeep);
+  // Program message notes only make sense in the live editor, not plan review.
+  const hasProgramNotes = !reviewingJobId && (programNotesLoading || programNotes.length > 0);
+  const hasRightColumn = !reviewingJobId && (hasClientContext || hasProgramNotes);
   const exerciseConflictCtx = useMemo(
     () => deriveExerciseConflictContext(clientDeep, reviewClientContext),
     [clientDeep, reviewClientContext],
@@ -2794,7 +2897,7 @@ function BuildStep(props: {
       ) : null}
       {/* AI agent sits at the top of the editor. Outside plan review the client
           card rides alongside it; during review it lives in the grid above. */}
-      <div className={`grid gap-4 ${!reviewingJobId && hasClientContext ? "lg:grid-cols-[1fr_340px]" : ""}`}>
+      <div className={`grid gap-4 ${hasRightColumn ? "lg:grid-cols-[1fr_340px]" : ""}`}>
         <AiProgramEditBox
           source={{
             programId: reviewingJobId ? undefined : draft.id ?? undefined,
@@ -2804,8 +2907,19 @@ function BuildStep(props: {
           }}
           onApply={onApplyAiWeeks}
         />
-        {!reviewingJobId && hasClientContext ? (
-          <ClientContextPanel deep={clientDeep} loading={clientDeepLoading} />
+        {hasRightColumn ? (
+          <div className="space-y-4">
+            {hasProgramNotes ? (
+              <ProgramMessageNotes
+                notes={programNotes}
+                loading={programNotesLoading}
+                onOpenMessage={onOpenMessage}
+              />
+            ) : null}
+            {hasClientContext ? (
+              <ClientContextPanel deep={clientDeep} loading={clientDeepLoading} />
+            ) : null}
+          </div>
         ) : null}
       </div>
 

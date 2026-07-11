@@ -9,7 +9,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, Form, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, Field
 
 from app.services import (
@@ -18,6 +18,7 @@ from app.services import (
     coaching_cohort,
     coaching_creator_brain,
     coaching_nutrition_service,
+    coaching_program_notes,
     coaching_reply_suggest,
     coaching_live,
     coaching_plan_delivery,
@@ -1765,6 +1766,169 @@ def _spec_edit_warnings(proposed_weeks: Any) -> List[str]:
         return []
 
 
+_IMPORT_MAX_FILES = 12
+_IMPORT_MAX_FILE_BYTES = 15 * 1024 * 1024  # generous for high-res screenshots / PDFs
+
+
+@router.post("/programs/ai-edit/import")
+async def import_program_from_photos(
+    files: List[UploadFile] = File(...),
+    instruction: Optional[str] = Form(default=None),
+    client_id: Optional[str] = Form(default=None),
+    program_id: Optional[str] = Form(default=None),
+    plan_review_job_id: Optional[str] = Form(default=None),
+    weeks: Optional[str] = Form(default=None),
+    apply_scope: str = Form(default="all_weeks"),
+    equipment: Optional[str] = Form(default=None),
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Import a training plan from uploaded photos/PDF into the program editor.
+
+    OCRs the uploaded files into plain text (same vision pass the personal-workout
+    document import uses), structures that into the editor's ``weeks`` shape while
+    preserving the source sets/reps, and returns the same ``proposed_weeks`` /
+    ``diff`` / ``warnings`` payload the "Edit with FitFo" preview returns. Preview
+    only — nothing is persisted. When ``weeks`` (or a program/plan-review source)
+    is supplied the import is merged/compared against it; otherwise it becomes a
+    fresh program.
+    """
+    import json
+    import uuid
+
+    from app.services import document_workout
+
+    if not files:
+        raise HTTPException(status_code=400, detail="No photos were uploaded.")
+    if len(files) > _IMPORT_MAX_FILES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Too many files — upload at most {_IMPORT_MAX_FILES} at once.",
+        )
+
+    image_inputs: List[tuple[bytes, str]] = []
+    pdf_inputs: List[bytes] = []
+    for upload in files:
+        data = await upload.read()
+        if not data:
+            continue
+        if len(data) > _IMPORT_MAX_FILE_BYTES:
+            raise HTTPException(status_code=400, detail=f"“{upload.filename or 'A file'}” is too large.")
+        content_type = (upload.content_type or "").lower().split(";")[0].strip()
+        if not content_type and upload.filename:
+            lower = upload.filename.lower()
+            if lower.endswith(".pdf"):
+                content_type = "application/pdf"
+            elif lower.endswith(".png"):
+                content_type = "image/png"
+            elif lower.endswith(".webp"):
+                content_type = "image/webp"
+            elif lower.endswith(".heic"):
+                content_type = "image/heic"
+            elif lower.endswith((".jpg", ".jpeg")):
+                content_type = "image/jpeg"
+        if content_type in document_workout.PDF_CONTENT_TYPES:
+            pdf_inputs.append(data)
+        elif content_type in document_workout.IMAGE_CONTENT_TYPES or content_type.startswith("image/"):
+            image_inputs.append((data, content_type or "image/jpeg"))
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported file type: {content_type or 'unknown'}. Upload photos or a PDF.",
+            )
+
+    if not image_inputs and not pdf_inputs:
+        raise HTTPException(status_code=400, detail="No readable photos were uploaded.")
+
+    # OCR everything into one plain-text plan.
+    try:
+        text_parts: List[str] = []
+        for pdf_bytes in pdf_inputs:
+            pdf_text = document_workout.extract_text_from_pdf(pdf_bytes)
+            if pdf_text.strip():
+                text_parts.append(pdf_text.strip())
+        if image_inputs:
+            image_text = await document_workout.extract_text_from_images(image_inputs)
+            if image_text.strip():
+                text_parts.append(image_text.strip())
+    except document_workout.DocumentWorkoutError as exc:
+        raise HTTPException(status_code=502, detail=f"Couldn't read those files: {exc}") from exc
+
+    extracted = "\n\n".join(p for p in text_parts if p.strip()).strip()
+    if not extracted:
+        raise HTTPException(
+            status_code=422,
+            detail="We couldn't read a plan in those photos. Try clearer screenshots.",
+        )
+
+    # Resolve current weeks + client for context (mirrors the ai-edit preview),
+    # but unlike edit, importing without existing weeks is allowed (new program).
+    resolved_weeks: Optional[List[Dict[str, Any]]] = None
+    if weeks:
+        try:
+            parsed = json.loads(weeks)
+            if isinstance(parsed, list):
+                resolved_weeks = parsed
+        except (TypeError, ValueError):
+            resolved_weeks = None
+
+    resolved_client_id: Optional[str] = client_id
+    if plan_review_job_id:
+        try:
+            review = coaching_plan_delivery.get_plan_review(coach["id"], plan_review_job_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        resolved_client_id = resolved_client_id or review.get("client_id")
+        if not resolved_weeks:
+            resolved_weeks = (review.get("program") or {}).get("weeks") or []
+    elif program_id:
+        program = coaching_programs.get_program(program_id)
+        if not program:
+            raise HTTPException(status_code=404, detail="program_not_found")
+        if program.get("coach_id") and str(program["coach_id"]) != str(coach["id"]):
+            raise HTTPException(status_code=403, detail="not_your_program")
+        resolved_client_id = resolved_client_id or program.get("client_id")
+        if not resolved_weeks:
+            resolved_weeks = program.get("weeks") or []
+
+    client_context: Optional[str] = None
+    constraints: Optional[Dict[str, Any]] = None
+    if resolved_client_id:
+        deep = coaching_cohort.get_client_deep_dive(coach, resolved_client_id)
+        if deep is not None:
+            client_context = coaching_program_ai.format_client_context(deep)
+            constraints = coaching_program_ai.extract_client_constraints(deep)
+
+    coach_context = _coach_style_context(coach["id"])
+
+    try:
+        result = await coaching_program_ai.structure_program_from_text(
+            text=extracted,
+            weeks=resolved_weeks,
+            instruction=instruction,
+            client_context=client_context,
+            coach_context=coach_context,
+            equipment=equipment,
+            constraints=constraints,
+        )
+    except coaching_program_ai.ProgramGenerationError as exc:
+        _LOG.warning("coaching program photo import failed: %s", exc)
+        raise HTTPException(status_code=502, detail=f"Could not import that plan: {exc}") from exc
+    except Exception as exc:  # noqa: BLE001 — surface a clean message to the UI
+        _LOG.exception("coaching program photo import crashed")
+        raise HTTPException(status_code=500, detail=f"Could not import that plan: {exc}") from exc
+
+    return {
+        "edit_id": str(uuid.uuid4()),
+        "summary": result.summary,
+        "proposed_weeks": result.proposed_weeks,
+        "diff": result.diff,
+        "warnings": list(dict.fromkeys(list(result.warnings) + _spec_edit_warnings(result.proposed_weeks))),
+        "model": result.model,
+    }
+
+
 @router.post("/transcribe")
 async def transcribe_audio(
     audio: UploadFile = File(...),
@@ -2446,6 +2610,31 @@ async def suggest_client_reply(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=503, detail="suggestion_unavailable") from exc
+
+
+@router.get("/clients/{client_id}/program-notes")
+async def get_client_program_notes(
+    client_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Program/nutrition asks the client made in chat since the last program build.
+
+    Cached per (coach, client); recomputed only when a new message arrives or the
+    program is updated. Never hard-fails — an LLM outage returns no notes so the
+    program editor is never blocked.
+    """
+    if not coach_suggest_reply_limiter.check(
+        str(coach["id"]), limit=20, window_seconds=60.0
+    ):
+        raise HTTPException(status_code=429, detail="Too many requests — give it a moment.")
+    try:
+        return await coaching_program_notes.get_program_notes(coach, client_id)
+    except PermissionError as exc:
+        raise HTTPException(status_code=404, detail="client_not_found") from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception:  # noqa: BLE001 — reminders are best-effort, never block the editor
+        return {"notes": [], "generated_at": None, "stale": True}
 
 
 @router.post("/clients/{client_id}/messages/suggest-outreach")
