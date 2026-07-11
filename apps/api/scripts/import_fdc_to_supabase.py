@@ -113,6 +113,23 @@ def _download_dump(url: str, dest_dir: Path) -> Path:
     raise SystemExit(f"food.csv not found under {dest_dir} after unzip")
 
 
+def _cleanup_fdc_download(download_dir: Path) -> None:
+    """Remove FDC zip + extracted CSVs (~13 GB) after a successful import."""
+    import shutil
+
+    if not download_dir.exists():
+        return
+    bytes_freed = 0
+    for path in download_dir.rglob("*"):
+        if path.is_file():
+            try:
+                bytes_freed += path.stat().st_size
+            except OSError:
+                pass
+    shutil.rmtree(download_dir)
+    print(f"Cleaned up {download_dir} (~{bytes_freed / 1e9:.2f} GB freed)")
+
+
 def _csv_header(path: Path) -> list[str]:
     with path.open("r", encoding="utf-8-sig", newline="") as f:
         return [c.strip().strip('"') for c in next(csv.reader(f))]
@@ -465,6 +482,11 @@ def main() -> None:
     parser.add_argument("--download", action="store_true", help="Download + unzip the dump first")
     parser.add_argument("--download-url", default=DEFAULT_DOWNLOAD_URL)
     parser.add_argument("--download-dir", type=Path, default=Path("/tmp/fdc"))
+    parser.add_argument(
+        "--keep-download",
+        action="store_true",
+        help="Keep zip + CSVs after import (default: delete when using --download)",
+    )
     parser.add_argument("--limit", type=int, default=None, help="Only stage the first N rows of food/branded_food (smoke test)")
     parser.add_argument("--all-countries", action="store_true", help="Keep non-US branded foods (default: US only)")
     parser.add_argument(
@@ -526,6 +548,8 @@ def main() -> None:
             _denormalize_macros(conn, batch_size=args.batch_size)
         with conn.cursor() as cur:
             cur.execute("analyze nutrition.foods")
+    if args.download and not args.keep_download:
+        _cleanup_fdc_download(args.download_dir.expanduser())
     print("Done. Try: select * from public.search_foods('greek yogurt', 5);")
 
 
