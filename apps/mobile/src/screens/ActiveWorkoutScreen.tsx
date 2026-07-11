@@ -84,6 +84,7 @@ import WorkoutRestOverlay from "../components/workout/WorkoutRestOverlay";
 import {
   computeRestElapsedSeconds,
   computeRestEndAtMs,
+  resolveActiveRestSeconds,
   resolveRestTimerNowMs,
 } from "../components/workout/workoutRestTimer";
 import WorkoutEditSheet from "../components/workout/WorkoutEditSheet";
@@ -113,6 +114,8 @@ interface RestState {
   startedAt: number;
   /** Monotonic id so each rest period remounts the overlay cleanly. */
   id: number;
+  /** Next set/exercise pinned when rest starts so the overlay stays stable. */
+  nextCursor: Cursor;
 }
 
 interface ActiveWorkoutScreenProps {
@@ -495,6 +498,22 @@ export function ActiveWorkoutScreen({
   // ── Pause toggle ───────────────────────────────────────────────────────────
   // Capturing pausedAtWallMs lets us add the pause duration to
   // pausedAccumulatorMs on resume so the elapsed clock looks continuous.
+  const resumeWorkoutClock = useCallback(() => {
+    setIsPaused(false);
+    setPausedAtWallMs((wallMs) => {
+      if (wallMs != null) {
+        const delta = Math.max(0, Date.now() - wallMs);
+        setPausedAccumulatorMs((accum) => accum + delta);
+        setRestState((current) =>
+          current
+            ? { ...current, startedAt: current.startedAt + delta }
+            : current,
+        );
+      }
+      return null;
+    });
+  }, []);
+
   const handleRestDone = useCallback(() => {
     setRestState(null);
     // Rest is over — resume the workout clock if the athlete had paused mid-rest.
@@ -515,54 +534,64 @@ export function ActiveWorkoutScreen({
     });
   }, []);
 
-  const resumeWorkoutClock = useCallback(() => {
-    setIsPaused(false);
-    setPausedAtWallMs((wallMs) => {
-      if (wallMs != null) {
-        const delta = Math.max(0, Date.now() - wallMs);
-        setPausedAccumulatorMs((accum) => accum + delta);
-        setRestState((current) =>
-          current
-            ? { ...current, startedAt: current.startedAt + delta }
-            : current,
-        );
+  const startRestAfterLoggedSet = useCallback(
+    (
+      nextExercises: ActiveExercisePreview[],
+      loggedCursor: Cursor,
+    ) => {
+      const nextCursor = findCursor(nextExercises);
+      if (!nextCursor) {
+        setRestState(null);
+        return;
       }
-      return null;
-    });
-  }, []);
+
+      const exerciseRestSeconds = resolveActiveRestSeconds(
+        nextExercises[loggedCursor.exerciseIndex],
+        globalRestSeconds,
+        DEFAULT_REST_BETWEEN_SETS_SEC,
+      );
+      if (exerciseRestSeconds <= 0) {
+        setRestState(null);
+        return;
+      }
+
+      if (pausedAtWallMs != null) {
+        resumeWorkoutClock();
+      }
+      restPeriodIdRef.current += 1;
+      setRestState({
+        targetSeconds: exerciseRestSeconds,
+        startedAt: Date.now(),
+        id: restPeriodIdRef.current,
+        nextCursor,
+      });
+    },
+    [globalRestSeconds, pausedAtWallMs, resumeWorkoutClock],
+  );
+
   const togglePause = useCallback(() => {
     setIsPaused((prev) => {
       const next = !prev;
       const now = Date.now();
       if (next) {
         setPausedAtWallMs(now);
-        if (restState) {
-          // Snapshot the rest start so it resumes counting from the same place.
-          setRestState({
-            ...restState,
-            startedAt: restState.startedAt,
-          });
-        }
       } else {
         setPausedAtWallMs((wallMs) => {
           if (wallMs != null) {
             const delta = Math.max(0, now - wallMs);
             setPausedAccumulatorMs((accum) => accum + delta);
-            if (restState) {
-              // Push the rest startedAt forward by the same delta so the rest
-              // overlay's countdown picks up exactly where it paused.
-              setRestState({
-                ...restState,
-                startedAt: restState.startedAt + delta,
-              });
-            }
+            setRestState((current) =>
+              current
+                ? { ...current, startedAt: current.startedAt + delta }
+                : current,
+            );
           }
           return null;
         });
       }
       return next;
     });
-  }, [restState]);
+  }, []);
 
   const handleOpenSource = useCallback(() => {
     const url = session.sourceUrl?.trim();
@@ -718,22 +747,8 @@ export function ActiveWorkoutScreen({
       setIndex: cursor.setIndex,
     });
 
-    const exerciseRestSeconds =
-      nextExercises[cursor.exerciseIndex]?.restSeconds ?? globalRestSeconds;
     const nextCursor = findCursor(nextExercises);
-    if (exerciseRestSeconds > 0 && nextCursor) {
-      if (pausedAtWallMs != null) {
-        resumeWorkoutClock();
-      }
-      restPeriodIdRef.current += 1;
-      setRestState({
-        targetSeconds: exerciseRestSeconds,
-        startedAt: Date.now(),
-        id: restPeriodIdRef.current,
-      });
-    } else {
-      setRestState(null);
-    }
+    startRestAfterLoggedSet(nextExercises, cursor);
 
     const requestId = ++coachRecRequestIdRef.current;
     const nextProgress = countProgress(nextExercises);
@@ -776,7 +791,7 @@ export function ActiveWorkoutScreen({
     onSetLogged,
     pausedAtWallMs,
     preferredWeightUnit,
-    resumeWorkoutClock,
+    startRestAfterLoggedSet,
     session,
     setCoachMessages,
   ]);
@@ -784,12 +799,17 @@ export function ActiveWorkoutScreen({
   const skipCurrentSet = useCallback(() => {
     if (!cursor) return;
     setViewCursor(null);
+
+    let nextExercises: ActiveExercisePreview[] = [];
     setExercises((prev) => {
       const next = deepCloneExercises(prev);
       next[cursor.exerciseIndex].sets[cursor.setIndex].skipped = true;
+      nextExercises = next;
       return next;
     });
-  }, [cursor]);
+
+    startRestAfterLoggedSet(nextExercises, cursor);
+  }, [cursor, startRestAfterLoggedSet]);
 
   const addSet = useCallback(() => {
     if (!cursor) return;
@@ -913,18 +933,15 @@ export function ActiveWorkoutScreen({
   );
 
   // ── Rest overlay info ───────────────────────────────────────────────────────
-  const restNextCursor = useMemo(
-    () => findCursor(exercises),
-    [exercises],
-  );
-  const restExerciseName = restNextCursor
-    ? exercises[restNextCursor.exerciseIndex]?.name ?? "Next exercise"
+  const activeRestCursor = restState?.nextCursor ?? null;
+  const restExerciseName = activeRestCursor
+    ? exercises[activeRestCursor.exerciseIndex]?.name ?? "Next exercise"
     : "";
-  const restNextSetLabel = restNextCursor
-    ? `Set ${restNextCursor.setIndex + 1} of ${exercises[restNextCursor.exerciseIndex]?.sets.length ?? 0}`
+  const restNextSetLabel = activeRestCursor
+    ? `Set ${activeRestCursor.setIndex + 1} of ${exercises[activeRestCursor.exerciseIndex]?.sets.length ?? 0}`
     : "";
-  const restNextExerciseId = restNextCursor
-    ? exercises[restNextCursor.exerciseIndex]?.id ?? null
+  const restNextExerciseId = activeRestCursor
+    ? exercises[activeRestCursor.exerciseIndex]?.id ?? null
     : null;
 
   // ── Editing exercise ────────────────────────────────────────────────────────
@@ -1260,7 +1277,7 @@ export function ActiveWorkoutScreen({
       </View>
 
       {/* Rest overlay */}
-      {restState && restNextCursor ? (
+      {restState ? (
         <WorkoutRestOverlay
           key={restState.id}
           startedAtMs={restState.startedAt}

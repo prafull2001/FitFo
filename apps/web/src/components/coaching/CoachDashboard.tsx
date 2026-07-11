@@ -13,6 +13,7 @@ import {
 } from "react";
 import {
   Bell,
+  Brain,
   Camera,
   Check,
   Dumbbell,
@@ -52,6 +53,7 @@ import {
   fetchClientDeepDive,
   fetchCoachOnboarding,
   fetchCoachLiveChat,
+  getCreatorBrain,
   fetchCoachLiveSessions,
   fetchCohort,
   sendAutoWelcome,
@@ -104,6 +106,7 @@ import { CoachMessagesPanel } from "./CoachMessagesPanel";
 import { CoachOnboarding } from "./CoachOnboarding";
 import { CoachOverviewPanel } from "./CoachOverviewPanel";
 import { LaunchCalendarPanel } from "./LaunchCalendarPanel";
+import { CreatorBrainPanel } from "./CreatorBrainPanel";
 import { ProgramsPanel } from "./ProgramsPanel";
 import { CoachShareLink } from "./CoachShareLink";
 import { AvatarCropper } from "./AvatarCropper";
@@ -112,7 +115,7 @@ import { normalizeImageFile } from "@/lib/normalizeImageFile";
 import { liveChatAuthorLabel } from "@/lib/liveChatDisplay";
 import { LAUNCH_PIPELINE_META } from "@/lib/coaching2on1Launch";
 
-type View = "overview" | "clients" | "programs" | "messages" | "calls" | "settings";
+type View = "overview" | "clients" | "programs" | "messages" | "calls" | "brain" | "settings";
 
 const CLIENTS_PAGE_SIZE = 25;
 
@@ -185,6 +188,23 @@ export function CoachDashboard() {
   const [view, setView] = useState<View>("overview");
   const [search, setSearch] = useState("");
   const [navOpen, setNavOpen] = useState(false);
+  const [creatorBrainEnabled, setCreatorBrainEnabled] = useState(false);
+
+  const creatorBrainCoachId = overview?.coach?.id ? String(overview.coach.id) : null;
+  useEffect(() => {
+    if (!creatorBrainCoachId) return;
+    let cancelled = false;
+    // Creator Brain is allowlisted server-side; the nav item only shows when
+    // the API says this coach has it.
+    void getCreatorBrain()
+      .then((res) => {
+        if (!cancelled) setCreatorBrainEnabled(Boolean(res.enabled));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [creatorBrainCoachId]);
   const [justOnboarded, setJustOnboarded] = useState(false);
   const [showAddClient, setShowAddClient] = useState(false);
   const [programClientId, setProgramClientId] = useState<string | null>(null);
@@ -633,6 +653,9 @@ export function CoachDashboard() {
     },
     { key: "messages", label: "Messages", icon: MessageSquare },
     { key: "calls", label: "Calls", icon: Video },
+    ...(creatorBrainEnabled
+      ? [{ key: "brain" as View, label: "Creator Brain", icon: Brain }]
+      : []),
     { key: "settings", label: "Profile", icon: UserRound },
   ];
 
@@ -642,6 +665,7 @@ export function CoachDashboard() {
     programs: "Programs",
     messages: "Messages",
     calls: "Calls",
+    brain: "Creator Brain",
     settings: "Profile",
   };
 
@@ -951,6 +975,8 @@ export function CoachDashboard() {
               />
             ) : view === "calls" ? (
               <CoachCallsPanel coachId={overview.coach.id} />
+            ) : view === "brain" ? (
+              <CreatorBrainPanel />
             ) : (
               <CoachSettingsPanel
                 coach={overview.coach}

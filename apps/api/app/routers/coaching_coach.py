@@ -9,7 +9,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, Field
 
 from app.services import (
@@ -2195,6 +2195,51 @@ def send_client_message(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=400, detail=f"Could not send message: {exc}") from exc
+
+
+class CreatorBrainBuildRequest(BaseModel):
+    tiktok_handle: Optional[str] = Field(default=None, max_length=80)
+
+
+@router.get("/creator-brain")
+def get_creator_brain(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
+    """The coach's Creator Brain (AI-distilled coaching ruleset) + build status."""
+    if not coaching_creator_brain.is_enabled_for(coach):
+        return {"enabled": False}
+    try:
+        return {
+            "enabled": True,
+            "default_handle": coaching_creator_brain.default_handle(coach),
+            "brain": coaching_creator_brain.get_brain(str(coach["id"])),
+        }
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=f"Could not load creator brain: {exc}") from exc
+
+
+@router.post("/creator-brain/build", status_code=202)
+def build_creator_brain(
+    body: CreatorBrainBuildRequest,
+    background_tasks: BackgroundTasks,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """One click: scrape the coach's TikTok and distill it into their brain."""
+    if not coaching_creator_brain.is_enabled_for(coach):
+        raise HTTPException(status_code=403, detail="creator_brain_not_available")
+    try:
+        brain = coaching_creator_brain.start_build(coach, body.tiktok_handle)
+    except coaching_creator_brain.CreatorBrainError as exc:
+        detail = str(exc)
+        raise HTTPException(
+            status_code=409 if detail == "build_already_running" else 400, detail=detail
+        ) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    background_tasks.add_task(
+        coaching_creator_brain.run_build, str(coach["id"]), brain["source_handle"]
+    )
+    return {"enabled": True, "brain": brain}
 
 
 @router.post("/clients/{client_id}/messages/suggest")

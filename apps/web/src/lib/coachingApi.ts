@@ -825,6 +825,50 @@ export function suggestClientReply(clientId: string): Promise<CoachSuggestedRepl
   );
 }
 
+export interface CreatorBrainSection {
+  title: string;
+  summary: string;
+  points: string[];
+  evidence: string[];
+  confidence: "high" | "medium" | "low";
+}
+
+export interface CreatorBrain {
+  status: "idle" | "running" | "completed" | "failed";
+  source_handle?: string | null;
+  source_stats?: {
+    stage?: string;
+    videos_found?: number;
+    captions?: number;
+    transcribe_target?: number;
+    transcribed?: number;
+  } | null;
+  sections?: Record<string, CreatorBrainSection> | null;
+  error?: string | null;
+  started_at?: string | null;
+  generated_at?: string | null;
+}
+
+export interface CreatorBrainState {
+  enabled: boolean;
+  default_handle?: string | null;
+  brain?: CreatorBrain | null;
+}
+
+/** The coach's Creator Brain (AI-distilled coaching ruleset) + build status. */
+export function getCreatorBrain(): Promise<CreatorBrainState> {
+  return request<CreatorBrainState>("/creator-brain", { auth: "coach" });
+}
+
+/** One click: scrape the coach's TikTok and rebuild their Creator Brain. */
+export function buildCreatorBrain(tiktokHandle?: string): Promise<CreatorBrainState> {
+  return request<CreatorBrainState>("/creator-brain/build", {
+    method: "POST",
+    auth: "coach",
+    body: { tiktok_handle: tiktokHandle?.trim() || undefined },
+  });
+}
+
 /** AI-draft a proactive workout nudge (never auto-sends). */
 export function suggestClientOutreach(
   clientId: string,
