@@ -866,6 +866,89 @@ export async function syncCoachingLogReminder(args: {
   await next;
 }
 
+// ─── Coach launch calendar local reminders ───────────────────────────────
+// Daily nudge on the coach device until every required launch post is done.
+// Complements server push (which needs a linked FitFo profile_id).
+
+const LAUNCH_CALENDAR_REMINDER_IDENTIFIER = "fitfo-coach-launch-calendar";
+const LAUNCH_CALENDAR_REMINDER_HOUR_24H = 10;
+
+export const LAUNCH_CALENDAR_REMINDER_NOTIFICATION_KIND = "coach-launch-calendar";
+
+function isLaunchCalendarReminderNotification(
+  notification: Notifications.NotificationRequest,
+): boolean {
+  if (notification.identifier === LAUNCH_CALENDAR_REMINDER_IDENTIFIER) {
+    return true;
+  }
+  return notification.content.data?.kind === LAUNCH_CALENDAR_REMINDER_NOTIFICATION_KIND;
+}
+
+export async function cancelLaunchCalendarReminders(): Promise<void> {
+  try {
+    const pending = await Notifications.getAllScheduledNotificationsAsync();
+    await Promise.all(
+      pending
+        .filter(isLaunchCalendarReminderNotification)
+        .map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier)),
+    );
+  } catch {
+    // Non-fatal
+  }
+}
+
+/**
+ * Schedule (or clear) a daily local reminder while the coach still has
+ * incomplete launch-calendar posts. Call whenever the dashboard loads the
+ * calendar payload.
+ */
+export async function syncLaunchCalendarReminders(args: {
+  active: boolean;
+  nextTitle?: string | null;
+  remaining?: number;
+}): Promise<void> {
+  try {
+    if (!args.active) {
+      await cancelLaunchCalendarReminders();
+      return;
+    }
+
+    const granted = (await Notifications.getPermissionsAsync()).granted;
+    if (!granted) {
+      await cancelLaunchCalendarReminders();
+      return;
+    }
+
+    await ensureReminderNotificationChannel();
+
+    const remaining = Math.max(1, args.remaining ?? 1);
+    const nextTitle = (args.nextTitle || "").trim();
+    const title = nextTitle ? `Launch post: ${nextTitle}` : "Launch calendar reminder";
+    const body =
+      remaining === 1
+        ? "One launch post left — open your coach dashboard and check it off."
+        : `${remaining} launch posts left before doors open. Open your dashboard.`;
+
+    await cancelLaunchCalendarReminders();
+    await Notifications.scheduleNotificationAsync({
+      identifier: LAUNCH_CALENDAR_REMINDER_IDENTIFIER,
+      content: {
+        title,
+        body,
+        sound: "default",
+        data: { kind: LAUNCH_CALENDAR_REMINDER_NOTIFICATION_KIND, type: "coaching_launch_calendar" },
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DAILY,
+        hour: LAUNCH_CALENDAR_REMINDER_HOUR_24H,
+        minute: 0,
+      },
+    });
+  } catch {
+    // Non-fatal: scheduling APIs can fail on simulators / permission edge cases.
+  }
+}
+
 /**
  * Identifies the rest-timer "your rest is over" ping so the foreground handler
  * can suppress it (the in-workout overlay already cues the user with a buzz)

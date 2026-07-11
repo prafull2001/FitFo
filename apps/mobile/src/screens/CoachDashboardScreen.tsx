@@ -41,8 +41,11 @@ import {
   type CohortLead,
   type CohortOverview,
   type CoachSession,
+  type LaunchCalendar,
 } from "../lib/coachApi";
+import { syncLaunchCalendarReminders } from "../lib/notifications";
 import { AddClientModal } from "./coach/AddClientModal";
+import { LaunchCalendarCard } from "./coach/LaunchCalendarCard";
 
 interface CoachDashboardScreenProps {
   session: CoachSession;
@@ -207,6 +210,19 @@ export function CoachDashboardScreen({
   useEffect(() => {
     void load("initial");
   }, [load]);
+
+  useEffect(() => {
+    const calendar = overview?.launch_calendar;
+    if (!calendar) {
+      void syncLaunchCalendarReminders({ active: false });
+      return;
+    }
+    void syncLaunchCalendarReminders({
+      active: !calendar.all_done,
+      nextTitle: calendar.next_due?.title ?? null,
+      remaining: Math.max(0, calendar.total_count - calendar.completed_count),
+    });
+  }, [overview?.launch_calendar]);
 
   const clients = overview?.clients ?? [];
   const totalClients = overview?.clients_pagination?.total ?? clients.length;
@@ -404,6 +420,17 @@ export function CoachDashboardScreen({
                   <Text style={styles.welcomeSub}>Automatic. Nothing for you to do.</Text>
                 </View>
               </View>
+            ) : null}
+
+            {overview?.launch_calendar ? (
+              <LaunchCalendarCard
+                calendar={overview.launch_calendar}
+                onChange={(next: LaunchCalendar) =>
+                  setOverview((prev) => (prev ? { ...prev, launch_calendar: next } : prev))
+                }
+                themeMode={themeMode}
+                token={session.token}
+              />
             ) : null}
 
             {inactiveClients.length > 0 && onReengageClient ? (

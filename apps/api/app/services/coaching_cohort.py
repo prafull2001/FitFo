@@ -1335,6 +1335,18 @@ def get_cohort_overview(
     except Exception:
         plan_review_count = 0
 
+    launch_calendar = None
+    try:
+        from app.services import coaching_launch_calendar
+
+        launch_calendar = coaching_launch_calendar.get_launch_calendar(coach_full)
+    except Exception:
+        _LOG.info(
+            "launch calendar load failed coach=%s",
+            coach.get("id"),
+            exc_info=True,
+        )
+
     return {
         "coach": coach_full,
         "creator": creator_shape,
@@ -1353,6 +1365,7 @@ def get_cohort_overview(
         **_EMPTY_OVERVIEW_EXTRAS,
         "notifications": notifications["items"],
         "notifications_unread": notifications["unread"],
+        "launch_calendar": launch_calendar,
         "stats": {
             "active_clients": active_count,
             "at_risk": at_risk_count,

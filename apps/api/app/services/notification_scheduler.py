@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Mapping, Optional
 
 from app.services import coaching_plan_delivery, expo_push, subscription_state, user_activity
+from app.services.coaching_launch_calendar import fire_launch_calendar_reminders
 from app.services.engagement_scheduler import fire_engagement_notifications
 from app.services.push_send_window import is_local_daytime
 from app.services.sms_missed_day_nudge import fire_sms_engagement_notifications
@@ -303,11 +304,21 @@ def start_scheduler() -> None:
         coalesce=True,
         misfire_grace_time=600,
     )
+    sched.add_job(
+        fire_launch_calendar_reminders,
+        trigger="interval",
+        minutes=15,
+        id="coach_launch_calendar",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=300,
+    )
     sched.start()
     _scheduler = sched
     _LOG.info(
         "notification scheduler started "
-        "(pre_charge=15m, converted=5m, plans=5m, engagement=30m, sms_nudge=30m)"
+        "(pre_charge=15m, converted=5m, plans=5m, engagement=30m, "
+        "sms_nudge=30m, launch_calendar=15m)"
     )
 
 

@@ -160,17 +160,26 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
 
   useEffect(() => {
     const openFromPush = (data: Record<string, unknown> | undefined) => {
-      const clientId = typeof data?.client_id === "string" ? data.client_id.trim() : "";
+      if (!data) return;
+      if (
+        data.type === "coaching_launch_calendar" ||
+        data.kind === "launch_calendar" ||
+        data.kind === "coach-launch-calendar"
+      ) {
+        setTab("home");
+        return;
+      }
+      const clientId = typeof data.client_id === "string" ? data.client_id.trim() : "";
       if (!clientId) return;
-      if (data?.type === "coaching_weekly_checkin") {
+      if (data.type === "coaching_weekly_checkin") {
         void openClientById(clientId, "checkins");
         return;
       }
-      if (data?.type === "coaching_workout_completed") {
+      if (data.type === "coaching_workout_completed") {
         void openClientById(clientId, "logs");
         return;
       }
-      if (data?.type === "coaching_plan_needs_review") {
+      if (data.type === "coaching_plan_needs_review") {
         openPlanReview(clientId);
       }
     };
@@ -200,6 +209,9 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
 
   const handleSignOut = () => {
     void clearCoachSession();
+    void import("../../lib/notifications").then(({ cancelLaunchCalendarReminders }) =>
+      cancelLaunchCalendarReminders(),
+    );
     onSignOut();
   };
 

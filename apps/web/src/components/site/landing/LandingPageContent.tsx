@@ -27,7 +27,7 @@ const CREATORS = [
   },
 ] as const;
 
-const SHELL = "mx-auto w-full max-w-[1180px] px-8";
+const SHELL = "mx-auto w-full max-w-[1180px] px-4 sm:px-6 md:px-8";
 
 const INSTAGRAM_URL = "https://www.instagram.com/fitfo.app/";
 
@@ -74,22 +74,17 @@ function LandingHero() {
   return (
     <section
       id="top"
-      className={`${SHELL} relative flex flex-col items-center pb-16 pt-16 text-center sm:pb-20 sm:pt-20`}
+      className={`${SHELL} relative flex flex-col items-center pb-14 pt-10 text-center sm:pb-20 sm:pt-16`}
     >
-      <h1 className="font-bold leading-[1.1] tracking-[-0.03em] text-[clamp(1.05rem,5vw,4rem)]">
-        <span className="block whitespace-nowrap">
-          Training from your favorite
-        </span>
-        <span className="block whitespace-nowrap">
-          fitness creators,{" "}
-          <span className="text-[#ff5a1f]">built for you.</span>
-        </span>
+      <h1 className="max-w-[20ch] text-balance font-bold leading-[1.12] tracking-[-0.03em] text-[clamp(1.65rem,7.2vw,4rem)] sm:max-w-none">
+        Training from your favorite fitness creators,{" "}
+        <span className="text-[#ff5a1f]">built for you.</span>
       </h1>
-      <p className="mt-5 max-w-[420px] whitespace-nowrap text-base leading-[1.55] text-[#a39b94] sm:text-lg">
+      <p className="mt-4 max-w-[420px] text-pretty text-[15px] leading-[1.55] text-[#a39b94] sm:mt-5 sm:text-lg">
         Your favorite creators. A training plan built around you.
       </p>
-      <div className="mt-9 flex w-full flex-col items-center gap-4">
-        <div className="flex flex-row flex-wrap items-center justify-center gap-4">
+      <div className="mt-8 flex w-full flex-col items-center gap-3.5 sm:mt-9 sm:gap-4">
+        <div className="flex w-full max-w-[320px] flex-col items-stretch gap-3 sm:max-w-none sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:justify-center sm:gap-4">
           <a
             href={APP_STORE_URL}
             target="_blank"
@@ -126,7 +121,7 @@ function LandingCreatorBoard() {
   return (
     <section
       id="creators"
-      className={`${SHELL} scroll-mt-20 py-20 text-center sm:py-[100px]`}
+      className={`${SHELL} scroll-mt-20 py-14 text-center sm:py-[100px]`}
     >
       <div className="mb-4 text-xs font-bold uppercase tracking-[0.18em] text-[#ff5a1f]">
         Our creator board
@@ -173,7 +168,7 @@ function LandingCreatorBoard() {
 
 function LandingTagline() {
   return (
-    <section className="border-t border-white/8 px-8 py-20 text-center sm:py-[100px]">
+    <section className="border-t border-white/8 px-4 py-16 text-center sm:px-6 sm:py-[100px] md:px-8">
       <h2 className="text-balance text-[clamp(1.75rem,3.5vw,2.375rem)] font-bold tracking-[-0.02em]">
         <Reveal as="span" className="inline-block" variant="scale">
           Creator-led training,
@@ -197,10 +192,10 @@ function LandingTagline() {
           href={INSTAGRAM_URL}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center justify-center gap-2.5 rounded-full border border-white/22 bg-white/4 px-7 py-3.5 text-[15px] font-semibold text-[#f5f2ef] no-underline transition hover:border-white/50"
+          className="inline-flex max-w-full items-center justify-center gap-2.5 rounded-full border border-white/22 bg-white/4 px-6 py-3.5 text-[14px] font-semibold text-[#f5f2ef] no-underline transition hover:border-white/50 sm:px-7 sm:text-[15px]"
         >
-          <InstagramLogo className="h-[18px] w-[18px]" />
-          Follow @fitfo.app on Instagram
+          <InstagramLogo className="h-[18px] w-[18px] shrink-0" />
+          <span className="truncate">Follow @fitfo.app on Instagram</span>
         </a>
       </Reveal>
     </section>
@@ -325,8 +320,8 @@ export function LandingPageContent() {
       />
       <main className="relative">
         <LandingNav />
-        {/* Spacer for fixed nav height */}
-        <div aria-hidden className="h-[72px]" />
+        {/* Spacer for fixed nav height (h-14 mobile / h-[72px] sm+) */}
+        <div aria-hidden className="h-14 sm:h-[72px]" />
         <LandingHero />
         <LandingCreatorBoard />
         <LandingTagline />

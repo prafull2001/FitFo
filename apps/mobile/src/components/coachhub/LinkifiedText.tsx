@@ -1,0 +1,195 @@
+import { useState } from "react";
+import {
+  Linking,
+  Pressable,
+  StyleSheet,
+  type StyleProp,
+  type TextStyle,
+  View,
+} from "react-native";
+import * as Clipboard from "expo-clipboard";
+
+import { Text } from "../LocalizedText";
+import { F } from "../../lib/fonts";
+
+const URL_RE = /(https?:\/\/[^\s<>"']+)/gi;
+
+type Segment =
+  | { type: "text"; value: string }
+  | { type: "url"; value: string };
+
+function splitLinkSegments(input: string): Segment[] {
+  const segments: Segment[] = [];
+  let lastIndex = 0;
+  for (const match of input.matchAll(URL_RE)) {
+    const index = match.index ?? 0;
+    if (index > lastIndex) {
+      segments.push({ type: "text", value: input.slice(lastIndex, index) });
+    }
+    segments.push({ type: "url", value: match[0] });
+    lastIndex = index + match[0].length;
+  }
+  if (lastIndex < input.length) {
+    segments.push({ type: "text", value: input.slice(lastIndex) });
+  }
+  return segments.length > 0 ? segments : [{ type: "text", value: input }];
+}
+
+interface LinkifiedTextProps {
+  children: string;
+  style?: StyleProp<TextStyle>;
+  linkStyle?: StyleProp<TextStyle>;
+  onCopied?: () => void;
+}
+
+/** Renders plain text with http(s) URLs that open on press and copy on long-press. */
+export function LinkifiedText({ children, style, linkStyle, onCopied }: LinkifiedTextProps) {
+  const segments = splitLinkSegments(children);
+  const hasUrl = segments.some((segment) => segment.type === "url");
+
+  if (!hasUrl) {
+    return (
+      <Text style={style} selectable>
+        {children}
+      </Text>
+    );
+  }
+
+  return (
+    <Text style={style} selectable>
+      {segments.map((segment, index) => {
+        if (segment.type === "text") {
+          return <Text key={`t-${index}`}>{segment.value}</Text>;
+        }
+        return (
+          <Text
+            key={`u-${index}`}
+            style={[styles.link, linkStyle]}
+            onPress={() => {
+              void Linking.openURL(segment.value).catch(() => undefined);
+            }}
+            onLongPress={() => {
+              void Clipboard.setStringAsync(segment.value).then(() => onCopied?.());
+            }}
+            accessibilityRole="link"
+            accessibilityHint="Opens link. Long press to copy."
+          >
+            {segment.value}
+          </Text>
+        );
+      })}
+    </Text>
+  );
+}
+
+interface JoinUrlRowProps {
+  url: string;
+  colors: {
+    primary: string;
+    textPrimary: string;
+    textSecondary: string;
+    surfaceMuted: string;
+    borderSoft: string;
+  };
+  darkMode?: boolean;
+}
+
+/** Visible join URL with Open + Copy actions for external Meet/Zoom links. */
+export function JoinUrlRow({ url, colors, darkMode = false }: JoinUrlRowProps) {
+  const [copied, setCopied] = useState(false);
+
+  return (
+    <View
+      style={[
+        styles.joinBox,
+        {
+          backgroundColor: colors.surfaceMuted,
+          borderColor: colors.borderSoft,
+        },
+      ]}
+    >
+      <Text
+        style={[styles.joinUrl, { color: colors.textSecondary, fontFamily: F.regular }]}
+        numberOfLines={2}
+        selectable
+      >
+        {url}
+      </Text>
+      <View style={styles.joinActions}>
+        <Pressable
+          accessibilityRole="link"
+          onPress={() => void Linking.openURL(url).catch(() => undefined)}
+          style={[styles.joinActionBtn, { backgroundColor: colors.primary }]}
+        >
+          <Text
+            style={[
+              styles.joinActionText,
+              {
+                fontFamily: F.bold,
+                color: darkMode ? "#1a1208" : "#fff",
+              },
+            ]}
+          >
+            Open
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            void Clipboard.setStringAsync(url).then(() => {
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1800);
+            });
+          }}
+          style={[
+            styles.joinActionBtn,
+            styles.joinCopyBtn,
+            { borderColor: colors.borderSoft },
+          ]}
+        >
+          <Text
+            style={[
+              styles.joinActionText,
+              { fontFamily: F.bold, color: colors.textPrimary },
+            ]}
+          >
+            {copied ? "Copied" : "Copy"}
+          </Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  link: {
+    textDecorationLine: "underline",
+  },
+  joinBox: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    gap: 10,
+  },
+  joinUrl: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  joinActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  joinActionBtn: {
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+  },
+  joinCopyBtn: {
+    backgroundColor: "transparent",
+    borderWidth: 1,
+  },
+  joinActionText: {
+    fontSize: 13,
+  },
+});

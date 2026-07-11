@@ -18,6 +18,7 @@ import {
 } from "../../lib/coachApi";
 import { liveChatAuthorLabel } from "../../lib/liveChatDisplay";
 import { getTheme, type ThemeMode } from "../../theme";
+import { LinkifiedText } from "../../components/coachhub/LinkifiedText";
 
 interface CoachLiveChatPanelProps {
   token: string;
@@ -89,7 +90,9 @@ export function CoachLiveChatPanel({ token, sessionId, themeMode }: CoachLiveCha
         <Text style={[s.author, isCoach ? s.authorCoach : null]} numberOfLines={1}>
           {liveChatAuthorLabel(item)}
         </Text>
-        <Text style={s.message}>{item.message}</Text>
+        <LinkifiedText style={s.message} linkStyle={s.messageLink}>
+          {item.message}
+        </LinkifiedText>
       </View>
     );
   };
@@ -203,6 +206,7 @@ function createStyles(mode: ThemeMode) {
     author: { fontFamily: F.bold, fontSize: 11, color: c.textMuted, marginBottom: 3 },
     authorCoach: { color: c.primary },
     message: { fontFamily: F.regular, fontSize: 14, lineHeight: 19, color: c.textPrimary },
+    messageLink: { color: c.primary, textDecorationLine: "underline" },
     empty: { alignItems: "center", gap: 6, paddingVertical: 12 },
     emptyText: { fontFamily: F.medium, fontSize: 13, color: c.textMuted },
     emptyHint: {

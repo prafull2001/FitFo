@@ -2079,6 +2079,51 @@ export async function transcribeNutritionSpeech(
   return (await response.json()) as { text: string };
 }
 
+export async function parseNutritionPhoto(
+  accessToken: string,
+  photoUri: string,
+  options: { mimeType?: string; fileName?: string; note?: string } = {},
+): Promise<{ ok: boolean; mode: "parse_photo"; result: NutritionAiParseResult }> {
+  const type = options.mimeType?.trim() || "image/jpeg";
+  const name = options.fileName?.trim() || (type.includes("png") ? "meal.png" : "meal.jpg");
+  const form = new FormData();
+  form.append("photo", {
+    uri: photoUri,
+    name,
+    type,
+  } as unknown as Blob);
+  if (options.note?.trim()) {
+    form.append("note", options.note.trim());
+  }
+
+  const API_BASE = process.env.EXPO_PUBLIC_API_URL || "http://localhost:8000";
+  const response = await fetch(`${API_BASE}/coaching/client/nutrition/photo`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}` },
+    body: form,
+  });
+
+  if (!response.ok) {
+    const bodyText = await response.text().catch(() => "");
+    let message = `Something went wrong (${response.status}). Please try again.`;
+    try {
+      const parsed = JSON.parse(bodyText) as { detail?: unknown };
+      if (typeof parsed.detail === "string" && parsed.detail.trim()) {
+        message = parsed.detail.trim();
+      }
+    } catch {
+      // keep default
+    }
+    throw new ApiError(response.status, message);
+  }
+
+  return (await response.json()) as {
+    ok: boolean;
+    mode: "parse_photo";
+    result: NutritionAiParseResult;
+  };
+}
+
 export async function fetchLiftLatestSnapshot(
   accessToken: string,
 ): Promise<LiftLatestSetSnapshot[]> {

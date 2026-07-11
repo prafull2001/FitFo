@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 
+import { NavMenu, type NavMenuLink } from "@/components/site/NavMenu";
 import { SiteFullLogo } from "@/components/site/SiteFullLogo";
 
-const SHELL = "mx-auto w-full max-w-[1180px] px-8";
+const SHELL = "mx-auto w-full max-w-[1180px] px-4 sm:px-6 md:px-8";
 
 type NavDropdownItem = {
   label: string;
@@ -26,6 +27,11 @@ const HELP_ITEMS: NavDropdownItem[] = [
   { label: "FAQ", href: "/support#faq" },
   { label: "System status", href: "/status" },
   { label: "Contact support", href: "mailto:support@fitfo.app", external: true },
+];
+
+const MOBILE_MENU_LINKS: readonly NavMenuLink[] = [
+  ...COACHING_ITEMS,
+  ...HELP_ITEMS,
 ];
 
 function NavDropdown({
@@ -176,22 +182,28 @@ export function LandingNav() {
           : "border-transparent bg-transparent"
       }`}
     >
-      <div className={`${SHELL} flex h-[72px] items-center gap-6`}>
+      <div className={`${SHELL} flex h-14 items-center gap-3 sm:h-[72px] sm:gap-6`}>
         <Link href="/#top" className="inline-flex shrink-0 no-underline" aria-label="FitFo home">
-          <SiteFullLogo className="h-11 w-auto object-contain sm:h-12" priority />
+          <SiteFullLogo className="h-9 w-auto object-contain sm:h-11 md:h-12" priority />
         </Link>
 
-        <div className="ml-auto flex items-center gap-5 sm:gap-6">
-          <nav className="flex items-center gap-5 sm:gap-6">
+        <div className="ml-auto flex items-center gap-2 sm:gap-4 md:gap-6">
+          {/* Desktop dropdowns — too cramped on phone */}
+          <nav className="hidden items-center gap-5 md:flex md:gap-6">
             <NavDropdown items={COACHING_ITEMS} label="Coaching" />
             <NavDropdown items={HELP_ITEMS} label="Help" />
           </nav>
+
           <Link
             href="/coaching/dashboard"
-            className="rounded-full border border-white/15 bg-white/5 px-4 py-2 text-sm font-medium text-[#f5f2ef] no-underline transition hover:border-white/30 hover:bg-white/8"
+            className="inline-flex shrink-0 whitespace-nowrap rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-[13px] font-medium text-[#f5f2ef] no-underline transition hover:border-white/30 hover:bg-white/8 sm:px-4 sm:py-2 sm:text-sm"
           >
             Sign in
           </Link>
+
+          <div className="md:hidden">
+            <NavMenu links={MOBILE_MENU_LINKS} />
+          </div>
         </div>
       </div>
     </header>

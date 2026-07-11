@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 // Types only — erased at compile time, so this never touches the native module.
 import type { IRtcEngine, IRtcEngineEventHandler } from "react-native-agora";
@@ -60,6 +69,8 @@ export function LiveStreamViewerScreen({
   isPublic = false,
 }: LiveStreamViewerScreenProps) {
   const theme = getTheme(themeMode);
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const s = createStyles(themeMode);
   const [agora, setAgora] = useState<AgoraNativeModule | null>(null);
   const RtcSurfaceView = agora?.RtcSurfaceView;
@@ -79,6 +90,8 @@ export function LiveStreamViewerScreen({
   onBackRef.current = onBack;
 
   const usePublicEndpoints = isPublic || Boolean(session.is_public);
+  // Cap portrait video so chat + composer stay on-screen without page scroll.
+  const videoMaxHeight = Math.round(windowHeight * 0.38);
 
   // Warm Agora native module as soon as the viewer opens (parallel with join API).
   useEffect(() => {
@@ -284,8 +297,12 @@ export function LiveStreamViewerScreen({
   return (
     <View style={s.container}>
       <HubScreenHeader themeMode={themeMode} title={session.title || "Live"} onBack={onBack} />
-      <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
-        <View style={s.videoShell}>
+      <KeyboardAvoidingView
+        style={s.body}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        keyboardVerticalOffset={Platform.OS === "ios" ? 8 : 0}
+      >
+        <View style={[s.videoShell, { maxHeight: videoMaxHeight }]}>
           {remoteUids.length > 0 && RtcSurfaceView && agora ? (
             <View style={[s.videoGrid, remoteUids.length > 1 ? s.videoGridDuo : null]}>
               {remoteUids.map((uid, index) => (
@@ -340,18 +357,9 @@ export function LiveStreamViewerScreen({
               <View style={[s.liveDotInline, liveEnded ? s.liveDotEnded : null]} />
               <Text style={s.liveRowText}>{liveEnded ? "Ended" : "Live now"}</Text>
             </View>
-            <Text style={s.title} numberOfLines={2}>
+            <Text style={s.title} numberOfLines={1}>
               {session.title || join?.title || `${coachName} Live`}
             </Text>
-            {session.description ? (
-              <Text style={s.subtitle} numberOfLines={2}>
-                {session.description}
-              </Text>
-            ) : (
-              <Text style={s.subtitle} numberOfLines={1}>
-                {coachName}
-              </Text>
-            )}
           </View>
           <Pressable onPress={onBack} style={s.leaveButton}>
             <Ionicons name="close" size={18} color={theme.colors.textPrimary} />
@@ -359,15 +367,20 @@ export function LiveStreamViewerScreen({
         </View>
 
         {joined && !liveEnded ? (
-          <LiveChatPanel
-            accessToken={accessToken}
-            sessionId={session.id}
-            themeMode={themeMode}
-            compact
-            isPublic={usePublicEndpoints}
-          />
-        ) : null}
-      </ScrollView>
+          <View style={[s.chatWrap, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+            <LiveChatPanel
+              accessToken={accessToken}
+              sessionId={session.id}
+              themeMode={themeMode}
+              compact
+              fill
+              isPublic={usePublicEndpoints}
+            />
+          </View>
+        ) : (
+          <View style={s.chatPlaceholder} />
+        )}
+      </KeyboardAvoidingView>
     </View>
   );
 }
@@ -377,24 +390,26 @@ function createStyles(mode: ThemeMode) {
   const c = theme.colors;
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
-    content: {
+    body: {
+      flex: 1,
       paddingHorizontal: COACHING_PAGE.padH,
       paddingTop: COACHING_PAGE.padTop,
-      paddingBottom: 44,
-      gap: 12,
+      gap: 10,
+      minHeight: 0,
     },
     videoShell: {
       position: "relative",
       overflow: "hidden",
       borderRadius: COACHING_PAGE.cardRadius,
       backgroundColor: "#050505",
-      aspectRatio: 9 / 16,
+      width: "100%",
+      aspectRatio: 16 / 9,
       borderWidth: 1,
       borderColor: c.borderSoft,
     },
     video: { width: "100%", height: "100%" },
     videoGrid: { flex: 1, width: "100%", height: "100%" },
-    videoGridDuo: { flexDirection: "column", gap: 2 },
+    videoGridDuo: { flexDirection: "row", gap: 2 },
     videoTile: { flex: 1 },
     videoTileDuo: { flex: 1, overflow: "hidden" },
     videoWaiting: {
@@ -461,11 +476,11 @@ function createStyles(mode: ThemeMode) {
     },
     meta: {
       flexDirection: "row",
-      alignItems: "flex-start",
+      alignItems: "center",
       gap: 10,
       paddingHorizontal: 2,
     },
-    metaCopy: { flex: 1, gap: 4 },
+    metaCopy: { flex: 1, gap: 2 },
     liveRow: { flexDirection: "row", alignItems: "center", gap: 6 },
     liveDotInline: {
       width: 7,
@@ -482,16 +497,10 @@ function createStyles(mode: ThemeMode) {
     },
     title: {
       fontFamily: F.bold,
-      fontSize: 20,
-      lineHeight: 24,
-      letterSpacing: -0.45,
+      fontSize: 17,
+      lineHeight: 22,
+      letterSpacing: -0.35,
       color: c.textPrimary,
-    },
-    subtitle: {
-      fontFamily: F.medium,
-      fontSize: 13,
-      lineHeight: 18,
-      color: c.textSecondary,
     },
     leaveButton: {
       width: 36,
@@ -502,6 +511,13 @@ function createStyles(mode: ThemeMode) {
       borderWidth: 1,
       borderColor: c.borderSoft,
       backgroundColor: c.surface,
+    },
+    chatWrap: {
+      flex: 1,
+      minHeight: 0,
+    },
+    chatPlaceholder: {
+      flex: 1,
     },
   });
 }

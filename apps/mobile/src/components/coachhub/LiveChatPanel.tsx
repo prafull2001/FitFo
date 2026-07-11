@@ -20,6 +20,7 @@ import {
 } from "../../lib/api";
 import { liveChatAuthorLabel } from "../../lib/liveChatDisplay";
 import { getTheme, type ThemeMode } from "../../theme";
+import { LinkifiedText } from "./LinkifiedText";
 
 interface LiveChatPanelProps {
   accessToken: string;
@@ -28,6 +29,8 @@ interface LiveChatPanelProps {
   compact?: boolean;
   /** Use the public (no-entitlement) chat endpoints for a free public live. */
   isPublic?: boolean;
+  /** Fill remaining vertical space (viewer layout). */
+  fill?: boolean;
 }
 
 const REACTIONS = ["100", "Strong", "Lets go"];
@@ -38,6 +41,7 @@ export function LiveChatPanel({
   themeMode,
   compact = false,
   isPublic = false,
+  fill = false,
 }: LiveChatPanelProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
@@ -81,10 +85,9 @@ export function LiveChatPanel({
 
   useEffect(() => {
     if (messages.length === 0) return;
-    if (compact) return;
     const id = setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 80);
     return () => clearTimeout(id);
-  }, [compact, messages.length]);
+  }, [messages.length]);
 
   const send = async (message: string, messageType: "message" | "reaction" = "message") => {
     const body = message.trim();
@@ -111,7 +114,9 @@ export function LiveChatPanel({
         <Text style={[s.author, isCoach ? s.authorCoach : null]} numberOfLines={1}>
           {liveChatAuthorLabel(item)}
         </Text>
-        <Text style={s.message}>{item.message}</Text>
+        <LinkifiedText style={s.message} linkStyle={s.messageLink}>
+          {item.message}
+        </LinkifiedText>
       </View>
     );
   };
@@ -124,35 +129,32 @@ export function LiveChatPanel({
   );
 
   return (
-    <View style={[s.container, compact ? s.containerCompact : null]}>
+    <View
+      style={[
+        s.container,
+        compact ? s.containerCompact : null,
+        fill ? s.containerFill : null,
+      ]}
+    >
       <View style={s.header}>
         <View style={s.headerDot} />
         <Text style={s.title}>Live chat</Text>
         {loading ? <ActivityIndicator color={theme.colors.primary} size="small" /> : null}
       </View>
 
-      {compact ? (
-        <View
-          style={[
-            s.messages,
-            s.messagesCompact,
-            messages.length === 0 ? s.messagesEmpty : null,
-          ]}
-        >
-          {messages.length === 0 ? empty : messages.map((item) => (
-            <View key={item.id}>{renderMessage(item)}</View>
-          ))}
-        </View>
-      ) : (
-        <FlatList
-          ref={listRef}
-          data={messages}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={[s.messages, messages.length === 0 ? s.messagesEmpty : null]}
-          renderItem={({ item }) => renderMessage(item)}
-          ListEmptyComponent={empty}
-        />
-      )}
+      <FlatList
+        ref={listRef}
+        data={messages}
+        keyExtractor={(item) => item.id}
+        style={fill ? s.list : s.listFixed}
+        contentContainerStyle={[
+          s.messages,
+          messages.length === 0 ? s.messagesEmpty : null,
+        ]}
+        renderItem={({ item }) => renderMessage(item)}
+        ListEmptyComponent={empty}
+        keyboardShouldPersistTaps="handled"
+      />
 
       {error ? <Text style={s.error}>{error}</Text> : null}
 
@@ -208,9 +210,13 @@ function createStyles(mode: ThemeMode) {
       backgroundColor: c.surface,
       overflow: "hidden",
     },
-    containerCompact: { minHeight: 260 },
+    containerCompact: { minHeight: 0 },
+    containerFill: {
+      flex: 1,
+      minHeight: 0,
+    },
     header: {
-      minHeight: 48,
+      minHeight: 44,
       flexDirection: "row",
       alignItems: "center",
       gap: 8,
@@ -220,9 +226,10 @@ function createStyles(mode: ThemeMode) {
     },
     headerDot: { width: 8, height: 8, borderRadius: 999, backgroundColor: c.error },
     title: { flex: 1, fontFamily: F.bold, fontSize: 14, color: c.textPrimary },
-    messages: { padding: 12, gap: 10 },
-    messagesCompact: { minHeight: 150 },
-    messagesEmpty: { flexGrow: 1, justifyContent: "center" },
+    list: { flex: 1, minHeight: 0 },
+    listFixed: { maxHeight: 280, minHeight: 150 },
+    messages: { padding: 12, gap: 10, flexGrow: 1 },
+    messagesEmpty: { justifyContent: "center" },
     messageRow: {
       alignSelf: "flex-start",
       maxWidth: "88%",
@@ -239,11 +246,19 @@ function createStyles(mode: ThemeMode) {
     author: { fontFamily: F.bold, fontSize: 11, color: c.textMuted, marginBottom: 3 },
     authorCoach: { color: c.primary },
     message: { fontFamily: F.regular, fontSize: 14, lineHeight: 19, color: c.textPrimary },
+    messageLink: { color: c.primary, textDecorationLine: "underline" },
     empty: { alignItems: "center", gap: 8 },
     emptyText: { fontFamily: F.medium, fontSize: 13, color: c.textMuted },
-    error: { paddingHorizontal: 14, paddingBottom: 8, fontFamily: F.medium, fontSize: 12, color: c.error },
+    error: {
+      paddingHorizontal: 14,
+      paddingBottom: 8,
+      fontFamily: F.medium,
+      fontSize: 12,
+      color: c.error,
+    },
     reactions: {
       flexDirection: "row",
+      flexWrap: "wrap",
       gap: 8,
       paddingHorizontal: 12,
       paddingTop: 8,

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Linking, StyleSheet, View } from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
 import { Pressable, ScrollView } from "react-native-gesture-handler";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -527,9 +527,11 @@ function computeLivePrimary(
   openLive: () => void,
 ): { label: string; onPress: () => void } {
   if (live.status === "live") {
+    // Always open the Calls list so members can open or copy an external Meet/Zoom
+    // join URL, or enter the in-app Agora viewer from the session card.
     return {
       label: "Join live",
-      onPress: live.joinUrl ? () => void Linking.openURL(live.joinUrl as string) : openLive,
+      onPress: openLive,
     };
   }
   if (live.status === "scheduled") {

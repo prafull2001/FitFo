@@ -352,6 +352,33 @@ def notify_client_plan_ready(*, profile_id: str, client_id: str) -> None:
     )
 
 
+def notify_coach_launch_calendar(
+    *,
+    coach_id: str,
+    title: str,
+    body: str,
+    kind: str = "launch_calendar_reminder",
+) -> None:
+    """Daily nudge for incomplete launch-calendar posts (bell + Expo push)."""
+    if not coach_id:
+        return
+    create_notification(
+        coach_id=coach_id,
+        kind=kind,
+        title=title,
+        body=body,
+        link_path="/coaching/dashboard?view=overview",
+    )
+    profile_id = _coach_profile_id(coach_id)
+    if profile_id:
+        _push_to_profile(
+            profile_id,
+            title=title,
+            body=body,
+            data={"type": "coaching_launch_calendar", "kind": "launch_calendar"},
+        )
+
+
 def list_coach_notifications(coach_id: str, *, limit: int = 20) -> Dict[str, Any]:
     """Recent notifications for a coach + unread count (for the dashboard bell)."""
     try:

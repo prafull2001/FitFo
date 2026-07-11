@@ -1,12 +1,27 @@
-"""OpenAI helpers for interactive nutrition logging and Q&A."""
+"""OpenAI helpers for interactive nutrition logging and Q&A.
+
+Meal parsing (text, voice transcript, or photo) returns one canonical shape,
+matching the mobile app's ``NutritionAiParseResult``:
+
+    {
+      "meal_name": str,
+      "items": [{name, brand, amount, unit, calories, protein, carbs, fat,
+                 confidence, assumptions[]}],
+      "total": {calories, protein, carbs, fat},
+      # legacy flat keys kept for older clients:
+      "calories": int, "protein_g": int, "carbs_g": int, "fat_g": int,
+      "confidence": str, "tip": str, "source": str,
+    }
+"""
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import os
 import re
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 import httpx
 
@@ -17,6 +32,18 @@ _LOG = logging.getLogger(__name__)
 OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions"
 DEFAULT_MODEL = "gpt-4.1-mini"
 
+_ITEMS_SCHEMA_HINT = (
+    "Return JSON only, shaped exactly as: "
+    '{"meal_name": string, "items": [{"name": string, "brand": string|null, '
+    '"amount": number, "unit": string, "calories": number, "protein": number, '
+    '"carbs": number, "fat": number, "confidence": "high"|"medium"|"low", '
+    '"assumptions": string[]}], "tip": string}. '
+    "One item per distinct food. amount+unit describe the portion you assumed "
+    '(e.g. 150 "g", 1 "cup", 2 "eggs"). Macros are for that portion, whole '
+    "numbers. Put any portion guesses into assumptions (max 2, short). "
+    "Do not give medical advice."
+)
+
 
 def _api_key() -> str:
     return (os.environ.get("OPENAI_API_KEY") or "").strip()
@@ -24,6 +51,10 @@ def _api_key() -> str:
 
 def _model() -> str:
     return (os.environ.get("COACHING_NUTRITION_MODEL") or DEFAULT_MODEL).strip()
+
+
+def _vision_model() -> str:
+    return (os.environ.get("COACHING_NUTRITION_VISION_MODEL") or _model()).strip()
 
 
 def _extract_json_block(text: str) -> Optional[Dict[str, Any]]:
@@ -38,23 +69,48 @@ def _extract_json_block(text: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+def _target_hint(targets: Optional[Mapping[str, Any]]) -> str:
+    if not targets:
+        return ""
+    return (
+        f"Daily targets: {targets.get('calories')} cal, "
+        f"{targets.get('protein_g')}g protein, "
+        f"{targets.get('carbs_g')}g carbs, "
+        f"{targets.get('fat_g')}g fat."
+    )
+
+
+async def _chat_completion(payload: Dict[str, Any], *, log_label: str) -> Dict[str, Any]:
+    headers = {"Authorization": f"Bearer {_api_key()}", "Content-Type": "application/json"}
+    async with httpx.AsyncClient(timeout=60.0) as client:
+        response = await openai_retry.post_with_retries(
+            lambda: client.post(OPENAI_CHAT_URL, headers=headers, json=payload),
+            log_label=log_label,
+            max_attempts=3,
+        )
+    if response.status_code >= 400:
+        raise RuntimeError(f"OpenAI status {response.status_code}")
+    content = (
+        ((response.json().get("choices") or [{}])[0].get("message") or {}).get("content")
+    )
+    if not isinstance(content, str) or not content.strip():
+        raise RuntimeError("empty response")
+    parsed = _extract_json_block(content)
+    if parsed is None:
+        parsed = json.loads(content)
+    if not isinstance(parsed, dict):
+        raise RuntimeError("response was not a JSON object")
+    return parsed
+
+
 async def parse_meal_description(
     description: str,
     *,
     targets: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Estimate macros for a natural-language meal description."""
+    """Split a natural-language meal description into itemized macros."""
     if not _api_key():
         return _fallback_parse(description)
-
-    target_hint = ""
-    if targets:
-        target_hint = (
-            f"Daily targets: {targets.get('calories')} cal, "
-            f"{targets.get('protein_g')}g protein, "
-            f"{targets.get('carbs_g')}g carbs, "
-            f"{targets.get('fat_g')}g fat."
-        )
 
     payload = {
         "model": _model(),
@@ -64,39 +120,77 @@ async def parse_meal_description(
             {
                 "role": "system",
                 "content": (
-                    "You estimate realistic macros for gym-goers logging food in FitFo. "
-                    "Return JSON only with keys: meal_name (string), calories (int), "
-                    "protein_g (int), carbs_g (int), fat_g (int), confidence (low|medium|high), "
-                    "tip (short string, optional). Round macros to whole numbers. "
-                    "Do not give medical advice."
+                    "You estimate realistic itemized macros for gym-goers logging "
+                    "food in FitFo. " + _ITEMS_SCHEMA_HINT
                 ),
             },
             {
                 "role": "user",
-                "content": f"{target_hint}\nMeal: {description.strip()[:500]}",
+                "content": f"{_target_hint(targets)}\nMeal: {description.strip()[:500]}",
             },
         ],
     }
-    headers = {"Authorization": f"Bearer {_api_key()}", "Content-Type": "application/json"}
     try:
-        async with httpx.AsyncClient(timeout=35.0) as client:
-            response = await openai_retry.post_with_retries(
-                lambda: client.post(OPENAI_CHAT_URL, headers=headers, json=payload),
-                log_label="nutrition_parse_meal",
-                max_attempts=3,
-            )
-        if response.status_code >= 400:
-            raise RuntimeError(f"OpenAI status {response.status_code}")
-        content = (
-            ((response.json().get("choices") or [{}])[0].get("message") or {}).get("content")
-        )
-        if not isinstance(content, str):
-            raise RuntimeError("empty response")
-        parsed = _extract_json_block(content) or json.loads(content)
+        parsed = await _chat_completion(payload, log_label="nutrition_parse_meal")
         return _normalize_parse_result(parsed, description)
     except Exception as exc:  # noqa: BLE001
         _LOG.info("nutrition meal parse fell back: %s", exc)
         return _fallback_parse(description)
+
+
+async def parse_meal_photo(
+    image_bytes: bytes,
+    *,
+    content_type: str = "image/jpeg",
+    note: Optional[str] = None,
+    targets: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Identify foods + estimate itemized macros from a meal photo."""
+    if not image_bytes:
+        raise ValueError("empty image")
+    if not _api_key():
+        return _fallback_parse(note or "Photo meal")
+
+    mime = (content_type or "image/jpeg").lower().split(";")[0].strip()
+    if not mime.startswith("image/"):
+        mime = "image/jpeg"
+    encoded = base64.b64encode(image_bytes).decode("ascii")
+
+    user_text = _target_hint(targets)
+    if note and note.strip():
+        user_text += f"\nUser note about the meal: {note.strip()[:300]}"
+    user_text += "\nIdentify every food in this meal photo and estimate portions from visual cues (plate size, utensils, packaging)."
+
+    payload = {
+        "model": _vision_model(),
+        "temperature": 0.2,
+        "response_format": {"type": "json_object"},
+        "messages": [
+            {
+                "role": "system",
+                "content": (
+                    "You identify foods in meal photos and estimate realistic "
+                    "itemized macros for gym-goers logging food in FitFo. "
+                    "If the photo has no recognizable food, return an empty items "
+                    "list. " + _ITEMS_SCHEMA_HINT
+                ),
+            },
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": user_text},
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": f"data:{mime};base64,{encoded}", "detail": "low"},
+                    },
+                ],
+            },
+        ],
+    }
+    parsed = await _chat_completion(payload, log_label="nutrition_parse_photo")
+    result = _normalize_parse_result(parsed, note or "Photo meal")
+    result["source"] = "photo"
+    return result
 
 
 async def answer_nutrition_question(
@@ -159,21 +253,103 @@ async def answer_nutrition_question(
         }
 
 
+def _as_round_int(value: Any) -> int:
+    try:
+        return max(0, int(round(float(value))))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _as_amount(value: Any) -> float:
+    try:
+        amount = float(value)
+    except (TypeError, ValueError):
+        return 1.0
+    return amount if amount > 0 else 1.0
+
+
+def _normalize_item(raw: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    name = str(raw.get("name") or "").strip()[:120]
+    if not name:
+        return None
+    confidence = str(raw.get("confidence") or "medium").strip().lower()
+    if confidence not in ("high", "medium", "low"):
+        confidence = "medium"
+    assumptions_raw = raw.get("assumptions")
+    assumptions = [
+        str(a).strip()[:120]
+        for a in (assumptions_raw if isinstance(assumptions_raw, list) else [])
+        if str(a).strip()
+    ][:4]
+    brand = str(raw.get("brand") or "").strip()[:80] or None
+    return {
+        "name": name,
+        "brand": brand,
+        "amount": _as_amount(raw.get("amount")),
+        "unit": str(raw.get("unit") or "serving").strip()[:40] or "serving",
+        "calories": _as_round_int(raw.get("calories")),
+        "protein": _as_round_int(raw.get("protein")),
+        "carbs": _as_round_int(raw.get("carbs")),
+        "fat": _as_round_int(raw.get("fat")),
+        "confidence": confidence,
+        "assumptions": assumptions,
+    }
+
+
 def _normalize_parse_result(parsed: Mapping[str, Any], description: str) -> Dict[str, Any]:
-    def as_int(key: str) -> int:
-        try:
-            return max(0, int(round(float(parsed.get(key) or 0))))
-        except (TypeError, ValueError):
-            return 0
+    items: List[Dict[str, Any]] = []
+    raw_items = parsed.get("items")
+    if isinstance(raw_items, list):
+        for raw in raw_items[:12]:
+            if isinstance(raw, Mapping):
+                item = _normalize_item(raw)
+                if item:
+                    items.append(item)
+
+    # Older prompt shape: flat macros, no items[]. Wrap it as a single item.
+    if not items and any(parsed.get(k) is not None for k in ("calories", "protein_g", "carbs_g", "fat_g")):
+        wrapped = _normalize_item(
+            {
+                "name": parsed.get("meal_name") or description,
+                "amount": 1,
+                "unit": "serving",
+                "calories": parsed.get("calories"),
+                "protein": parsed.get("protein_g"),
+                "carbs": parsed.get("carbs_g"),
+                "fat": parsed.get("fat_g"),
+                "confidence": parsed.get("confidence"),
+            }
+        )
+        if wrapped and (wrapped["calories"] or wrapped["protein"] or wrapped["carbs"] or wrapped["fat"]):
+            items.append(wrapped)
+
+    total = {
+        "calories": sum(i["calories"] for i in items),
+        "protein": sum(i["protein"] for i in items),
+        "carbs": sum(i["carbs"] for i in items),
+        "fat": sum(i["fat"] for i in items),
+    }
+    confidences = [i["confidence"] for i in items]
+    if not confidences:
+        overall = "low"
+    elif "low" in confidences:
+        overall = "low"
+    elif all(c == "high" for c in confidences):
+        overall = "high"
+    else:
+        overall = "medium"
 
     meal_name = str(parsed.get("meal_name") or description).strip()[:200]
     return {
         "meal_name": meal_name or "Meal",
-        "calories": as_int("calories"),
-        "protein_g": as_int("protein_g"),
-        "carbs_g": as_int("carbs_g"),
-        "fat_g": as_int("fat_g"),
-        "confidence": str(parsed.get("confidence") or "medium"),
+        "items": items,
+        "total": total,
+        # Legacy flat keys.
+        "calories": total["calories"],
+        "protein_g": total["protein"],
+        "carbs_g": total["carbs"],
+        "fat_g": total["fat"],
+        "confidence": overall,
         "tip": str(parsed.get("tip") or "").strip()[:240],
         "source": "openai",
     }
@@ -182,6 +358,8 @@ def _normalize_parse_result(parsed: Mapping[str, Any], description: str) -> Dict
 def _fallback_parse(description: str) -> Dict[str, Any]:
     return {
         "meal_name": description.strip()[:200] or "Meal",
+        "items": [],
+        "total": {"calories": 0, "protein": 0, "carbs": 0, "fat": 0},
         "calories": 0,
         "protein_g": 0,
         "carbs_g": 0,

@@ -99,6 +99,7 @@ import {
 import { CoachMessagesPanel } from "./CoachMessagesPanel";
 import { CoachOnboarding } from "./CoachOnboarding";
 import { CoachOverviewPanel } from "./CoachOverviewPanel";
+import { LaunchCalendarPanel } from "./LaunchCalendarPanel";
 import { ProgramsPanel } from "./ProgramsPanel";
 import { CoachShareLink } from "./CoachShareLink";
 import { AvatarCropper } from "./AvatarCropper";
@@ -882,6 +883,16 @@ export function CoachDashboard() {
             ) : !overview ? null : view === "overview" ? (
               <div className="space-y-4">
                 <PersonalWelcomeCard clients={overview.clients} />
+                {overview.launch_calendar ? (
+                  <LaunchCalendarPanel
+                    calendar={overview.launch_calendar}
+                    onChange={(next) =>
+                      setOverview((prev) =>
+                        prev ? { ...prev, launch_calendar: next } : prev,
+                      )
+                    }
+                  />
+                ) : null}
                 <CoachOverviewPanel
                   overview={overview}
                   stats={stats}

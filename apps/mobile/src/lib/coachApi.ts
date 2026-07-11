@@ -147,6 +147,40 @@ export interface CohortOverview {
   stats: CohortStats;
   notifications?: CoachNotification[];
   notifications_unread?: number;
+  launch_calendar?: LaunchCalendar | null;
+}
+
+export type LaunchCalendarTaskStatus = "upcoming" | "due_today" | "overdue" | "done";
+
+export interface LaunchCalendarTask {
+  id: string;
+  date: string;
+  title: string;
+  summary: string;
+  examples?: string | null;
+  caption?: string | null;
+  notes?: string | null;
+  required: boolean;
+  status: LaunchCalendarTaskStatus;
+  completed_at?: string | null;
+}
+
+export interface LaunchCalendar {
+  campaign: string;
+  title: string;
+  subtitle: string;
+  tips: string[];
+  tasks: LaunchCalendarTask[];
+  completed_count: number;
+  total_count: number;
+  all_done: boolean;
+  next_due?: {
+    id: string;
+    title: string;
+    date: string;
+    status: LaunchCalendarTaskStatus;
+  } | null;
+  today: string;
 }
 
 export interface CoachNotification {
@@ -306,6 +340,28 @@ export function markCoachNotificationsRead(token: string): Promise<{ ok: boolean
     token,
     body: {},
   });
+}
+
+export async function completeLaunchCalendarTask(
+  token: string,
+  taskId: string,
+): Promise<LaunchCalendar> {
+  const res = await coachRequest<{ launch_calendar: LaunchCalendar }>(
+    `/me/launch-calendar/${encodeURIComponent(taskId)}/complete`,
+    { method: "POST", token },
+  );
+  return res.launch_calendar;
+}
+
+export async function uncompleteLaunchCalendarTask(
+  token: string,
+  taskId: string,
+): Promise<LaunchCalendar> {
+  const res = await coachRequest<{ launch_calendar: LaunchCalendar }>(
+    `/me/launch-calendar/${encodeURIComponent(taskId)}/complete`,
+    { method: "DELETE", token },
+  );
+  return res.launch_calendar;
 }
 
 /** Update coach-scoped client settings (e.g. check-in cadence). */

@@ -16,7 +16,7 @@ import logging
 from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Mapping, Optional
 
-from app.services import coaching_plan_delivery, fitfo_planner
+from app.services import coaching_plan_delivery, fdc_foods, fitfo_planner, meal_plan_ai
 from app.services.coaching_db import get_coaching_supabase
 from app.data.nutrition_staples import NUTRITION_STAPLES
 
@@ -331,7 +331,13 @@ def search_foods(query: str, *, limit: int = 16) -> List[Dict[str, Any]]:
     if not cleaned:
         return [_serialize_food(item) for item in NUTRITION_STAPLES[:limit]]
 
-    results: List[Dict[str, Any]] = []
+    # USDA FoodData Central catalog first (largest + verified); legacy
+    # food_search_tsv and the staples list stay as fallbacks so search
+    # still works before the FDC import has run.
+    results: List[Dict[str, Any]] = fdc_foods.search_foods(cleaned, limit=limit)
+    if len(results) >= limit:
+        return results[:limit]
+
     try:
         rows = (
             get_coaching_supabase()
@@ -340,7 +346,12 @@ def search_foods(query: str, *, limit: int = 16) -> List[Dict[str, Any]]:
             .data
             or []
         )
-        results = [_serialize_food(row) for row in rows]
+        existing_ids = {item["id"] for item in results}
+        results.extend(
+            serialized
+            for serialized in (_serialize_food(row) for row in rows)
+            if serialized["id"] not in existing_ids
+        )
     except Exception as exc:  # noqa: BLE001
         _LOG.debug("food_search_tsv failed: %s", exc)
 
@@ -359,6 +370,24 @@ def search_foods(query: str, *, limit: int = 16) -> List[Dict[str, Any]]:
 
 def list_common_foods(*, limit: int = 20) -> List[Dict[str, Any]]:
     return [_serialize_food(item) for item in NUTRITION_STAPLES[:limit]]
+
+
+def get_food_details(food_id: str) -> Optional[Dict[str, Any]]:
+    """Portion/nutrient detail for one food. FDC ids (``fdc:<id>``) get the
+    full portions + nutrients payload; legacy staple ids return their card."""
+    fdc_id = fdc_foods.parse_fdc_food_id(food_id)
+    if fdc_id is not None:
+        return fdc_foods.get_food_details(fdc_id)
+    needle = (food_id or "").strip()
+    for staple in NUTRITION_STAPLES:
+        if str(staple.get("id")) == needle:
+            item = _serialize_food(staple)
+            grams = item.get("serving_size_g")
+            item["portions"] = [
+                {"label": item.get("serving_size_label") or "1 serving", "gram_weight": grams or 100.0},
+            ]
+            return item
+    return None
 
 
 def update_targets(client_id: str, patch: Mapping[str, Any]) -> Dict[str, Any]:
@@ -545,15 +574,61 @@ def _slots_for(meals_per_day: int) -> List[str]:
     return _SLOT_TEMPLATES.get(meals_per_day, ["breakfast", "lunch", "dinner"])
 
 
-def generate_meal_plan(client_id: str, *, week_start: Optional[str] = None) -> Dict[str, Any]:
-    """Kick off a weekly meal-plan generation via fitfo-planner (best effort).
+def _restrictions_from_intake(intake_row: Optional[Mapping[str, Any]]) -> List[str]:
+    if not intake_row:
+        return []
+    raw = intake_row.get("food_restrictions")
+    if not isinstance(raw, list):
+        return []
+    return [str(x).strip() for x in raw if str(x).strip()]
 
-    Returns a status dict. When fitfo-planner isn't configured this is a no-op
-    that reports ``skipped`` so callers/UI can degrade to macros-only.
+
+def generate_meal_plan_local(client_id: str, *, week_start: Optional[str] = None) -> Dict[str, Any]:
+    """Generate + persist a weekly meal plan in-process (the Culin port).
+
+    Blocking (a few LLM calls); run it from a background task. Used whenever
+    fitfo-planner isn't deployed so clients still get full plans.
     """
-    if not fitfo_planner.is_configured():
-        return {"status": "skipped", "reason": "planner_not_configured"}
+    client = _client_by_id(client_id)
+    if not client:
+        return {"status": "error", "reason": "client_not_found"}
+    targets = ensure_targets(client_id, client=client) or {}
+    if not targets.get("calories"):
+        return {"status": "error", "reason": "no_targets"}
 
+    intake_row = _latest_intake_row(client_id)
+    meals_per_day = _meals_per_day_from_intake(intake_row)
+    week = week_start or _today_iso()
+
+    plan = meal_plan_ai.build_week_plan(
+        targets=targets,
+        slots=_slots_for(meals_per_day),
+        restrictions=_restrictions_from_intake(intake_row),
+        week_start=week,
+        client_id=str(client_id),
+    )
+    meal_plan = {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "days": plan.get("days") or [],
+        "source": plan.get("source"),
+    }
+    try:
+        get_coaching_supabase().table("coaching_nutrition_targets").update(
+            {"meal_plan": meal_plan, "updated_at": datetime.now(timezone.utc).isoformat()}
+        ).eq("client_id", client_id).execute()
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning("failed to store local meal plan for %s: %s", client_id, exc)
+        return {"status": "error", "reason": "store_failed"}
+    return {"status": "completed", "days": len(meal_plan["days"])}
+
+
+def generate_meal_plan(client_id: str, *, week_start: Optional[str] = None) -> Dict[str, Any]:
+    """Kick off a weekly meal-plan generation (best effort).
+
+    Prefers the fitfo-planner service when configured (Layer1 re-scoring);
+    otherwise reports ``local`` so the caller schedules
+    :func:`generate_meal_plan_local` in the background.
+    """
     client = _client_by_id(client_id)
     if not client:
         return {"status": "error", "reason": "client_not_found"}
@@ -562,16 +637,17 @@ def generate_meal_plan(client_id: str, *, week_start: Optional[str] = None) -> D
     if not targets.get("calories"):
         return {"status": "error", "reason": "no_targets"}
 
+    if not fitfo_planner.is_configured():
+        if not meal_plan_ai.is_configured():
+            return {"status": "skipped", "reason": "planner_not_configured"}
+        return {"status": "local"}
+
     intake_row = _latest_intake_row(client_id)
     meals_per_day = _meals_per_day_from_intake(intake_row)
     slots = _slots_for(meals_per_day)
     week = week_start or _today_iso()
 
-    restrictions: List[str] = []
-    if intake_row:
-        raw = intake_row.get("food_restrictions")
-        if isinstance(raw, list):
-            restrictions = [str(x).strip() for x in raw if str(x).strip()]
+    restrictions = _restrictions_from_intake(intake_row)
 
     days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
     weekly_program = {

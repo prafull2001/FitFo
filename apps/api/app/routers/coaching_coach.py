@@ -1329,6 +1329,56 @@ def coach_auto_welcome(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[s
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
+@router.get("/me/launch-calendar")
+def get_my_launch_calendar(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
+    """Launch playbook checklist (posts to publish before doors open)."""
+    from app.services import coaching_launch_calendar
+
+    try:
+        calendar = coaching_launch_calendar.get_launch_calendar(coach)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if calendar is None:
+        return {"launch_calendar": None}
+    return {"launch_calendar": calendar}
+
+
+@router.post("/me/launch-calendar/{task_id}/complete")
+def complete_my_launch_task(
+    task_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    from app.services import coaching_launch_calendar
+
+    try:
+        calendar = coaching_launch_calendar.complete_launch_task(coach, task_id)
+    except ValueError as exc:
+        detail = str(exc)
+        status = 404 if detail in ("launch_calendar_not_available", "unknown_task") else 400
+        raise HTTPException(status_code=status, detail=detail) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"launch_calendar": calendar}
+
+
+@router.delete("/me/launch-calendar/{task_id}/complete")
+def uncomplete_my_launch_task(
+    task_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    from app.services import coaching_launch_calendar
+
+    try:
+        calendar = coaching_launch_calendar.uncomplete_launch_task(coach, task_id)
+    except ValueError as exc:
+        detail = str(exc)
+        status = 404 if detail == "launch_calendar_not_available" else 400
+        raise HTTPException(status_code=status, detail=detail) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"launch_calendar": calendar}
+
+
 @router.api_route("/me-cohort", methods=["GET", "POST"])
 def me_cohort(
     coach: Dict[str, Any] = Depends(require_coach),

@@ -24,13 +24,17 @@ from app.services import (
     coaching_subscription,
     nutrition_ai,
     supabase_db,
+    whisper,
 )
 from app.services.coaching_db import SupabaseNotConfiguredError
 from app.services.coaching_subscription import AmbiguousSubscriptionError
+from app.services.rate_limit import nutrition_media_limiter
 from app.services.stripe_billing import StripeNotConfiguredError
 
+import tempfile
 import uuid
 import json
+from pathlib import Path
 
 _CHECKIN_MAX_PHOTOS = 6
 
@@ -542,18 +546,49 @@ def update_nutrition_targets(
         raise HTTPException(status_code=400, detail=f"Could not update targets: {exc}") from exc
 
 
+def _require_linked_client(profile_id: str) -> Dict[str, Any]:
+    """Nutrition features are for coaching clients only — not the general app."""
+    try:
+        client = coaching_client.get_client_by_profile(profile_id)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if not client:
+        raise HTTPException(status_code=403, detail="not_linked")
+    return client
+
+
 @router.get("/nutrition/foods/search")
 def search_nutrition_foods(
     q: str = Query(default="", max_length=120),
     limit: int = Query(default=16, ge=1, le=40),
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
-    _ = profile_id
+    _require_linked_client(profile_id)
     try:
         foods = coaching_nutrition_service.search_foods(q, limit=limit)
         return {"foods": foods}
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not search foods: {exc}") from exc
+
+
+@router.get("/nutrition/foods/{food_id}")
+def get_nutrition_food_details(
+    food_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Portion + nutrient detail for one food (``fdc:<id>`` or a staple id)."""
+    _require_linked_client(profile_id)
+    try:
+        food = coaching_nutrition_service.get_food_details(food_id)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not load food: {exc}") from exc
+    if not food:
+        raise HTTPException(status_code=404, detail="food_not_found")
+    return {"food": food}
 
 
 @router.post("/nutrition/water")
@@ -631,6 +666,115 @@ async def nutrition_ai_assist(
         raise HTTPException(status_code=400, detail=f"Nutrition AI unavailable: {exc}") from exc
 
 
+_NUTRITION_MEDIA_RATE_LIMIT = 10
+_NUTRITION_MEDIA_RATE_WINDOW_SECONDS = 60.0
+_NUTRITION_MAX_AUDIO_BYTES = 15 * 1024 * 1024
+_NUTRITION_MAX_IMAGE_BYTES = 12 * 1024 * 1024
+_NUTRITION_AUDIO_SUFFIXES = (".m4a", ".mp4", ".mp3", ".wav", ".webm", ".ogg", ".aac")
+
+
+def _check_nutrition_media_rate(profile_id: str) -> None:
+    if not nutrition_media_limiter.check(
+        profile_id,
+        limit=_NUTRITION_MEDIA_RATE_LIMIT,
+        window_seconds=_NUTRITION_MEDIA_RATE_WINDOW_SECONDS,
+    ):
+        raise HTTPException(
+            status_code=429,
+            detail="You're logging too quickly. Please wait a moment.",
+        )
+
+
+def _audio_suffix(upload: UploadFile) -> str:
+    name = (upload.filename or "").lower()
+    for ext in _NUTRITION_AUDIO_SUFFIXES:
+        if name.endswith(ext):
+            return ext
+    content_type = (upload.content_type or "").lower()
+    if "wav" in content_type:
+        return ".wav"
+    if "mpeg" in content_type or "mp3" in content_type:
+        return ".mp3"
+    return ".m4a"
+
+
+@router.post("/nutrition/transcribe")
+async def transcribe_nutrition_speech(
+    audio: UploadFile = File(...),
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Speech-to-text for voice meal logging. Returns the raw transcript;
+    the client feeds it into /nutrition/ai (mode=parse_meal) for macros."""
+    _require_linked_client(profile_id)
+    _check_nutrition_media_rate(profile_id)
+    content_type = (audio.content_type or "").lower()
+    if content_type and not (
+        content_type.startswith("audio/") or content_type == "application/octet-stream"
+    ):
+        raise HTTPException(status_code=400, detail=f"Unsupported audio type: {content_type}.")
+    raw = await audio.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="The recording was empty.")
+    if len(raw) > _NUTRITION_MAX_AUDIO_BYTES:
+        raise HTTPException(
+            status_code=400,
+            detail="That recording is too long. Keep it under a couple of minutes.",
+        )
+
+    tmp_path: Optional[Path] = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=_audio_suffix(audio), delete=False) as tmp:
+            tmp.write(raw)
+            tmp_path = Path(tmp.name)
+        transcription = await whisper.transcribe_file(tmp_path)
+    except whisper.WhisperError as exc:
+        raise HTTPException(status_code=503, detail="Transcription is unavailable right now.") from exc
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+
+    text = str((transcription or {}).get("text") or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Could not hear any speech in that recording.")
+    return {"text": text}
+
+
+@router.post("/nutrition/photo")
+async def parse_nutrition_photo(
+    photo: UploadFile = File(...),
+    note: Optional[str] = Form(default=None),
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Identify foods + macros from a meal photo. Returns the same
+    NutritionAiParseResult shape as /nutrition/ai (mode=parse_meal)."""
+    client = _require_linked_client(profile_id)
+    _check_nutrition_media_rate(profile_id)
+    content_type = (photo.content_type or "image/jpeg").lower()
+    if not content_type.startswith("image/"):
+        raise HTTPException(status_code=400, detail=f"Unsupported image type: {content_type}.")
+    raw = await photo.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="The photo was empty.")
+    if len(raw) > _NUTRITION_MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=400, detail="That photo is too large. Try a smaller one.")
+
+    try:
+        context = coaching_nutrition_service.build_ai_context(str(client["id"]))
+        result = await nutrition_ai.parse_meal_photo(
+            raw,
+            content_type=content_type,
+            note=note,
+            targets=context.get("targets"),
+        )
+        return {"ok": True, "mode": "parse_photo", "result": result}
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not analyze that photo: {exc}") from exc
+
+
 @router.post("/nutrition/generate-plan")
 def generate_nutrition_meal_plan(
     background_tasks: BackgroundTasks,
@@ -643,6 +787,12 @@ def generate_nutrition_meal_plan(
             raise HTTPException(status_code=403, detail="not_linked")
         client_id = str(client["id"])
         result = coaching_nutrition_service.generate_meal_plan(client_id)
+        if result.get("status") == "local":
+            # No fitfo-planner deployed: generate in-process (Culin port).
+            background_tasks.add_task(
+                coaching_nutrition_service.generate_meal_plan_local, client_id
+            )
+            return {"status": "queued", "mode": "local"}
         job_id = result.get("job_id")
         if result.get("status") == "queued" and job_id:
             background_tasks.add_task(_await_and_store_meal_plan, client_id, job_id)

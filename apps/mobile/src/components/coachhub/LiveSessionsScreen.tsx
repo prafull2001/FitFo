@@ -18,17 +18,18 @@ import {
   getCoachLiveSessions,
   type CoachingLiveSession,
 } from "../../lib/api";
-
-const LIVE_ERROR_MESSAGES: Record<string, string> = {
-  no_entitlement: "You don't have access to this coach's live calls.",
-  not_linked: "Link your coaching account before joining live calls.",
-};
 import { HubScreenHeader } from "./HubScreenHeader";
+import { JoinUrlRow, LinkifiedText } from "./LinkifiedText";
 import { LiveStreamViewerScreen } from "./LiveStreamViewerScreen";
 import {
   LiveReplayPlayerScreen,
   sessionWatchUrl,
 } from "./LiveReplayPlayerScreen";
+
+const LIVE_ERROR_MESSAGES: Record<string, string> = {
+  no_entitlement: "You don't have access to this coach's live calls.",
+  not_linked: "Link your coaching account before joining live calls.",
+};
 
 interface LiveSessionsScreenProps {
   accessToken: string;
@@ -257,14 +258,18 @@ function SessionCard({
   onJoinLive?: () => void;
   onWatchReplay?: () => void;
 }) {
+  const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
   const isLive = session.status === "live";
   const watchUrl = sessionWatchUrl(session);
   const isReplay = Boolean(watchUrl) && !isLive && session.status !== "scheduled";
+  const joinUrl = session.join_url?.trim() || null;
   const when =
     formatLiveTime(session.scheduled_start_at) ||
     formatLiveTime(session.ended_at) ||
     formatLiveTime(session.started_at);
+  const canJoinLive =
+    isLive && (session.provider_channel_id || joinUrl) && Boolean(onJoinLive);
 
   return (
     <View style={[s.card, isLive ? s.cardLive : null]}>
@@ -279,17 +284,27 @@ function SessionCard({
         </View>
       </View>
       {session.description ? (
-        <Text style={s.cardBody} numberOfLines={3}>
+        <LinkifiedText style={s.cardBody} linkStyle={s.cardLink}>
           {session.description}
-        </Text>
+        </LinkifiedText>
       ) : isReplay && when ? (
         <Text style={s.cardBody}>Recorded {when}</Text>
       ) : null}
 
+      {joinUrl ? (
+        <JoinUrlRow
+          url={joinUrl}
+          colors={theme.colors}
+          darkMode={themeMode === "dark"}
+        />
+      ) : null}
+
       <View style={s.actions}>
-        {isLive && (session.provider_channel_id || session.join_url) && onJoinLive ? (
+        {canJoinLive ? (
           <Pressable style={s.joinBtn} onPress={onJoinLive}>
-            <Text style={s.joinText}>Join live</Text>
+            <Text style={s.joinText}>
+              {session.provider_channel_id ? "Join live" : "Join meeting"}
+            </Text>
           </Pressable>
         ) : null}
         {isReplay && onWatchReplay ? (
@@ -392,6 +407,7 @@ function createStyles(mode: ThemeMode) {
     },
     cardTitle: { flex: 1, fontFamily: F.display, fontSize: 18, color: c.textPrimary },
     cardBody: { fontFamily: F.regular, fontSize: 14, lineHeight: 20, color: c.textSecondary },
+    cardLink: { color: c.primary, textDecorationLine: "underline" },
     pill: {
       paddingVertical: 5,
       paddingHorizontal: 10,

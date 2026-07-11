@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -12,10 +14,25 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import * as ImagePicker from "expo-image-picker";
+import {
+  RecordingPresets,
+  getRecordingPermissionsAsync,
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+  useAudioRecorder,
+  useAudioRecorderState,
+} from "expo-audio";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
-import { askNutritionAi, logClientNutrition, searchNutritionFoods } from "../../lib/api";
+import {
+  askNutritionAi,
+  logClientNutrition,
+  parseNutritionPhoto,
+  searchNutritionFoods,
+  transcribeNutritionSpeech,
+} from "../../lib/api";
 import {
   buildMealFromFood,
   buildParsedMealFromAiResult,
@@ -38,6 +55,13 @@ import { getTheme, type ThemeMode } from "../../theme";
 import type { NutritionFoodItem } from "../../types";
 
 type LogMode = "input" | "review" | "search" | "quick";
+
+const SPEECH_RECORDING_OPTIONS = {
+  ...RecordingPresets.HIGH_QUALITY,
+  sampleRate: 16000,
+  numberOfChannels: 1,
+  bitRate: 64000,
+};
 
 interface FoodLoggingModalProps {
   accessToken: string;
@@ -91,7 +115,12 @@ export function FoodLoggingModal({
   const [quickProtein, setQuickProtein] = useState("");
   const [quickCarbs, setQuickCarbs] = useState("");
   const [quickFat, setQuickFat] = useState("");
+  const [isRecording, setIsRecording] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const recorder = useAudioRecorder(SPEECH_RECORDING_OPTIONS);
+  const recorderState = useAudioRecorderState(recorder, 120);
 
   const refreshRecentMeals = useCallback(async () => {
     setRecentMeals(await loadRecentParsedMeals(clientId));
@@ -140,12 +169,16 @@ export function FoodLoggingModal({
   };
 
   const close = () => {
+    if (recorderState.isRecording) {
+      void recorder.stop().catch(() => undefined);
+    }
+    setIsRecording(false);
     resetModal();
     onClose();
   };
 
-  const parseWithAi = async () => {
-    const text = mealText.trim();
+  const parseWithAi = async (textOverride?: string) => {
+    const text = (textOverride ?? mealText).trim();
     if (!text) {
       setParseError("Type a meal first.");
       return;
@@ -168,6 +201,148 @@ export function FoodLoggingModal({
     } finally {
       setParsing(false);
     }
+  };
+
+  const startRecording = useCallback(async () => {
+    if (isRecording || isTranscribing || parsing) return;
+    setParseError(null);
+    setVoiceNotice(null);
+    try {
+      let permission = await getRecordingPermissionsAsync();
+      if (!permission.granted && permission.canAskAgain) {
+        permission = await requestRecordingPermissionsAsync();
+      }
+      if (!permission.granted) {
+        Alert.alert(
+          "Microphone access needed",
+          "FitFo needs microphone access to log meals by voice. Turn it on for FitFo in Settings.",
+          [
+            { text: "Not now", style: "cancel" },
+            { text: "Open Settings", onPress: () => void Linking.openSettings() },
+          ],
+        );
+        return;
+      }
+      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+      await recorder.prepareToRecordAsync();
+      recorder.record();
+      setIsRecording(true);
+      setVoiceNotice("Listening… tap Voice again when you're done.");
+    } catch {
+      setParseError("Couldn't start recording. Please try again.");
+      setIsRecording(false);
+    }
+  }, [isRecording, isTranscribing, parsing, recorder]);
+
+  const stopRecordingAndParse = useCallback(async () => {
+    if (isTranscribing) return;
+    setVoiceNotice(null);
+    try {
+      if (recorderState.isRecording) {
+        await recorder.stop();
+      }
+    } catch {
+      setParseError("Couldn't save that recording. Please try again.");
+      setIsRecording(false);
+      return;
+    }
+    const uri = recorder.uri;
+    setIsRecording(false);
+    if (!uri) {
+      setParseError("That recording was empty. Please try again.");
+      return;
+    }
+    setIsTranscribing(true);
+    try {
+      const { text } = await transcribeNutritionSpeech(accessToken, uri);
+      const trimmed = text.trim();
+      if (!trimmed) {
+        setParseError("We didn't catch that. Try again or type it.");
+        return;
+      }
+      setMealText(trimmed);
+      await parseWithAi(trimmed);
+    } catch (error) {
+      setParseError(
+        error instanceof Error ? error.message : "Couldn't transcribe that clip.",
+      );
+    } finally {
+      setIsTranscribing(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accessToken, isTranscribing, recorder, recorderState.isRecording]);
+
+  const handleVoicePress = useCallback(() => {
+    if (isTranscribing) return;
+    if (isRecording || recorderState.isRecording) {
+      void stopRecordingAndParse();
+      return;
+    }
+    void startRecording();
+  }, [isRecording, isTranscribing, recorderState.isRecording, startRecording, stopRecordingAndParse]);
+
+  const analyzePhoto = async (source: "camera" | "library") => {
+    setParseError(null);
+    setVoiceNotice(null);
+    const permission =
+      source === "camera"
+        ? await ImagePicker.requestCameraPermissionsAsync()
+        : await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert(
+        source === "camera" ? "Camera access needed" : "Photos access needed",
+        "FitFo needs access to snap or pick meal photos. Turn it on for FitFo in Settings.",
+        [
+          { text: "Not now", style: "cancel" },
+          { text: "Open Settings", onPress: () => void Linking.openSettings() },
+        ],
+      );
+      return;
+    }
+    const picked =
+      source === "camera"
+        ? await ImagePicker.launchCameraAsync({
+            mediaTypes: ImagePicker.MediaTypeOptions.Images,
+            quality: 0.7,
+          })
+        : await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ImagePicker.MediaTypeOptions.Images,
+            quality: 0.7,
+          });
+    const asset = picked.assets?.[0];
+    if (picked.canceled || !asset?.uri) return;
+
+    setPhotoBusy(true);
+    try {
+      const note = mealText.trim();
+      const res = await parseNutritionPhoto(accessToken, asset.uri, {
+        mimeType: asset.mimeType ?? "image/jpeg",
+        fileName: asset.fileName ?? undefined,
+        note: note || undefined,
+      });
+      const parsedMeal = buildParsedMealFromAiResult(res.result, note || "Meal photo");
+      if (!parsedMeal.items.length) {
+        setParseError("Couldn't spot any food in that photo. Try a clearer shot or describe it instead.");
+        return;
+      }
+      setMeal(parsedMeal);
+      setMode("review");
+    } catch (error) {
+      setParseError(
+        error instanceof Error ? error.message : "Could not analyze that photo right now.",
+      );
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
+  const handlePhotoPress = () => {
+    if (photoBusy) return;
+    Alert.alert("Log from a photo", "Snap your meal or pick an existing photo.", [
+      { text: "Take photo", onPress: () => void analyzePhoto("camera") },
+      { text: "Choose from library", onPress: () => void analyzePhoto("library") },
+      { text: "Cancel", style: "cancel" },
+    ]);
   };
 
   const addFoodToReview = (food: NutritionFoodItem) => {
@@ -297,9 +472,18 @@ export function FoodLoggingModal({
                     themeMode={themeMode}
                   />
                   <ActionButton
-                    icon="mic-outline"
-                    label="Voice"
-                    onPress={() => setVoiceNotice("Voice logging is coming soon. Paste the transcript here for now.")}
+                    busy={isTranscribing}
+                    icon={isRecording ? "stop-circle" : "mic-outline"}
+                    label={isRecording ? "Stop & log" : "Voice"}
+                    onPress={handleVoicePress}
+                    styles={s}
+                    themeMode={themeMode}
+                  />
+                  <ActionButton
+                    busy={photoBusy}
+                    icon="camera-outline"
+                    label="Photo"
+                    onPress={handlePhotoPress}
                     styles={s}
                     themeMode={themeMode}
                   />
