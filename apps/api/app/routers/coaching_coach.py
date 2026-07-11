@@ -16,6 +16,7 @@ from app.services import (
     coaching_chat,
     coaching_client,
     coaching_cohort,
+    coaching_creator_brain,
     coaching_nutrition_service,
     coaching_reply_suggest,
     coaching_live,
@@ -2362,6 +2363,9 @@ def build_creator_brain(
         ) from exc
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        _LOG.exception("creator brain build failed to start for coach %s", coach.get("id"))
+        raise HTTPException(status_code=503, detail="creator_brain_storage_unavailable") from exc
     background_tasks.add_task(
         coaching_creator_brain.run_build, str(coach["id"]), brain["source_handle"]
     )

@@ -44,6 +44,8 @@ export class CoachingApiError extends Error {
 }
 
 const COACHING_API_ERROR_MESSAGES: Record<string, string> = {
+  creator_brain_storage_unavailable:
+    "Brain storage isn't set up yet. Apply migration 122 on Supabase, then try again.",
   email_required: "Enter a valid email so we can send your access code.",
   coach_required: "This checkout link is missing coach information.",
   coach_not_found: "This coach page could not be found.",
@@ -58,6 +60,9 @@ const COACHING_API_ERROR_MESSAGES: Record<string, string> = {
 /** Turn FastAPI `detail` codes into copy buyers can act on. */
 export function formatCoachingApiError(message: string): string {
   const trimmed = message.trim();
+  if (trimmed.toLowerCase() === "internal server error") {
+    return "Something went wrong on the server — try again in a moment.";
+  }
   return COACHING_API_ERROR_MESSAGES[trimmed] ?? trimmed;
 }
 

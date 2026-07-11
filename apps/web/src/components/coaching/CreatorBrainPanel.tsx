@@ -110,7 +110,7 @@ export function CreatorBrainPanel() {
       setError(null);
       return next;
     } catch (e) {
-      setError(e instanceof CoachingApiError ? e.message : "Couldn't load Creator Brain.");
+      setError(e instanceof CoachingApiError ? e.message : "Couldn't load Brain.");
       return null;
     } finally {
       setLoading(false);
@@ -155,7 +155,7 @@ export function CreatorBrainPanel() {
     return (
       <div className="flex items-center gap-2 py-16 text-[14px] text-text-muted">
         <Loader2 className="animate-spin" size={16} />
-        Loading Creator Brain…
+        Loading Brain…
       </div>
     );
   }
@@ -180,7 +180,7 @@ export function CreatorBrainPanel() {
           <div className="min-w-0">
             <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-wide text-primary">
               <Brain size={14} />
-              Creator Brain
+              Brain
             </p>
             <h2
               className="mt-1 text-[22px] font-bold text-text-primary"

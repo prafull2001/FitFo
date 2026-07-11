@@ -154,6 +154,13 @@ class RunBuildTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(upsert.call_args.args[1]["status"], "failed")
 
 
+class RouterImportTests(unittest.TestCase):
+    def test_coaching_coach_imports_creator_brain_service(self):
+        from app.routers import coaching_coach
+
+        self.assertTrue(hasattr(coaching_coach, "coaching_creator_brain"))
+
+
 class IsEnabledForTests(unittest.TestCase):
     def test_handle_allowlist(self):
         self.assertTrue(brain.is_enabled_for({"id": "c1", "handle": "jacob"}))

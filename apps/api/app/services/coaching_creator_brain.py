@@ -105,6 +105,24 @@ def is_enabled_for(coach: Mapping[str, Any]) -> bool:
 def default_handle(coach: Mapping[str, Any]) -> Optional[str]:
     """Best-guess TikTok handle from the coach's profile links."""
     url = str(coach.get("tiktok_url") or "").strip()
+    if not url:
+        coach_id = str(coach.get("id") or "")
+        if coach_id:
+            try:
+                rows = (
+                    get_coaching_supabase()
+                    .table("coaching_coaches")
+                    .select("tiktok_url")
+                    .eq("id", coach_id)
+                    .limit(1)
+                    .execute()
+                    .data
+                    or []
+                )
+                if rows:
+                    url = str(rows[0].get("tiktok_url") or "").strip()
+            except Exception:
+                pass
     match = re.search(r"tiktok\.com/@([\w.\-]+)", url, re.IGNORECASE)
     if match:
         return match.group(1)

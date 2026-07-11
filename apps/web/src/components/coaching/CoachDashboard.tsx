@@ -697,7 +697,7 @@ export function CoachDashboard() {
     { key: "messages", label: "Messages", icon: MessageSquare, count: stats?.unread_messages ?? 0 },
     { key: "calls", label: "Calls", icon: Video },
     ...(creatorBrainEnabled
-      ? [{ key: "brain" as View, label: "Creator Brain", icon: Brain }]
+      ? [{ key: "brain" as View, label: "Brain", icon: Brain }]
       : []),
     { key: "settings", label: "Profile", icon: UserRound },
   ];
@@ -708,7 +708,7 @@ export function CoachDashboard() {
     programs: "Programs",
     messages: "Messages",
     calls: "Calls",
-    brain: "Creator Brain",
+    brain: "Brain",
     settings: "Profile",
   };
 
