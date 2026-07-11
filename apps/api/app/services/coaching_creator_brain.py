@@ -78,7 +78,28 @@ class CreatorBrainError(RuntimeError):
 
 def is_enabled_for(coach: Mapping[str, Any]) -> bool:
     """Creator Brain is Jacob & Nuno only for now."""
-    return coaching_cohort._is_jacob_nuno_coach(dict(coach))
+    if coaching_cohort._is_jacob_nuno_coach(dict(coach)):
+        return True
+    coach_id = str(coach.get("id") or "")
+    if not coach_id or coach.get("email"):
+        return False
+    # Token auth often returns only {id, handle}; load email for allowlist checks.
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .select("id, handle, email")
+            .eq("id", coach_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        return False
+    if not rows:
+        return False
+    return coaching_cohort._is_jacob_nuno_coach(rows[0])
 
 
 def default_handle(coach: Mapping[str, Any]) -> Optional[str]:

@@ -1375,6 +1375,14 @@ def get_cohort_overview(
             exc_info=True,
         )
 
+    creator_brain_enabled = False
+    try:
+        from app.services import coaching_creator_brain
+
+        creator_brain_enabled = coaching_creator_brain.is_enabled_for(coach_full)
+    except Exception:
+        creator_brain_enabled = _is_jacob_nuno_coach(coach_full)
+
     return {
         "coach": coach_full,
         "creator": creator_shape,
@@ -1405,6 +1413,7 @@ def get_cohort_overview(
             "nutrition_plans_needed": nutrition_plans_needed,
             "coaching_price_cents": coaching_price_cents,
             "projected_sales_cents": projected_sales_cents,
+            "creator_brain_enabled": creator_brain_enabled,
             **({"launch": launch_stats} if launch_stats else {}),
         },
         "analytics": analytics,

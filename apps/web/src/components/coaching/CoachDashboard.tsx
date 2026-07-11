@@ -190,24 +190,28 @@ export function CoachDashboard() {
   const [navOpen, setNavOpen] = useState(false);
   const [creatorBrainEnabled, setCreatorBrainEnabled] = useState(false);
 
+  useEffect(() => {
+    if (overview?.stats?.creator_brain_enabled || overview?.stats?.launch) {
+      setCreatorBrainEnabled(true);
+    }
+  }, [overview?.stats?.creator_brain_enabled, overview?.stats?.launch]);
+
   const creatorBrainCoachId = overview?.coach?.id ? String(overview.coach.id) : null;
   useEffect(() => {
-    if (!creatorBrainCoachId) return;
+    if (!creatorBrainCoachId || overview?.stats?.creator_brain_enabled || overview?.stats?.launch) return;
     let cancelled = false;
-    // Creator Brain is allowlisted server-side; the nav item only shows when
-    // the API says this coach has it.
+    // Fallback when cohort stats predate the API flag (older deploys).
     void getCreatorBrain()
       .then((res) => {
         if (!cancelled) setCreatorBrainEnabled(Boolean(res.enabled));
       })
       .catch((e) => {
-        // Old API build / network issue — keep the tab hidden but say why.
         console.warn("[creator-brain] availability check failed:", e);
       });
     return () => {
       cancelled = true;
     };
-  }, [creatorBrainCoachId]);
+  }, [creatorBrainCoachId, overview?.stats?.creator_brain_enabled, overview?.stats?.launch]);
   const [justOnboarded, setJustOnboarded] = useState(false);
   const [showAddClient, setShowAddClient] = useState(false);
   const [programClientId, setProgramClientId] = useState<string | null>(null);

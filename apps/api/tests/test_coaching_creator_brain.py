@@ -154,5 +154,38 @@ class RunBuildTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(upsert.call_args.args[1]["status"], "failed")
 
 
+class IsEnabledForTests(unittest.TestCase):
+    def test_handle_allowlist(self):
+        self.assertTrue(brain.is_enabled_for({"id": "c1", "handle": "jacob"}))
+
+    def test_email_allowlist_on_slim_coach_row(self):
+        self.assertTrue(
+            brain.is_enabled_for(
+                {"id": "c1", "handle": "legacy", "email": "jacob@fitfo.app"}
+            )
+        )
+
+    def test_loads_email_when_token_auth_returns_id_and_handle_only(self):
+        mock_table = mock.MagicMock()
+        mock_table.select.return_value.eq.return_value.limit.return_value.execute.return_value.data = [
+            {"id": "c1", "handle": "legacy", "email": "jacob@fitfo.app"}
+        ]
+        with mock.patch.object(brain, "get_coaching_supabase") as mock_supa:
+            mock_supa.return_value.table.return_value = mock_table
+            self.assertTrue(brain.is_enabled_for({"id": "c1", "handle": "legacy"}))
+
+    def test_unrelated_coach(self):
+        with mock.patch(
+            "app.services.coaching_cohort._jacob_nuno_coach_ids",
+            return_value=frozenset(),
+        ), mock.patch.object(brain, "get_coaching_supabase") as mock_supa:
+            mock_table = mock.MagicMock()
+            mock_table.select.return_value.eq.return_value.limit.return_value.execute.return_value.data = [
+                {"id": "c1", "handle": "solo", "email": "solo@example.com"}
+            ]
+            mock_supa.return_value.table.return_value = mock_table
+            self.assertFalse(brain.is_enabled_for({"id": "c1", "handle": "solo"}))
+
+
 if __name__ == "__main__":
     unittest.main()

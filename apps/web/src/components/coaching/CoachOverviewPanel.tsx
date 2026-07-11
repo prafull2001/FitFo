@@ -186,177 +186,70 @@ function formatMoney(cents: number): string {
   }).format(Math.round(cents / 100));
 }
 
-type BentoAccent = "orange" | "emerald" | "sky" | "violet";
-
-const BENTO_ACCENT: Record<
-  BentoAccent,
-  { glow: string; stroke: string; ring: string; label: string }
-> = {
-  orange: {
-    glow: "rgba(255,90,20,.32)",
-    stroke: "#FF6A2C",
-    ring: "border-orange-500/20",
-    label: "text-orange-300/80",
-  },
-  emerald: {
-    glow: "rgba(52,211,153,.28)",
-    stroke: "#34d399",
-    ring: "border-emerald-500/20",
-    label: "text-emerald-300/80",
-  },
-  sky: {
-    glow: "rgba(56,189,248,.26)",
-    stroke: "#38bdf8",
-    ring: "border-sky-500/20",
-    label: "text-sky-300/80",
-  },
-  violet: {
-    glow: "rgba(167,139,250,.26)",
-    stroke: "#a78bfa",
-    ring: "border-violet-500/20",
-    label: "text-violet-300/80",
-  },
-};
-
-/**
- * Decorative trend line — visual flair only, not real data.
- */
-function Sparkline({
-  accent = "orange",
-  tall = false,
-}: {
-  accent?: BentoAccent;
-  tall?: boolean;
-}) {
-  const { stroke } = BENTO_ACCENT[accent];
-  const gid = `spark-${accent}${tall ? "-t" : ""}`;
+/** Decorative trend line for the default overview cards. */
+function Sparkline({ tall = false }: { tall?: boolean }) {
   return (
     <svg
-      viewBox="0 0 100 28"
+      viewBox="0 0 100 20"
       preserveAspectRatio="none"
-      className={`w-full ${tall ? "mt-auto h-14" : "mt-3 h-7"}`}
+      className={`w-full text-white/10 ${tall ? "mt-auto h-10" : "mt-3 h-5"}`}
       aria-hidden
     >
-      <defs>
-        <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={stroke} stopOpacity="0.35" />
-          <stop offset="100%" stopColor={stroke} stopOpacity="0" />
-        </linearGradient>
-        <filter id={`${gid}-glow`}>
-          <feGaussianBlur stdDeviation="1.2" result="blur" />
-          <feMerge>
-            <feMergeNode in="blur" />
-            <feMergeNode in="SourceGraphic" />
-          </feMerge>
-        </filter>
-      </defs>
       <path
-        d="M0 22 L16 19 L32 21 L48 13 L64 15 L80 8 L100 5 L100 28 L0 28 Z"
-        fill={`url(#${gid})`}
-      />
-      <path
-        d="M0 22 L16 19 L32 21 L48 13 L64 15 L80 8 L100 5"
+        d="M0 16 L20 14 L40 15 L60 10 L80 11 L100 7"
         fill="none"
-        stroke={stroke}
-        strokeWidth="2"
+        stroke="currentColor"
+        strokeWidth="1.5"
         strokeLinecap="round"
         strokeLinejoin="round"
-        filter={`url(#${gid}-glow)`}
       />
     </svg>
   );
 }
 
-function BentoTile({
+function LaunchMetricTile({
   label,
   value,
   sub,
-  accent = "orange",
   className = "",
   hero = false,
-  footer,
   active = false,
   onClick,
 }: {
   label: string;
   value: ReactNode;
   sub?: string;
-  accent?: BentoAccent;
   className?: string;
   hero?: boolean;
-  footer?: ReactNode;
   active?: boolean;
   onClick?: () => void;
 }) {
-  const tone = BENTO_ACCENT[accent];
-  const interactive = Boolean(onClick);
-  const classNames = `group relative flex min-h-[108px] flex-col overflow-hidden rounded-[22px] border bg-surface/80 p-4 text-left backdrop-blur-sm transition-[border-color,box-shadow,transform] duration-300 hover:border-white/14 sm:p-5 ${tone.ring} ${className} ${
-    interactive ? "cursor-pointer hover:-translate-y-0.5 active:scale-[0.99]" : ""
-  } ${active ? "ring-2 ring-primary/50 border-primary/40" : ""}`;
-  const style = {
-    boxShadow: `inset 0 1px 0 rgba(255,255,255,.06), 0 20px 50px -28px rgba(0,0,0,.55)`,
-  } as const;
+  const classNames = `flex flex-col bg-surface p-4 text-left transition sm:p-5 ${
+    onClick ? "cursor-pointer hover:bg-surface-muted/60" : ""
+  } ${active ? "bg-surface-muted ring-1 ring-inset ring-white/10" : ""} ${className}`;
+
   const body = (
     <>
-      <div
-        aria-hidden
-        className="pointer-events-none absolute -right-6 -top-8 h-32 w-32 rounded-full opacity-70 blur-3xl transition-opacity duration-500 group-hover:opacity-100"
-        style={{ background: `radial-gradient(circle, ${tone.glow}, transparent 68%)` }}
-      />
-      {hero ? (
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 opacity-[0.18]"
-          style={{
-            backgroundImage:
-              "linear-gradient(rgba(255,255,255,.05) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.05) 1px, transparent 1px)",
-            backgroundSize: "32px 32px",
-            maskImage: "radial-gradient(ellipse 90% 80% at 30% 20%, black, transparent)",
-          }}
-        />
-      ) : null}
-      <div className="relative flex flex-1 flex-col">
-        <div className="flex items-center justify-between gap-2">
-          <p
-            className={`text-[10px] font-semibold uppercase tracking-[0.16em] ${tone.label}`}
-          >
-            {label}
-          </p>
-          {interactive ? (
-            <span className="text-[10px] font-medium text-text-muted opacity-0 transition group-hover:opacity-100">
-              View →
-            </span>
-          ) : null}
-        </div>
-        <p
-          className={`mt-2 font-bold tabular-nums leading-none tracking-[-0.04em] text-text-primary ${
-            hero ? "text-[clamp(2.25rem,5vw,3.25rem)]" : "text-[clamp(1.75rem,3.5vw,2.125rem)]"
-          }`}
-          style={{ fontFamily: "var(--font-display)" }}
-        >
-          {value}
-        </p>
-        {sub ? (
-          <p className="mt-1.5 max-w-[28ch] text-[11px] leading-snug text-text-muted">
-            {sub}
-          </p>
-        ) : null}
-        <div className="mt-auto pt-2">{footer ?? <Sparkline accent={accent} tall={hero} />}</div>
-      </div>
+      <p className="text-[11px] font-medium text-text-muted">{label}</p>
+      <p
+        className={`mt-1 font-semibold tabular-nums tracking-[-0.03em] text-text-primary ${
+          hero ? "text-[clamp(1.75rem,4vw,2.5rem)]" : "text-[clamp(1.375rem,2.5vw,1.75rem)]"
+        }`}
+      >
+        {value}
+      </p>
+      {sub ? <p className="mt-1 text-[11px] leading-snug text-text-muted">{sub}</p> : null}
     </>
   );
-  if (interactive) {
+
+  if (onClick) {
     return (
-      <button type="button" onClick={onClick} className={classNames} style={style}>
+      <button type="button" onClick={onClick} className={classNames}>
         {body}
       </button>
     );
   }
-  return (
-    <div className={classNames} style={style}>
-      {body}
-    </div>
-  );
+  return <div className={classNames}>{body}</div>;
 }
 
 function LaunchBentoStats({
@@ -383,86 +276,79 @@ function LaunchBentoStats({
     onFilter(activeFilter === filter ? "all" : filter);
 
   return (
-    <section className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
-      <BentoTile
-        label="Projected MRR"
-        value={formatMoney(launch.projected_mrr_cents)}
-        sub={`${priceLabel} / mo × ${launch.total} signups`}
-        accent="orange"
-        hero
-        className="col-span-2 min-h-[160px] md:min-h-[180px]"
-        onClick={() => toggle("all")}
-        active={activeFilter === "all"}
-      />
-      <BentoTile
-        label="Paid"
-        value={String(launch.paid)}
-        sub={`${formatMoney(launch.collected_mrr_cents)} collected`}
-        accent="emerald"
-        onClick={() => toggle("paid")}
-        active={activeFilter === "paid"}
-      />
-      <BentoTile
-        label="On hold"
-        value={String(onHold)}
-        sub="Card down · not charged yet"
-        accent="sky"
-        onClick={() => toggle("on_hold")}
-        active={activeFilter === "on_hold"}
-      />
-      <BentoTile
-        label="Card down"
-        value={String(cardDown)}
-        sub={`${noCard} still need a card`}
-        accent="violet"
-        onClick={() => toggle("card_down")}
-        active={activeFilter === "card_down"}
-      />
-      <BentoTile
-        label="No card"
-        value={String(noCard)}
-        sub="Haven't saved payment yet"
-        accent="orange"
-        onClick={() => toggle("no_card")}
-        active={activeFilter === "no_card"}
-      />
-      <BentoTile
-        label="Failed / help"
-        value={String(failed)}
-        sub={`${launch.lapsed ?? 0} lapsed · ${launch.needs_help} need help`}
-        accent="orange"
-        onClick={() => toggle("failed")}
-        active={activeFilter === "failed"}
-      />
-      <BentoTile
-        label="In conversation"
-        value={String(launch.in_conversation)}
-        sub="Texted in, not joined"
-        accent="sky"
-        onClick={() => toggle("in_conversation")}
-        active={activeFilter === "in_conversation"}
-      />
-      <BentoTile
-        label="Joined"
-        value={String(joined)}
-        sub={
-          launch.recurring != null && launch.recurring > 0
-            ? `${launch.recurring} recurring`
-            : "Redeemed a JN- code"
-        }
-        accent="emerald"
-        onClick={() => toggle("joined")}
-        active={activeFilter === "joined"}
-      />
-      <BentoTile
-        label="Never reached"
-        value={String(neverReached)}
-        sub="No outreach yet"
-        accent="violet"
-        className="col-span-2"
-        onClick={() => toggle("never_reached")}
-        active={activeFilter === "never_reached"}
-      />
+    <section className="overflow-hidden rounded-lg border border-border-soft bg-border-soft">
+      <div className="grid grid-cols-2 gap-px md:grid-cols-4">
+        <LaunchMetricTile
+          label="Projected MRR"
+          value={formatMoney(launch.projected_mrr_cents)}
+          sub={`${priceLabel} / mo · ${launch.total} signups`}
+          hero
+          className="col-span-2 md:col-span-2"
+          onClick={() => toggle("all")}
+          active={activeFilter === "all"}
+        />
+        <LaunchMetricTile
+          label="Paid"
+          value={String(launch.paid)}
+          sub={`${formatMoney(launch.collected_mrr_cents)} collected`}
+          onClick={() => toggle("paid")}
+          active={activeFilter === "paid"}
+        />
+        <LaunchMetricTile
+          label="Joined"
+          value={String(joined)}
+          sub={
+            launch.recurring != null && launch.recurring > 0
+              ? `${launch.recurring} recurring`
+              : "Redeemed code"
+          }
+          onClick={() => toggle("joined")}
+          active={activeFilter === "joined"}
+        />
+        <LaunchMetricTile
+          label="On hold"
+          value={String(onHold)}
+          sub="Card down · not charged"
+          onClick={() => toggle("on_hold")}
+          active={activeFilter === "on_hold"}
+        />
+        <LaunchMetricTile
+          label="Card down"
+          value={String(cardDown)}
+          sub={`${noCard} need a card`}
+          onClick={() => toggle("card_down")}
+          active={activeFilter === "card_down"}
+        />
+        <LaunchMetricTile
+          label="No card"
+          value={String(noCard)}
+          sub="No payment saved"
+          onClick={() => toggle("no_card")}
+          active={activeFilter === "no_card"}
+        />
+        <LaunchMetricTile
+          label="Failed / help"
+          value={String(failed)}
+          sub={`${launch.lapsed ?? 0} lapsed · ${launch.needs_help} need help`}
+          onClick={() => toggle("failed")}
+          active={activeFilter === "failed"}
+        />
+        <LaunchMetricTile
+          label="In conversation"
+          value={String(launch.in_conversation)}
+          sub="Texted in"
+          onClick={() => toggle("in_conversation")}
+          active={activeFilter === "in_conversation"}
+        />
+        <LaunchMetricTile
+          label="Never reached"
+          value={String(neverReached)}
+          sub="No outreach yet"
+          className="col-span-2 md:col-span-3"
+          onClick={() => toggle("never_reached")}
+          active={activeFilter === "never_reached"}
+        />
+      </div>
     </section>
   );
 }
@@ -604,17 +490,14 @@ export function CoachOverviewPanel({
     projectedSalesCents != null ? projectedSalesCents * 12 : null;
 
   return (
-    <div className="space-y-6">
-      <section className="flex flex-wrap items-start justify-between gap-4">
+    <div className="space-y-4">
+      <section className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2
-            className="text-[32px] font-bold tracking-[-0.6px] text-text-primary"
-            style={{ fontFamily: "var(--font-display)" }}
-          >
+          <h2 className="text-xl font-semibold tracking-tight text-text-primary">
             {launchMode ? "Launch overview" : "Overview"}
           </h2>
           {launchMode ? (
-            <p className="mt-1 text-sm text-text-secondary">
+            <p className="mt-1 text-sm text-text-muted">
               Jacob & Nuno 2:1 signups · shared between both coaches
             </p>
           ) : null}
@@ -622,10 +505,10 @@ export function CoachOverviewPanel({
       </section>
 
       {launch?.sendblue_configured === false ? (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
+        <div className="rounded-lg border border-border-soft bg-surface px-4 py-3 text-sm text-text-secondary">
           Sendblue isn&apos;t configured on the API yet. Inbound FITFO replies won&apos;t update
           pipeline status until{" "}
-          <code className="font-mono text-xs">SENDBLUE_API_KEY</code> is set.
+          <code className="font-mono text-xs text-text-muted">SENDBLUE_API_KEY</code> is set.
         </div>
       ) : null}
 
@@ -661,7 +544,7 @@ export function CoachOverviewPanel({
               ? `of ${totalClients} total client${totalClients === 1 ? "" : "s"} · ${leadCount} lead${leadCount === 1 ? "" : "s"}`
               : `of ${totalClients} total client${totalClients === 1 ? "" : "s"}`
           }
-          footer={<Sparkline accent="orange" />}
+          footer={<Sparkline />}
         />
 
         <StatCard
@@ -677,7 +560,7 @@ export function CoachOverviewPanel({
             activeCount > 0 ? (
               <ProgressBar pct={checkedTodayPct} />
             ) : (
-              <Sparkline accent="emerald" />
+              <Sparkline />
             )
           }
         />
@@ -694,7 +577,7 @@ export function CoachOverviewPanel({
               ? `${formatMoney(projectedSalesCents)} / mo × 12 · ${projectedClientCount} client${projectedClientCount === 1 ? "" : "s"}`
               : "Set your coaching price"
           }
-          footer={<Sparkline accent="orange" />}
+          footer={<Sparkline />}
         />
 
         <StatCard
@@ -709,18 +592,18 @@ export function CoachOverviewPanel({
               ? `${formatMoney(coachingPriceCents)} / mo × ${projectedClientCount} client${projectedClientCount === 1 ? "" : "s"}`
               : "Set your coaching price"
           }
-          footer={<Sparkline accent="orange" />}
+          footer={<Sparkline />}
         />
         </section>
       )}
 
       <section
         id="launch-roster"
-        className="overflow-hidden rounded-[24px] border border-border-soft bg-surface"
+        className="overflow-hidden rounded-lg border border-border-soft bg-surface"
       >
-        <div className="border-b border-border-soft px-5 py-4">
+        <div className="border-b border-border-soft px-4 py-3 sm:px-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2 rounded-xl border border-border-soft bg-surface-muted px-3 py-2 sm:max-w-sm sm:flex-1">
+            <div className="flex items-center gap-2 rounded-md border border-border-soft bg-surface-muted/50 px-3 py-2 sm:max-w-sm sm:flex-1">
               <Search size={15} className="text-text-muted" />
               <input
                 value={search}
@@ -731,7 +614,7 @@ export function CoachOverviewPanel({
             </div>
             {launchMode && rosterFilter !== "all" ? (
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
+                <span className="rounded-md bg-surface-muted px-2.5 py-1 text-xs font-medium text-text-primary">
                   {LAUNCH_ROSTER_FILTER_LABELS[rosterFilter]}
                 </span>
                 <button
@@ -739,13 +622,13 @@ export function CoachOverviewPanel({
                   onClick={() => setRosterFilter("all")}
                   className="text-xs font-medium text-text-muted transition hover:text-text-primary"
                 >
-                  Clear filter
+                  Clear
                 </button>
               </div>
             ) : null}
           </div>
           {launchMode ? (
-            <div className="mt-3 flex flex-wrap gap-1.5">
+            <div className="mt-3 flex flex-wrap gap-1">
               {(
                 [
                   "all",
@@ -765,10 +648,10 @@ export function CoachOverviewPanel({
                     key={key}
                     type="button"
                     onClick={() => setRosterFilter(key)}
-                    className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
                       active
-                        ? "border-primary/40 bg-primary/15 text-primary"
-                        : "border-border-soft bg-surface-muted text-text-muted hover:text-text-secondary"
+                        ? "bg-surface-muted text-text-primary"
+                        : "text-text-muted hover:bg-surface-muted/60 hover:text-text-secondary"
                     }`}
                   >
                     {LAUNCH_ROSTER_FILTER_LABELS[key]}

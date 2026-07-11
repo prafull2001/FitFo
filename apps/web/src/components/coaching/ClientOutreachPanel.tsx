@@ -22,11 +22,22 @@ function clientLabel(c: { preferred_name?: string | null; name?: string | null }
   return (c.preferred_name || c.name || "Client").trim() || "Client";
 }
 
+function clientInitials(c: { preferred_name?: string | null; name?: string | null }): string {
+  const label = clientLabel(c);
+  const parts = label.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0] ?? ""}${parts[1][0] ?? ""}`.toUpperCase();
+  }
+  return label.slice(0, 2).toUpperCase();
+}
+
 type DraftState = Record<string, string>;
 
 function outreachDraftKey(clientId: string, reason: InactivityReason): string {
   return `${clientId}:${reason}`;
 }
+
+const INITIAL_VISIBLE = 5;
 
 export function ClientOutreachPanel({
   clients,
@@ -42,11 +53,14 @@ export function ClientOutreachPanel({
   const [regeneratingId, setRegeneratingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sentIds, setSentIds] = useState<Set<string>>(new Set());
+  const [showAll, setShowAll] = useState(false);
 
   const visible = useMemo(
     () => outreachClients.filter((row) => !dismissed.has(row.client.id) && !sentIds.has(row.client.id)),
     [dismissed, outreachClients, sentIds],
   );
+
+  const displayed = showAll ? visible : visible.slice(0, INITIAL_VISIBLE);
 
   useEffect(() => {
     setDrafts((prev) => {
@@ -104,103 +118,117 @@ export function ClientOutreachPanel({
   }
 
   return (
-    <section className="overflow-hidden rounded-xl border border-amber-500/25 bg-amber-500/5">
-      <div className="border-b border-amber-500/20 px-5 py-4">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-wide text-amber-200/90">
-              {INACTIVE_HEADLINE}
-            </p>
-            <p className="mt-1 text-sm text-text-secondary">{INACTIVE_NOTE}</p>
-            <p className="mt-2 text-xs font-semibold text-text-primary">
-              {visible.length === 1
-                ? "1 client ready for outreach"
-                : `${visible.length} clients ready for outreach`}
-            </p>
+    <section className="overflow-hidden rounded-xl border border-border-soft bg-surface">
+      <div className="flex items-start justify-between gap-4 border-b border-border-soft px-4 py-3.5 sm:px-5">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-semibold text-text-primary">{INACTIVE_HEADLINE}</h3>
+            <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-bold tabular-nums text-primary">
+              {visible.length}
+            </span>
           </div>
-          <Sparkles size={18} className="shrink-0 text-amber-300/80" />
+          <p className="mt-1 text-xs text-text-muted">{INACTIVE_NOTE}</p>
         </div>
-        {error ? <p className="mt-3 text-sm text-red-400">{error}</p> : null}
+        <Sparkles size={16} className="mt-0.5 shrink-0 text-text-muted" aria-hidden />
       </div>
 
-      <ul className="divide-y divide-border-soft/60">
-        {visible.slice(0, 12).map((row) => {
+      {error ? (
+        <p className="border-b border-border-soft px-4 py-2 text-xs text-red-400 sm:px-5">{error}</p>
+      ) : null}
+
+      <ul className="divide-y divide-border-soft/70">
+        {displayed.map((row) => {
           const key = outreachDraftKey(row.client.id, row.primaryReason);
           const draft = drafts[key] ?? "";
           const busy = sendingId === row.client.id;
           const regenBusy = regeneratingId === row.client.id;
-          const workoutReasons = row.reasons.filter((r) => r !== "waiting_on_you");
+          const reasonLabel = inactivityReasonLabel(row.primaryReason);
 
           return (
-            <li key={row.client.id} className="px-5 py-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
+            <li key={row.client.id} className="px-4 py-3 sm:px-5">
+              <div className="flex items-start gap-3">
+                <div
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-muted text-[11px] font-bold text-text-secondary"
+                  aria-hidden
+                >
+                  {clientInitials(row.client)}
+                </div>
+
                 <div className="min-w-0 flex-1">
-                  <p className="font-semibold text-text-primary">{clientLabel(row.client)}</p>
-                  <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    {workoutReasons.slice(0, 3).map((reason) => (
-                      <span
-                        key={reason}
-                        className="inline-flex rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-amber-100/90"
-                      >
-                        {inactivityReasonLabel(reason)}
-                      </span>
-                    ))}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-text-primary">
+                        {clientLabel(row.client)}
+                      </p>
+                      <p className="text-[11px] text-text-muted">{reasonLabel}</p>
+                    </div>
+                    <button
+                      type="button"
+                      title="Dismiss for now"
+                      onClick={() => setDismissed((prev) => new Set(prev).add(row.client.id))}
+                      className="-mr-1 shrink-0 rounded-md p-1 text-text-muted transition hover:bg-surface-muted hover:text-text-primary"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+
+                  <textarea
+                    value={draft}
+                    onChange={(e) => setDraft(row.client.id, row.primaryReason, e.target.value)}
+                    rows={2}
+                    className="mt-2 w-full resize-none rounded-lg border border-border-soft bg-bg px-3 py-2 text-sm leading-snug text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary/40"
+                    placeholder="Draft message…"
+                  />
+
+                  <div className="mt-2 flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={regenBusy || busy}
+                      onClick={() => void regenerate(row)}
+                      title="Redraft message"
+                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-text-muted transition hover:bg-surface-muted hover:text-text-primary disabled:opacity-50"
+                    >
+                      <RefreshCw size={13} className={regenBusy ? "animate-spin" : undefined} />
+                      {regenBusy ? "Drafting…" : "Redraft"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || !draft.trim()}
+                      onClick={() => void sendOutreach(row)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-black transition hover:bg-primary-bright disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {busy ? (
+                        <>
+                          <Loader2 size={13} className="animate-spin" />
+                          Sending…
+                        </>
+                      ) : (
+                        <>
+                          <Send size={13} />
+                          Send
+                        </>
+                      )}
+                    </button>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  title="Dismiss for now"
-                  onClick={() => setDismissed((prev) => new Set(prev).add(row.client.id))}
-                  className="rounded-full p-1 text-text-muted transition hover:text-text-primary"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              <textarea
-                value={draft}
-                onChange={(e) => setDraft(row.client.id, row.primaryReason, e.target.value)}
-                rows={3}
-                className="mt-3 w-full resize-y rounded-xl border border-border-soft bg-surface px-3.5 py-2.5 text-sm leading-relaxed text-text-primary outline-none transition focus:border-primary/40"
-                placeholder="Draft message…"
-              />
-
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={busy || !draft.trim()}
-                  onClick={() => void sendOutreach(row)}
-                  className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-bold text-black transition hover:bg-primary-bright disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {busy ? (
-                    <>
-                      <Loader2 size={16} className="animate-spin" />
-                      Sending…
-                    </>
-                  ) : (
-                    <>
-                      <Send size={16} />
-                      Send
-                    </>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  disabled={regenBusy || busy}
-                  onClick={() => void regenerate(row)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-border-soft bg-surface px-3 py-2 text-sm font-medium text-text-secondary transition hover:text-text-primary disabled:opacity-50"
-                >
-                  <RefreshCw size={14} className={regenBusy ? "animate-spin" : undefined} />
-                  {regenBusy ? "Drafting…" : "Redraft"}
-                </button>
-                <p className="text-[11px] text-text-muted">
-                  You approve every message — nothing sends automatically.
-                </p>
               </div>
             </li>
           );
         })}
       </ul>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-soft px-4 py-2.5 sm:px-5">
+        <p className="text-[11px] text-text-muted">You approve every message — nothing sends automatically.</p>
+        {visible.length > INITIAL_VISIBLE ? (
+          <button
+            type="button"
+            onClick={() => setShowAll((open) => !open)}
+            className="text-[11px] font-medium text-primary transition hover:text-primary-bright"
+          >
+            {showAll ? "Show fewer" : `Show all ${visible.length}`}
+          </button>
+        ) : null}
+      </div>
     </section>
   );
 }

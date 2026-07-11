@@ -1847,6 +1847,7 @@ export interface CohortStats {
   nutrition_plans_needed?: number;
   coaching_price_cents?: number;
   projected_sales_cents?: number;
+  creator_brain_enabled?: boolean;
   launch?: LaunchOverviewStats;
 }
 
