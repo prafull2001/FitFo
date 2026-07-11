@@ -138,20 +138,22 @@ export default function WorkoutExerciseStrip({
 
   return (
     <View style={styles.stripRow}>
-      <DraggableFlatList
-        ref={listRef}
-        horizontal
-        data={exercises}
-        keyExtractor={(item) => item.id}
-        renderItem={renderItem}
-        activationDistance={12}
-        showsHorizontalScrollIndicator={false}
-        style={styles.stripList}
-        contentContainerStyle={styles.strip}
-        onDragEnd={({ data, from, to }) => {
-          if (from !== to) onReorder(data);
-        }}
-      />
+      <View style={styles.stripListWrap}>
+        <DraggableFlatList
+          ref={listRef}
+          horizontal
+          data={exercises}
+          keyExtractor={(item) => item.id}
+          renderItem={renderItem}
+          activationDistance={12}
+          showsHorizontalScrollIndicator={false}
+          style={styles.stripList}
+          contentContainerStyle={styles.strip}
+          onDragEnd={({ data, from, to }) => {
+            if (from !== to) onReorder(data);
+          }}
+        />
+      </View>
       {onAddExercise ? renderFooter() : null}
     </View>
   );
@@ -163,9 +165,14 @@ const styles = StyleSheet.create({
     alignItems: "stretch",
     paddingRight: 14,
     gap: 6,
+    width: "100%",
+  },
+  stripListWrap: {
+    flex: 1,
+    minWidth: 0,
   },
   stripList: {
-    flex: 1,
+    flexGrow: 1,
   },
   strip: {
     paddingLeft: 14,
@@ -241,6 +248,7 @@ const styles = StyleSheet.create({
     borderStyle: "dashed",
     borderColor: C.borderSoft,
     minWidth: 52,
+    flexShrink: 0,
     alignSelf: "stretch",
     alignItems: "center",
     justifyContent: "center",

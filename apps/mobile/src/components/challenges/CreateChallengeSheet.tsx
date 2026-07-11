@@ -200,6 +200,17 @@ export function CreateChallengeSheet({
         <Pressable accessibilityRole="button" onPress={onDismiss} style={styles.backdropTap} />
         <View style={styles.sheet}>
           <View style={styles.handle} />
+          <View style={styles.topBar}>
+            <Pressable
+              accessibilityLabel="Back"
+              accessibilityRole="button"
+              hitSlop={10}
+              onPress={onDismiss}
+              style={styles.backButton}
+            >
+              <Ionicons color={theme.colors.textPrimary} name="chevron-back" size={22} />
+            </Pressable>
+          </View>
           <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
             <Text style={styles.eyebrow}>NEW CHALLENGE</Text>
             <Text style={styles.title}>Challenge your friends</Text>
@@ -447,7 +458,19 @@ const createStyles = (theme: ReturnType<typeof getTheme>, bottomInset: number) =
       height: 4,
       borderRadius: 999,
       backgroundColor: theme.colors.borderSoft,
-      marginBottom: 12,
+      marginBottom: 8,
+    },
+    topBar: {
+      flexDirection: "row",
+      alignItems: "center",
+      paddingHorizontal: 12,
+      paddingBottom: 4,
+    },
+    backButton: {
+      alignItems: "center",
+      height: 36,
+      justifyContent: "center",
+      width: 36,
     },
     content: {
       paddingHorizontal: 20,
