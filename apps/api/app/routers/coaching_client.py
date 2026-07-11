@@ -160,6 +160,8 @@ class NutritionTargetsUpdateRequest(BaseModel):
     fat_g: Optional[int] = Field(default=None, ge=0, le=500)
     water_oz: Optional[int] = Field(default=None, ge=16, le=400)
     steps: Optional[int] = Field(default=None, ge=1000, le=100000)
+    goal_tier: Optional[str] = Field(default=None, max_length=20)
+    maintenance_calories: Optional[int] = Field(default=None, ge=500, le=20000)
 
 
 class NutritionWaterRequest(BaseModel):
@@ -503,6 +505,60 @@ def log_nutrition(
         raise HTTPException(status_code=400, detail=f"Could not log meal: {exc}") from exc
 
 
+class NutritionLogBatchRequest(BaseModel):
+    entries: List[NutritionLogRequest] = Field(..., min_length=1, max_length=40)
+
+
+@router.post("/nutrition/log/batch")
+def log_nutrition_batch(
+    body: NutritionLogBatchRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Record many food entries in one request (multi-item meals / copy yesterday)."""
+    try:
+        client = coaching_client.get_client_by_profile(profile_id)
+        if not client:
+            raise HTTPException(status_code=403, detail="not_linked")
+        logs = coaching_nutrition_service.log_meals_batch(
+            str(client["id"]),
+            [entry.model_dump(exclude_none=True) for entry in body.entries],
+        )
+        return {"ok": True, "logs": logs}
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not log meals: {exc}") from exc
+
+
+@router.patch("/nutrition/log/{log_id}")
+def update_nutrition_log(
+    log_id: str,
+    body: NutritionLogRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Update one of the caller's logged meals in place."""
+    try:
+        client = coaching_client.get_client_by_profile(profile_id)
+        if not client:
+            raise HTTPException(status_code=403, detail="not_linked")
+        entry = coaching_nutrition_service.update_log(
+            str(client["id"]), log_id, body.model_dump(exclude_none=True)
+        )
+        if not entry:
+            raise HTTPException(status_code=404, detail="log_not_found")
+        return {"ok": True, "log": entry}
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not update log: {exc}") from exc
+
+
 @router.delete("/nutrition/log/{log_id}")
 def delete_nutrition_log(
     log_id: str,
@@ -523,6 +579,83 @@ def delete_nutrition_log(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not delete log: {exc}") from exc
+
+
+@router.get("/nutrition/saved-meals")
+def list_saved_meals(profile_id: str = Depends(require_profile_id)) -> Dict[str, Any]:
+    client = _require_linked_client(profile_id)
+    try:
+        meals = coaching_nutrition_service.list_saved_meals(str(client["id"]))
+        return {"meals": meals}
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not list saved meals: {exc}") from exc
+
+
+class NutritionSavedMealRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    meal_type: Optional[str] = Field(default=None, max_length=20)
+    items: List[Dict[str, Any]] = Field(default_factory=list)
+    total_calories: Optional[int] = Field(default=None, ge=0, le=20000)
+    total_protein_g: Optional[int] = Field(default=None, ge=0, le=2000)
+    total_carbs_g: Optional[int] = Field(default=None, ge=0, le=2000)
+    total_fat_g: Optional[int] = Field(default=None, ge=0, le=2000)
+
+
+@router.post("/nutrition/saved-meals")
+def create_saved_meal(
+    body: NutritionSavedMealRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    client = _require_linked_client(profile_id)
+    try:
+        meal = coaching_nutrition_service.save_meal(
+            str(client["id"]), body.model_dump(exclude_none=True)
+        )
+        return {"ok": True, "meal": meal}
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not save meal: {exc}") from exc
+
+
+@router.delete("/nutrition/saved-meals/{meal_id}")
+def delete_saved_meal(
+    meal_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    client = _require_linked_client(profile_id)
+    try:
+        deleted = coaching_nutrition_service.delete_saved_meal(str(client["id"]), meal_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="meal_not_found")
+        return {"ok": True}
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not delete saved meal: {exc}") from exc
+
+
+@router.post("/nutrition/saved-meals/{meal_id}/touch")
+def touch_saved_meal(
+    meal_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    client = _require_linked_client(profile_id)
+    try:
+        meal = coaching_nutrition_service.touch_saved_meal(str(client["id"]), meal_id)
+        if not meal:
+            raise HTTPException(status_code=404, detail="meal_not_found")
+        return {"ok": True, "meal": meal}
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not update saved meal: {exc}") from exc
 
 
 @router.patch("/nutrition/targets")

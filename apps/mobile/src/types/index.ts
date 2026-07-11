@@ -324,6 +324,7 @@ export interface NutritionLogEntry {
   date?: string | null;
   meal_name?: string | null;
   meal_type?: string | null;
+  food_id?: string | null;
   food_name?: string | null;
   portion_g?: number | null;
   portion_label?: string | null;
@@ -333,6 +334,29 @@ export interface NutritionLogEntry {
   fat_g?: number | null;
   notes?: string | null;
   logged_at?: string | null;
+}
+
+export interface NutritionSavedMeal {
+  id: string;
+  name: string;
+  meal_type?: string | null;
+  items: Array<{
+    food_id?: string | null;
+    food_name?: string | null;
+    portion_g?: number | null;
+    portion_label?: string | null;
+    protein_g?: number | null;
+    carbs_g?: number | null;
+    fat_g?: number | null;
+    calories?: number | null;
+  }>;
+  total_calories?: number | null;
+  total_protein_g?: number | null;
+  total_carbs_g?: number | null;
+  total_fat_g?: number | null;
+  use_count?: number | null;
+  last_used_at?: string | null;
+  created_at?: string | null;
 }
 
 export interface NutritionMealRecipe {
@@ -386,6 +410,24 @@ export interface NutritionFoodItem {
   source?: string;
   use_count?: number | null;
   portion_label?: string | null;
+}
+
+export interface NutritionFoodPortion {
+  label: string;
+  gram_weight: number;
+}
+
+export interface NutritionFoodDetails extends NutritionFoodItem {
+  portions?: NutritionFoodPortion[];
+  per_100g?: {
+    calories?: number | null;
+    protein_g?: number | null;
+    carbs_g?: number | null;
+    fat_g?: number | null;
+    fiber_g?: number | null;
+    sodium_mg?: number | null;
+  } | null;
+  ingredients?: string | null;
 }
 
 export interface NutritionAiParsedItem {
