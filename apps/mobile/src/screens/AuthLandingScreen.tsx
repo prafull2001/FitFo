@@ -416,7 +416,9 @@ export function AuthLandingScreen({
   const [fullName, setFullName] = useState(initialFullName ?? "");
   const [phoneCountryCode, setPhoneCountryCode] = useState(initialPhone.countryCode);
   const [phoneNumber, setPhoneNumber] = useState(initialPhone.localNumber);
-  const [credentialMethod, setCredentialMethod] = useState<AuthCredentialMethod>("phone");
+  const [credentialMethod, setCredentialMethod] = useState<AuthCredentialMethod>(() =>
+    onEmailLogin || onEmailSignup ? "email" : "phone",
+  );
   const [emailAuthStep, setEmailAuthStep] = useState<EmailAuthStep>("signin");
   const [authEmail, setAuthEmail] = useState("");
   const [authUsername, setAuthUsername] = useState("");
@@ -1938,7 +1940,7 @@ export function AuthLandingScreen({
                         credentialMethod !== "phone"
                           ? ({
                               key: "phone",
-                              label: "Phone",
+                              label: "Use phone number",
                               icon: "call-outline",
                             } as const)
                           : null,

@@ -335,6 +335,11 @@ class LinkPhoneVerifyRequest(BaseModel):
     code: str = Field(..., min_length=4, max_length=10)
 
 
+class LinkEmailRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=320)
+    password: str = Field(..., min_length=8, max_length=128)
+
+
 class LinkMethodResponse(BaseModel):
     ok: bool
     profile: UserProfileResponse

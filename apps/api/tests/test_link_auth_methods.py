@@ -8,6 +8,7 @@ from fastapi import HTTPException
 
 from app.routers.auth import (
     link_apple,
+    link_email,
     link_google,
     link_phone_send,
     link_phone_verify,
@@ -15,6 +16,7 @@ from app.routers.auth import (
 )
 from app.schemas.auth import (
     LinkAppleRequest,
+    LinkEmailRequest,
     LinkGoogleRequest,
     LinkPhoneSendRequest,
     LinkPhoneVerifyRequest,
@@ -219,6 +221,60 @@ class LinkPhoneTests(unittest.TestCase):
                     profile_id="prof-1",
                 )
         self.assertEqual(raised.exception.status_code, 400)
+
+
+class LinkEmailTests(unittest.TestCase):
+    def test_links_email_and_password_to_caller(self) -> None:
+        no_password = {**PROFILE, "password_set_at": None}
+        with (
+            patch(
+                "app.services.supabase_db.get_profile_by_id", return_value=no_password
+            ),
+            patch(
+                "app.services.supabase_db.get_profile_by_email",
+                return_value=None,
+            ),
+            patch(
+                "app.services.supabase_db.update_profile_email",
+                return_value={**no_password, "email": "new@example.com"},
+            ) as update_email,
+            patch(
+                "app.services.supabase_db.set_profile_password",
+                return_value={
+                    **no_password,
+                    "email": "new@example.com",
+                    "password_set_at": "2026-01-01T00:00:00Z",
+                },
+            ) as set_password,
+            patch(
+                "app.services.coaching_client.sync_profile_email_to_coaching",
+            ) as sync_email,
+        ):
+            res = link_email(
+                LinkEmailRequest(email="new@example.com", password="secret123"),
+                profile_id="prof-1",
+            )
+        update_email.assert_called_once_with("prof-1", email="new@example.com")
+        set_password.assert_called_once_with("prof-1", "secret123")
+        sync_email.assert_called_once_with("prof-1", "new@example.com")
+        self.assertEqual(res.message, "Email linked.")
+
+    def test_conflict_when_email_owned_by_other_account(self) -> None:
+        with (
+            patch(
+                "app.services.supabase_db.get_profile_by_id", return_value=PROFILE
+            ),
+            patch(
+                "app.services.supabase_db.get_profile_by_email",
+                return_value=OTHER_PROFILE,
+            ),
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                link_email(
+                    LinkEmailRequest(email="other@example.com", password="secret123"),
+                    profile_id="prof-1",
+                )
+        self.assertEqual(raised.exception.status_code, 409)
 
 
 if __name__ == "__main__":

@@ -1009,6 +1009,18 @@ export async function linkPhoneVerify(
   });
 }
 
+export async function linkEmailAccount(
+  accessToken: string,
+  email: string,
+  password: string,
+): Promise<LinkMethodResponse> {
+  return request<LinkMethodResponse>("/auth/link/email", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify({ email, password }),
+  });
+}
+
 export type MergeAccountMethod = "apple" | "google" | "phone";
 
 export interface MergeAccountRequestBody {

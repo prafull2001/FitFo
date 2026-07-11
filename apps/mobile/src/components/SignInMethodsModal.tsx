@@ -15,6 +15,7 @@ import {
   getAuthMethods,
   isIdentityConflictError,
   linkAppleAccount,
+  linkEmailAccount,
   linkGoogleAccount,
   linkPhoneSend,
   linkPhoneVerify,
@@ -41,6 +42,7 @@ import type { AuthMethodsResponse, UserProfile } from "../types";
 type LinkBusy =
   | "phone-send"
   | "phone-verify"
+  | "email"
   | "apple"
   | "google"
   | "merge"
@@ -79,8 +81,8 @@ function errorMessage(error: unknown, fallback: string): string {
 
 /**
  * Settings sheet listing the sign-in methods attached to this account —
- * phone (OTP-verified), Apple, and Google — with inline flows to link each
- * one, so any of them can log into the same FitFo account.
+ * phone (OTP-verified), email + password, Apple, and Google — with inline
+ * flows to link each one, so any of them can log into the same FitFo account.
  */
 export function SignInMethodsModal({
   visible,
@@ -112,6 +114,10 @@ export function SignInMethodsModal({
   const [codeInput, setCodeInput] = useState("");
   const [otpPhone, setOtpPhone] = useState<string | null>(null);
 
+  const [isEmailFormOpen, setIsEmailFormOpen] = useState(false);
+  const [linkEmailInput, setLinkEmailInput] = useState("");
+  const [linkPasswordInput, setLinkPasswordInput] = useState("");
+
   const resetFlows = useCallback(() => {
     setBusy(null);
     setFlowError(null);
@@ -123,6 +129,9 @@ export function SignInMethodsModal({
     setPhoneInput("");
     setCodeInput("");
     setOtpPhone(null);
+    setIsEmailFormOpen(false);
+    setLinkEmailInput("");
+    setLinkPasswordInput("");
   }, []);
 
   const loadMethods = useCallback(async () => {
@@ -336,6 +345,35 @@ export function SignInMethodsModal({
     }
   }, [accessToken, codeInput, loadMethods, onProfileUpdated, otpPhone, phoneCountryCode]);
 
+  const handleLinkEmail = useCallback(async () => {
+    const email = linkEmailInput.trim().toLowerCase();
+    const password = linkPasswordInput.trim();
+    if (!email) {
+      setFlowError("Enter your email first.");
+      return;
+    }
+    if (password.length < 8) {
+      setFlowError("Use a password with at least 8 characters.");
+      return;
+    }
+    setBusy("email");
+    setFlowError(null);
+    setNotice(null);
+    try {
+      const response = await linkEmailAccount(accessToken, email, password);
+      setNotice(response.message);
+      onProfileUpdated?.(response.profile);
+      setIsEmailFormOpen(false);
+      setLinkEmailInput("");
+      setLinkPasswordInput("");
+      await loadMethods();
+    } catch (error) {
+      setFlowError(errorMessage(error, "Couldn't link your email. Try again."));
+    } finally {
+      setBusy(null);
+    }
+  }, [accessToken, linkEmailInput, linkPasswordInput, loadMethods, onProfileUpdated]);
+
   const handlePreparePhoneMerge = useCallback(async () => {
     if (!pendingMerge || pendingMerge.method !== "phone") {
       return;
@@ -491,6 +529,83 @@ export function SignInMethodsModal({
                           </Pressable>
                         </>
                       )}
+                    </View>
+                  ) : null}
+                </View>
+
+                {/* Email */}
+                <View style={styles.methodCard}>
+                  <View style={styles.methodRow}>
+                    <View style={styles.methodIcon}>
+                      <Ionicons
+                        color={theme.colors.primary}
+                        name="mail-outline"
+                        size={18}
+                      />
+                    </View>
+                    <View style={styles.methodCopy}>
+                      <Text style={styles.methodTitle}>Email</Text>
+                      <Text translate={false} style={styles.methodBody}>
+                        {methods.password_linked && methods.email
+                          ? methods.email
+                          : "Sign in with email and password"}
+                      </Text>
+                    </View>
+                    {methods.password_linked && methods.email ? (
+                      renderStatusPill(true)
+                    ) : (
+                      <Pressable
+                        disabled={busy !== null}
+                        onPress={() => {
+                          setIsEmailFormOpen((open) => !open);
+                          setLinkEmailInput(methods.email ?? "");
+                          setFlowError(null);
+                          setNotice(null);
+                        }}
+                        style={styles.linkButton}
+                      >
+                        <Text style={styles.linkButtonText}>Link</Text>
+                      </Pressable>
+                    )}
+                  </View>
+
+                  {isEmailFormOpen && !(methods.password_linked && methods.email) ? (
+                    <View style={styles.phoneForm}>
+                      <TextInput
+                        autoCapitalize="none"
+                        autoComplete="email"
+                        autoCorrect={false}
+                        editable={busy === null}
+                        keyboardType="email-address"
+                        onChangeText={setLinkEmailInput}
+                        placeholder="you@example.com"
+                        placeholderTextColor={theme.colors.textMuted}
+                        style={styles.input}
+                        value={linkEmailInput}
+                      />
+                      <TextInput
+                        autoCapitalize="none"
+                        autoComplete="password-new"
+                        autoCorrect={false}
+                        editable={busy === null}
+                        onChangeText={setLinkPasswordInput}
+                        placeholder="Password (8+ characters)"
+                        placeholderTextColor={theme.colors.textMuted}
+                        secureTextEntry
+                        style={styles.input}
+                        value={linkPasswordInput}
+                      />
+                      <Pressable
+                        disabled={busy !== null}
+                        onPress={() => void handleLinkEmail()}
+                        style={styles.primaryButton}
+                      >
+                        {busy === "email" ? (
+                          <ActivityIndicator color={theme.colors.surface} size="small" />
+                        ) : (
+                          <Text style={styles.primaryButtonText}>Link email</Text>
+                        )}
+                      </Pressable>
                     </View>
                   ) : null}
                 </View>
