@@ -77,6 +77,27 @@ def publishable_key() -> Optional[str]:
     return _env("COACHING_STRIPE_PUBLISHABLE_KEY", "STRIPE_PUBLISHABLE_KEY")
 
 
+# Digitally delivered coaching / SaaS — eligible for Managed Payments tax calc.
+_DEFAULT_MANAGED_PAYMENTS_TAX_CODE = "txcd_10000000"
+
+
+def managed_payments_enabled() -> bool:
+    """Checkout Sessions use Stripe Managed Payments (merchant of record) by default.
+
+    Set COACHING_STRIPE_MANAGED_PAYMENTS=0/false/off to disable for a session
+    create path (emergency rollback only).
+    """
+    raw = (_env("COACHING_STRIPE_MANAGED_PAYMENTS") or "1").strip().lower()
+    return raw not in {"0", "false", "no", "off"}
+
+
+def managed_payments_tax_code() -> str:
+    """Product tax code required when creating inline price_data for Managed Payments."""
+    return (
+        _env("COACHING_STRIPE_TAX_CODE") or _DEFAULT_MANAGED_PAYMENTS_TAX_CODE
+    ).strip()
+
+
 def _key_mode(key: Optional[str]) -> Optional[str]:
     """'live' / 'test' inferred from a Stripe key, or None if indeterminate."""
     if not key:
@@ -325,8 +346,11 @@ def create_checkout_session(
     When ``trial_end`` (a unix timestamp) is set on a subscription offer, the
     subscription is created with that trial end so $0 is charged now and Stripe
     auto-charges the full amount on that date — the presale "reserve now, billed
-    at launch" flow. Card collection is forced on (Stripe would otherwise skip it
-    when nothing is due today).
+    at launch" flow.
+
+    Managed Payments (merchant of record) is enabled by default for higher
+    approval rates / tax handling. Do not pass unsupported Checkout params
+    (payment_method_*, automatic_tax, Connect transfer fields, etc.).
     """
     stripe = _stripe()
     offer_type = offer["offer_type"]
@@ -338,10 +362,15 @@ def create_checkout_session(
     if offer_type in ("subscription", "payment_plan"):
         recurring = {"interval": offer.get("billing_interval") or "month"}
 
+    product_data: Dict[str, Any] = {"name": offer.get("name") or "Coaching"}
+    # Inline products need an eligible tax_code for Managed Payments tax calc.
+    if managed_payments_enabled():
+        product_data["tax_code"] = managed_payments_tax_code()
+
     price_data: Dict[str, Any] = {
         "currency": offer.get("currency") or "usd",
         "unit_amount": amount,
-        "product_data": {"name": offer.get("name") or "Coaching"},
+        "product_data": product_data,
     }
     if recurring:
         price_data["recurring"] = recurring
@@ -353,8 +382,12 @@ def create_checkout_session(
         "mode": "subscription" if recurring else "payment",
         # Full billing address is required on every charge. Custom checkout mounts
         # BillingAddressElement in the web UI; hosted checkout collects it inline.
+        # Managed Payments also requires name + billing address for tax.
         "billing_address_collection": "required",
     }
+    if managed_payments_enabled():
+        common["managed_payments"] = {"enabled": True}
+
     if recurring:
         sub_data: Dict[str, Any] = {"metadata": dict(metadata)}
         if offer_type == "payment_plan":
@@ -365,10 +398,10 @@ def create_checkout_session(
             # the webhook cancels the subscription once N invoices are paid.
             sub_data["metadata"]["installment_count"] = str(installments)
         if trial_end is not None:
-            # Card now, first charge on the launch date. Stripe defaults to
-            # skipping card collection when $0 is due today, so force it on.
+            # Card now, first charge on the launch date. Do not set
+            # payment_method_collection — unsupported with Managed Payments;
+            # Checkout still collects a payment method for the trial.
             sub_data["trial_end"] = int(trial_end)
-            common["payment_method_collection"] = "always"
         common["subscription_data"] = sub_data
 
     if embedded:
@@ -384,6 +417,8 @@ def create_checkout_session(
         common["cancel_url"] = cancel_url
     # A returning customer (saved card on file) is reused so they don't re-enter
     # a card; Stripe rejects customer + customer_email together, so customer wins.
+    # Do not set customer_update[name/address] — unsupported with Managed Payments;
+    # Stripe updates the customer from Checkout when those fields change.
     if customer:
         common["customer"] = customer
     elif customer_email:

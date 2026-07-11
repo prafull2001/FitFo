@@ -195,6 +195,8 @@ def billing_diagnostics() -> Dict[str, Any]:
         "mode_mismatch": stripe_billing.key_mode_mismatch(),
         "stripe_account_id": stripe_billing.account_id(),
         "api_version": "2025-03-31.basil",
+        "managed_payments": stripe_billing.managed_payments_enabled(),
+        "managed_payments_tax_code": stripe_billing.managed_payments_tax_code(),
         "public_web_url": stripe_billing.public_web_url(),
     }
 
