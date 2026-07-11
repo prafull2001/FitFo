@@ -1844,6 +1844,7 @@ export interface CohortStats {
   unread_messages: number;
   leads: { total: number };
   pending_programs: number;
+  nutrition_plans_needed?: number;
   coaching_price_cents?: number;
   projected_sales_cents?: number;
   launch?: LaunchOverviewStats;
@@ -2449,6 +2450,48 @@ export function updateClientDiet(
   });
 }
 
+export function fetchClientNutritionPlan(clientId: string): Promise<{ plan: ClientNutritionPlan }> {
+  return request<{ plan: ClientNutritionPlan }>(
+    `/clients/${encodeURIComponent(clientId)}/nutrition/plan`,
+    { auth: "coach" },
+  );
+}
+
+export function generateClientNutritionPlan(
+  clientId: string,
+): Promise<{ plan: ClientNutritionPlan }> {
+  return request<{ plan: ClientNutritionPlan }>(
+    `/clients/${encodeURIComponent(clientId)}/nutrition/generate-plan`,
+    { auth: "coach", method: "POST" },
+  );
+}
+
+export function updateClientNutritionPlan(
+  clientId: string,
+  patch: ClientNutritionPlanPatch,
+): Promise<{ plan: ClientNutritionPlan }> {
+  return request<{ plan: ClientNutritionPlan }>(
+    `/clients/${encodeURIComponent(clientId)}/nutrition/plan`,
+    { auth: "coach", method: "PATCH", body: patch },
+  );
+}
+
+export function generateClientMealPlan(
+  clientId: string,
+): Promise<{ status: string; mode?: string; job_id?: string; reason?: string }> {
+  return request<{ status: string; mode?: string; job_id?: string; reason?: string }>(
+    `/clients/${encodeURIComponent(clientId)}/nutrition/generate-meal-plan`,
+    { auth: "coach", method: "POST" },
+  );
+}
+
+export function sendClientNutritionPlan(clientId: string): Promise<{ ok: boolean; plan: ClientNutritionPlan }> {
+  return request<{ ok: boolean; plan: ClientNutritionPlan }>(
+    `/clients/${encodeURIComponent(clientId)}/nutrition/send-plan`,
+    { auth: "coach", method: "POST" },
+  );
+}
+
 // ─── Link a client to a FitFo app account ───────────────────────────────
 
 export interface ProfileSearchResult {
@@ -2582,6 +2625,38 @@ export interface CoachProgramLibraryClient {
   client_id: string;
   client_name: string;
   programs: CoachProgram[];
+  nutrition?: ClientNutritionStatus;
+}
+
+export type ClientNutritionStatusState = "none" | "targets" | "guidance" | "meal_plan";
+
+export interface ClientNutritionStatus {
+  has_targets: boolean;
+  has_guidance: boolean;
+  has_meal_plan: boolean;
+  meal_plan_days: number;
+  status: ClientNutritionStatusState;
+}
+
+export interface ClientNutritionPlan {
+  client_id: string;
+  client_name: string;
+  nutrition_plan: Record<string, unknown>;
+  nutrition_markdown: string | null;
+  meal_plan: Record<string, unknown> | null;
+  status: ClientNutritionStatus;
+  constraints: Record<string, unknown>;
+}
+
+export interface ClientNutritionPlanPatch {
+  nutrition_markdown?: string;
+  calories?: number;
+  protein_g?: number;
+  carbs_g?: number;
+  fat_g?: number;
+  water_oz?: number;
+  steps?: number;
+  meals_per_day?: number;
 }
 
 export interface CoachProgramLibrary {

@@ -24,15 +24,22 @@ import {
   dismissPlanReview,
   fetchPlanReview,
   fetchClientDeepDive,
+  fetchClientNutritionPlan,
   fetchProgramLibrary,
+  generateClientMealPlan,
+  generateClientNutritionPlan,
   generateProgram,
   listPlanReviews,
   regeneratePlanReview,
   removeCoachClient,
   savePlanReview,
+  sendClientNutritionPlan,
+  updateClientNutritionPlan,
   updateProgram,
   type BulkAssignResult,
   type ClientDeepDive,
+  type ClientNutritionPlan,
+  type ClientNutritionStatus,
   type CoachProgram,
   type CoachProgramLibrary,
   type CohortClient,
@@ -332,12 +339,16 @@ export function ProgramsPanel({
   initialReviewClientId = null,
   onInitialReviewHandled,
   onInitialClientHandled,
+  onPlanReviewResolved,
+  onNutritionPlanCreated,
 }: {
   clients: CohortClient[];
   initialClientId?: string | null;
   initialReviewClientId?: string | null;
   onInitialReviewHandled?: () => void;
   onInitialClientHandled?: () => void;
+  onPlanReviewResolved?: () => void;
+  onNutritionPlanCreated?: () => void;
 }) {
   const [step, setStep] = useState<Step>("start");
   const [brief, setBrief] = useState<Brief>(emptyBrief);
@@ -365,6 +376,7 @@ export function ProgramsPanel({
   const [library, setLibrary] = useState<CoachProgramLibrary | null>(null);
   const [libraryLoading, setLibraryLoading] = useState(false);
   const [libraryError, setLibraryError] = useState<string | null>(null);
+  const [nutritionClient, setNutritionClient] = useState<{ id: string; name: string } | null>(null);
   const [reviews, setReviews] = useState<PlanReviewCard[]>([]);
   const [reviewsLoading, setReviewsLoading] = useState(false);
   const [reviewingJobId, setReviewingJobId] = useState<string | null>(null);
@@ -616,6 +628,7 @@ export function ProgramsPanel({
         nutrition_markdown: nutritionMarkdown.trim() || undefined,
       });
       await approvePlanReview(reviewingJobId);
+      onPlanReviewResolved?.();
       setBulkResult(null);
       setLastSaveMode("assign");
       setStep("done");
@@ -646,6 +659,7 @@ export function ProgramsPanel({
     setError(null);
     try {
       await dismissPlanReview(jobId);
+      onPlanReviewResolved?.();
       if (reviewingJobId === jobId) {
         resetFlow();
       }
@@ -839,6 +853,7 @@ export function ProgramsPanel({
             onRetry={() => void loadLibrary()}
             onDeleteProgram={(programId, programName) => void deleteProgram(programId, programName)}
             onRemoveClient={(clientId, clientName) => void removeClient(clientId, clientName)}
+            onOpenNutrition={(clientId, clientName) => setNutritionClient({ id: clientId, name: clientName })}
           />
           <div className="flex justify-center border-t border-border-soft pt-6">
             <button
@@ -948,6 +963,17 @@ export function ProgramsPanel({
           onRetry={() => void loadLibrary()}
           onDeleteProgram={(programId, programName) => void deleteProgram(programId, programName)}
           onRemoveClient={(clientId, clientName) => void removeClient(clientId, clientName)}
+          onOpenNutrition={(clientId, clientName) => setNutritionClient({ id: clientId, name: clientName })}
+        />
+      ) : null}
+
+      {nutritionClient ? (
+        <ClientNutritionPlanSheet
+          clientId={nutritionClient.id}
+          clientName={nutritionClient.name}
+          onClose={() => setNutritionClient(null)}
+          onUpdated={() => void loadLibrary()}
+          onNutritionPlanCreated={onNutritionPlanCreated}
         />
       ) : null}
     </div>
@@ -1064,6 +1090,7 @@ function ProgramLibrarySection({
   onRetry,
   onDeleteProgram,
   onRemoveClient,
+  onOpenNutrition,
 }: {
   library: CoachProgramLibrary | null;
   loading: boolean;
@@ -1071,6 +1098,7 @@ function ProgramLibrarySection({
   onRetry: () => void;
   onDeleteProgram: (programId: string, programName: string) => void;
   onRemoveClient: (clientId: string, clientName: string) => void;
+  onOpenNutrition: (clientId: string, clientName: string) => void;
 }) {
   const [scope, setScope] = useState<"all" | "community" | "client">("all");
   const [query, setQuery] = useState("");
@@ -1189,6 +1217,9 @@ function ProgramLibrarySection({
                     <th className="hidden bg-surface px-5 py-3.5 font-medium md:table-cell">
                       Created
                     </th>
+                    <th className="hidden bg-surface px-5 py-3.5 font-medium lg:table-cell">
+                      Nutrition
+                    </th>
                     <th className="bg-surface px-5 py-3.5 font-medium">Status</th>
                     <th className="bg-surface px-5 py-3.5 text-right font-medium">
                       <span className="sr-only">Actions</span>
@@ -1228,6 +1259,22 @@ function ProgramLibrarySection({
                       <td className="hidden px-5 py-3.5 text-text-secondary md:table-cell">
                         {row.createdLabel ?? "—"}
                       </td>
+                      <td className="hidden px-5 py-3.5 lg:table-cell">
+                        {row.clientId ? (
+                          <div className="flex flex-col items-start gap-2">
+                            <NutritionStatusBadge status={row.nutrition} />
+                            <button
+                              type="button"
+                              onClick={() => onOpenNutrition(row.clientId!, row.clientName ?? row.assigneeLabel)}
+                              className="text-xs font-semibold text-primary transition hover:text-primary-bright"
+                            >
+                              {row.nutrition.status === "none" ? "Create plan" : "Edit plan"}
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-text-muted">—</span>
+                        )}
+                      </td>
                       <td className="px-5 py-3.5">
                         <ProgramStatusBadge status={row.status} />
                       </td>
@@ -1264,6 +1311,15 @@ type ProgramLibraryTableRow = {
   assigneeLabel: string;
   clientId?: string;
   clientName?: string;
+  nutrition: ClientNutritionStatus;
+};
+
+const EMPTY_NUTRITION_STATUS: ClientNutritionStatus = {
+  has_targets: false,
+  has_guidance: false,
+  has_meal_plan: false,
+  meal_plan_days: 0,
+  status: "none",
 };
 
 function buildProgramLibraryRows(
@@ -1288,10 +1344,12 @@ function buildProgramLibraryRows(
         isBroadcast && broadcastCount
           ? `Community · ${broadcastCount} member${broadcastCount === 1 ? "" : "s"}`
           : "Community template",
+      nutrition: EMPTY_NUTRITION_STATUS,
     });
   }
 
   for (const section of library.clients) {
+    const nutrition = section.nutrition ?? EMPTY_NUTRITION_STATUS;
     for (const program of section.programs) {
       rows.push({
         programId: program.id,
@@ -1304,6 +1362,7 @@ function buildProgramLibraryRows(
         assigneeLabel: section.client_name,
         clientId: section.client_id,
         clientName: section.client_name,
+        nutrition,
       });
     }
   }
@@ -1314,6 +1373,30 @@ function buildProgramLibraryRows(
     if (aTime !== bTime) return bTime - aTime;
     return a.programName.localeCompare(b.programName);
   });
+}
+
+function NutritionStatusBadge({ status }: { status: ClientNutritionStatus }) {
+  const label =
+    status.status === "meal_plan"
+      ? `Meal plan · ${status.meal_plan_days}d`
+      : status.status === "guidance"
+        ? "Guidance ready"
+        : status.status === "targets"
+          ? "Macros set"
+          : "Needs plan";
+  const tone =
+    status.status === "meal_plan"
+      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+      : status.status === "guidance"
+        ? "border-sky-500/30 bg-sky-500/10 text-sky-200"
+        : status.status === "targets"
+          ? "border-amber-500/30 bg-amber-500/10 text-amber-200"
+          : "border-border-soft bg-surface-muted text-text-muted";
+  return (
+    <span className={`inline-flex rounded-full border px-2.5 py-1 text-[11px] font-semibold ${tone}`}>
+      {label}
+    </span>
+  );
 }
 
 function ProgramStatusBadge({ status }: { status: string }) {
@@ -2110,6 +2193,227 @@ function nutritionMacroValue(plan: Record<string, unknown> | null, key: string):
     return raw;
   }
   return "—";
+}
+
+function ClientNutritionPlanSheet({
+  clientId,
+  clientName,
+  onClose,
+  onUpdated,
+  onNutritionPlanCreated,
+}: {
+  clientId: string;
+  clientName: string;
+  onClose: () => void;
+  onUpdated: () => void;
+  onNutritionPlanCreated?: () => void;
+}) {
+  const [plan, setPlan] = useState<ClientNutritionPlan | null>(null);
+  const [markdown, setMarkdown] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const hadNoPlanRef = useRef(false);
+
+  const refresh = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetchClientNutritionPlan(clientId);
+      setPlan(res.plan);
+      setMarkdown(res.plan.nutrition_markdown ?? "");
+      if (res.plan.status.status === "none") {
+        hadNoPlanRef.current = true;
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't load nutrition plan.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const notifyNutritionCreated = (nextPlan: ClientNutritionPlan) => {
+    if (hadNoPlanRef.current && nextPlan.status.status !== "none") {
+      hadNoPlanRef.current = false;
+      onNutritionPlanCreated?.();
+    }
+  };
+
+  useEffect(() => {
+    void refresh();
+  }, [clientId]);
+
+  const run = async (label: string, fn: () => Promise<void>) => {
+    setBusy(label);
+    setError(null);
+    setNotice(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Something went wrong.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const mealPlanDays =
+    plan?.meal_plan && Array.isArray((plan.meal_plan as { days?: unknown }).days)
+      ? ((plan.meal_plan as { days: unknown[] }).days.length ?? 0)
+      : 0;
+
+  return (
+    <div className="fixed inset-0 z-[120] flex items-end justify-center bg-black/70 p-4 sm:items-center">
+      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-[24px] border border-border-soft bg-bg shadow-2xl">
+        <div className="flex items-start justify-between gap-4 border-b border-border-soft px-5 py-4 sm:px-6">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wide text-primary">Nutrition plan</p>
+            <h3 className="mt-1 text-xl font-semibold text-text-primary">{clientName}</h3>
+            <p className="mt-1 text-sm text-text-muted">
+              Generate guidance from intake, edit macros, build a weekly meal plan, then send to your client.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border-soft text-text-muted transition hover:text-text-primary"
+            aria-label="Close nutrition plan editor"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+          {loading ? (
+            <div className="flex items-center gap-3 text-sm text-text-muted">
+              <Loader2 size={18} className="animate-spin text-primary" />
+              Loading nutrition plan…
+            </div>
+          ) : (
+            <div className="space-y-5">
+              {error ? (
+                <div className="rounded-[12px] border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+                  {error}
+                </div>
+              ) : null}
+              {notice ? (
+                <div className="rounded-[12px] border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
+                  {notice}
+                </div>
+              ) : null}
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={busy != null}
+                  onClick={() =>
+                    void run("generate", async () => {
+                      const res = await generateClientNutritionPlan(clientId);
+                      setPlan(res.plan);
+                      setMarkdown(res.plan.nutrition_markdown ?? "");
+                      notifyNutritionCreated(res.plan);
+                      onUpdated();
+                    })
+                  }
+                  className={primaryBtn}
+                >
+                  {busy === "generate" ? <Loader2 size={16} className="animate-spin" /> : null}
+                  Generate from intake
+                </button>
+                <button
+                  type="button"
+                  disabled={busy != null || !markdown.trim()}
+                  onClick={() =>
+                    void run("save", async () => {
+                      const res = await updateClientNutritionPlan(clientId, {
+                        nutrition_markdown: markdown,
+                      });
+                      setPlan(res.plan);
+                      notifyNutritionCreated(res.plan);
+                      setNotice("Nutrition guidance saved.");
+                      onUpdated();
+                    })
+                  }
+                  className={ghostBtn}
+                >
+                  {busy === "save" ? <Loader2 size={16} className="animate-spin" /> : null}
+                  Save edits
+                </button>
+                <button
+                  type="button"
+                  disabled={busy != null || plan?.status.status === "none"}
+                  onClick={() =>
+                    void run("meals", async () => {
+                      const res = await generateClientMealPlan(clientId);
+                      if (res.status === "queued") {
+                        setNotice("Weekly meal plan is generating. Refresh in a minute.");
+                      } else if (res.status === "skipped") {
+                        setError("Meal plan generator is not configured on this server.");
+                      } else {
+                        setNotice("Meal plan request submitted.");
+                      }
+                    })
+                  }
+                  className={ghostBtn}
+                >
+                  {busy === "meals" ? <Loader2 size={16} className="animate-spin" /> : null}
+                  Generate meal plan
+                </button>
+                <button
+                  type="button"
+                  disabled={busy != null}
+                  onClick={() => void refresh()}
+                  className={ghostBtn}
+                >
+                  Refresh
+                </button>
+              </div>
+
+              {mealPlanDays > 0 ? (
+                <p className="text-sm text-text-secondary">
+                  Weekly meal plan ready — {mealPlanDays} day{mealPlanDays === 1 ? "" : "s"} of recipes saved for this client.
+                </p>
+              ) : null}
+
+              <NutritionPlanPanel
+                markdown={markdown}
+                plan={plan?.nutrition_plan ?? null}
+                onMarkdownChange={setMarkdown}
+              />
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-soft px-5 py-4 sm:px-6">
+          <p className="text-sm text-text-muted">
+            {plan ? <NutritionStatusBadge status={plan.status} /> : null}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={onClose} className={ghostBtn}>
+              Close
+            </button>
+            <button
+              type="button"
+              disabled={busy != null || loading || plan?.status.status === "none"}
+              onClick={() =>
+                void run("send", async () => {
+                  const res = await sendClientNutritionPlan(clientId);
+                  setPlan(res.plan);
+                  notifyNutritionCreated(res.plan);
+                  setNotice("Nutrition plan sent — your client will get a push notification.");
+                  onUpdated();
+                })
+              }
+              className={primaryBtn}
+            >
+              {busy === "send" ? <Loader2 size={16} className="animate-spin" /> : null}
+              Send to client
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function NutritionPlanPanel({

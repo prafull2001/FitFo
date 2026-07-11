@@ -167,6 +167,17 @@ class ClientDietPatch(BaseModel):
     fat_g: Optional[int] = Field(default=None, ge=0, le=500)
 
 
+class ClientNutritionPlanPatch(BaseModel):
+    nutrition_markdown: Optional[str] = Field(default=None, max_length=50000)
+    calories: Optional[int] = Field(default=None, ge=500, le=20000)
+    protein_g: Optional[int] = Field(default=None, ge=0, le=1000)
+    carbs_g: Optional[int] = Field(default=None, ge=0, le=2000)
+    fat_g: Optional[int] = Field(default=None, ge=0, le=500)
+    water_oz: Optional[int] = Field(default=None, ge=0, le=500)
+    steps: Optional[int] = Field(default=None, ge=0, le=100000)
+    meals_per_day: Optional[int] = Field(default=None, ge=1, le=8)
+
+
 class ClientMessageRequest(BaseModel):
     content: str = Field(..., min_length=1, max_length=4000)
 
@@ -2157,6 +2168,121 @@ def patch_client_nutrition_diet(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not update diet: {exc}") from exc
+
+
+@router.get("/clients/{client_id}/nutrition/plan")
+def get_client_nutrition_plan(
+    client_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Full nutrition plan for coach authoring (macros, markdown, weekly recipes)."""
+    if not coaching_chat._coach_owns_client(str(coach["id"]), client_id):
+        raise HTTPException(status_code=404, detail="client_not_found")
+    try:
+        return {"plan": coaching_nutrition_service.get_client_nutrition_plan(client_id)}
+    except LookupError:
+        raise HTTPException(status_code=404, detail="client_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not load nutrition plan: {exc}") from exc
+
+
+@router.post("/clients/{client_id}/nutrition/generate-plan")
+def generate_client_nutrition_plan(
+    client_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Generate macro targets + markdown guidance from the client's intake."""
+    if not coaching_chat._coach_owns_client(str(coach["id"]), client_id):
+        raise HTTPException(status_code=404, detail="client_not_found")
+    try:
+        return {"plan": coaching_nutrition_service.generate_client_nutrition_plan(client_id)}
+    except LookupError:
+        raise HTTPException(status_code=404, detail="client_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not generate nutrition plan: {exc}") from exc
+
+
+@router.patch("/clients/{client_id}/nutrition/plan")
+def patch_client_nutrition_plan(
+    client_id: str,
+    body: ClientNutritionPlanPatch,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Edit nutrition guidance and/or macro targets before sending to the client."""
+    if not coaching_chat._coach_owns_client(str(coach["id"]), client_id):
+        raise HTTPException(status_code=404, detail="client_not_found")
+    try:
+        payload = body.model_dump(exclude_none=True)
+        markdown = payload.pop("nutrition_markdown", None)
+        return {
+            "plan": coaching_nutrition_service.update_client_nutrition_plan(
+                client_id,
+                nutrition_markdown=markdown,
+                nutrition_plan=payload or None,
+            )
+        }
+    except LookupError:
+        raise HTTPException(status_code=404, detail="client_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not update nutrition plan: {exc}") from exc
+
+
+@router.post("/clients/{client_id}/nutrition/generate-meal-plan")
+def coach_generate_client_meal_plan(
+    client_id: str,
+    background_tasks: BackgroundTasks,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Coach-triggered weekly recipe plan (same pipeline as the client self-serve flow)."""
+    if not coaching_chat._coach_owns_client(str(coach["id"]), client_id):
+        raise HTTPException(status_code=404, detail="client_not_found")
+    try:
+        result = coaching_nutrition_service.generate_meal_plan(client_id)
+        if result.get("status") == "local":
+            background_tasks.add_task(
+                coaching_nutrition_service.generate_meal_plan_local, client_id
+            )
+            return {"status": "queued", "mode": "local"}
+        job_id = result.get("job_id")
+        if result.get("status") == "queued" and job_id:
+            background_tasks.add_task(
+                coaching_nutrition_service.await_and_store_meal_plan, client_id, job_id
+            )
+        return result
+    except LookupError:
+        raise HTTPException(status_code=404, detail="client_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not generate meal plan: {exc}") from exc
+
+
+@router.post("/clients/{client_id}/nutrition/send-plan")
+def send_client_nutrition_plan(
+    client_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Notify the client that their nutrition plan is ready."""
+    if not coaching_chat._coach_owns_client(str(coach["id"]), client_id):
+        raise HTTPException(status_code=404, detail="client_not_found")
+    try:
+        return coaching_nutrition_service.send_client_nutrition_plan(client_id)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="client_not_found")
+    except ValueError as exc:
+        if str(exc) == "nutrition_plan_empty":
+            raise HTTPException(status_code=400, detail="nutrition_plan_empty") from exc
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not send nutrition plan: {exc}") from exc
 
 
 @router.get("/clients/{client_id}/messages")

@@ -385,6 +385,11 @@ def list_coach_program_library(coach_id: str) -> Dict[str, Any]:
         by_client_map[str(cid)].append(program)
 
     client_sections: List[Dict[str, Any]] = []
+    nutrition_by_client: Dict[str, Dict[str, Any]] = {}
+    if client_ids:
+        from app.services import coaching_nutrition_service
+
+        nutrition_by_client = coaching_nutrition_service.list_nutrition_status_for_clients(client_ids)
     for cid, programs in by_client_map.items():
         roster_row = clients_by_id.get(cid, {"id": cid})
         client_sections.append(
@@ -392,6 +397,14 @@ def list_coach_program_library(coach_id: str) -> Dict[str, Any]:
                 "client_id": cid,
                 "client_name": _client_display_name(roster_row),
                 "programs": programs,
+                "nutrition": nutrition_by_client.get(cid)
+                or {
+                    "has_targets": False,
+                    "has_guidance": False,
+                    "has_meal_plan": False,
+                    "meal_plan_days": 0,
+                    "status": "none",
+                },
             }
         )
     client_sections.sort(key=lambda row: str(row.get("client_name") or "").lower())

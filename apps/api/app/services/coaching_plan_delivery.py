@@ -635,6 +635,9 @@ def _persist_plan_nutrition(job: Mapping[str, Any]) -> None:
         for key in ("calories", "protein_g", "carbs_g", "fat_g", "water_oz", "steps", "meals_per_day")
         if nutrition_plan.get(key) is not None
     }
+    markdown = str(job.get("nutrition_markdown") or "").strip()
+    if markdown:
+        patch["nutrition_markdown"] = markdown
     if not patch:
         return
     try:
@@ -1610,7 +1613,7 @@ def supersede_pending_plan_jobs(client_id: str) -> None:
 
 
 def get_plan_delivery(client_id: str) -> Optional[Dict[str, Any]]:
-    from app.services import coaching_programs
+    from app.services import coaching_nutrition_service, coaching_programs
 
     rows = (
         get_coaching_supabase()
@@ -1627,7 +1630,23 @@ def get_plan_delivery(client_id: str) -> Optional[Dict[str, Any]]:
         or []
     )
     if not rows:
-        return None
+        try:
+            coach_plan = coaching_nutrition_service.get_client_nutrition_plan(client_id)
+        except LookupError:
+            return None
+        if coach_plan["status"]["status"] == "none":
+            return None
+        return {
+            "id": None,
+            "status": "ready",
+            "kind": "nutrition",
+            "deliver_at": None,
+            "delivered_at": None,
+            "nutrition_plan": coach_plan.get("nutrition_plan"),
+            "nutrition_markdown": coach_plan.get("nutrition_markdown"),
+            "change_pending": False,
+            "change_request": None,
+        }
     ready = next((row for row in rows if row.get("status") == "ready"), None)
     pending = next(
         (row for row in rows if row.get("status") in {"queued", "generating", "pending_review"}), None
@@ -1637,7 +1656,7 @@ def get_plan_delivery(client_id: str) -> Optional[Dict[str, Any]]:
     if pending and has_program and pending.get("kind") != "revision":
         pending = None
     current = ready or pending or rows[0]
-    return {
+    delivery = {
         "id": current.get("id"),
         "status": current.get("status"),
         "kind": current.get("kind"),
@@ -1648,10 +1667,31 @@ def get_plan_delivery(client_id: str) -> Optional[Dict[str, Any]]:
         "change_pending": bool(pending and ready),
         "change_request": pending.get("change_request") if pending else None,
     }
+    if not delivery.get("nutrition_markdown"):
+        try:
+            coach_plan = coaching_nutrition_service.get_client_nutrition_plan(client_id)
+        except LookupError:
+            coach_plan = None
+        if coach_plan:
+            markdown = coach_plan.get("nutrition_markdown")
+            if markdown:
+                delivery["nutrition_markdown"] = markdown
+            if not delivery.get("nutrition_plan") and coach_plan.get("nutrition_plan"):
+                delivery["nutrition_plan"] = coach_plan["nutrition_plan"]
+            if delivery.get("status") in {None, "failed", "superseded"} and coach_plan["status"]["status"] != "none":
+                delivery["status"] = "ready"
+    return delivery
 
 
 def nutrition_download(client_id: str) -> Optional[str]:
     delivery = get_plan_delivery(client_id)
-    if not delivery or not delivery.get("nutrition_markdown"):
+    if delivery and delivery.get("nutrition_markdown"):
+        return str(delivery["nutrition_markdown"])
+    from app.services import coaching_nutrition_service
+
+    try:
+        plan = coaching_nutrition_service.get_client_nutrition_plan(client_id)
+    except LookupError:
         return None
-    return str(delivery["nutrition_markdown"])
+    markdown = plan.get("nutrition_markdown")
+    return str(markdown) if markdown else None

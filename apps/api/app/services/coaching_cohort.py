@@ -1335,6 +1335,34 @@ def get_cohort_overview(
     except Exception:
         plan_review_count = 0
 
+    nutrition_plans_needed = 0
+    try:
+        from app.services import coaching_nutrition_service
+
+        program_client_rows = _safe_rows(
+            lambda: supa.table("coaching_programs")
+            .select("client_id")
+            .eq("coach_id", coach["id"])
+            .eq("is_template", False)
+            .eq("status", "active")
+            .not_.is_("client_id", "null")
+            .execute()
+        )
+        program_client_ids = sorted(
+            {str(row["client_id"]) for row in program_client_rows if row.get("client_id")}
+        )
+        if program_client_ids:
+            nutrition_by_client = coaching_nutrition_service.list_nutrition_status_for_clients(
+                program_client_ids
+            )
+            nutrition_plans_needed = sum(
+                1
+                for cid in program_client_ids
+                if nutrition_by_client.get(cid, {}).get("status") == "none"
+            )
+    except Exception:
+        nutrition_plans_needed = 0
+
     launch_calendar = None
     try:
         from app.services import coaching_launch_calendar
@@ -1374,6 +1402,7 @@ def get_cohort_overview(
             "unread_messages": unread_messages,
             "leads": {"total": lead_total},
             "pending_programs": plan_review_count,
+            "nutrition_plans_needed": nutrition_plans_needed,
             "coaching_price_cents": coaching_price_cents,
             "projected_sales_cents": projected_sales_cents,
             **({"launch": launch_stats} if launch_stats else {}),

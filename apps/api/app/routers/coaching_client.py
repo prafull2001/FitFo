@@ -928,7 +928,9 @@ def generate_nutrition_meal_plan(
             return {"status": "queued", "mode": "local"}
         job_id = result.get("job_id")
         if result.get("status") == "queued" and job_id:
-            background_tasks.add_task(_await_and_store_meal_plan, client_id, job_id)
+            background_tasks.add_task(
+                coaching_nutrition_service.await_and_store_meal_plan, client_id, job_id
+            )
         return result
     except HTTPException:
         raise
@@ -939,11 +941,7 @@ def generate_nutrition_meal_plan(
 
 
 def _await_and_store_meal_plan(client_id: str, job_id: str) -> None:
-    from app.services import fitfo_planner
-
-    result = fitfo_planner.wait_for_plan(job_id)
-    if result:
-        coaching_nutrition_service.store_meal_plan_result(client_id, result)
+    coaching_nutrition_service.await_and_store_meal_plan(client_id, job_id)
 
 
 @router.post("/checkin")

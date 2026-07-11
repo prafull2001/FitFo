@@ -429,6 +429,11 @@ def update_targets(
             if value is not None and value >= 0:
                 payload[key] = value
 
+    if "nutrition_markdown" in patch:
+        payload["nutrition_markdown"] = str(patch.get("nutrition_markdown") or "").strip() or None
+    if "approach" in patch and patch.get("approach") is not None:
+        payload["approach"] = str(patch.get("approach") or "").strip() or None
+
     tier_raw = patch.get("goal_tier")
     tier = str(tier_raw).strip().lower() if tier_raw is not None else None
     if tier in nutrition_math.VALID_GOAL_TIERS:
@@ -998,6 +1003,149 @@ def touch_saved_meal(client_id: str, meal_id: str) -> Optional[Dict[str, Any]]:
     return res.data[0] if res.data else None
 
 
+def _meal_plan_days(meal_plan: Any) -> int:
+    if not isinstance(meal_plan, Mapping):
+        return 0
+    days = meal_plan.get("days")
+    return len(days) if isinstance(days, list) else 0
+
+
+def nutrition_status_from_row(row: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+    """Compact nutrition readiness for coach program library rows."""
+    if not row:
+        return {
+            "has_targets": False,
+            "has_guidance": False,
+            "has_meal_plan": False,
+            "meal_plan_days": 0,
+            "status": "none",
+        }
+    has_targets = bool(row.get("calories"))
+    markdown = str(row.get("nutrition_markdown") or "").strip()
+    has_guidance = bool(markdown)
+    meal_plan_days = _meal_plan_days(row.get("meal_plan"))
+    has_meal_plan = meal_plan_days > 0
+    if has_meal_plan:
+        status = "meal_plan"
+    elif has_guidance:
+        status = "guidance"
+    elif has_targets:
+        status = "targets"
+    else:
+        status = "none"
+    return {
+        "has_targets": has_targets,
+        "has_guidance": has_guidance,
+        "has_meal_plan": has_meal_plan,
+        "meal_plan_days": meal_plan_days,
+        "status": status,
+    }
+
+
+def list_nutrition_status_for_clients(client_ids: List[str]) -> Dict[str, Dict[str, Any]]:
+    cleaned = [str(cid).strip() for cid in client_ids if str(cid).strip()]
+    if not cleaned:
+        return {}
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_nutrition_targets")
+        .select(
+            "client_id, calories, protein_g, carbs_g, fat_g, meals_per_day, "
+            "nutrition_markdown, meal_plan, updated_at"
+        )
+        .in_("client_id", cleaned)
+        .execute()
+        .data
+        or []
+    )
+    by_id = {str(row["client_id"]): row for row in rows if row.get("client_id")}
+    return {cid: nutrition_status_from_row(by_id.get(cid)) for cid in cleaned}
+
+
+def _nutrition_plan_payload_from_row(row: Mapping[str, Any]) -> Dict[str, Any]:
+    return {
+        key: row.get(key)
+        for key in ("calories", "protein_g", "carbs_g", "fat_g", "water_oz", "steps", "meals_per_day")
+        if row.get(key) is not None
+    }
+
+
+def get_client_nutrition_plan(client_id: str) -> Dict[str, Any]:
+    """Coach-facing nutrition plan read model (macros, guidance, weekly recipes)."""
+    client = _client_by_id(client_id)
+    if not client:
+        raise LookupError("client_not_found")
+    targets = ensure_targets(client_id, client=client) or {}
+    row = _read_targets_row(client_id) or targets
+    meal_plan = row.get("meal_plan") if isinstance(row.get("meal_plan"), Mapping) else None
+    return {
+        "client_id": client_id,
+        "client_name": str(client.get("preferred_name") or client.get("name") or "Client"),
+        "nutrition_plan": _nutrition_plan_payload_from_row(row),
+        "nutrition_markdown": str(row.get("nutrition_markdown") or "").strip() or None,
+        "meal_plan": meal_plan,
+        "status": nutrition_status_from_row(row),
+        "constraints": _diet_constraints_from_intake(_latest_intake_row(client_id)),
+    }
+
+
+def generate_client_nutrition_plan(client_id: str) -> Dict[str, Any]:
+    """Generate macro targets + markdown guidance from the client's intake snapshot."""
+    client = _client_by_id(client_id)
+    if not client:
+        raise LookupError("client_not_found")
+    snapshot = coaching_plan_delivery.build_snapshot_for_client(client_id)
+    nutrition_plan, nutrition_markdown = coaching_plan_delivery.generate_nutrition_plan(snapshot)
+    patch = {
+        key: nutrition_plan.get(key)
+        for key in ("calories", "protein_g", "carbs_g", "fat_g", "water_oz", "steps", "meals_per_day")
+        if nutrition_plan.get(key) is not None
+    }
+    patch["nutrition_markdown"] = nutrition_markdown.strip()
+    update_targets(client_id, patch, source="coach")
+    return get_client_nutrition_plan(client_id)
+
+
+def update_client_nutrition_plan(
+    client_id: str,
+    *,
+    nutrition_markdown: Optional[str] = None,
+    nutrition_plan: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
+    client = _client_by_id(client_id)
+    if not client:
+        raise LookupError("client_not_found")
+    patch: Dict[str, Any] = {}
+    if nutrition_markdown is not None:
+        patch["nutrition_markdown"] = nutrition_markdown.strip()
+    if nutrition_plan:
+        for key in ("calories", "protein_g", "carbs_g", "fat_g", "water_oz", "steps", "meals_per_day"):
+            if nutrition_plan.get(key) is not None:
+                patch[key] = nutrition_plan.get(key)
+    if patch:
+        update_targets(client_id, patch, source="coach")
+    return get_client_nutrition_plan(client_id)
+
+
+def send_client_nutrition_plan(client_id: str) -> Dict[str, Any]:
+    """Mark nutrition as delivered to the client (push notification)."""
+    from app.services import coaching_notifications
+
+    client = _client_by_id(client_id)
+    if not client:
+        raise LookupError("client_not_found")
+    plan = get_client_nutrition_plan(client_id)
+    if plan["status"]["status"] == "none":
+        raise ValueError("nutrition_plan_empty")
+    profile_id = str(client.get("profile_id") or "").strip()
+    if profile_id:
+        coaching_notifications.notify_client_nutrition_ready(
+            profile_id=profile_id,
+            client_id=client_id,
+        )
+    return {"ok": True, "plan": plan}
+
+
 def _slots_for(meals_per_day: int) -> List[str]:
     return _SLOT_TEMPLATES.get(meals_per_day, ["breakfast", "lunch", "dinner"])
 
@@ -1136,3 +1284,10 @@ def store_meal_plan_result(client_id: str, result: Mapping[str, Any]) -> bool:
     except Exception as exc:  # noqa: BLE001
         _LOG.warning("failed to store meal plan for %s: %s", client_id, exc)
         return False
+
+
+def await_and_store_meal_plan(client_id: str, job_id: str) -> None:
+    """Background helper — poll fitfo-planner and persist the weekly recipes."""
+    result = fitfo_planner.wait_for_plan(job_id)
+    if result:
+        store_meal_plan_result(client_id, result)

@@ -136,7 +136,13 @@ def serialize(row: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
 
 
 def get_brain(coach_id: str) -> Dict[str, Any]:
-    return serialize(_row(coach_id))
+    try:
+        return serialize(_row(coach_id))
+    except Exception as exc:  # noqa: BLE001 — a missing table must not hide the tab
+        _LOG.warning(
+            "creator brain read failed for %s (migration 122 applied?): %s", coach_id, exc
+        )
+        return {"status": "idle", "sections": None, "storage_ready": False}
 
 
 def _running_recently(row: Optional[Mapping[str, Any]]) -> bool:

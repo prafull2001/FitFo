@@ -200,7 +200,10 @@ export function CoachDashboard() {
       .then((res) => {
         if (!cancelled) setCreatorBrainEnabled(Boolean(res.enabled));
       })
-      .catch(() => undefined);
+      .catch((e) => {
+        // Old API build / network issue — keep the tab hidden but say why.
+        console.warn("[creator-brain] availability check failed:", e);
+      });
     return () => {
       cancelled = true;
     };
@@ -495,17 +498,51 @@ export function CoachDashboard() {
   }, []);
 
   const markClientMessageRead = useCallback((clientId: string) => {
-    setOverview((prev) =>
-      prev
-        ? {
-            ...prev,
-            clients: mapClientMessageUnreadCleared(prev.clients, clientId),
-          }
-        : prev,
-    );
+    setOverview((prev) => {
+      if (!prev) return prev;
+      const cleared = prev.clients.find((client) => client.id === clientId);
+      const clearedCount = cleared?.unread_message_count ?? 0;
+      const nextUnread = Math.max(0, (prev.stats?.unread_messages ?? 0) - clearedCount);
+      return {
+        ...prev,
+        clients: mapClientMessageUnreadCleared(prev.clients, clientId),
+        stats: prev.stats
+          ? {
+              ...prev.stats,
+              unread_messages: nextUnread,
+            }
+          : prev.stats,
+      };
+    });
     setFullRosterClients((prev) =>
       prev ? mapClientMessageUnreadCleared(prev, clientId) : prev,
     );
+  }, []);
+
+  const markPlanReviewCleared = useCallback(() => {
+    setOverview((prev) => {
+      if (!prev?.stats) return prev;
+      return {
+        ...prev,
+        stats: {
+          ...prev.stats,
+          pending_programs: Math.max(0, (prev.stats.pending_programs ?? 0) - 1),
+        },
+      };
+    });
+  }, []);
+
+  const markNutritionPlanCreated = useCallback(() => {
+    setOverview((prev) => {
+      if (!prev?.stats) return prev;
+      return {
+        ...prev,
+        stats: {
+          ...prev.stats,
+          nutrition_plans_needed: Math.max(0, (prev.stats.nutrition_plans_needed ?? 0) - 1),
+        },
+      };
+    });
   }, []);
 
   const openClientMessage = useCallback(
@@ -641,6 +678,8 @@ export function CoachDashboard() {
   const coach = overview?.coach;
   const coachName = (coach?.brand_name as string) || (coach?.name as string) || "Coach";
   const stats = overview?.stats;
+  const programsAttentionCount =
+    (stats?.pending_programs ?? 0) + (stats?.nutrition_plans_needed ?? 0);
 
   const navItems: { key: View; label: string; icon: typeof Users; count?: number }[] = [
     { key: "overview", label: "Overview", icon: LayoutDashboard },
@@ -649,9 +688,9 @@ export function CoachDashboard() {
       key: "programs",
       label: "Programs",
       icon: Dumbbell,
-      count: stats?.pending_programs ?? 0,
+      count: programsAttentionCount,
     },
-    { key: "messages", label: "Messages", icon: MessageSquare },
+    { key: "messages", label: "Messages", icon: MessageSquare, count: stats?.unread_messages ?? 0 },
     { key: "calls", label: "Calls", icon: Video },
     ...(creatorBrainEnabled
       ? [{ key: "brain" as View, label: "Creator Brain", icon: Brain }]
@@ -962,6 +1001,8 @@ export function CoachDashboard() {
                 initialReviewClientId={programReviewClientId}
                 onInitialReviewHandled={() => setProgramReviewClientId(null)}
                 onInitialClientHandled={() => setProgramClientId(null)}
+                onPlanReviewResolved={markPlanReviewCleared}
+                onNutritionPlanCreated={markNutritionPlanCreated}
               />
             ) : view === "messages" ? (
               <CoachMessagesPanel
@@ -2511,7 +2552,7 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
       } else {
         setCurrent(null);
       }
-      setRecent((sessionsPayload.sessions ?? []).slice(0, 12));
+      setRecent(sessionsPayload.sessions ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load live status.");
     } finally {
@@ -3005,6 +3046,67 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
   );
 }
 
+function formatLiveSessionWhen(iso?: string | null): string | null {
+  if (!iso) {
+    return null;
+  }
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(date);
+  } catch {
+    return date.toLocaleString();
+  }
+}
+
+function sessionReplayUrl(session: CoachLiveSession): string {
+  return (session.replay_url || session.recording_url || "").trim();
+}
+
+function sortPastLiveSessions(sessions: CoachLiveSession[]): CoachLiveSession[] {
+  const seen = new Set<string>();
+  return sessions
+    .filter((session) => {
+      const status = (session.status || "").toLowerCase();
+      if (status === "cancelled" || status === "scheduled") {
+        return false;
+      }
+      if (!(status === "ended" || status === "replay" || Boolean(session.ended_at))) {
+        return false;
+      }
+      if (!session.id || seen.has(session.id)) {
+        return false;
+      }
+      seen.add(session.id);
+      return true;
+    })
+    .sort((a, b) => {
+      const aTime = new Date(a.ended_at || a.started_at || a.scheduled_start_at || 0).getTime();
+      const bTime = new Date(b.ended_at || b.started_at || b.scheduled_start_at || 0).getTime();
+      return bTime - aTime;
+    });
+}
+
+function liveSessionRowTitle(session: CoachLiveSession): string {
+  const raw = (session.title || "").trim();
+  const when = formatLiveSessionWhen(
+    session.ended_at || session.started_at || session.scheduled_start_at,
+  );
+  const isGeneric = !raw || /^live coaching$/i.test(raw);
+  if (isGeneric) {
+    return when ? `Coaching call · ${when}` : "Coaching call";
+  }
+  return when ? `${raw} · ${when}` : raw;
+}
+
 function CoachVideoLibraryPanel({
   sessions,
   onUpdated,
@@ -3012,10 +3114,12 @@ function CoachVideoLibraryPanel({
   sessions: CoachLiveSession[];
   onUpdated: () => void;
 }) {
-  const past = sessions.filter((session) => {
-    const status = (session.status || "").toLowerCase();
-    return status === "ended" || status === "replay" || Boolean(session.ended_at);
-  });
+  const [showAllNeedsReplay, setShowAllNeedsReplay] = useState(false);
+  const [showInLibrary, setShowInLibrary] = useState(false);
+  const past = sortPastLiveSessions(sessions);
+  const needsReplay = past.filter((session) => !sessionReplayUrl(session));
+  const inLibrary = past.filter((session) => sessionReplayUrl(session));
+  const visibleNeedsReplay = showAllNeedsReplay ? needsReplay : needsReplay.slice(0, 5);
 
   if (past.length === 0) {
     return (
@@ -3039,11 +3143,52 @@ function CoachVideoLibraryPanel({
       <p className="mt-1 text-sm text-text-secondary">
         Add a Zoom / Drive / MP4 link so clients can catch missed calls in the app.
       </p>
-      <div className="mt-3 space-y-3">
-        {past.slice(0, 8).map((session) => (
-          <CoachReplayRow key={session.id} session={session} onUpdated={onUpdated} />
-        ))}
-      </div>
+
+      {needsReplay.length > 0 ? (
+        <div className="mt-3 space-y-3">
+          <p className="text-xs font-medium text-text-muted">
+            Needs replay link ({needsReplay.length})
+          </p>
+          {visibleNeedsReplay.map((session) => (
+            <CoachReplayRow key={session.id} session={session} onUpdated={onUpdated} />
+          ))}
+          {needsReplay.length > 5 ? (
+            <button
+              type="button"
+              onClick={() => setShowAllNeedsReplay((open) => !open)}
+              className="text-xs font-medium text-primary transition hover:text-primary-bright"
+            >
+              {showAllNeedsReplay
+                ? "Show fewer"
+                : `Show all ${needsReplay.length} calls needing a link`}
+            </button>
+          ) : null}
+        </div>
+      ) : (
+        <p className="mt-3 text-sm text-text-secondary">
+          All recent calls are in the library. Members can watch them in the app.
+        </p>
+      )}
+
+      {inLibrary.length > 0 ? (
+        <div className="mt-4">
+          <button
+            type="button"
+            onClick={() => setShowInLibrary((open) => !open)}
+            className="text-xs font-medium text-text-muted transition hover:text-text-secondary"
+          >
+            {showInLibrary ? "Hide" : "Show"} {inLibrary.length} call
+            {inLibrary.length === 1 ? "" : "s"} already in library
+          </button>
+          {showInLibrary ? (
+            <div className="mt-2 space-y-3">
+              {inLibrary.map((session) => (
+                <CoachReplayRow key={session.id} session={session} onUpdated={onUpdated} />
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -3055,16 +3200,19 @@ function CoachReplayRow({
   session: CoachLiveSession;
   onUpdated: () => void;
 }) {
-  const existing = (session.replay_url || session.recording_url || "").trim();
+  const existing = sessionReplayUrl(session);
   const [url, setUrl] = useState(existing);
+  const [editing, setEditing] = useState(!existing);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
-    setUrl((session.replay_url || session.recording_url || "").trim());
+    const next = sessionReplayUrl(session);
+    setUrl(next);
     setSaved(false);
     setError(null);
+    setEditing(!next);
   }, [session.id, session.replay_url, session.recording_url]);
 
   const save = async () => {
@@ -3079,6 +3227,7 @@ function CoachReplayRow({
     try {
       await updateCoachLiveSession(session.id, { replay_url: next });
       setSaved(true);
+      setEditing(false);
       onUpdated();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save replay link.");
@@ -3091,34 +3240,45 @@ function CoachReplayRow({
     <div className="rounded-xl border border-border-soft bg-surface-muted px-3 py-3">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-text-primary">
-            {session.title || "Live coaching"}
-          </p>
-          <p className="mt-0.5 text-xs capitalize text-text-muted">
-            {existing ? "In video library" : session.status || "ended"}
+          <p className="text-sm font-semibold text-text-primary">{liveSessionRowTitle(session)}</p>
+          <p className="mt-0.5 text-xs text-text-muted">
+            {existing ? "In video library — members can watch in the app" : "No replay link yet"}
           </p>
         </div>
+        {existing && !editing ? (
+          <button
+            type="button"
+            onClick={() => setEditing(true)}
+            className="shrink-0 text-xs font-medium text-primary transition hover:text-primary-bright"
+          >
+            Edit link
+          </button>
+        ) : null}
       </div>
-      <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-        <input
-          type="url"
-          value={url}
-          onChange={(e) => {
-            setUrl(e.target.value);
-            setSaved(false);
-          }}
-          placeholder="https://… replay or recording link"
-          className="min-w-0 flex-1 rounded-lg border border-border-soft bg-surface px-3 py-2 text-sm text-text-primary outline-none placeholder:text-text-muted focus:border-primary/40"
-        />
-        <button
-          type="button"
-          onClick={() => void save()}
-          disabled={saving}
-          className="shrink-0 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:opacity-60"
-        >
-          {saving ? "Saving…" : existing ? "Update" : "Add to library"}
-        </button>
-      </div>
+      {editing || !existing ? (
+        <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+          <input
+            type="url"
+            value={url}
+            onChange={(e) => {
+              setUrl(e.target.value);
+              setSaved(false);
+            }}
+            placeholder="https://… replay or recording link"
+            className="min-w-0 flex-1 rounded-lg border border-border-soft bg-surface px-3 py-2 text-sm text-text-primary outline-none placeholder:text-text-muted focus:border-primary/40"
+          />
+          <button
+            type="button"
+            onClick={() => void save()}
+            disabled={saving}
+            className="shrink-0 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:opacity-60"
+          >
+            {saving ? "Saving…" : existing ? "Update" : "Add to library"}
+          </button>
+        </div>
+      ) : (
+        <p className="mt-2 truncate text-xs text-text-secondary">{existing}</p>
+      )}
       {error ? <p className="mt-2 text-xs text-red-400">{error}</p> : null}
       {saved ? <p className="mt-2 text-xs text-emerald-400">Saved — members can watch this now.</p> : null}
     </div>
