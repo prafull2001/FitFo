@@ -180,7 +180,7 @@ export interface CreatorCodeRedeemResponse {
   ok: boolean;
   code: string;
   trial_expires_at: string | null;
-  reason: "expired" | "unknown" | "not_configured" | null;
+  reason: "expired" | "unknown" | "not_configured" | "already_used" | null;
 }
 
 export interface CreatorPassRedeemRequest {

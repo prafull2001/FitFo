@@ -487,7 +487,7 @@ function businessLeadOutreachSmsMessage(name: string | null | undefined): string
   return (
     `yo ${first} its jacob. saw your interested in coaching, we have 80 guys already in going crazy, you wanna join?\n\n` +
     `me and nuno are running this together so that means two coaches who help with plans and stuff.\n\n` +
-    `keeping the group pretty small fn so i can actually help out. if you've been looking for a solid routine and want to lock in and join the community let me know or just go to fitfo.app/coaching/jacob-and-nuno\n\n` +
+    `keeping the group pretty small fn so i can actually help out. if you've been looking for a solid routine and want to lock in and join the community let me know or just go to https://fitfo.app/coaching/jacob-and-nuno\n\n` +
     `just text back here or email me at jacob@fitfo.app for any questions. Let's get jacked.`
   );
 }

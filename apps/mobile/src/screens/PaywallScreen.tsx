@@ -144,6 +144,8 @@ function creatorCodeMessage(reason: string | null): string {
       return "That creator code has expired.";
     case "not_configured":
       return "Creator code discounts are not active right now.";
+    case "already_used":
+      return "You've already used a creator code on this account.";
     case "unknown":
       return "That creator code was not found.";
     default:

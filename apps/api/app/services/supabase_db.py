@@ -143,6 +143,12 @@ class ProfileNotFoundError(RuntimeError):
     pass
 
 
+class CreatorCodeAlreadyRedeemedError(RuntimeError):
+    """Raised when an account has already used its one creator-code trial."""
+
+    pass
+
+
 class UsernameTakenError(RuntimeError):
     pass
 
@@ -2343,10 +2349,32 @@ def redeem_creator_code_trial(
     code: str,
     trial_expires_at: str,
 ) -> Dict[str, Any]:
-    """Grant timed Pro access from a public creator code (e.g. Striker)."""
+    """Grant timed Pro access from a public creator code (e.g. Striker).
+
+    One creator-code trial per account, EVER. Once an account has redeemed any
+    creator code, it can't redeem again (same or different code) — this closes
+    the perpetual-free-trial hole where a user re-entered a code after expiry.
+    Re-entering the same, still-active code is an idempotent no-op that returns
+    the original window rather than refreshing it.
+    """
     existing = get_profile_by_id(profile_id)
     if existing is None:
         raise ProfileNotFoundError(f"Profile {profile_id} not found")
+
+    prior_code = str(existing.get("creator_code_trial_code") or "").strip()
+    prior_expires = existing.get("creator_code_trial_expires_at")
+    if prior_expires:
+        # Same code and still within its window → return the original trial
+        # unchanged (don't extend it). Any other case (different code, or the
+        # same code after it lapsed) is refused: the one trial is spent.
+        prior_end = _parse_utc_datetime(prior_expires)
+        still_active = prior_end is not None and prior_end > datetime.now(timezone.utc)
+        if prior_code and prior_code == code and still_active:
+            return existing
+        raise CreatorCodeAlreadyRedeemedError(
+            "This account has already used a creator code."
+        )
+
     supa = get_supabase()
     result = (
         supa.table("profiles")
