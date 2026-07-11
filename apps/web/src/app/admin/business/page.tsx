@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Search, X } from "lucide-react";
+import { Download, Search, X } from "lucide-react";
 import { CREATOR_AVATAR_FALLBACK } from "@/components/admin/creatorAvatarFallback";
 import {
   BusinessSectionNav,
@@ -369,6 +369,93 @@ function leadLabel(l: BusinessLead): string {
   return l.name?.trim() || l.phone?.trim() || "Unknown";
 }
 
+function leadLastActivity(lead: BusinessLead): string | null {
+  return (
+    lead.last_inbound_at ||
+    lead.texted_in_at ||
+    lead.launch_opened_at ||
+    lead.notified_at
+  );
+}
+
+function csvEscape(value: string | number | boolean | null | undefined): string {
+  if (value == null) return "";
+  const text = String(value);
+  if (/[",\n\r]/.test(text)) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+}
+
+function fmtIsoCsv(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return "";
+  return d.toISOString();
+}
+
+function buildLeadsCsv(leads: BusinessLead[]): string {
+  const headers = [
+    "id",
+    "name",
+    "phone",
+    "email",
+    "kind",
+    "offer",
+    "coach",
+    "coach_handle",
+    "stage",
+    "last_inbound_intent",
+    "last_message",
+    "signed_up_at",
+    "last_activity_at",
+    "is_paid",
+    "pipeline_mrr_cents",
+    "collected_mrr_cents",
+    "source",
+    "pipeline_status",
+  ];
+  const rows = leads.map((lead) => {
+    const stage = STAGE_META[lead.close_stage]?.label ?? lead.close_stage;
+    return [
+      lead.id,
+      lead.name,
+      lead.phone,
+      lead.email,
+      lead.kind,
+      lead.offer_label,
+      lead.coach_name,
+      lead.coach_handle,
+      stage,
+      lead.last_inbound_intent,
+      lead.last_inbound_text,
+      fmtIsoCsv(lead.created_at),
+      fmtIsoCsv(leadLastActivity(lead)),
+      lead.is_paid ? "yes" : "no",
+      lead.pipeline_mrr_cents,
+      lead.collected_mrr_cents,
+      lead.source,
+      lead.pipeline_status,
+    ]
+      .map(csvEscape)
+      .join(",");
+  });
+  return `\uFEFF${[headers.join(","), ...rows].join("\n")}`;
+}
+
+function downloadLeadsCsv(leads: BusinessLead[], filterLabel: string): void {
+  if (leads.length === 0 || typeof document === "undefined") return;
+  const csv = buildLeadsCsv(leads);
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  const date = new Date().toISOString().slice(0, 10);
+  anchor.href = url;
+  anchor.download = `fitfo-leads-${filterLabel}-${date}.csv`;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
 function firstName(name: string | null | undefined): string {
   return (name || "").trim().split(/\s+/)[0] || "";
 }
@@ -595,6 +682,18 @@ export default function AdminBusinessPage() {
     setTxnSearch("");
     document.getElementById("business-transactions")?.scrollIntoView({ behavior: "smooth" });
   }, []);
+
+  const leadsExportLabel = useMemo(() => {
+    const parts: string[] = [];
+    if (leadKindFilter === "2on1") parts.push("2on1");
+    if (stageFilter !== "all") parts.push(stageFilter);
+    if (search.trim()) parts.push("search");
+    return parts.length > 0 ? parts.join("-") : "all";
+  }, [leadKindFilter, search, stageFilter]);
+
+  const exportVisibleLeadsCsv = useCallback(() => {
+    downloadLeadsCsv(visibleLeads, leadsExportLabel);
+  }, [leadsExportLabel, visibleLeads]);
 
   const view2on1Leads = useCallback(() => {
     setLeadKindFilter("2on1");
@@ -1141,6 +1240,20 @@ export default function AdminBusinessPage() {
                 className="w-full bg-transparent text-sm outline-none placeholder:text-text-muted"
               />
             </div>
+            <button
+              type="button"
+              disabled={visibleLeads.length === 0}
+              onClick={exportVisibleLeadsCsv}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-border-soft bg-surface-muted px-3 py-2 text-xs font-medium text-text-secondary transition hover:border-border hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50"
+              title={
+                visibleLeads.length === 0
+                  ? "No leads to export"
+                  : `Export ${visibleLeads.length} lead${visibleLeads.length === 1 ? "" : "s"} as CSV`
+              }
+            >
+              <Download size={14} />
+              Export CSV
+            </button>
           </div>
         </div>
 
@@ -1176,11 +1289,7 @@ export default function AdminBusinessPage() {
                   const stage = STAGE_META[lead.close_stage] ?? {
                     label: lead.close_stage,
                   };
-                  const lastActivity =
-                    lead.last_inbound_at ||
-                    lead.texted_in_at ||
-                    lead.launch_opened_at ||
-                    lead.notified_at;
+                  const lastActivity = leadLastActivity(lead);
 
                   return (
                     <tr
