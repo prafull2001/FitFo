@@ -310,19 +310,55 @@ function goalsLabel(goals: Onboarding["goals"] | string[] | string | null): stri
   return goals;
 }
 
-function severityStyles(severity: EngagementIntel["severity"]): string {
+function severityAccent(severity: EngagementIntel["severity"]): string {
   switch (severity) {
     case "healthy":
-      return "border-emerald-500/40 bg-emerald-500/5";
+      return "border-l-emerald-500/60";
     case "low":
-      return "border-amber-500/40 bg-amber-500/5";
+      return "border-l-amber-500/60";
     case "medium":
-      return "border-orange-500/50 bg-orange-500/10";
+      return "border-l-orange-500/60";
     case "high":
-      return "border-red-500/50 bg-red-500/10";
+      return "border-l-red-500/60";
     default:
-      return "border-border bg-surface";
+      return "border-l-border";
   }
+}
+
+function frictionChips(intel: EngagementIntel): { label: string; warn: boolean }[] {
+  const s = intel.signals;
+  const chips: { label: string; warn: boolean }[] = [];
+
+  if (s.onboarding_completed) chips.push({ label: "Onboarded", warn: false });
+  if (s.has_active_session) chips.push({ label: "Live session", warn: false });
+  if (s.has_abandoned_session) chips.push({ label: "Abandoned workout", warn: true });
+  if (!s.has_push_token) chips.push({ label: "No push", warn: true });
+  if (s.onboarding_completed && !s.used_coach) {
+    chips.push({ label: "No coach", warn: true });
+  }
+  if (!s.has_instagram && !s.has_email) {
+    chips.push({ label: "Can't reach", warn: true });
+  }
+  if (intel.counts.failed_imports > 0) {
+    chips.push({ label: `${intel.counts.failed_imports} failed import`, warn: true });
+  }
+  if (s.has_cancellation_feedback) {
+    chips.push({ label: "Churn feedback", warn: true });
+  }
+  if (s.was_referred) chips.push({ label: "Referred in", warn: false });
+  if (s.referred_others) chips.push({ label: "Referred out", warn: false });
+
+  return chips.slice(0, 6);
+}
+
+function onboardingSummary(commitment: EngagementIntel["onboarding_commitment"]): string {
+  const parts = [
+    goalsLabel(commitment.goals),
+    commitment.training_split,
+    commitment.days_per_week != null ? `${commitment.days_per_week}d/wk` : null,
+    commitment.experience_level,
+  ].filter(Boolean);
+  return parts.join(" · ");
 }
 
 function formatDays(value: number | null | undefined): string {
@@ -336,27 +372,6 @@ function formatHours(value: number | null | undefined): string {
   if (value < 1) return `${Math.round(value * 60)}m`;
   if (value < 48) return `${Math.round(value)}h`;
   return `${Math.round(value / 24)}d`;
-}
-
-function signalLabel(key: string, on: boolean): string {
-  const labels: Record<string, [string, string]> = {
-    onboarding_completed: ["Onboarded", "No onboarding"],
-    has_push_token: ["Push on", "No push"],
-    has_active_session: ["Live session", "No live session"],
-    has_abandoned_session: ["Abandoned workout", "No abandoned session"],
-    has_saved_but_never_worked_out: ["Saved, never trained", "—"],
-    has_imported_but_never_worked_out: ["Imported, never trained", "—"],
-    has_scheduled_workout: ["Has schedule", "No schedule"],
-    used_coach: ["Used coach", "Never used coach"],
-    was_referred: ["Was referred", "Organic signup"],
-    referred_others: ["Referred others", "No referrals out"],
-    has_cancellation_feedback: ["Churn feedback", "No churn feedback"],
-    has_instagram: ["Has IG", "No IG"],
-    has_email: ["Has email", "No email"],
-  };
-  const pair = labels[key];
-  if (!pair) return key;
-  return on ? pair[0] : pair[1];
 }
 
 function copyTextWithSelection(text: string): boolean {
@@ -967,7 +982,7 @@ function UserDetail({
   const intel = detail.engagement_intel;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       {intel ? <EngagementIntelPanel intel={intel} /> : null}
       <div className="grid gap-5 lg:grid-cols-4">
       <section className="rounded-lg border border-border bg-surface p-5">
@@ -1183,168 +1198,129 @@ function UserDetail({
 function EngagementIntelPanel({ intel }: { intel: EngagementIntel }) {
   const timing = intel.timing;
   const counts = intel.counts;
-  const signalEntries = (
-    [
-      "onboarding_completed",
-      "has_push_token",
-      "has_active_session",
-      "has_abandoned_session",
-      "has_scheduled_workout",
-      "used_coach",
-      "was_referred",
-      "referred_others",
-      "has_cancellation_feedback",
-      "has_instagram",
-      "has_email",
-    ] as const
-  ).map((key) => ({
-    key,
-    on: intel.signals[key],
-    label: signalLabel(key, intel.signals[key]),
-  }));
-
+  const chips = frictionChips(intel);
   const commitment = intel.onboarding_commitment;
+  const summary = onboardingSummary(commitment);
+  const topInsights = intel.why_not_using.slice(0, 4);
+  const extraInsights = intel.why_not_using.length - topInsights.length;
+
+  const stats = [
+    ["Signup", formatDays(timing.days_since_signup)],
+    ["Idle", formatDays(timing.days_idle)],
+    ["→ onboard", formatHours(timing.hours_signup_to_onboarding)],
+    ["1st workout", timing.time_to_first_workout_label],
+    ["Workouts", String(counts.workouts_completed)],
+    ["Imports", String(counts.imports)],
+    ["Coach", String(counts.coach_messages)],
+    [
+      "Streak",
+      `${intel.streak.current_days}/${intel.streak.longest_days}d`,
+    ],
+  ] as const;
+
+  const alerts: string[] = [];
+  if (intel.active_session) {
+    alerts.push(
+      `Live: ${intel.active_session.title || "Workout"} ${intel.active_session.completed_set_count ?? 0}/${intel.active_session.total_set_count ?? 0} sets`,
+    );
+  }
+  if (intel.recent_ingestion_jobs.some((job) => job.status === "failed")) {
+    alerts.push(
+      `Failed import: ${intel.recent_ingestion_jobs
+        .filter((job) => job.status === "failed")
+        .map((job) => job.error || "error")
+        .join(", ")}`,
+    );
+  }
+  if (intel.cancellation_feedback.length > 0) {
+    alerts.push(
+      `Churn: ${intel.cancellation_feedback
+        .map((row) => row.cancel_reason || "submitted")
+        .join(", ")}`,
+    );
+  }
 
   return (
     <section
-      className={`rounded-xl border p-5 ${severityStyles(intel.severity)}`}
+      className={`rounded-lg border border-border/60 border-l-2 bg-surface-muted/30 px-3 py-2.5 ${severityAccent(intel.severity)}`}
     >
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-[0.2em] text-primary">
-            Why aren&apos;t they using Fitfo?
-          </p>
-          <h3 className="mt-2 text-2xl font-semibold text-text">{intel.verdict}</h3>
-          <p className="mt-1 text-sm text-text-muted">
-            Funnel: <span className="text-text">{intel.funnel_stage}</span>
-            {" · "}
-            Acquisition: <span className="text-text">{intel.acquisition.channel}</span>
-            {intel.signals.timezone ? (
-              <>
-                {" · "}
-                TZ: <span className="text-text">{intel.signals.timezone}</span>
-              </>
-            ) : null}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {signalEntries.map((signal) =>
-            signal.label === "—" ? null : (
-              <span
-                key={signal.key}
-                className={`rounded-full border px-2.5 py-1 text-xs ${
-                  signal.on
-                    ? "border-primary/40 bg-primary/10 text-primary"
-                    : "border-white/10 bg-white/5 text-text-muted"
-                }`}
-              >
-                {signal.label}
-              </span>
-            ),
-          )}
-        </div>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="text-[10px] font-bold uppercase tracking-wider text-primary">
+          Drop-off
+        </span>
+        <span className="text-sm font-medium text-text">{intel.verdict}</span>
+        <span className="text-[11px] text-text-muted">
+          {intel.funnel_stage.replaceAll("_", " ")} · {intel.acquisition.channel}
+          {intel.signals.timezone ? ` · ${intel.signals.timezone}` : ""}
+        </span>
       </div>
 
-      {intel.why_not_using.length > 0 ? (
-        <ul className="mt-5 space-y-2 text-sm text-text">
-          {intel.why_not_using.map((line) => (
-            <li key={line} className="flex gap-2">
-              <span className="text-primary">→</span>
-              <span>{line}</span>
+      {chips.length > 0 ? (
+        <div className="mt-1.5 flex flex-wrap gap-1">
+          {chips.map((chip) => (
+            <span
+              key={chip.label}
+              className={`rounded px-1.5 py-0.5 text-[10px] ${
+                chip.warn
+                  ? "bg-red-500/10 text-red-200"
+                  : "bg-white/5 text-text-muted"
+              }`}
+            >
+              {chip.label}
+            </span>
+          ))}
+        </div>
+      ) : null}
+
+      {topInsights.length > 0 ? (
+        <ul className="mt-2 space-y-0.5 text-[11px] leading-snug text-text-secondary">
+          {topInsights.map((line) => (
+            <li key={line} className="truncate" title={line}>
+              {line}
             </li>
           ))}
+          {extraInsights > 0 ? (
+            <li className="text-text-muted">+{extraInsights} more signals</li>
+          ) : null}
         </ul>
       ) : (
-        <p className="mt-5 text-sm text-text-muted">
-          No obvious friction signals — user looks engaged.
-        </p>
+        <p className="mt-2 text-[11px] text-text-muted">Looks engaged.</p>
       )}
 
-      <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <IntelStat label="Since signup" value={formatDays(timing.days_since_signup)} />
-        <IntelStat label="Idle" value={formatDays(timing.days_idle)} />
-        <IntelStat
-          label="Signup → onboard"
-          value={formatHours(timing.hours_signup_to_onboarding)}
-        />
-        <IntelStat
-          label="First workout"
-          value={timing.time_to_first_workout_label}
-        />
-        <IntelStat
-          label="Workouts"
-          value={String(counts.workouts_completed)}
-        />
-        <IntelStat label="Imports" value={String(counts.imports)} />
-        <IntelStat label="Coach msgs" value={String(counts.coach_messages)} />
-        <IntelStat
-          label="Streak"
-          value={`${intel.streak.current_days}d / ${intel.streak.longest_days}d max`}
-        />
+      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-text-muted">
+        {stats.map(([label, value]) => (
+          <span key={label}>
+            <span className="uppercase tracking-wide">{label}</span>{" "}
+            <span className="font-medium text-text">{value}</span>
+          </span>
+        ))}
       </div>
 
-      {(commitment.days_per_week != null ||
-        commitment.training_split ||
-        goalsLabel(commitment.goals)) ? (
-        <p className="mt-4 text-sm text-text-muted">
-          Committed at onboarding:{" "}
-          <span className="text-text">
-            {[
-              goalsLabel(commitment.goals),
-              commitment.training_split,
-              commitment.days_per_week != null
-                ? `${commitment.days_per_week}d/wk`
-                : null,
-              commitment.experience_level,
-              commitment.available_equipment?.length
-                ? commitment.available_equipment.join(", ")
-                : null,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </span>
+      {summary ? (
+        <p className="mt-1.5 truncate text-[10px] text-text-muted" title={summary}>
+          Onboarding: <span className="text-text-secondary">{summary}</span>
+          {commitment.available_equipment?.length ? (
+            <>
+              {" "}
+              · {commitment.available_equipment.slice(0, 4).join(", ")}
+              {commitment.available_equipment.length > 4
+                ? ` +${commitment.available_equipment.length - 4}`
+                : ""}
+            </>
+          ) : null}
         </p>
       ) : null}
 
-      {intel.active_session ? (
-        <p className="mt-3 text-sm text-amber-200">
-          Live session: {intel.active_session.title || "Workout"} —{" "}
-          {intel.active_session.completed_set_count ?? 0}/
-          {intel.active_session.total_set_count ?? 0} sets, last seen{" "}
-          {formatDateTime(intel.active_session.last_seen_at)}
-        </p>
-      ) : null}
-
-      {intel.recent_ingestion_jobs.some((job) => job.status === "failed") ? (
-        <div className="mt-3 text-sm text-red-200">
-          Failed imports:{" "}
-          {intel.recent_ingestion_jobs
-            .filter((job) => job.status === "failed")
-            .map((job) => job.error || job.source_url || job.id)
-            .join(" · ")}
-        </div>
-      ) : null}
-
-      {intel.cancellation_feedback.length > 0 ? (
-        <div className="mt-3 text-sm text-amber-200">
-          Cancellation feedback:{" "}
-          {intel.cancellation_feedback
-            .map((row) => row.cancel_reason || "submitted form")
-            .join(" · ")}
+      {alerts.length > 0 ? (
+        <div className="mt-1.5 space-y-0.5 text-[10px] text-amber-200/90">
+          {alerts.map((line) => (
+            <p key={line} className="truncate" title={line}>
+              {line}
+            </p>
+          ))}
         </div>
       ) : null}
     </section>
-  );
-}
-
-function IntelStat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-lg border border-white/10 bg-black/20 px-3 py-2">
-      <p className="text-[10px] font-bold uppercase tracking-wider text-text-muted">
-        {label}
-      </p>
-      <p className="mt-1 text-lg font-semibold text-text">{value}</p>
-    </div>
   );
 }
 
