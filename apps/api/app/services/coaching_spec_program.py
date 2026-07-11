@@ -156,6 +156,36 @@ def select_split(profile: ctp.ClientTrainingProfile) -> tuple[str, str]:
     return "6_PPLPPL", "PPL ×2 is the classic high-frequency 6-day structure."
 
 
+def select_split_for_token(profile: ctp.ClientTrainingProfile, split_token: str) -> tuple[str, str]:
+    """Map one onboarding split token to a spec split for this client's frequency."""
+    token = (split_token or "").strip().lower()
+    days = max(1, min(6, int(profile.days_per_week or 3)))
+    kept = _KEEP_SPLIT_MAP.get((token, days))
+    if kept:
+        label = _splits_by_code()[kept]["split_name"]
+        pretty = token.replace("_", " ")
+        return kept, f"{label} from your {pretty} rotation."
+    # Fall back to the default picker with this token as the style hint.
+    patched = ctp.ClientTrainingProfile(
+        **{
+            **profile.__dict__,
+            "current_split": token,
+            "keep_current_split": False,
+        }
+    )
+    return select_split(patched)
+
+
+def select_split_rotation(profile: ctp.ClientTrainingProfile) -> List[tuple[str, str]]:
+    """Return ordered (split_code, reason) entries — alternates when client uses multiple splits."""
+    tokens = list(profile.current_splits)
+    if not tokens and profile.current_split:
+        tokens = [profile.current_split]
+    if len(tokens) <= 1:
+        return [select_split(profile)]
+    return [select_split_for_token(profile, token) for token in tokens[:3]]
+
+
 # ── Session budget (spec: 5-8 exercises/day, beginners 4-6) ───────────────────
 
 _BEGINNER_LEVELS = frozenset({"zero_to_three_months", "returning_after_layoff"})
@@ -1759,9 +1789,10 @@ def build_spec_program(
     unchanged. Fully deterministic for a given snapshot.
     """
     profile = ctp.build_client_training_profile(snapshot)
-    split_code, split_reason = select_split(profile)
-    split = _splits_by_code()[split_code]
-    seed = _seed_for(snapshot, split_code)
+    split_rotation = select_split_rotation(profile)
+    primary_split_code, split_reason = split_rotation[0]
+    split = _splits_by_code()[primary_split_code]
+    seed = _seed_for(snapshot, primary_split_code)
 
     generate_through = through_week if through_week is not None else (1 if rolling else PLANNED_WEEKS)
     generate_through = max(1, min(PLANNED_WEEKS, generate_through))
@@ -1774,6 +1805,7 @@ def build_spec_program(
         if week > generate_through:
             weeks.append(_placeholder_week(week))
             continue
+        split_code, _ = split_rotation[(week - 1) % len(split_rotation)]
         built = _build_week(
             split_code=split_code,
             week=week,
@@ -1790,13 +1822,22 @@ def build_spec_program(
 
     goal_label = _GOAL_LABELS.get(profile.goal, "Training")
     split_label = split["split_name"]
-    days = len({s["day_number"] for s in _slots_by_split()[split_code]})
+    if len(split_rotation) > 1:
+        rotation_labels = [
+            _splits_by_code()[code]["split_name"] for code, _ in split_rotation
+        ]
+        split_reason = (
+            f"Alternating {' ↔ '.join(rotation_labels)} week by week from your split rotation."
+        )
+        split_label = " / ".join(rotation_labels)
+    days = len({s["day_number"] for s in _slots_by_split()[primary_split_code]})
     minutes = _session_minutes(profile)
 
     program_metadata = {
         "generation_mode": GENERATION_MODE,
-        "selected_split": split_code,
+        "selected_split": primary_split_code,
         "selected_split_label": split_label,
+        "selected_splits": [code for code, _ in split_rotation],
         "why_this_split": split_reason,
         "match_reason": split_reason,
         "goal_overlay": profile.goal,
@@ -1826,7 +1867,7 @@ def build_spec_program(
         "equipment": ", ".join(profile.equipment) if profile.equipment else None,
         "metadata": {
             "source": GENERATION_MODE,
-            "split_type": split_code,
+            "split_type": primary_split_code,
             "training_days": list(profile.available_days or ()),
             "program_metadata": program_metadata,
             "generation": {
@@ -1840,7 +1881,7 @@ def build_spec_program(
     }
     info = {
         "generation_mode": GENERATION_MODE,
-        "selected_split": split_code,
+        "selected_split": primary_split_code,
         "selected_split_label": split_label,
         "split_reason": split_reason,
         "validation": {k: v for k, v in validation.items() if k != "warnings"},
@@ -1979,9 +2020,10 @@ def generate_program_from_brief(
 
     profile = replace(profile, **overrides)
 
-    split_code, split_reason = select_split(profile)
-    split_row = _splits_by_code()[split_code]
-    seed = f"{program_name or goal}:{split_code}"
+    split_rotation = select_split_rotation(profile)
+    primary_split_code, split_reason = split_rotation[0]
+    split_row = _splits_by_code()[primary_split_code]
+    seed = f"{program_name or goal}:{primary_split_code}"
     if variant:
         seed = f"{seed}:v{int(variant)}"
 
@@ -1990,6 +2032,7 @@ def generate_program_from_brief(
     warnings: List[str] = []
     validation: Dict[str, Any] = {}
     for week in range(1, total_weeks + 1):
+        split_code, _ = split_rotation[(week - 1) % len(split_rotation)]
         built = _build_week(split_code=split_code, week=week, profile=profile, seed=seed)
         out_weeks.append(built.week_doc)
         if week == 1:
@@ -1997,11 +2040,18 @@ def generate_program_from_brief(
             warnings.extend(validation.get("warnings", []))
 
     goal_label = _GOAL_LABELS.get(profile.goal, "Training")
-    days = len({s["day_number"] for s in _slots_by_split()[split_code]})
+    days = len({s["day_number"] for s in _slots_by_split()[primary_split_code]})
+    split_label = split_row["split_name"]
+    if len(split_rotation) > 1:
+        split_label = " / ".join(_splits_by_code()[code]["split_name"] for code, _ in split_rotation)
+        split_reason = (
+            f"Alternating {' ↔ '.join(_splits_by_code()[code]['split_name'] for code, _ in split_rotation)} "
+            "week by week from your split rotation."
+        )
     return {
-        "name": program_name or f"{goal_label} · {split_row['split_name']}",
+        "name": program_name or f"{goal_label} · {split_label}",
         "description": (
-            f"{total_weeks}-week {split_row['split_name']} program built from the FitFo "
+            f"{total_weeks}-week {split_label} program built from the FitFo "
             f"programming system — every day follows proven movement slots, validated for "
             f"weekly muscle coverage and balance."
         ),
@@ -2009,7 +2059,7 @@ def generate_program_from_brief(
         "weeks": out_weeks,
         "warnings": list(dict.fromkeys(warnings)),
         "model": GENERATION_MODE,
-        "recommended_split": split_code,
+        "recommended_split": primary_split_code,
         "split_reason": split_reason,
         "validation": {k: v for k, v in validation.items() if k != "warnings"},
     }

@@ -409,6 +409,7 @@ export function ProgramsPanel({
   const [reviewProgramLogic, setReviewProgramLogic] = useState<PlanReviewDetail["program_logic"] | null>(null);
   const [reviewClientContext, setReviewClientContext] = useState<PlanReviewDetail["client_context"] | null>(null);
   const [nutritionMarkdown, setNutritionMarkdown] = useState("");
+  const [nutritionDocument, setNutritionDocument] = useState<NutritionDocument | null>(null);
   const [nutritionPlan, setNutritionPlan] = useState<Record<string, unknown> | null>(null);
   const [editorTab, setEditorTab] = useState<"workout" | "nutrition">("workout");
 
@@ -626,6 +627,14 @@ export function ProgramsPanel({
       setReviewClientContext(detail.client_context ?? null);
       setNutritionMarkdown(detail.nutrition_markdown ?? "");
       setNutritionPlan(detail.nutrition_plan ?? null);
+      setNutritionDocument(
+        resolveNutritionDocument(
+          null,
+          detail.nutrition_markdown ?? "",
+          detail.client_name || "Client",
+          detail.nutrition_plan ?? null,
+        ),
+      );
       setEditorTab("workout");
       setShowScratch(false);
       setProgramTarget("client");
@@ -864,6 +873,7 @@ export function ProgramsPanel({
     setShowScratch(false);
     setReviewingJobId(null);
     setNutritionMarkdown("");
+    setNutritionDocument(null);
     setNutritionPlan(null);
     setEditorTab("workout");
     setBrief(emptyBrief());
@@ -1064,8 +1074,20 @@ export function ProgramsPanel({
           onEditorTabChange={setEditorTab}
           showNutritionTab={Boolean(reviewingJobId)}
           nutritionMarkdown={nutritionMarkdown}
+          nutritionDocument={nutritionDocument}
           nutritionPlan={nutritionPlan}
-          onNutritionMarkdownChange={setNutritionMarkdown}
+          nutritionClientName={selectedClient ? clientDisplayName(selectedClient) : "Client"}
+          onNutritionMarkdownChange={(value) => {
+            setNutritionMarkdown(value);
+            setNutritionDocument(
+              resolveNutritionDocument(
+                null,
+                value,
+                selectedClient ? clientDisplayName(selectedClient) : "Client",
+                nutritionPlan,
+              ),
+            );
+          }}
           onReview={() => {
             if (!draft.name.trim()) {
               setError("Give the program a name.");
@@ -2537,6 +2559,7 @@ function NutritionEditorStep({
           res.plan.nutrition_document,
           res.plan.nutrition_markdown,
           res.plan.client_name || clientName,
+          res.plan.nutrition_plan ?? null,
         ),
       );
       if (res.plan.status.status === "none") {
@@ -2588,7 +2611,7 @@ function NutritionEditorStep({
 
   const applyAiEdit = (nextMarkdown: string, planPatch: Record<string, unknown> | null) => {
     setMarkdown(nextMarkdown);
-    setDocument(resolveNutritionDocument(null, nextMarkdown, clientName));
+    setDocument(resolveNutritionDocument(null, nextMarkdown, clientName, plan?.nutrition_plan ?? null));
     if (planPatch && plan) {
       setPlan({
         ...plan,
@@ -2617,6 +2640,7 @@ function NutritionEditorStep({
         res.plan.nutrition_document,
         res.plan.nutrition_markdown,
         res.plan.client_name || clientName,
+        res.plan.nutrition_plan ?? null,
       ),
     );
     notifyNutritionCreated(res.plan);
@@ -2651,6 +2675,7 @@ function NutritionEditorStep({
                     res.plan.nutrition_document,
                     res.plan.nutrition_markdown,
                     res.plan.client_name || clientName,
+                    res.plan.nutrition_plan ?? null,
                   ),
                 );
                 notifyNutritionCreated(res.plan);
@@ -2756,7 +2781,9 @@ function NutritionEditorStep({
             plan={plan?.nutrition_plan ?? null}
             onMarkdownChange={(value) => {
               setMarkdown(value);
-              setDocument(resolveNutritionDocument(null, value, clientName));
+              setDocument(
+                resolveNutritionDocument(null, value, clientName, plan?.nutrition_plan ?? null),
+              );
             }}
           />
 
@@ -2798,13 +2825,20 @@ function NutritionPlanPanel({
   markdown,
   plan,
   onMarkdownChange,
+  clientName = "Client",
 }: {
   document: NutritionDocument | null;
   markdown: string;
   plan: Record<string, unknown> | null;
   onMarkdownChange: (value: string) => void;
+  clientName?: string;
 }) {
   const [showRaw, setShowRaw] = useState(false);
+  const resolvedDocument = useMemo(
+    () => document ?? resolveNutritionDocument(null, markdown, clientName, plan),
+    [clientName, document, markdown, plan],
+  );
+  const hasContent = Boolean(markdown.trim() || resolvedDocument.meals.length > 0);
 
   return (
     <div className="space-y-4">
@@ -2835,8 +2869,8 @@ function NutritionPlanPanel({
       <div className="overflow-hidden rounded-[20px] border border-border-soft bg-surface">
         <div className="flex items-center justify-between gap-3 border-b border-border-soft/60 px-5 py-3.5">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wide text-primary">Nutrition plan</p>
-            <p className="mt-1 text-sm text-text-muted">Structured from intake — use AI chat or raw edit to change.</p>
+            <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">Nutrition plan</p>
+            <p className="mt-1 text-sm text-text-muted">Daily meals and guidance — edit raw only if needed.</p>
           </div>
           <button
             type="button"
@@ -2855,9 +2889,9 @@ function NutritionPlanPanel({
             rows={18}
             className="min-h-[320px] w-full resize-y border-none bg-transparent px-5 py-4 font-mono text-[13px] leading-relaxed text-text-primary outline-none placeholder:text-text-muted/60"
           />
-        ) : document ? (
+        ) : hasContent ? (
           <div className="px-5 py-5">
-            <NutritionPlanDocumentView document={document} />
+            <NutritionPlanDocumentView document={resolvedDocument} />
           </div>
         ) : (
           <p className="px-5 py-8 text-center text-sm text-text-muted">No nutrition plan yet.</p>
@@ -2894,7 +2928,9 @@ function BuildStep(props: {
   onEditorTabChange: (tab: "workout" | "nutrition") => void;
   showNutritionTab: boolean;
   nutritionMarkdown: string;
+  nutritionDocument: NutritionDocument | null;
   nutritionPlan: Record<string, unknown> | null;
+  nutritionClientName: string;
   onNutritionMarkdownChange: (value: string) => void;
 }) {
   const {
@@ -2923,7 +2959,9 @@ function BuildStep(props: {
     onEditorTabChange,
     showNutritionTab,
     nutritionMarkdown,
+    nutritionDocument,
     nutritionPlan,
+    nutritionClientName,
     onNutritionMarkdownChange,
   } = props;
   const wi = Math.min(activeWeek, Math.max(0, draft.weeks.length - 1));
@@ -2941,9 +2979,50 @@ function BuildStep(props: {
   // Exercise currently being dragged by its grip handle (reordered live on dragover).
   const exerciseDragRef = useRef<{ wi: number; di: number; ei: number } | null>(null);
 
+  const isNutritionEditor = showNutritionTab && editorTab === "nutrition";
+
   return (
     <div className="space-y-3">
-      {reviewingJobId && (reviewClientContext || reviewProgramLogic || hasClientContext) ? (
+      {showNutritionTab ? (
+        <div className="flex gap-1 border-b border-border-soft">
+          {(["workout", "nutrition"] as const).map((tab) => {
+            const active = editorTab === tab;
+            return (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => onEditorTabChange(tab)}
+                className={`border-b-2 px-4 py-2.5 text-sm font-semibold capitalize transition ${
+                  active
+                    ? "border-primary text-text-primary"
+                    : "border-transparent text-text-muted hover:text-text-secondary"
+                }`}
+              >
+                {tab}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {isNutritionEditor ? (
+        <>
+          <NutritionPlanPanel
+            clientName={nutritionClientName}
+            document={nutritionDocument}
+            markdown={nutritionMarkdown}
+            plan={nutritionPlan}
+            onMarkdownChange={onNutritionMarkdownChange}
+          />
+          <div className="rounded-[14px] border border-border-soft bg-surface-muted/30 px-4 py-2.5 text-[13.5px] text-text-secondary">
+            {isPlanReview
+              ? "Review macros and meals, then send Week 1 and the nutrition plan together."
+              : "Review the plan from intake. Use Edit raw only if you need to change the underlying text."}
+          </div>
+        </>
+      ) : null}
+
+      {!isNutritionEditor && reviewingJobId && (reviewClientContext || reviewProgramLogic || hasClientContext) ? (
         <div className="grid gap-4 lg:grid-cols-2">
           {reviewClientContext || hasClientContext ? (
             <ClientContextPanel deep={clientDeep} review={reviewClientContext} loading={clientDeepLoading} />
@@ -2951,8 +3030,7 @@ function BuildStep(props: {
           {reviewProgramLogic ? <ProgramLogicPanel logic={reviewProgramLogic} /> : null}
         </div>
       ) : null}
-      {/* AI agent sits at the top of the editor. Outside plan review the client
-          card rides alongside it; during review it lives in the grid above. */}
+      {!isNutritionEditor ? (
       <div className={`grid gap-4 ${hasRightColumn ? "lg:grid-cols-[1fr_340px]" : ""}`}>
         <AiProgramEditBox
           source={{
@@ -2978,7 +3056,9 @@ function BuildStep(props: {
           </div>
         ) : null}
       </div>
+      ) : null}
 
+      {!isNutritionEditor ? (
       <div className="rounded-[14px] border border-primary/25 bg-primary/10 px-4 py-2.5 text-[13.5px] text-text-secondary">
         {isPlanReview
           ? editorTab === "nutrition"
@@ -2988,8 +3068,9 @@ function BuildStep(props: {
             ? "Describe changes in plain English above, or edit exercises directly. Save when you're ready — they'll see the update in their app."
             : "FitFo drafted this from your brief. Review and edit anything, then approve it."}
       </div>
+      ) : null}
 
-      {warnings.length ? (
+      {!isNutritionEditor && warnings.length ? (
         <div className="rounded-[14px] border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-[13px] text-amber-200/90">
           <ul className="list-disc space-y-1 pl-4">
             {warnings.map((w, i) => (
@@ -2999,6 +3080,7 @@ function BuildStep(props: {
         </div>
       ) : null}
 
+      {!isNutritionEditor ? (
       <div>
         <input
           value={draft.name}
@@ -3015,36 +3097,9 @@ function BuildStep(props: {
           className="mt-0.5 w-full resize-none border-none bg-transparent text-[14.5px] leading-snug text-text-secondary outline-none placeholder:text-text-muted/60"
         />
       </div>
-
-      {showNutritionTab ? (
-        <div className="flex gap-1 border-b border-border-soft">
-          {(["workout", "nutrition"] as const).map((tab) => {
-            const active = editorTab === tab;
-            return (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => onEditorTabChange(tab)}
-                className={`border-b-2 px-4 py-2.5 text-sm font-semibold capitalize transition ${
-                  active
-                    ? "border-primary text-text-primary"
-                    : "border-transparent text-text-muted hover:text-text-secondary"
-                }`}
-              >
-                {tab}
-              </button>
-            );
-          })}
-        </div>
       ) : null}
 
-      {editorTab === "nutrition" && showNutritionTab ? (
-        <NutritionPlanPanel
-          markdown={nutritionMarkdown}
-          plan={nutritionPlan}
-          onMarkdownChange={onNutritionMarkdownChange}
-        />
-      ) : (
+      {!isNutritionEditor ? (
       <div className="space-y-2">
         {!(reviewingJobId && draft.weeks.length <= 1) ? (
         <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
@@ -3302,7 +3357,7 @@ function BuildStep(props: {
         </>
       ) : null}
       </div>
-      )}
+      ) : null}
 
       <div className="flex items-center justify-between gap-3 pt-2">
         <button type="button" onClick={onBack} className={ghostBtn}>

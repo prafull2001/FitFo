@@ -28,11 +28,15 @@ _MAX_CAPTIONS = 100
 _CAPTION_CHARS = 220
 _TRANSCRIPT_CHARS = 4000
 _STALE_RUNNING_MINUTES = 25
+_STALL_PROGRESS_MINUTES = 3
+_TRANSCRIBE_WALL_SEC = 480.0
 _MAX_INGESTED_IDS = 300
 _SYNC_INTERVAL_HOURS = 12
 _SYNC_BATCH_LIMIT = 3
 _SNIPPET_CHARS = 160
 _MAX_SNIPPETS = 6
+
+_BUILD_LOCKS: Set[str] = set()
 
 SECTION_ORDER = [
     ("programming_philosophy", "Programming philosophy"),
@@ -196,9 +200,16 @@ def _upsert(coach_id: str, patch: Dict[str, Any]) -> Dict[str, Any]:
 
 def _transcribe_timeout_sec() -> float:
     try:
-        return max(30.0, float(os.environ.get("CREATOR_BRAIN_TRANSCRIBE_TIMEOUT_SEC") or 120))
+        return max(30.0, float(os.environ.get("CREATOR_BRAIN_TRANSCRIBE_TIMEOUT_SEC") or 90))
     except ValueError:
-        return 120.0
+        return 90.0
+
+
+def _transcribe_wall_sec() -> float:
+    try:
+        return max(120.0, float(os.environ.get("CREATOR_BRAIN_TRANSCRIBE_WALL_SEC") or _TRANSCRIBE_WALL_SEC))
+    except ValueError:
+        return _TRANSCRIBE_WALL_SEC
 
 
 def _merge_source_stats(coach_id: str, stats: Mapping[str, Any]) -> Dict[str, Any]:
@@ -299,8 +310,45 @@ def _running_recently(row: Optional[Mapping[str, Any]]) -> bool:
         started_at = datetime.fromisoformat(started.replace("Z", "+00:00"))
     except ValueError:
         return False
+    if started_at.tzinfo is None:
+        started_at = started_at.replace(tzinfo=timezone.utc)
     age_minutes = (datetime.now(timezone.utc) - started_at).total_seconds() / 60.0
     return age_minutes < _STALE_RUNNING_MINUTES
+
+
+def _progress_idle_minutes(row: Mapping[str, Any]) -> Optional[float]:
+    stamp = str(row.get("updated_at") or row.get("started_at") or "")
+    if not stamp:
+        return None
+    try:
+        at = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - at).total_seconds() / 60.0
+
+
+def needs_build_resume(row: Optional[Mapping[str, Any]]) -> bool:
+    """True when a running build likely died or stalled mid-pass."""
+    if not row or row.get("status") != "running" or not row.get("sync_enabled"):
+        return False
+    if not str(row.get("source_handle") or "").strip():
+        return False
+    if not _running_recently(row):
+        return True
+    idle = _progress_idle_minutes(row)
+    return idle is None or idle >= _STALL_PROGRESS_MINUTES
+
+
+def resume_build_if_needed(coach_id: str) -> bool:
+    """Schedule-safe guard: only one in-process resume per coach at a time."""
+    if coach_id in _BUILD_LOCKS:
+        return False
+    row = _row(coach_id)
+    if not needs_build_resume(row):
+        return False
+    return True
 
 
 def _sync_due(row: Mapping[str, Any], *, now: Optional[datetime] = None) -> bool:
@@ -343,13 +391,13 @@ def start_build(coach: Mapping[str, Any], handle: Optional[str]) -> Dict[str, An
         current_handle = str(existing.get("source_handle") or "").strip()
         if current_handle and current_handle.lower() != cleaned.lower():
             raise CreatorBrainError("brain_already_enabled")
-        if _running_recently(existing):
+        if _running_recently(existing) and not needs_build_resume(existing):
             return serialize(existing)
         status = _normalize_status(existing.get("status"))
-        if status == "active" and existing.get("sections"):
+        if status == "active" and existing.get("sections") and not needs_build_resume(existing):
             return serialize(existing)
 
-    if _running_recently(existing):
+    if _running_recently(existing) and not needs_build_resume(existing):
         raise CreatorBrainError("build_already_running")
 
     initial = not bool(existing and existing.get("sections"))
@@ -467,8 +515,17 @@ async def _gather_new_material(
     transcripts: List[str] = []
     attempted = 0
     timeout_sec = _transcribe_timeout_sec()
+    wall_deadline = asyncio.get_running_loop().time() + _transcribe_wall_sec()
     for item in ranked:
         if len(transcripts) >= target or attempted >= target * 2:
+            break
+        if asyncio.get_running_loop().time() >= wall_deadline:
+            _LOG.info(
+                "creator brain transcribe wall reached with %s/%s for coach %s",
+                len(transcripts),
+                target,
+                coach_id,
+            )
             break
         url = apify_tiktok_profile.pick_video_url(item)
         if not url:
@@ -502,6 +559,13 @@ async def _gather_new_material(
                     "recent_snippets": snippets,
                 },
             )
+
+    if initial and not transcripts and captions:
+        _LOG.info(
+            "creator brain proceeding with captions only for coach %s after %s attempts",
+            coach_id,
+            attempted,
+        )
 
     return {
         "videos_found": len(videos),
@@ -636,6 +700,16 @@ async def run_build(coach_id: str, handle: str) -> None:
 
 async def run_sync(coach_id: str, handle: str) -> None:
     """Background sync: ingest new TikTok posts and merge into the brain."""
+    if coach_id in _BUILD_LOCKS:
+        return
+    _BUILD_LOCKS.add(coach_id)
+    try:
+        await _run_sync_inner(coach_id, handle)
+    finally:
+        _BUILD_LOCKS.discard(coach_id)
+
+
+async def _run_sync_inner(coach_id: str, handle: str) -> None:
     try:
         row = _row(coach_id) or {}
         existing_sections = row.get("sections") if isinstance(row.get("sections"), Mapping) else None

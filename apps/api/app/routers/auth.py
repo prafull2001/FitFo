@@ -276,6 +276,25 @@ def _clean_onboarding_payload(body: SaveOnboardingRequest) -> Dict[str, Any]:
 
     sex = str(body.sex).strip()
     training_split = str(body.training_split)
+    raw_splits = [str(s).strip() for s in (body.training_splits or []) if str(s).strip()]
+    valid_splits = {
+        "ppl", "upper_lower", "bro_split", "full_body", "five_three_one", "arnold_split", "custom",
+    }
+    training_splits = [s for s in raw_splits if s in valid_splits]
+    if training_splits and training_split not in training_splits:
+        training_split = training_splits[0]
+    elif training_splits:
+        training_split = training_splits[0]
+    elif training_split in valid_splits:
+        training_splits = [training_split]
+    else:
+        training_splits = ["full_body"]
+        training_split = "full_body"
+    if len(training_splits) > 3:
+        training_splits = training_splits[:3]
+    if "custom" in training_splits and len(training_splits) > 1:
+        training_splits = ["custom"]
+        training_split = "custom"
     raw_notes = (body.custom_split_notes or "").strip()
     custom_split_notes: Optional[str] = raw_notes or None
 
@@ -292,6 +311,7 @@ def _clean_onboarding_payload(body: SaveOnboardingRequest) -> Dict[str, Any]:
         "goals": goals,
         "sex": sex,
         "training_split": training_split,
+        "training_splits": training_splits,
         "custom_split_notes": custom_split_notes,
         "days_per_week": body.days_per_week,
         "weight_lbs": body.weight_lbs,

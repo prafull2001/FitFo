@@ -105,6 +105,32 @@ class StartBuildTests(unittest.TestCase):
             result = brain.start_build({"id": "c1"}, "jacob")
         self.assertEqual(result["status"], "running")
 
+    def test_needs_build_resume_when_progress_stalled(self):
+        from datetime import datetime, timedelta, timezone
+
+        now = datetime.now(timezone.utc)
+        row = {
+            "status": "running",
+            "sync_enabled": True,
+            "source_handle": "jacob",
+            "started_at": now.isoformat(),
+            "updated_at": (now - timedelta(minutes=5)).isoformat(),
+        }
+        self.assertTrue(brain.needs_build_resume(row))
+
+    def test_needs_build_resume_false_while_actively_updating(self):
+        from datetime import datetime, timezone
+
+        now = datetime.now(timezone.utc)
+        row = {
+            "status": "running",
+            "sync_enabled": True,
+            "source_handle": "jacob",
+            "started_at": now.isoformat(),
+            "updated_at": now.isoformat(),
+        }
+        self.assertFalse(brain.needs_build_resume(row))
+
     def test_already_enabled_returns_existing_brain(self):
         active_row = {
             "status": "active",

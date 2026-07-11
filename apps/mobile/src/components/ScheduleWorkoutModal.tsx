@@ -36,7 +36,6 @@ import {
 import {
   formatScheduleDateHeading,
   formatScheduleDateOrbParts,
-  getScheduleDateRelativeKind,
   normalizeScheduleTimeMinutes,
 } from "../lib/scheduleTime";
 import { getTheme, type ThemeMode } from "../theme";
@@ -131,39 +130,6 @@ function resolveInitialScheduleTarget(
   }
 
   return customChoice;
-}
-
-function buildScheduleDateStepCopy(
-  selectedDate: string | null,
-  workoutTitle: string | null | undefined,
-  isReschedule: boolean,
-): { headline: string; subline: string } {
-  if (isReschedule) {
-    return {
-      headline: "Pick your new day",
-      subline: "Move this session to when you'll actually get it done.",
-    };
-  }
-
-  const workout = workoutTitle?.trim();
-  const relative = getScheduleDateRelativeKind(selectedDate);
-
-  if (relative === "today") {
-    return {
-      headline: workout ? `${workout} today. Let's go.` : "Show up today.",
-      subline: "Lock in the day while you're motivated. Then just execute.",
-    };
-  }
-  if (relative === "tomorrow") {
-    return {
-      headline: workout ? `${workout} tomorrow. You in?` : "Tomorrow's the move",
-      subline: "Future you is already proud. Commit now, show up later.",
-    };
-  }
-  return {
-    headline: workout ? `Plan your ${workout} day` : "Claim your training day",
-    subline: "Scheduled beats spontaneous. Pick when you'll show up.",
-  };
 }
 
 function scheduleOptionIcon(
@@ -432,16 +398,6 @@ export function ScheduleWorkoutModal({
     return "";
   }, [step]);
 
-  const dateStepCopy = useMemo(
-    () =>
-      buildScheduleDateStepCopy(
-        selectedDate,
-        selectedTarget?.title,
-        isReschedule,
-      ),
-    [isReschedule, selectedDate, selectedTarget?.title],
-  );
-
   const selectedDateOrb = useMemo(
     () => (selectedDate ? formatScheduleDateOrbParts(selectedDate) : null),
     [selectedDate],
@@ -565,39 +521,35 @@ export function ScheduleWorkoutModal({
           </View>
 
           <View style={styles.stepBody}>
-            {step === "date" ? (
+            {step === "date" && selectedDateOrb ? (
               <View style={styles.dateStepHero}>
-                <Text style={styles.dateStepHeadline}>{dateStepCopy.headline}</Text>
-                <Text style={styles.dateStepSubline}>{dateStepCopy.subline}</Text>
-                {selectedDateOrb ? (
-                  <View
-                    accessibilityLabel={
-                      selectedDate
-                        ? formatScheduleDateHeading(selectedDate)
-                        : undefined
+                <View
+                  accessibilityLabel={
+                    selectedDate
+                      ? formatScheduleDateHeading(selectedDate)
+                      : undefined
+                  }
+                  style={styles.dateOrbWrap}
+                >
+                  <LinearGradient
+                    colors={
+                      theme.mode === "dark"
+                        ? ["#FF9A52", "#FF6F22", "#E05612"]
+                        : ["#7B86FF", "#4758F0", "#3A48D6"]
                     }
-                    style={styles.dateOrbWrap}
+                    end={{ x: 1, y: 1 }}
+                    start={{ x: 0, y: 0 }}
+                    style={styles.dateOrb}
                   >
-                    <LinearGradient
-                      colors={
-                        theme.mode === "dark"
-                          ? ["#FF9A52", "#FF6F22", "#E05612"]
-                          : ["#7B86FF", "#4758F0", "#3A48D6"]
-                      }
-                      end={{ x: 1, y: 1 }}
-                      start={{ x: 0, y: 0 }}
-                      style={styles.dateOrb}
-                    >
-                      <Text style={styles.dateOrbWeekday}>
-                        {selectedDateOrb.weekday}
-                      </Text>
-                      <Text style={styles.dateOrbDay}>{selectedDateOrb.day}</Text>
-                      <Text style={styles.dateOrbMonth}>
-                        {selectedDateOrb.month}
-                      </Text>
-                    </LinearGradient>
-                  </View>
-                ) : null}
+                    <Text style={styles.dateOrbWeekday}>
+                      {selectedDateOrb.weekday}
+                    </Text>
+                    <Text style={styles.dateOrbDay}>{selectedDateOrb.day}</Text>
+                    <Text style={styles.dateOrbMonth}>
+                      {selectedDateOrb.month}
+                    </Text>
+                  </LinearGradient>
+                </View>
               </View>
             ) : stepTitle ? (
               <View style={styles.stepHeading}>
@@ -891,29 +843,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     dateStepHero: {
       alignItems: "center",
-      gap: 10,
       paddingBottom: 6,
     },
-    dateStepHeadline: {
-      color: theme.colors.textPrimary,
-      fontFamily: "Satoshi-Bold",
-      fontSize: 24,
-      fontWeight: "800",
-      letterSpacing: -0.45,
-      lineHeight: 30,
-      textAlign: "center",
-    },
-    dateStepSubline: {
-      color: theme.colors.textSecondary,
-      fontFamily: "Satoshi-Medium",
-      fontSize: 15,
-      fontWeight: "500",
-      lineHeight: 22,
-      textAlign: "center",
-      maxWidth: 320,
-    },
     dateOrbWrap: {
-      marginTop: 10,
       ...theme.shadows.primary,
     },
     dateOrb: {

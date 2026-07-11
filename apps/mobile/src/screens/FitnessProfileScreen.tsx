@@ -142,6 +142,53 @@ const trainingSplitOptions: Array<{
   { label: "Custom", sub: "Use your own training notes", value: "custom" },
 ];
 
+const MAX_TRAINING_SPLITS = 3;
+
+function normalizeTrainingSplits(
+  splits: TrainingSplit[] | null | undefined,
+  fallback: TrainingSplit,
+): TrainingSplit[] {
+  const valid = new Set(trainingSplitOptions.map((option) => option.value));
+  const out: TrainingSplit[] = [];
+  for (const split of splits ?? []) {
+    if (valid.has(split) && !out.includes(split)) {
+      out.push(split);
+    }
+  }
+  if (!out.length && valid.has(fallback)) {
+    return [fallback];
+  }
+  if (!out.length) {
+    return ["ppl"];
+  }
+  if (out.includes("custom") && out.length > 1) {
+    return ["custom"];
+  }
+  return out.slice(0, MAX_TRAINING_SPLITS);
+}
+
+function formatTrainingSplitsLabel(splits: TrainingSplit[]): string {
+  if (!splits.length) {
+    return "—";
+  }
+  return splits
+    .map((split) => labelForValue(trainingSplitOptions, split))
+    .filter(Boolean)
+    .join(" + ");
+}
+
+function toggleTrainingSplit(current: TrainingSplit[], value: TrainingSplit): TrainingSplit[] {
+  if (value === "custom") {
+    return current.includes("custom") ? [] : ["custom"];
+  }
+  const withoutCustom = current.filter((split) => split !== "custom");
+  if (withoutCustom.includes(value)) {
+    const next = withoutCustom.filter((split) => split !== value);
+    return next.length ? next : [value];
+  }
+  return [...withoutCustom, value].slice(0, MAX_TRAINING_SPLITS);
+}
+
 const monthLabels = [
   "Jan",
   "Feb",
@@ -199,6 +246,7 @@ function buildPayloadFromOnboarding(onboarding: UserOnboarding | null): SaveOnbo
       height_inches: DEFAULT_HEIGHT_INCHES,
       sex: "prefer_not_to_say",
       training_split: "ppl",
+      training_splits: ["ppl"],
       weight_lbs: DEFAULT_WEIGHT_LBS,
       available_equipment: [...DEFAULT_AVAILABLE_EQUIPMENT],
     };
@@ -215,6 +263,10 @@ function buildPayloadFromOnboarding(onboarding: UserOnboarding | null): SaveOnbo
     height_inches: onboarding.height_inches,
     sex: onboarding.sex ?? "prefer_not_to_say",
     training_split: onboarding.training_split ?? "ppl",
+    training_splits: normalizeTrainingSplits(
+      onboarding.training_splits,
+      onboarding.training_split ?? "ppl",
+    ),
     weight_lbs: onboarding.weight_lbs,
     available_equipment:
       normalizeEquipmentList(onboarding.available_equipment).length > 0
@@ -334,6 +386,7 @@ export function FitnessProfileScreen({
   const [experienceLevel, setExperienceLevel] =
     useState<ExperienceLevel>("intermediate");
   const [trainingSplit, setTrainingSplit] = useState<TrainingSplit>("ppl");
+  const [trainingSplits, setTrainingSplits] = useState<TrainingSplit[]>(["ppl"]);
   const [customSplitNotes, setCustomSplitNotes] = useState("");
   const [availableEquipment, setAvailableEquipment] = useState<EquipmentToken[]>(
     [...DEFAULT_AVAILABLE_EQUIPMENT],
@@ -362,6 +415,9 @@ export function FitnessProfileScreen({
     setDaysPerWeek(payload.days_per_week);
     setExperienceLevel(payload.experience_level);
     setTrainingSplit(payload.training_split);
+    setTrainingSplits(
+      normalizeTrainingSplits(payload.training_splits, payload.training_split),
+    );
     setCustomSplitNotes(payload.custom_split_notes ?? "");
     setAvailableEquipment(
       normalizeEquipmentList(payload.available_equipment).length > 0
@@ -430,13 +486,14 @@ export function FitnessProfileScreen({
       age: computedAge ?? basePayload.age,
       birth_date: birthDateIso ?? basePayload.birth_date ?? null,
       custom_split_notes:
-        trainingSplit === "custom" ? customSplitNotes.trim() || null : null,
+        trainingSplits.includes("custom") ? customSplitNotes.trim() || null : null,
       days_per_week: daysPerWeek,
       experience_level: experienceLevel,
       goals: selectedGoals,
       height_inches: hasValidHeight ? totalHeightInches : basePayload.height_inches,
       sex,
-      training_split: trainingSplit,
+      training_split: trainingSplits[0] ?? trainingSplit,
+      training_splits: trainingSplits,
       weight_lbs: hasValidWeight ? numericWeight : basePayload.weight_lbs,
       available_equipment: availableEquipment,
     };
@@ -455,6 +512,7 @@ export function FitnessProfileScreen({
     sex,
     totalHeightInches,
     trainingSplit,
+    trainingSplits,
   ]);
 
   const buildSavePayload = useCallback((): SaveOnboardingRequest => {
@@ -485,9 +543,10 @@ export function FitnessProfileScreen({
       case "trainingSplit":
         return {
           ...base,
-          training_split: trainingSplit,
+          training_split: trainingSplits[0] ?? trainingSplit,
+          training_splits: trainingSplits,
           custom_split_notes:
-            trainingSplit === "custom" ? customSplitNotes.trim() || null : null,
+            trainingSplits.includes("custom") ? customSplitNotes.trim() || null : null,
         };
       default:
         return base;
@@ -506,6 +565,7 @@ export function FitnessProfileScreen({
     sex,
     totalHeightInches,
     trainingSplit,
+    trainingSplits,
   ]);
 
   const canSaveCurrentField = useMemo(() => {
@@ -533,7 +593,9 @@ export function FitnessProfileScreen({
         return true;
       case "trainingSplit":
         return (
-          trainingSplit !== "custom" || customSplitNotes.trim().length > 0
+          trainingSplits.includes("custom")
+            ? customSplitNotes.trim().length > 0
+            : trainingSplits.length > 0
         );
       default:
         return false;
@@ -552,6 +614,7 @@ export function FitnessProfileScreen({
     selectedGoals.length,
     customSplitNotes,
     trainingSplit,
+    trainingSplits,
   ]);
 
   const updateUnitSystem = (next: MeasurementUnitSystem) => {
@@ -854,15 +917,19 @@ export function FitnessProfileScreen({
         />
         <ProfileFieldRow
           isLast
-          label="Training split"
+          label="Training splits"
           onPress={() => openEditor("trainingSplit")}
           styles={styles}
           theme={theme}
           value={
-            currentPayload.training_split === "custom" &&
-            currentPayload.custom_split_notes?.trim()
+            trainingSplits.includes("custom") && currentPayload.custom_split_notes?.trim()
               ? `Custom · ${currentPayload.custom_split_notes.trim()}`
-              : labelForValue(trainingSplitOptions, currentPayload.training_split)
+              : formatTrainingSplitsLabel(
+                  normalizeTrainingSplits(
+                    currentPayload.training_splits,
+                    currentPayload.training_split,
+                  ),
+                )
           }
         />
       </View>
@@ -1134,20 +1201,27 @@ export function FitnessProfileScreen({
       case "trainingSplit":
         return (
           <View style={styles.editorStack}>
+            <Text style={styles.fieldHint}>
+              Pick every split you rotate between — up to {MAX_TRAINING_SPLITS}.
+            </Text>
             <View style={styles.optionList}>
               {trainingSplitOptions.map((option) => (
                 <OptionRow
                   key={option.value}
-                  active={trainingSplit === option.value}
+                  active={trainingSplits.includes(option.value)}
                   label={option.label}
-                  onPress={() => setTrainingSplit(option.value)}
+                  onPress={() => {
+                    const next = toggleTrainingSplit(trainingSplits, option.value);
+                    setTrainingSplits(next);
+                    setTrainingSplit(next[0] ?? "ppl");
+                  }}
                   styles={styles}
                   sub={option.sub}
                   theme={theme}
                 />
               ))}
             </View>
-            {trainingSplit === "custom" ? (
+            {trainingSplits.includes("custom") ? (
               <View style={styles.panel}>
                 <Text style={styles.fieldLabel}>Notes</Text>
                 <TextInput
@@ -1216,7 +1290,7 @@ function getFieldTitle(field: FitnessProfileField): string {
     case "experience":
       return "Training experience";
     case "trainingSplit":
-      return "Training split";
+      return "Which splits do you rotate?";
   }
 }
 
@@ -1239,7 +1313,7 @@ function getFieldSubtitle(field: FitnessProfileField): string {
     case "experience":
       return "Sets the default intensity for future programs.";
     case "trainingSplit":
-      return "Choose the split that best matches your week.";
+      return "Pick every split you cycle through — e.g. Arnold + Upper/Lower.";
   }
 }
 

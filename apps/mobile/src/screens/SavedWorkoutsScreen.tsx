@@ -40,6 +40,7 @@ import {
   getRoutineDisplayTitle,
 } from "../lib/fitfo";
 import { NotificationBellButton } from "../components/NotificationBellButton";
+import { HubMessageCoachBanner } from "../components/coachhub/HubMessageCoachBanner";
 import { PublicLiveBanner } from "../components/coachhub/PublicLiveBanner";
 import { LeaderboardRankBanner } from "../components/LeaderboardRankBanner";
 import { DEFAULT_SCHEDULE_TIME_MINUTES, formatScheduleTimeMinutes } from "../lib/scheduleTime";
@@ -132,6 +133,12 @@ interface SavedWorkoutsScreenProps {
   userId?: string | null;
   /** Opens the app-level public live viewer (same banner as Coaching tab). */
   onOpenPublicLives?: () => void;
+  /** Community members only — opens direct coach chat from the hub. */
+  messageCoach?: {
+    coachName: string;
+    coachPhotoUrl?: string | null;
+    onPress: () => void;
+  } | null;
 }
 
 const HUB_ORANGE_GRADIENT = ["#FF853D", "#FF6F22", "#E05612"] as const;
@@ -1201,6 +1208,7 @@ export function SavedWorkoutsScreen({
   onOpenLeaderboard,
   userId = null,
   onOpenPublicLives,
+  messageCoach = null,
 }: SavedWorkoutsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
   const hubHeaderLayout = useHubHeaderLayout();
@@ -1874,15 +1882,25 @@ export function SavedWorkoutsScreen({
         </View>
       </View>
 
-      {onOpenLeaderboard ? (
+      {onOpenLeaderboard || messageCoach ? (
         <View style={styles.hubRankBannerBridge}>
-          <LeaderboardRankBanner
-            accessToken={accessToken}
-            completedWorkouts={completedWorkouts}
-            onPress={onOpenLeaderboard}
-            themeMode={themeMode}
-            userId={userId}
-          />
+          {onOpenLeaderboard ? (
+            <LeaderboardRankBanner
+              accessToken={accessToken}
+              completedWorkouts={completedWorkouts}
+              onPress={onOpenLeaderboard}
+              themeMode={themeMode}
+              userId={userId}
+            />
+          ) : null}
+          {messageCoach ? (
+            <HubMessageCoachBanner
+              coachName={messageCoach.coachName}
+              onPress={messageCoach.onPress}
+              themeMode={themeMode}
+              style={onOpenLeaderboard ? styles.hubMessageCoachBelowRank : null}
+            />
+          ) : null}
         </View>
       ) : null}
 
@@ -2039,6 +2057,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     hubPublicLiveBanner: {
       marginTop: 10,
       marginBottom: 14,
+    },
+    hubMessageCoachBelowRank: {
+      marginTop: 6,
     },
     headerRow: {
       flexDirection: "row",

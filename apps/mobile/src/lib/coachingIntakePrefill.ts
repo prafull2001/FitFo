@@ -14,6 +14,7 @@ export type IntakeFormPrefill = {
   daysPerWeek: string;
   sessionLength: string;
   currentSplit: string;
+  currentSplits: string[];
   keepCurrentSplit: string;
   customSplitNotes: string;
   equipment: string[];
@@ -66,6 +67,7 @@ export const EMPTY_INTAKE_PREFILL: IntakeFormPrefill = {
   daysPerWeek: "",
   sessionLength: "",
   currentSplit: "",
+  currentSplits: [],
   keepCurrentSplit: "",
   customSplitNotes: "",
   equipment: [],
@@ -222,6 +224,12 @@ export function mapOnboardingToIntakePrefill(
     // BMR only distinguishes male/female; skip prefer-not-to-say.
     sex: onboarding.sex === "male" || onboarding.sex === "female" ? onboarding.sex : "",
     currentSplit: onboarding.training_split ?? "",
+    currentSplits:
+      onboarding.training_splits?.length
+        ? [...onboarding.training_splits]
+        : onboarding.training_split
+          ? [onboarding.training_split]
+          : [],
     customSplitNotes: onboarding.custom_split_notes?.trim() || "",
     keepCurrentSplit: onboarding.training_split ? "yes" : "",
   };
@@ -269,10 +277,15 @@ export function getFirstIncompleteIntakeStep(form: IntakeFormPrefill): number {
   if (!form.experienceLevel) {
     return 1;
   }
-  if (form.trainingDays.length === 0 || !form.sessionLength || !form.currentSplit || !form.keepCurrentSplit) {
+  if (
+    form.trainingDays.length === 0 ||
+    !form.sessionLength ||
+    form.currentSplits.length === 0 ||
+    !form.keepCurrentSplit
+  ) {
     return 2;
   }
-  if (form.currentSplit === "custom" && !intakeText(form.customSplitNotes)) {
+  if (form.currentSplits.includes("custom") && !intakeText(form.customSplitNotes)) {
     return 2;
   }
   if (form.equipment.length === 0) {
