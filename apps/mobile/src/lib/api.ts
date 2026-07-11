@@ -81,7 +81,9 @@ import type {
   ClientNutrition,
   NutritionLogEntry,
   NutritionFoodItem,
+  NutritionFoodDetails,
   NutritionAiParseResult,
+  NutritionSavedMeal,
   NutritionTargets,
   ChallengeRecord,
   ChallengeDetail,
@@ -1931,6 +1933,40 @@ export async function logClientNutrition(
   });
 }
 
+export async function logClientNutritionBatch(
+  accessToken: string,
+  entries: NutritionLogInput[],
+): Promise<{ ok: boolean; logs: NutritionLogEntry[] }> {
+  if (entries.length === 0) return { ok: true, logs: [] };
+  if (entries.length === 1) {
+    const { log } = await logClientNutrition(accessToken, entries[0]);
+    return { ok: true, logs: [log] };
+  }
+  return request<{ ok: boolean; logs: NutritionLogEntry[] }>(
+    "/coaching/client/nutrition/log/batch",
+    {
+      method: "POST",
+      accessToken,
+      body: JSON.stringify({ entries }),
+    },
+  );
+}
+
+export async function updateClientNutritionLog(
+  accessToken: string,
+  logId: string,
+  entry: NutritionLogInput,
+): Promise<{ ok: boolean; log: NutritionLogEntry }> {
+  return request<{ ok: boolean; log: NutritionLogEntry }>(
+    `/coaching/client/nutrition/log/${encodeURIComponent(logId)}`,
+    {
+      method: "PATCH",
+      accessToken,
+      body: JSON.stringify(entry),
+    },
+  );
+}
+
 export async function deleteClientNutritionLog(
   accessToken: string,
   logId: string,
@@ -1941,6 +1977,57 @@ export async function deleteClientNutritionLog(
       method: "DELETE",
       accessToken,
     },
+  );
+}
+
+export async function listSavedNutritionMeals(
+  accessToken: string,
+): Promise<{ meals: NutritionSavedMeal[] }> {
+  return request<{ meals: NutritionSavedMeal[] }>(
+    "/coaching/client/nutrition/saved-meals",
+    { method: "GET", accessToken },
+  );
+}
+
+export async function createSavedNutritionMeal(
+  accessToken: string,
+  meal: {
+    name: string;
+    meal_type?: string;
+    items: Array<Record<string, unknown>>;
+    total_calories?: number;
+    total_protein_g?: number;
+    total_carbs_g?: number;
+    total_fat_g?: number;
+  },
+): Promise<{ ok: boolean; meal: NutritionSavedMeal }> {
+  return request<{ ok: boolean; meal: NutritionSavedMeal }>(
+    "/coaching/client/nutrition/saved-meals",
+    {
+      method: "POST",
+      accessToken,
+      body: JSON.stringify(meal),
+    },
+  );
+}
+
+export async function deleteSavedNutritionMeal(
+  accessToken: string,
+  mealId: string,
+): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(
+    `/coaching/client/nutrition/saved-meals/${encodeURIComponent(mealId)}`,
+    { method: "DELETE", accessToken },
+  );
+}
+
+export async function touchSavedNutritionMeal(
+  accessToken: string,
+  mealId: string,
+): Promise<{ ok: boolean; meal: NutritionSavedMeal }> {
+  return request<{ ok: boolean; meal: NutritionSavedMeal }>(
+    `/coaching/client/nutrition/saved-meals/${encodeURIComponent(mealId)}/touch`,
+    { method: "POST", accessToken },
   );
 }
 
@@ -1964,6 +2051,7 @@ export interface NutritionTargetsInput {
   water_oz?: number;
   steps?: number;
   goal_tier?: "cut" | "maintain" | "bulk";
+  maintenance_calories?: number;
 }
 
 export async function updateClientNutritionTargets(
@@ -1994,16 +2082,33 @@ export async function searchNutritionFoods(
   );
 }
 
+export async function getNutritionFoodDetails(
+  accessToken: string,
+  foodId: string,
+): Promise<{ food: NutritionFoodDetails }> {
+  return request<{ food: NutritionFoodDetails }>(
+    `/coaching/client/nutrition/foods/${encodeURIComponent(foodId)}`,
+    {
+      method: "GET",
+      accessToken,
+    },
+  );
+}
+
 export async function logNutritionWater(
   accessToken: string,
   glassesDelta: number,
+  opts: { date?: string } = {},
 ): Promise<{ ok: boolean; water: { glasses: number; oz: number } }> {
   return request<{ ok: boolean; water: { glasses: number; oz: number } }>(
     "/coaching/client/nutrition/water",
     {
       method: "POST",
       accessToken,
-      body: JSON.stringify({ glasses_delta: glassesDelta }),
+      body: JSON.stringify({
+        glasses_delta: glassesDelta,
+        ...(opts.date ? { date: opts.date } : {}),
+      }),
     },
   );
 }
@@ -2012,13 +2117,18 @@ export async function syncNutritionSteps(
   accessToken: string,
   steps: number,
   source = "apple_health",
+  opts: { date?: string } = {},
 ): Promise<{ ok: boolean; steps: { steps: number; source: string } }> {
   return request<{ ok: boolean; steps: { steps: number; source: string } }>(
     "/coaching/client/nutrition/steps",
     {
       method: "POST",
       accessToken,
-      body: JSON.stringify({ steps, source }),
+      body: JSON.stringify({
+        steps,
+        source,
+        ...(opts.date ? { date: opts.date } : {}),
+      }),
     },
   );
 }

@@ -29,6 +29,8 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 import httpx
 
+from app.services import nutrition_macros
+
 _LOG = logging.getLogger(__name__)
 
 OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions"
@@ -223,19 +225,49 @@ def validate_recipe_structure(recipe: Any) -> bool:
 
 
 def _clean_macros(raw: Any, spec: Mapping[str, Any]) -> Dict[str, int]:
+    """Prefer LLM macros; never keep an all-zero estimate when the slot has targets."""
     macros = raw if isinstance(raw, Mapping) else {}
 
-    def val(key: str) -> int:
+    def try_int(key: str) -> Optional[int]:
+        if key not in macros or macros.get(key) is None:
+            return None
         try:
             return max(0, int(round(float(macros.get(key)))))
         except (TypeError, ValueError):
-            return int(spec.get(key) or 0)
+            return None
+
+    raw_cal = try_int("calories")
+    raw_p = try_int("protein_g")
+    raw_c = try_int("carbs_g")
+    raw_f = try_int("fat_g")
+    provided = [v for v in (raw_cal, raw_p, raw_c, raw_f) if v is not None]
+
+    # Empty / all-zero LLM macros → copy the slot target wholesale.
+    if not provided or sum(provided) == 0:
+        return {
+            "calories": int(spec.get("calories") or 0),
+            "protein_g": int(spec.get("protein_g") or 0),
+            "carbs_g": int(spec.get("carbs_g") or 0),
+            "fat_g": int(spec.get("fat_g") or 0),
+        }
+
+    protein = raw_p if raw_p is not None else int(spec.get("protein_g") or 0)
+    carbs = raw_c if raw_c is not None else int(spec.get("carbs_g") or 0)
+    fat = raw_f if raw_f is not None else int(spec.get("fat_g") or 0)
+    from_macros = nutrition_macros.atwater_calories(protein, carbs, fat)
+
+    if raw_cal is not None and raw_cal > 0 and not (from_macros > 0 and raw_cal < from_macros * 0.5):
+        calories = raw_cal
+    elif from_macros > 0:
+        calories = from_macros
+    else:
+        calories = int(spec.get("calories") or 0)
 
     return {
-        "calories": val("calories"),
-        "protein_g": val("protein_g"),
-        "carbs_g": val("carbs_g"),
-        "fat_g": val("fat_g"),
+        "calories": calories,
+        "protein_g": protein,
+        "carbs_g": carbs,
+        "fat_g": fat,
     }
 
 

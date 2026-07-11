@@ -79,6 +79,26 @@ class NutritionMathTests(unittest.TestCase):
         self.assertGreater(t.target_calories, 0)
         self.assertGreater(t.protein_g, 0)
 
+    def test_infer_goal_tier_from_delta(self):
+        self.assertEqual(nut.infer_goal_tier(calorie_delta=-400), "cut")
+        self.assertEqual(nut.infer_goal_tier(calorie_delta=0), "maintain")
+        self.assertEqual(nut.infer_goal_tier(calorie_delta=250), "bulk")
+
+    def test_recommended_tier_targets_spread(self):
+        rec = nut.recommended_tier_targets(
+            maintenance_calories=2500,
+            protein_g=180,
+            water_oz=80,
+            steps=9000,
+            weight_lbs=180,
+            bmr=1700,
+        )
+        self.assertEqual(rec["maintain"]["calories"], 2500)
+        self.assertEqual(rec["cut"]["calories"], 2000)
+        self.assertEqual(rec["bulk"]["calories"], 3000)
+        self.assertEqual(rec["cut"]["goal_tier"], "cut")
+        self.assertEqual(rec["bulk"]["protein_g"], 180)
+
     def test_estimate_from_training_profile(self):
         snapshot = {
             "intake": {"primary_goal": "fat_loss", "extra": {}},

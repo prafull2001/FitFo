@@ -11,6 +11,7 @@ import {
   ScrollView,
   StyleSheet,
   TextInput,
+  Vibration,
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -28,23 +29,33 @@ import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
 import {
   askNutritionAi,
-  logClientNutrition,
+  createSavedNutritionMeal,
+  getNutritionFoodDetails,
+  listSavedNutritionMeals,
+  logClientNutritionBatch,
   parseNutritionPhoto,
   searchNutritionFoods,
+  touchSavedNutritionMeal,
   transcribeNutritionSpeech,
+  updateClientNutritionLog,
 } from "../../lib/api";
 import {
   buildMealFromFood,
+  buildMealFromFoodDetails,
+  buildMealFromSavedMeal,
   buildParsedMealFromAiResult,
   buildQuickAddMeal,
   cloneMealForReuse,
   formatAmount,
   formatMacroSummary,
   loadRecentParsedMeals,
+  patchItemAmount,
+  patchItemMacros,
   removeMealItem,
   roundMacro,
   saveRecentParsedMeal,
-  toNutritionLogInput,
+  savedMealPayloadFromParsed,
+  toNutritionLogInputs,
   updateMealItem,
   withMealTotals,
   type MacroEstimate,
@@ -52,9 +63,14 @@ import {
   type ParsedMeal,
 } from "../../lib/nutritionMealLogging";
 import { getTheme, type ThemeMode } from "../../theme";
-import type { NutritionFoodItem } from "../../types";
+import type {
+  NutritionFoodDetails,
+  NutritionFoodItem,
+  NutritionLogEntry,
+  NutritionSavedMeal,
+} from "../../types";
 
-type LogMode = "input" | "review" | "search" | "quick";
+type LogMode = "input" | "review" | "search" | "quick" | "portion";
 
 const SPEECH_RECORDING_OPTIONS = {
   ...RecordingPresets.HIGH_QUALITY,
@@ -68,10 +84,24 @@ interface FoodLoggingModalProps {
   clientId?: string | null;
   commonFoods?: NutritionFoodItem[];
   quickFoods?: NutritionFoodItem[];
+  /** Prefill review when opening from hub recent / plan slot edit. */
+  initialMeal?: ParsedMeal | null;
+  /** When set, submit PATCHes this log instead of creating new rows. */
+  editingLogId?: string | null;
+  /** ISO date to attach to the log (defaults to today on the server). */
+  logDate?: string | null;
   themeMode?: ThemeMode;
   visible: boolean;
   onClose: () => void;
-  onLogged: () => Promise<void> | void;
+  onLogged: (log?: NutritionLogEntry | NutritionLogEntry[]) => Promise<void> | void;
+}
+
+function lightTap() {
+  try {
+    Vibration.vibrate(12);
+  } catch {
+    // ignore
+  }
 }
 
 function numeric(value: string | number | undefined): number {
@@ -86,9 +116,12 @@ function canLog(macros: MacroEstimate): boolean {
 
 export function FoodLoggingModal({
   accessToken,
-  clientId,
+  clientId = null,
   commonFoods = [],
   quickFoods = [],
+  initialMeal = null,
+  editingLogId = null,
+  logDate = null,
   themeMode = "dark",
   visible,
   onClose,
@@ -102,6 +135,7 @@ export function FoodLoggingModal({
   const [mealText, setMealText] = useState("");
   const [meal, setMeal] = useState<ParsedMeal | null>(null);
   const [recentMeals, setRecentMeals] = useState<ParsedMeal[]>([]);
+  const [savedMeals, setSavedMeals] = useState<NutritionSavedMeal[]>([]);
   const [parseError, setParseError] = useState<string | null>(null);
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
@@ -110,6 +144,8 @@ export function FoodLoggingModal({
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<NutritionFoodItem[]>([]);
   const [searching, setSearching] = useState(false);
+  const [portionFood, setPortionFood] = useState<NutritionFoodDetails | null>(null);
+  const [portionBusyId, setPortionBusyId] = useState<string | null>(null);
   const [quickName, setQuickName] = useState("");
   const [quickCalories, setQuickCalories] = useState("");
   const [quickProtein, setQuickProtein] = useState("");
@@ -119,6 +155,7 @@ export function FoodLoggingModal({
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const appliedInitialKey = useRef<string | null>(null);
   const recorder = useAudioRecorder(SPEECH_RECORDING_OPTIONS);
   const recorderState = useAudioRecorderState(recorder, 120);
 
@@ -126,11 +163,34 @@ export function FoodLoggingModal({
     setRecentMeals(await loadRecentParsedMeals(clientId));
   }, [clientId]);
 
+  const refreshSavedMeals = useCallback(async () => {
+    try {
+      const { meals } = await listSavedNutritionMeals(accessToken);
+      setSavedMeals(meals ?? []);
+    } catch {
+      setSavedMeals([]);
+    }
+  }, [accessToken]);
+
   useEffect(() => {
     if (visible) {
       void refreshRecentMeals();
+      void refreshSavedMeals();
+    } else {
+      appliedInitialKey.current = null;
     }
-  }, [refreshRecentMeals, visible]);
+  }, [refreshRecentMeals, refreshSavedMeals, visible]);
+
+  useEffect(() => {
+    if (!visible || !initialMeal) return;
+    const key = initialMeal.id;
+    if (appliedInitialKey.current === key) return;
+    appliedInitialKey.current = key;
+    setMeal(cloneMealForReuse(initialMeal));
+    setMealText(initialMeal.rawInput || initialMeal.name || "");
+    setMode("review");
+    setParseError(null);
+  }, [initialMeal, visible]);
 
   useEffect(() => {
     if (!visible || mode !== "search") return;
@@ -161,6 +221,8 @@ export function FoodLoggingModal({
     setSavedNotice(null);
     setSearchQuery("");
     setSearchResults([]);
+    setPortionFood(null);
+    setPortionBusyId(null);
     setQuickName("");
     setQuickCalories("");
     setQuickProtein("");
@@ -359,7 +421,44 @@ export function FoodLoggingModal({
     setMode("review");
     setSearchQuery("");
     setSearchResults([]);
+    setPortionFood(null);
     setParseError(null);
+  };
+
+  const addDetailsToReview = (details: NutritionFoodDetails, portion: { label: string; gram_weight: number }) => {
+    const nextMeal = buildMealFromFoodDetails(details, portion);
+    const nextItem = nextMeal.items[0];
+    setMeal((current) => {
+      if (!current) return nextMeal;
+      return withMealTotals({
+        ...current,
+        name: current.name || nextMeal.name,
+        items: [...current.items, nextItem],
+      });
+    });
+    setMode("review");
+    setSearchQuery("");
+    setSearchResults([]);
+    setPortionFood(null);
+    setParseError(null);
+  };
+
+  const pickSearchFood = async (food: NutritionFoodItem) => {
+    setPortionBusyId(food.id);
+    setParseError(null);
+    try {
+      const { food: details } = await getNutritionFoodDetails(accessToken, food.id);
+      if (details.portions && details.portions.length > 0) {
+        setPortionFood(details);
+        setMode("portion");
+      } else {
+        addFoodToReview(details);
+      }
+    } catch {
+      addFoodToReview(food);
+    } finally {
+      setPortionBusyId(null);
+    }
   };
 
   const submitMeal = async (mealToSubmit: ParsedMeal | null = meal) => {
@@ -371,10 +470,26 @@ export function FoodLoggingModal({
     setSubmitting(true);
     setParseError(null);
     try {
-      await logClientNutrition(accessToken, toNutritionLogInput(finalMeal));
+      const payloads = toNutritionLogInputs(finalMeal, logDate ? { date: logDate } : undefined);
+      if (editingLogId) {
+        const { log } = await updateClientNutritionLog(accessToken, editingLogId, payloads[0]);
+        let extras: NutritionLogEntry[] = [];
+        if (payloads.length > 1) {
+          const { logs } = await logClientNutritionBatch(accessToken, payloads.slice(1));
+          extras = logs;
+        }
+        const nextRecent = await saveRecentParsedMeal(finalMeal, clientId);
+        setRecentMeals(nextRecent);
+        lightTap();
+        await onLogged(extras.length ? [log, ...extras] : log);
+        close();
+        return;
+      }
+      const { logs: logged } = await logClientNutritionBatch(accessToken, payloads);
       const nextRecent = await saveRecentParsedMeal(finalMeal, clientId);
       setRecentMeals(nextRecent);
-      await onLogged();
+      lightTap();
+      await onLogged(logged.length === 1 ? logged[0] : logged);
       close();
     } catch {
       setParseError("Could not add this meal right now.");
@@ -385,9 +500,17 @@ export function FoodLoggingModal({
 
   const saveMealOnly = async () => {
     if (!meal || !meal.items.length) return;
-    const nextRecent = await saveRecentParsedMeal(meal, clientId);
-    setRecentMeals(nextRecent);
-    setSavedNotice("Saved as meal.");
+    try {
+      await createSavedNutritionMeal(accessToken, savedMealPayloadFromParsed(meal));
+      const nextRecent = await saveRecentParsedMeal(meal, clientId);
+      setRecentMeals(nextRecent);
+      await refreshSavedMeals();
+      setSavedNotice("Saved as meal.");
+    } catch {
+      const nextRecent = await saveRecentParsedMeal(meal, clientId);
+      setRecentMeals(nextRecent);
+      setSavedNotice("Saved on this device.");
+    }
   };
 
   const submitQuickAdd = async () => {
@@ -420,6 +543,22 @@ export function FoodLoggingModal({
     setParseError(null);
   };
 
+  const reuseSavedMeal = (saved: NutritionSavedMeal) => {
+    setMeal(buildMealFromSavedMeal(saved));
+    setMealText(saved.name || "");
+    setMode("review");
+    setParseError(null);
+    void touchSavedNutritionMeal(accessToken, saved.id).catch(() => undefined);
+  };
+
+  const todayLocal = (() => {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  })();
+  const addLogLabel = !logDate || logDate === todayLocal ? "Add to today" : "Add to this day";
   const displayedSearchResults = searchQuery.trim()
     ? searchResults
     : [...quickFoods, ...commonFoods].slice(0, 8);
@@ -510,7 +649,22 @@ export function FoodLoggingModal({
                 </View>
 
                 <Notice error={parseError} styles={s} text={voiceNotice} themeMode={themeMode} />
+                {parsing || photoBusy || isTranscribing ? (
+                  <View style={s.skeletonBlock}>
+                    <ActivityIndicator color={c.primary} size="small" />
+                    <Text style={s.skeletonText}>
+                      {isTranscribing
+                        ? "Transcribing…"
+                        : photoBusy
+                          ? "Reading your photo…"
+                          : "Parsing meal…"}
+                    </Text>
+                    <View style={s.skeletonLine} />
+                    <View style={[s.skeletonLine, s.skeletonLineShort]} />
+                  </View>
+                ) : null}
                 <RecentMeals meals={recentMeals} onPick={reuseMeal} styles={s} />
+                <SavedMeals meals={savedMeals} onPick={reuseSavedMeal} styles={s} />
               </>
             ) : null}
 
@@ -530,16 +684,58 @@ export function FoodLoggingModal({
                 </View>
                 {searching ? <ActivityIndicator color={c.primary} size="small" /> : null}
                 {displayedSearchResults.map((food) => (
-                  <Pressable key={`food-${food.id}`} onPress={() => addFoodToReview(food)} style={s.foodResult}>
+                  <Pressable
+                    disabled={portionBusyId === food.id}
+                    key={`food-${food.id}`}
+                    onPress={() => void pickSearchFood(food)}
+                    style={s.foodResult}
+                  >
                     <View style={s.foodResultText}>
                       <Text numberOfLines={1} style={s.foodName}>{food.name}</Text>
                       <Text numberOfLines={1} style={s.foodMeta}>
                         {[food.brand, food.serving_size_label].filter(Boolean).join(" · ") || "Common food"}
                       </Text>
                     </View>
-                    <Text style={s.foodCals}>{roundMacro(food.kcal_per_serving)} cal</Text>
+                    {portionBusyId === food.id ? (
+                      <ActivityIndicator color={c.primary} size="small" />
+                    ) : (
+                      <Text style={s.foodCals}>{roundMacro(food.kcal_per_serving)} cal</Text>
+                    )}
                   </Pressable>
                 ))}
+              </View>
+            ) : null}
+
+            {mode === "portion" && portionFood ? (
+              <View style={s.modePanel}>
+                <ModeHeader
+                  onBack={() => {
+                    setPortionFood(null);
+                    setMode("search");
+                  }}
+                  styles={s}
+                  themeMode={themeMode}
+                  title="Choose portion"
+                />
+                <Text style={s.portionFoodName}>{portionFood.name}</Text>
+                {portionFood.brand ? <Text style={s.foodMeta}>{portionFood.brand}</Text> : null}
+                <View style={s.portionChipWrap}>
+                  {(portionFood.portions ?? []).map((portion) => (
+                    <Pressable
+                      key={`${portion.label}-${portion.gram_weight}`}
+                      onPress={() => addDetailsToReview(portionFood, portion)}
+                      style={s.portionChip}
+                    >
+                      <Text style={s.portionChipTitle}>{portion.label}</Text>
+                      <Text style={s.portionChipMeta}>
+                        {roundMacro(
+                          buildMealFromFoodDetails(portionFood, portion).totalMacros.calories,
+                        )}{" "}
+                        cal
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
               </View>
             ) : null}
 
@@ -560,7 +756,7 @@ export function FoodLoggingModal({
                   <MacroDraftInput label="Fat" onChange={setQuickFat} placeholderColor={c.textMuted} styles={s} value={quickFat} />
                 </View>
                 <Pressable disabled={submitting} onPress={() => void submitQuickAdd()} style={[s.primaryBtn, submitting ? s.btnDisabled : null]}>
-                  {submitting ? <ActivityIndicator color={c.surface} size="small" /> : <Text style={s.primaryBtnText}>Add to today</Text>}
+                  {submitting ? <ActivityIndicator color={c.surface} size="small" /> : <Text style={s.primaryBtnText}>{addLogLabel}</Text>}
                 </Pressable>
                 <Pressable onPress={reviewQuickAdd} style={s.secondaryBtn}>
                   <Ionicons color={c.primary} name="create-outline" size={16} />
@@ -581,16 +777,23 @@ export function FoodLoggingModal({
                   value={meal.name || ""}
                 />
 
-                {meal.items.map((item) => (
-                  <EditableFoodRow
-                    item={item}
-                    key={item.id}
-                    onChange={(patch) => setMeal((current) => (current ? updateMealItem(current, item.id, patch) : current))}
-                    onDelete={() => setMeal((current) => (current ? removeMealItem(current, item.id) : current))}
-                    styles={s}
-                    themeMode={themeMode}
-                  />
-                ))}
+                {[...meal.items]
+                  .sort((a, b) => {
+                    const rank = (confidence: ParsedFoodItem["confidence"]) =>
+                      confidence === "low" ? 0 : confidence === "medium" ? 1 : 2;
+                    return rank(a.confidence) - rank(b.confidence);
+                  })
+                  .map((item) => (
+                    <EditableFoodRow
+                      compact={item.confidence === "high"}
+                      item={item}
+                      key={item.id}
+                      onChange={(patch) => setMeal((current) => (current ? updateMealItem(current, item.id, patch) : current))}
+                      onDelete={() => setMeal((current) => (current ? removeMealItem(current, item.id) : current))}
+                      styles={s}
+                      themeMode={themeMode}
+                    />
+                  ))}
 
                 <Pressable onPress={() => setMode("search")} style={s.addItemBtn}>
                   <Ionicons color={c.primary} name="add-circle-outline" size={17} />
@@ -605,12 +808,18 @@ export function FoodLoggingModal({
                 <Notice error={parseError} styles={s} text={savedNotice} themeMode={themeMode} />
 
                 <Pressable disabled={submitting} onPress={() => void submitMeal()} style={[s.primaryBtn, submitting ? s.btnDisabled : null]}>
-                  {submitting ? <ActivityIndicator color={c.surface} size="small" /> : <Text style={s.primaryBtnText}>Add to today</Text>}
+                  {submitting ? (
+                    <ActivityIndicator color={c.surface} size="small" />
+                  ) : (
+                    <Text style={s.primaryBtnText}>{editingLogId ? "Save changes" : addLogLabel}</Text>
+                  )}
                 </Pressable>
-                <Pressable onPress={() => void saveMealOnly()} style={s.secondaryBtn}>
-                  <Ionicons color={c.primary} name="bookmark-outline" size={16} />
-                  <Text style={s.secondaryBtnText}>Save as meal</Text>
-                </Pressable>
+                {!editingLogId ? (
+                  <Pressable onPress={() => void saveMealOnly()} style={s.secondaryBtn}>
+                    <Ionicons color={c.primary} name="bookmark-outline" size={16} />
+                    <Text style={s.secondaryBtnText}>Save as meal</Text>
+                  </Pressable>
+                ) : null}
               </View>
             ) : null}
           </ScrollView>
@@ -687,9 +896,48 @@ function RecentMeals({
       <Text style={styles.recentTitle}>Recent meals</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.recentRow}>
         {meals.map((meal) => (
-          <Pressable key={meal.id} onPress={() => onPick(meal)} style={styles.recentChip}>
+          <Pressable
+            accessibilityLabel={`Reuse ${meal.name || "recent meal"}`}
+            accessibilityRole="button"
+            key={meal.id}
+            onPress={() => onPick(meal)}
+            style={styles.recentChip}
+          >
             <Text numberOfLines={1} style={styles.recentChipTitle}>{meal.name || "Saved meal"}</Text>
             <Text numberOfLines={1} style={styles.recentChipMeta}>{roundMacro(meal.totalMacros.calories)} cal · {roundMacro(meal.totalMacros.protein)}g p</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+    </View>
+  );
+}
+
+function SavedMeals({
+  meals,
+  onPick,
+  styles,
+}: {
+  meals: NutritionSavedMeal[];
+  onPick: (meal: NutritionSavedMeal) => void;
+  styles: ReturnType<typeof createStyles>;
+}) {
+  if (!meals.length) return null;
+  return (
+    <View style={styles.recentBlock}>
+      <Text style={styles.recentTitle}>Saved meals</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.recentRow}>
+        {meals.map((meal) => (
+          <Pressable
+            accessibilityLabel={`Reuse saved meal ${meal.name}`}
+            accessibilityRole="button"
+            key={meal.id}
+            onPress={() => onPick(meal)}
+            style={styles.recentChip}
+          >
+            <Text numberOfLines={1} style={styles.recentChipTitle}>{meal.name}</Text>
+            <Text numberOfLines={1} style={styles.recentChipMeta}>
+              {roundMacro(meal.total_calories)} cal · {roundMacro(meal.total_protein_g)}g p
+            </Text>
           </Pressable>
         ))}
       </ScrollView>
@@ -747,13 +995,34 @@ function MacroDraftInput({
   );
 }
 
+function portionStep(item: ParsedFoodItem): number {
+  const unit = item.unit.trim().toLowerCase();
+  if (unit === "g" || unit === "gram" || unit === "grams" || unit.startsWith("g ")) {
+    if (item.amount >= 100) return 25;
+    if (item.amount >= 20) return 10;
+    return 5;
+  }
+  if (unit === "ml" || unit === "oz" || unit.includes("cup") || unit.includes("tbsp") || unit.includes("tsp")) {
+    return 0.5;
+  }
+  return 1;
+}
+
+function nudgeAmount(item: ParsedFoodItem, direction: 1 | -1): number {
+  const step = portionStep(item);
+  const next = Math.max(0, Math.round((item.amount + direction * step) * 10) / 10);
+  return next;
+}
+
 function EditableFoodRow({
+  compact = false,
   item,
   onChange,
   onDelete,
   styles,
   themeMode,
 }: {
+  compact?: boolean;
   item: ParsedFoodItem;
   onChange: (patch: Partial<ParsedFoodItem>) => void;
   onDelete: () => void;
@@ -762,8 +1031,75 @@ function EditableFoodRow({
 }) {
   const theme = getTheme(themeMode);
   const c = theme.colors;
+  const [showMacros, setShowMacros] = useState(item.confidence === "low");
+  const [editingDetails, setEditingDetails] = useState(!compact || item.confidence === "low");
+
+  useEffect(() => {
+    if (item.confidence === "low") {
+      setEditingDetails(true);
+      setShowMacros(true);
+    }
+  }, [item.confidence]);
+
+  const applyAmount = (nextAmount: number) => {
+    onChange(patchItemAmount(item, nextAmount));
+  };
+
+  const portionControls = (
+    <View style={styles.portionStepper}>
+      <Pressable
+        accessibilityLabel="Decrease portion"
+        accessibilityRole="button"
+        hitSlop={8}
+        onPress={() => applyAmount(nudgeAmount(item, -1))}
+        style={styles.stepperBtn}
+      >
+        <Ionicons color={c.textPrimary} name="remove" size={18} />
+      </Pressable>
+      <View style={styles.stepperCenter}>
+        <TextInput
+          accessibilityLabel="Portion amount"
+          keyboardType="decimal-pad"
+          onChangeText={(value) => applyAmount(numeric(value))}
+          style={styles.stepperAmount}
+          value={formatAmount(item.amount)}
+        />
+        <Text style={styles.stepperUnit}>{item.unit || "serving"}</Text>
+      </View>
+      <Pressable
+        accessibilityLabel="Increase portion"
+        accessibilityRole="button"
+        hitSlop={8}
+        onPress={() => applyAmount(nudgeAmount(item, 1))}
+        style={styles.stepperBtn}
+      >
+        <Ionicons color={c.textPrimary} name="add" size={18} />
+      </Pressable>
+    </View>
+  );
+
+  if (!editingDetails) {
+    return (
+      <View style={[styles.foodRow, styles.foodRowCompact, item.confidence === "low" ? styles.foodRowLow : null]}>
+        <Pressable onPress={() => setEditingDetails(true)} style={styles.foodRowHead}>
+          <Text numberOfLines={1} style={styles.foodNameInput}>{item.name}</Text>
+          <View style={styles.foodRowActions}>
+            <View style={[styles.confidencePill, styles.confidenceHigh]}>
+              <Text style={styles.confidenceText}>{item.confidence}</Text>
+            </View>
+            <Pressable accessibilityLabel="Delete food" hitSlop={10} onPress={onDelete}>
+              <Ionicons color={c.textMuted} name="trash-outline" size={18} />
+            </Pressable>
+          </View>
+        </Pressable>
+        {portionControls}
+        <Text style={styles.compactMacroText}>{formatMacroSummary(item.macros)}</Text>
+      </View>
+    );
+  }
+
   return (
-    <View style={styles.foodRow}>
+    <View style={[styles.foodRow, item.confidence === "low" ? styles.foodRowLow : null]}>
       <View style={styles.foodRowHead}>
         <TextInput
           onChangeText={(value) => onChange({ name: value })}
@@ -776,70 +1112,90 @@ function EditableFoodRow({
           <View style={[styles.confidencePill, item.confidence === "low" ? styles.confidenceLow : item.confidence === "high" ? styles.confidenceHigh : null]}>
             <Text style={styles.confidenceText}>{item.confidence}</Text>
           </View>
-          <Pressable hitSlop={10} onPress={onDelete}>
+          <Pressable accessibilityLabel="Delete food" hitSlop={10} onPress={onDelete}>
             <Ionicons color={c.textMuted} name="trash-outline" size={18} />
           </Pressable>
         </View>
       </View>
       {item.brand ? <Text style={styles.brandText}>{item.brand}</Text> : null}
-      <View style={styles.amountRow}>
-        <View style={styles.amountCell}>
-          <Text style={styles.fieldLabel}>Amount</Text>
-          <TextInput
-            keyboardType="decimal-pad"
-            onChangeText={(value) => onChange({ amount: numeric(value) })}
-            placeholder="1"
-            placeholderTextColor={c.textMuted}
-            style={styles.smallInput}
-            value={formatAmount(item.amount)}
-          />
-        </View>
-        <View style={styles.unitCell}>
-          <Text style={styles.fieldLabel}>Unit</Text>
-          <TextInput
-            onChangeText={(value) => onChange({ unit: value })}
-            placeholder="serving"
-            placeholderTextColor={c.textMuted}
-            style={styles.smallInput}
-            value={item.unit}
-          />
-        </View>
-      </View>
-      <View style={styles.macroInputRow}>
-        <MacroEditInput
-          label="Cal"
-          onChange={(value) => onChange({ macros: { ...item.macros, calories: roundMacro(value) } })}
-          placeholderColor={c.textMuted}
-          styles={styles}
-          value={item.macros.calories}
-        />
-        <MacroEditInput
-          label="Protein"
-          onChange={(value) => onChange({ macros: { ...item.macros, protein: roundMacro(value) } })}
-          placeholderColor={c.textMuted}
-          styles={styles}
-          value={item.macros.protein}
-        />
-        <MacroEditInput
-          label="Carbs"
-          onChange={(value) => onChange({ macros: { ...item.macros, carbs: roundMacro(value) } })}
-          placeholderColor={c.textMuted}
-          styles={styles}
-          value={item.macros.carbs}
-        />
-        <MacroEditInput
-          label="Fat"
-          onChange={(value) => onChange({ macros: { ...item.macros, fat: roundMacro(value) } })}
-          placeholderColor={c.textMuted}
-          styles={styles}
-          value={item.macros.fat}
+
+      <Text style={styles.fieldLabel}>Portion</Text>
+      {portionControls}
+
+      <View style={styles.unitEditRow}>
+        <Text style={styles.fieldLabel}>Unit</Text>
+        <TextInput
+          onChangeText={(value) => onChange({ unit: value })}
+          placeholder="serving"
+          placeholderTextColor={c.textMuted}
+          style={styles.unitEditInput}
+          value={item.unit}
         />
       </View>
+
+      <Text style={styles.compactMacroText}>{formatMacroSummary(item.macros)}</Text>
+
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => setShowMacros((v) => !v)}
+        style={styles.macrosToggle}
+      >
+        <Ionicons color={c.primary} name={showMacros ? "chevron-up" : "chevron-down"} size={16} />
+        <Text style={styles.macrosToggleText}>{showMacros ? "Hide macros" : "Adjust macros"}</Text>
+      </Pressable>
+
+      {showMacros ? (
+        <View style={styles.macroInputRow}>
+          <MacroEditInput
+            label="Cal"
+            onChange={(value) =>
+              onChange(patchItemMacros(item, { ...item.macros, calories: roundMacro(value) }))
+            }
+            placeholderColor={c.textMuted}
+            styles={styles}
+            value={item.macros.calories}
+          />
+          <MacroEditInput
+            label="Protein"
+            onChange={(value) =>
+              onChange(patchItemMacros(item, { ...item.macros, protein: roundMacro(value) }))
+            }
+            placeholderColor={c.textMuted}
+            styles={styles}
+            value={item.macros.protein}
+          />
+          <MacroEditInput
+            label="Carbs"
+            onChange={(value) =>
+              onChange(patchItemMacros(item, { ...item.macros, carbs: roundMacro(value) }))
+            }
+            placeholderColor={c.textMuted}
+            styles={styles}
+            value={item.macros.carbs}
+          />
+          <MacroEditInput
+            label="Fat"
+            onChange={(value) =>
+              onChange(patchItemMacros(item, { ...item.macros, fat: roundMacro(value) }))
+            }
+            placeholderColor={c.textMuted}
+            styles={styles}
+            value={item.macros.fat}
+          />
+        </View>
+      ) : null}
+
       {item.assumptions?.length ? (
         <View style={styles.assumptionRow}>
           <Ionicons color={c.warning} name="alert-circle-outline" size={14} />
           <Text style={styles.assumptionText}>{item.assumptions.join(" · ")}</Text>
         </View>
+      ) : null}
+
+      {compact && item.confidence === "high" ? (
+        <Pressable onPress={() => setEditingDetails(false)}>
+          <Text style={styles.collapseHint}>Collapse</Text>
+        </Pressable>
       ) : null}
     </View>
   );
@@ -1033,6 +1389,44 @@ const createStyles = (mode: ThemeMode) => {
       borderWidth: 1,
       borderColor: c.borderSoft,
     },
+    foodRowCompact: { gap: 4, paddingVertical: 10 },
+    foodRowLow: {
+      borderColor: isDark ? "rgba(232,152,144,0.45)" : "rgba(197,31,45,0.28)",
+      backgroundColor: isDark ? "rgba(232,152,144,0.08)" : "rgba(197,31,45,0.05)",
+    },
+    compactMacroText: { fontFamily: F.medium, fontSize: 12, color: c.textMuted },
+    skeletonBlock: {
+      borderRadius: 14,
+      padding: 14,
+      gap: 10,
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      alignItems: "flex-start",
+    },
+    skeletonText: { fontFamily: F.semiBold, fontSize: 13, color: c.textMuted },
+    skeletonLine: {
+      height: 10,
+      width: "100%",
+      borderRadius: 6,
+      backgroundColor: c.surfaceMuted,
+    },
+    skeletonLineShort: { width: "62%" },
+    portionFoodName: { fontFamily: F.bold, fontSize: 17, color: c.textPrimary },
+    portionChipWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    portionChip: {
+      minWidth: "47%",
+      flexGrow: 1,
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 11,
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      gap: 3,
+    },
+    portionChipTitle: { fontFamily: F.semiBold, fontSize: 13, color: c.textPrimary },
+    portionChipMeta: { fontFamily: F.medium, fontSize: 11, color: c.textMuted },
     foodRowHead: { flexDirection: "row", alignItems: "center", gap: 8 },
     foodNameInput: {
       flex: 1,
@@ -1060,6 +1454,54 @@ const createStyles = (mode: ThemeMode) => {
     amountCell: { flex: 1, gap: 4 },
     unitCell: { flex: 1.35, gap: 4 },
     fieldLabel: { fontFamily: F.bold, fontSize: 9, textTransform: "uppercase", color: c.textMuted },
+    portionStepper: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      borderRadius: 14,
+      paddingVertical: 8,
+      paddingHorizontal: 8,
+      backgroundColor: c.surfaceMuted,
+    },
+    stepperBtn: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.06)",
+    },
+    stepperCenter: { flex: 1, alignItems: "center", gap: 2 },
+    stepperAmount: {
+      minWidth: 64,
+      textAlign: "center",
+      fontFamily: F.black,
+      fontSize: 22,
+      color: c.textPrimary,
+      paddingVertical: 0,
+    },
+    stepperUnit: { fontFamily: F.semiBold, fontSize: 12, color: c.textMuted },
+    unitEditRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+    unitEditInput: {
+      flex: 1,
+      minHeight: 36,
+      borderRadius: 10,
+      backgroundColor: c.surfaceMuted,
+      color: c.textPrimary,
+      paddingHorizontal: 9,
+      paddingVertical: 7,
+      fontFamily: F.semiBold,
+      fontSize: 13,
+    },
+    macrosToggle: {
+      alignSelf: "flex-start",
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      paddingVertical: 4,
+    },
+    macrosToggleText: { fontFamily: F.bold, fontSize: 12, color: c.primary },
+    collapseHint: { fontFamily: F.semiBold, fontSize: 12, color: c.textMuted, textAlign: "center", paddingTop: 2 },
     smallInput: {
       minHeight: 38,
       borderRadius: 10,

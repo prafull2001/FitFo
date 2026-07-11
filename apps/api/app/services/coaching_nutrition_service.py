@@ -17,6 +17,7 @@ from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Mapping, Optional
 
 from app.services import coaching_plan_delivery, fdc_foods, fitfo_planner, meal_plan_ai
+from app.services import coaching_nutrition as nutrition_math
 from app.services.coaching_db import get_coaching_supabase
 from app.data.nutrition_staples import NUTRITION_STAPLES
 
@@ -35,6 +36,10 @@ _SLOT_TEMPLATES: Dict[int, List[str]] = {
     5: ["breakfast", "snack", "lunch", "snack", "dinner"],
     6: ["breakfast", "snack", "lunch", "snack", "dinner", "snack"],
 }
+
+
+def _today_iso() -> str:
+    return date.today().isoformat()
 
 
 def _client_by_id(client_id: str) -> Optional[Dict[str, Any]]:
@@ -140,6 +145,7 @@ def _compute_targets(client_id: str, client: Mapping[str, Any]) -> Optional[Dict
             )
             if remote:
                 targets = {
+                    **targets,
                     "calories": remote.get("calories"),
                     "protein_g": remote.get("protein_g"),
                     "carbs_g": remote.get("carbs_g"),
@@ -159,6 +165,17 @@ def _compute_targets(client_id: str, client: Mapping[str, Any]) -> Optional[Dict
         "water_oz": _as_int(targets.get("water_oz")) or 64,
         "steps": _DEFAULT_STEPS,
         "meals_per_day": meals_per_day,
+        "bmr": _as_int(targets.get("bmr")),
+        "maintenance_calories": _as_int(targets.get("maintenance_calories")),
+        "goal_tier": (
+            str(targets.get("goal_tier")).strip().lower()
+            if targets.get("goal_tier") in nutrition_math.VALID_GOAL_TIERS
+            else nutrition_math.infer_goal_tier(
+                target_calories=targets.get("calories"),
+                maintenance_calories=targets.get("maintenance_calories"),
+            )
+        ),
+        "source": str(targets.get("source") or "auto"),
     }
 
 
@@ -192,6 +209,10 @@ def ensure_targets(client_id: str, *, client: Optional[Mapping[str, Any]] = None
         "water_oz": computed["water_oz"],
         "steps": computed["steps"],
         "meals_per_day": computed["meals_per_day"],
+        "bmr": computed.get("bmr"),
+        "maintenance_calories": computed.get("maintenance_calories"),
+        "goal_tier": computed.get("goal_tier"),
+        "source": computed.get("source") or "auto",
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     try:
@@ -298,6 +319,7 @@ def _recent_foods(client_id: str, *, limit: int = 12) -> List[Dict[str, Any]]:
             {
                 "id": key,
                 "name": label,
+                "kcal_per_serving": row.get("calories"),
                 "calories": row.get("calories"),
                 "protein_g": row.get("protein_g"),
                 "carbs_g": row.get("carbs_g"),
@@ -390,22 +412,245 @@ def get_food_details(food_id: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-def update_targets(client_id: str, patch: Mapping[str, Any]) -> Dict[str, Any]:
+def update_targets(
+    client_id: str,
+    patch: Mapping[str, Any],
+    *,
+    source: Optional[str] = None,
+) -> Dict[str, Any]:
     existing = ensure_targets(client_id) or {}
     payload: Dict[str, Any] = {
         "client_id": client_id,
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
-    for key in ("calories", "protein_g", "carbs_g", "fat_g", "water_oz", "steps", "meals_per_day"):
+    for key in ("calories", "protein_g", "carbs_g", "fat_g", "water_oz", "steps", "meals_per_day", "maintenance_calories", "bmr"):
         if key in patch and patch[key] is not None:
             value = _as_int(patch[key])
             if value is not None and value >= 0:
                 payload[key] = value
-    merged = {**existing, **payload}
+
+    tier_raw = patch.get("goal_tier")
+    tier = str(tier_raw).strip().lower() if tier_raw is not None else None
+    if tier in nutrition_math.VALID_GOAL_TIERS:
+        payload["goal_tier"] = tier
+        # Recompute macros from maintenance when the coach/client picks a tier
+        # without sending explicit calorie numbers.
+        if "calories" not in patch or patch.get("calories") is None:
+            maintenance = _as_int(payload.get("maintenance_calories")) or _as_int(
+                existing.get("maintenance_calories")
+            )
+            if maintenance:
+                protein = (
+                    _as_int(payload.get("protein_g"))
+                    or _as_int(existing.get("protein_g"))
+                    or 150
+                )
+                weight_lbs = _weight_lbs_for_client(client_id) or 170.0
+                calories = nutrition_math._round_to_25(
+                    maintenance + nutrition_math.TIER_CALORIE_DELTA[tier]
+                )
+                macros = nutrition_math.macros_for_calorie_target(calories, protein, weight_lbs)
+                for key, value in macros.items():
+                    if key not in patch or patch.get(key) is None:
+                        payload[key] = value
+
+    resolved_source = source or patch.get("source")
+    if resolved_source in {"auto", "manual", "coach"}:
+        payload["source"] = resolved_source
+    elif any(
+        key in patch and patch[key] is not None
+        for key in ("calories", "protein_g", "carbs_g", "fat_g", "goal_tier")
+    ):
+        payload["source"] = "manual"
+
+    # Drop None values so upsert doesn't wipe columns with null.
+    clean = {k: v for k, v in payload.items() if v is not None}
+    merged = {**{k: v for k, v in existing.items() if k != "meal_plan"}, **clean}
+    # Keep meal_plan intact on target edits.
+    if "meal_plan" in existing:
+        merged["meal_plan"] = existing["meal_plan"]
     res = get_coaching_supabase().table("coaching_nutrition_targets").upsert(
         merged, on_conflict="client_id"
     ).execute()
     return res.data[0] if res.data else merged
+
+
+def _weight_lbs_for_client(client_id: str) -> Optional[float]:
+    intake = _latest_intake_row(client_id)
+    if not intake:
+        return None
+    try:
+        weight = float(intake.get("weight_lbs"))
+        return weight if weight > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _as_str_list(value: Any) -> List[str]:
+    if isinstance(value, list):
+        return [str(x).strip() for x in value if str(x).strip()]
+    if isinstance(value, str) and value.strip():
+        return [value.strip()]
+    return []
+
+
+def _serialize_client_targets(targets: Mapping[str, Any]) -> Dict[str, Any]:
+    goal_tier = str(targets.get("goal_tier") or "").strip().lower()
+    if goal_tier not in nutrition_math.VALID_GOAL_TIERS:
+        goal_tier = nutrition_math.infer_goal_tier(
+            target_calories=targets.get("calories"),
+            maintenance_calories=targets.get("maintenance_calories"),
+        )
+    return {
+        "calories": targets.get("calories"),
+        "protein_g": targets.get("protein_g"),
+        "carbs_g": targets.get("carbs_g"),
+        "fat_g": targets.get("fat_g"),
+        "water_oz": targets.get("water_oz"),
+        "steps": targets.get("steps"),
+        "meals_per_day": targets.get("meals_per_day"),
+        "goal_tier": goal_tier,
+        "maintenance_calories": targets.get("maintenance_calories"),
+        "bmr": targets.get("bmr"),
+        "source": targets.get("source"),
+    }
+
+
+def _recommended_targets_for_row(
+    targets: Mapping[str, Any],
+    *,
+    client_id: str,
+) -> Optional[Dict[str, Any]]:
+    maintenance = _as_int(targets.get("maintenance_calories"))
+    if not maintenance:
+        calories = _as_int(targets.get("calories"))
+        tier = str(targets.get("goal_tier") or "").strip().lower()
+        if calories and tier in nutrition_math.VALID_GOAL_TIERS:
+            maintenance = calories - nutrition_math.TIER_CALORIE_DELTA[tier]
+        elif calories:
+            # Assume current target is near maintain when we lack an anchor.
+            maintenance = calories
+    protein = _as_int(targets.get("protein_g")) or 150
+    if not maintenance:
+        return None
+    return nutrition_math.recommended_tier_targets(
+        maintenance_calories=maintenance,
+        protein_g=protein,
+        water_oz=_as_int(targets.get("water_oz")) or 64,
+        steps=_as_int(targets.get("steps")) or _DEFAULT_STEPS,
+        weight_lbs=_weight_lbs_for_client(client_id) or 170.0,
+        bmr=_as_int(targets.get("bmr")),
+    )
+
+
+def _diet_constraints_from_intake(intake_row: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+    if not intake_row:
+        return {
+            "allergies": [],
+            "allergy_notes": None,
+            "dietary_restrictions": [],
+            "diet_notes": None,
+            "foods_avoid": None,
+            "medical_conditions": [],
+            "medical_notes": None,
+            "supplements": [],
+            "supplement_notes": None,
+            "sex": None,
+            "age": None,
+            "height_in": None,
+            "weight_lbs": None,
+            "primary_goal": None,
+        }
+    extra = intake_row.get("extra") if isinstance(intake_row.get("extra"), dict) else {}
+    dietary = _as_str_list(extra.get("dietary_restrictions"))
+    if not dietary:
+        dietary = _as_str_list(intake_row.get("food_restrictions"))
+    return {
+        "allergies": _as_str_list(extra.get("allergies") or intake_row.get("food_allergies")),
+        "allergy_notes": (str(extra.get("allergy_notes")).strip() or None)
+        if extra.get("allergy_notes")
+        else None,
+        "dietary_restrictions": dietary,
+        "diet_notes": (str(extra.get("diet_notes")).strip() or None)
+        if extra.get("diet_notes")
+        else None,
+        "foods_avoid": (str(extra.get("foods_avoid")).strip() or None)
+        if extra.get("foods_avoid")
+        else (str(intake_row.get("food_dislikes")).strip() or None)
+        if intake_row.get("food_dislikes")
+        else None,
+        "medical_conditions": _as_str_list(
+            extra.get("medical_conditions") or intake_row.get("chronic_conditions")
+        ),
+        "medical_notes": (str(extra.get("medical_notes")).strip() or None)
+        if extra.get("medical_notes")
+        else None,
+        "supplements": _as_str_list(extra.get("supplements") or intake_row.get("supplements")),
+        "supplement_notes": (str(extra.get("supplement_notes")).strip() or None)
+        if extra.get("supplement_notes")
+        else None,
+        "sex": intake_row.get("sex"),
+        "age": _as_int(intake_row.get("age")),
+        "height_in": _as_int(intake_row.get("height_in"))
+        if intake_row.get("height_in") is not None
+        else None,
+        "weight_lbs": _safe_float(intake_row.get("weight_lbs")),
+        "primary_goal": intake_row.get("primary_goal"),
+    }
+
+
+def _safe_float(value: Any) -> Optional[float]:
+    try:
+        n = float(value)
+        return n if n > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def get_client_diet(client_id: str) -> Dict[str, Any]:
+    """Coach-facing diet read model for ClientDietPanel."""
+    client = _client_by_id(client_id)
+    if not client:
+        raise LookupError("client_not_found")
+    targets = ensure_targets(client_id, client=client) or {}
+    maintenance = _as_int(targets.get("maintenance_calories"))
+    goal_tier = str(targets.get("goal_tier") or "").strip().lower()
+    if goal_tier not in nutrition_math.VALID_GOAL_TIERS:
+        goal_tier = nutrition_math.infer_goal_tier(
+            target_calories=targets.get("calories"),
+            maintenance_calories=maintenance,
+        )
+    source = str(targets.get("source") or "auto")
+    if source not in {"auto", "manual", "coach"}:
+        source = "auto"
+    return {
+        "client_id": client_id,
+        "targets": {
+            "calories": targets.get("calories"),
+            "protein_g": targets.get("protein_g"),
+            "carbs_g": targets.get("carbs_g"),
+            "fat_g": targets.get("fat_g"),
+            "water_oz": targets.get("water_oz"),
+            "steps": targets.get("steps"),
+            "meals_per_day": targets.get("meals_per_day"),
+        },
+        "goal_tier": goal_tier,
+        "maintenance_calories": maintenance,
+        "bmr": _as_int(targets.get("bmr")),
+        "cut_calories": (maintenance - 500) if maintenance else None,
+        "bulk_calories": (maintenance + 500) if maintenance else None,
+        "source": source,
+        "constraints": _diet_constraints_from_intake(_latest_intake_row(client_id)),
+    }
+
+
+def update_client_diet(client_id: str, patch: Mapping[str, Any]) -> Dict[str, Any]:
+    """Coach-facing diet write — tier switch or explicit macro override."""
+    client = _client_by_id(client_id)
+    if not client:
+        raise LookupError("client_not_found")
+    update_targets(client_id, patch, source="coach")
+    return get_client_diet(client_id)
 
 
 def add_water(client_id: str, *, glasses_delta: int = 1, on_date: Optional[str] = None) -> Dict[str, int]:
@@ -431,20 +676,37 @@ def sync_steps(
     source: str = "apple_health",
     on_date: Optional[str] = None,
 ) -> Dict[str, Any]:
+    """Persist daily steps with a max-wins merge.
+
+    Steps are a cumulative day counter. Taking ``max(existing, incoming)``
+    prevents a late/partial HealthKit sync from wiping a higher manual (or
+    earlier Health) total.
+    """
     the_date = on_date or _today_iso()
-    safe_steps = max(0, int(steps))
-    safe_source = source if source in {"manual", "apple_health", "google_fit"} else "manual"
+    incoming = max(0, int(steps))
+    incoming_source = source if source in {"manual", "apple_health", "google_fit"} else "manual"
+    existing = _steps_for_date(client_id, the_date)
+    existing_steps = int(existing.get("steps") or 0)
+    if incoming > existing_steps:
+        final_steps = incoming
+        final_source = incoming_source
+    elif existing_steps > 0:
+        final_steps = existing_steps
+        final_source = existing.get("source") or incoming_source
+    else:
+        final_steps = incoming
+        final_source = incoming_source
     get_coaching_supabase().table("coaching_steps_logs").upsert(
         {
             "client_id": client_id,
             "date": the_date,
-            "steps": safe_steps,
-            "source": safe_source,
+            "steps": final_steps,
+            "source": final_source,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         },
         on_conflict="client_id,date",
     ).execute()
-    return {"steps": safe_steps, "source": safe_source}
+    return {"steps": final_steps, "source": final_source}
 
 
 def build_ai_context(client_id: str, *, on_date: Optional[str] = None) -> Dict[str, Any]:
@@ -478,7 +740,7 @@ def _logs_for_date(client_id: str, the_date: str) -> List[Dict[str, Any]]:
     return (
         get_coaching_supabase()
         .table("coaching_nutrition_logs")
-        .select("id, date, meal_name, meal_type, food_name, portion_g, portion_label, "
+        .select("id, date, meal_name, meal_type, food_id, food_name, portion_g, portion_label, "
                 "protein_g, carbs_g, fat_g, calories, notes, logged_at")
         .eq("client_id", client_id)
         .eq("date", the_date)
@@ -506,14 +768,10 @@ def get_client_nutrition(client_id: str, *, on_date: Optional[str] = None) -> Di
     return {
         "enabled": support in _MEAL_PLAN_OPT_INS or bool(targets.get("calories")),
         "wants_meal_plan": support in _MEAL_PLAN_OPT_INS,
-        "targets": {
-            "calories": targets.get("calories"),
-            "protein_g": targets.get("protein_g"),
-            "carbs_g": targets.get("carbs_g"),
-            "fat_g": targets.get("fat_g"),
-            "water_oz": targets.get("water_oz"),
-            "steps": targets.get("steps"),
-        } if targets else None,
+        "targets": _serialize_client_targets(targets) if targets else None,
+        "recommended_targets": _recommended_targets_for_row(targets, client_id=client_id)
+        if targets
+        else None,
         "meals_per_day": targets.get("meals_per_day"),
         "meal_plan": meal_plan,
         "recent_foods": _recent_foods(client_id),
@@ -532,6 +790,27 @@ def get_client_nutrition(client_id: str, *, on_date: Optional[str] = None) -> Di
 
 def log_meal(client_id: str, entry: Mapping[str, Any]) -> Dict[str, Any]:
     """Insert a food/meal log entry for the client."""
+    payload = _log_payload(client_id, entry)
+    res = get_coaching_supabase().table("coaching_nutrition_logs").insert(payload).execute()
+    if not res.data:
+        raise RuntimeError("Failed to save nutrition log")
+    return res.data[0]
+
+
+def log_meals_batch(client_id: str, entries: List[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    """Insert many log rows in one request (atomic at the PostgREST insert level)."""
+    if not entries:
+        return []
+    if len(entries) > 40:
+        raise ValueError("Too many log entries (max 40)")
+    payloads = [_log_payload(client_id, entry) for entry in entries]
+    res = get_coaching_supabase().table("coaching_nutrition_logs").insert(payloads).execute()
+    if not res.data:
+        raise RuntimeError("Failed to save nutrition logs")
+    return list(res.data)
+
+
+def _log_payload(client_id: str, entry: Mapping[str, Any]) -> Dict[str, Any]:
     payload: Dict[str, Any] = {
         "client_id": client_id,
         "date": str(entry.get("date") or _today_iso())[:10],
@@ -539,7 +818,13 @@ def log_meal(client_id: str, entry: Mapping[str, Any]) -> Dict[str, Any]:
     for key in ("meal_name", "meal_type", "food_id", "food_name", "portion_label", "notes"):
         value = entry.get(key)
         if value is not None and str(value).strip():
-            payload[key] = str(value).strip()[:200]
+            if key == "meal_type":
+                mt = str(value).strip().lower()
+                if mt not in {"breakfast", "lunch", "dinner", "snack"}:
+                    continue
+                payload[key] = mt
+            else:
+                payload[key] = str(value).strip()[:200]
     for key in ("protein_g", "carbs_g", "fat_g", "calories"):
         value = _as_int(entry.get(key))
         if value is not None:
@@ -550,11 +835,58 @@ def log_meal(client_id: str, entry: Mapping[str, Any]) -> Dict[str, Any]:
             payload["portion_g"] = max(0.0, float(portion_g))
         except (TypeError, ValueError):
             pass
+    return payload
 
-    res = get_coaching_supabase().table("coaching_nutrition_logs").insert(payload).execute()
-    if not res.data:
-        raise RuntimeError("Failed to save nutrition log")
-    return res.data[0]
+
+def update_log(client_id: str, log_id: str, patch: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """Patch one log row owned by the client."""
+    payload: Dict[str, Any] = {}
+    for key in ("meal_name", "meal_type", "food_id", "food_name", "portion_label", "notes", "date"):
+        if key in patch and patch[key] is not None:
+            value = str(patch[key]).strip()
+            if not value:
+                continue
+            if key == "meal_type":
+                mt = value.lower()
+                if mt not in {"breakfast", "lunch", "dinner", "snack"}:
+                    continue
+                payload[key] = mt
+            elif key == "date":
+                payload[key] = value[:10]
+            else:
+                payload[key] = value[:200]
+    for key in ("protein_g", "carbs_g", "fat_g", "calories"):
+        if key in patch and patch[key] is not None:
+            value = _as_int(patch[key])
+            if value is not None:
+                payload[key] = max(0, value)
+    if "portion_g" in patch and patch["portion_g"] is not None:
+        try:
+            payload["portion_g"] = max(0.0, float(patch["portion_g"]))
+        except (TypeError, ValueError):
+            pass
+    if not payload:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_nutrition_logs")
+            .select("*")
+            .eq("id", log_id)
+            .eq("client_id", client_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        return rows[0] if rows else None
+    res = (
+        get_coaching_supabase()
+        .table("coaching_nutrition_logs")
+        .update(payload)
+        .eq("id", log_id)
+        .eq("client_id", client_id)
+        .execute()
+    )
+    return res.data[0] if res.data else None
 
 
 def delete_log(client_id: str, log_id: str) -> bool:
@@ -568,6 +900,102 @@ def delete_log(client_id: str, log_id: str) -> bool:
         .execute()
     )
     return bool(res.data)
+
+
+def list_saved_meals(client_id: str, *, limit: int = 40) -> List[Dict[str, Any]]:
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_saved_meals")
+        .select(
+            "id, name, meal_type, items, total_calories, total_protein_g, "
+            "total_carbs_g, total_fat_g, use_count, last_used_at, created_at"
+        )
+        .eq("client_id", client_id)
+        .order("last_used_at", desc=True)
+        .limit(limit)
+        .execute()
+        .data
+        or []
+    )
+    return rows
+
+
+def save_meal(client_id: str, entry: Mapping[str, Any]) -> Dict[str, Any]:
+    """Persist a named meal bundle for reuse."""
+    name = str(entry.get("name") or "Saved meal").strip()[:120] or "Saved meal"
+    items = entry.get("items") if isinstance(entry.get("items"), list) else []
+    meal_type = entry.get("meal_type")
+    if meal_type not in {"breakfast", "lunch", "dinner", "snack"}:
+        meal_type = None
+    totals = {
+        "total_calories": _as_int(entry.get("total_calories")) or 0,
+        "total_protein_g": _as_int(entry.get("total_protein_g")) or 0,
+        "total_carbs_g": _as_int(entry.get("total_carbs_g")) or 0,
+        "total_fat_g": _as_int(entry.get("total_fat_g")) or 0,
+    }
+    if not any(totals.values()) and items:
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            totals["total_calories"] += _as_int(item.get("calories")) or 0
+            totals["total_protein_g"] += _as_int(item.get("protein_g")) or 0
+            totals["total_carbs_g"] += _as_int(item.get("carbs_g")) or 0
+            totals["total_fat_g"] += _as_int(item.get("fat_g")) or 0
+    payload = {
+        "client_id": client_id,
+        "name": name,
+        "meal_type": meal_type,
+        "items": items[:40],
+        **totals,
+        "last_used_at": datetime.now(timezone.utc).isoformat(),
+    }
+    res = get_coaching_supabase().table("coaching_saved_meals").insert(payload).execute()
+    if not res.data:
+        raise RuntimeError("Failed to save meal")
+    return res.data[0]
+
+
+def delete_saved_meal(client_id: str, meal_id: str) -> bool:
+    res = (
+        get_coaching_supabase()
+        .table("coaching_saved_meals")
+        .delete()
+        .eq("id", meal_id)
+        .eq("client_id", client_id)
+        .execute()
+    )
+    return bool(res.data)
+
+
+def touch_saved_meal(client_id: str, meal_id: str) -> Optional[Dict[str, Any]]:
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_saved_meals")
+        .select("id, use_count")
+        .eq("id", meal_id)
+        .eq("client_id", client_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not rows:
+        return None
+    use_count = int(rows[0].get("use_count") or 0) + 1
+    res = (
+        get_coaching_supabase()
+        .table("coaching_saved_meals")
+        .update(
+            {
+                "use_count": use_count,
+                "last_used_at": datetime.now(timezone.utc).isoformat(),
+            }
+        )
+        .eq("id", meal_id)
+        .eq("client_id", client_id)
+        .execute()
+    )
+    return res.data[0] if res.data else None
 
 
 def _slots_for(meals_per_day: int) -> List[str]:
