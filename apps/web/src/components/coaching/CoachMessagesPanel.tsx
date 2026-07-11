@@ -167,6 +167,7 @@ export function CoachMessagesPanel({
   onClientUnreadCleared,
   onOpenClientProgram,
   onOpenClientProfile,
+  onOpenClientCheckIns,
 }: {
   clients: CohortClient[];
   onAddClient?: () => void;
@@ -175,6 +176,7 @@ export function CoachMessagesPanel({
   onClientUnreadCleared?: (clientId: string) => void;
   onOpenClientProgram?: (clientId: string) => void;
   onOpenClientProfile?: (clientId: string) => void;
+  onOpenClientCheckIns?: (clientId: string) => void;
 }) {
   const [elements, setElements] = useState<WhopElementsHandle | null>(null);
   const [config, setConfig] = useState<CoachChatConfig | null>(null);
@@ -575,6 +577,11 @@ export function CoachMessagesPanel({
                 ? () => onOpenClientProfile(activeDirectClientId)
                 : undefined
             }
+            onOpenCheckIns={
+              onOpenClientCheckIns
+                ? () => onOpenClientCheckIns(activeDirectClientId)
+                : undefined
+            }
             onThreadOpened={clearClientUnread}
             onMessageActivity={bumpDirectMessageActivity}
             hasReminder={hasReminder(activeDirectClientId)}
@@ -703,6 +710,7 @@ function DirectClientChat({
   cohortClient = null,
   onOpenProgram,
   onOpenProfile,
+  onOpenCheckIns,
   onThreadOpened,
   onMessageActivity,
   hasReminder,
@@ -713,6 +721,7 @@ function DirectClientChat({
   cohortClient?: CohortClient | null;
   onOpenProgram?: () => void;
   onOpenProfile?: () => void;
+  onOpenCheckIns?: () => void;
   onThreadOpened?: (clientId: string) => void;
   onMessageActivity?: (clientId: string) => void;
   hasReminder: boolean;
@@ -1040,6 +1049,7 @@ function DirectClientChat({
         messages={messages}
         onOpenProgram={onOpenProgram}
         onOpenProfile={onOpenProfile}
+        onOpenCheckIns={onOpenCheckIns}
       />
     </div>
   );

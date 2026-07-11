@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -65,7 +65,6 @@ import {
 } from "../../lib/nutritionMealLogging";
 import { getTheme, type ThemeMode } from "../../theme";
 import { barcodeLookupQueries } from "../../lib/normalizeFoodBarcode";
-import { FoodBarcodeScanModal } from "./FoodBarcodeScanModal";
 import type {
   NutritionFoodDetails,
   NutritionFoodItem,
@@ -87,6 +86,13 @@ const MEAL_EXAMPLES = [
   "2 eggs, avocado toast, coffee",
   "Greek yogurt, banana, peanut butter",
 ];
+
+type FoodBarcodeScanModalComponent = ComponentType<{
+  visible: boolean;
+  onClose: () => void;
+  onScanned: (value: string) => void;
+  themeMode?: ThemeMode;
+}>;
 
 interface FoodLoggingModalProps {
   accessToken: string;
@@ -166,6 +172,8 @@ export function FoodLoggingModal({
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [barcodeScanVisible, setBarcodeScanVisible] = useState(false);
+  const [BarcodeScanModal, setBarcodeScanModal] =
+    useState<FoodBarcodeScanModalComponent | null>(null);
   const [barcodeBusy, setBarcodeBusy] = useState(false);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const appliedInitialKey = useRef<string | null>(null);
@@ -193,6 +201,19 @@ export function FoodLoggingModal({
       appliedInitialKey.current = null;
     }
   }, [refreshRecentMeals, refreshSavedMeals, visible]);
+
+  useEffect(() => {
+    if (!barcodeScanVisible || BarcodeScanModal) return;
+    void import("./FoodBarcodeScanModal")
+      .then((mod) => setBarcodeScanModal(() => mod.FoodBarcodeScanModal))
+      .catch(() => {
+        setBarcodeScanVisible(false);
+        Alert.alert(
+          "Barcode scanner unavailable",
+          "Camera scanning isn't available in this build yet. Try search or photo instead.",
+        );
+      });
+  }, [BarcodeScanModal, barcodeScanVisible]);
 
   useEffect(() => {
     if (!visible || !initialMeal) return;
@@ -944,12 +965,14 @@ export function FoodLoggingModal({
         </SafeAreaView>
       </KeyboardAvoidingView>
     </Modal>
-    <FoodBarcodeScanModal
-      onClose={() => setBarcodeScanVisible(false)}
-      onScanned={(value) => void lookupBarcode(value)}
-      themeMode={themeMode}
-      visible={barcodeScanVisible}
-    />
+    {BarcodeScanModal ? (
+      <BarcodeScanModal
+        onClose={() => setBarcodeScanVisible(false)}
+        onScanned={(value) => void lookupBarcode(value)}
+        themeMode={themeMode}
+        visible={barcodeScanVisible}
+      />
+    ) : null}
   </>
   );
 }
