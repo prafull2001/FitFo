@@ -123,7 +123,8 @@ export default function CoachSheet({
               </Pressable>
             </View>
 
-            <CoachChatView
+            <View style={styles.chatBody}>
+              <CoachChatView
               isActive={visible}
               workout={workout}
               messages={messages}
@@ -133,7 +134,8 @@ export default function CoachSheet({
               accessToken={accessToken}
               onOpenSuggestFeatures={onOpenSuggestFeatures}
               composerBottomInsetOverride={composerBottomInset}
-            />
+              />
+            </View>
           </View>
         </KeyboardAvoidingView>
       </View>
@@ -164,6 +166,12 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       maxHeight: "96%",
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: colors.borderSoft,
+      flexDirection: "column",
+      overflow: "hidden",
+    },
+    chatBody: {
+      flex: 1,
+      minHeight: 0,
     },
     handle: {
       alignSelf: "center",

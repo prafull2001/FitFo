@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { buildCoachQuickPrompts } from "./coachQuickPrompts";
+import {
+  buildCoachQuickPromptPool,
+  buildCoachQuickPrompts,
+  pickCoachQuickPrompts,
+} from "./coachQuickPrompts";
 import { hasPendingSetOnFocusExercise } from "./coachSetRecommendationIntent";
 import type { WorkoutContext } from "./chat";
 
-describe("buildCoachQuickPrompts", () => {
+describe("buildCoachQuickPromptPool", () => {
   it("prioritizes progression prompts when another set remains", () => {
     const workout = {
       current_exercise_index: 1,
@@ -18,16 +22,15 @@ describe("buildCoachQuickPrompts", () => {
     } satisfies WorkoutContext;
 
     expect(hasPendingSetOnFocusExercise(workout)).toBe(true);
-    const prompts = buildCoachQuickPrompts(workout);
+    const pool = buildCoachQuickPromptPool(workout);
 
-    expect(prompts).toHaveLength(3);
-    expect(prompts[0]?.label).toBe("Next weight");
-    expect(prompts[1]?.message).toContain("Bench Press set 3");
-    expect(prompts[2]?.label).toBe("Form cue");
+    expect(pool.length).toBeGreaterThanOrEqual(6);
+    expect(pool[0]?.label).toBe("Next weight");
+    expect(pool.some((prompt) => prompt.label === "Rest time")).toBe(true);
   });
 
   it("switches to next-lift prompts after the final set on an exercise", () => {
-    const prompts = buildCoachQuickPrompts({
+    const pool = buildCoachQuickPromptPool({
       current_exercise_index: 2,
       current_exercise_name: "Incline Press",
       current_set_number: 1,
@@ -41,13 +44,14 @@ describe("buildCoachQuickPrompts", () => {
       workout_complete: false,
     } satisfies WorkoutContext);
 
-    expect(prompts[0]?.label).toBe("Start next lift");
-    expect(prompts[0]?.message).toContain("Incline Press set 1");
-    expect(prompts.some((prompt) => prompt.label === "Next weight")).toBe(false);
+    expect(pool[0]?.label).toBe("Start next lift");
+    expect(pool[0]?.message).toContain("Incline Press set 1");
+    expect(pool.some((prompt) => prompt.label === "Next weight")).toBe(false);
+    expect(pool.some((prompt) => prompt.label === "Effort level")).toBe(true);
   });
 
   it("uses warm-up prompts before any sets are logged", () => {
-    const prompts = buildCoachQuickPrompts({
+    const pool = buildCoachQuickPromptPool({
       current_exercise_index: 1,
       current_exercise_name: "RDL",
       current_set_number: 1,
@@ -57,14 +61,50 @@ describe("buildCoachQuickPrompts", () => {
       workout_complete: false,
     } satisfies WorkoutContext);
 
-    expect(prompts[0]?.label).toBe("Start weight");
-    expect(prompts[2]?.label).toBe("Warm up");
-    expect(prompts[2]?.message).toContain("RDL set 1");
+    expect(pool[0]?.label).toBe("Start weight");
+    expect(pool.some((prompt) => prompt.label === "Warm up")).toBe(true);
+    expect(pool.some((prompt) => prompt.label === "Substitute")).toBe(true);
+    expect(pool.some((prompt) => prompt.message.includes("RDL set 1"))).toBe(true);
   });
 
   it("falls back when workout context is missing", () => {
-    const prompts = buildCoachQuickPrompts(null);
+    const pool = buildCoachQuickPromptPool(null);
+    expect(pool.length).toBeGreaterThanOrEqual(6);
+    expect(pool.some((prompt) => prompt.label === "Next weight")).toBe(false);
+    expect(pool.some((prompt) => prompt.label === "Session pacing")).toBe(true);
+  });
+});
+
+describe("pickCoachQuickPrompts", () => {
+  const workout = {
+    current_exercise_index: 1,
+    current_exercise_name: "RDL",
+    current_set_number: 1,
+    completed_set_count: 0,
+    exercises: [{ name: "RDL", sets: 3, sets_completed: 0 }],
+    has_pending_set_on_focus_exercise: true,
+    workout_complete: false,
+  } satisfies WorkoutContext;
+
+  it("returns the first batch by default", () => {
+    const prompts = pickCoachQuickPrompts(workout);
     expect(prompts).toHaveLength(3);
-    expect(prompts.some((prompt) => prompt.label === "Next weight")).toBe(false);
+    expect(prompts[0]?.label).toBe("Start weight");
+  });
+
+  it("rotates to fresh suggestions after each tap", () => {
+    const first = pickCoachQuickPrompts(workout, { rotation: 0 });
+    const second = pickCoachQuickPrompts(workout, {
+      rotation: 1,
+      excludeLabels: [first[0]?.label ?? ""],
+    });
+
+    expect(second).toHaveLength(3);
+    expect(second.some((prompt) => prompt.label === first[0]?.label)).toBe(false);
+    expect(second.some((prompt) => prompt.label === "Rep target")).toBe(true);
+  });
+
+  it("keeps buildCoachQuickPrompts compatible", () => {
+    expect(buildCoachQuickPrompts(workout)).toHaveLength(3);
   });
 });

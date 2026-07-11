@@ -1,14 +1,13 @@
 import {
   Bell,
   Briefcase,
-  DollarSign,
-  Dumbbell,
   KeyRound,
   Mail,
   Network,
   PieChart,
   Receipt,
   Users,
+  Dumbbell,
   type LucideIcon,
 } from "lucide-react";
 
@@ -67,7 +66,7 @@ export const ADMIN_NAV: AdminNavItem[] = [
     label: "Coaching",
     href: "/admin/coaching",
     icon: Dumbbell,
-    description: "Coaches, applications, subscribers, creators, and dashboard passwords.",
+    description: "Coaches, applications, subscribers, creators, payouts, and dashboard passwords.",
     category: "Coaching",
   },
   {
@@ -75,13 +74,6 @@ export const ADMIN_NAV: AdminNavItem[] = [
     href: "/admin/codes",
     icon: KeyRound,
     description: "Pro codes and coaching claim codes.",
-    category: "Coaching",
-  },
-  {
-    label: "Payouts",
-    href: "/admin/coaching/payouts",
-    icon: DollarSign,
-    description: "Earnings, fees, and payout status.",
     category: "Coaching",
   },
   {

@@ -82,7 +82,12 @@ export default function WorkoutSwapSheet({
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
+      <View style={styles.backdrop}>
+        <Pressable
+          accessibilityLabel="Close swap sheet"
+          onPress={onClose}
+          style={StyleSheet.absoluteFillObject}
+        />
         <Animated.View
           style={[
             styles.sheet,
@@ -92,7 +97,6 @@ export default function WorkoutSwapSheet({
               : null,
           ]}
         >
-          <Pressable>
             <View style={styles.handle} />
 
             <View style={styles.sheetHeader}>
@@ -198,9 +202,8 @@ export default function WorkoutSwapSheet({
                 <Text style={styles.editLinkText}>Edit sets, reps & rest instead</Text>
               </Pressable>
             ) : null}
-          </Pressable>
         </Animated.View>
-      </Pressable>
+      </View>
     </Modal>
   );
 }

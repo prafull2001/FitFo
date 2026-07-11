@@ -37,7 +37,7 @@ import {
 } from "../lib/chat";
 import type { ChatCitation, CoachChatMessage } from "../types";
 import { F } from "../lib/fonts";
-import { buildCoachQuickPrompts } from "../lib/coachQuickPrompts";
+import { buildCoachQuickPromptPool, pickCoachQuickPrompts, type CoachQuickPrompt } from "../lib/coachQuickPrompts";
 import { sanitizeCoachText } from "../lib/coachConversationStorage";
 import { MarkdownBlock, MarkdownInline, parseMarkdown } from "../lib/markdown";
 import { getTheme, radii, type ThemeMode } from "../theme";
@@ -179,6 +179,9 @@ export default function CoachChatView({
   const [input, setInput] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [composerDockHeight, setComposerDockHeight] = useState(96);
+  const [quickPromptRotation, setQuickPromptRotation] = useState(0);
+  const [usedQuickPromptLabels, setUsedQuickPromptLabels] = useState<string[]>([]);
   const scrollRef = useRef<ScrollView | null>(null);
   const messagePositionsRef = useRef<Record<number, number>>({});
   const previousMessageCountRef = useRef(messages.length);
@@ -191,9 +194,32 @@ export default function CoachChatView({
   }, [workout]);
 
   const quickPrompts = useMemo(
-    () => buildCoachQuickPrompts(workout),
-    [workout],
+    () =>
+      pickCoachQuickPrompts(workout, {
+        rotation: quickPromptRotation,
+        excludeLabels: usedQuickPromptLabels,
+      }),
+    [workout, quickPromptRotation, usedQuickPromptLabels],
   );
+
+  useEffect(() => {
+    setQuickPromptRotation(0);
+    setUsedQuickPromptLabels([]);
+  }, [
+    workout?.current_exercise_index,
+    workout?.current_set_number,
+    workout?.completed_set_count,
+    workout?.current_exercise_name,
+  ]);
+
+  const handleQuickPromptPress = (prompt: CoachQuickPrompt) => {
+    posthog.capture("coach_quick_prompt_tapped", {
+      label: prompt.label,
+    });
+    setUsedQuickPromptLabels((prev) => [...prev, prompt.label]);
+    setQuickPromptRotation((prev) => prev + 1);
+    void send(prompt.message);
+  };
 
   const introMessage = workout
     ? "I'm here for this session — form, weight, swaps, whatever you need."
@@ -459,16 +485,17 @@ export default function CoachChatView({
     );
   };
 
+  const showIntroLayout = messages.length === 0 && !pending;
+
   return (
-    <>
+    <View style={styles.root}>
       <ScrollView
         ref={scrollRef}
         style={styles.messages}
         contentContainerStyle={[
           styles.messagesContent,
-          messages.length === 0 && !pending
-            ? styles.messagesContentIntro
-            : null,
+          showIntroLayout ? styles.messagesContentIntro : null,
+          { paddingBottom: composerDockHeight + 8 },
         ]}
         keyboardShouldPersistTaps="handled"
         onContentSizeChange={() => {
@@ -633,64 +660,64 @@ export default function CoachChatView({
         )}
       </ScrollView>
 
-      {quickPrompts.length > 0 ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.quickPromptRow}
-          keyboardShouldPersistTaps="handled"
-        >
-          {quickPrompts.map((prompt) => (
-            <Pressable
-              key={prompt.label}
-              onPress={() => {
-                posthog.capture("coach_quick_prompt_tapped", {
-                  label: prompt.label,
-                });
-                void send(prompt.message);
-              }}
-              style={({ pressed }) => [
-                styles.quickPromptChip,
-                pressed ? styles.quickPromptChipPressed : null,
-                pending ? styles.quickPromptChipDisabled : null,
-              ]}
-              disabled={pending}
-            >
-              <Text style={styles.quickPromptText} numberOfLines={1}>
-                {prompt.label}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-      ) : null}
+      <View
+        style={styles.composerDock}
+        onLayout={(event) => {
+          const nextHeight = Math.ceil(event.nativeEvent.layout.height);
+          if (nextHeight > 0 && nextHeight !== composerDockHeight) {
+            setComposerDockHeight(nextHeight);
+          }
+        }}
+      >
+        {quickPrompts.length > 0 ? (
+          <View style={styles.quickPromptRow}>
+            {quickPrompts.map((prompt) => (
+              <Pressable
+                key={`${prompt.label}-${quickPromptRotation}`}
+                onPress={() => handleQuickPromptPress(prompt)}
+                style={({ pressed }) => [
+                  styles.quickPromptChip,
+                  pressed ? styles.quickPromptChipPressed : null,
+                  pending ? styles.quickPromptChipDisabled : null,
+                ]}
+                disabled={pending}
+              >
+                <Text style={styles.quickPromptText} numberOfLines={1}>
+                  {prompt.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
 
-      <View style={styles.composer}>
-        <View style={styles.inputRow}>
-          <TextInput
-            value={input}
-            onChangeText={setInput}
-            placeholder="Message…"
-            placeholderTextColor={theme.colors.textMuted}
-            style={styles.input}
-            editable={!pending}
-            multiline
-            onSubmitEditing={() => send()}
-            returnKeyType="send"
-            blurOnSubmit
-          />
-          <Pressable
-            onPress={() => send()}
-            disabled={pending || !input.trim()}
-            style={[
-              styles.sendButton,
-              (pending || !input.trim()) && styles.sendButtonDisabled,
-            ]}
-          >
-            <Ionicons name="arrow-up" size={18} color="#FFFFFF" />
-          </Pressable>
+        <View style={styles.composer}>
+          <View style={styles.inputRow}>
+            <TextInput
+              value={input}
+              onChangeText={setInput}
+              placeholder="Message…"
+              placeholderTextColor={theme.colors.textMuted}
+              style={styles.input}
+              editable={!pending}
+              multiline
+              onSubmitEditing={() => send()}
+              returnKeyType="send"
+              blurOnSubmit
+            />
+            <Pressable
+              onPress={() => send()}
+              disabled={pending || !input.trim()}
+              style={[
+                styles.sendButton,
+                (pending || !input.trim()) && styles.sendButtonDisabled,
+              ]}
+            >
+              <Ionicons name="arrow-up" size={18} color="#FFFFFF" />
+            </Pressable>
+          </View>
         </View>
       </View>
-    </>
+    </View>
   );
 }
 
@@ -786,6 +813,11 @@ function CoachReferences({
 function createStyles(theme: ReturnType<typeof getTheme>, composerBottomInset: number) {
   const { colors } = theme;
   return StyleSheet.create({
+    root: {
+      flex: 1,
+      minHeight: 0,
+      position: "relative",
+    },
     coachAvatar: {
       width: 32,
       height: 32,
@@ -812,27 +844,28 @@ function createStyles(theme: ReturnType<typeof getTheme>, composerBottomInset: n
     },
     messages: {
       flex: 1,
+      minHeight: 0,
     },
     messagesContent: {
       flexGrow: 1,
       justifyContent: "flex-end",
       paddingHorizontal: 16,
       paddingTop: 12,
-      paddingBottom: 8,
       gap: 14,
     },
-    /** Without chat history we don't consume the full viewport — tighter intro layout. */
+    /** Pin the intro bubble just above the composer dock instead of the sheet top. */
     messagesContentIntro: {
-      flexGrow: 0,
-      justifyContent: "flex-start",
-      paddingBottom: 16,
+      flexGrow: 1,
+      justifyContent: "flex-end",
     },
     quickPromptRow: {
       flexDirection: "row",
+      flexWrap: "wrap",
       alignItems: "center",
       gap: 8,
       paddingHorizontal: 16,
-      paddingBottom: 10,
+      paddingTop: 10,
+      paddingBottom: 4,
     },
     quickPromptChip: {
       paddingHorizontal: 14,
@@ -1096,16 +1129,24 @@ function createStyles(theme: ReturnType<typeof getTheme>, composerBottomInset: n
       fontSize: 12,
       fontFamily: F.medium,
     },
-    composer: {
+    composerDock: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      bottom: 0,
       borderTopColor: colors.borderSoft,
       borderTopWidth: StyleSheet.hairlineWidth,
-      paddingTop: 8,
+      backgroundColor: colors.surface,
+    },
+    composer: {
+      paddingTop: 0,
     },
     inputRow: {
       flexDirection: "row",
       alignItems: "flex-end",
       gap: 8,
       paddingHorizontal: 16,
+      paddingTop: 8,
       paddingBottom: composerBottomInset,
       flexShrink: 0,
     },

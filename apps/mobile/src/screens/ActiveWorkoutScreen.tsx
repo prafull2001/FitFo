@@ -1328,11 +1328,9 @@ export function ActiveWorkoutScreen({
             setEditingExerciseId(id);
           }}
           onSwapExercise={(id) => {
-            setShowOverview(false);
-            openSwapSheet(id);
+            requestAnimationFrame(() => openSwapSheet(id));
           }}
           onDislikeExercise={(id) => {
-            setShowOverview(false);
             handleDislikeExercise(id);
           }}
           onRemoveExercise={(id) => {

@@ -195,9 +195,6 @@ export default function WorkoutOverviewSheet({
             />
             <View style={styles.exerciseInfo}>
               <View style={styles.exerciseTitleRow}>
-                <Text style={styles.exerciseName} numberOfLines={1}>
-                  {ex.name}
-                </Text>
                 <View style={[styles.badge, allDone && styles.badgeDone]}>
                   <Text
                     style={[
@@ -208,24 +205,29 @@ export default function WorkoutOverviewSheet({
                     {allDone ? "✓" : String(idx + 1).padStart(2, "0")}
                   </Text>
                 </View>
+                <Text style={styles.exerciseName} numberOfLines={2}>
+                  {ex.name}
+                </Text>
               </View>
-              <Text style={styles.exerciseMeta}>
-                {done}/{total} sets · {restSeconds}s rest
-                {skippedCount > 0 ? ` · ${skippedCount} skipped` : ""}
-              </Text>
-            </View>
-            <View style={styles.exDots}>
-              {ex.sets.map((s) => {
-                let bg: string = C.borderSoft;
-                if (s.completed) bg = C.success;
-                else if (s.skipped) bg = "#5b524b";
-                return (
-                  <View
-                    key={s.id}
-                    style={[styles.exDot, { backgroundColor: bg }]}
-                  />
-                );
-              })}
+              <View style={styles.exerciseMetaRow}>
+                <Text style={styles.exerciseMeta} numberOfLines={1}>
+                  {done}/{total} sets · {restSeconds}s rest
+                  {skippedCount > 0 ? ` · ${skippedCount} skipped` : ""}
+                </Text>
+                <View style={styles.exDots}>
+                  {ex.sets.map((s) => {
+                    let bg: string = C.borderSoft;
+                    if (s.completed) bg = C.success;
+                    else if (s.skipped) bg = "#5b524b";
+                    return (
+                      <View
+                        key={s.id}
+                        style={[styles.exDot, { backgroundColor: bg }]}
+                      />
+                    );
+                  })}
+                </View>
+              </View>
             </View>
           </Pressable>
 
@@ -248,7 +250,7 @@ export default function WorkoutOverviewSheet({
               </Pressable>
             </View>
           ) : (
-            <>
+            <View style={styles.actionBtns}>
               {onSwapExercise ? (
                 <Pressable
                   onPress={() => onSwapExercise(ex.id)}
@@ -257,7 +259,7 @@ export default function WorkoutOverviewSheet({
                   accessibilityRole="button"
                   accessibilityLabel="Swap exercise"
                 >
-                  <Ionicons color={C.primaryBright} name="swap-horizontal" size={16} />
+                  <Ionicons color={C.primaryBright} name="swap-horizontal" size={15} />
                 </Pressable>
               ) : null}
               {onDislikeExercise ? (
@@ -268,7 +270,7 @@ export default function WorkoutOverviewSheet({
                   accessibilityRole="button"
                   accessibilityLabel="Don't use this exercise again"
                 >
-                  <Ionicons color={C.textMuted} name="thumbs-down-outline" size={16} />
+                  <Ionicons color={C.textMuted} name="thumbs-down-outline" size={15} />
                 </Pressable>
               ) : null}
               <Pressable
@@ -278,7 +280,7 @@ export default function WorkoutOverviewSheet({
                 accessibilityRole="button"
                 accessibilityLabel="Edit exercise"
               >
-                <Ionicons color={C.textMuted} name="create-outline" size={16} />
+                <Ionicons color={C.textMuted} name="create-outline" size={15} />
               </Pressable>
               <Pressable
                 onLongPress={drag}
@@ -300,9 +302,9 @@ export default function WorkoutOverviewSheet({
                 accessibilityRole="button"
                 accessibilityLabel="Remove exercise"
               >
-                <Ionicons color={C.error} name="trash-outline" size={16} />
+                <Ionicons color={C.error} name="trash-outline" size={15} />
               </Pressable>
-            </>
+            </View>
           )}
         </View>
       );
@@ -641,7 +643,7 @@ const styles = StyleSheet.create({
     color: C.textMuted,
   },
   list: {
-    gap: 8,
+    gap: 10,
     paddingBottom: 4,
   },
   listScroll: {
@@ -651,9 +653,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    paddingVertical: 10,
-    paddingLeft: 14,
-    paddingRight: 10,
+    paddingVertical: 12,
+    paddingLeft: 12,
+    paddingRight: 8,
     borderRadius: 16,
     backgroundColor: C.surfaceMuted,
     borderWidth: 1,
@@ -677,8 +679,14 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: 10,
     minWidth: 0,
+  },
+  actionBtns: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    flexShrink: 0,
   },
   badge: {
     width: 28,
@@ -703,6 +711,7 @@ const styles = StyleSheet.create({
   exerciseInfo: {
     flex: 1,
     minWidth: 0,
+    gap: 4,
   },
   exerciseTitleRow: {
     alignItems: "center",
@@ -712,15 +721,23 @@ const styles = StyleSheet.create({
   },
   exerciseName: {
     flex: 1,
+    flexShrink: 1,
     fontFamily: F.bold,
     fontSize: 14,
+    lineHeight: 18,
     color: C.textPrimary,
   },
+  exerciseMetaRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 8,
+    minWidth: 0,
+  },
   exerciseMeta: {
+    flexShrink: 1,
     fontFamily: F.regular,
     fontSize: 11,
     color: C.textMuted,
-    marginTop: 1,
   },
   exDots: {
     flexDirection: "row",
@@ -733,17 +750,17 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   dragHandle: {
-    width: 28,
-    height: 32,
-    borderRadius: 10,
+    width: 26,
+    height: 28,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
     gap: 3,
   },
   swapBtn: {
-    width: 32,
-    height: 32,
+    width: 28,
+    height: 28,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: "rgba(255, 111, 34, 0.35)",
@@ -753,9 +770,9 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   dislikeBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
+    width: 28,
+    height: 28,
+    borderRadius: 8,
     borderWidth: 1,
     borderColor: C.borderSoft,
     backgroundColor: C.surfaceStrong,
@@ -764,9 +781,9 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   editBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
+    width: 28,
+    height: 28,
+    borderRadius: 8,
     borderWidth: 1,
     borderColor: C.borderSoft,
     backgroundColor: C.surfaceStrong,
@@ -782,9 +799,9 @@ const styles = StyleSheet.create({
     opacity: 0.55,
   },
   trashBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
+    width: 28,
+    height: 28,
+    borderRadius: 8,
     borderWidth: 1,
     borderColor: "rgba(232, 152, 144, 0.35)",
     backgroundColor: "rgba(232, 152, 144, 0.08)",

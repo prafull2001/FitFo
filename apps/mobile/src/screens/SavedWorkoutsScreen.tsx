@@ -196,6 +196,15 @@ function ResumeWorkoutRow({
           onPress={onPress}
           style={({ pressed }) => [
             styles.resumeWorkoutCard,
+            isDark
+              ? {
+                  borderColor: accent,
+                  backgroundColor: "#1C1410",
+                }
+              : {
+                  borderColor: accent,
+                  backgroundColor: theme.colors.primarySoftText,
+                },
             pressed ? styles.resumeWorkoutCardPressed : null,
           ]}
         >
@@ -215,7 +224,16 @@ function ResumeWorkoutRow({
               <Text numberOfLines={1} style={styles.resumeWorkoutMeta} translate={false}>
                 {loggedSets}/{totalSets} Sets Logged
               </Text>
-              <View style={styles.resumeWorkoutProgressTrack}>
+              <View
+                style={[
+                  styles.resumeWorkoutProgressTrack,
+                  {
+                    backgroundColor: isDark
+                      ? "rgba(255, 111, 34, 0.28)"
+                      : "rgba(71, 88, 240, 0.16)",
+                  },
+                ]}
+              >
                 <View
                   style={[
                     styles.resumeWorkoutProgressFill,
@@ -229,7 +247,7 @@ function ResumeWorkoutRow({
             </View>
           </View>
           <Ionicons
-            color={theme.colors.textPrimary}
+            color={accent}
             name="chevron-forward"
             size={18}
             style={styles.resumeWorkoutChevron}
@@ -2122,13 +2140,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingTop: 13,
       paddingBottom: 12,
       paddingRight: 36,
-      backgroundColor:
-        theme.mode === "dark" ? "#1A1A1A" : theme.colors.surface,
       borderWidth: 1.5,
-      borderColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.42)"
-          : theme.colors.border,
       ...theme.shadows.softCard,
     },
     resumeWorkoutCardPressed: {
@@ -2200,10 +2212,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderRadius: 999,
       overflow: "hidden",
       marginTop: 8,
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.08)"
-          : "rgba(22, 40, 103, 0.08)",
     },
     resumeWorkoutProgressFill: {
       height: "100%",

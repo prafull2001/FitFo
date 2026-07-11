@@ -18,6 +18,7 @@ import {
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { CoachActionsMenu } from "@/components/admin/CoachActionsMenu";
 import { CoachApplicationsSection } from "@/components/admin/CoachApplicationsSection";
+import { CoachingPayoutsSection } from "@/components/admin/CoachingPayoutsSection";
 import { CoachingSubscribersSection } from "@/components/admin/CoachingSubscribersSection";
 import { CreatorsSection } from "@/components/admin/CreatorsSection";
 
@@ -25,13 +26,14 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return coachAdminApi<T>(path, init);
 }
 
-type CoachingTab = "coaches" | "applications" | "subscribers" | "creators";
+type CoachingTab = "coaches" | "applications" | "subscribers" | "creators" | "payouts";
 
 function parseCoachingTab(search: string): CoachingTab {
   const tab = new URLSearchParams(search).get("tab");
   if (tab === "applications") return "applications";
   if (tab === "subscribers") return "subscribers";
   if (tab === "creators") return "creators";
+  if (tab === "payouts") return "payouts";
   return "coaches";
 }
 
@@ -39,6 +41,7 @@ function coachingTabHref(tab: CoachingTab): string {
   if (tab === "applications") return "/admin/coaching?tab=applications";
   if (tab === "subscribers") return "/admin/coaching?tab=subscribers";
   if (tab === "creators") return "/admin/coaching?tab=creators";
+  if (tab === "payouts") return "/admin/coaching?tab=payouts";
   return "/admin/coaching";
 }
 
@@ -326,13 +329,14 @@ export default function AdminCoachingPage() {
           }
         />
 
-        <div className="mt-6 inline-flex rounded-xl border border-border-soft bg-surface-muted p-1 text-sm font-semibold">
+        <div className="mt-5 inline-flex rounded-xl border border-border-soft bg-surface-muted p-1 text-sm font-semibold">
           {(
             [
               { id: "coaches", label: "Coaches" },
               { id: "applications", label: "Applications" },
               { id: "subscribers", label: "Subscribers" },
               { id: "creators", label: "Creators" },
+              { id: "payouts", label: "Payouts" },
             ] as { id: CoachingTab; label: string }[]
           ).map((t) => (
             <button
@@ -365,40 +369,41 @@ export default function AdminCoachingPage() {
           <div className="mt-6 pb-10">
             <CreatorsSection />
           </div>
+        ) : tab === "payouts" ? (
+          <div className="mt-6">
+            <CoachingPayoutsSection />
+          </div>
         ) : (
           <>
         {(error || success) && (
           <div
-            className={`mt-6 rounded-xl border px-4 py-3 text-sm ${
+            className={`mt-5 rounded-xl border px-4 py-2.5 text-sm ${
               error
                 ? "border-red-500/30 bg-red-500/10 text-red-300"
-                : "border-primary/30 bg-primary-soft text-primary-soft-text"
+                : "border-primary/25 bg-primary/10 text-primary"
             }`}
           >
             {error ?? success}
           </div>
         )}
 
-        <div className="mt-8 grid gap-8 pb-10 lg:grid-cols-[minmax(300px,380px)_1fr] lg:items-start">
+        <div className="mt-6 grid gap-6 pb-10 lg:grid-cols-[minmax(280px,320px)_1fr] lg:items-start">
           <aside className="lg:sticky lg:top-8">
             <form
               onSubmit={createMode === "one" ? createCoach : createManyCoaches}
-              className="rounded-2xl border border-border-soft bg-surface p-6 shadow-[0_24px_80px_rgba(0,0,0,0.35)]"
+              className="overflow-hidden rounded-2xl border border-border-soft bg-surface"
             >
-              <div className="flex items-center justify-between gap-3">
-                <h2
-                  className="text-lg font-bold text-text-primary"
-                  style={{ fontFamily: "var(--font-display)" }}
-                >
+              <div className="flex items-center justify-between gap-3 border-b border-border-soft px-5 py-3.5">
+                <h2 className="text-sm font-semibold uppercase tracking-wide text-text-muted">
                   New coach{createMode === "many" ? "es" : ""}
                 </h2>
-                <div className="inline-flex rounded-lg border border-border-soft bg-surface-muted p-0.5 text-xs font-semibold">
+                <div className="inline-flex rounded-lg border border-border-soft bg-surface-muted p-0.5 text-[11px] font-semibold">
                   {(["one", "many"] as const).map((m) => (
                     <button
                       key={m}
                       type="button"
                       onClick={() => setCreateMode(m)}
-                      className={`rounded-md px-2.5 py-1 transition ${
+                      className={`rounded-md px-2 py-1 transition ${
                         createMode === m
                           ? "bg-primary text-black"
                           : "text-text-secondary hover:text-text-primary"
@@ -410,13 +415,14 @@ export default function AdminCoachingPage() {
                 </div>
               </div>
 
+              <div className="p-5">
               {createMode === "one" ? (
                 <>
-                  <p className="mt-1 text-xs text-text-muted">
+                  <p className="text-xs leading-relaxed text-text-muted">
                     Password can be set now or later from the coach page.
                   </p>
 
-                  <div className="mt-5 flex flex-col gap-4">
+                  <div className="mt-4 flex flex-col gap-3.5">
                     <Field label="Name" required>
                       <input
                         className={inputCls}
@@ -466,23 +472,22 @@ export default function AdminCoachingPage() {
                   <button
                     type="submit"
                     disabled={saving || !name.trim() || !email.trim()}
-                    className="mt-6 w-full rounded-xl bg-primary px-4 py-3 text-sm font-bold text-black transition hover:bg-primary-bright disabled:cursor-not-allowed disabled:opacity-50"
+                    className="mt-5 w-full rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-black transition hover:bg-primary-bright disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {saving ? "Creating…" : "Create coach"}
                   </button>
                 </>
               ) : (
                 <>
-                  <p className="mt-1 text-xs text-text-muted">
-                    One coach per line, comma-separated:{" "}
-                    <code className="rounded bg-surface-muted px-1 py-0.5 text-[11px] text-text-primary">
+                  <p className="text-xs leading-relaxed text-text-muted">
+                    One coach per line:{" "}
+                    <code className="rounded bg-surface-muted px-1 py-0.5 font-mono text-[10px] text-text-primary">
                       name, email, handle, brand
                     </code>
-                    . Handle &amp; brand optional.
                   </p>
 
                   <textarea
-                    className={`${inputCls} mt-4 min-h-[180px] resize-y font-mono text-xs`}
+                    className={`${inputCls} mt-3 min-h-[160px] resize-y font-mono text-xs`}
                     value={bulkText}
                     onChange={(e) => setBulkText(e.target.value)}
                     placeholder={"Jacob Oestreicher, jacob@example.com, jacob, JO Coaching\nJane Doe, jane@example.com"}
@@ -491,14 +496,14 @@ export default function AdminCoachingPage() {
                   <p className="mt-2 text-[11px] text-text-muted">
                     {validBulkRows.length} valid
                     {parsedBulkRows.length !== validBulkRows.length
-                      ? ` · ${parsedBulkRows.length - validBulkRows.length} skipped (need name + email)`
+                      ? ` · ${parsedBulkRows.length - validBulkRows.length} skipped`
                       : ""}
                   </p>
 
                   <button
                     type="submit"
                     disabled={saving || validBulkRows.length === 0}
-                    className="mt-4 w-full rounded-xl bg-primary px-4 py-3 text-sm font-bold text-black transition hover:bg-primary-bright disabled:cursor-not-allowed disabled:opacity-50"
+                    className="mt-4 w-full rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-black transition hover:bg-primary-bright disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {saving
                       ? "Creating…"
@@ -506,38 +511,36 @@ export default function AdminCoachingPage() {
                   </button>
                 </>
               )}
+              </div>
             </form>
           </aside>
 
-          <section className="rounded-2xl border border-border-soft bg-surface shadow-[0_24px_80px_rgba(0,0,0,0.35)]">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-soft bg-surface-muted/50 px-5 py-4 sm:px-6">
-              <h2
-                className="text-lg font-bold text-text-primary"
-                style={{ fontFamily: "var(--font-display)" }}
-              >
+          <section className="overflow-hidden rounded-2xl border border-border-soft bg-surface">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-soft px-5 py-3.5">
+              <h2 className="text-sm font-semibold uppercase tracking-wide text-text-muted">
                 All coaches
               </h2>
               <button
                 type="button"
                 onClick={() => void refresh()}
                 disabled={loading}
-                className="rounded-lg border border-border-soft px-3 py-1.5 text-xs font-medium text-text-secondary transition hover:border-primary/40 hover:text-text-primary disabled:opacity-50"
+                className="rounded-lg border border-border-soft px-2.5 py-1 text-[11px] font-medium text-text-secondary transition hover:border-primary/40 hover:text-text-primary disabled:opacity-50"
               >
                 {loading ? "Refreshing…" : "Refresh"}
               </button>
             </div>
 
             {selected.size > 0 ? (
-              <div className="flex flex-wrap items-center gap-2 border-b border-border-soft bg-primary-soft/40 px-5 py-3 sm:px-6">
+              <div className="flex flex-wrap items-center gap-2 border-b border-border-soft bg-primary/5 px-5 py-2.5">
                 <span className="text-xs font-semibold text-text-primary">
                   {selected.size} selected
                 </span>
-                <span className="mx-1 h-4 w-px bg-border-soft" />
+                <span className="mx-0.5 h-3.5 w-px bg-border-soft" />
                 <button
                   type="button"
                   onClick={() => void bulkSetActive(true)}
                   disabled={bulkRunning}
-                  className="rounded-lg border border-border-soft bg-surface px-3 py-1.5 text-xs font-medium text-text-secondary transition hover:border-primary/40 hover:text-text-primary disabled:opacity-50"
+                  className="rounded-md border border-border-soft bg-surface px-2.5 py-1 text-[11px] font-medium text-text-secondary transition hover:border-primary/40 hover:text-text-primary disabled:opacity-50"
                 >
                   Activate
                 </button>
@@ -545,7 +548,7 @@ export default function AdminCoachingPage() {
                   type="button"
                   onClick={() => void bulkSetActive(false)}
                   disabled={bulkRunning}
-                  className="rounded-lg border border-border-soft bg-surface px-3 py-1.5 text-xs font-medium text-text-secondary transition hover:border-primary/40 hover:text-text-primary disabled:opacity-50"
+                  className="rounded-md border border-border-soft bg-surface px-2.5 py-1 text-[11px] font-medium text-text-secondary transition hover:border-primary/40 hover:text-text-primary disabled:opacity-50"
                 >
                   Deactivate
                 </button>
@@ -553,7 +556,7 @@ export default function AdminCoachingPage() {
                   type="button"
                   onClick={bulkDelete}
                   disabled={bulkRunning}
-                  className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-xs font-semibold text-red-300 transition hover:bg-red-500/20 disabled:opacity-50"
+                  className="rounded-md border border-red-500/40 bg-red-500/10 px-2.5 py-1 text-[11px] font-semibold text-red-300 transition hover:bg-red-500/20 disabled:opacity-50"
                 >
                   {bulkRunning ? "Working…" : "Delete"}
                 </button>
@@ -561,7 +564,7 @@ export default function AdminCoachingPage() {
                   type="button"
                   onClick={clearSelection}
                   disabled={bulkRunning}
-                  className="ml-auto rounded-lg px-3 py-1.5 text-xs font-medium text-text-muted transition hover:text-text-primary disabled:opacity-50"
+                  className="ml-auto rounded-md px-2.5 py-1 text-[11px] font-medium text-text-muted transition hover:text-text-primary disabled:opacity-50"
                 >
                   Clear
                 </button>
@@ -569,10 +572,10 @@ export default function AdminCoachingPage() {
             ) : null}
 
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-left text-sm">
-                <thead className="sticky top-0 z-10 bg-surface text-text-muted">
+              <table className="w-full min-w-[520px] text-left text-sm">
+                <thead className="bg-surface-muted/40 text-[11px] font-semibold uppercase tracking-wide text-text-muted">
                   <tr className="border-b border-border-soft">
-                    <th className="w-10 px-5 py-3 sm:pl-6 sm:pr-0">
+                    <th className="w-10 px-4 py-2.5">
                       <input
                         type="checkbox"
                         aria-label="Select all coaches"
@@ -582,26 +585,25 @@ export default function AdminCoachingPage() {
                         }}
                         onChange={toggleSelectAll}
                         disabled={coaches.length === 0}
-                        className="h-4 w-4 cursor-pointer accent-primary"
+                        className="h-3.5 w-3.5 cursor-pointer accent-primary"
                       />
                     </th>
-                    <th className="px-5 py-3 font-medium sm:px-6">Coach</th>
-                    <th className="px-5 py-3 font-medium sm:px-6">Handle</th>
-                    <th className="px-5 py-3 font-medium sm:px-6">Password</th>
-                    <th className="px-5 py-3 font-medium sm:px-6">Status</th>
-                    <th className="px-5 py-3 font-medium sm:px-6">Actions</th>
+                    <th className="px-4 py-2.5">Coach</th>
+                    <th className="px-4 py-2.5">Password</th>
+                    <th className="px-4 py-2.5">Status</th>
+                    <th className="w-12 px-4 py-2.5" />
                   </tr>
                 </thead>
                 <tbody>
                   {loading ? (
                     <tr>
-                      <td colSpan={6}>
+                      <td colSpan={5}>
                         <EmptyState message="Loading coaches…" />
                       </td>
                     </tr>
                   ) : coaches.length === 0 ? (
                     <tr>
-                      <td colSpan={6}>
+                      <td colSpan={5}>
                         <EmptyState message="No coaches yet. Create one using the form." />
                       </td>
                     </tr>
@@ -610,12 +612,12 @@ export default function AdminCoachingPage() {
                       <tr
                         key={c.id}
                         onClick={() => router.push(`/admin/coaching/${c.id}`)}
-                        className={`cursor-pointer border-b border-border-soft/60 transition last:border-0 hover:bg-surface-muted/30 ${
-                          selected.has(c.id) ? "bg-primary-soft/20" : ""
+                        className={`cursor-pointer border-b border-border-soft/50 transition last:border-0 hover:bg-surface-muted/40 ${
+                          selected.has(c.id) ? "bg-primary/5" : ""
                         }`}
                       >
                         <td
-                          className="w-10 px-5 py-4 sm:pl-6 sm:pr-0"
+                          className="w-10 px-4 py-3"
                           onClick={(e) => e.stopPropagation()}
                         >
                           <input
@@ -623,59 +625,51 @@ export default function AdminCoachingPage() {
                             aria-label={`Select ${c.name ?? c.email ?? "coach"}`}
                             checked={selected.has(c.id)}
                             onChange={() => toggleSelect(c.id)}
-                            className="h-4 w-4 cursor-pointer accent-primary"
+                            className="h-3.5 w-3.5 cursor-pointer accent-primary"
                           />
                         </td>
-                        <td className="px-5 py-4 sm:px-6">
+                        <td className="px-4 py-3">
                           <div className="flex items-center gap-3">
-                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-xs font-bold text-primary-soft-text">
+                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[11px] font-bold text-primary">
                               {coachInitials(c)}
                             </div>
                             <div className="min-w-0">
-                              <div className="truncate font-semibold text-text-primary">
+                              <div className="truncate font-medium text-text-primary">
                                 {c.name ?? "Unnamed"}
                               </div>
                               <div className="truncate text-xs text-text-muted">
                                 {c.email ?? "—"}
+                                {c.handle ? (
+                                  <span className="text-text-secondary">
+                                    {" "}
+                                    · @{c.handle}
+                                  </span>
+                                ) : null}
                               </div>
-                              {c.brand_name ? (
-                                <div className="truncate text-xs text-text-secondary">
-                                  {c.brand_name}
-                                </div>
-                              ) : null}
                             </div>
                           </div>
                         </td>
-                        <td className="px-5 py-4 text-text-secondary sm:px-6">
-                          {c.handle ? (
-                            <span className="font-mono text-xs">@{c.handle}</span>
-                          ) : (
-                            <span className="text-text-muted">—</span>
-                          )}
-                        </td>
-                        <td className="px-5 py-4 sm:px-6">
+                        <td className="px-4 py-3">
                           {c.has_password ? (
-                            <span className="inline-flex items-center rounded-full bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary-soft-text">
+                            <span className="inline-flex items-center rounded-md border border-primary/25 bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
                               Set
                             </span>
                           ) : (
-                            <span className="inline-flex items-center rounded-full border border-border-soft px-2.5 py-1 text-xs text-text-muted">
-                              Not set
-                            </span>
+                            <span className="text-[11px] text-text-muted">—</span>
                           )}
                         </td>
-                        <td className="px-5 py-4 sm:px-6">
+                        <td className="px-4 py-3">
                           <span
-                            className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ${
+                            className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${
                               c.active
-                                ? "bg-emerald-500/15 text-emerald-400"
+                                ? "bg-emerald-500/12 text-emerald-400"
                                 : "bg-surface-muted text-text-muted"
                             }`}
                           >
                             {c.active ? "Active" : "Inactive"}
                           </span>
                         </td>
-                        <td className="px-5 py-4 sm:px-6">
+                        <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                           <CoachActionsMenu
                             variant="icon"
                             active={c.active}
@@ -749,7 +743,7 @@ export default function AdminCoachingPage() {
 }
 
 const inputCls =
-  "w-full rounded-xl border border-border-soft bg-surface-muted px-3 py-2.5 text-sm text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary focus:ring-1 focus:ring-primary/30";
+  "w-full rounded-lg border border-border-soft bg-surface-muted px-3 py-2 text-sm text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary focus:ring-1 focus:ring-primary/25";
 
 function Field({
   label,
@@ -764,7 +758,7 @@ function Field({
 }) {
   return (
     <label className="block">
-      <span className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-text-secondary">
+      <span className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-text-muted">
         {label}
         {required ? <span className="text-primary">*</span> : null}
       </span>
@@ -776,14 +770,11 @@ function Field({
 
 function StatPill({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-xl border border-border-soft bg-surface px-3 py-2 text-center">
+    <div className="rounded-lg border border-border-soft bg-surface px-3 py-1.5 text-center">
       <div className="text-[10px] font-semibold uppercase tracking-wider text-text-muted">
         {label}
       </div>
-      <div
-        className="mt-0.5 text-lg font-bold text-text-primary"
-        style={{ fontFamily: "var(--font-display)" }}
-      >
+      <div className="mt-0.5 font-display text-base font-bold text-text-primary">
         {value}
       </div>
     </div>
@@ -792,11 +783,8 @@ function StatPill({ label, value }: { label: string; value: string }) {
 
 function EmptyState({ message }: { message: string }) {
   return (
-    <div className="flex flex-col items-center justify-center px-6 py-20 text-center">
-      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-surface-muted text-lg text-text-muted">
-        ◎
-      </div>
-      <p className="mt-4 max-w-xs text-sm text-text-muted">{message}</p>
+    <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
+      <p className="max-w-xs text-sm text-text-muted">{message}</p>
     </div>
   );
 }
