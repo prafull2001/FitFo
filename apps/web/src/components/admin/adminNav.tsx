@@ -5,6 +5,7 @@ import {
   Dumbbell,
   KeyRound,
   Mail,
+  Network,
   PieChart,
   Receipt,
   Users,
@@ -95,6 +96,13 @@ export const ADMIN_NAV: AdminNavItem[] = [
     href: "/admin/vc-outreach",
     icon: Mail,
     description: "Investor leads and email outreach.",
+    category: "Operations",
+  },
+  {
+    label: "Systems",
+    href: "/admin/os",
+    icon: Network,
+    description: "Company operating-system map, task board, and bug/idea intake.",
     category: "Operations",
   },
 ];
