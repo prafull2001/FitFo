@@ -2523,6 +2523,34 @@ function nutritionMacroValue(plan: Record<string, unknown> | null, key: string):
   return "—";
 }
 
+function NutritionMacroGrid({ plan }: { plan: Record<string, unknown> | null }) {
+  return (
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      {[
+        { label: "Calories", value: nutritionMacroValue(plan, "calories"), suffix: "kcal" },
+        { label: "Protein", value: nutritionMacroValue(plan, "protein_g"), suffix: "g" },
+        { label: "Carbs", value: nutritionMacroValue(plan, "carbs_g"), suffix: "g" },
+        { label: "Fat", value: nutritionMacroValue(plan, "fat_g"), suffix: "g" },
+      ].map((item) => (
+        <div
+          key={item.label}
+          className="rounded-[14px] border border-border-soft bg-surface px-4 py-3"
+        >
+          <p className="text-[10px] font-bold uppercase tracking-wide text-text-muted">
+            {item.label}
+          </p>
+          <p className="mt-1 text-xl font-bold text-text-primary">
+            {item.value}
+            {item.value !== "—" ? (
+              <span className="ml-1 text-sm font-medium text-text-muted">{item.suffix}</span>
+            ) : null}
+          </p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function NutritionEditorStep({
   clientId,
   clientName,
@@ -2725,6 +2753,8 @@ function NutritionEditorStep({
         </div>
       ) : (
         <>
+          <NutritionMacroGrid plan={plan?.nutrition_plan ?? null} />
+
           <div>
             <p className="text-[11px] font-bold uppercase tracking-wide text-primary">Nutrition plan</p>
             <h2
@@ -2777,6 +2807,7 @@ function NutritionEditorStep({
 
           <NutritionPlanPanel
             document={document}
+            hideMacros
             markdown={markdown}
             plan={plan?.nutrition_plan ?? null}
             onMarkdownChange={(value) => {
@@ -2826,12 +2857,14 @@ function NutritionPlanPanel({
   plan,
   onMarkdownChange,
   clientName = "Client",
+  hideMacros = false,
 }: {
   document: NutritionDocument | null;
   markdown: string;
   plan: Record<string, unknown> | null;
   onMarkdownChange: (value: string) => void;
   clientName?: string;
+  hideMacros?: boolean;
 }) {
   const [showRaw, setShowRaw] = useState(false);
   const resolvedDocument = useMemo(
@@ -2842,29 +2875,7 @@ function NutritionPlanPanel({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {[
-          { label: "Calories", value: nutritionMacroValue(plan, "calories"), suffix: "kcal" },
-          { label: "Protein", value: nutritionMacroValue(plan, "protein_g"), suffix: "g" },
-          { label: "Carbs", value: nutritionMacroValue(plan, "carbs_g"), suffix: "g" },
-          { label: "Fat", value: nutritionMacroValue(plan, "fat_g"), suffix: "g" },
-        ].map((item) => (
-          <div
-            key={item.label}
-            className="rounded-[14px] border border-border-soft bg-surface px-4 py-3"
-          >
-            <p className="text-[10px] font-bold uppercase tracking-wide text-text-muted">
-              {item.label}
-            </p>
-            <p className="mt-1 text-xl font-bold text-text-primary">
-              {item.value}
-              {item.value !== "—" ? (
-                <span className="ml-1 text-sm font-medium text-text-muted">{item.suffix}</span>
-              ) : null}
-            </p>
-          </div>
-        ))}
-      </div>
+      {hideMacros ? null : <NutritionMacroGrid plan={plan} />}
 
       <div className="overflow-hidden rounded-[20px] border border-border-soft bg-surface">
         <div className="flex items-center justify-between gap-3 border-b border-border-soft/60 px-5 py-3.5">

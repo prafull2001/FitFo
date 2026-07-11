@@ -79,6 +79,7 @@ export interface ClientContextFields {
   goalDetail?: string | null;
   cardioPreference?: string | null;
   nutritionPhase?: string | null;
+  diet?: string | null;
   preferredSplit?: string | null;
   notes: string[];
 }
@@ -252,6 +253,12 @@ export function deriveClientContext(
     goalDetail: str(review?.goal_detail) || str(intake?.motivation) || str(extra.goal_detail),
     cardioPreference: review?.cardio_preference ? prettify(review.cardio_preference) : null,
     nutritionPhase: nutritionSupport,
+    diet:
+      dedupeParts([
+        ...toList(extra.dietary_restrictions).map(prettify),
+        str(extra.diet_notes),
+        ...toList(intake?.food_restrictions).map(prettify),
+      ]).join(" · ") || null,
     preferredSplit: formatIntakeChoice(TRAINING_SPLIT_LABELS, str(onboarding.training_split)),
     notes: dedupeParts([
       ...(review?.coach_notes ?? []),
@@ -551,6 +558,7 @@ export function ClientContextPanel({
       ctx.weight ? { label: "Weight", value: ctx.weight } : null,
       ctx.preferredSplit ? { label: "Split", value: ctx.preferredSplit } : null,
       ctx.nutritionPhase ? { label: "Nutrition", value: ctx.nutritionPhase } : null,
+      ctx.diet ? { label: "Diet", value: ctx.diet } : null,
       ctx.cardioPreference ? { label: "Cardio", value: ctx.cardioPreference } : null,
     ].filter((row): row is { label: string; value: string } => Boolean(row));
   }, [ctx]);

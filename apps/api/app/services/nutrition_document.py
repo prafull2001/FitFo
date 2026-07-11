@@ -26,7 +26,7 @@ SECTION_TITLES = {
     "adherence": "Adherence Tips",
 }
 
-LLM_SYSTEM_PROMPT = """You write practical, non-medical fitness nutrition plans for FitFo coaching.
+LLM_SYSTEM_PROMPT = """You write practical, non-medical fitness nutrition plans for FitFo coaching. The client must be able to cook and grocery-shop directly from this plan — every meal names real foods with exact amounts, never food categories.
 
 Return JSON ONLY with this exact top-level shape (all keys required):
 {
@@ -39,6 +39,7 @@ Return JSON ONLY with this exact top-level shape (all keys required):
     "rows": [{"macro": string, "amount": string, "notes": string|null}]
   },
   "meals": [{"name": string, "foods": string[], "notes": string|null}],
+  "shopping_list": [{"item": string, "quantity": number, "unit": string}],
   "sections": [
     {"id": "meal_structure", "title": "Meal Structure", "blocks": Block[]},
     {"id": "training_days", "title": "Training Day Guidance", "blocks": Block[]},
@@ -52,10 +53,12 @@ Block = {"type": "paragraph", "text": string} OR {"type": "bullets", "items": st
 
 Rules:
 - Use the supplied client context and starting macro estimates.
-- client_snapshot: 6-12 concise label/value rows from intake (Goal, Experience, Training, Equipment, weight, height, restrictions, etc.).
+- dietary_profile is NON-NEGOTIABLE: if the client is vegetarian, vegan, pescatarian, halal, kosher, or lists restrictions/allergies, every meal AND the shopping list must comply. Never include a restricted food.
+- client_snapshot: 6-12 concise label/value rows from intake (Goal, Experience, Training, Diet, Equipment, weight, height, etc.). Include a "Diet" row when a dietary pattern or restriction exists.
 - macro_table.rows: include Calories, Protein, Carbohydrates, Fat (and Water if useful). amounts include units.
-- meals: 3-5 named daily meals (Breakfast, Lunch, Dinner, Snack, etc.). Each meal has 2-5 specific foods with practical portions (e.g. "2 eggs", "6 oz chicken breast", "1 cup rice"). notes optional (timing or macro tip).
-- sections: exactly four entries in the order above; blocks are specific and actionable (do not repeat the meals list verbatim).
+- meals: one full day of eating, 3-6 named meals (Breakfast, Lunch, Snack, Dinner, ...). Each meal has 3-6 foods, and EVERY food is a specific item with an exact portion: "200 g chicken breast", "80 g dry jasmine rice", "1 tbsp olive oil", "170 g Greek yogurt (0% Fage)". Never write categories like "protein + carbs" or "complex carbohydrates". Each meal's notes states its approximate macros, e.g. "~620 kcal · 45g protein · 70g carbs · 15g fat". Meal macros must sum to within ~5% of the daily targets.
+- shopping_list: REQUIRED — everything needed to cook the meals for ONE FULL WEEK (7 days), consolidated per item in purchasable quantities (e.g. {"item": "chicken breast", "quantity": 3, "unit": "lb"}, {"item": "jasmine rice", "quantity": 2, "unit": "lb"}, {"item": "eggs", "quantity": 24, "unit": "each"}). Use units: gram, kilogram, ounce, pound, cup, tablespoon, teaspoon, liter, milliliter, each. 15-30 items.
+- sections: exactly four entries in the order above; blocks are specific and actionable (do not repeat the meals list verbatim). Section text must be plain sentences or simple bullets — no markdown syntax like **, tables, or pipes inside strings.
 - Respect food restrictions and injuries. No diagnoses, treatment, or outcome promises.
 - disclaimer: one short sentence that this is general fitness guidance, not medical advice.
 - Do not mention AI.
@@ -277,6 +280,32 @@ def _default_meals_from_targets(
     return meals
 
 
+def _normalize_shopping_list(raw: Any) -> List[Dict[str, Any]]:
+    """Purchasable grocery rows: {item, quantity, unit}. Quantity optional."""
+    if not isinstance(raw, list):
+        return []
+    rows: List[Dict[str, Any]] = []
+    for entry in raw:
+        if isinstance(entry, str):
+            item = _clean_text(entry, limit=120)
+            if item:
+                rows.append({"item": item, "quantity": None, "unit": None})
+            continue
+        if not isinstance(entry, Mapping):
+            continue
+        item = _clean_text(entry.get("item") or entry.get("name"), limit=120)
+        if not item:
+            continue
+        try:
+            quantity = float(entry.get("quantity") or entry.get("amount"))
+            quantity = quantity if quantity > 0 else None
+        except (TypeError, ValueError):
+            quantity = None
+        unit = _clean_text(entry.get("unit"), limit=24) or None
+        rows.append({"item": item, "quantity": quantity, "unit": unit})
+    return rows[:40]
+
+
 def _normalize_sections(raw: Any) -> List[Dict[str, Any]]:
     by_id: Dict[str, Mapping[str, Any]] = {}
     if isinstance(raw, list):
@@ -324,16 +353,21 @@ def normalize_document(
         limit=400,
     ) or "General fitness nutrition guidance — not medical advice."
 
-    return {
+    document = {
         "version": DOCUMENT_VERSION,
         "title": title,
         "subtitle": subtitle,
         "client_snapshot": snapshot,
         "macro_table": macro_table,
         "meals": meals,
+        "shopping_list": _normalize_shopping_list(raw.get("shopping_list")),
         "sections": sections,
         "disclaimer": disclaimer,
     }
+    shopping_list_url = _clean_text(raw.get("shopping_list_url"), limit=600)
+    if shopping_list_url.startswith("http"):
+        document["shopping_list_url"] = shopping_list_url
+    return document
 
 
 def document_from_snapshot(
@@ -497,6 +531,22 @@ def render_markdown(document: Mapping[str, Any]) -> str:
             if meal.get("notes"):
                 lines.append(f"_{meal['notes']}_")
             lines.append("")
+
+    if doc.get("shopping_list"):
+        lines.append("## Weekly Shopping List")
+        lines.append("")
+        for row in doc["shopping_list"]:
+            quantity = row.get("quantity")
+            unit = row.get("unit") or ""
+            if quantity:
+                amount = f"{quantity:g} {unit}".strip()
+                lines.append(f"- {row['item']} — {amount}")
+            else:
+                lines.append(f"- {row['item']}")
+        if doc.get("shopping_list_url"):
+            lines.append("")
+            lines.append(f"[🛒 Order everything on Instacart]({doc['shopping_list_url']})")
+        lines.append("")
 
     for section in doc["sections"]:
         if not section.get("blocks"):

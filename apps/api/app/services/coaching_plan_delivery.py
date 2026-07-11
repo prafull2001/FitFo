@@ -557,6 +557,37 @@ def _nutrition_fallback(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], st
     return targets, markdown, document
 
 
+def _dietary_profile(snapshot: Mapping[str, Any]) -> Dict[str, Any]:
+    """The client's diet, pulled up to the top of the LLM payload so the
+    generator can't miss it (vegetarian/vegan/pescatarian/halal/kosher plus
+    free-text restrictions and allergies from intake)."""
+    intake = snapshot.get("intake") if isinstance(snapshot.get("intake"), dict) else {}
+    extra = intake.get("extra") if isinstance(intake.get("extra"), dict) else {}
+
+    patterns = extra.get("dietary_restrictions")
+    patterns = [str(p).strip() for p in patterns if str(p).strip()] if isinstance(patterns, list) else []
+
+    profile: Dict[str, Any] = {}
+    if patterns:
+        profile["dietary_pattern"] = patterns
+    restrictions = ", ".join(_as_list(intake.get("food_restrictions")))
+    if restrictions:
+        profile["food_restrictions"] = restrictions
+    for key, label in (
+        ("diet_notes", "diet_notes"),
+        ("allergies", "allergies"),
+        ("allergy_notes", "allergy_notes"),
+        ("foods_avoid", "foods_to_avoid"),
+    ):
+        value = extra.get(key)
+        if isinstance(value, list):
+            value = ", ".join(str(v).strip() for v in value if str(v).strip())
+        value = str(value or "").strip()
+        if value:
+            profile[label] = value
+    return profile or {"dietary_pattern": ["no restrictions — eats everything"]}
+
+
 async def _generate_nutrition_with_llm(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], str, Dict[str, Any]]:
     fallback_targets, fallback_markdown, fallback_document = _nutrition_fallback(snapshot)
     profile = snapshot.get("profile") if isinstance(snapshot.get("profile"), dict) else {}
@@ -566,12 +597,13 @@ async def _generate_nutrition_with_llm(snapshot: Mapping[str, Any]) -> tuple[Dic
         nutrition_document.LLM_SYSTEM_PROMPT,
         {
             "client_context": snapshot,
+            "dietary_profile": _dietary_profile(snapshot),
             "starting_macros": fallback_targets,
             "client_name": client_name,
         },
         label="nutrition_plan",
         temperature=0.45,
-        max_tokens=3500,
+        max_tokens=4500,
     )
     if raw:
         document = nutrition_document.normalize_document(
@@ -580,6 +612,19 @@ async def _generate_nutrition_with_llm(snapshot: Mapping[str, Any]) -> tuple[Dic
             fallback_title=f"Nutrition Plan for {client_name}",
         )
         if document["client_snapshot"] or any(section["blocks"] for section in document["sections"]):
+            if document.get("shopping_list"):
+                try:
+                    from app.services import instacart
+
+                    url = await instacart.create_shopping_list_link(
+                        title=f"FitFo weekly groceries — {client_name}",
+                        items=document["shopping_list"],
+                        servings=7,
+                    )
+                    if url:
+                        document["shopping_list_url"] = url
+                except Exception as exc:  # noqa: BLE001 — a link must never block the plan
+                    _LOG.info("instacart shopping link skipped: %s", exc)
             markdown = nutrition_document.render_markdown(document)
             targets = {**fallback_targets, "source": "llm", "model": llm_json.model()}
             return targets, markdown, document

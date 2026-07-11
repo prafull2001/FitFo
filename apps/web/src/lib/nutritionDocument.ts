@@ -25,6 +25,12 @@ export interface NutritionDocumentSection {
   blocks: NutritionBlock[];
 }
 
+export interface NutritionShoppingItem {
+  item: string;
+  quantity?: number | null;
+  unit?: string | null;
+}
+
 export interface NutritionDocument {
   version: number;
   title: string;
@@ -35,6 +41,8 @@ export interface NutritionDocument {
     rows: NutritionMacroRow[];
   };
   meals: NutritionMeal[];
+  shopping_list: NutritionShoppingItem[];
+  shopping_list_url?: string | null;
   sections: NutritionDocumentSection[];
   disclaimer: string;
 }
@@ -124,6 +132,27 @@ function normalizeBlocks(raw: unknown): NutritionBlock[] {
     }
   }
   return blocks;
+}
+
+function normalizeShoppingList(raw: unknown): NutritionShoppingItem[] {
+  if (!Array.isArray(raw)) return [];
+  const rows: NutritionShoppingItem[] = [];
+  for (const entry of raw) {
+    if (typeof entry === "string") {
+      const item = cleanText(entry, 120);
+      if (item) rows.push({ item, quantity: null, unit: null });
+      continue;
+    }
+    if (!entry || typeof entry !== "object") continue;
+    const record = entry as Record<string, unknown>;
+    const item = cleanText(record.item ?? record.name, 120);
+    if (!item) continue;
+    const quantityRaw = Number(record.quantity ?? record.amount);
+    const quantity = Number.isFinite(quantityRaw) && quantityRaw > 0 ? quantityRaw : null;
+    const unit = cleanText(record.unit, 24) || null;
+    rows.push({ item, quantity, unit });
+  }
+  return rows.slice(0, 40);
 }
 
 function normalizeMeals(raw: unknown): NutritionMeal[] {
@@ -263,6 +292,7 @@ export function normalizeNutritionDocument(
     meals = defaultMealsFromTargets(targets, restrictions);
   }
 
+  const shoppingListUrl = cleanText(source.shopping_list_url, 600);
   return {
     version: 1,
     title: cleanText(source.title, 160) || fallbackTitle,
@@ -273,6 +303,8 @@ export function normalizeNutritionDocument(
       rows: macroRows,
     },
     meals,
+    shopping_list: normalizeShoppingList(source.shopping_list),
+    shopping_list_url: shoppingListUrl.startsWith("http") ? shoppingListUrl : null,
     sections,
     disclaimer:
       cleanText(source.disclaimer, 400) ||
@@ -325,19 +357,28 @@ export function parseLegacyNutritionMarkdown(
   const snapshot: NutritionDocumentSnapshotRow[] = [];
   const macroRows: NutritionMacroRow[] = [];
   const parsedMeals: NutritionMeal[] = [];
+  const shoppingList: NutritionShoppingItem[] = [];
+  let shoppingListUrl: string | null = null;
   let currentMeal: NutritionMeal | null = null;
   const sectionBlocks: { title: string; blocks: NutritionBlock[] }[] = [];
   let disclaimer = "General fitness nutrition guidance — not medical advice.";
   let current: { title: string; blocks: NutritionBlock[] } | null = null;
   let inMacroTable = false;
+  let inShoppingList = false;
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
     if (!line || line.startsWith("# ")) continue;
+    const instacartLink = line.match(/\[[^\]]*\]\((https?:\/\/[^)]+)\)/);
+    if (instacartLink && /instacart/i.test(line)) {
+      shoppingListUrl = instacartLink[1];
+      continue;
+    }
     if (line.startsWith("### ")) {
       if (currentMeal?.foods.length) parsedMeals.push(currentMeal);
       currentMeal = { name: titleCaseMeal(line.slice(4).trim()), foods: [], notes: null };
       inMacroTable = false;
+      inShoppingList = false;
       continue;
     }
     if (line.startsWith("## ")) {
@@ -350,10 +391,27 @@ export function parseLegacyNutritionMarkdown(
       if (heading.toLowerCase().includes("macro")) {
         current = null;
         inMacroTable = true;
+        inShoppingList = false;
+      } else if (heading.toLowerCase().includes("shopping")) {
+        current = null;
+        inMacroTable = false;
+        inShoppingList = true;
       } else {
         inMacroTable = false;
+        inShoppingList = false;
         current = { title: heading, blocks: [] };
       }
+      continue;
+    }
+    if (inShoppingList && (line.startsWith("-") || line.startsWith("*"))) {
+      const entry = line.replace(/^[-*]\s+/, "").trim();
+      const [itemPart, amountPart] = entry.split(" — ");
+      const amountMatch = amountPart?.match(/^([\d.]+)\s*(.*)$/);
+      shoppingList.push({
+        item: itemPart.trim(),
+        quantity: amountMatch ? Number(amountMatch[1]) || null : null,
+        unit: amountMatch?.[2]?.trim() || null,
+      });
       continue;
     }
     if (line.startsWith("|") && inMacroTable) {
@@ -413,6 +471,8 @@ export function parseLegacyNutritionMarkdown(
       client_snapshot: snapshot,
       macro_table: { title: "Daily Macro Targets (Starting Point)", rows: macroRows },
       meals: parsedMeals,
+      shopping_list: shoppingList,
+      shopping_list_url: shoppingListUrl,
       sections,
       disclaimer,
     },
