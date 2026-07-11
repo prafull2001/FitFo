@@ -441,8 +441,11 @@ export interface CoachChatMessage {
   role: "user" | "assistant";
   content: string;
   citations?: ChatCitation[];
-  variant?: "feature_feedback" | "set_recommendation" | "set_logged";
+  variant?: "feature_feedback" | "set_recommendation" | "set_logged" | "swap_suggestion";
   loggedSetLabel?: string;
+  swapExerciseName?: string;
+  swapFromExerciseName?: string;
+  swapApplied?: boolean;
 }
 
 export interface CoachConversation {

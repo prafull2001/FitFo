@@ -188,6 +188,13 @@ export function inferSuggestedSetCategory(input: {
   return "hypertrophy";
 }
 
+export function hasMeaningfulSuggestedNextSet(
+  suggestion: SuggestedNextSet | null | undefined,
+): boolean {
+  if (!suggestion) return false;
+  return finitePositive(suggestion.weight) != null;
+}
+
 export function getSuggestedNextSet({
   exerciseName,
   exerciseCategory,

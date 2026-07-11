@@ -38,6 +38,7 @@ import {
 import type { ChatCitation, CoachChatMessage } from "../types";
 import { F } from "../lib/fonts";
 import { buildCoachQuickPromptPool, pickCoachQuickPrompts, type CoachQuickPrompt } from "../lib/coachQuickPrompts";
+import { buildCoachSwapSuggestionMessage } from "../lib/coachSwapSuggestion";
 import { sanitizeCoachText } from "../lib/coachConversationStorage";
 import { MarkdownBlock, MarkdownInline, parseMarkdown } from "../lib/markdown";
 import { getTheme, radii, type ThemeMode } from "../theme";
@@ -54,6 +55,8 @@ export interface CoachChatViewProps {
   onOpenSuggestFeatures?: () => void;
   /** Pass when the parent already handles safe-area insets (e.g. inside a Modal where insets report 0). */
   composerBottomInsetOverride?: number;
+  /** Apply a coach-suggested exercise swap to the active workout. */
+  onApplySwap?: (exerciseName: string) => void;
 }
 
 /** Open Jacob's corpus clip when available; otherwise the workout source reel. */
@@ -159,6 +162,7 @@ export default function CoachChatView({
   accessToken = null,
   onOpenSuggestFeatures,
   composerBottomInsetOverride,
+  onApplySwap,
 }: CoachChatViewProps) {
   const posthog = usePostHog();
   const theme = getTheme(themeMode);
@@ -343,6 +347,17 @@ export default function CoachChatView({
         citations:
           result.citations.length > 0 ? [...result.citations] : undefined,
       };
+      const swapSuggestion = buildCoachSwapSuggestionMessage({
+        userMessage: trimmed,
+        assistantAnswer: assistantReply.content,
+        fromExerciseName: workoutRef.current?.current_exercise_name,
+      });
+      if (swapSuggestion && onApplySwap) {
+        assistantReply.variant = "swap_suggestion";
+        assistantReply.swapExerciseName = swapSuggestion.swapExerciseName;
+        assistantReply.swapFromExerciseName =
+          workoutRef.current?.current_exercise_name ?? undefined;
+      }
 
       let feedbackTrigger: CoachFeatureFeedbackTrigger | null = null;
       if (userId && onOpenSuggestFeatures) {
@@ -386,6 +401,22 @@ export default function CoachChatView({
     } finally {
       setPending(false);
     }
+  };
+
+  const handleApplySwapSuggestion = (messageIndex: number, exerciseName: string) => {
+    if (!onApplySwap) return;
+    onApplySwap(exerciseName);
+    setMessages((prev) =>
+      prev.map((message, idx) =>
+        idx === messageIndex
+          ? { ...message, swapApplied: true }
+          : message,
+      ),
+    );
+    posthog.capture("coach_swap_applied", {
+      exercise_name: exerciseName,
+      from_exercise_name: workoutRef.current?.current_exercise_name ?? null,
+    });
   };
 
   const citationLookup = (
@@ -605,6 +636,77 @@ export default function CoachChatView({
                   </View>
                 </View>
               </View>
+            );
+          }
+
+          if (
+            message.variant === "swap_suggestion" &&
+            message.swapExerciseName &&
+            onApplySwap
+          ) {
+            const swapApplied = Boolean(message.swapApplied);
+            return (
+              <AssistantMessageShell
+                key={idx}
+                styles={styles}
+                label="Coach"
+                bubbleStyle={styles.swapSuggestionBubble}
+                onLayout={(event) => {
+                  messagePositionsRef.current[idx] = event.nativeEvent.layout.y;
+                }}
+              >
+                {renderMarkdown(
+                  message.content,
+                  `m${idx}`,
+                  displayedAssistantCitations,
+                )}
+                {displayedAssistantCitations.length > 0 ? (
+                  <CoachReferences
+                    citations={displayedAssistantCitations}
+                    onOpenReference={(citationIndex, tapUrl) => {
+                      posthog.capture("coach_reference_open", {
+                        citation_index: citationIndex,
+                        source: "list",
+                      });
+                      void Linking.openURL(tapUrl);
+                    }}
+                    sourceUrl={workoutRef.current?.source_url}
+                    styles={styles}
+                    theme={theme}
+                  />
+                ) : null}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: swapApplied }}
+                  disabled={swapApplied}
+                  onPress={() => {
+                    if (swapApplied) return;
+                    handleApplySwapSuggestion(idx, message.swapExerciseName!);
+                  }}
+                  style={({ pressed }) => [
+                    styles.swapActionButton,
+                    swapApplied && styles.swapActionButtonApplied,
+                    pressed && !swapApplied && styles.swapActionButtonPressed,
+                  ]}
+                >
+                  <Ionicons
+                    color={swapApplied ? theme.colors.textSecondary : "#FFFFFF"}
+                    name={swapApplied ? "checkmark-circle" : "swap-horizontal"}
+                    size={16}
+                  />
+                  <Text
+                    style={[
+                      styles.swapActionButtonText,
+                      swapApplied && styles.swapActionButtonTextApplied,
+                    ]}
+                    translate={false}
+                  >
+                    {swapApplied
+                      ? `Substituted · ${message.swapExerciseName}`
+                      : `Substitute · ${message.swapExerciseName}`}
+                  </Text>
+                </Pressable>
+              </AssistantMessageShell>
             );
           }
 
@@ -929,6 +1031,46 @@ function createStyles(theme: ReturnType<typeof getTheme>, composerBottomInset: n
         theme.mode === "dark"
           ? "rgba(255, 111, 34, 0.35)"
           : "rgba(255, 111, 34, 0.25)",
+    },
+    swapSuggestionBubble: {
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.28)"
+          : "rgba(255, 111, 34, 0.2)",
+    },
+    swapActionButton: {
+      alignItems: "center",
+      alignSelf: "stretch",
+      backgroundColor: colors.primary,
+      borderRadius: radii.medium,
+      flexDirection: "row",
+      gap: 8,
+      justifyContent: "center",
+      marginTop: 12,
+      minHeight: 40,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+    },
+    swapActionButtonApplied: {
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.06)"
+          : colors.surfaceMuted,
+      borderColor: colors.borderSoft,
+      borderWidth: StyleSheet.hairlineWidth,
+    },
+    swapActionButtonPressed: {
+      opacity: 0.88,
+    },
+    swapActionButtonText: {
+      color: "#FFFFFF",
+      fontFamily: F.bold,
+      fontSize: 13,
+    },
+    swapActionButtonTextApplied: {
+      color: colors.textSecondary,
+      fontFamily: F.medium,
     },
     assistantRow: {
       alignItems: "flex-start",

@@ -45,6 +45,10 @@ class _FakeQuery:
         self._raw_filters.append((column, op, value))
         return self
 
+    def ilike(self, column: str, value: Any) -> "_FakeQuery":
+        self._raw_filters.append((column, "ilike", str(value).lower()))
+        return self
+
     def in_(self, column: str, values: list[Any]) -> "_FakeQuery":
         self._in_filters.append((column, set(values)))
         return self
@@ -77,6 +81,13 @@ class _FakeQuery:
         for column, op, value in self._raw_filters:
             if op == "not.is" and value == "null":
                 rows = [row for row in rows if row.get(column) is not None]
+            elif op == "ilike":
+                needle = str(value).lower()
+                rows = [
+                    row
+                    for row in rows
+                    if needle in str(row.get(column) or "").lower()
+                ]
         for column, values in self._in_filters:
             rows = [row for row in rows if row.get(column) in values]
         if self._search:
@@ -295,8 +306,15 @@ class _FakeSupabase:
                     "status": "failed",
                     "created_at": "2026-06-08T00:00:00Z",
                     "updated_at": "2026-06-08T00:00:00Z",
+                    "error": "Transcription failed",
                 },
             ],
+            "user_push_tokens": [],
+            "active_workout_sessions": [],
+            "ai_coach_usage": [],
+            "user_friends": [],
+            "referrals": [],
+            "cancellation_feedback": [],
         }
 
     def table(self, name: str) -> _FakeQuery:
@@ -442,3 +460,29 @@ def test_get_user_detail_returns_activity_and_recent_rows(monkeypatch: Any) -> N
     ]
     assert body["saved_routines"][0]["id"] == "saved-a"
     assert body["recent_imports"][0]["id"] == "saved-a"
+    intel = body["engagement_intel"]
+    assert intel["counts"]["workouts_completed"] == 2
+    assert intel["funnel_stage"] in {"activated", "dormant"}
+    assert intel["counts"]["coach_messages"] == 0
+    assert intel["signals"]["onboarding_completed"] is True
+    assert intel["signals"]["has_push_token"] is False
+    assert any("never used ai coach" in line.lower() for line in intel["why_not_using"])
+
+
+def test_get_user_detail_engagement_intel_flags_one_and_done(monkeypatch: Any) -> None:
+    _enable_admin(monkeypatch)
+    client = TestClient(app)
+
+    response = client.get(
+        "/admin/users/user-c",
+        headers={"X-Admin-Token": "test-admin-token"},
+    )
+
+    assert response.status_code == 200
+    intel = response.json()["engagement_intel"]
+    assert intel["verdict"] == "One workout, never came back"
+    assert intel["funnel_stage"] == "one_workout"
+    assert intel["counts"]["imports"] == 2
+    assert intel["counts"]["failed_imports"] == 1
+    assert intel["counts"]["scheduled_workouts"] == 1
+    assert any("failed" in line.lower() for line in intel["why_not_using"])

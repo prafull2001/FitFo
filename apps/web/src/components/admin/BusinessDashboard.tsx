@@ -8,6 +8,7 @@ const SECTIONS = [
   { id: "business-transactions", label: "Transactions" },
   { id: "business-failed-payments", label: "Failed payments" },
   { id: "business-leads", label: "Leads" },
+  { id: "business-costs", label: "Costs" },
 ] as const;
 
 export function BusinessSectionNav() {

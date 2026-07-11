@@ -1021,6 +1021,17 @@ export function ActiveWorkoutScreen({
     setSwappingExerciseId(null);
   }, []);
 
+  const handleCoachApplySwap = useCallback(
+    (nextName: string) => {
+      const exerciseIndex = cursor?.exerciseIndex;
+      if (exerciseIndex == null) return;
+      const exercise = exercises[exerciseIndex];
+      if (!exercise) return;
+      handleSwapExercise(exercise.id, nextName);
+    },
+    [cursor?.exerciseIndex, exercises, handleSwapExercise],
+  );
+
   const handleBrowseExercises = useCallback(() => {
     if (!canAddExercise) {
       handleExerciseLimitReached();
@@ -1172,6 +1183,9 @@ export function ActiveWorkoutScreen({
                     onLog={isTop ? logCurrentSet : () => {}}
                     onSkip={isTop ? skipCurrentSet : () => {}}
                     onBack={isTop ? handleWorkoutBack : () => {}}
+                    showBackButton={
+                      isTop && (item.exerciseIndex > 0 || item.setIndex > 0)
+                    }
                     onWeightChange={
                       isTop
                         ? (v) => {
@@ -1264,21 +1278,6 @@ export function ActiveWorkoutScreen({
               ? () => openSwapSheet(restNextExerciseId)
               : undefined
           }
-        />
-      ) : null}
-
-      {/* Swap sheet */}
-      {swappingExercise ? (
-        <WorkoutSwapSheet
-          exercise={swappingExercise}
-          swapContext={swapContext}
-          onClose={() => setSwappingExerciseId(null)}
-          onSwap={handleSwapExercise}
-          onDislike={handleDislikeExercise}
-          onEdit={(id) => {
-            setSwappingExerciseId(null);
-            setEditingExerciseId(id);
-          }}
         />
       ) : null}
 
@@ -1379,6 +1378,21 @@ export function ActiveWorkoutScreen({
         />
       ) : null}
 
+      {/* Swap sheet — after overview so it stacks above the workout list modal */}
+      {swappingExercise ? (
+        <WorkoutSwapSheet
+          exercise={swappingExercise}
+          swapContext={swapContext}
+          onClose={() => setSwappingExerciseId(null)}
+          onSwap={handleSwapExercise}
+          onDislike={handleDislikeExercise}
+          onEdit={(id) => {
+            setSwappingExerciseId(null);
+            setEditingExerciseId(id);
+          }}
+        />
+      ) : null}
+
       <ExercisePickerSheet
         visible={isExercisePickerVisible}
         onClose={() => setIsExercisePickerVisible(false)}
@@ -1418,6 +1432,7 @@ export function ActiveWorkoutScreen({
         userId={userId}
         accessToken={accessToken}
         onOpenSuggestFeatures={onOpenSuggestFeatures}
+        onApplySwap={handleCoachApplySwap}
       />
 
       {/* Form guide sheet */}

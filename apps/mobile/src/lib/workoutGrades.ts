@@ -38,7 +38,7 @@ export const WORKOUT_SELF_GRADE_META: Record<
   },
   F: {
     label: "F",
-    hint: "Off day — reset and come back",
+    hint: "Off day. Reset and come back",
     color: "#EF4444",
   },
 };

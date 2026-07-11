@@ -125,6 +125,94 @@ interface DetailUser extends AdminUser {
     created_at: string | null;
     updated_at: string | null;
   }[];
+  engagement_intel?: EngagementIntel;
+}
+
+interface EngagementIntel {
+  verdict: string;
+  severity: "healthy" | "low" | "medium" | "high";
+  funnel_stage: string;
+  why_not_using: string[];
+  timing: {
+    days_since_signup: number | null;
+    days_since_last_active: number | null;
+    days_since_last_workout: number | null;
+    days_idle: number | null;
+    hours_signup_to_onboarding: number | null;
+    hours_onboarding_to_first_workout: number | null;
+    hours_signup_to_first_workout: number | null;
+    time_to_first_workout_bucket: string;
+    time_to_first_workout_label: string;
+  };
+  counts: {
+    workouts_completed: number;
+    saved_routines: number;
+    saved_non_import: number;
+    imports: number;
+    failed_imports: number;
+    scheduled_workouts: number;
+    coach_messages: number;
+    push_tokens: number;
+    friends: number;
+    referrals_made: number;
+  };
+  signals: {
+    onboarding_completed: boolean;
+    has_push_token: boolean;
+    has_active_session: boolean;
+    has_abandoned_session: boolean;
+    has_saved_but_never_worked_out: boolean;
+    has_imported_but_never_worked_out: boolean;
+    has_scheduled_workout: boolean;
+    used_coach: boolean;
+    subscription_status: string;
+    was_referred: boolean;
+    referred_others: boolean;
+    has_cancellation_feedback: boolean;
+    has_instagram: boolean;
+    has_email: boolean;
+    timezone: string | null;
+  };
+  streak: { current_days: number; longest_days: number };
+  acquisition: {
+    channel: string;
+    referral_code: string | null;
+    referred_by_user_id: string | null;
+    referrals_made: number;
+  };
+  onboarding_commitment: {
+    goals: string[] | string | null;
+    days_per_week: number | null;
+    experience_level: string | null;
+    training_split: string | null;
+    available_equipment: string[] | null;
+  };
+  active_session: {
+    title: string | null;
+    started_at: string | null;
+    last_seen_at: string | null;
+    is_paused: boolean | null;
+    completed_set_count: number | null;
+    total_set_count: number | null;
+  } | null;
+  recent_ingestion_jobs: {
+    id: string;
+    status: string | null;
+    source_url: string | null;
+    error: string | null;
+    created_at: string | null;
+  }[];
+  cancellation_feedback: {
+    id: string;
+    cancel_reason: string | null;
+    wants_cancellation: boolean | null;
+    created_at: string | null;
+  }[];
+  upcoming_scheduled: {
+    id: string;
+    scheduled_for: string | null;
+    created_at: string | null;
+  }[];
 }
 
 type SortField =
@@ -217,9 +305,58 @@ function formatMicros(micros: number | null, currency: string | null): string {
   }
 }
 
-function goalsLabel(goals: Onboarding["goals"]): string | null {
+function goalsLabel(goals: Onboarding["goals"] | string[] | string | null): string | null {
   if (Array.isArray(goals)) return goals.join(", ");
   return goals;
+}
+
+function severityStyles(severity: EngagementIntel["severity"]): string {
+  switch (severity) {
+    case "healthy":
+      return "border-emerald-500/40 bg-emerald-500/5";
+    case "low":
+      return "border-amber-500/40 bg-amber-500/5";
+    case "medium":
+      return "border-orange-500/50 bg-orange-500/10";
+    case "high":
+      return "border-red-500/50 bg-red-500/10";
+    default:
+      return "border-border bg-surface";
+  }
+}
+
+function formatDays(value: number | null | undefined): string {
+  if (value == null) return "-";
+  if (value < 1) return "<1d";
+  return `${Math.round(value)}d`;
+}
+
+function formatHours(value: number | null | undefined): string {
+  if (value == null) return "-";
+  if (value < 1) return `${Math.round(value * 60)}m`;
+  if (value < 48) return `${Math.round(value)}h`;
+  return `${Math.round(value / 24)}d`;
+}
+
+function signalLabel(key: string, on: boolean): string {
+  const labels: Record<string, [string, string]> = {
+    onboarding_completed: ["Onboarded", "No onboarding"],
+    has_push_token: ["Push on", "No push"],
+    has_active_session: ["Live session", "No live session"],
+    has_abandoned_session: ["Abandoned workout", "No abandoned session"],
+    has_saved_but_never_worked_out: ["Saved, never trained", "—"],
+    has_imported_but_never_worked_out: ["Imported, never trained", "—"],
+    has_scheduled_workout: ["Has schedule", "No schedule"],
+    used_coach: ["Used coach", "Never used coach"],
+    was_referred: ["Was referred", "Organic signup"],
+    referred_others: ["Referred others", "No referrals out"],
+    has_cancellation_feedback: ["Churn feedback", "No churn feedback"],
+    has_instagram: ["Has IG", "No IG"],
+    has_email: ["Has email", "No email"],
+  };
+  const pair = labels[key];
+  if (!pair) return key;
+  return on ? pair[0] : pair[1];
 }
 
 function copyTextWithSelection(text: string): boolean {
@@ -827,9 +964,12 @@ function UserDetail({
   const sub = detail.subscription;
   const rc = detail.revenuecat;
   const ob = detail.onboarding;
+  const intel = detail.engagement_intel;
 
   return (
-    <div className="grid gap-5 lg:grid-cols-4">
+    <div className="space-y-5">
+      {intel ? <EngagementIntelPanel intel={intel} /> : null}
+      <div className="grid gap-5 lg:grid-cols-4">
       <section className="rounded-lg border border-border bg-surface p-5">
         <h3 className="text-xs font-bold uppercase tracking-[0.2em] text-primary">
           Profile
@@ -1035,6 +1175,175 @@ function UserDetail({
           }))}
         />
       </section>
+      </div>
+    </div>
+  );
+}
+
+function EngagementIntelPanel({ intel }: { intel: EngagementIntel }) {
+  const timing = intel.timing;
+  const counts = intel.counts;
+  const signalEntries = (
+    [
+      "onboarding_completed",
+      "has_push_token",
+      "has_active_session",
+      "has_abandoned_session",
+      "has_scheduled_workout",
+      "used_coach",
+      "was_referred",
+      "referred_others",
+      "has_cancellation_feedback",
+      "has_instagram",
+      "has_email",
+    ] as const
+  ).map((key) => ({
+    key,
+    on: intel.signals[key],
+    label: signalLabel(key, intel.signals[key]),
+  }));
+
+  const commitment = intel.onboarding_commitment;
+
+  return (
+    <section
+      className={`rounded-xl border p-5 ${severityStyles(intel.severity)}`}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-primary">
+            Why aren&apos;t they using Fitfo?
+          </p>
+          <h3 className="mt-2 text-2xl font-semibold text-text">{intel.verdict}</h3>
+          <p className="mt-1 text-sm text-text-muted">
+            Funnel: <span className="text-text">{intel.funnel_stage}</span>
+            {" · "}
+            Acquisition: <span className="text-text">{intel.acquisition.channel}</span>
+            {intel.signals.timezone ? (
+              <>
+                {" · "}
+                TZ: <span className="text-text">{intel.signals.timezone}</span>
+              </>
+            ) : null}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {signalEntries.map((signal) =>
+            signal.label === "—" ? null : (
+              <span
+                key={signal.key}
+                className={`rounded-full border px-2.5 py-1 text-xs ${
+                  signal.on
+                    ? "border-primary/40 bg-primary/10 text-primary"
+                    : "border-white/10 bg-white/5 text-text-muted"
+                }`}
+              >
+                {signal.label}
+              </span>
+            ),
+          )}
+        </div>
+      </div>
+
+      {intel.why_not_using.length > 0 ? (
+        <ul className="mt-5 space-y-2 text-sm text-text">
+          {intel.why_not_using.map((line) => (
+            <li key={line} className="flex gap-2">
+              <span className="text-primary">→</span>
+              <span>{line}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-5 text-sm text-text-muted">
+          No obvious friction signals — user looks engaged.
+        </p>
+      )}
+
+      <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <IntelStat label="Since signup" value={formatDays(timing.days_since_signup)} />
+        <IntelStat label="Idle" value={formatDays(timing.days_idle)} />
+        <IntelStat
+          label="Signup → onboard"
+          value={formatHours(timing.hours_signup_to_onboarding)}
+        />
+        <IntelStat
+          label="First workout"
+          value={timing.time_to_first_workout_label}
+        />
+        <IntelStat
+          label="Workouts"
+          value={String(counts.workouts_completed)}
+        />
+        <IntelStat label="Imports" value={String(counts.imports)} />
+        <IntelStat label="Coach msgs" value={String(counts.coach_messages)} />
+        <IntelStat
+          label="Streak"
+          value={`${intel.streak.current_days}d / ${intel.streak.longest_days}d max`}
+        />
+      </div>
+
+      {(commitment.days_per_week != null ||
+        commitment.training_split ||
+        goalsLabel(commitment.goals)) ? (
+        <p className="mt-4 text-sm text-text-muted">
+          Committed at onboarding:{" "}
+          <span className="text-text">
+            {[
+              goalsLabel(commitment.goals),
+              commitment.training_split,
+              commitment.days_per_week != null
+                ? `${commitment.days_per_week}d/wk`
+                : null,
+              commitment.experience_level,
+              commitment.available_equipment?.length
+                ? commitment.available_equipment.join(", ")
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+        </p>
+      ) : null}
+
+      {intel.active_session ? (
+        <p className="mt-3 text-sm text-amber-200">
+          Live session: {intel.active_session.title || "Workout"} —{" "}
+          {intel.active_session.completed_set_count ?? 0}/
+          {intel.active_session.total_set_count ?? 0} sets, last seen{" "}
+          {formatDateTime(intel.active_session.last_seen_at)}
+        </p>
+      ) : null}
+
+      {intel.recent_ingestion_jobs.some((job) => job.status === "failed") ? (
+        <div className="mt-3 text-sm text-red-200">
+          Failed imports:{" "}
+          {intel.recent_ingestion_jobs
+            .filter((job) => job.status === "failed")
+            .map((job) => job.error || job.source_url || job.id)
+            .join(" · ")}
+        </div>
+      ) : null}
+
+      {intel.cancellation_feedback.length > 0 ? (
+        <div className="mt-3 text-sm text-amber-200">
+          Cancellation feedback:{" "}
+          {intel.cancellation_feedback
+            .map((row) => row.cancel_reason || "submitted form")
+            .join(" · ")}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function IntelStat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg border border-white/10 bg-black/20 px-3 py-2">
+      <p className="text-[10px] font-bold uppercase tracking-wider text-text-muted">
+        {label}
+      </p>
+      <p className="mt-1 text-lg font-semibold text-text">{value}</p>
     </div>
   );
 }

@@ -5,7 +5,6 @@ import {
   Mail,
   Network,
   PieChart,
-  Receipt,
   Users,
   Dumbbell,
   type LucideIcon,
@@ -52,14 +51,7 @@ export const ADMIN_NAV: AdminNavItem[] = [
     label: "Business",
     href: "/admin/business",
     icon: Briefcase,
-    description: "GMV, ARR pipeline, and lead tracking.",
-    category: "Business",
-  },
-  {
-    label: "Costs",
-    href: "/admin/costs",
-    icon: Receipt,
-    description: "Spend, burn rate, and operating costs.",
+    description: "GMV, ARR pipeline, leads, and operating costs.",
     category: "Business",
   },
   {

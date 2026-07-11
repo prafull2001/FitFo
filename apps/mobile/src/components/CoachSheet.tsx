@@ -36,6 +36,7 @@ interface CoachSheetProps {
   userId?: string | null;
   accessToken?: string | null;
   onOpenSuggestFeatures?: () => void;
+  onApplySwap?: (exerciseName: string) => void;
 }
 
 export default function CoachSheet({
@@ -48,6 +49,7 @@ export default function CoachSheet({
   userId = null,
   accessToken = null,
   onOpenSuggestFeatures,
+  onApplySwap,
 }: CoachSheetProps) {
   const theme = getTheme(themeMode);
   const insets = useDeviceInsets();
@@ -134,6 +136,7 @@ export default function CoachSheet({
               accessToken={accessToken}
               onOpenSuggestFeatures={onOpenSuggestFeatures}
               composerBottomInsetOverride={composerBottomInset}
+              onApplySwap={onApplySwap}
               />
             </View>
           </View>

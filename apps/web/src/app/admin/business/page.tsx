@@ -12,6 +12,7 @@ import {
   pillClass,
   stageBadgeClass,
 } from "@/components/admin/BusinessDashboard";
+import { CompanyCostsSection } from "@/components/admin/CompanyCostsSection";
 import { AdminPageHeader, ADMIN_PAGE_MAIN_WIDE_CLASS } from "@/components/admin/AdminPageHeader";
 import { canLaunchSms, launchSmsHref } from "@/lib/coaching2on1Launch";
 import { resolveLaunchAccessCode } from "@/lib/coachingApi";
@@ -1375,6 +1376,8 @@ export default function AdminBusinessPage() {
           </table>
         </div>
       </section>
+
+      <CompanyCostsSection />
     </main>
   );
 }

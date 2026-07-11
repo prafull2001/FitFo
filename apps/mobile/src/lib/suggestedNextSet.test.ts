@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   getSuggestedNextSet,
+  hasMeaningfulSuggestedNextSet,
   resolveSuggestedNextSetForWorkoutSet,
   selectHistoricalSetSnapshot,
 } from "./suggestedNextSet";
@@ -106,6 +107,34 @@ describe("getSuggestedNextSet", () => {
       weightText: "42.5",
       repsText: "6",
     });
+  });
+});
+
+describe("hasMeaningfulSuggestedNextSet", () => {
+  it("returns false for reps-only planned fallbacks", () => {
+    expect(
+      hasMeaningfulSuggestedNextSet(
+        getSuggestedNextSet({
+          exerciseName: "Incline Cable Fly",
+          unit: "lb",
+          plannedReps: 10,
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it("returns true when a loadable weight is suggested", () => {
+    expect(
+      hasMeaningfulSuggestedNextSet(
+        getSuggestedNextSet({
+          exerciseName: "Bench Press",
+          exerciseCategory: "compound",
+          lastWeight: 85,
+          lastReps: 8,
+          unit: "lb",
+        }),
+      ),
+    ).toBe(true);
   });
 });
 

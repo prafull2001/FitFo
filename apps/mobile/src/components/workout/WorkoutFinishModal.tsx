@@ -78,7 +78,7 @@ export default function WorkoutFinishModal({
 
           <View style={styles.gradeBlock}>
             <Text style={styles.gradePrompt}>How good was this workout?</Text>
-            <Text style={styles.gradeSubprompt}>Rank it yourself — S is elite, F is a rough one.</Text>
+            <Text style={styles.gradeSubprompt}>Rank it yourself. S is elite, F is a rough one.</Text>
             <ScrollView
               horizontal
               bounces={false}

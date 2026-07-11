@@ -11,6 +11,8 @@ interface ExerciseMachineScanModalProps {
   onClose: () => void;
   onSelectSource: (source: ExerciseMachinePhotoSource) => void;
   themeMode?: ThemeMode;
+  /** Render inside an existing modal instead of opening another RN Modal. */
+  embedded?: boolean;
 }
 
 export function ExerciseMachineScanModal({
@@ -18,9 +20,78 @@ export function ExerciseMachineScanModal({
   onClose,
   onSelectSource,
   themeMode = "dark",
+  embedded = false,
 }: ExerciseMachineScanModalProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
+
+  if (!visible) {
+    return null;
+  }
+
+  const sheet = (
+    <View style={embedded ? styles.embeddedSheet : styles.sheet}>
+      <View style={styles.handle} />
+
+      <View style={styles.iconWrap}>
+        <Ionicons color={theme.colors.primary} name="camera-outline" size={28} />
+      </View>
+
+      <Text style={styles.eyebrow}>MACHINE SCAN</Text>
+      <Text style={styles.title}>Snap the equipment</Text>
+      <Text style={styles.body}>
+        Take a picture of the gym machine and we'll choose the exercise for you.
+      </Text>
+
+      <View style={styles.actions}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => onSelectSource("camera")}
+          style={({ pressed }) => [
+            styles.primaryButton,
+            pressed ? styles.primaryButtonPressed : null,
+          ]}
+        >
+          <Ionicons color={theme.colors.surface} name="camera" size={18} />
+          <Text style={styles.primaryButtonText}>Take photo</Text>
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => onSelectSource("library")}
+          style={({ pressed }) => [
+            styles.secondaryButton,
+            pressed ? styles.secondaryButtonPressed : null,
+          ]}
+        >
+          <Ionicons color={theme.colors.textPrimary} name="images-outline" size={18} />
+          <Text style={styles.secondaryButtonText}>Choose from library</Text>
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          hitSlop={8}
+          onPress={onClose}
+          style={styles.cancelButton}
+        >
+          <Text style={styles.cancelButtonText}>Cancel</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+
+  if (embedded) {
+    return (
+      <View style={styles.embeddedOverlay} pointerEvents="box-none">
+        <Pressable
+          accessibilityLabel="Close machine scan"
+          onPress={onClose}
+          style={styles.embeddedBackdrop}
+        />
+        {sheet}
+      </View>
+    );
+  }
 
   return (
     <Modal
@@ -35,54 +106,7 @@ export function ExerciseMachineScanModal({
           onPress={onClose}
           style={StyleSheet.absoluteFill}
         />
-        <View style={styles.sheet}>
-          <View style={styles.handle} />
-
-          <View style={styles.iconWrap}>
-            <Ionicons color={theme.colors.primary} name="camera-outline" size={28} />
-          </View>
-
-          <Text style={styles.eyebrow}>MACHINE SCAN</Text>
-          <Text style={styles.title}>Snap the equipment</Text>
-          <Text style={styles.body}>
-            Take a picture of the gym machine and we'll choose the exercise for you.
-          </Text>
-
-          <View style={styles.actions}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => onSelectSource("camera")}
-              style={({ pressed }) => [
-                styles.primaryButton,
-                pressed ? styles.primaryButtonPressed : null,
-              ]}
-            >
-              <Ionicons color={theme.colors.surface} name="camera" size={18} />
-              <Text style={styles.primaryButtonText}>Take photo</Text>
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => onSelectSource("library")}
-              style={({ pressed }) => [
-                styles.secondaryButton,
-                pressed ? styles.secondaryButtonPressed : null,
-              ]}
-            >
-              <Ionicons color={theme.colors.textPrimary} name="images-outline" size={18} />
-              <Text style={styles.secondaryButtonText}>Choose from library</Text>
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              hitSlop={8}
-              onPress={onClose}
-              style={styles.cancelButton}
-            >
-              <Text style={styles.cancelButtonText}>Cancel</Text>
-            </Pressable>
-          </View>
-        </View>
+        {sheet}
       </View>
     </Modal>
   );
@@ -95,7 +119,28 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       justifyContent: "flex-end",
       backgroundColor: theme.colors.overlay,
     },
+    embeddedOverlay: {
+      ...StyleSheet.absoluteFillObject,
+      justifyContent: "flex-end",
+      zIndex: 30,
+    },
+    embeddedBackdrop: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: "rgba(0, 0, 0, 0.55)",
+    },
     sheet: {
+      borderTopLeftRadius: 24,
+      borderTopRightRadius: 24,
+      backgroundColor: theme.colors.surface,
+      paddingHorizontal: 20,
+      paddingTop: 10,
+      paddingBottom: 28,
+      borderWidth: 1,
+      borderBottomWidth: 0,
+      borderColor: theme.colors.borderSoft,
+      alignItems: "center",
+    },
+    embeddedSheet: {
       borderTopLeftRadius: 24,
       borderTopRightRadius: 24,
       backgroundColor: theme.colors.surface,

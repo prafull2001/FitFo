@@ -22,11 +22,11 @@ import {
 import DraggableFlatList, {
   type RenderItemParams,
 } from "react-native-draggable-flatlist";
-import { ExerciseThumb } from "./ExerciseThumb";
 import type { ActiveExercisePreview } from "../../types";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
 import { DEFAULT_REST_BETWEEN_SETS_SEC } from "../../lib/fitfo";
+import ExerciseOptionsSheet from "./ExerciseOptionsSheet";
 
 const C = darkColors;
 
@@ -83,6 +83,7 @@ export default function WorkoutOverviewSheet({
   const listMaxHeight = Math.round(windowHeight * 0.38);
   const slideAnim = useRef(new Animated.Value(600)).current;
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+  const [menuExerciseId, setMenuExerciseId] = useState<string | null>(null);
   const sourcePlatform = getImportSourcePlatform(sourceUrl);
   const sourceIconName = getImportSourceLinkIconName(sourcePlatform);
   const sourceIconColor = getImportSourceIconColor(sourcePlatform, C.primary);
@@ -172,6 +173,10 @@ export default function WorkoutOverviewSheet({
       const allDone = done + skippedCount === total;
       const isConfirming = confirmRemoveId === ex.id;
 
+      const openRowMenu = () => {
+        setMenuExerciseId(ex.id);
+      };
+
       return (
         <View
           style={[
@@ -187,28 +192,13 @@ export default function WorkoutOverviewSheet({
             disabled={isActive}
             style={styles.exerciseMain}
           >
-            <ExerciseThumb
-              exerciseName={ex.name}
-              index={idx}
-              size="compact"
-              themeMode="dark"
-            />
+            <Text style={[styles.indexLabel, allDone && styles.indexLabelDone]}>
+              {allDone ? "✓" : String(idx + 1).padStart(2, "0")}
+            </Text>
             <View style={styles.exerciseInfo}>
-              <View style={styles.exerciseTitleRow}>
-                <View style={[styles.badge, allDone && styles.badgeDone]}>
-                  <Text
-                    style={[
-                      styles.badgeText,
-                      allDone && styles.badgeTextDone,
-                    ]}
-                  >
-                    {allDone ? "✓" : String(idx + 1).padStart(2, "0")}
-                  </Text>
-                </View>
-                <Text style={styles.exerciseName} numberOfLines={2}>
-                  {ex.name}
-                </Text>
-              </View>
+              <Text style={styles.exerciseName} numberOfLines={1}>
+                {ex.name}
+              </Text>
               <View style={styles.exerciseMetaRow}>
                 <Text style={styles.exerciseMeta} numberOfLines={1}>
                   {done}/{total} sets · {restSeconds}s rest
@@ -246,7 +236,7 @@ export default function WorkoutOverviewSheet({
                 }}
                 style={styles.confirmRemoveBtn}
               >
-                <Ionicons color="#FFFFFF" name="trash-outline" size={16} />
+                <Ionicons color="#FFFFFF" name="trash-outline" size={15} />
               </Pressable>
             </View>
           ) : (
@@ -254,55 +244,22 @@ export default function WorkoutOverviewSheet({
               {onSwapExercise ? (
                 <Pressable
                   onPress={() => onSwapExercise(ex.id)}
-                  style={styles.swapBtn}
-                  hitSlop={4}
+                  hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel="Swap exercise"
+                  style={styles.iconBtn}
                 >
-                  <Ionicons color={C.primaryBright} name="swap-horizontal" size={15} />
-                </Pressable>
-              ) : null}
-              {onDislikeExercise ? (
-                <Pressable
-                  onPress={() => onDislikeExercise(ex.id)}
-                  style={styles.dislikeBtn}
-                  hitSlop={4}
-                  accessibilityRole="button"
-                  accessibilityLabel="Don't use this exercise again"
-                >
-                  <Ionicons color={C.textMuted} name="thumbs-down-outline" size={15} />
+                  <Ionicons color={C.primaryBright} name="swap-horizontal" size={18} />
                 </Pressable>
               ) : null}
               <Pressable
-                onPress={() => onEditExercise(ex.id)}
-                style={styles.editBtn}
-                hitSlop={4}
+                onPress={openRowMenu}
+                hitSlop={8}
                 accessibilityRole="button"
-                accessibilityLabel="Edit exercise"
+                accessibilityLabel="Exercise options"
+                style={styles.iconBtn}
               >
-                <Ionicons color={C.textMuted} name="create-outline" size={15} />
-              </Pressable>
-              <Pressable
-                onLongPress={drag}
-                onPressIn={drag}
-                delayLongPress={120}
-                hitSlop={6}
-                style={styles.dragHandle}
-                accessibilityLabel="Drag to reorder"
-                accessibilityRole="button"
-              >
-                <View style={styles.dragHandleLine} />
-                <View style={styles.dragHandleLine} />
-                <View style={styles.dragHandleLine} />
-              </Pressable>
-              <Pressable
-                onPress={() => setConfirmRemoveId(ex.id)}
-                style={styles.trashBtn}
-                hitSlop={4}
-                accessibilityRole="button"
-                accessibilityLabel="Remove exercise"
-              >
-                <Ionicons color={C.error} name="trash-outline" size={15} />
+                <Ionicons color={C.textMuted} name="ellipsis-horizontal" size={18} />
               </Pressable>
             </View>
           )}
@@ -370,15 +327,8 @@ export default function WorkoutOverviewSheet({
         accessibilityRole="button"
         accessibilityLabel="Add exercise"
       >
-        <View style={styles.addExerciseBadge}>
-          <Text style={styles.addExercisePlus}>+</Text>
-        </View>
-        <View>
-          <Text style={styles.addExerciseTitle}>Add exercise</Text>
-          <Text style={styles.addExerciseHint}>
-            {onBrowseExercises ? "Browse catalog" : "Append to this workout"}
-          </Text>
-        </View>
+        <Ionicons color={C.primary} name="add" size={20} />
+        <Text style={styles.addExerciseTitle}>Add exercise</Text>
         {onBrowseExercises ? (
           <Ionicons
             color={C.textMuted}
@@ -526,6 +476,43 @@ export default function WorkoutOverviewSheet({
             ) : null}
           </Animated.View>
         </View>
+        <ExerciseOptionsSheet
+          exerciseName={
+            menuExerciseId
+              ? exercises.find((item) => item.id === menuExerciseId)?.name ?? null
+              : null
+          }
+          visible={menuExerciseId != null}
+          onClose={() => setMenuExerciseId(null)}
+          onEdit={() => {
+            const exerciseId = menuExerciseId;
+            if (!exerciseId) return;
+            onEditExercise(exerciseId);
+          }}
+          onSubstitute={
+            onSwapExercise
+              ? () => {
+                  const exerciseId = menuExerciseId;
+                  if (!exerciseId) return;
+                  onSwapExercise(exerciseId);
+                }
+              : undefined
+          }
+          onDislike={
+            onDislikeExercise
+              ? () => {
+                  const exerciseId = menuExerciseId;
+                  if (!exerciseId) return;
+                  onDislikeExercise(exerciseId);
+                }
+              : undefined
+          }
+          onRemove={() => {
+            const exerciseId = menuExerciseId;
+            if (!exerciseId) return;
+            setConfirmRemoveId(exerciseId);
+          }}
+        />
       </GestureHandlerRootView>
     </Modal>
   );
@@ -643,7 +630,6 @@ const styles = StyleSheet.create({
     color: C.textMuted,
   },
   list: {
-    gap: 10,
     paddingBottom: 4,
   },
   listScroll: {
@@ -652,79 +638,57 @@ const styles = StyleSheet.create({
   exerciseRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    paddingVertical: 12,
-    paddingLeft: 12,
-    paddingRight: 8,
-    borderRadius: 16,
-    backgroundColor: C.surfaceMuted,
-    borderWidth: 1,
-    borderColor: C.borderSoft,
+    gap: 10,
+    paddingVertical: 14,
+    paddingHorizontal: 4,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: C.borderSoft,
   },
   exerciseRowDanger: {
     backgroundColor: C.errorSoft,
-    borderColor: "rgba(255,90,76,0.4)",
   },
   exerciseRowDragging: {
-    backgroundColor: C.surfaceStrong,
-    borderColor: C.primary,
-    transform: [{ scale: 1.02 }],
-    shadowColor: "#000",
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 8,
+    backgroundColor: C.surfaceMuted,
+    borderBottomColor: C.primary,
   },
   exerciseMain: {
     flex: 1,
     flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
+    alignItems: "flex-start",
+    gap: 12,
     minWidth: 0,
+  },
+  indexLabel: {
+    width: 22,
+    fontFamily: F.bold,
+    fontSize: 12,
+    color: C.textMuted,
+    marginTop: 2,
+  },
+  indexLabelDone: {
+    color: C.success,
   },
   actionBtns: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 2,
+    gap: 4,
     flexShrink: 0,
   },
-  badge: {
-    width: 28,
-    height: 28,
-    borderRadius: 9,
-    backgroundColor: C.surfaceStrong,
+  iconBtn: {
+    width: 32,
+    height: 32,
     alignItems: "center",
     justifyContent: "center",
-    flexShrink: 0,
-  },
-  badgeDone: {
-    backgroundColor: C.successSoft,
-  },
-  badgeText: {
-    fontFamily: F.bold,
-    fontSize: 12,
-    color: C.textMuted,
-  },
-  badgeTextDone: {
-    color: C.success,
   },
   exerciseInfo: {
     flex: 1,
     minWidth: 0,
-    gap: 4,
-  },
-  exerciseTitleRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 8,
-    minWidth: 0,
+    gap: 3,
   },
   exerciseName: {
-    flex: 1,
-    flexShrink: 1,
-    fontFamily: F.bold,
-    fontSize: 14,
-    lineHeight: 18,
+    fontFamily: F.semiBold,
+    fontSize: 15,
+    lineHeight: 20,
     color: C.textPrimary,
   },
   exerciseMetaRow: {
@@ -736,7 +700,7 @@ const styles = StyleSheet.create({
   exerciseMeta: {
     flexShrink: 1,
     fontFamily: F.regular,
-    fontSize: 11,
+    fontSize: 12,
     color: C.textMuted,
   },
   exDots: {
@@ -745,69 +709,9 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   exDot: {
-    width: 14,
-    height: 4,
+    width: 12,
+    height: 3,
     borderRadius: 999,
-  },
-  dragHandle: {
-    width: 26,
-    height: 28,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-    gap: 3,
-  },
-  swapBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "rgba(255, 111, 34, 0.35)",
-    backgroundColor: "rgba(255, 111, 34, 0.1)",
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-  },
-  dislikeBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: C.borderSoft,
-    backgroundColor: C.surfaceStrong,
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-  },
-  editBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: C.borderSoft,
-    backgroundColor: C.surfaceStrong,
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-  },
-  dragHandleLine: {
-    width: 14,
-    height: 2,
-    borderRadius: 999,
-    backgroundColor: C.textMuted,
-    opacity: 0.55,
-  },
-  trashBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: "rgba(232, 152, 144, 0.35)",
-    backgroundColor: "rgba(232, 152, 144, 0.08)",
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
   },
   confirmBtns: {
     flexDirection: "row",
@@ -902,43 +806,21 @@ const styles = StyleSheet.create({
   addExerciseBtn: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderStyle: "dashed",
-    borderColor: C.borderSoft,
+    gap: 10,
+    paddingVertical: 14,
+    paddingHorizontal: 4,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: C.borderSoft,
     marginTop: 4,
   },
   addExerciseBtnPressed: {
-    opacity: 0.9,
-    backgroundColor: C.surfaceMuted,
-  },
-  addExerciseBadge: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
-    backgroundColor: C.surfaceMuted,
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-  },
-  addExercisePlus: {
-    fontSize: 20,
-    fontFamily: F.bold,
-    color: C.primary,
+    opacity: 0.7,
   },
   addExerciseTitle: {
-    fontFamily: F.bold,
-    fontSize: 14,
-    color: C.textPrimary,
-  },
-  addExerciseHint: {
-    fontFamily: F.regular,
-    fontSize: 11,
-    color: C.textMuted,
-    marginTop: 1,
+    flex: 1,
+    fontFamily: F.medium,
+    fontSize: 15,
+    color: C.primary,
   },
   addExerciseChevron: {
     marginLeft: "auto",

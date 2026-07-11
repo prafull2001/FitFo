@@ -11,7 +11,7 @@ import logging
 import os
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -1236,6 +1236,494 @@ def review_coach_partner_application(
     return {"application": rows[0]}
 
 
+_TIME_TO_FIRST_LABELS = {
+    "within_24h": "Same day / <24h",
+    "day_1_3": "1–3 days",
+    "day_4_7": "4–7 days",
+    "week_2": "8–14 days",
+    "week_3_4": "15–30 days",
+    "after_30d": "30+ days",
+    "never": "Never",
+}
+
+
+def _hours_between(start: Optional[datetime], end: Optional[datetime]) -> Optional[float]:
+    if start is None or end is None:
+        return None
+    delta = end - start
+    if delta.total_seconds() < 0:
+        delta = timedelta(0)
+    return round(delta.total_seconds() / 3600, 1)
+
+
+def _days_between(start: Optional[datetime], end: Optional[datetime]) -> Optional[float]:
+    hours = _hours_between(start, end)
+    if hours is None:
+        return None
+    return round(hours / 24, 1)
+
+
+def _time_to_first_bucket(delta: timedelta) -> str:
+    hours = delta.total_seconds() / 3600
+    if hours <= 24:
+        return "within_24h"
+    days = delta.total_seconds() / 86400
+    if days <= 3:
+        return "day_1_3"
+    if days <= 7:
+        return "day_4_7"
+    if days <= 14:
+        return "week_2"
+    if days <= 30:
+        return "week_3_4"
+    return "after_30d"
+
+
+def _workout_streak_days(workout_rows: list[dict[str, Any]]) -> dict[str, int]:
+    dates: set[Any] = set()
+    for row in workout_rows:
+        moment = _parse_dt(row.get("completed_at")) or _parse_dt(row.get("created_at"))
+        if moment is not None:
+            dates.add(moment.date())
+
+    if not dates:
+        return {"current_days": 0, "longest_days": 0}
+
+    sorted_dates = sorted(dates)
+    longest = 1
+    run = 1
+    for index in range(1, len(sorted_dates)):
+        if (sorted_dates[index] - sorted_dates[index - 1]).days == 1:
+            run += 1
+        else:
+            longest = max(longest, run)
+            run = 1
+    longest = max(longest, run)
+
+    today = datetime.now(timezone.utc).date()
+    current = 0
+    if sorted_dates[-1] >= today - timedelta(days=1):
+        cursor = sorted_dates[-1]
+        while cursor in dates:
+            current += 1
+            cursor = cursor - timedelta(days=1)
+
+    return {"current_days": current, "longest_days": longest}
+
+
+def _user_acquisition_channel(
+    profile: dict[str, Any],
+    *,
+    was_referred: bool,
+) -> str:
+    if profile.get("creator_pass_redeemed_at") or profile.get("creator_pass_code"):
+        return "creator_pass"
+    if profile.get("creator_code_trial_code"):
+        return "creator_code"
+    if profile.get("free_access_started_at"):
+        return "free_access"
+    if was_referred:
+        return "referral"
+    if profile.get("referral_code"):
+        return "has_referral_code"
+    return "organic"
+
+
+def _build_user_engagement_intel(
+    supa: Any,
+    user_id: str,
+    user: dict[str, Any],
+) -> dict[str, Any]:
+    now = datetime.now(timezone.utc)
+    profile = user.get("profile") or {}
+    activity = user.get("activity") or {}
+    onboarding = user.get("onboarding")
+    sub_status = _resolved_subscription_status(user)
+
+    signup_at = _parse_dt(profile.get("created_at"))
+    onboarded_at = _parse_dt((onboarding or {}).get("completed_at"))
+    last_active_at = _parse_dt(activity.get("last_active_at"))
+    last_workout_at = _parse_dt(activity.get("last_workout_at"))
+
+    all_workouts = _safe_rows(
+        supa.table("completed_workouts")
+        .select("id, title, completed_at, created_at")
+        .eq("user_id", user_id)
+        .order("completed_at", desc=False)
+        .limit(500)
+    )
+    workout_count = len(all_workouts)
+    first_workout_at: Optional[datetime] = None
+    for row in all_workouts:
+        moment = _parse_dt(row.get("completed_at")) or _parse_dt(row.get("created_at"))
+        if moment is not None and (
+            first_workout_at is None or moment < first_workout_at
+        ):
+            first_workout_at = moment
+
+    push_tokens = _safe_rows(
+        supa.table("user_push_tokens")
+        .select("expo_push_token, created_at, updated_at")
+        .eq("user_id", user_id)
+        .order("updated_at", desc=True)
+        .limit(10)
+    )
+    active_sessions = _safe_rows(
+        supa.table("active_workout_sessions")
+        .select(
+            "title, started_at, last_seen_at, is_paused, "
+            "exercise_count, completed_set_count, total_set_count"
+        )
+        .eq("user_id", user_id)
+        .limit(1)
+    )
+    coach_rows = _safe_rows(
+        supa.table("ai_coach_usage")
+        .select("session_key, message_count, created_at, updated_at")
+        .eq("user_id", user_id)
+        .order("updated_at", desc=True)
+        .limit(20)
+    )
+    scheduled_rows = _safe_rows(
+        supa.table("scheduled_workouts")
+        .select("id, scheduled_for, created_at")
+        .eq("user_id", user_id)
+        .order("scheduled_for", desc=True)
+        .limit(20)
+    )
+    friend_rows = _safe_rows(
+        supa.table("user_friends")
+        .select("friend_user_id, created_at")
+        .eq("user_id", user_id)
+        .limit(100)
+    )
+    referred_by_rows = _safe_rows(
+        supa.table("referrals")
+        .select("id, referrer_id, created_at, reward_unlocked_at")
+        .eq("referred_id", user_id)
+        .limit(5)
+    )
+    referred_out_rows = _safe_rows(
+        supa.table("referrals")
+        .select("id, referred_id, created_at, reward_unlocked_at")
+        .eq("referrer_id", user_id)
+        .limit(20)
+    )
+    ingestion_jobs = _safe_rows(
+        supa.table("ingestion_jobs")
+        .select("id, status, source_url, error, created_at, updated_at")
+        .eq("user_id", user_id)
+        .order("created_at", desc=True)
+        .limit(20)
+    )
+    saved_rows = _safe_rows(
+        supa.table("saved_workouts")
+        .select("id, job_id, source_url, saved_at, created_at")
+        .eq("user_id", user_id)
+        .order("saved_at", desc=True)
+        .limit(100)
+    )
+
+    saved_count = len(saved_rows)
+    import_count = sum(1 for row in saved_rows if _is_imported_saved_workout(row))
+    saved_non_import = saved_count - import_count
+    failed_imports = sum(1 for row in ingestion_jobs if row.get("status") == "failed")
+    coach_messages = sum(int(row.get("message_count") or 0) for row in coach_rows)
+
+    email = (profile.get("email") or "").strip().lower()
+    phone = (profile.get("phone") or "").strip()
+    cancellation_rows: list[dict[str, Any]] = []
+    if email:
+        cancellation_rows.extend(
+            _safe_rows(
+                supa.table("cancellation_feedback")
+                .select(
+                    "id, name, cancel_reason, wants_cancellation, created_at, answers"
+                )
+                .ilike("email", email)
+                .order("created_at", desc=True)
+                .limit(5)
+            )
+        )
+    if phone:
+        cancellation_rows.extend(
+            _safe_rows(
+                supa.table("cancellation_feedback")
+                .select(
+                    "id, name, cancel_reason, wants_cancellation, created_at, answers"
+                )
+                .eq("phone", phone)
+                .order("created_at", desc=True)
+                .limit(5)
+            )
+        )
+    cancellation_feedback = dedupe_cancellation_rows(cancellation_rows)[:5]
+
+    onboarded = onboarded_at is not None
+    has_push = len(push_tokens) > 0
+    active_session = active_sessions[0] if active_sessions else None
+    has_abandoned_session = (
+        active_session is not None
+        and workout_count == 0
+        and int(active_session.get("completed_set_count") or 0) > 0
+    )
+    used_coach = coach_messages > 0
+    days_since_signup = _days_between(signup_at, now)
+    days_since_active = _days_between(last_active_at, now)
+    days_since_workout = _days_between(last_workout_at, now)
+    days_idle = days_since_active
+
+    if workout_count >= 10:
+        verdict = "Power user"
+        severity = "healthy"
+        funnel_stage = "power_user"
+    elif workout_count >= 2:
+        if days_idle is not None and days_idle >= 14:
+            verdict = "Activated but gone quiet"
+            severity = "medium"
+            funnel_stage = "dormant"
+        else:
+            verdict = "Activated — retention risk"
+            severity = "low"
+            funnel_stage = "activated"
+    elif workout_count == 1:
+        verdict = "One workout, never came back"
+        severity = "high"
+        funnel_stage = "one_workout"
+    elif onboarded:
+        if has_abandoned_session:
+            verdict = "Started a workout, never finished one"
+            severity = "high"
+            funnel_stage = "started_not_finished"
+        elif saved_non_import > 0 or import_count > 0:
+            verdict = "Saved or imported workouts, never logged one"
+            severity = "high"
+            funnel_stage = "saved_plan_no_workout"
+        elif scheduled_rows:
+            verdict = "Scheduled workouts, never showed up"
+            severity = "high"
+            funnel_stage = "scheduled_no_workout"
+        else:
+            verdict = "Onboarded, never started a workout"
+            severity = "high"
+            funnel_stage = "onboarded_no_workout"
+    elif signup_at is not None:
+        verdict = "Signed up, never finished onboarding"
+        severity = "high"
+        funnel_stage = "signup_only"
+    else:
+        verdict = "Unknown drop-off"
+        severity = "medium"
+        funnel_stage = "unknown"
+
+    if first_workout_at is None:
+        time_to_first_bucket = "never"
+    elif signup_at is not None:
+        time_to_first_bucket = _time_to_first_bucket(first_workout_at - signup_at)
+    else:
+        time_to_first_bucket = "unknown"
+
+    why_not_using: list[str] = []
+    if workout_count == 0 and onboarded:
+        why_not_using.append(
+            "Finished onboarding but has zero completed workouts."
+        )
+    if not onboarded and signup_at is not None:
+        why_not_using.append("Never completed onboarding.")
+    if workout_count == 1 and days_since_workout is not None and days_since_workout >= 7:
+        why_not_using.append(
+            f"Only one workout, {int(days_since_workout)} days ago — classic one-and-done."
+        )
+    if workout_count >= 2 and days_idle is not None and days_idle >= 14:
+        why_not_using.append(
+            f"No app activity in {int(days_idle)} days despite {workout_count} workouts logged."
+        )
+    if import_count > 0 and workout_count == 0:
+        why_not_using.append(
+            f"Imported {import_count} workout(s) but never completed one in-app."
+        )
+    if saved_non_import > 0 and workout_count == 0:
+        why_not_using.append(
+            f"Saved {saved_non_import} routine(s) without ever logging a workout."
+        )
+    if failed_imports > 0:
+        why_not_using.append(
+            f"{failed_imports} import(s) failed — friction before first workout."
+        )
+    if scheduled_rows and workout_count == 0:
+        why_not_using.append(
+            f"Has {len(scheduled_rows)} scheduled workout(s) but zero completions."
+        )
+    if has_abandoned_session and active_session:
+        sets = int(active_session.get("completed_set_count") or 0)
+        total = int(active_session.get("total_set_count") or 0)
+        why_not_using.append(
+            f"Abandoned in-progress session ({sets}/{total} sets logged)."
+        )
+    if not has_push:
+        why_not_using.append("No push token — can't nudge them back.")
+    if not used_coach and onboarded:
+        why_not_using.append("Never used AI coach.")
+    if sub_status in {"unknown", "expired", "cancelled"} and not profile.get(
+        "free_access_started_at"
+    ):
+        why_not_using.append(f"Subscription status is {sub_status}.")
+    if not profile.get("instagram_handle") and not profile.get("email"):
+        why_not_using.append(
+            "No Instagram or email on file — hard to reach for outreach."
+        )
+    if cancellation_feedback:
+        latest = cancellation_feedback[0]
+        reason = latest.get("cancel_reason")
+        if isinstance(reason, str) and reason.strip():
+            why_not_using.append(f"Left cancellation feedback: {reason.strip()}.")
+        else:
+            why_not_using.append("Submitted cancellation / pricing feedback form.")
+    if onboarded_at and signup_at:
+        hours_to_onboard = _hours_between(signup_at, onboarded_at)
+        if hours_to_onboard is not None and hours_to_onboard < 0.25:
+            why_not_using.append(
+                "Blazed through onboarding in under 15 minutes, then stopped."
+            )
+        elif hours_to_onboard is not None and hours_to_onboard >= 24:
+            why_not_using.append(
+                f"Took {round(hours_to_onboard / 24, 1)} days to finish onboarding."
+            )
+    if (
+        onboarding
+        and isinstance(onboarding.get("days_per_week"), (int, float))
+        and int(onboarding["days_per_week"]) >= 5
+        and workout_count == 0
+    ):
+        why_not_using.append(
+            f"Committed to {int(onboarding['days_per_week'])} days/week in onboarding — never trained."
+        )
+
+    streak = _workout_streak_days(all_workouts)
+    acquisition = _user_acquisition_channel(
+        profile,
+        was_referred=bool(referred_by_rows),
+    )
+
+    return {
+        "verdict": verdict,
+        "severity": severity,
+        "funnel_stage": funnel_stage,
+        "why_not_using": why_not_using,
+        "timing": {
+            "days_since_signup": days_since_signup,
+            "days_since_last_active": days_since_active,
+            "days_since_last_workout": days_since_workout,
+            "days_idle": days_idle,
+            "hours_signup_to_onboarding": _hours_between(signup_at, onboarded_at),
+            "hours_onboarding_to_first_workout": _hours_between(
+                onboarded_at, first_workout_at
+            ),
+            "hours_signup_to_first_workout": _hours_between(signup_at, first_workout_at),
+            "time_to_first_workout_bucket": time_to_first_bucket,
+            "time_to_first_workout_label": _TIME_TO_FIRST_LABELS.get(
+                time_to_first_bucket, time_to_first_bucket
+            ),
+            "signup_at": signup_at.isoformat() if signup_at else None,
+            "onboarded_at": onboarded_at.isoformat() if onboarded_at else None,
+            "first_workout_at": (
+                first_workout_at.isoformat() if first_workout_at else None
+            ),
+            "last_active_at": last_active_at.isoformat() if last_active_at else None,
+        },
+        "counts": {
+            "workouts_completed": workout_count,
+            "saved_routines": saved_count,
+            "saved_non_import": saved_non_import,
+            "imports": import_count,
+            "failed_imports": failed_imports,
+            "scheduled_workouts": len(scheduled_rows),
+            "coach_messages": coach_messages,
+            "coach_sessions": len(coach_rows),
+            "push_tokens": len(push_tokens),
+            "friends": len(friend_rows),
+            "referrals_made": len(referred_out_rows),
+            "ingestion_jobs": len(ingestion_jobs),
+        },
+        "signals": {
+            "onboarding_completed": onboarded,
+            "has_push_token": has_push,
+            "has_active_session": active_session is not None,
+            "has_abandoned_session": has_abandoned_session,
+            "has_saved_but_never_worked_out": saved_count > 0 and workout_count == 0,
+            "has_imported_but_never_worked_out": import_count > 0 and workout_count == 0,
+            "has_scheduled_workout": len(scheduled_rows) > 0,
+            "used_coach": used_coach,
+            "subscription_status": sub_status,
+            "was_referred": bool(referred_by_rows),
+            "referred_others": len(referred_out_rows) > 0,
+            "has_cancellation_feedback": bool(cancellation_feedback),
+            "has_instagram": bool(profile.get("instagram_handle")),
+            "has_email": bool(profile.get("email")),
+            "timezone": profile.get("timezone"),
+        },
+        "streak": streak,
+        "acquisition": {
+            "channel": acquisition,
+            "referral_code": profile.get("referral_code"),
+            "referred_by_user_id": (
+                referred_by_rows[0].get("referrer_id") if referred_by_rows else None
+            ),
+            "referrals_made": len(referred_out_rows),
+        },
+        "onboarding_commitment": {
+            "goals": onboarding.get("goals") if onboarding else None,
+            "days_per_week": onboarding.get("days_per_week") if onboarding else None,
+            "experience_level": (
+                onboarding.get("experience_level") if onboarding else None
+            ),
+            "training_split": onboarding.get("training_split") if onboarding else None,
+            "available_equipment": (
+                onboarding.get("available_equipment") if onboarding else None
+            ),
+        },
+        "active_session": (
+            {
+                "title": active_session.get("title"),
+                "started_at": active_session.get("started_at"),
+                "last_seen_at": active_session.get("last_seen_at"),
+                "is_paused": active_session.get("is_paused"),
+                "completed_set_count": active_session.get("completed_set_count"),
+                "total_set_count": active_session.get("total_set_count"),
+            }
+            if active_session
+            else None
+        ),
+        "recent_ingestion_jobs": [
+            {
+                "id": row.get("id"),
+                "status": row.get("status"),
+                "source_url": row.get("source_url"),
+                "error": row.get("error"),
+                "created_at": row.get("created_at"),
+            }
+            for row in ingestion_jobs[:5]
+        ],
+        "cancellation_feedback": [
+            {
+                "id": row.get("id"),
+                "cancel_reason": row.get("cancel_reason"),
+                "wants_cancellation": row.get("wants_cancellation"),
+                "created_at": row.get("created_at"),
+            }
+            for row in cancellation_feedback
+        ],
+        "upcoming_scheduled": [
+            {
+                "id": row.get("id"),
+                "scheduled_for": row.get("scheduled_for"),
+                "created_at": row.get("created_at"),
+            }
+            for row in scheduled_rows[:5]
+        ],
+    }
+
+
 @router.get("/{user_id}", dependencies=[Depends(require_admin_users_access)])
 def get_user_detail(user_id: str) -> dict[str, Any]:
     supa = get_supabase()
@@ -1298,9 +1786,12 @@ def get_user_detail(user_id: str) -> dict[str, Any]:
         if _is_imported_saved_workout(row)
     ][:20]
 
+    engagement_intel = _build_user_engagement_intel(supa, user_id, user)
+
     return {
         **user,
         "recent_workouts": workouts,
         "saved_routines": saved,
         "recent_imports": imports,
+        "engagement_intel": engagement_intel,
     }

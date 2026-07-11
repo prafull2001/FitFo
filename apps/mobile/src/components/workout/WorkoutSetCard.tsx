@@ -24,6 +24,7 @@ import Animated, {
 } from "react-native-reanimated";
 import type { ActiveExercisePreview, ActiveSetPreview } from "../../types";
 import { resolveActiveSetCueLines } from "../../lib/exerciseFormCues";
+import { hasMeaningfulSuggestedNextSet } from "../../lib/suggestedNextSet";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
 import type { SuggestedNextSet } from "../../lib/suggestedNextSet";
@@ -43,6 +44,7 @@ interface WorkoutSetCardProps {
   onLog: () => void;
   onSkip: () => void;
   onBack: () => void;
+  showBackButton?: boolean;
   onWeightChange: (v: string) => void;
   onRepsChange: (v: string) => void;
   onRirChange: (v: string) => void;
@@ -77,6 +79,7 @@ export default function WorkoutSetCard({
   onLog,
   onSkip,
   onBack,
+  showBackButton = true,
   onWeightChange,
   onRepsChange,
   onRirChange,
@@ -195,6 +198,8 @@ export default function WorkoutSetCard({
 
   const totalSets = exercise.sets.length;
   const hasNextSet = setIndexInExercise < totalSets - 1;
+  const hasRecommendedNextSet =
+    hasMeaningfulSuggestedNextSet(suggestedNextSet) && hasNextSet;
   const prText = getPersonalRecordText(lastLiftLabel, personalRecordLabel);
 
   // Unilateral sets are logged as left/right pairs (Set 1 L, Set 1 R, Set 2 L…).
@@ -404,7 +409,7 @@ export default function WorkoutSetCard({
                 />
               ) : (
                 <View style={styles.inputBlock}>
-                  {suggestedNextSet && hasNextSet ? (
+                  {hasRecommendedNextSet ? (
                     <Text style={styles.recommendedLabel}>
                       Recommended next set
                     </Text>
@@ -448,14 +453,16 @@ export default function WorkoutSetCard({
 
           {/* Bottom buttons */}
           <View style={styles.bottomRow}>
-            <Pressable
-              onPress={handleBackPress}
-              style={styles.backBtn}
-            >
-              <Text style={styles.backBtnText}>
-                ← Back
-              </Text>
-            </Pressable>
+            {showBackButton ? (
+              <Pressable
+                onPress={handleBackPress}
+                style={styles.backBtn}
+              >
+                <Text style={styles.backBtnText}>
+                  ← Back
+                </Text>
+              </Pressable>
+            ) : null}
             <Pressable
               onPress={handleLogPress}
               disabled={!canCommit}
@@ -1144,10 +1151,8 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: 0,
     paddingHorizontal: 20,
-    paddingTop: 10,
-    paddingBottom: 16,
-    borderTopWidth: 1,
-    borderTopColor: C.borderSoft,
+    paddingTop: 12,
+    paddingBottom: 28,
     backgroundColor: CARD_BG,
   },
   backBtn: {

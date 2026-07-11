@@ -464,8 +464,8 @@ export function ExercisePickerSheet({
   );
 
   return (
-    <>
-      <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <View style={styles.modalRoot}>
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Animated.View
           style={[
@@ -763,27 +763,6 @@ export function ExercisePickerSheet({
                   showsVerticalScrollIndicator={false}
                   style={styles.listScroll}
                 >
-                  {results.length === 0 ? (
-                    <View style={styles.emptyState}>
-                      <Text style={styles.emptyTitle}>No matches</Text>
-                      <Text style={styles.emptyBody}>
-                        Try another muscle group or add a custom exercise below.
-                      </Text>
-                    </View>
-                  ) : (
-                    <>
-                      {catalogResults.map((entry) => (
-                        <View key={entry.id}>{renderExerciseRow(entry)}</View>
-                      ))}
-                      {customOnlyResults.length > 0 ? (
-                        <>
-                          <Text style={styles.sectionLabel}>Your exercises</Text>
-                          {customOnlyResults.map((entry) => renderExerciseRow(entry))}
-                        </>
-                      ) : null}
-                    </>
-                  )}
-
                   <Pressable onPress={handleOpenCustomCreate} style={styles.addCustomFooter}>
                     <Ionicons color={theme.colors.primary} name="add-circle-outline" size={20} />
                     <View style={styles.optionCopy}>
@@ -800,26 +779,51 @@ export function ExercisePickerSheet({
                       <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
                     )}
                   </Pressable>
+
+                  {results.length === 0 ? (
+                    <View style={styles.emptyState}>
+                      <Text style={styles.emptyTitle}>No matches</Text>
+                      <Text style={styles.emptyBody}>
+                        Try another muscle group or create your own above.
+                      </Text>
+                    </View>
+                  ) : (
+                    <>
+                      {catalogResults.map((entry) => (
+                        <View key={entry.id}>{renderExerciseRow(entry)}</View>
+                      ))}
+                      {customOnlyResults.length > 0 ? (
+                        <>
+                          <Text style={styles.sectionLabel}>Your exercises</Text>
+                          {customOnlyResults.map((entry) => renderExerciseRow(entry))}
+                        </>
+                      ) : null}
+                    </>
+                  )}
                 </ScrollView>
               </>
             )}
           </Pressable>
         </Animated.View>
       </Pressable>
-    </Modal>
 
       <ExerciseMachineScanModal
+        embedded
         onClose={() => setScanModalVisible(false)}
         onSelectSource={handleScanSource}
         themeMode={themeMode}
         visible={scanModalVisible}
       />
-    </>
+      </View>
+    </Modal>
   );
 }
 
 const createStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
+    modalRoot: {
+      flex: 1,
+    },
     backdrop: {
       flex: 1,
       backgroundColor: theme.colors.overlay,
@@ -1091,7 +1095,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: theme.colors.surfaceMuted,
       borderWidth: 1,
       borderColor: theme.colors.primary,
-      marginTop: 4,
+      marginBottom: 12,
     },
     addCustomFooterTitle: {
       fontFamily: F.bold,
