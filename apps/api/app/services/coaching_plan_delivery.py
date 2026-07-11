@@ -622,6 +622,57 @@ def generate_nutrition_plan(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any]
         return _nutrition_fallback(snapshot)
 
 
+def _persist_plan_nutrition(job: Mapping[str, Any]) -> None:
+    """Write approved plan macro targets onto the client's nutrition row."""
+    client_id = str(job.get("client_id") or "").strip()
+    nutrition_plan = job.get("nutrition_plan")
+    if not client_id or not isinstance(nutrition_plan, Mapping):
+        return
+    from app.services import coaching_nutrition_service
+
+    patch = {
+        key: nutrition_plan.get(key)
+        for key in ("calories", "protein_g", "carbs_g", "fat_g", "water_oz", "steps", "meals_per_day")
+        if nutrition_plan.get(key) is not None
+    }
+    if not patch:
+        return
+    try:
+        coaching_nutrition_service.update_targets(client_id, patch)
+    except Exception as exc:  # noqa: BLE001 - approval must not fail on nutrition write
+        _LOG.warning("failed to persist plan nutrition for %s: %s", client_id, exc)
+
+
+def _ensure_job_nutrition(job: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Generate nutrition for legacy/missing drafts so coaches always see a plan."""
+    if job.get("nutrition_markdown") and job.get("nutrition_plan"):
+        return job
+    snapshot = job.get("input_snapshot") if isinstance(job.get("input_snapshot"), dict) else {}
+    if not snapshot:
+        return job
+    nutrition_targets, nutrition_markdown = generate_nutrition_plan(snapshot)
+    update = {
+        "nutrition_plan": nutrition_targets,
+        "nutrition_markdown": nutrition_markdown,
+    }
+    result = (
+        get_coaching_supabase()
+        .table("coaching_plan_jobs")
+        .update(update)
+        .eq("id", job["id"])
+        .execute()
+        .data
+        or []
+    )
+    return {**job, **(result[0] if result else update)}
+
+
+def update_plan_review_nutrition(job_id: str, *, nutrition_markdown: str) -> None:
+    get_coaching_supabase().table("coaching_plan_jobs").update(
+        {"nutrition_markdown": nutrition_markdown.strip()}
+    ).eq("id", job_id).execute()
+
+
 def _next_scheduled_dates(start: date, weekdays: List[int], count: int) -> List[date]:
     dates: List[date] = []
     cursor = start
@@ -920,7 +971,8 @@ def _apply_job(job: Mapping[str, Any], *, now: datetime) -> Dict[str, Any]:
         now=now,
     )
 
-    nutrition_targets, nutrition_markdown = None, None
+    nutrition_targets, nutrition_markdown = generate_nutrition_plan(snapshot)
+
     update: Dict[str, Any] = {
         "status": "ready",
         "program_id": program["id"],
@@ -974,11 +1026,13 @@ def generate_plan_draft(job: Mapping[str, Any], *, now: datetime) -> Dict[str, A
 
     draft = _insert_draft_program(job, program_payload)
 
+    nutrition_targets, nutrition_markdown = generate_nutrition_plan(snapshot)
+
     update: Dict[str, Any] = {
         "status": "pending_review",
         "program_id": draft["id"],
-        "nutrition_plan": None,
-        "nutrition_markdown": None,
+        "nutrition_plan": nutrition_targets,
+        "nutrition_markdown": nutrition_markdown,
         "error_message": None,
         "input_snapshot": {**snapshot, "template_match": match_info} if match_info else snapshot,
     }
@@ -1097,6 +1151,8 @@ def approve_plan_job(job_id: str, *, coach_id: str, now: Optional[datetime] = No
     coaching_programs.update_program(
         str(job["program_id"]), {"status": "active", "start_date": start.isoformat()}
     )
+
+    _persist_plan_nutrition(job)
 
     update = {
         "status": "ready",
@@ -1378,6 +1434,8 @@ def get_plan_review(coach_id: str, job_id: str) -> Dict[str, Any]:
     program = coaching_programs.get_program(str(job["program_id"])) if job.get("program_id") else None
     if not program:
         raise LookupError("draft_program_not_found")
+    if job.get("status") == "pending_review":
+        job = _ensure_job_nutrition(job)
     from app.services.client_training_profile import build_client_program_context
 
     snapshot = job.get("input_snapshot") if isinstance(job.get("input_snapshot"), dict) else {}
@@ -1398,6 +1456,7 @@ def get_plan_review(coach_id: str, job_id: str) -> Dict[str, Any]:
             "metadata": metadata,
         },
         "nutrition_markdown": job.get("nutrition_markdown"),
+        "nutrition_plan": job.get("nutrition_plan"),
         "match_info": match,
         "client_context": ctx.to_review_dict(),
         "program_logic": {

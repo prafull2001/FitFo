@@ -27,8 +27,6 @@ import { resolveActiveSetCueLines } from "../../lib/exerciseFormCues";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
 import type { SuggestedNextSet } from "../../lib/suggestedNextSet";
-import { WarmUpIcon } from "./WarmUpIcon";
-
 const C = darkColors;
 const SWIPE_THRESHOLD = 110;
 const CARD_BG = "#1c1815";
@@ -53,8 +51,6 @@ interface WorkoutSetCardProps {
   onRemoveSet: () => void;
   onEditExercise: () => void;
   onOpenFormGuide: () => void;
-  onOpenWarmUpCalculator?: () => void;
-  showWarmUpCalculator?: boolean;
   lastLiftLabel?: string | null;
   lastSessionLabel?: string | null;
   previousWeightText?: string | null;
@@ -89,8 +85,6 @@ export default function WorkoutSetCard({
   onRemoveSet,
   onEditExercise,
   onOpenFormGuide,
-  onOpenWarmUpCalculator,
-  showWarmUpCalculator = false,
   lastLiftLabel,
   lastSessionLabel,
   previousWeightText,
@@ -290,17 +284,6 @@ export default function WorkoutSetCard({
                         color={C.textMuted}
                       />
                     </GHPressable>
-                    {showWarmUpCalculator && onOpenWarmUpCalculator ? (
-                      <GHPressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Open warm-up calculator for ${exercise.name}`}
-                        onPress={onOpenWarmUpCalculator}
-                        style={styles.headerIconBtn}
-                        hitSlop={8}
-                      >
-                        <WarmUpIcon color={C.primary} size={18} />
-                      </GHPressable>
-                    ) : null}
                     <GHPressable
                       accessibilityRole="button"
                       accessibilityLabel={`Edit ${exercise.name}`}

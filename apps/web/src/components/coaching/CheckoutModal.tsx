@@ -28,7 +28,6 @@ export function CheckoutModal({ offer, coaching, brandName, onClose }: CheckoutM
   const [session, setSession] = useState<{
     clientSecret: string;
     publishableKey: string;
-    buyerEmail?: string;
   } | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -46,7 +45,6 @@ export function CheckoutModal({ offer, coaching, brandName, onClose }: CheckoutM
         setSession({
           clientSecret: res.client_secret,
           publishableKey: res.publishable_key,
-          buyerEmail: buyerEmail?.trim(),
         });
       } catch (e) {
         setError(e instanceof Error ? e.message : "Could not start checkout.");
@@ -169,7 +167,6 @@ export function CheckoutModal({ offer, coaching, brandName, onClose }: CheckoutM
               clientSecret={session.clientSecret}
               publishableKey={session.publishableKey}
               handle={coaching?.handle}
-              buyerEmail={session.buyerEmail}
             />
           ) : null}
         </div>

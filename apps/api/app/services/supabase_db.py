@@ -3742,6 +3742,42 @@ def upload_coach_avatar_bytes(coach_id: str, data: bytes) -> str:
     return profile_avatar_public_url(bucket=bucket, object_path=path)
 
 
+COACH_VSL_MAX_UPLOAD_BYTES = 100 * 1024 * 1024
+_COACH_VSL_EXTENSIONS = {
+    "video/mp4": "mp4",
+    "video/quicktime": "mov",
+    "video/x-m4v": "m4v",
+}
+
+
+def upload_coach_vsl_bytes(
+    coach_id: str, data: bytes, *, content_type: str
+) -> str:
+    """Upload a coach sales/VSL video and return its public URL.
+
+    Stored under ``coaching/vsl/{coach_id}/vsl.{ext}`` in the public avatars
+    bucket (same pattern as chat media / check-in photos).
+    """
+    if len(data) > COACH_VSL_MAX_UPLOAD_BYTES:
+        raise ValueError("Video must be smaller than 100 MB.")
+    normalized = (content_type or "").split(";", 1)[0].strip().lower()
+    if normalized == "video/mov":
+        normalized = "video/quicktime"
+    extension = _COACH_VSL_EXTENSIONS.get(normalized)
+    if not extension:
+        raise ValueError("Use an MP4 or MOV video.")
+    bucket = _avatar_bucket()
+    path = f"coaching/vsl/{coach_id}/vsl.{extension}"
+    upload_bytes_to_storage(
+        path=path,
+        content=data,
+        content_type=normalized,
+        bucket=bucket,
+        upsert=True,
+    )
+    return profile_avatar_public_url(bucket=bucket, object_path=path)
+
+
 CHECKIN_PHOTO_MAX_BYTES = AVATAR_MAX_UPLOAD_BYTES
 
 

@@ -22,6 +22,7 @@ import {
   type SocialLinks,
 } from "./coachBrand";
 import { BundledCreators } from "./BundledCreators";
+import { CoachVslPlayer } from "./CoachVslPlayer";
 import type { BundledCreator } from "./creatorBundles";
 import { communityNameFor, type CoachingDuo } from "./coachingDuos";
 import {
@@ -53,6 +54,8 @@ export type PresaleLandingProps = {
   cardReserve?: boolean;
   /** Shown in hero copy, e.g. "Helping 24+ people right now". */
   clientsHelped?: number | null;
+  /** Optional sales/VSL video — only rendered when set. */
+  vslVideoUrl?: string | null;
 };
 
 function formatLaunchDate(iso: string): string | null {
@@ -177,6 +180,7 @@ export function PresaleLanding({
   launchAt,
   cardReserve = false,
   clientsHelped = null,
+  vslVideoUrl = null,
 }: PresaleLandingProps) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -365,6 +369,8 @@ export function PresaleLanding({
                     : `${launchSubject} ${launchVerb} launching ${launchWhen}. Join the waitlist now. It's free today${founding ? `, and founding coaching is ${founding} starting that day` : ""}.`
                   : `${launchSubject} ${launchVerb} launching soon. Read what's included, then leave your number and we'll text you the second it opens.`}
             </p>
+
+            <CoachVslPlayer url={vslVideoUrl} />
 
             {/* Bonus: bundled creator access */}
             {bundledCreators.length > 0 ? (

@@ -189,3 +189,91 @@ async def suggest_reply(coach: Mapping[str, Any], client_id: str) -> Dict[str, A
         if str(item).strip()
     ][:3]
     return {"suggestion": reply[:2000], "focus": focus}
+
+
+_OUTREACH_REASON_LABELS = {
+    "no_workouts": "no workouts logged this week",
+    "no_check_in": "missing a recent check-in",
+    "gone_quiet": "low recent activity",
+    "might_churn": "at risk of slipping off track",
+}
+
+_OUTREACH_SYSTEM_PROMPT = """You draft a short proactive check-in message a fitness coach sends to a client who has been slipping on workouts.
+
+Write AS the coach, first person, ready to send with light edits. Match a casual, direct coaching voice (many coaches write short, lowercase, friendly messages).
+
+Rules:
+- Reference the outreach_reason naturally (they haven't been finishing workouts / have been quiet / etc.).
+- Be supportive, not guilt-tripping. One concrete next step (e.g. pick one session this week, reply with what's blocking them).
+- Under 70 words. No medical advice.
+- NEVER invent app features, links, or offers.
+- Do not mention AI.
+
+Return JSON only: {"message": string, "focus": string[]}  // focus = up to 2 short labels.
+"""
+
+
+async def suggest_outreach(
+    coach: Mapping[str, Any],
+    client_id: str,
+    *,
+    reason: str = "no_workouts",
+) -> Dict[str, Any]:
+    """Draft a proactive workout nudge. Never auto-sends."""
+    coach_id = str(coach["id"])
+    if not coaching_chat._coach_owns_client(coach_id, client_id):
+        raise PermissionError("client_not_found")
+
+    safe_reason = reason if reason in _OUTREACH_REASON_LABELS else "no_workouts"
+    context = build_client_context(client_id)
+    client_name = context.get("client_name") or "there"
+
+    payload = {
+        "outreach_reason": _OUTREACH_REASON_LABELS[safe_reason],
+        "client_context": context,
+        "coach_name": coach.get("name") or coach.get("display_name"),
+    }
+    try:
+        result = await llm_json.chat_json(
+            _OUTREACH_SYSTEM_PROMPT,
+            payload,
+            label="coach_suggest_outreach",
+            temperature=0.55,
+            max_tokens=400,
+        )
+        message = str(result.get("message") or "").strip()
+        if message:
+            focus_raw = result.get("focus")
+            focus = [
+                str(item).strip()[:40]
+                for item in (focus_raw if isinstance(focus_raw, list) else [])
+                if str(item).strip()
+            ][:2]
+            return {"suggestion": message[:2000], "focus": focus, "reason": safe_reason}
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info("outreach suggest fell back to template: %s", exc)
+
+    row = _client_row(client_id) or {}
+    template = _fallback_outreach_message(
+        {"preferred_name": row.get("preferred_name"), "name": row.get("name") or client_name},
+        safe_reason,
+    )
+    return {
+        "suggestion": template,
+        "focus": [safe_reason.replace("_", " ")],
+        "reason": safe_reason,
+    }
+
+
+def _fallback_outreach_message(
+    client: Mapping[str, Any],
+    reason: str,
+) -> str:
+    name = (str(client.get("preferred_name") or client.get("name") or "there").strip().split() or ["there"])[0]
+    if reason == "no_workouts":
+        return f"Yo {name}, haven't seen a workout logged this week. You good? Let's get you back on track."
+    if reason == "no_check_in":
+        return f"Yo {name}, haven't seen your check-in yet. You good? Let's get you back on track."
+    if reason == "might_churn":
+        return f"Yo {name}, haven't heard from you in a bit — want to make sure you're alright. You good? Let's get you back on track."
+    return f"Yo {name}, just checking in — haven't seen much activity lately. You good? Let's get you back on track."

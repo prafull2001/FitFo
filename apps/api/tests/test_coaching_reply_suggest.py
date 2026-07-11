@@ -96,5 +96,40 @@ class SuggestReplyTests(unittest.IsolatedAsyncioTestCase):
                 await crs.suggest_reply({"id": "coach-1"}, "client-1")
 
 
+class SuggestOutreachTests(unittest.IsolatedAsyncioTestCase):
+    async def test_outreach_returns_llm_draft(self):
+        with (
+            mock.patch.object(crs.coaching_chat, "_coach_owns_client", return_value=True),
+            mock.patch.object(crs, "build_client_context", return_value={"client_name": "Kyle"}),
+            mock.patch.object(
+                crs.llm_json,
+                "chat_json",
+                mock.AsyncMock(return_value={"message": "yo kyle, let's lock one session", "focus": ["workouts"]}),
+            ),
+        ):
+            result = await crs.suggest_outreach(
+                {"id": "coach-1", "name": "Jacob"},
+                "client-1",
+                reason="no_workouts",
+            )
+        self.assertIn("kyle", result["suggestion"].lower())
+        self.assertEqual(result["reason"], "no_workouts")
+
+    async def test_outreach_falls_back_to_template_when_llm_empty(self):
+        with (
+            mock.patch.object(crs.coaching_chat, "_coach_owns_client", return_value=True),
+            mock.patch.object(crs, "build_client_context", return_value={"client_name": "Kyle"}),
+            mock.patch.object(crs, "_client_row", return_value={"name": "Kyle Miller"}),
+            mock.patch.object(crs.llm_json, "chat_json", mock.AsyncMock(return_value={})),
+        ):
+            result = await crs.suggest_outreach(
+                {"id": "coach-1", "name": "Jacob"},
+                "client-1",
+                reason="no_workouts",
+            )
+        self.assertIn("Kyle", result["suggestion"])
+        self.assertEqual(result["reason"], "no_workouts")
+
+
 if __name__ == "__main__":
     unittest.main()

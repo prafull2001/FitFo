@@ -1,6 +1,7 @@
 import { Check } from "lucide-react";
 
 import { CoachBrandPanel, CoachRightPanel, formatMoney, type SocialLinks } from "./coachBrand";
+import { CoachVslPlayer } from "./CoachVslPlayer";
 import { CoachingStickyBuy } from "./CoachingStickyBuy";
 import { communityNameFor, type CoachingDuo } from "./coachingDuos";
 
@@ -119,6 +120,7 @@ export function StorefrontLanding({
   bestFor = [],
   primaryResult,
   coachingDuo = null,
+  vslVideoUrl = null,
 }: {
   handle: string;
   coachId?: string | null;
@@ -136,6 +138,8 @@ export function StorefrontLanding({
   bestFor?: string[];
   primaryResult?: string;
   coachingDuo?: CoachingDuo | null;
+  /** Optional sales/VSL video — only rendered when set. */
+  vslVideoUrl?: string | null;
 }) {
   const isDuo = Boolean(coachingDuo && coachingDuo.coaches.length >= 1);
   const duoLayout = coachingDuo?.layout ?? "equal";
@@ -189,6 +193,8 @@ export function StorefrontLanding({
                 "Custom programming and direct coaching from both coaches, inside the FitFo app."
               : "Custom programming and direct coaching, inside the FitFo app."}
           </p>
+
+          <CoachVslPlayer url={vslVideoUrl} />
 
           <div className="mt-7 flex items-baseline gap-2">
             <span

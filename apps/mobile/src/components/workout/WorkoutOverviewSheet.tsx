@@ -79,7 +79,8 @@ export default function WorkoutOverviewSheet({
 }: WorkoutOverviewSheetProps) {
   const insets = useDeviceInsets();
   const { height: windowHeight } = useWindowDimensions();
-  const sheetMaxHeight = Math.round(windowHeight * 0.88);
+  const sheetMaxHeight = Math.round(windowHeight * 0.72);
+  const listMaxHeight = Math.round(windowHeight * 0.38);
   const slideAnim = useRef(new Animated.Value(600)).current;
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const sourcePlatform = getImportSourcePlatform(sourceUrl);
@@ -404,7 +405,6 @@ export default function WorkoutOverviewSheet({
             style={[
               styles.sheet,
               {
-                height: sheetMaxHeight,
                 maxHeight: sheetMaxHeight,
                 transform: [{ translateY: slideAnim }],
               },
@@ -484,33 +484,43 @@ export default function WorkoutOverviewSheet({
               activationDistance={8}
               showsVerticalScrollIndicator={false}
               contentContainerStyle={styles.list}
-              style={styles.listScroll}
+              style={[styles.listScroll, { maxHeight: listMaxHeight }]}
               ListFooterComponent={renderFooter}
               nestedScrollEnabled
             />
-            {onInviteFriends ? (
-              <Pressable
-                accessibilityLabel="Invite friends to work out together"
-                accessibilityRole="button"
-                hitSlop={6}
-                onPress={onInviteFriends}
-                style={styles.inviteFriendsBtn}
-              >
-                <Ionicons color={C.primary} name="people-outline" size={16} />
-                <Text style={styles.inviteFriendsBtnText}>Invite friends to train</Text>
-              </Pressable>
-            ) : null}
-            {onDiscard ? (
-              <Pressable
-                accessibilityLabel="Discard workout"
-                accessibilityRole="button"
-                hitSlop={6}
-                onPress={handleDiscardPress}
-                style={styles.discardBtn}
-              >
-                <Ionicons color={C.error} name="trash-outline" size={16} />
-                <Text style={styles.discardBtnText}>Discard workout</Text>
-              </Pressable>
+            {onInviteFriends || onDiscard ? (
+              <View style={styles.actions}>
+                {onInviteFriends ? (
+                  <Pressable
+                    accessibilityLabel="Invite friends to work out together"
+                    accessibilityRole="button"
+                    onPress={onInviteFriends}
+                    style={({ pressed }) => [
+                      styles.inviteFriendsBtn,
+                      pressed ? styles.actionBtnPressed : null,
+                    ]}
+                  >
+                    <Ionicons color={C.primary} name="people-outline" size={17} />
+                    <Text style={styles.inviteFriendsBtnText}>
+                      Invite friends to train
+                    </Text>
+                  </Pressable>
+                ) : null}
+                {onDiscard ? (
+                  <Pressable
+                    accessibilityLabel="Discard workout"
+                    accessibilityRole="button"
+                    onPress={handleDiscardPress}
+                    style={({ pressed }) => [
+                      styles.discardBtn,
+                      pressed ? styles.actionBtnPressed : null,
+                    ]}
+                  >
+                    <Ionicons color={C.error} name="trash-outline" size={16} />
+                    <Text style={styles.discardBtnText}>Discard workout</Text>
+                  </Pressable>
+                ) : null}
+              </View>
             ) : null}
           </Animated.View>
         </View>
@@ -632,11 +642,10 @@ const styles = StyleSheet.create({
   },
   list: {
     gap: 8,
-    paddingBottom: 8,
+    paddingBottom: 4,
   },
   listScroll: {
-    flex: 1,
-    minHeight: 0,
+    flexGrow: 0,
   },
   exerciseRow: {
     flexDirection: "row",
@@ -917,13 +926,24 @@ const styles = StyleSheet.create({
   addExerciseChevron: {
     marginLeft: "auto",
   },
+  actions: {
+    gap: 8,
+    marginTop: 6,
+    paddingTop: 4,
+  },
+  actionBtnPressed: {
+    opacity: 0.88,
+  },
   inviteFriendsBtn: {
     alignItems: "center",
     flexDirection: "row",
     gap: 8,
     justifyContent: "center",
-    marginTop: 8,
-    paddingVertical: 12,
+    height: 48,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "rgba(255, 90, 20, 0.35)",
+    backgroundColor: "rgba(255, 90, 20, 0.12)",
   },
   inviteFriendsBtnText: {
     color: C.primary,
@@ -935,8 +955,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 8,
     justifyContent: "center",
-    marginTop: 4,
-    paddingVertical: 12,
+    height: 48,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "rgba(232, 152, 144, 0.28)",
+    backgroundColor: "rgba(232, 152, 144, 0.08)",
   },
   discardBtnText: {
     color: C.error,

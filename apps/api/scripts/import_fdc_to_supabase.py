@@ -13,6 +13,9 @@ Usage:
   # smoke test: only reference tables + first 5k foods
   python scripts/import_fdc_to_supabase.py --csv-dir ... --limit 5000
 
+  # low-disk hosts: smaller batches (default 100k fdc_id ranges)
+  python scripts/import_fdc_to_supabase.py --download --batch-size 50000
+
 The full import stages each CSV into fdc_stage.* (all-text columns, straight
 COPY of the file — fast, no per-row Python), then INSERT..SELECTs with casts
 into the private nutrition.* tables and computes per-100g macro columns from
@@ -211,7 +214,14 @@ def _import_reference_tables(conn, csv_dir: Path, limit: int | None) -> None:
         print(f"  loaded nutrition.{table}")
 
 
-def _import_foods(conn, csv_dir: Path, limit: int | None, us_only: bool) -> None:
+def _import_foods(
+    conn,
+    csv_dir: Path,
+    limit: int | None,
+    us_only: bool,
+    *,
+    batch_size: int = 100_000,
+) -> None:
     _copy_csv_to_stage(conn, csv_dir / "food.csv", "food", limit=limit)
     branded_path = csv_dir / "branded_food.csv"
     has_branded = branded_path.exists()
@@ -268,6 +278,7 @@ def _import_foods(conn, csv_dir: Path, limit: int | None, us_only: bool) -> None
         where f."data_type" in ({', '.join(f"'{k}'" for k in _DATA_TYPE_LABELS)})
           and trim(f."fdc_id") ~ '^[0-9]+$'
           and nullif(trim(f."description"), '') is not null
+          {{batch_filter}}
           {country_filter}
         on conflict (fdc_id) do update set
             data_type = excluded.data_type,
@@ -286,13 +297,68 @@ def _import_foods(conn, csv_dir: Path, limit: int | None, us_only: bool) -> None
             market_country = excluded.market_country,
             is_current = true
     """
+
     started = time.monotonic()
+    total = 0
     with conn.cursor() as cur:
-        cur.execute(insert_sql)
-        print(f"  upserted {cur.rowcount:,} foods in {time.monotonic() - started:.0f}s")
+        # Speed up the branded join and shrink sort/hash spills on small disks.
+        cur.execute("set work_mem = '256MB'")
+        if has_branded:
+            cur.execute(
+                'create index if not exists idx_fdc_stage_branded_fdc '
+                'on fdc_stage.branded_food ("fdc_id")'
+            )
+            cur.execute("analyze fdc_stage.branded_food")
+
+        if limit is not None:
+            cur.execute(insert_sql.format(batch_filter=""))
+            total = cur.rowcount
+            print(f"  upserted {total:,} foods in {time.monotonic() - started:.0f}s")
+        else:
+            cur.execute(
+                'select min(f."fdc_id"::bigint), max(f."fdc_id"::bigint) '
+                'from fdc_stage.food f '
+                "where trim(f.\"fdc_id\") ~ '^[0-9]+$'"
+            )
+            min_id, max_id = cur.fetchone()
+            if min_id is None or max_id is None:
+                print("  no valid foods in stage table")
+            else:
+                batch_start = int(min_id)
+                max_id = int(max_id)
+                batch_num = 0
+                while batch_start <= max_id:
+                    batch_end = batch_start + batch_size - 1
+                    batch_num += 1
+                    batch_filter = (
+                        f' and f."fdc_id"::bigint between {batch_start} and {batch_end}'
+                    )
+                    cur.execute(insert_sql.format(batch_filter=batch_filter))
+                    batch_count = cur.rowcount
+                    total += batch_count
+                    elapsed = time.monotonic() - started
+                    print(
+                        f"  batch {batch_num}: upserted {batch_count:,} foods "
+                        f"(fdc_id {batch_start:,}–{batch_end:,}, total {total:,}, {elapsed:.0f}s)"
+                    )
+                    batch_start = batch_end + 1
+
+        if has_branded:
+            cur.execute("drop index if exists fdc_stage.idx_fdc_stage_branded_fdc")
+        cur.execute("drop table if exists fdc_stage.food")
+        cur.execute("drop table if exists fdc_stage.branded_food")
+        print(f"  dropped fdc_stage food tables ({total:,} foods total)")
 
 
-def _import_food_children(conn, csv_dir: Path, csv_name: str, table: str, cols: dict[str, str]) -> None:
+def _import_food_children(
+    conn,
+    csv_dir: Path,
+    csv_name: str,
+    table: str,
+    cols: dict[str, str],
+    *,
+    batch_size: int = 100_000,
+) -> None:
     """Replace nutrition.<table> rows for every food present in the staged dump."""
     path = csv_dir / csv_name
     if not path.exists():
@@ -302,25 +368,60 @@ def _import_food_children(conn, csv_dir: Path, csv_name: str, table: str, cols: 
     _copy_csv_to_stage(conn, path, stage, limit=None)
     available = _stage_cols(conn, stage)
     select_list = ", ".join(f'{_col_or_null(available, c, cast)}' for c, cast in cols.items())
+    insert_base = (
+        f"insert into nutrition.{table} ({', '.join(cols)}) "
+        f"select {select_list} from fdc_stage.{stage} s "
+        f"where trim(s.\"fdc_id\") ~ '^[0-9]+$' "
+        f'and exists (select 1 from nutrition.foods f where f.fdc_id = trim(s."fdc_id")::bigint)'
+    )
     started = time.monotonic()
+    inserted = 0
     with conn.cursor() as cur:
+        cur.execute("set work_mem = '256MB'")
         # Only keep rows for foods we actually imported (skips sub-samples).
         cur.execute(
             f"delete from nutrition.{table} t using nutrition.foods f "
             f"where t.fdc_id = f.fdc_id"
         )
-        cur.execute(
-            f"insert into nutrition.{table} ({', '.join(cols)}) "
-            f"select {select_list} from fdc_stage.{stage} s "
-            f"where trim(s.\"fdc_id\") ~ '^[0-9]+$' "
-            f'and exists (select 1 from nutrition.foods f where f.fdc_id = trim(s."fdc_id")::bigint)'
-        )
-        inserted = cur.rowcount
-        cur.execute(f"drop table fdc_stage.{stage}")
+        if "fdc_id" in available:
+            cur.execute(
+                f'create index if not exists idx_fdc_stage_{stage}_fdc '
+                f'on fdc_stage.{stage} ("fdc_id")'
+            )
+            cur.execute(f"analyze fdc_stage.{stage}")
+            cur.execute(
+                f'select min(s."fdc_id"::bigint), max(s."fdc_id"::bigint) '
+                f'from fdc_stage.{stage} s '
+                f"where trim(s.\"fdc_id\") ~ '^[0-9]+$'"
+            )
+            min_id, max_id = cur.fetchone()
+            if min_id is not None and max_id is not None:
+                batch_start = int(min_id)
+                max_id = int(max_id)
+                batch_num = 0
+                while batch_start <= max_id:
+                    batch_end = batch_start + batch_size - 1
+                    batch_num += 1
+                    cur.execute(
+                        insert_base
+                        + f' and s."fdc_id"::bigint between {batch_start} and {batch_end}'
+                    )
+                    batch_count = cur.rowcount
+                    inserted += batch_count
+                    print(
+                        f"    batch {batch_num}: {batch_count:,} rows "
+                        f"(fdc_id {batch_start:,}–{batch_end:,})"
+                    )
+                    batch_start = batch_end + 1
+            cur.execute(f"drop index if exists fdc_stage.idx_fdc_stage_{stage}_fdc")
+        else:
+            cur.execute(insert_base)
+            inserted = cur.rowcount
+        cur.execute(f"drop table if exists fdc_stage.{stage}")
     print(f"  loaded {inserted:,} rows into nutrition.{table} in {time.monotonic() - started:.0f}s")
 
 
-def _denormalize_macros(conn) -> None:
+def _denormalize_macros(conn, *, batch_size: int = 100_000) -> None:
     print("Computing per-100g macros on nutrition.foods …")
     set_list = ", ".join(
         f"{col} = (select fn.amount from nutrition.food_nutrients fn "
@@ -329,9 +430,32 @@ def _denormalize_macros(conn) -> None:
         for col, cond in _MACRO_SQL.items()
     )
     started = time.monotonic()
+    total = 0
     with conn.cursor() as cur:
-        cur.execute(f"update nutrition.foods f set {set_list}")
-        print(f"  updated {cur.rowcount:,} foods in {time.monotonic() - started:.0f}s")
+        cur.execute("set work_mem = '256MB'")
+        cur.execute("select min(fdc_id), max(fdc_id) from nutrition.foods")
+        min_id, max_id = cur.fetchone()
+        if min_id is None or max_id is None:
+            print("  no foods to update")
+            return
+        batch_start = int(min_id)
+        max_id = int(max_id)
+        batch_num = 0
+        while batch_start <= max_id:
+            batch_end = batch_start + batch_size - 1
+            batch_num += 1
+            cur.execute(
+                f"update nutrition.foods f set {set_list} "
+                f"where f.fdc_id between {batch_start} and {batch_end}"
+            )
+            batch_count = cur.rowcount
+            total += batch_count
+            print(
+                f"  batch {batch_num}: updated {batch_count:,} foods "
+                f"(fdc_id {batch_start:,}–{batch_end:,})"
+            )
+            batch_start = batch_end + 1
+    print(f"  updated {total:,} foods in {time.monotonic() - started:.0f}s")
 
 
 def main() -> None:
@@ -342,6 +466,12 @@ def main() -> None:
     parser.add_argument("--download-dir", type=Path, default=Path("/tmp/fdc"))
     parser.add_argument("--limit", type=int, default=None, help="Only stage the first N rows of food/branded_food (smoke test)")
     parser.add_argument("--all-countries", action="store_true", help="Keep non-US branded foods (default: US only)")
+    parser.add_argument(
+        "--batch-size",
+        type=int,
+        default=100_000,
+        help="Upsert this many foods per batch (lower on small disks, e.g. 25000)",
+    )
     parser.add_argument("--skip-children", action="store_true", help="Skip food_nutrients/food_portions (foods + macros come from a prior full run)")
     args = parser.parse_args()
 
@@ -365,7 +495,9 @@ def main() -> None:
         print("Importing reference tables …")
         _import_reference_tables(conn, csv_dir, args.limit)
         print("Importing foods …")
-        _import_foods(conn, csv_dir, args.limit, us_only=not args.all_countries)
+        _import_foods(
+            conn, csv_dir, args.limit, us_only=not args.all_countries, batch_size=args.batch_size
+        )
         if not args.skip_children:
             print("Importing food_nutrients (largest file, be patient) …")
             _import_food_children(
@@ -377,6 +509,7 @@ def main() -> None:
                     "median": "::numeric", "loq": "::numeric", "footnote": "",
                     "min_year_acquired": "::integer", "percent_daily_value": "::numeric",
                 },
+                batch_size=args.batch_size,
             )
             print("Importing food_portions …")
             _import_food_children(
@@ -387,8 +520,9 @@ def main() -> None:
                     "portion_description": "", "modifier": "", "gram_weight": "::numeric",
                     "data_points": "::integer", "footnote": "", "min_year_acquired": "::integer",
                 },
+                batch_size=args.batch_size,
             )
-            _denormalize_macros(conn)
+            _denormalize_macros(conn, batch_size=args.batch_size)
         with conn.cursor() as cur:
             cur.execute("analyze nutrition.foods")
     print("Done. Try: select * from public.search_foods('greek yogurt', 5);")

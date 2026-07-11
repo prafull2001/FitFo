@@ -1022,7 +1022,6 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
                   clientSecret={session.clientSecret}
                   publishableKey={session.publishableKey}
                   handle={source}
-                  buyerEmail={email.trim()}
                 />
               </div>
               <button

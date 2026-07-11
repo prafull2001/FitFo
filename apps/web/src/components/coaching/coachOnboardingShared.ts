@@ -243,6 +243,8 @@ export interface CoachPublicProfile {
   certifications?: string[];
   testimonials?: string[];
   transformation_images?: string[];
+  /** Optional VSL / sales video on the public page. */
+  vsl_video_url?: string | null;
   one_line_promise?: string;
   ideal_client?: string;
   ideal_client_traits?: string[];

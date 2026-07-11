@@ -156,6 +156,7 @@ export default async function CoachStorefrontPage({
           cardReserve
           clientsHelped={profile.clients_helped}
           coachingDuo={coachingDuo}
+          vslVideoUrl={profile.vsl_video_url}
         />
       </>
     );
@@ -180,6 +181,7 @@ export default async function CoachStorefrontPage({
         bundledCreators={bundledCreatorsFor(handle)}
         coachingDuo={coachingDuo}
         launchAt={store.launch_at}
+        vslVideoUrl={profile.vsl_video_url}
       />
     );
   }
@@ -209,6 +211,7 @@ export default async function CoachStorefrontPage({
           bestFor={bestFor}
           primaryResult={profile.primary_result}
           coachingDuo={coachingDuo}
+          vslVideoUrl={profile.vsl_video_url}
         />
       </>
     );

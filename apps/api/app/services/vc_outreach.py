@@ -42,7 +42,7 @@ NIRVAAN_SENDER = "Nirv <nirv@fitfo.app>"
 DEFAULT_OUTREACH_SENDERS = (ARJUN_SENDER, NIRVAAN_SENDER)
 _LOGO_URL = "https://www.fitfo.app/assets/Fitfo-VectorTrace-1024.png"
 _SITE_URL = "https://fitfo.app"
-TEMPLATE_VERSION = 17
+TEMPLATE_VERSION = 18
 
 # ---------------------------------------------------------------------------
 # Segments: every contact belongs to one bucket. Targets mirror the raise plan
@@ -929,11 +929,11 @@ def _fit_line(contact: Optional[dict[str, Any]], fund_name: str) -> str:
     return f"{fund} came to mind given your consumer marketplace work."
 
 
-def _sender_intro(from_email: Optional[str] = None) -> tuple[str, str]:
-    """Return (intro sentence, sign-off name) matching the outbound From address."""
+def _sender_signoff(from_email: Optional[str] = None) -> str:
+    """Sign-off name matching the outbound From address."""
     if _sender_address(from_email or "") == "nirv@fitfo.app":
-        return ("I'm Nirv, CEO of FitFo.", "Nirv")
-    return ("I'm Arjun, cofounder/CTO of FitFo.", "Arjun")
+        return "Nirv"
+    return "Arjun"
 
 
 def _outreach_bcc(from_email: str) -> Optional[str]:
@@ -962,10 +962,8 @@ def is_outreach_cancelled() -> bool:
 
 
 def build_subject(metrics: OutreachMetrics, *, first_name: str = "") -> str:
-    base = (
-        f"FitFo: {_format_usd(metrics.arr_usd)}+ ARR in {metrics.weeks_live} weeks, "
-        f"pre-seed open now (0 CAC)"
-    )
+    del metrics  # Subject is fixed for template v18; metrics kept for call-site compat.
+    base = "FitFo update: $500K committed, $1.5M left in our $2M pre-seed"
     name = first_name.strip()
     if name:
         return f"{base} - {name}"
@@ -1001,14 +999,9 @@ def build_investor_email_html(
     metrics: OutreachMetrics,
     from_email: Optional[str] = None,
 ) -> str:
+    del fund_name, contact, metrics  # Fixed copy in template v18.
     name = html_lib.escape(first_name.strip() or "there")
-    fit = html_lib.escape(_fit_line(contact, fund_name))
-    arr_label = html_lib.escape(_format_usd(metrics.arr_usd))
-    accounts_label = html_lib.escape(f"{metrics.accounts:,}+")
-    weeks = metrics.weeks_live
-    intro, signoff = _sender_intro(from_email)
-    intro = html_lib.escape(intro)
-    signoff = html_lib.escape(signoff)
+    signoff = html_lib.escape(_sender_signoff(from_email))
 
     return f"""<!DOCTYPE html>
 <html>
@@ -1021,22 +1014,27 @@ def build_investor_email_html(
       </a>
     </p>
     <p style="margin:0 0 16px;">Hey {name},</p>
-    <p style="margin:0 0 16px;">{intro}</p>
     <p style="margin:0 0 16px;">
-      Creators have great content but nothing structured to sell. We give them one place
-      to launch coaching, programs, and training, and fans get personalized AI content
-      in the app.
+      Quick update on FitFo. We just received a <strong>$500K commitment</strong> from a
+      strategic operator/investor with deep consumer brand experience.
     </p>
     <p style="margin:0 0 16px;">
-      We launched {weeks} weeks ago. <strong>{arr_label}+ ARR</strong>,
-      <strong>{accounts_label} accounts</strong>, <strong>$0 CAC</strong>,
-      <strong>$0 marketing spend</strong>. Opening pre-seed now and talking to angels
-      and early-stage funds over the <strong>next two weeks</strong>.
+      We are now raising a <strong>$2M pre-seed</strong> and have
+      <strong>$1.5M remaining</strong>. The plan is to close quickly so we can stay focused
+      on scaling creator-led coaching, improving the AI workout/programming layer, and
+      expanding our creator pipeline.
     </p>
-    <p style="margin:0 0 16px;">
-      {fit}
+    <p style="margin:0 0 8px;">Current traction:</p>
+    <ul style="margin:0 0 16px;padding-left:22px;">
+      <li style="margin:0 0 6px;"><strong>$100K+ ARR</strong> in ~6 weeks</li>
+      <li style="margin:0 0 6px;"><strong>20K+ users</strong></li>
+      <li style="margin:0 0 6px;"><strong>$0 CAC</strong> to date</li>
+      <li style="margin:0 0 6px;">Creator-led launches are already converting audiences into paid coaching/programs</li>
+      <li style="margin:0;">Early creator roster has <strong>2M+ combined reach</strong></li>
+    </ul>
+    <p style="margin:0 0 20px;">
+      Would love to get you the updated deck and see if it makes sense to talk this week.
     </p>
-    <p style="margin:0 0 20px;">Open to a 20-minute call in the next two weeks?</p>
     <p style="margin:0 0 4px;">Best,</p>
     <p style="margin:0;">{signoff}</p>
     <p style="margin:16px 0 0;font-size:14px;color:#666666;">
@@ -1055,24 +1053,24 @@ def build_investor_email_text(
     metrics: OutreachMetrics,
     from_email: Optional[str] = None,
 ) -> str:
+    del fund_name, contact, metrics  # Fixed copy in template v18.
     name = first_name.strip() or "there"
-    fit = _fit_line(contact, fund_name)
-    arr_label = _format_usd(metrics.arr_usd)
-    accounts_label = f"{metrics.accounts:,}+"
-    weeks = metrics.weeks_live
-    intro, signoff = _sender_intro(from_email)
+    signoff = _sender_signoff(from_email)
 
     return (
         f"Hey {name},\n\n"
-        f"{intro}\n\n"
-        f"Creators have great content but nothing structured to sell. We give them one place "
-        f"to launch coaching, programs, and training, and fans get personalized AI content "
-        f"in the app.\n\n"
-        f"We launched {weeks} weeks ago. {arr_label}+ ARR, {accounts_label} accounts, "
-        f"$0 CAC, $0 marketing spend. Opening pre-seed now and talking to angels and "
-        f"early-stage funds over the next two weeks.\n\n"
-        f"{fit}\n\n"
-        f"Open to a 20-minute call in the next two weeks?\n\n"
+        f"Quick update on FitFo. We just received a $500K commitment from a "
+        f"strategic operator/investor with deep consumer brand experience.\n\n"
+        f"We are now raising a $2M pre-seed and have $1.5M remaining. The plan is to "
+        f"close quickly so we can stay focused on scaling creator-led coaching, "
+        f"improving the AI workout/programming layer, and expanding our creator pipeline.\n\n"
+        f"Current traction:\n"
+        f"- $100K+ ARR in ~6 weeks\n"
+        f"- 20K+ users\n"
+        f"- $0 CAC to date\n"
+        f"- Creator-led launches are already converting audiences into paid coaching/programs\n"
+        f"- Early creator roster has 2M+ combined reach\n\n"
+        f"Would love to get you the updated deck and see if it makes sense to talk this week.\n\n"
         f"Best,\n"
         f"{signoff}\n"
         f"fitfo.app\n"

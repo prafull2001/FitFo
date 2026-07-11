@@ -373,6 +373,9 @@ export function ProgramsPanel({
   const [clientDeepLoading, setClientDeepLoading] = useState(false);
   const [reviewProgramLogic, setReviewProgramLogic] = useState<PlanReviewDetail["program_logic"] | null>(null);
   const [reviewClientContext, setReviewClientContext] = useState<PlanReviewDetail["client_context"] | null>(null);
+  const [nutritionMarkdown, setNutritionMarkdown] = useState("");
+  const [nutritionPlan, setNutritionPlan] = useState<Record<string, unknown> | null>(null);
+  const [editorTab, setEditorTab] = useState<"workout" | "nutrition">("workout");
 
   const loadLibrary = async () => {
     setLibraryLoading(true);
@@ -541,6 +544,9 @@ export function ProgramsPanel({
       setReviewingJobId(jobId);
       setReviewProgramLogic(detail.program_logic ?? null);
       setReviewClientContext(detail.client_context ?? null);
+      setNutritionMarkdown(detail.nutrition_markdown ?? "");
+      setNutritionPlan(detail.nutrition_plan ?? null);
+      setEditorTab("workout");
       setShowScratch(false);
       setProgramTarget("client");
       setSelectedClientId(detail.client_id);
@@ -607,6 +613,7 @@ export function ProgramsPanel({
         name: draft.name.trim(),
         description: draft.description.trim(),
         weeks: draftToWeeks(draft),
+        nutrition_markdown: nutritionMarkdown.trim() || undefined,
       });
       await approvePlanReview(reviewingJobId);
       setBulkResult(null);
@@ -771,6 +778,9 @@ export function ProgramsPanel({
   const resetFlow = () => {
     setShowScratch(false);
     setReviewingJobId(null);
+    setNutritionMarkdown("");
+    setNutritionPlan(null);
+    setEditorTab("workout");
     setBrief(emptyBrief());
     setDraft({ id: null, name: "", description: "", weeks: [] });
     setGenWarnings([]);
@@ -891,6 +901,12 @@ export function ProgramsPanel({
           }
           onSendReview={reviewingJobId ? () => void approveReview() : undefined}
           saving={saving}
+          editorTab={editorTab}
+          onEditorTabChange={setEditorTab}
+          showNutritionTab={Boolean(reviewingJobId)}
+          nutritionMarkdown={nutritionMarkdown}
+          nutritionPlan={nutritionPlan}
+          onNutritionMarkdownChange={setNutritionMarkdown}
           onReview={() => {
             if (!draft.name.trim()) {
               setError("Give the program a name.");
@@ -2083,6 +2099,73 @@ function ProgramLogicPanel({ logic }: { logic: NonNullable<PlanReviewDetail["pro
   );
 }
 
+function nutritionMacroValue(plan: Record<string, unknown> | null, key: string): string {
+  const raw = plan?.[key];
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    return Math.round(raw).toLocaleString();
+  }
+  if (typeof raw === "string" && raw.trim()) {
+    const n = Number(raw);
+    if (Number.isFinite(n)) return Math.round(n).toLocaleString();
+    return raw;
+  }
+  return "—";
+}
+
+function NutritionPlanPanel({
+  markdown,
+  plan,
+  onMarkdownChange,
+}: {
+  markdown: string;
+  plan: Record<string, unknown> | null;
+  onMarkdownChange: (value: string) => void;
+}) {
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {[
+          { label: "Calories", value: nutritionMacroValue(plan, "calories"), suffix: "kcal" },
+          { label: "Protein", value: nutritionMacroValue(plan, "protein_g"), suffix: "g" },
+          { label: "Carbs", value: nutritionMacroValue(plan, "carbs_g"), suffix: "g" },
+          { label: "Fat", value: nutritionMacroValue(plan, "fat_g"), suffix: "g" },
+        ].map((item) => (
+          <div
+            key={item.label}
+            className="rounded-[14px] border border-border-soft bg-surface px-4 py-3"
+          >
+            <p className="text-[10px] font-bold uppercase tracking-wide text-text-muted">
+              {item.label}
+            </p>
+            <p className="mt-1 text-xl font-bold text-text-primary">
+              {item.value}
+              {item.value !== "—" ? (
+                <span className="ml-1 text-sm font-medium text-text-muted">{item.suffix}</span>
+              ) : null}
+            </p>
+          </div>
+        ))}
+      </div>
+
+      <div className="overflow-hidden rounded-[20px] border border-border-soft bg-surface">
+        <div className="border-b border-border-soft/60 px-5 py-3.5">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-primary">Nutrition plan</p>
+          <p className="mt-1 text-sm text-text-muted">
+            Auto-generated from intake. Edit the plan below before sending to your client.
+          </p>
+        </div>
+        <textarea
+          value={markdown}
+          onChange={(e) => onMarkdownChange(e.target.value)}
+          placeholder="Nutrition plan will appear here after generation…"
+          rows={18}
+          className="min-h-[320px] w-full resize-y border-none bg-transparent px-5 py-4 font-mono text-[13px] leading-relaxed text-text-primary outline-none placeholder:text-text-muted/60"
+        />
+      </div>
+    </div>
+  );
+}
+
 function BuildStep(props: {
   draft: Draft;
   activeWeek: number;
@@ -2103,6 +2186,12 @@ function BuildStep(props: {
   sendLabel?: string | null;
   onSendReview?: () => void;
   saving?: boolean;
+  editorTab: "workout" | "nutrition";
+  onEditorTabChange: (tab: "workout" | "nutrition") => void;
+  showNutritionTab: boolean;
+  nutritionMarkdown: string;
+  nutritionPlan: Record<string, unknown> | null;
+  onNutritionMarkdownChange: (value: string) => void;
 }) {
   const {
     draft,
@@ -2123,6 +2212,12 @@ function BuildStep(props: {
     sendLabel,
     onSendReview,
     saving = false,
+    editorTab,
+    onEditorTabChange,
+    showNutritionTab,
+    nutritionMarkdown,
+    nutritionPlan,
+    onNutritionMarkdownChange,
   } = props;
   const wi = Math.min(activeWeek, Math.max(0, draft.weeks.length - 1));
   const week = draft.weeks[wi];
@@ -2165,7 +2260,9 @@ function BuildStep(props: {
 
       <div className="rounded-[14px] border border-primary/25 bg-primary/10 px-4 py-2.5 text-[13.5px] text-text-secondary">
         {isPlanReview
-          ? "This is Week 1 only. Edit anything you want, then send it live. Later weeks unlock after their check-ins."
+          ? editorTab === "nutrition"
+            ? "FitFo drafted this nutrition plan from the client's intake. Edit anything you want, then send Week 1 and the nutrition plan together."
+            : "This is Week 1 only. Edit anything you want, then send it live. Later weeks unlock after their check-ins."
           : isExistingProgram
             ? "Describe changes in plain English above, or edit exercises directly. Save when you're ready — they'll see the update in their app."
             : "FitFo drafted this from your brief. Review and edit anything, then approve it."}
@@ -2198,6 +2295,35 @@ function BuildStep(props: {
         />
       </div>
 
+      {showNutritionTab ? (
+        <div className="flex gap-1 border-b border-border-soft">
+          {(["workout", "nutrition"] as const).map((tab) => {
+            const active = editorTab === tab;
+            return (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => onEditorTabChange(tab)}
+                className={`border-b-2 px-4 py-2.5 text-sm font-semibold capitalize transition ${
+                  active
+                    ? "border-primary text-text-primary"
+                    : "border-transparent text-text-muted hover:text-text-secondary"
+                }`}
+              >
+                {tab}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {editorTab === "nutrition" && showNutritionTab ? (
+        <NutritionPlanPanel
+          markdown={nutritionMarkdown}
+          plan={nutritionPlan}
+          onMarkdownChange={onNutritionMarkdownChange}
+        />
+      ) : (
       <div className="space-y-2">
         {!(reviewingJobId && draft.weeks.length <= 1) ? (
         <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
@@ -2455,6 +2581,7 @@ function BuildStep(props: {
         </>
       ) : null}
       </div>
+      )}
 
       <div className="flex items-center justify-between gap-3 pt-2">
         <button type="button" onClick={onBack} className={ghostBtn}>

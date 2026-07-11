@@ -42,7 +42,6 @@ export function PresaleReserveCheckout({
   const [session, setSession] = useState<{
     clientSecret: string;
     publishableKey: string;
-    buyerEmail: string;
   } | null>(null);
 
   useEffect(() => {
@@ -69,11 +68,24 @@ export function PresaleReserveCheckout({
     setStarting(true);
     setError(null);
     try {
+      // Record the lead before card entry. Webhook also stamps after save;
+      // Embedded Checkout has no confirm hook, so we can't wait until pay.
+      try {
+        await joinPresale({
+          handle,
+          name: trimmedName,
+          phone: trimmedPhone,
+          email: trimmedEmail,
+          source: "storefront_reserve",
+          audience_quiz: audienceQuiz,
+        });
+      } catch {
+        // Non-blocking — webhook still associates the lead after card save.
+      }
       const res = await startCoachingCheckout(handle, { email: trimmedEmail });
       setSession({
         clientSecret: res.client_secret,
         publishableKey: res.publishable_key,
-        buyerEmail: trimmedEmail,
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not start checkout.");
@@ -142,23 +154,7 @@ export function PresaleReserveCheckout({
           publishableKey={session.publishableKey}
           handle={handle}
           coachId={coachId}
-          buyerEmail={session.buyerEmail}
-          presaleReserve={{
-            name: name.trim(),
-            phone: phone.trim(),
-            email: session.buyerEmail,
-            chargeNow,
-            onBeforeConfirm: async () => {
-              await joinPresale({
-                handle,
-                name: name.trim(),
-                phone: phone.trim(),
-                email: session.buyerEmail,
-                source: "storefront_reserve",
-                audience_quiz: audienceQuiz,
-              });
-            },
-          }}
+          cardHold={!chargeNow}
         />
         {supportNote}
       </div>

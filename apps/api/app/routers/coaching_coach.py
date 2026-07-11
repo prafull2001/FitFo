@@ -57,10 +57,15 @@ class PlanReviewEditRequest(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
     weeks: Optional[List[Dict[str, Any]]] = None
+    nutrition_markdown: Optional[str] = None
 
 
 class PlanReviewRegenerateRequest(BaseModel):
     overrides: Optional[Dict[str, Any]] = None
+
+
+class OutreachSuggestRequest(BaseModel):
+    reason: str = Field(default="no_workouts", max_length=40)
 
 
 class ProgramGenerateRequest(BaseModel):
@@ -697,6 +702,84 @@ async def upload_my_avatar(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not upload photo: {exc}") from exc
+
+
+def _patch_public_profile_field(coach_id: str, **fields: Any) -> Dict[str, Any]:
+    """Merge fields into coaching_coach_onboarding.coach_public_profile jsonb."""
+    supa = get_coaching_supabase()
+    existing = (
+        supa.table("coaching_coach_onboarding")
+        .select("coach_public_profile")
+        .eq("coach_id", coach_id)
+        .limit(1)
+        .execute()
+    )
+    pub: Dict[str, Any] = {}
+    if existing.data:
+        raw = existing.data[0].get("coach_public_profile")
+        if isinstance(raw, dict):
+            pub = dict(raw)
+    for key, value in fields.items():
+        if value is None or value == "":
+            pub.pop(key, None)
+        else:
+            pub[key] = value
+    now = datetime.now(timezone.utc).isoformat()
+    res = (
+        supa.table("coaching_coach_onboarding")
+        .upsert(
+            {
+                "coach_id": coach_id,
+                "coach_public_profile": pub,
+                "updated_at": now,
+            },
+            on_conflict="coach_id",
+        )
+        .execute()
+    )
+    row = (res.data or [{}])[0]
+    out_pub = row.get("coach_public_profile") if isinstance(row, dict) else pub
+    return out_pub if isinstance(out_pub, dict) else pub
+
+
+@router.post("/me/vsl")
+async def upload_my_vsl(
+    file: UploadFile = File(...),
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Upload a sales/VSL video for the coach's public page."""
+    try:
+        raw = await file.read()
+        if len(raw) > supabase_db.COACH_VSL_MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=400, detail="Video must be smaller than 100 MB.")
+        content_type = file.content_type or "video/mp4"
+        url = supabase_db.upload_coach_vsl_bytes(
+            coach["id"], raw, content_type=content_type
+        )
+        pub = _patch_public_profile_field(coach["id"], vsl_video_url=url)
+        return {"vsl_video_url": url, "coach_public_profile": pub}
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not upload video: {exc}") from exc
+
+
+@router.delete("/me/vsl")
+def clear_my_vsl(
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Remove the sales/VSL video from the coach's public page."""
+    try:
+        pub = _patch_public_profile_field(coach["id"], vsl_video_url=None)
+        return {"vsl_video_url": None, "coach_public_profile": pub}
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not remove video: {exc}") from exc
 
 
 @router.post("/me/password")
@@ -1853,8 +1936,15 @@ def edit_plan_review(
         patch = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
         if "name" in patch:
             patch["name"] = str(patch["name"]).strip()
-        if not patch:
+        nutrition_markdown = patch.pop("nutrition_markdown", None)
+        if not patch and nutrition_markdown is None:
             raise HTTPException(status_code=400, detail="No fields to update.")
+        if nutrition_markdown is not None:
+            coaching_plan_delivery.update_plan_review_nutrition(
+                job_id, nutrition_markdown=str(nutrition_markdown)
+            )
+        if not patch:
+            return coaching_plan_delivery.get_plan_review(coach["id"], job_id)
         if "weeks" in patch and isinstance(patch["weeks"], list):
             full_weeks = review["program"].get("weeks") or []
             if isinstance(full_weeks, list) and full_weeks:
@@ -2075,6 +2165,29 @@ async def suggest_client_reply(
         raise HTTPException(status_code=400, detail=str(exc) or "no_client_messages") from exc
     except coaching_reply_suggest.SuggestionUnavailable as exc:
         raise HTTPException(status_code=503, detail="suggestion_unavailable") from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=503, detail="suggestion_unavailable") from exc
+
+
+@router.post("/clients/{client_id}/messages/suggest-outreach")
+async def suggest_client_outreach(
+    client_id: str,
+    body: OutreachSuggestRequest = Body(default=OutreachSuggestRequest()),
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Draft a proactive workout check-in (never auto-sends). Coach must tap Send."""
+    if not coach_suggest_reply_limiter.check(
+        str(coach["id"]), limit=20, window_seconds=60.0
+    ):
+        raise HTTPException(status_code=429, detail="Too many suggestions — give it a moment.")
+    try:
+        return await coaching_reply_suggest.suggest_outreach(
+            coach, client_id, reason=body.reason
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=404, detail="client_not_found") from exc
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001

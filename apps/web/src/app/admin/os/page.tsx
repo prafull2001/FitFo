@@ -35,12 +35,18 @@ export default function AdminSystemsPage() {
         }
       />
 
-      <div className="mt-8 flex min-h-[70vh] flex-1 overflow-hidden rounded-xl border border-border-soft bg-surface">
+      {/*
+        Explicit height is required: iframes ignore percentage height when the
+        parent only has min-height, which collapsed the embed to ~150px and hid
+        the login form / map under an empty dark panel.
+      */}
+      <div className="relative mt-8 h-[min(78dvh,920px)] min-h-[560px] flex-1 overflow-hidden rounded-xl border border-border-soft bg-surface">
         <iframe
           src={OS_URL}
           title="Fitfo OS — operating-system map and execution board"
-          className="h-full w-full flex-1"
+          className="absolute inset-0 h-full w-full border-0"
           allow="clipboard-read; clipboard-write"
+          referrerPolicy="no-referrer-when-downgrade"
         />
       </div>
 

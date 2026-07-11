@@ -2512,6 +2512,7 @@ def _build_public_profile(
         "best_for": _first_nonempty(pub.get("best_for"), onboarding.get("best_for")) or [],
         "testimonials": _first_nonempty(pub.get("testimonials"), onboarding.get("testimonials")) or [],
         "transformation_images": _first_nonempty(pub.get("transformation_images")) or [],
+        "vsl_video_url": _first_nonempty(pub.get("vsl_video_url")),
         "social_links": social,
     }
     show_not_best = pub.get("show_not_best_for_publicly")

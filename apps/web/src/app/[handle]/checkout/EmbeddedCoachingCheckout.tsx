@@ -33,7 +33,6 @@ export function EmbeddedCoachingCheckout({
   const [session, setSession] = useState<{
     clientSecret: string;
     publishableKey: string;
-    buyerEmail: string;
   } | null>(null);
 
   const begin = async () => {
@@ -50,7 +49,6 @@ export function EmbeddedCoachingCheckout({
       setSession({
         clientSecret: res.client_secret,
         publishableKey: res.publishable_key,
-        buyerEmail: trimmed,
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not start checkout.");
@@ -61,15 +59,12 @@ export function EmbeddedCoachingCheckout({
 
   if (session) {
     return (
-      <div className="min-h-[420px]">
-        <CoachingCheckoutForm
-          clientSecret={session.clientSecret}
-          publishableKey={session.publishableKey}
-          handle={handle}
-          coachId={coachId}
-          buyerEmail={session.buyerEmail}
-        />
-      </div>
+      <CoachingCheckoutForm
+        clientSecret={session.clientSecret}
+        publishableKey={session.publishableKey}
+        handle={handle}
+        coachId={coachId}
+      />
     );
   }
 

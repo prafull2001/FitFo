@@ -91,7 +91,6 @@ import WorkoutOverviewSheet from "../components/workout/WorkoutOverviewSheet";
 import WorkoutSwapSheet from "../components/workout/WorkoutSwapSheet";
 import WorkoutFinishModal from "../components/workout/WorkoutFinishModal";
 import { WarmUpCalculatorSheet } from "../components/workout/WarmUpCalculatorSheet";
-import { isWeightBasedExercise } from "../lib/warmUpCalculator";
 import {
   addDislikedExercise,
   loadDislikedExercises,
@@ -1219,16 +1218,6 @@ export function ActiveWorkoutScreen({
                       isTop
                         ? () => setFormGuideExercise(item.exercise.name)
                         : () => {}
-                    }
-                    onOpenWarmUpCalculator={
-                      isTop
-                        ? () => openWarmUpCalculator(item.exercise.id)
-                        : undefined
-                    }
-                    showWarmUpCalculator={
-                      isTop &&
-                      item.setIndex === 0 &&
-                      isWeightBasedExercise(item.exercise)
                     }
                     lastLiftLabel={
                       resolveLastLiftLabel

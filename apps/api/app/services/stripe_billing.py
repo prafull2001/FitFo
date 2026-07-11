@@ -54,7 +54,7 @@ def _stripe():
         )
     stripe.api_key = key
     # Pin a version so webhook payload shapes are stable across SDK upgrades.
-    # 2025-03-31.basil is the minimum that supports Checkout `ui_mode: "custom"`.
+    # 2025-03-31.basil is the minimum that supports Managed Payments Checkout.
     stripe.api_version = _env("COACHING_STRIPE_API_VERSION") or "2025-03-31.basil"
     return stripe
 
@@ -349,8 +349,10 @@ def create_checkout_session(
     at launch" flow.
 
     Managed Payments (merchant of record) is enabled by default for higher
-    approval rates / tax handling. Do not pass unsupported Checkout params
-    (payment_method_*, automatic_tax, Connect transfer fields, etc.).
+    approval rates / tax handling. Managed Payments only supports ui_mode
+    ``hosted`` and ``embedded`` — not Checkout Elements (``custom``). Do not
+    pass unsupported Checkout params (payment_method_*, automatic_tax, Connect
+    transfer fields, etc.).
     """
     stripe = _stripe()
     offer_type = offer["offer_type"]
@@ -380,9 +382,9 @@ def create_checkout_session(
         "metadata": dict(metadata),
         "client_reference_id": metadata.get("offer_id"),
         "mode": "subscription" if recurring else "payment",
-        # Full billing address is required on every charge. Custom checkout mounts
-        # BillingAddressElement in the web UI; hosted checkout collects it inline.
-        # Managed Payments also requires name + billing address for tax.
+        # Full billing address is required on every charge. Embedded Checkout
+        # collects it inline. Managed Payments also requires name + billing
+        # address for tax.
         "billing_address_collection": "required",
     }
     if managed_payments_enabled():
@@ -405,12 +407,10 @@ def create_checkout_session(
         common["subscription_data"] = sub_data
 
     if embedded:
-        # ui_mode="custom" returns a client_secret (like "embedded") but lets the
-        # web app render its OWN Payment Element + button, so the form is themed in
-        # FitFo's appearance instead of Stripe's stock embedded UI. The session
-        # still completes as `checkout.session.completed`, so the webhook /
-        # claim-code flow is unchanged.
-        common["ui_mode"] = "custom"
+        # Managed Payments rejects ui_mode=custom (Checkout Elements). Embedded
+        # returns a client_secret the web app mounts with Stripe's
+        # EmbeddedCheckout; session still completes as checkout.session.completed.
+        common["ui_mode"] = "embedded"
         common["return_url"] = return_url or success_url
     else:
         common["success_url"] = success_url
@@ -443,9 +443,8 @@ def create_setup_checkout_session(
 ) -> Dict[str, str]:
     """Checkout Session in setup mode — saves a card on file, charges $0 today.
 
-    NOTE: Stripe does not support ``mode=setup`` with ``ui_mode=custom`` (FitFo's
-    themed Payment Element). Use :func:`create_checkout_session` with a trial
-    subscription for card-on-file flows instead.
+    NOTE: Prefer :func:`create_checkout_session` with a trial subscription for
+    card-on-file / reserve flows (Managed Payments + embedded Checkout).
     """
     raise ValueError("setup_checkout_unsupported_use_trial_subscription")
 

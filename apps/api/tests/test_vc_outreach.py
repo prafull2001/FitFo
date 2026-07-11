@@ -19,14 +19,14 @@ class VcOutreachTests(unittest.TestCase):
 
     def test_build_subject_is_meeting_focused(self):
         subject = vo.build_subject(vo.OutreachMetrics(arr_usd=115_000))
-        self.assertIn("$115K+", subject)
-        self.assertIn("0 CAC", subject)
-        self.assertIn("pre-seed open now", subject)
+        self.assertIn("$500K committed", subject)
+        self.assertIn("$1.5M left", subject)
+        self.assertIn("$2M pre-seed", subject)
         self.assertNotIn("20 min", subject)
 
     def test_build_subject_includes_recipient_name(self):
         subject = vo.build_subject(vo.OutreachMetrics(), first_name="Francis")
-        self.assertIn("FitFo:", subject)
+        self.assertIn("FitFo update:", subject)
         self.assertTrue(subject.endswith(" - Francis"))
 
     def test_build_subject_unique_per_recipient(self):
@@ -44,7 +44,8 @@ class VcOutreachTests(unittest.TestCase):
         self.assertNotIn("Schedule here", html)
         self.assertIn(_LOGO_URL, html)
         self.assertIn("https://fitfo.app", html)
-        self.assertIn("nothing structured to sell", html)
+        self.assertIn("$500K commitment", html)
+        self.assertIn("$100K+ ARR", html)
         self.assertNotIn("\u2014", html)
 
     def test_email_text_matches_meeting_copy(self):
@@ -54,23 +55,19 @@ class VcOutreachTests(unittest.TestCase):
             metrics=vo.OutreachMetrics(),
         )
         self.assertIn("Hey Alex,", text)
-        self.assertIn("cofounder/CTO of FitFo", text)
-        self.assertIn("nothing structured to sell", text)
-        self.assertIn("coaching, programs, and training", text)
-        self.assertIn("We launched 6 weeks ago", text)
-        self.assertIn("$115K+ ARR", text)
-        self.assertIn("$0 CAC", text)
-        self.assertIn("$0 marketing spend", text)
-        self.assertIn("Opening pre-seed now", text)
-        self.assertIn("talking to angels and early-stage funds over the next two weeks", text)
-        self.assertIn("Accel came to mind", text)
-        self.assertIn("consumer marketplace work", text)
-        self.assertIn("Open to a 20-minute call in the next two weeks", text)
+        self.assertIn("$500K commitment", text)
+        self.assertIn("$2M pre-seed", text)
+        self.assertIn("$1.5M remaining", text)
+        self.assertIn("$100K+ ARR", text)
+        self.assertIn("20K+ users", text)
+        self.assertIn("$0 CAC to date", text)
+        self.assertIn("2M+ combined reach", text)
+        self.assertIn("updated deck", text)
         self.assertIn("fitfo.app\n", text)
         self.assertNotIn("Just reply to this email", text)
         self.assertNotIn("\u2014", text)
 
-    def test_email_personalizes_fit_line_from_fund_keywords(self):
+    def test_email_ignores_fund_personalization(self):
         contact = {
             "email": "kai@seedvc.com",
             "first_name": "Kai",
@@ -83,42 +80,32 @@ class VcOutreachTests(unittest.TestCase):
             contact=contact,
             metrics=vo.OutreachMetrics(),
         )
-        self.assertIn("Seed VC came to mind", text)
-        self.assertIn("creator economy and consumer", text)
-        self.assertNotIn("consumer marketplace work", text)
+        self.assertIn("Hey Kai,", text)
+        self.assertIn("$500K commitment", text)
+        self.assertNotIn("Seed VC came to mind", text)
         html = vo.build_investor_email_html(
             first_name="Kai",
             fund_name="Seed VC",
             contact=contact,
             metrics=vo.OutreachMetrics(),
         )
-        self.assertIn("creator economy and consumer", html)
+        self.assertIn("$500K commitment", html)
+        self.assertNotIn("creator economy", html)
 
-    def test_fit_line_omits_fund_name_when_missing(self):
-        text = vo.build_investor_email_text(
-            first_name="Alex",
-            fund_name="",
-            contact={"segment": "creator_consumer"},
-            metrics=vo.OutreachMetrics(),
+    def test_fit_line_helper_still_personalizes(self):
+        self.assertIn(
+            "You came to mind",
+            vo._fit_line({"segment": "creator_consumer"}, ""),
         )
-        self.assertNotIn("your fund", text)
-        self.assertNotIn("Accel came to mind", text)
-        self.assertIn("You came to mind", text)
-        self.assertIn("consumer marketplace work", text)
-
-    def test_fit_line_uses_fund_name_when_present(self):
-        text = vo.build_investor_email_text(
-            first_name="Alex",
-            fund_name="Accel",
-            metrics=vo.OutreachMetrics(),
+        self.assertIn(
+            "Accel came to mind",
+            vo._fit_line({}, "Accel"),
         )
-        self.assertIn("Accel came to mind", text)
-        self.assertIn("consumer marketplace work", text)
 
     def test_subject_has_no_em_dash(self):
         subject = vo.build_subject(vo.OutreachMetrics())
         self.assertNotIn("\u2014", subject)
-        self.assertIn("FitFo:", subject)
+        self.assertIn("FitFo update:", subject)
 
     def test_send_outreach_email_bccs_other_founder_with_thread_breaker(self):
         with unittest.mock.patch("app.services.vc_outreach.email_send.send_email") as send:
@@ -153,27 +140,25 @@ class VcOutreachTests(unittest.TestCase):
         second = vo._pick_sender(state, cfg)
         self.assertEqual(second, vo.NIRVAAN_SENDER)
 
-    def test_arjun_email_copy_uses_cto_voice(self):
+    def test_arjun_email_copy_uses_arjun_signoff(self):
         text = vo.build_investor_email_text(
             first_name="Alex",
             fund_name="Accel",
             metrics=vo.OutreachMetrics(),
             from_email=vo.ARJUN_SENDER,
         )
-        self.assertIn("I'm Arjun, cofounder/CTO of FitFo", text)
         self.assertIn("Best,\nArjun", text)
-        self.assertNotIn("I'm Nirv", text)
+        self.assertNotIn("Best,\nNirv", text)
 
-    def test_nirv_email_copy_uses_ceo_voice(self):
+    def test_nirv_email_copy_uses_nirv_signoff(self):
         text = vo.build_investor_email_text(
             first_name="Alex",
             fund_name="Accel",
             metrics=vo.OutreachMetrics(),
             from_email=vo.NIRVAAN_SENDER,
         )
-        self.assertIn("I'm Nirv, CEO of FitFo", text)
         self.assertIn("Best,\nNirv", text)
-        self.assertNotIn("I'm Arjun", text)
+        self.assertNotIn("Best,\nArjun", text)
 
     def test_load_contacts_from_json(self):
         contacts = vo.load_contacts()
@@ -235,34 +220,31 @@ class SegmentClassifierTests(unittest.TestCase):
 
 
 class SegmentEmailTests(unittest.TestCase):
-    def test_warm_segment_gets_angel_copy(self):
-        text = vo.build_investor_email_text(
+    def test_segment_does_not_change_v18_body(self):
+        warm = vo.build_investor_email_text(
             first_name="Sam",
             fund_name="",
             contact={"segment": "warm"},
             metrics=vo.OutreachMetrics(),
         )
-        self.assertIn("angels and operators", text)
-        self.assertNotIn("your fund", text)
-
-    def test_brand_segment_gets_radar_copy(self):
-        text = vo.build_investor_email_text(
+        brand = vo.build_investor_email_text(
             first_name="Alex",
             fund_name="Sequoia",
             contact={"segment": "brand_name"},
             metrics=vo.OutreachMetrics(),
         )
-        self.assertIn("earlier than Sequoia usually goes in", text)
-        self.assertIn("radar before our seed", text)
-
-    def test_micro_segment_gets_first_check_copy(self):
-        text = vo.build_investor_email_text(
+        micro = vo.build_investor_email_text(
             first_name="Kai",
             fund_name="Tiny VC",
             contact={"segment": "micro_fund"},
             metrics=vo.OutreachMetrics(),
         )
-        self.assertIn("first check", text)
+        for text in (warm, brand, micro):
+            self.assertIn("$500K commitment", text)
+            self.assertIn("$2M pre-seed", text)
+        self.assertNotIn("angels and operators", warm)
+        self.assertNotIn("earlier than Sequoia usually goes in", brand)
+        self.assertNotIn("first check", micro)
 
 
 class SendPlanTests(unittest.TestCase):

@@ -297,6 +297,8 @@ export interface StorefrontPublicProfile {
   training_specialties?: string[];
   certifications?: string[];
   transformation_images?: string[];
+  /** Optional VSL / sales video on the public page. */
+  vsl_video_url?: string | null;
   years_training?: number | null;
   years_coaching?: number | null;
   clients_helped?: number | null;
@@ -819,6 +821,21 @@ export function suggestClientReply(clientId: string): Promise<CoachSuggestedRepl
     {
       method: "POST",
       auth: "coach",
+    },
+  );
+}
+
+/** AI-draft a proactive workout nudge (never auto-sends). */
+export function suggestClientOutreach(
+  clientId: string,
+  reason = "no_workouts",
+): Promise<CoachSuggestedReply & { reason?: string }> {
+  return request<CoachSuggestedReply & { reason?: string }>(
+    `/clients/${encodeURIComponent(clientId)}/messages/suggest-outreach`,
+    {
+      method: "POST",
+      auth: "coach",
+      body: { reason },
     },
   );
 }
@@ -1456,6 +1473,8 @@ export interface CoachPublicProfileData {
   clients_helped?: number | null;
   certifications?: string[];
   testimonials?: string[];
+  /** Optional VSL / sales video on the public page. */
+  vsl_video_url?: string | null;
   one_line_promise?: string;
   ideal_client?: string;
   primary_result?: string;
@@ -2093,6 +2112,49 @@ export async function uploadCoachAvatar(file: File): Promise<CoachProfile> {
   return data.coach;
 }
 
+/** Upload a sales/VSL video for the coach's public page. */
+export async function uploadCoachVsl(
+  file: File,
+): Promise<{ vsl_video_url: string; coach_public_profile: CoachPublicProfileData }> {
+  const token = getCoachToken();
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(coachingRequestUrl("/me/vsl"), {
+    method: "POST",
+    credentials: "include",
+    headers: token ? { "X-Coach-Token": token } : {},
+    body: form,
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let message = `HTTP ${res.status}`;
+    try {
+      message = JSON.parse(text).detail || message;
+    } catch {
+      if (text) message = text;
+    }
+    throw new CoachingApiError(res.status, message);
+  }
+  return (await res.json()) as {
+    vsl_video_url: string;
+    coach_public_profile: CoachPublicProfileData;
+  };
+}
+
+/** Remove the sales/VSL video from the coach's public page. */
+export async function clearCoachVsl(): Promise<{
+  vsl_video_url: null;
+  coach_public_profile: CoachPublicProfileData;
+}> {
+  return request<{
+    vsl_video_url: null;
+    coach_public_profile: CoachPublicProfileData;
+  }>("/me/vsl", {
+    auth: "coach",
+    method: "DELETE",
+  });
+}
+
 export function updateCoachPassword(password: string): Promise<void> {
   return request<{ ok: boolean }>("/me/password", {
     auth: "coach",
@@ -2689,6 +2751,7 @@ export interface PlanReviewDetail {
     metadata?: Record<string, unknown>;
   };
   nutrition_markdown: string | null;
+  nutrition_plan?: Record<string, unknown> | null;
   match_info: Record<string, unknown>;
   client_context?: PlanReviewClientContext;
   program_logic?: {
@@ -2751,7 +2814,7 @@ export function fetchPlanReview(jobId: string): Promise<PlanReviewDetail> {
 
 export function savePlanReview(
   jobId: string,
-  patch: { name?: string; description?: string; weeks?: ProgramWeek[] },
+  patch: { name?: string; description?: string; weeks?: ProgramWeek[]; nutrition_markdown?: string },
 ): Promise<PlanReviewDetail> {
   return request<PlanReviewDetail>(`/me/plan-reviews/${encodeURIComponent(jobId)}`, {
     auth: "coach", method: "PATCH", body: patch,

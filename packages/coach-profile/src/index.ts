@@ -32,6 +32,8 @@ export interface CoachPublicProfileJson {
   best_for?: string[];
   testimonials?: string[];
   transformation_images?: string[];
+  /** Optional VSL / sales video shown on the public page when set. */
+  vsl_video_url?: string | null;
   social_links?: CoachSocialLinks;
   show_not_best_for_publicly?: boolean;
 }

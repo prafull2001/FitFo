@@ -46,6 +46,7 @@ def test_create_checkout_session_enables_managed_payments():
     assert out["id"] == "cs_test_1"
     kwargs = mock_stripe.checkout.Session.create.call_args.kwargs
     assert kwargs["managed_payments"] == {"enabled": True}
+    assert kwargs["ui_mode"] == "embedded"
     assert "payment_method_collection" not in kwargs
     assert "automatic_tax" not in kwargs
     assert "payment_method_types" not in kwargs
