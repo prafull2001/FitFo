@@ -142,7 +142,9 @@ class RunBuildTests(unittest.IsolatedAsyncioTestCase):
         upserts: list = []
         with mock.patch.object(brain, "_row", return_value=None), mock.patch.object(
             brain, "_gather_new_material", mock.AsyncMock(return_value=corpus)
-        ), mock.patch.object(brain.llm_json, "chat_json", mock.AsyncMock(return_value=llm_out)), mock.patch.object(
+        ), mock.patch.object(
+            brain.llm_json, "chat_json", mock.AsyncMock(return_value=llm_out)
+        ), mock.patch.object(
             brain, "_upsert", side_effect=lambda cid, patch: upserts.append(patch) or {}
         ):
             await brain.run_sync("c1", "jacob")
@@ -156,6 +158,8 @@ class RunBuildTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(final["source_stats"]["stage"], "done")
         self.assertIn("ingestion_state", final)
+        section_upserts = [patch for patch in upserts if patch.get("sections")]
+        self.assertGreaterEqual(len(section_upserts), len(brain.SECTION_ORDER))
 
     async def test_scrape_failure_lands_on_row_not_raised(self):
         upserts: list = []
@@ -172,7 +176,9 @@ class RunBuildTests(unittest.IsolatedAsyncioTestCase):
         corpus = {"videos_found": 3, "new_items": 3, "captions": ["x"], "transcripts": [], "new_video_ids": ["1"]}
         with mock.patch.object(brain, "_row", return_value=None), mock.patch.object(
             brain, "_gather_new_material", mock.AsyncMock(return_value=corpus)
-        ), mock.patch.object(brain.llm_json, "chat_json", mock.AsyncMock(return_value={})), mock.patch.object(
+        ), mock.patch.object(
+            brain.llm_json, "chat_json", mock.AsyncMock(return_value={})
+        ), mock.patch.object(
             brain, "_upsert", side_effect=lambda cid, patch: patch
         ) as upsert:
             await brain.run_sync("c1", "jacob")

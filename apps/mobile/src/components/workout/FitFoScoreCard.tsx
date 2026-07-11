@@ -13,7 +13,6 @@ import {
 } from "../../lib/workoutGrades";
 import { getTheme, type ThemeMode } from "../../theme";
 import {
-  WORKOUT_STAT_CARD_HEIGHT,
   WORKOUT_STAT_HERO_SIZE,
   WORKOUT_STAT_PILL_HEIGHT,
 } from "./workoutStatCardLayout";
@@ -134,13 +133,15 @@ export function FitFoScoreCard({
           ) : null}
         </View>
 
-        {isPro && onOpenBreakdown ? (
-          <Pressable accessibilityRole="button" onPress={onOpenBreakdown} style={styles.scorePressable}>
-            {scoreBody}
-          </Pressable>
-        ) : (
-          scoreBody
-        )}
+        <View style={inCarousel ? styles.carouselScoreSlot : null}>
+          {isPro && onOpenBreakdown ? (
+            <Pressable accessibilityRole="button" onPress={onOpenBreakdown} style={styles.scorePressable}>
+              {scoreBody}
+            </Pressable>
+          ) : (
+            scoreBody
+          )}
+        </View>
 
         {!isPro ? (
           <Pressable accessibilityRole="button" onPress={onPromptUpgrade} style={styles.lockOverlay}>
@@ -192,13 +193,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>, fullWidth: boolean, in
     card: {
       width: "100%",
       ...(fullWidth ? null : { maxWidth: 360 }),
-      ...(inCarousel ? { height: WORKOUT_STAT_CARD_HEIGHT } : null),
+      ...(inCarousel ? { flex: 1 } : null),
       borderRadius: 10,
       backgroundColor: theme.colors.surfaceMuted,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
       paddingHorizontal: 14,
-      paddingVertical: 14,
+      paddingTop: inCarousel ? 12 : 14,
+      paddingBottom: inCarousel ? 12 : 14,
       gap: 12,
     },
     selfGradeRow: {
@@ -221,10 +223,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>, fullWidth: boolean, in
     fitfoScoreBlock: {
       position: "relative",
       flex: inCarousel ? 1 : undefined,
-      gap: 10,
-      overflow: "hidden",
+      minHeight: inCarousel ? 0 : undefined,
+      gap: inCarousel ? 0 : 10,
+      overflow: inCarousel ? "visible" : "hidden",
       borderRadius: 8,
-      justifyContent: inCarousel ? "center" : undefined,
     },
     fitfoScoreBlockBorder: {
       borderTopWidth: 1,
@@ -235,6 +237,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>, fullWidth: boolean, in
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
+      flexShrink: 0,
+    },
+    carouselScoreSlot: {
+      flex: 1,
+      minHeight: 0,
+      justifyContent: "center",
+      alignItems: "center",
     },
     blockEyebrow: {
       fontFamily: F.semiBold,

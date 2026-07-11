@@ -44,11 +44,11 @@ class AutomatedCoachingPlanTests(unittest.TestCase):
         self.assertIn("Keep knee movements pain-free", program["weeks"][0]["workouts"][0]["exercises"][1]["notes"])
 
     def test_fallback_diet_respects_the_client_context(self):
-        targets, markdown = _nutrition_fallback(SNAPSHOT)
+        targets, markdown = _nutrition_fallback(SNAPSHOT)[:2]
 
         self.assertGreater(targets["protein_g"], 100)
         self.assertIn("vegetarian", markdown)
-        self.assertIn("medical nutrition advice", markdown)
+        self.assertIn("not medical advice", markdown.lower())
 
 
 if __name__ == "__main__":

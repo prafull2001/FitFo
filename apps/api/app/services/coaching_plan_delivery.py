@@ -17,7 +17,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 import httpx
 
-from app.services import coaching_programs, openai_retry, supabase_db
+from app.services import coaching_programs, llm_json, nutrition_document, openai_retry, supabase_db
 from app.services import (
     client_training_profile as ctp,
     coaching_template_adapter as tpl_adapter,
@@ -511,7 +511,7 @@ def build_ten_week_program(snapshot: Mapping[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _nutrition_fallback(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], str]:
+def _nutrition_fallback(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], str, Dict[str, Any]]:
     from app.services import coaching_nutrition as nutrition
 
     profile = snapshot.get("profile") if isinstance(snapshot.get("profile"), dict) else {}
@@ -535,6 +535,7 @@ def _nutrition_fallback(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], st
     fat = round(max(45, weight_kg * 0.7))
     carbs = round(max(80, (calories - protein * 4 - fat * 9) / 4))
     restrictions = ", ".join(_as_list(intake.get("food_restrictions"))) or "none noted"
+    client_name = str(profile.get("name") or "Client").strip() or "Client"
     targets = {
         "calories": calories,
         "protein_g": protein,
@@ -545,76 +546,48 @@ def _nutrition_fallback(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], st
         "maintenance_calories": est.maintenance_calories,
         "activity_multiplier": est.activity_multiplier,
         "source": "fitfo_safe_fallback",
+        "meals_per_day": 3,
     }
-    markdown = f"""# Your FitFo Nutrition Plan
-
-## Daily starting targets
-
-- **Calories:** about {calories} kcal ({est.calorie_delta:+d} kcal vs an estimated {est.maintenance_calories} kcal maintenance)
-- **Protein:** {protein} g (about {nutrition.PROTEIN_G_PER_LB:g} g per lb of bodyweight)
-- **Carbohydrates:** {carbs} g
-- **Fat:** {fat} g
-- **Water:** {targets['water_oz']} oz
-
-## Simple meal structure
-
-Build 3–4 meals around a protein source, fruit or vegetables, a carbohydrate that fits your training day, and a source of fats. Aim to split protein across meals rather than saving it all for dinner.
-
-On training days, include a carbohydrate-containing meal before or after your session. On rest days, keep protein and produce consistent, then adjust carbohydrate portions to hunger and activity.
-
-## Your notes
-
-- Food restrictions/preferences: {restrictions}
-- This is a starting plan, not medical nutrition advice. If you have a medical condition, pregnancy, a history of disordered eating, or need therapeutic nutrition, work with a qualified clinician or registered dietitian.
-"""
-    return targets, markdown
+    document = nutrition_document.document_from_snapshot(
+        snapshot,
+        targets,
+        client_name=client_name,
+    )
+    markdown = nutrition_document.render_markdown(document)
+    return targets, markdown, document
 
 
-async def _generate_nutrition_with_llm(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], str]:
-    api_key = (os.environ.get("OPENAI_API_KEY") or "").strip()
-    if not api_key:
-        raise RuntimeError("OPENAI_API_KEY is not configured")
-    fallback_targets, _ = _nutrition_fallback(snapshot)
-    model = (os.environ.get("COACHING_NUTRITION_MODEL") or DEFAULT_NUTRITION_MODEL).strip()
-    safe_context = json.dumps(snapshot, ensure_ascii=False)[:20_000]
-    payload = {
-        "model": model,
-        "messages": [
-            {
-                "role": "system",
-                "content": (
-                    "You write practical, non-medical fitness nutrition plans for FitFo coaching. "
-                    "Use the supplied client history and intake. Respect stated food restrictions and injuries, "
-                    "do not diagnose or prescribe treatment, do not promise outcomes, and include a short medical "
-                    "disclaimer. Return a concise Markdown plan with daily macro targets, meal structure, grocery "
-                    "ideas, training-day guidance, and adherence tips. Do not mention AI."
-                ),
-            },
-            {
-                "role": "user",
-                "content": f"Client context:\n{safe_context}\n\nStarting macro estimates: {json.dumps(fallback_targets)}",
-            },
-        ],
-        "temperature": 0.5,
-    }
-    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-    async with httpx.AsyncClient(timeout=45.0) as client:
-        response = await openai_retry.post_with_retries(
-            lambda: client.post(OPENAI_CHAT_URL, headers=headers, json=payload),
-            log_label="coaching_nutrition",
-            max_attempts=3,
+async def _generate_nutrition_with_llm(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], str, Dict[str, Any]]:
+    fallback_targets, fallback_markdown, fallback_document = _nutrition_fallback(snapshot)
+    profile = snapshot.get("profile") if isinstance(snapshot.get("profile"), dict) else {}
+    client_name = str(profile.get("name") or "Client").strip() or "Client"
+
+    raw = await llm_json.chat_json(
+        nutrition_document.LLM_SYSTEM_PROMPT,
+        {
+            "client_context": snapshot,
+            "starting_macros": fallback_targets,
+            "client_name": client_name,
+        },
+        label="nutrition_plan",
+        temperature=0.45,
+        max_tokens=3500,
+    )
+    if raw:
+        document = nutrition_document.normalize_document(
+            raw,
+            targets=fallback_targets,
+            fallback_title=f"Nutrition Plan for {client_name}",
         )
-    if response.status_code >= 400:
-        raise RuntimeError(f"OpenAI nutrition request failed ({response.status_code})")
-    choices = response.json().get("choices") or []
-    content = ((choices[0] or {}).get("message") or {}).get("content") if choices else None
-    if not isinstance(content, str) or not content.strip():
-        raise RuntimeError("OpenAI nutrition request returned no content")
-    targets = {**fallback_targets, "source": "openai", "model": model}
-    return targets, content.strip()
+        if document["client_snapshot"] or any(section["blocks"] for section in document["sections"]):
+            markdown = nutrition_document.render_markdown(document)
+            targets = {**fallback_targets, "source": "llm", "model": llm_json.model()}
+            return targets, markdown, document
+
+    return fallback_targets, fallback_markdown, fallback_document
 
 
-def generate_nutrition_plan(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], str]:
+def generate_nutrition_plan(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], str, Dict[str, Any]]:
     try:
         return asyncio.run(_generate_nutrition_with_llm(snapshot))
     except Exception as exc:  # noqa: BLE001 - a plan should never fail because LLM is unavailable
@@ -653,9 +626,9 @@ def _ensure_job_nutrition(job: Mapping[str, Any]) -> Mapping[str, Any]:
     snapshot = job.get("input_snapshot") if isinstance(job.get("input_snapshot"), dict) else {}
     if not snapshot:
         return job
-    nutrition_targets, nutrition_markdown = generate_nutrition_plan(snapshot)
+    nutrition_targets, nutrition_markdown, nutrition_document_payload = generate_nutrition_plan(snapshot)
     update = {
-        "nutrition_plan": nutrition_targets,
+        "nutrition_plan": {**nutrition_targets, "document": nutrition_document_payload},
         "nutrition_markdown": nutrition_markdown,
     }
     result = (
@@ -974,12 +947,12 @@ def _apply_job(job: Mapping[str, Any], *, now: datetime) -> Dict[str, Any]:
         now=now,
     )
 
-    nutrition_targets, nutrition_markdown = generate_nutrition_plan(snapshot)
+    nutrition_targets, nutrition_markdown, nutrition_document_payload = generate_nutrition_plan(snapshot)
 
     update: Dict[str, Any] = {
         "status": "ready",
         "program_id": program["id"],
-        "nutrition_plan": nutrition_targets,
+        "nutrition_plan": {**nutrition_targets, "document": nutrition_document_payload},
         "nutrition_markdown": nutrition_markdown,
         "delivered_at": now.isoformat(),
         "error_message": None,
@@ -1029,12 +1002,12 @@ def generate_plan_draft(job: Mapping[str, Any], *, now: datetime) -> Dict[str, A
 
     draft = _insert_draft_program(job, program_payload)
 
-    nutrition_targets, nutrition_markdown = generate_nutrition_plan(snapshot)
+    nutrition_targets, nutrition_markdown, nutrition_document_payload = generate_nutrition_plan(snapshot)
 
     update: Dict[str, Any] = {
         "status": "pending_review",
         "program_id": draft["id"],
-        "nutrition_plan": nutrition_targets,
+        "nutrition_plan": {**nutrition_targets, "document": nutrition_document_payload},
         "nutrition_markdown": nutrition_markdown,
         "error_message": None,
         "input_snapshot": {**snapshot, "template_match": match_info} if match_info else snapshot,

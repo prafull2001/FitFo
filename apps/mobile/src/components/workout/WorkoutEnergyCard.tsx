@@ -7,7 +7,6 @@ import type { AppleHealthWorkoutSyncResult } from "../../lib/appleHealthService"
 import { getTheme, type ThemeMode } from "../../theme";
 import type { WorkoutEnergySummary } from "../../lib/workoutEnergyEstimate";
 import {
-  WORKOUT_STAT_CARD_HEIGHT,
   WORKOUT_STAT_HERO_SIZE,
   WORKOUT_STAT_PILL_HEIGHT,
 } from "./workoutStatCardLayout";
@@ -47,14 +46,16 @@ export function WorkoutEnergyCard({
           </View>
         </View>
 
-        <View style={styles.energyBody}>
-          <View style={styles.heroWrap}>
-            <Text style={styles.heroValue}>{energy.totalEffectKcal}</Text>
-            <Text style={styles.heroLabel}>total kcal</Text>
-          </View>
+        <View style={inCarousel ? styles.carouselEnergySlot : null}>
+          <View style={styles.energyBody}>
+            <View style={styles.heroWrap}>
+              <Text style={styles.heroValue}>{energy.totalEffectKcal}</Text>
+              <Text style={styles.heroLabel}>total kcal</Text>
+            </View>
 
-          <View style={styles.effectPill}>
-            <Text style={styles.effectPillText}>{energy.gymEffectLabel}</Text>
+            <View style={styles.effectPill}>
+              <Text style={styles.effectPillText}>{energy.gymEffectLabel}</Text>
+            </View>
           </View>
         </View>
       </View>
@@ -87,24 +88,32 @@ const createStyles = (theme: ReturnType<typeof getTheme>, fullWidth: boolean, in
     card: {
       width: "100%",
       ...(fullWidth ? null : { maxWidth: 360 }),
-      ...(inCarousel ? { height: WORKOUT_STAT_CARD_HEIGHT } : null),
+      ...(inCarousel ? { flex: 1 } : null),
       borderRadius: 10,
       backgroundColor: theme.colors.surfaceMuted,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
       paddingHorizontal: 14,
-      paddingVertical: 14,
+      paddingTop: inCarousel ? 12 : 14,
+      paddingBottom: inCarousel ? 12 : 14,
       gap: 12,
     },
     energyBlock: {
       flex: inCarousel ? 1 : undefined,
-      gap: 10,
-      justifyContent: inCarousel ? "center" : undefined,
+      minHeight: inCarousel ? 0 : undefined,
+      gap: inCarousel ? 0 : 10,
     },
     header: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
+      flexShrink: 0,
+    },
+    carouselEnergySlot: {
+      flex: 1,
+      minHeight: 0,
+      justifyContent: "center",
+      alignItems: "center",
     },
     headerTitle: {
       flexDirection: "row",
@@ -147,10 +156,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>, fullWidth: boolean, in
       paddingHorizontal: 10,
       borderRadius: 6,
       borderWidth: 1,
-      borderColor: `${theme.colors.primary}66`,
+      borderColor: inCarousel ? `${theme.colors.primary}44` : `${theme.colors.primary}66`,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: "rgba(255,255,255,0.02)",
+      backgroundColor: inCarousel ? `${theme.colors.primary}10` : "rgba(255,255,255,0.02)",
     },
     effectPillText: {
       fontFamily: F.bold,

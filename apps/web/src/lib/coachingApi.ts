@@ -851,6 +851,9 @@ export interface CreatorBrain {
     captions?: number;
     transcribe_target?: number;
     transcribed?: number;
+    sections_done?: number;
+    sections_total?: number;
+    recent_snippets?: string[];
   } | null;
   ingestion?: {
     total_ingested?: number;
@@ -2686,6 +2689,7 @@ export interface ClientNutritionPlan {
   client_id: string;
   client_name: string;
   nutrition_plan: Record<string, unknown>;
+  nutrition_document?: Record<string, unknown> | null;
   nutrition_markdown: string | null;
   meal_plan: Record<string, unknown> | null;
   status: ClientNutritionStatus;
@@ -2697,6 +2701,7 @@ export type NutritionEnrichmentStatus = "none" | "ready" | "running" | "complete
 
 export interface ClientNutritionPlanPatch {
   nutrition_markdown?: string;
+  nutrition_document?: Record<string, unknown>;
   calories?: number;
   protein_g?: number;
   carbs_g?: number;

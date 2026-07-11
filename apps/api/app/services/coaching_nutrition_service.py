@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Mapping, Optional
 
 import httpx
 
-from app.services import coaching_plan_delivery, fdc_foods, fitfo_planner, meal_plan_ai, openai_retry
+from app.services import coaching_plan_delivery, fdc_foods, fitfo_planner, meal_plan_ai, nutrition_document, openai_retry
 from app.services import coaching_nutrition as nutrition_math
 from app.services.coaching_db import get_coaching_supabase
 from app.data.nutrition_staples import NUTRITION_STAPLES
@@ -441,6 +441,11 @@ def update_targets(
 
     if "nutrition_markdown" in patch:
         payload["nutrition_markdown"] = str(patch.get("nutrition_markdown") or "").strip() or None
+    if "nutrition_document" in patch:
+        doc = patch.get("nutrition_document")
+        payload["nutrition_document"] = (
+            nutrition_document.normalize_document(doc) if isinstance(doc, Mapping) else None
+        )
     if "approach" in patch and patch.get("approach") is not None:
         payload["approach"] = str(patch.get("approach") or "").strip() or None
 
@@ -1115,13 +1120,14 @@ def ensure_nutrition_draft(client_id: str) -> Dict[str, Any]:
         return row
 
     snapshot = coaching_plan_delivery.build_snapshot_for_client(client_id)
-    nutrition_plan, nutrition_markdown = coaching_plan_delivery._nutrition_fallback(snapshot)
+    nutrition_plan, nutrition_markdown, document = coaching_plan_delivery._nutrition_fallback(snapshot)
     patch = {
         key: nutrition_plan.get(key)
         for key in ("calories", "protein_g", "carbs_g", "fat_g", "water_oz", "steps", "meals_per_day")
         if nutrition_plan.get(key) is not None
     }
     patch["nutrition_markdown"] = nutrition_markdown
+    patch["nutrition_document"] = document
     return update_targets(client_id, patch, source="draft_fallback")
 
 
@@ -1164,13 +1170,14 @@ def run_nutrition_llm_enrichment(client_id: str) -> None:
         return
     try:
         snapshot = coaching_plan_delivery.build_snapshot_for_client(client_id)
-        nutrition_plan, nutrition_markdown = coaching_plan_delivery.generate_nutrition_plan(snapshot)
+        nutrition_plan, nutrition_markdown, document = coaching_plan_delivery.generate_nutrition_plan(snapshot)
         patch = {
             key: nutrition_plan.get(key)
             for key in ("calories", "protein_g", "carbs_g", "fat_g", "water_oz", "steps", "meals_per_day")
             if nutrition_plan.get(key) is not None
         }
         patch["nutrition_markdown"] = nutrition_markdown.strip()
+        patch["nutrition_document"] = document
         update_targets(client_id, patch, source="llm")
     except Exception as exc:  # noqa: BLE001 - keep the intake draft on failure
         _LOG.warning("nutrition LLM enrichment failed for %s: %s", client_id, exc)
@@ -1284,6 +1291,29 @@ def maybe_enqueue_nutrition_enrichment(client_id: str) -> bool:
     return try_start_nutrition_enrichment(client_id)
 
 
+def _nutrition_document_for_row(
+    row: Mapping[str, Any],
+    *,
+    client_id: str,
+    client_name: str,
+) -> Dict[str, Any]:
+    stored = row.get("nutrition_document") if isinstance(row.get("nutrition_document"), Mapping) else None
+    targets = _nutrition_plan_payload_from_row(row)
+    markdown = str(row.get("nutrition_markdown") or "").strip() or None
+    snapshot = None
+    try:
+        snapshot = coaching_plan_delivery.build_snapshot_for_client(client_id)
+    except LookupError:
+        snapshot = None
+    return nutrition_document.resolve_document(
+        stored_document=stored,
+        markdown=markdown,
+        snapshot=snapshot,
+        targets=targets,
+        client_name=client_name,
+    )
+
+
 def get_client_nutrition_plan(client_id: str) -> Dict[str, Any]:
     """Coach-facing nutrition plan read model (macros, guidance, weekly recipes)."""
     client = _client_by_id(client_id)
@@ -1291,10 +1321,13 @@ def get_client_nutrition_plan(client_id: str) -> Dict[str, Any]:
         raise LookupError("client_not_found")
     row = ensure_nutrition_draft(client_id)
     meal_plan = row.get("meal_plan") if isinstance(row.get("meal_plan"), Mapping) else None
+    client_name = str(client.get("preferred_name") or client.get("name") or "Client")
+    document = _nutrition_document_for_row(row, client_id=client_id, client_name=client_name)
     return {
         "client_id": client_id,
-        "client_name": str(client.get("preferred_name") or client.get("name") or "Client"),
+        "client_name": client_name,
         "nutrition_plan": _nutrition_plan_payload_from_row(row),
+        "nutrition_document": document,
         "nutrition_markdown": str(row.get("nutrition_markdown") or "").strip() or None,
         "meal_plan": meal_plan,
         "status": nutrition_status_from_row(row),
@@ -1307,13 +1340,14 @@ def generate_client_nutrition_plan(client_id: str) -> Dict[str, Any]:
     """Re-draft from intake and return immediately; LLM enrichment runs in the background."""
     ensure_nutrition_draft(client_id)
     snapshot = coaching_plan_delivery.build_snapshot_for_client(client_id)
-    nutrition_plan, nutrition_markdown = coaching_plan_delivery._nutrition_fallback(snapshot)
+    nutrition_plan, nutrition_markdown, document = coaching_plan_delivery._nutrition_fallback(snapshot)
     patch = {
         key: nutrition_plan.get(key)
         for key in ("calories", "protein_g", "carbs_g", "fat_g", "water_oz", "steps", "meals_per_day")
         if nutrition_plan.get(key) is not None
     }
     patch["nutrition_markdown"] = nutrition_markdown
+    patch["nutrition_document"] = document
     update_targets(client_id, patch, source="draft_fallback")
     return get_client_nutrition_plan(client_id)
 
@@ -1322,14 +1356,26 @@ def update_client_nutrition_plan(
     client_id: str,
     *,
     nutrition_markdown: Optional[str] = None,
+    nutrition_document_payload: Optional[Mapping[str, Any]] = None,
     nutrition_plan: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     client = _client_by_id(client_id)
     if not client:
         raise LookupError("client_not_found")
     patch: Dict[str, Any] = {}
-    if nutrition_markdown is not None:
+    row = _read_targets_row(client_id) or {}
+    targets = _nutrition_plan_payload_from_row(row)
+    if nutrition_document_payload is not None:
+        doc = nutrition_document.normalize_document(nutrition_document_payload, targets=targets)
+        patch["nutrition_document"] = doc
+        patch["nutrition_markdown"] = nutrition_document.render_markdown(doc)
+    elif nutrition_markdown is not None:
         patch["nutrition_markdown"] = nutrition_markdown.strip()
+        patch["nutrition_document"] = nutrition_document.parse_legacy_markdown(
+            nutrition_markdown,
+            targets=targets,
+            fallback_title=f"Nutrition Plan for {client.get('preferred_name') or client.get('name') or 'Client'}",
+        )
     if nutrition_plan:
         for key in ("calories", "protein_g", "carbs_g", "fat_g", "water_oz", "steps", "meals_per_day"):
             if nutrition_plan.get(key) is not None:

@@ -67,6 +67,7 @@ class EnsureNutritionDraftTests(unittest.TestCase):
                 return_value=(
                     {"calories": 2100, "protein_g": 180, "carbs_g": 180, "fat_g": 70},
                     "# Noah nutrition plan",
+                    {"version": 1, "title": "Plan", "client_snapshot": [], "macro_table": {"title": "Daily Macro Targets (Starting Point)", "rows": []}, "sections": [], "disclaimer": "x"},
                 ),
             ),
             mock.patch.object(cns, "update_targets", return_value={"client_id": "client-1", "nutrition_markdown": "# Noah nutrition plan"}) as update,
@@ -97,6 +98,7 @@ class GenerateClientNutritionPlanTests(unittest.TestCase):
                 return_value=(
                     {"calories": 2100, "protein_g": 180, "carbs_g": 180, "fat_g": 70},
                     "# Refreshed draft",
+                    {"version": 1, "title": "Plan", "client_snapshot": [], "macro_table": {"title": "Daily Macro Targets (Starting Point)", "rows": []}, "sections": [], "disclaimer": "x"},
                 ),
             ),
             mock.patch.object(cns, "update_targets", return_value={"client_id": "client-1"}) as update,

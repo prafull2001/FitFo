@@ -31,6 +31,8 @@ _STALE_RUNNING_MINUTES = 25
 _MAX_INGESTED_IDS = 300
 _SYNC_INTERVAL_HOURS = 12
 _SYNC_BATCH_LIMIT = 3
+_SNIPPET_CHARS = 160
+_MAX_SNIPPETS = 6
 
 SECTION_ORDER = [
     ("programming_philosophy", "Programming philosophy"),
@@ -81,6 +83,27 @@ Merge rules:
 Return the FULL updated brain as JSON with exactly the same eight keys and shape as the initial brain:
 {"summary": string, "points": string[], "evidence": string[], "confidence": "high"|"medium"|"low"}
 points: max 8 per section. evidence: max 3 per section.
+"""
+
+_SECTION_PROMPT = """You are extracting ONE section of a fitness creator's "Creator Brain" from TikTok captions and transcripts.
+
+Section: {section_key} — {section_title}
+
+Extract ONLY what the source material supports for this section. Never invent rules.
+Return JSON with exactly one top-level key "{section_key}" whose value is:
+{{"summary": string, "points": string[], "evidence": string[], "confidence": "high"|"medium"|"low"}}
+points: max 8, each a specific rule or preference. evidence: max 3 short verbatim quotes. summary: 1-2 sentences.
+If there is little support, return empty points and say so in the summary.
+"""
+
+_MERGE_SECTION_PROMPT = """You are updating ONE section of a fitness creator's existing "Creator Brain" with NEW TikTok content.
+
+Section: {section_key} — {section_title}
+
+You receive existing_brain_section (current section) plus new_video_captions and new_video_transcripts.
+ADD new points supported by the new material; do not duplicate. Keep the creator's voice.
+Return JSON with exactly one top-level key "{section_key}" in the same shape as the initial brain section.
+points: max 8. evidence: max 3.
 """
 
 
@@ -169,6 +192,32 @@ def _upsert(coach_id: str, patch: Dict[str, Any]) -> Dict[str, Any]:
         .execute()
     )
     return res.data[0] if res.data else payload
+
+
+def _transcribe_timeout_sec() -> float:
+    try:
+        return max(30.0, float(os.environ.get("CREATOR_BRAIN_TRANSCRIBE_TIMEOUT_SEC") or 120))
+    except ValueError:
+        return 120.0
+
+
+def _merge_source_stats(coach_id: str, stats: Mapping[str, Any]) -> Dict[str, Any]:
+    row = _row(coach_id) or {}
+    existing = row.get("source_stats") if isinstance(row.get("source_stats"), Mapping) else {}
+    return {**existing, **dict(stats)}
+
+
+def _patch_source_stats(coach_id: str, stats: Mapping[str, Any]) -> Dict[str, Any]:
+    return _upsert(coach_id, {"source_stats": _merge_source_stats(coach_id, stats)})
+
+
+def _append_snippet(snippet: str, existing: Optional[List[str]] = None) -> List[str]:
+    text = snippet.strip()[:_SNIPPET_CHARS]
+    if not text:
+        return list(existing or [])
+    merged = list(existing or [])
+    merged.append(text)
+    return merged[-_MAX_SNIPPETS:]
 
 
 def _normalize_status(status: Optional[str]) -> str:
@@ -399,24 +448,25 @@ async def _gather_new_material(
             new_video_ids.append(vid)
 
     target = _transcribe_target(initial=initial)
-    _upsert(
+    snippets: List[str] = []
+    _patch_source_stats(
         coach_id,
         {
-            "source_stats": {
-                "stage": "transcribing",
-                "sync_mode": "initial" if initial else "incremental",
-                "videos_found": len(videos),
-                "new_items": len(pool),
-                "captions": len(captions),
-                "transcribe_target": target,
-                "transcribed": 0,
-            }
+            "stage": "transcribing",
+            "sync_mode": "initial" if initial else "incremental",
+            "videos_found": len(videos),
+            "new_items": len(pool),
+            "captions": len(captions),
+            "transcribe_target": target,
+            "transcribed": 0,
+            "recent_snippets": [],
         },
     )
 
     ranked = sorted(pool, key=_play_count, reverse=True)
     transcripts: List[str] = []
     attempted = 0
+    timeout_sec = _transcribe_timeout_sec()
     for item in ranked:
         if len(transcripts) >= target or attempted >= target * 2:
             break
@@ -425,24 +475,31 @@ async def _gather_new_material(
             continue
         attempted += 1
         try:
-            result = await transcribe_only.transcribe_tiktok_url(url)
+            result = await asyncio.wait_for(
+                transcribe_only.transcribe_tiktok_url(url),
+                timeout=timeout_sec,
+            )
+        except asyncio.TimeoutError:
+            _LOG.info("creator brain transcript timed out after %ss for %s", timeout_sec, url)
+            continue
         except transcribe_only.TranscribeOnlyError as exc:
             _LOG.info("creator brain transcript failed for %s: %s", url, exc)
             continue
         if result.text.strip():
-            transcripts.append(result.text.strip()[:_TRANSCRIPT_CHARS])
-            _upsert(
+            text = result.text.strip()[:_TRANSCRIPT_CHARS]
+            transcripts.append(text)
+            snippets = _append_snippet(text, snippets)
+            _patch_source_stats(
                 coach_id,
                 {
-                    "source_stats": {
-                        "stage": "transcribing",
-                        "sync_mode": "initial" if initial else "incremental",
-                        "videos_found": len(videos),
-                        "new_items": len(pool),
-                        "captions": len(captions),
-                        "transcribe_target": target,
-                        "transcribed": len(transcripts),
-                    }
+                    "stage": "transcribing",
+                    "sync_mode": "initial" if initial else "incremental",
+                    "videos_found": len(videos),
+                    "new_items": len(pool),
+                    "captions": len(captions),
+                    "transcribe_target": target,
+                    "transcribed": len(transcripts),
+                    "recent_snippets": snippets,
                 },
             )
 
@@ -455,31 +512,120 @@ async def _gather_new_material(
     }
 
 
+def _normalize_one_section(key: str, title: str, value: Any) -> Dict[str, Any]:
+    value = value if isinstance(value, Mapping) else {}
+    points = [
+        str(p).strip()[:300]
+        for p in (value.get("points") if isinstance(value.get("points"), list) else [])
+        if str(p).strip()
+    ][:8]
+    evidence = [
+        str(q).strip()[:200]
+        for q in (value.get("evidence") if isinstance(value.get("evidence"), list) else [])
+        if str(q).strip()
+    ][:3]
+    confidence = str(value.get("confidence") or "low").strip().lower()
+    if confidence not in ("high", "medium", "low"):
+        confidence = "low"
+    return {
+        "title": title,
+        "summary": str(value.get("summary") or "").strip()[:500],
+        "points": points,
+        "evidence": evidence,
+        "confidence": confidence,
+    }
+
+
 def _normalize_sections(raw: Mapping[str, Any]) -> Dict[str, Any]:
     sections: Dict[str, Any] = {}
     for key, title in SECTION_ORDER:
-        value = raw.get(key)
-        value = value if isinstance(value, Mapping) else {}
-        points = [
-            str(p).strip()[:300]
-            for p in (value.get("points") if isinstance(value.get("points"), list) else [])
-            if str(p).strip()
-        ][:8]
-        evidence = [
-            str(q).strip()[:200]
-            for q in (value.get("evidence") if isinstance(value.get("evidence"), list) else [])
-            if str(q).strip()
-        ][:3]
-        confidence = str(value.get("confidence") or "low").strip().lower()
-        if confidence not in ("high", "medium", "low"):
-            confidence = "low"
-        sections[key] = {
-            "title": title,
-            "summary": str(value.get("summary") or "").strip()[:500],
-            "points": points,
-            "evidence": evidence,
-            "confidence": confidence,
-        }
+        sections[key] = _normalize_one_section(key, title, raw.get(key))
+    return sections
+
+
+async def _distill_sections_incremental(
+    coach_id: str,
+    handle: str,
+    corpus: Mapping[str, Any],
+    *,
+    initial: bool,
+    existing_sections: Optional[Mapping[str, Any]],
+) -> Dict[str, Any]:
+    """Distill one section at a time so the dashboard can show partial results."""
+    sections: Dict[str, Any] = {}
+    if existing_sections and not initial:
+        sections = _normalize_sections(existing_sections)
+
+    total = len(SECTION_ORDER)
+    base_stats = {
+        "stage": "distilling",
+        "sync_mode": "initial" if initial else "incremental",
+        "videos_found": corpus["videos_found"],
+        "new_items": corpus["new_items"],
+        "captions": len(corpus["captions"]),
+        "transcribed": len(corpus["transcripts"]),
+        "sections_total": total,
+        "sections_done": 0,
+    }
+    _upsert(
+        coach_id,
+        {
+            "source_stats": _merge_source_stats(coach_id, base_stats),
+            "sections": sections or None,
+        },
+    )
+
+    for index, (key, title) in enumerate(SECTION_ORDER):
+        if initial:
+            payload = {
+                "creator_tiktok_handle": handle,
+                "section_key": key,
+                "section_title": title,
+                "video_captions": corpus["captions"],
+                "video_transcripts": corpus["transcripts"],
+            }
+            prompt = _SECTION_PROMPT.format(
+                section_key=key,
+                section_title=title,
+            )
+            label = "creator_brain_section"
+        else:
+            payload = {
+                "creator_tiktok_handle": handle,
+                "section_key": key,
+                "section_title": title,
+                "existing_brain_section": (existing_sections or {}).get(key),
+                "new_video_captions": corpus["captions"],
+                "new_video_transcripts": corpus["transcripts"],
+            }
+            prompt = _MERGE_SECTION_PROMPT.format(
+                section_key=key,
+                section_title=title,
+            )
+            label = "creator_brain_section_merge"
+
+        raw = await llm_json.chat_json(
+            prompt,
+            payload,
+            label=label,
+            temperature=0.25 if initial else 0.2,
+            max_tokens=1200,
+        )
+        section_raw = raw.get(key) if isinstance(raw, Mapping) else {}
+        new_section = _normalize_one_section(key, title, section_raw)
+        if initial or new_section["points"] or new_section["summary"]:
+            sections[key] = new_section
+        _upsert(
+            coach_id,
+            {
+                "sections": sections,
+                "source_stats": _merge_source_stats(
+                    coach_id,
+                    {**base_stats, "sections_done": index + 1},
+                ),
+            },
+        )
+
     return sections
 
 
@@ -521,49 +667,13 @@ async def run_sync(coach_id: str, handle: str) -> None:
             _LOG.info("creator brain sync noop for coach %s (@%s)", coach_id, handle)
             return
 
-        _upsert(
+        sections = await _distill_sections_incremental(
             coach_id,
-            {
-                "source_stats": {
-                    "stage": "distilling",
-                    "sync_mode": "initial" if initial else "incremental",
-                    "videos_found": corpus["videos_found"],
-                    "new_items": corpus["new_items"],
-                    "captions": len(corpus["captions"]),
-                    "transcribed": len(corpus["transcripts"]),
-                }
-            },
+            handle,
+            corpus,
+            initial=initial,
+            existing_sections=existing_sections,
         )
-
-        if initial:
-            payload = {
-                "creator_tiktok_handle": handle,
-                "video_captions": corpus["captions"],
-                "video_transcripts": corpus["transcripts"],
-            }
-            raw = await llm_json.chat_json(
-                _SYSTEM_PROMPT,
-                payload,
-                label="creator_brain",
-                temperature=0.3,
-                max_tokens=4000,
-            )
-        else:
-            payload = {
-                "creator_tiktok_handle": handle,
-                "existing_brain_sections": existing_sections,
-                "new_video_captions": corpus["captions"],
-                "new_video_transcripts": corpus["transcripts"],
-            }
-            raw = await llm_json.chat_json(
-                _MERGE_SYSTEM_PROMPT,
-                payload,
-                label="creator_brain_merge",
-                temperature=0.25,
-                max_tokens=4000,
-            )
-
-        sections = _normalize_sections(raw)
         if not any(section["points"] or section["summary"] for section in sections.values()):
             if existing_sections:
                 sections = _normalize_sections(existing_sections)

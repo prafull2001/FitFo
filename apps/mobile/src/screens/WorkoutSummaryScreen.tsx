@@ -25,7 +25,6 @@ import {
   getCompletedWorkoutMeta,
   getCreatorDisplayLabel,
   getRoutineDisplayTitle,
-  canReplayCompletedSession,
 } from "../lib/fitfo";
 import { recomputeFitFoWorkoutScoreForRecord } from "../lib/fitfoWorkoutScore";
 import { buildPostWorkoutRecoveryPlan, buildPersonalizedRecoveryPlan } from "../lib/workoutRecoveryTips";
@@ -44,8 +43,7 @@ import type { CompletedWorkoutRecord, CompletedWorkoutUpdateRequest, LiftLatestS
 
 interface WorkoutSummaryScreenProps {
   onBack: () => void;
-  onOpenRecovery?: () => void;
-  onRepeatWorkout?: () => void;
+  onScheduleAgain?: () => void;
   onDeleteWorkout?: () => Promise<void>;
   onEditWorkout?: () => void;
   onUpdateWorkout?: (patch: CompletedWorkoutUpdateRequest) => Promise<void>;
@@ -106,8 +104,7 @@ function shiftStartedAtForCompletedDate(
 
 export function WorkoutSummaryScreen({
   onBack,
-  onOpenRecovery,
-  onRepeatWorkout,
+  onScheduleAgain,
   onDeleteWorkout,
   onEditWorkout,
   onUpdateWorkout,
@@ -136,7 +133,6 @@ export function WorkoutSummaryScreen({
     title: workout.title,
     workoutPlan: workout.workout_plan,
   });
-  const canReplaySession = canReplayCompletedSession(workout);
   const sourcePlatform = getImportSourcePlatform(workout.source_url);
   const sourceIconName = getImportSourceLinkIconName(sourcePlatform);
   const sourceIconColor = getImportSourceIconColor(
@@ -239,12 +235,12 @@ export function WorkoutSummaryScreen({
     >
       <View style={styles.header}>
         <Pressable onPress={onBack} style={styles.backButton}>
-          <Ionicons color={theme.colors.primary} name="chevron-back" size={18} />
+          <Ionicons color={theme.colors.textSecondary} name="chevron-back" size={18} />
         </Pressable>
         <Image
           resizeMode="contain"
           source={require("../../assets/vector-no-bg.png")}
-          style={styles.brandLogo}
+          style={[styles.brandLogo, { tintColor: theme.colors.textMuted }]}
         />
         <Pressable
           accessibilityLabel={`View ${workout.exercises.length} exercises`}
@@ -260,7 +256,7 @@ export function WorkoutSummaryScreen({
             pressed && workout.exercises.length > 0 ? styles.pressed : null,
           ]}
         >
-          <Ionicons color={theme.colors.primary} name="barbell-outline" size={18} />
+          <Ionicons color={theme.colors.textSecondary} name="barbell-outline" size={18} />
           {workout.exercises.length > 0 ? (
             <View style={styles.exercisesBadge}>
               <Text style={styles.exercisesBadgeText}>{workout.exercises.length}</Text>
@@ -320,27 +316,27 @@ export function WorkoutSummaryScreen({
         </View>
       </View>
 
-      {onRepeatWorkout ? (
+      {onScheduleAgain ? (
           <Pressable
-            accessibilityHint="Begins a new practice session using this workout"
-            accessibilityLabel="Start this workout again"
-            disabled={!canReplaySession}
+            accessibilityHint="Opens the schedule picker for this workout"
+            accessibilityLabel="Schedule again"
             onPress={() => {
-              posthog.capture("workout_repeated", { workout_id: workout.id });
-              onRepeatWorkout?.();
+              posthog.capture("workout_summary_schedule_again_tapped", {
+                workout_id: workout.id,
+              });
+              onScheduleAgain();
             }}
             style={({ pressed }) => [
               styles.startWorkoutButton,
-              !canReplaySession ? styles.startWorkoutButtonDisabled : null,
-              pressed && canReplaySession ? styles.startWorkoutButtonPressed : null,
+              pressed ? styles.startWorkoutButtonPressed : null,
             ]}
           >
-            <Ionicons color="#FFFFFF" name="play-circle" size={18} />
-            <Text style={styles.startWorkoutButtonText}>Start this workout again</Text>
+            <Ionicons color="#FFFFFF" name="calendar-outline" size={18} />
+            <Text style={styles.startWorkoutButtonText}>Schedule again</Text>
           </Pressable>
       ) : null}
 
-      {onDeleteWorkout || onEditWorkout || onUpdateWorkout ? (
+      {onDeleteWorkout || onEditWorkout ? (
         <View style={styles.manageCard}>
           {onEditWorkout ? (
             <Pressable
@@ -348,31 +344,15 @@ export function WorkoutSummaryScreen({
               onPress={onEditWorkout}
               style={({ pressed }) => [
                 styles.manageRow,
+                !onDeleteWorkout ? styles.manageRowDanger : null,
                 pressed && styles.pressed,
               ]}
             >
-              <Ionicons color={theme.colors.primary} name="create-outline" size={18} />
+              <Ionicons color={theme.colors.textMuted} name="create-outline" size={16} />
               <View style={styles.manageCopy}>
                 <Text style={styles.manageTitle}>Edit workout</Text>
               </View>
-              <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
-            </Pressable>
-          ) : null}
-          {onUpdateWorkout ? (
-            <Pressable
-              accessibilityRole="button"
-              disabled={isUpdating}
-              onPress={() => setIsDateEditorVisible(true)}
-              style={({ pressed }) => [
-                styles.manageRow,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Ionicons color={theme.colors.primary} name="calendar-outline" size={18} />
-              <View style={styles.manageCopy}>
-                <Text style={styles.manageTitle}>Move to another day</Text>
-              </View>
-              <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
+              <Ionicons color={theme.colors.borderSoft} name="chevron-forward" size={14} />
             </Pressable>
           ) : null}
           {onDeleteWorkout ? (
@@ -386,21 +366,13 @@ export function WorkoutSummaryScreen({
                 pressed && styles.pressed,
               ]}
             >
-              <Ionicons color={theme.colors.error} name="trash-outline" size={18} />
+              <Ionicons color={theme.colors.textMuted} name="trash-outline" size={16} />
               <View style={styles.manageCopy}>
-                <Text style={[styles.manageTitle, styles.manageTitleDanger]}>
-                  Delete workout
-                </Text>
+                <Text style={styles.manageTitle}>Delete workout</Text>
               </View>
             </Pressable>
           ) : null}
         </View>
-      ) : null}
-
-      {!canReplaySession && onRepeatWorkout ? (
-        <Text style={styles.helperMuted}>
-          This log has no lifts to repeat yet. Finish logging in the tracker first.
-        </Text>
       ) : null}
 
       <WorkoutStatsCarousel
@@ -408,7 +380,6 @@ export function WorkoutSummaryScreen({
         fitfoScore={fitfoScore}
         isPro={isPro}
         onOpenBreakdown={() => setIsScoreBreakdownVisible(true)}
-        onOpenRecovery={onOpenRecovery}
         onPromptUpgrade={() => promptUpgrade("workout_score")}
         onSeePersonalizedTips={() => setIsPersonalizedRecoveryVisible(true)}
         recoveryPlan={recoveryPlan}
@@ -528,7 +499,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: "#000",
       fontSize: 10,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
     },
     heroSection: {
       gap: 16,
@@ -536,9 +506,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     eyebrow: {
       color: theme.colors.primary,
       fontSize: 10,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: 1,
+      fontFamily: "Satoshi-Medium",
+      letterSpacing: 0.8,
       textTransform: "uppercase",
     },
     heroHeader: {
@@ -601,19 +570,18 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
     },
     manageCard: {
-      borderRadius: theme.radii.large,
+      borderRadius: 12,
       backgroundColor: theme.colors.surface,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
       overflow: "hidden",
-      ...theme.shadows.softCard,
     },
     manageRow: {
       alignItems: "center",
       flexDirection: "row",
-      gap: 12,
-      paddingHorizontal: 16,
-      paddingVertical: 16,
+      gap: 10,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: theme.colors.borderSoft,
     },
@@ -626,12 +594,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       minWidth: 0,
     },
     manageTitle: {
-      color: theme.colors.textPrimary,
-      fontFamily: "Satoshi-Bold",
-      fontSize: 15,
-    },
-    manageTitleDanger: {
-      color: theme.colors.error,
+      color: theme.colors.textSecondary,
+      fontFamily: "Satoshi-Medium",
+      fontSize: 14,
     },
     pressed: {
       opacity: 0.88,
@@ -654,10 +619,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     startWorkoutButtonText: {
       color: "#FFFFFF",
-      fontSize: 16,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: 0.2,
+      fontSize: 15,
+      fontFamily: "Satoshi-Medium",
+      letterSpacing: 0.1,
     },
     helperMuted: {
       color: theme.colors.textMuted,

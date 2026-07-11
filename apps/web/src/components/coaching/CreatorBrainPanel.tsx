@@ -26,7 +26,7 @@ import {
   type CreatorBrainState,
 } from "@/lib/coachingApi";
 
-const POLL_MS = 5000;
+const POLL_MS = 2500;
 
 const SECTION_ORDER = [
   "programming_philosophy",
@@ -95,6 +95,14 @@ function brainIsLive(brain: CreatorBrain | null | undefined): boolean {
   return Boolean(brain.sync_enabled && status === "active" && brain.sections);
 }
 
+function hasSectionContent(brain: CreatorBrain | null | undefined): boolean {
+  const sections = brain?.sections;
+  if (!sections) return false;
+  return Object.values(sections).some(
+    (section) => Boolean(section.summary?.trim() || section.points.length > 0),
+  );
+}
+
 function stageLabel(brain: CreatorBrain | null | undefined): string {
   const stats = brain?.source_stats;
   switch (stats?.stage) {
@@ -102,8 +110,13 @@ function stageLabel(brain: CreatorBrain | null | undefined): string {
       return "Scraping your TikTok profile";
     case "transcribing":
       return `Transcribing top videos (${stats.transcribed ?? 0}/${stats.transcribe_target ?? 0})`;
-    case "distilling":
-      return "Distilling your coaching rules";
+    case "distilling": {
+      const done = stats.sections_done ?? 0;
+      const total = stats.sections_total ?? SECTION_ORDER.length;
+      return done
+        ? `Distilling coaching rules (${done}/${total})`
+        : "Distilling your coaching rules";
+    }
     default:
       return "Building your brain";
   }
@@ -113,6 +126,8 @@ function buildSteps(brain: CreatorBrain | null | undefined) {
   const stage = brain?.source_stats?.stage;
   const transcribed = brain?.source_stats?.transcribed ?? 0;
   const transcribeTarget = brain?.source_stats?.transcribe_target ?? 0;
+  const sectionsDone = brain?.source_stats?.sections_done ?? 0;
+  const sectionsTotal = brain?.source_stats?.sections_total ?? SECTION_ORDER.length;
   return [
     {
       key: "scraping",
@@ -120,21 +135,24 @@ function buildSteps(brain: CreatorBrain | null | undefined) {
       detail: brain?.source_stats?.videos_found
         ? `${brain.source_stats.videos_found} videos found`
         : "Pulling recent posts and captions",
-      done: stage === "transcribing" || stage === "distilling",
+      done: stage === "transcribing" || stage === "distilling" || stage === "done",
       active: stage === "scraping" || !stage,
     },
     {
       key: "transcribing",
       label: "Transcribe top videos",
       detail: transcribeTarget ? `${transcribed}/${transcribeTarget} transcripts` : "Capturing what you actually say",
-      done: stage === "distilling",
+      done: stage === "distilling" || stage === "done",
       active: stage === "transcribing",
     },
     {
       key: "distilling",
       label: "Distill coaching rules",
-      detail: "Eight knowledge areas from your content",
-      done: false,
+      detail:
+        stage === "distilling" && sectionsDone
+          ? `${sectionsDone}/${sectionsTotal} areas distilled`
+          : "Eight knowledge areas from your content",
+      done: stage === "done",
       active: stage === "distilling",
     },
   ];
@@ -304,6 +322,8 @@ function SetupPhase({
 
 function BuildingPhase({ brain }: { brain: CreatorBrain | null }) {
   const steps = buildSteps(brain);
+  const snippets = brain?.source_stats?.recent_snippets ?? [];
+  const captions = brain?.source_stats?.captions ?? 0;
 
   return (
     <div className="mx-auto max-w-xl space-y-6 py-8">
@@ -318,7 +338,7 @@ function BuildingPhase({ brain }: { brain: CreatorBrain | null }) {
           {stageLabel(brain)}
         </h2>
         <p className="mt-2 text-[14px] text-text-secondary">
-          Usually takes a few minutes. You can leave this page — we&apos;ll keep working.
+          Results appear below as we learn — you can leave this page and we&apos;ll keep working.
         </p>
         {brain?.source_handle ? (
           <p className="mt-3 break-all text-[14px] font-medium text-text-primary">
@@ -352,6 +372,31 @@ function BuildingPhase({ brain }: { brain: CreatorBrain | null }) {
           ))}
         </ol>
       </div>
+
+      {captions || snippets.length ? (
+        <div className="rounded-2xl border border-border-soft bg-surface p-5">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">
+            Coming in from TikTok
+          </p>
+          {captions ? (
+            <p className="mt-2 text-[13px] text-text-secondary">
+              {captions} captions collected from your posts
+            </p>
+          ) : null}
+          {snippets.length ? (
+            <div className="mt-3 space-y-2">
+              {snippets.map((snippet) => (
+                <p
+                  key={snippet}
+                  className="rounded-xl border border-border-soft bg-surface-muted/50 px-3.5 py-2.5 text-[13px] italic leading-relaxed text-text-secondary"
+                >
+                  &ldquo;{snippet}&rdquo;
+                </p>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -431,9 +476,11 @@ function SectionDetail({ section }: { section: CreatorBrainSection }) {
 function ActivePhase({
   entries,
   brain,
+  stillBuilding = false,
 }: {
   entries: { key: SectionKey; section: CreatorBrainSection }[];
   brain: CreatorBrain;
+  stillBuilding?: boolean;
 }) {
   const defaultKey =
     entries.find((entry) => entry.section.points.length > 0)?.key ?? entries[0]?.key ?? SECTION_ORDER[0];
@@ -447,6 +494,17 @@ function ActivePhase({
 
   return (
     <div className="space-y-4">
+      {stillBuilding ? (
+        <div className="flex items-start gap-3 rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3">
+          <Loader2 className="mt-0.5 shrink-0 animate-spin text-primary" size={16} />
+          <div>
+            <p className="text-[14px] font-semibold text-text-primary">{stageLabel(brain)}</p>
+            <p className="mt-0.5 text-[12px] text-text-secondary">
+              New areas fill in as we finish each one — no need to wait on this screen.
+            </p>
+          </div>
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-border-soft bg-surface px-4 py-3 sm:px-5">
         <div className="min-w-0 flex-1">
           <p className="text-[11px] font-bold uppercase tracking-wide text-primary">Always learning</p>
@@ -597,11 +655,13 @@ export function CreatorBrainPanel() {
     }).filter(Boolean) as { key: SectionKey; section: CreatorBrainSection }[];
   }, [brain?.sections]);
 
-  const phase: FlowPhase = running
+  const showPartialBrain = running && hasSectionContent(brain);
+  const flowPhase: FlowPhase = running
     ? "building"
     : brainIsLive(brain)
       ? "active"
       : "setup";
+  const showBrainContent = brainIsLive(brain) || showPartialBrain;
 
   if (loading) {
     return (
@@ -633,18 +693,18 @@ export function CreatorBrainPanel() {
               className="mt-1 text-[22px] font-bold text-text-primary sm:text-[26px]"
               style={{ fontFamily: "var(--font-display)" }}
             >
-              {phase === "active"
+              {flowPhase === "active"
                 ? "Your coaching brain"
-                : phase === "building"
+                : flowPhase === "building"
                   ? "Learning from your content"
                   : "Connect your TikTok once"}
             </h1>
           </div>
         </div>
-        <FlowSteps phase={phase} />
+        <FlowSteps phase={flowPhase} />
       </header>
 
-      {phase === "setup" ? (
+      {flowPhase === "setup" ? (
         <SetupPhase
           brain={brain}
           error={error}
@@ -657,9 +717,11 @@ export function CreatorBrainPanel() {
         />
       ) : null}
 
-      {phase === "building" ? <BuildingPhase brain={brain} /> : null}
+      {running && !showPartialBrain ? <BuildingPhase brain={brain} /> : null}
 
-      {phase === "active" && brain ? <ActivePhase brain={brain} entries={entries} /> : null}
+      {showBrainContent && brain ? (
+        <ActivePhase brain={brain} entries={entries} stillBuilding={running} />
+      ) : null}
     </div>
   );
 }

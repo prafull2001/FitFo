@@ -10,7 +10,6 @@ import { WORKOUT_STAT_CARD_HEIGHT } from "./workoutStatCardLayout";
 
 interface WorkoutRecoveryCarouselCardProps {
   plan: PostWorkoutRecoveryPlan;
-  onOpenRecovery?: () => void;
   onSeePersonalizedTips?: () => void;
   showPersonalizedTipsLock?: boolean;
   themeMode?: ThemeMode;
@@ -35,7 +34,6 @@ function tipIcon(category: RecoveryTipCategory): keyof typeof Ionicons.glyphMap 
 
 export function WorkoutRecoveryCarouselCard({
   plan,
-  onOpenRecovery,
   onSeePersonalizedTips,
   showPersonalizedTipsLock = false,
   themeMode = "dark",
@@ -45,25 +43,17 @@ export function WorkoutRecoveryCarouselCard({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme, fullWidth, inCarousel);
 
+  const accent = theme.colors.primary;
+  const accentBg = inCarousel
+    ? `${theme.colors.primary}10`
+    : `${theme.colors.primary}12`;
+
   return (
     <View style={styles.card}>
       <View style={styles.headerRow}>
         <Text numberOfLines={1} style={styles.title}>
           {plan.focusLabel}
         </Text>
-        {onOpenRecovery ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={onOpenRecovery}
-            style={({ pressed }) => [
-              styles.linkButton,
-              pressed ? styles.linkButtonPressed : null,
-            ]}
-          >
-            <Text style={styles.linkButtonText}>Recovery map</Text>
-            <Ionicons color={theme.colors.primary} name="chevron-forward" size={14} />
-          </Pressable>
-        ) : null}
       </View>
 
       <ScrollView
@@ -75,8 +65,8 @@ export function WorkoutRecoveryCarouselCard({
       >
         {plan.tips.map((tip, index) => (
           <View key={tip.id} style={[styles.tipRow, index > 0 ? styles.tipRowBorder : null]}>
-            <View style={styles.iconWrap}>
-              <Ionicons color={theme.colors.primary} name={tipIcon(tip.category)} size={15} />
+            <View style={[styles.iconWrap, { backgroundColor: accentBg }]}>
+              <Ionicons color={accent} name={tipIcon(tip.category)} size={15} />
             </View>
             <View style={styles.tipCopy}>
               <Text style={styles.tipTitle}>{tip.title}</Text>
@@ -98,7 +88,7 @@ export function WorkoutRecoveryCarouselCard({
           <Text style={styles.personalizedLinkText}>Personalized tips</Text>
           <View style={styles.personalizedLinkTrailing}>
             {showPersonalizedTipsLock ? <ProBadge themeMode={themeMode} /> : null}
-            <Ionicons color={theme.colors.primary} name="chevron-forward" size={14} />
+            <Ionicons color={accent} name="chevron-forward" size={14} />
           </View>
         </Pressable>
       ) : null}
@@ -130,20 +120,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>, fullWidth: boolean, in
       flex: 1,
       fontFamily: F.semiBold,
       fontSize: 14,
-      color: theme.colors.textPrimary,
-    },
-    linkButton: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 2,
-    },
-    linkButtonPressed: {
-      opacity: 0.75,
-    },
-    linkButtonText: {
-      fontFamily: F.semiBold,
-      fontSize: 12,
-      color: theme.colors.primary,
+      color: inCarousel ? theme.colors.primary : theme.colors.textPrimary,
     },
     tipScroll: {
       flex: 1,
@@ -166,7 +143,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>, fullWidth: boolean, in
       borderRadius: 7,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: `${theme.colors.primary}12`,
     },
     tipCopy: {
       flex: 1,

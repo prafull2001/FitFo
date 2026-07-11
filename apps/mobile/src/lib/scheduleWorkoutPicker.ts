@@ -22,7 +22,7 @@ export interface ScheduleWorkoutTarget {
   scheduledWorkoutId?: string | null;
   initialScheduledFor?: string | null;
   initialScheduledTimeMinutes?: number | null;
-  mode?: "schedule" | "reschedule";
+  mode?: "schedule" | "reschedule" | "repeat";
 }
 
 export const SCHEDULE_TEMPLATE_ID_PREFIX = "__template__";

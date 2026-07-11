@@ -561,7 +561,7 @@ interface ScheduleAgainTarget {
   scheduledWorkoutId?: string | null;
   initialScheduledFor?: string | null;
   initialScheduledTimeMinutes?: number | null;
-  mode?: "schedule" | "reschedule";
+  mode?: "schedule" | "reschedule" | "repeat";
 }
 
 const HUB_SCHEDULE_TARGET_ID = HUB_SCHEDULE_PLACEHOLDER_ID;
@@ -5037,6 +5037,7 @@ export default function App() {
         metaRight: meta.metaRight,
         badgeLabel: "Scheduled",
         savedWorkoutId: null,
+        mode: "repeat",
       });
     },
     [],
@@ -5140,6 +5141,7 @@ export default function App() {
         metaRight: meta.metaRight,
         badgeLabel: "Scheduled",
         savedWorkoutId: null,
+        mode: "repeat",
         initialScheduledFor: getTomorrowIsoDate(),
         initialScheduledTimeMinutes: DEFAULT_SCHEDULE_TIME_MINUTES,
       });
@@ -8443,10 +8445,9 @@ export default function App() {
             setIsEditingCompletedWorkout(false);
             setSelectedCompletedWorkout(null);
           }}
-          onOpenRecovery={() => setHubSubpage("recovery")}
           onEditWorkout={() => setIsEditingCompletedWorkout(true)}
-          onRepeatWorkout={() =>
-            handleReplayCompletedWorkoutWithPreview(selectedCompletedWorkout)
+          onScheduleAgain={() =>
+            handleRequestScheduleAgainForCompleted(selectedCompletedWorkout)
           }
           onDeleteWorkout={() =>
             handleDeleteCompletedWorkoutRecord(selectedCompletedWorkout)

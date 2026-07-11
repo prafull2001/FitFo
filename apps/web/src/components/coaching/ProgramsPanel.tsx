@@ -51,6 +51,8 @@ import {
 import { ExerciseCombobox } from "./ExerciseCombobox";
 import { cueForCatalogExercise } from "@/lib/exerciseCues";
 import { AiNutritionEditBox, AiProgramEditBox, ClientContextPanel, deriveExerciseConflictContext, getExerciseConflictWarning } from "./ProgramEditor";
+import { NutritionPlanDocumentView } from "./NutritionPlanDocumentView";
+import { resolveNutritionDocument, type NutritionDocument } from "@/lib/nutritionDocument";
 
 // ── Draft model ─────────────────────────────────────────────────────────
 interface DraftExercise {
@@ -2412,6 +2414,7 @@ function NutritionEditorStep({
   onNutritionPlanCreated?: () => void;
 }) {
   const [plan, setPlan] = useState<ClientNutritionPlan | null>(null);
+  const [document, setDocument] = useState<NutritionDocument | null>(null);
   const [markdown, setMarkdown] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -2428,6 +2431,13 @@ function NutritionEditorStep({
       const res = await fetchClientNutritionPlan(clientId);
       setPlan(res.plan);
       setMarkdown(res.plan.nutrition_markdown ?? "");
+      setDocument(
+        resolveNutritionDocument(
+          res.plan.nutrition_document,
+          res.plan.nutrition_markdown,
+          res.plan.client_name || clientName,
+        ),
+      );
       if (res.plan.status.status === "none") {
         hadNoPlanRef.current = true;
       }
@@ -2477,6 +2487,7 @@ function NutritionEditorStep({
 
   const applyAiEdit = (nextMarkdown: string, planPatch: Record<string, unknown> | null) => {
     setMarkdown(nextMarkdown);
+    setDocument(resolveNutritionDocument(null, nextMarkdown, clientName));
     if (planPatch && plan) {
       setPlan({
         ...plan,
@@ -2500,6 +2511,13 @@ function NutritionEditorStep({
     }
     const res = await updateClientNutritionPlan(clientId, patch);
     setPlan(res.plan);
+    setDocument(
+      resolveNutritionDocument(
+        res.plan.nutrition_document,
+        res.plan.nutrition_markdown,
+        res.plan.client_name || clientName,
+      ),
+    );
     notifyNutritionCreated(res.plan);
     setNotice("Nutrition plan saved.");
     onUpdated();
@@ -2527,6 +2545,13 @@ function NutritionEditorStep({
                 const res = await generateClientNutritionPlan(clientId);
                 setPlan(res.plan);
                 setMarkdown(res.plan.nutrition_markdown ?? "");
+                setDocument(
+                  resolveNutritionDocument(
+                    res.plan.nutrition_document,
+                    res.plan.nutrition_markdown,
+                    res.plan.client_name || clientName,
+                  ),
+                );
                 notifyNutritionCreated(res.plan);
                 setNotice("FitFo is refining this plan from intake — edits will appear shortly.");
                 onUpdated();
@@ -2625,9 +2650,13 @@ function NutritionEditorStep({
           ) : null}
 
           <NutritionPlanPanel
+            document={document}
             markdown={markdown}
             plan={plan?.nutrition_plan ?? null}
-            onMarkdownChange={setMarkdown}
+            onMarkdownChange={(value) => {
+              setMarkdown(value);
+              setDocument(resolveNutritionDocument(null, value, clientName));
+            }}
           />
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-soft pt-4">
@@ -2664,14 +2693,18 @@ function NutritionEditorStep({
 }
 
 function NutritionPlanPanel({
+  document,
   markdown,
   plan,
   onMarkdownChange,
 }: {
+  document: NutritionDocument | null;
   markdown: string;
   plan: Record<string, unknown> | null;
   onMarkdownChange: (value: string) => void;
 }) {
+  const [showRaw, setShowRaw] = useState(false);
+
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -2699,19 +2732,35 @@ function NutritionPlanPanel({
       </div>
 
       <div className="overflow-hidden rounded-[20px] border border-border-soft bg-surface">
-        <div className="border-b border-border-soft/60 px-5 py-3.5">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-primary">Nutrition plan</p>
-          <p className="mt-1 text-sm text-text-muted">
-            Auto-generated from intake. Edit the plan below before sending to your client.
-          </p>
+        <div className="flex items-center justify-between gap-3 border-b border-border-soft/60 px-5 py-3.5">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wide text-primary">Nutrition plan</p>
+            <p className="mt-1 text-sm text-text-muted">Structured from intake — use AI chat or raw edit to change.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowRaw((open) => !open)}
+            className="shrink-0 rounded-lg border border-border-soft px-3 py-1.5 text-[12px] font-semibold text-text-secondary transition hover:text-text-primary"
+          >
+            {showRaw ? "Structured view" : "Edit raw"}
+          </button>
         </div>
-        <textarea
-          value={markdown}
-          onChange={(e) => onMarkdownChange(e.target.value)}
-          placeholder="Nutrition guidance from intake…"
-          rows={18}
-          className="min-h-[320px] w-full resize-y border-none bg-transparent px-5 py-4 font-mono text-[13px] leading-relaxed text-text-primary outline-none placeholder:text-text-muted/60"
-        />
+
+        {showRaw ? (
+          <textarea
+            value={markdown}
+            onChange={(e) => onMarkdownChange(e.target.value)}
+            placeholder="Nutrition guidance from intake…"
+            rows={18}
+            className="min-h-[320px] w-full resize-y border-none bg-transparent px-5 py-4 font-mono text-[13px] leading-relaxed text-text-primary outline-none placeholder:text-text-muted/60"
+          />
+        ) : document ? (
+          <div className="px-5 py-5">
+            <NutritionPlanDocumentView document={document} />
+          </div>
+        ) : (
+          <p className="px-5 py-8 text-center text-sm text-text-muted">No nutrition plan yet.</p>
+        )}
       </div>
     </div>
   );

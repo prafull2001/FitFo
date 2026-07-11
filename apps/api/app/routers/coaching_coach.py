@@ -170,6 +170,7 @@ class ClientDietPatch(BaseModel):
 
 class ClientNutritionPlanPatch(BaseModel):
     nutrition_markdown: Optional[str] = Field(default=None, max_length=50000)
+    nutrition_document: Optional[Dict[str, Any]] = None
     calories: Optional[int] = Field(default=None, ge=500, le=20000)
     protein_g: Optional[int] = Field(default=None, ge=0, le=1000)
     carbs_g: Optional[int] = Field(default=None, ge=0, le=2000)
@@ -2242,10 +2243,12 @@ def patch_client_nutrition_plan(
     try:
         payload = body.model_dump(exclude_none=True)
         markdown = payload.pop("nutrition_markdown", None)
+        document = payload.pop("nutrition_document", None)
         return {
             "plan": coaching_nutrition_service.update_client_nutrition_plan(
                 client_id,
                 nutrition_markdown=markdown,
+                nutrition_document_payload=document,
                 nutrition_plan=payload or None,
             )
         }

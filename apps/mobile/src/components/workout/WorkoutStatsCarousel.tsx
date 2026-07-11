@@ -41,7 +41,6 @@ interface WorkoutStatsCarouselProps {
   onPromptUpgrade: () => void;
   energySummary?: WorkoutEnergySummary | null;
   recoveryPlan?: PostWorkoutRecoveryPlan | null;
-  onOpenRecovery?: () => void;
   onSeePersonalizedTips?: () => void;
   showPersonalizedTipsLock?: boolean;
   appleHealthSync?: AppleHealthWorkoutSyncResult | null;
@@ -56,7 +55,6 @@ export function WorkoutStatsCarousel({
   onPromptUpgrade,
   energySummary = null,
   recoveryPlan = null,
-  onOpenRecovery,
   onSeePersonalizedTips,
   showPersonalizedTipsLock = false,
   appleHealthSync = null,
@@ -132,7 +130,7 @@ export function WorkoutStatsCarousel({
           onMomentumScrollEnd={handleMomentumEnd}
           pagingEnabled
           renderItem={({ item }) => (
-            <View style={[styles.slide, { width: slideWidth, height: WORKOUT_STAT_CARD_HEIGHT }]}>
+            <View style={[styles.slide, { width: slideWidth }]}>
               {item.kind === "score" ? (
                 <FitFoScoreCard
                   fitfoScore={fitfoScore}
@@ -156,7 +154,6 @@ export function WorkoutStatsCarousel({
                 <WorkoutRecoveryCarouselCard
                   fullWidth
                   inCarousel
-                  onOpenRecovery={onOpenRecovery}
                   onSeePersonalizedTips={onSeePersonalizedTips}
                   plan={recoveryPlan!}
                   showPersonalizedTipsLock={showPersonalizedTipsLock}
@@ -200,6 +197,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     slide: {
       width: "100%",
+      height: WORKOUT_STAT_CARD_HEIGHT,
     },
     footer: {
       alignItems: "center",

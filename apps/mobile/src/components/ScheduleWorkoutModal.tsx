@@ -201,11 +201,13 @@ export function ScheduleWorkoutModal({
   const accent = getBrandAccent(theme);
   const insets = useDeviceInsets();
   const isReschedule = initialTarget?.mode === "reschedule";
+  const isRepeat = initialTarget?.mode === "repeat";
+  const isLockedWorkout = isReschedule || isRepeat;
   const upcomingDates = useMemo(() => buildUpcomingDates(14), []);
   const defaultDateIso = upcomingDates[0] ? toIsoDate(upcomingDates[0]) : null;
   const defaultScheduleTimeMinutes = useDefaultScheduleTimeMinutes();
   const wasVisibleRef = useRef(visible);
-  const initialStep: ScheduleWorkoutStep = isReschedule ? "date" : "workout";
+  const initialStep: ScheduleWorkoutStep = isLockedWorkout ? "date" : "workout";
 
   const [step, setStep] = useState<ScheduleWorkoutStep>(initialStep);
   const [selectedTarget, setSelectedTarget] = useState<ScheduleWorkoutTarget | null>(
@@ -227,14 +229,14 @@ export function ScheduleWorkoutModal({
   );
 
   const templateOptions = useMemo(() => {
-    if (!visible || isReschedule) {
+    if (!visible || isLockedWorkout) {
       return [];
     }
     return buildTemplateScheduleTargets();
-  }, [isReschedule, visible]);
+  }, [isLockedWorkout, visible]);
 
   const scheduleChoices = useMemo(() => {
-    if (isReschedule) {
+    if (isLockedWorkout) {
       return initialTarget ? [initialTarget] : [];
     }
     const userWorkouts = mergeScheduleChoices(pastWorkoutOptions, savedWorkoutOptions);
@@ -245,7 +247,7 @@ export function ScheduleWorkoutModal({
     ];
   }, [
     initialTarget,
-    isReschedule,
+    isLockedWorkout,
     pastWorkoutOptions,
     savedWorkoutOptions,
     templateOptions,
@@ -266,7 +268,7 @@ export function ScheduleWorkoutModal({
     if (visible && !wasVisibleRef.current) {
       setStep(initialStep);
       setSearchQuery("");
-      if (!isReschedule) {
+      if (!isLockedWorkout) {
         setSelectedTarget(
           resolveInitialScheduleTarget(initialTarget, scheduleChoices),
         );
@@ -292,13 +294,13 @@ export function ScheduleWorkoutModal({
     defaultScheduleTimeMinutes,
     initialStep,
     initialTarget,
-    isReschedule,
+    isLockedWorkout,
     scheduleChoices,
     visible,
   ]);
 
   useEffect(() => {
-    if (isReschedule || scheduleChoices.length === 0) {
+    if (isLockedWorkout || scheduleChoices.length === 0) {
       return;
     }
     if (
@@ -308,7 +310,7 @@ export function ScheduleWorkoutModal({
     ) {
       setSelectedTarget(scheduleChoices[0] ?? null);
     }
-  }, [isReschedule, scheduleChoices, selectedTarget]);
+  }, [isLockedWorkout, scheduleChoices, selectedTarget]);
 
   useEffect(() => {
     if (
@@ -341,7 +343,7 @@ export function ScheduleWorkoutModal({
 
   const primaryFooterLabel = useMemo(() => {
     if (isScheduling) {
-      if (step === "time") {
+      if (step === "time" || isRepeat) {
         return isReschedule ? "Saving…" : "Scheduling…";
       }
       return "Continue…";
@@ -350,6 +352,9 @@ export function ScheduleWorkoutModal({
       return "Continue";
     }
     if (step === "date") {
+      if (isRepeat) {
+        return selectedTarget?.title ? `Schedule ${selectedTarget.title}` : "Schedule again";
+      }
       return "Continue";
     }
     if (isReschedule) {
@@ -361,6 +366,7 @@ export function ScheduleWorkoutModal({
     return "Schedule workout";
   }, [
     hasRescheduleChanges,
+    isRepeat,
     isReschedule,
     isScheduling,
     selectedTarget?.title,
@@ -388,6 +394,7 @@ export function ScheduleWorkoutModal({
     canContinueDate,
     canContinueWorkout,
     hasRescheduleChanges,
+    isRepeat,
     isReschedule,
     isScheduling,
     selectedDate,
@@ -408,6 +415,7 @@ export function ScheduleWorkoutModal({
     return true;
   }, [
     hasRescheduleChangesWithoutTime,
+    isRepeat,
     isReschedule,
     isScheduling,
     selectedDate,
@@ -443,7 +451,8 @@ export function ScheduleWorkoutModal({
     step === "time" ? "Optional. Add a reminder time or skip." : null;
 
   const canGoBack =
-    !isScheduling && (step === "time" || (step === "date" && !isReschedule));
+    !isScheduling &&
+    (step === "time" || (step === "date" && !isLockedWorkout));
 
   const handleBack = () => {
     if (step === "time") {
@@ -464,6 +473,10 @@ export function ScheduleWorkoutModal({
     }
     if (step === "date") {
       if (canContinueDate) {
+        if (isRepeat) {
+          handleConfirm(null);
+          return;
+        }
         setStep("time");
       }
       return;
@@ -496,7 +509,11 @@ export function ScheduleWorkoutModal({
     onConfirm(selectedDate, timeMinutes, selectedTarget);
   };
 
-  const headerTitle = isReschedule ? "Reschedule workout" : "Schedule workout";
+  const headerTitle = isReschedule
+    ? "Reschedule workout"
+    : isRepeat
+      ? "Schedule again"
+      : "Schedule workout";
 
   const showFooter = step === "workout" ? canContinueWorkout : true;
 
@@ -591,7 +608,7 @@ export function ScheduleWorkoutModal({
               </View>
             ) : null}
 
-            {step === "workout" && !isReschedule ? (
+            {step === "workout" && !isLockedWorkout ? (
               <View style={styles.workoutPickerShell}>
                 <View style={styles.searchBar}>
                   <Ionicons
