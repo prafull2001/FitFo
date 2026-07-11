@@ -36,6 +36,7 @@ class NutritionDocumentTests(unittest.TestCase):
         self.assertEqual(document["version"], 1)
         self.assertTrue(document["client_snapshot"])
         self.assertTrue(document["macro_table"]["rows"])
+        self.assertGreaterEqual(len(document["meals"]), 3)
         self.assertEqual(len(document["sections"]), 4)
 
     def test_render_round_trip(self):

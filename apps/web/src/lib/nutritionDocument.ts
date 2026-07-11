@@ -13,6 +13,12 @@ export interface NutritionMacroRow {
   notes?: string | null;
 }
 
+export interface NutritionMeal {
+  name: string;
+  foods: string[];
+  notes?: string | null;
+}
+
 export interface NutritionDocumentSection {
   id: string;
   title: string;
@@ -28,6 +34,7 @@ export interface NutritionDocument {
     title: string;
     rows: NutritionMacroRow[];
   };
+  meals: NutritionMeal[];
   sections: NutritionDocumentSection[];
   disclaimer: string;
 }
@@ -46,8 +53,55 @@ const SECTION_TITLES: Record<(typeof SECTION_ORDER)[number], string> = {
   adherence: "Adherence Tips",
 };
 
+const MEAL_NAME_HINTS = [
+  "breakfast",
+  "lunch",
+  "dinner",
+  "snack",
+  "pre-workout",
+  "post-workout",
+  "morning",
+  "afternoon",
+  "evening",
+];
+
 function cleanText(value: unknown, limit = 2000): string {
   return String(value ?? "").trim().slice(0, limit);
+}
+
+function titleCaseMeal(name: string): string {
+  const cleaned = name.trim().replace(/\s+/g, " ");
+  return cleaned ? cleaned.replace(/\b\w/g, (c) => c.toUpperCase()) : "Meal";
+}
+
+function parseMealFoods(value: string): string[] {
+  return value
+    .split(/[,;•]+|\s+and\s+/i)
+    .map((part) => cleanText(part, 120))
+    .filter(Boolean)
+    .slice(0, 8);
+}
+
+function parseMealFromText(text: string): NutritionMeal | null {
+  const line = cleanText(text, 500);
+  if (!line) return null;
+  const bold = line.match(/^\*\*(.+?)\*\*:?\s*(.+)$/);
+  if (bold) {
+    const foods = parseMealFoods(bold[2]);
+    if (foods.length) return { name: titleCaseMeal(bold[1]), foods, notes: null };
+  }
+  for (const sep of [":", "—", "–", "-"]) {
+    const idx = line.indexOf(sep);
+    if (idx < 0) continue;
+    const left = line.slice(0, idx).trim();
+    const right = line.slice(idx + 1).trim();
+    const leftKey = left.toLowerCase();
+    if (MEAL_NAME_HINTS.some((hint) => leftKey.includes(hint)) || left.length < 24) {
+      const foods = parseMealFoods(right);
+      if (foods.length) return { name: titleCaseMeal(left), foods, notes: null };
+    }
+  }
+  return null;
 }
 
 function normalizeBlocks(raw: unknown): NutritionBlock[] {
@@ -72,9 +126,85 @@ function normalizeBlocks(raw: unknown): NutritionBlock[] {
   return blocks;
 }
 
+function normalizeMeals(raw: unknown): NutritionMeal[] {
+  if (!Array.isArray(raw)) return [];
+  const meals: NutritionMeal[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const name = titleCaseMeal(cleanText((item as { name?: string }).name, 60));
+    const foods = Array.isArray((item as { foods?: unknown[] }).foods)
+      ? (item as { foods: unknown[] }).foods
+          .map((entry) => cleanText(entry, 120))
+          .filter(Boolean)
+          .slice(0, 8)
+      : [];
+    const notes = cleanText((item as { notes?: string }).notes, 200) || null;
+    if (name && foods.length) meals.push({ name, foods, notes });
+  }
+  return meals.slice(0, 6);
+}
+
+function inferMealsFromSections(sections: NutritionDocumentSection[]): NutritionMeal[] {
+  const meals: NutritionMeal[] = [];
+  for (const section of sections) {
+    if (section.id !== "meal_structure") continue;
+    for (const block of section.blocks) {
+      if (block.type === "bullets") {
+        for (const item of block.items) {
+          const parsed = parseMealFromText(item);
+          if (parsed) meals.push(parsed);
+        }
+      } else {
+        const parsed = parseMealFromText(block.text);
+        if (parsed) meals.push(parsed);
+      }
+    }
+  }
+  return meals.slice(0, 6);
+}
+
+function defaultMealsFromTargets(
+  targets: Record<string, unknown>,
+  restrictions = "",
+): NutritionMeal[] {
+  const protein = targets.protein_g;
+  let mealsPerDay = Number(targets.meals_per_day) || 3;
+  if (!Number.isFinite(mealsPerDay)) mealsPerDay = 3;
+  mealsPerDay = Math.max(3, Math.min(mealsPerDay, 5));
+  const vegetarian = /vegetarian|vegan/i.test(restrictions);
+  const proteinMain = vegetarian ? "tofu or tempeh" : "chicken breast or fish";
+  const eggs = vegetarian ? "tofu scramble" : "2 eggs";
+  const meals: NutritionMeal[] = [
+    {
+      name: "Breakfast",
+      foods: [eggs, "Greek yogurt or protein shake", "fruit or oats"],
+      notes: protein ? "Hit ~25–35g protein" : null,
+    },
+    {
+      name: "Lunch",
+      foods: [`6 oz ${proteinMain}`, "rice or potatoes", "vegetables"],
+      notes: null,
+    },
+    {
+      name: "Dinner",
+      foods: [`6 oz ${proteinMain}`, "salad or roasted vegetables", "olive oil or avocado"],
+      notes: null,
+    },
+  ];
+  if (mealsPerDay >= 4) {
+    meals.push({
+      name: "Snack",
+      foods: ["protein bar or shake", "nuts or fruit"],
+      notes: "Use on training days or between meals",
+    });
+  }
+  return meals;
+}
+
 export function normalizeNutritionDocument(
   raw: unknown,
   fallbackTitle = "Nutrition Plan",
+  targets?: Record<string, unknown> | null,
 ): NutritionDocument {
   const source = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const sectionsRaw = Array.isArray(source.sections) ? source.sections : [];
@@ -125,6 +255,14 @@ export function normalizeNutritionDocument(
         .slice(0, 8) as NutritionMacroRow[]
     : [];
 
+  let meals = normalizeMeals(source.meals);
+  if (!meals.length) meals = inferMealsFromSections(sections);
+  if (!meals.length && targets && Object.keys(targets).length) {
+    const restrictions =
+      snapshot.find((row) => row.label.toLowerCase() === "food restrictions")?.value ?? "";
+    meals = defaultMealsFromTargets(targets, restrictions);
+  }
+
   return {
     version: 1,
     title: cleanText(source.title, 160) || fallbackTitle,
@@ -134,6 +272,7 @@ export function normalizeNutritionDocument(
       title: cleanText(macroRaw.title, 120) || "Daily Macro Targets (Starting Point)",
       rows: macroRows,
     },
+    meals,
     sections,
     disclaimer:
       cleanText(source.disclaimer, 400) ||
@@ -145,19 +284,23 @@ export function resolveNutritionDocument(
   document: unknown,
   markdown: string | null | undefined,
   clientName: string,
+  targets?: Record<string, unknown> | null,
 ): NutritionDocument {
-  const normalized = document ? normalizeNutritionDocument(document, `Nutrition Plan for ${clientName}`) : null;
+  const normalized = document
+    ? normalizeNutritionDocument(document, `Nutrition Plan for ${clientName}`, targets)
+    : null;
   if (
     normalized &&
-    (normalized.client_snapshot.length > 0 ||
+    (normalized.meals.length > 0 ||
+      normalized.client_snapshot.length > 0 ||
       normalized.sections.some((section) => section.blocks.length > 0))
   ) {
     return normalized;
   }
   if (markdown?.trim()) {
-    return parseLegacyNutritionMarkdown(markdown, `Nutrition Plan for ${clientName}`);
+    return parseLegacyNutritionMarkdown(markdown, `Nutrition Plan for ${clientName}`, targets);
   }
-  return normalizeNutritionDocument({}, `Nutrition Plan for ${clientName}`);
+  return normalizeNutritionDocument({}, `Nutrition Plan for ${clientName}`, targets);
 }
 
 function parseBulletSnapshot(line: string): NutritionDocumentSnapshotRow | null {
@@ -171,6 +314,7 @@ function parseBulletSnapshot(line: string): NutritionDocumentSnapshotRow | null 
 export function parseLegacyNutritionMarkdown(
   markdown: string,
   fallbackTitle = "Nutrition Plan",
+  targets?: Record<string, unknown> | null,
 ): NutritionDocument {
   const lines = markdown.split("\n");
   let title = fallbackTitle;
@@ -180,16 +324,27 @@ export function parseLegacyNutritionMarkdown(
 
   const snapshot: NutritionDocumentSnapshotRow[] = [];
   const macroRows: NutritionMacroRow[] = [];
+  const parsedMeals: NutritionMeal[] = [];
+  let currentMeal: NutritionMeal | null = null;
   const sectionBlocks: { title: string; blocks: NutritionBlock[] }[] = [];
-  let disclaimer =
-    "General fitness nutrition guidance — not medical advice.";
+  let disclaimer = "General fitness nutrition guidance — not medical advice.";
   let current: { title: string; blocks: NutritionBlock[] } | null = null;
   let inMacroTable = false;
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
     if (!line || line.startsWith("# ")) continue;
+    if (line.startsWith("### ")) {
+      if (currentMeal?.foods.length) parsedMeals.push(currentMeal);
+      currentMeal = { name: titleCaseMeal(line.slice(4).trim()), foods: [], notes: null };
+      inMacroTable = false;
+      continue;
+    }
     if (line.startsWith("## ")) {
+      if (currentMeal?.foods.length) {
+        parsedMeals.push(currentMeal);
+        currentMeal = null;
+      }
       if (current) sectionBlocks.push(current);
       const heading = line.slice(3).trim();
       if (heading.toLowerCase().includes("macro")) {
@@ -217,12 +372,20 @@ export function parseLegacyNutritionMarkdown(
       continue;
     }
     if (line.startsWith("_") && line.endsWith("_")) {
-      disclaimer = line.slice(1, -1).trim();
+      if (currentMeal) currentMeal.notes = line.slice(1, -1).trim();
+      else disclaimer = line.slice(1, -1).trim();
       continue;
     }
     const snap = parseBulletSnapshot(line);
-    if (snap && !current) {
+    if (snap && !current && !currentMeal) {
       snapshot.push(snap);
+      continue;
+    }
+    if (currentMeal) {
+      if (line.startsWith("-") || line.startsWith("*")) {
+        const item = line.replace(/^[-*]\s+/, "").trim();
+        if (item) currentMeal.foods.push(item);
+      }
       continue;
     }
     if (!current) continue;
@@ -236,6 +399,7 @@ export function parseLegacyNutritionMarkdown(
     }
   }
   if (current) sectionBlocks.push(current);
+  if (currentMeal?.foods.length) parsedMeals.push(currentMeal);
 
   const sections: NutritionDocumentSection[] = SECTION_ORDER.map((id, index) => ({
     id,
@@ -248,9 +412,11 @@ export function parseLegacyNutritionMarkdown(
       title,
       client_snapshot: snapshot,
       macro_table: { title: "Daily Macro Targets (Starting Point)", rows: macroRows },
+      meals: parsedMeals,
       sections,
       disclaimer,
     },
     title,
+    targets,
   );
 }

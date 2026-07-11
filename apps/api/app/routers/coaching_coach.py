@@ -2548,15 +2548,23 @@ class CreatorBrainBuildRequest(BaseModel):
 
 
 @router.get("/creator-brain")
-def get_creator_brain(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
+def get_creator_brain(
+    background_tasks: BackgroundTasks,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
     """The coach's Creator Brain (AI-distilled coaching ruleset) + build status."""
     if not coaching_creator_brain.is_enabled_for(coach):
         return {"enabled": False}
     try:
+        coach_id = str(coach["id"])
+        brain = coaching_creator_brain.get_brain(coach_id)
+        handle = str(brain.get("source_handle") or "").strip()
+        if handle and coaching_creator_brain.resume_build_if_needed(coach_id):
+            background_tasks.add_task(coaching_creator_brain.run_build, coach_id, handle)
         return {
             "enabled": True,
             "default_handle": coaching_creator_brain.default_handle(coach),
-            "brain": coaching_creator_brain.get_brain(str(coach["id"])),
+            "brain": brain,
         }
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc

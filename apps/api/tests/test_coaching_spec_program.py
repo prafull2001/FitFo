@@ -73,6 +73,34 @@ class SplitSelectionTests(unittest.TestCase):
         keep_ul = _profile(days_per_week=4, current_split="upper_lower", keep_current_split=True)
         self.assertEqual(eng.select_split(keep_ul)[0], "4_ULUL")
 
+    def test_split_rotation_alternates_arnold_and_upper_lower(self):
+        profile = _profile(
+            days_per_week=6,
+            current_splits=("arnold_split", "upper_lower"),
+            keep_current_split=True,
+        )
+        rotation = eng.select_split_rotation(profile)
+        self.assertEqual(len(rotation), 2)
+        self.assertEqual(rotation[0][0], "6_PPLCBSL")
+        self.assertEqual(rotation[1][0], "6_PPLPPL")
+
+        payload, info = eng.build_spec_program(
+            _snapshot(
+                days=6,
+                extra={
+                    "current_splits": ["arnold_split", "upper_lower"],
+                    "keep_current_split": "yes",
+                },
+            ),
+            through_week=2,
+        )
+        self.assertEqual(len(payload["weeks"]), eng.PLANNED_WEEKS)
+        week1_days = len(payload["weeks"][0]["workouts"])
+        week2_days = len(payload["weeks"][1]["workouts"])
+        self.assertEqual(week1_days, 6)
+        self.assertEqual(week2_days, 6)
+        self.assertIn("Alternating", info["split_reason"])
+
 
 class WeekStructureTests(unittest.TestCase):
     def test_day_count_and_types_follow_split(self):

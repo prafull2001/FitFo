@@ -129,6 +129,7 @@ export interface UserOnboarding {
   goals: OnboardingGoal[];
   sex: OnboardingSex | null;
   training_split: TrainingSplit;
+  training_splits?: TrainingSplit[];
   custom_split_notes: string | null;
   days_per_week: number;
   weight_lbs: number;
@@ -694,6 +695,7 @@ export interface SaveOnboardingRequest {
   goals: OnboardingGoal[];
   sex: OnboardingSex;
   training_split: TrainingSplit;
+  training_splits?: TrainingSplit[];
   custom_split_notes?: string | null;
   days_per_week: number;
   weight_lbs: number;

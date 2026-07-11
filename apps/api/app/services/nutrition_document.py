@@ -38,6 +38,7 @@ Return JSON ONLY with this exact top-level shape (all keys required):
     "title": "Daily Macro Targets (Starting Point)",
     "rows": [{"macro": string, "amount": string, "notes": string|null}]
   },
+  "meals": [{"name": string, "foods": string[], "notes": string|null}],
   "sections": [
     {"id": "meal_structure", "title": "Meal Structure", "blocks": Block[]},
     {"id": "training_days", "title": "Training Day Guidance", "blocks": Block[]},
@@ -53,7 +54,8 @@ Rules:
 - Use the supplied client context and starting macro estimates.
 - client_snapshot: 6-12 concise label/value rows from intake (Goal, Experience, Training, Equipment, weight, height, restrictions, etc.).
 - macro_table.rows: include Calories, Protein, Carbohydrates, Fat (and Water if useful). amounts include units.
-- sections: exactly four entries in the order above; blocks are specific and actionable.
+- meals: 3-5 named daily meals (Breakfast, Lunch, Dinner, Snack, etc.). Each meal has 2-5 specific foods with practical portions (e.g. "2 eggs", "6 oz chicken breast", "1 cup rice"). notes optional (timing or macro tip).
+- sections: exactly four entries in the order above; blocks are specific and actionable (do not repeat the meals list verbatim).
 - Respect food restrictions and injuries. No diagnoses, treatment, or outcome promises.
 - disclaimer: one short sentence that this is general fitness guidance, not medical advice.
 - Do not mention AI.
@@ -145,6 +147,136 @@ def _macro_rows_from_targets(targets: Mapping[str, Any]) -> List[Dict[str, Any]]
     return rows
 
 
+_MEAL_NAME_HINTS = (
+    "breakfast",
+    "lunch",
+    "dinner",
+    "snack",
+    "pre-workout",
+    "post-workout",
+    "pre workout",
+    "post workout",
+    "morning",
+    "afternoon",
+    "evening",
+)
+
+
+def _title_case_meal(name: str) -> str:
+    cleaned = re.sub(r"\s+", " ", name.strip())
+    if not cleaned:
+        return "Meal"
+    return cleaned.title()
+
+
+def _parse_meal_foods(value: str) -> List[str]:
+    parts = re.split(r"[,;•]+|\s+and\s+", value)
+    foods = [_clean_text(part, limit=120) for part in parts if _clean_text(part)]
+    return foods[:8]
+
+
+def _parse_meal_from_text(text: str) -> Optional[Dict[str, Any]]:
+    line = _clean_text(text, limit=500)
+    if not line:
+        return None
+    bold = re.match(r"^\*\*(.+?)\*\*:?\s*(.+)$", line)
+    if bold:
+        name = _title_case_meal(bold.group(1))
+        foods = _parse_meal_foods(bold.group(2))
+        if foods:
+            return {"name": name, "foods": foods, "notes": None}
+    for sep in (":", "—", "–", "-"):
+        if sep in line:
+            left, right = line.split(sep, 1)
+            left_key = left.strip().lower()
+            if any(hint in left_key for hint in _MEAL_NAME_HINTS) or len(left.strip()) < 24:
+                foods = _parse_meal_foods(right)
+                if foods:
+                    return {"name": _title_case_meal(left), "foods": foods, "notes": None}
+    return None
+
+
+def _normalize_meals(raw: Any) -> List[Dict[str, Any]]:
+    if not isinstance(raw, list):
+        return []
+    meals: List[Dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, Mapping):
+            continue
+        name = _title_case_meal(_clean_text(item.get("name"), limit=60))
+        foods = [
+            _clean_text(entry, limit=120)
+            for entry in (item.get("foods") if isinstance(item.get("foods"), list) else [])
+            if _clean_text(entry)
+        ][:8]
+        notes = _clean_text(item.get("notes"), limit=200) or None
+        if name and foods:
+            meals.append({"name": name, "foods": foods, "notes": notes})
+    return meals[:6]
+
+
+def _infer_meals_from_sections(sections: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    meals: List[Dict[str, Any]] = []
+    for section in sections:
+        if str(section.get("id") or "") != "meal_structure":
+            continue
+        for block in section.get("blocks") or []:
+            if not isinstance(block, Mapping):
+                continue
+            if block.get("type") == "bullets":
+                for item in block.get("items") or []:
+                    parsed = _parse_meal_from_text(str(item))
+                    if parsed:
+                        meals.append(parsed)
+            elif block.get("type") == "paragraph":
+                parsed = _parse_meal_from_text(str(block.get("text") or ""))
+                if parsed:
+                    meals.append(parsed)
+    return meals[:6]
+
+
+def _default_meals_from_targets(
+    targets: Mapping[str, Any],
+    *,
+    restrictions: str = "",
+) -> List[Dict[str, Any]]:
+    protein = targets.get("protein_g")
+    meals_per_day = targets.get("meals_per_day") or 3
+    try:
+        meals_per_day = max(3, min(int(meals_per_day), 5))
+    except (TypeError, ValueError):
+        meals_per_day = 3
+    vegetarian = "vegetarian" in restrictions.lower() or "vegan" in restrictions.lower()
+    protein_main = "tofu or tempeh" if vegetarian else "chicken breast or fish"
+    eggs = "tofu scramble" if vegetarian else "2 eggs"
+    meals: List[Dict[str, Any]] = [
+        {
+            "name": "Breakfast",
+            "foods": [eggs, "Greek yogurt or protein shake", "fruit or oats"],
+            "notes": "Hit ~25–35g protein" if protein else None,
+        },
+        {
+            "name": "Lunch",
+            "foods": [f"6 oz {protein_main}", "rice or potatoes", "vegetables"],
+            "notes": None,
+        },
+        {
+            "name": "Dinner",
+            "foods": [f"6 oz {protein_main}", "salad or roasted vegetables", "olive oil or avocado"],
+            "notes": None,
+        },
+    ]
+    if meals_per_day >= 4:
+        meals.append(
+            {
+                "name": "Snack",
+                "foods": ["protein bar or shake", "nuts or fruit"],
+                "notes": "Use on training days or between meals",
+            }
+        )
+    return meals
+
+
 def _normalize_sections(raw: Any) -> List[Dict[str, Any]]:
     by_id: Dict[str, Mapping[str, Any]] = {}
     if isinstance(raw, list):
@@ -176,6 +308,17 @@ def normalize_document(
     snapshot = _normalize_snapshot(raw.get("client_snapshot"))
     macro_table = _normalize_macro_table(raw.get("macro_table"), targets=targets)
     sections = _normalize_sections(raw.get("sections"))
+    meals = _normalize_meals(raw.get("meals"))
+    if not meals:
+        meals = _infer_meals_from_sections(sections)
+    if not meals and targets:
+        restrictions = ""
+        snapshot_raw = raw.get("client_snapshot")
+        if isinstance(snapshot_raw, list):
+            for row in snapshot_raw:
+                if isinstance(row, Mapping) and str(row.get("label") or "").lower() == "food restrictions":
+                    restrictions = str(row.get("value") or "")
+        meals = _default_meals_from_targets(targets, restrictions=restrictions)
     disclaimer = _clean_text(
         raw.get("disclaimer"),
         limit=400,
@@ -187,6 +330,7 @@ def normalize_document(
         "subtitle": subtitle,
         "client_snapshot": snapshot,
         "macro_table": macro_table,
+        "meals": meals,
         "sections": sections,
         "disclaimer": disclaimer,
     }
@@ -343,6 +487,17 @@ def render_markdown(document: Mapping[str, Any]) -> str:
         lines.append(f"| {row['macro']} | {row['amount']} | {notes} |")
     lines.append("")
 
+    if doc.get("meals"):
+        lines.append(f"## {SECTION_TITLES['meal_structure']}")
+        lines.append("")
+        for meal in doc["meals"]:
+            lines.append(f"### {meal['name']}")
+            for food in meal.get("foods") or []:
+                lines.append(f"- {food}")
+            if meal.get("notes"):
+                lines.append(f"_{meal['notes']}_")
+            lines.append("")
+
     for section in doc["sections"]:
         if not section.get("blocks"):
             continue
@@ -392,6 +547,8 @@ def parse_legacy_markdown(
     snapshot: List[Dict[str, str]] = []
     macro_rows: List[Dict[str, Any]] = []
     macro_title = "Daily Macro Targets (Starting Point)"
+    parsed_meals: List[Dict[str, Any]] = []
+    current_meal: Optional[Dict[str, Any]] = None
     sections: List[Dict[str, Any]] = []
     disclaimer = "General fitness nutrition guidance — not medical advice."
 
@@ -414,6 +571,9 @@ def parse_legacy_markdown(
             continue
         if line.startswith("## "):
             heading = line[3:].strip()
+            if current_meal:
+                parsed_meals.append(current_meal)
+                current_meal = None
             if current_section:
                 sections.append(current_section)
             if "macro" in heading.lower():
@@ -424,6 +584,12 @@ def parse_legacy_markdown(
                 in_macro_table = False
                 section_id = SECTION_ORDER[min(len(sections), len(SECTION_ORDER) - 1)]
                 current_section = {"id": section_id, "title": heading, "blocks": []}
+            continue
+        if line.startswith("### "):
+            if current_meal:
+                parsed_meals.append(current_meal)
+            current_meal = {"name": _title_case_meal(line[4:].strip()), "foods": [], "notes": None}
+            in_macro_table = False
             continue
         if line.startswith("|") and in_macro_table:
             if line.lower().startswith("| macro") or line.startswith("|---"):
@@ -443,8 +609,17 @@ def parse_legacy_markdown(
             continue
 
         bullet_row = _parse_bullet_line(line)
-        if bullet_row and not current_section:
+        if bullet_row and not current_section and not current_meal:
             snapshot.append(bullet_row)
+            continue
+
+        if current_meal is not None:
+            if line.startswith(("-", "*")):
+                item = line.lstrip("-* ").strip()
+                if item:
+                    current_meal["foods"].append(item)
+            elif line.startswith("_") and line.endswith("_"):
+                current_meal["notes"] = line.strip("_").strip()
             continue
 
         if current_section is not None:
@@ -460,6 +635,8 @@ def parse_legacy_markdown(
 
     if current_section:
         sections.append(current_section)
+    if current_meal:
+        parsed_meals.append(current_meal)
 
     # Map generic section ids to canonical order when we have enough sections.
     normalized_sections: List[Dict[str, Any]] = []
@@ -484,6 +661,7 @@ def parse_legacy_markdown(
             }
             if macro_rows
             else {"title": "Daily Macro Targets (Starting Point)", "rows": []},
+            "meals": parsed_meals,
             "sections": normalized_sections,
             "disclaimer": disclaimer,
         },
@@ -503,7 +681,7 @@ def resolve_document(
     """Pick the best available document for coach UI."""
     if stored_document and isinstance(stored_document, Mapping):
         doc = normalize_document(stored_document, targets=targets)
-        if doc["client_snapshot"] or any(section["blocks"] for section in doc["sections"]):
+        if doc["meals"] or doc["client_snapshot"] or any(section["blocks"] for section in doc["sections"]):
             return doc
     md = (markdown or "").strip()
     if md:

@@ -1471,8 +1471,18 @@ IMPORT_SYSTEM_PROMPT = (
     "sets). Match each exercise to the EXERCISE LIBRARY by id when you are "
     "confident it is the same movement; if nothing in the library clearly matches, "
     "keep the exercise's original written name and omit the id rather than "
-    "substituting a different exercise. Never invent exercises. Return only valid "
-    "JSON matching the schema. Do not include markdown."
+    "substituting a different exercise. Never invent exercises. Keep each "
+    "session's name exactly as written in the source (e.g. \"Anterior\", "
+    "\"Posterior\", \"Push\"). "
+    "FREQUENCY EXPANSION: if the client's available training days per week is "
+    "given and is GREATER than the number of distinct sessions in the source, "
+    "repeat the sessions in their original rotation order to fill the week (e.g. "
+    "an Anterior/Posterior plan for a client training 4 days/week becomes "
+    "Anterior, Posterior, Anterior, Posterior). Each repeated session keeps the "
+    "same name, exercises, sets, and reps as its original — do not vary them. Do "
+    "not expand when the client's frequency is unknown or already matches the "
+    "number of sessions. Return only valid JSON matching the schema. Do not "
+    "include markdown."
 )
 
 _IMPORT_SCHEMA_BLOCK = """\
@@ -1507,7 +1517,15 @@ Rules:
 - Transcribe the source faithfully — every training day and every exercise.
 - Each distinct training day/session in the source is one workout, in order.
 - Keep sets and reps EXACTLY as written. Do NOT normalize them.
-- Preserve the day names from the source (e.g. "Anterior", "Posterior", "Push").
+- Preserve the day names from the source (e.g. "Anterior", "Posterior", "Push")
+  as the workout "name" — do not rename them to "Day 1", "Day 2", etc.
+- FREQUENCY EXPANSION: when the client's available training days per week is
+  known and GREATER than the number of distinct sessions in the source, repeat
+  the sessions in their original rotation order to fill the week. Example: an
+  "Anterior"/"Posterior" plan for a client training 4 days/week must produce four
+  workouts named Anterior, Posterior, Anterior, Posterior — each repeat copies the
+  original session's exercises, sets, and reps verbatim. Never expand when the
+  frequency is unknown or already equals the number of sessions.
 - "exerciseId" MUST be an id from the EXERCISE LIBRARY below, or null. If nothing
   clearly matches, set it to null and keep the source name — never substitute a
   different exercise just to use a library id.
@@ -1542,7 +1560,11 @@ def build_import_prompt(
     if constraints:
         block = _constraints_prompt_block(constraints)
         if block:
-            sections.append("CLIENT CONSTRAINTS (note, but do not drop imported work to satisfy them):\n" + block)
+            sections.append(
+                "CLIENT CONSTRAINTS (do not drop imported work to satisfy these, "
+                "but DO use 'Available training days per week' to expand the split "
+                "per the FREQUENCY EXPANSION rule below):\n" + block
+            )
     if client_context:
         sections.append("CLIENT PROFILE:\n" + client_context)
     if coach_context:

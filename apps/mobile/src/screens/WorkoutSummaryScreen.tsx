@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import {
   Alert,
-  Image,
   Linking,
   Pressable,
   ScrollView,
@@ -234,14 +233,12 @@ export function WorkoutSummaryScreen({
       showsVerticalScrollIndicator={false}
     >
       <View style={styles.header}>
-        <Pressable onPress={onBack} style={styles.backButton}>
+        <Pressable onPress={onBack} style={styles.headerSideButton}>
           <Ionicons color={theme.colors.textSecondary} name="chevron-back" size={18} />
         </Pressable>
-        <Image
-          resizeMode="contain"
-          source={require("../../assets/vector-no-bg.png")}
-          style={[styles.brandLogo, { tintColor: theme.colors.textMuted }]}
-        />
+        <View style={styles.headerCenter}>
+          <Text style={styles.eyebrow}>Workout Summary</Text>
+        </View>
         <Pressable
           accessibilityLabel={`View ${workout.exercises.length} exercises`}
           accessibilityRole="button"
@@ -251,7 +248,7 @@ export function WorkoutSummaryScreen({
             setIsExercisesVisible(true);
           }}
           style={({ pressed }) => [
-            styles.exercisesButton,
+            styles.headerSideButton,
             workout.exercises.length === 0 ? styles.exercisesButtonDisabled : null,
             pressed && workout.exercises.length > 0 ? styles.pressed : null,
           ]}
@@ -267,7 +264,6 @@ export function WorkoutSummaryScreen({
 
       <View style={styles.heroSection}>
         <View style={styles.heroHeader}>
-          <Text style={styles.eyebrow}>Workout Summary</Text>
           {onUpdateWorkout ? (
             <InlineEditableText
               containerStyle={styles.titleEditor}
@@ -453,8 +449,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
+      gap: 8,
     },
-    backButton: {
+    headerSideButton: {
       width: 36,
       height: 36,
       borderRadius: 999,
@@ -464,21 +461,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderWidth: 1,
       borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
       ...theme.shadows.softCard,
+      flexShrink: 0,
     },
-    brandLogo: {
-      width: 28,
-      height: 28,
-    },
-    exercisesButton: {
-      width: 36,
-      height: 36,
-      borderRadius: 999,
+    headerCenter: {
+      flex: 1,
+      minWidth: 0,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
-      ...theme.shadows.softCard,
+      paddingHorizontal: 4,
     },
     exercisesButtonDisabled: {
       opacity: 0.35,
@@ -509,6 +499,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Medium",
       letterSpacing: 0.8,
       textTransform: "uppercase",
+      textAlign: "center",
     },
     heroHeader: {
       gap: 6,
