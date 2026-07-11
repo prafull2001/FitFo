@@ -105,13 +105,31 @@ class StartBuildTests(unittest.TestCase):
             result = brain.start_build({"id": "c1"}, "jacob")
         self.assertEqual(result["status"], "running")
 
+    def test_already_enabled_returns_existing_brain(self):
+        active_row = {
+            "status": "active",
+            "sync_enabled": True,
+            "source_handle": "jacob",
+            "sections": {"programming_philosophy": {"title": "Programming philosophy", "summary": "s", "points": ["p"], "evidence": [], "confidence": "high"}},
+            "ingestion_state": {"ingested_video_ids": ["1"], "total_ingested": 1},
+        }
+        with mock.patch.object(brain, "_row", return_value=active_row), mock.patch.object(
+            brain, "_upsert"
+        ) as upsert:
+            result = brain.start_build({"id": "c1"}, "jacob")
+        self.assertEqual(result["status"], "active")
+        self.assertTrue(result["sync_enabled"])
+        upsert.assert_not_called()
+
 
 class RunBuildTests(unittest.IsolatedAsyncioTestCase):
     async def test_happy_path_stores_completed_sections(self):
         corpus = {
             "videos_found": 42,
+            "new_items": 42,
             "captions": ["cap one", "cap two"],
             "transcripts": ["I never program behind-the-neck presses"],
+            "new_video_ids": ["v1", "v2"],
         }
         llm_out = {
             "never_recommends": {
@@ -122,36 +140,67 @@ class RunBuildTests(unittest.IsolatedAsyncioTestCase):
             }
         }
         upserts: list = []
-        with mock.patch.object(brain, "_gather_corpus", mock.AsyncMock(return_value=corpus)), \
-            mock.patch.object(brain.llm_json, "chat_json", mock.AsyncMock(return_value=llm_out)), \
-            mock.patch.object(brain, "_upsert", side_effect=lambda cid, patch: upserts.append(patch) or {}):
-            await brain.run_build("c1", "jacob")
+        with mock.patch.object(brain, "_row", return_value=None), mock.patch.object(
+            brain, "_gather_new_material", mock.AsyncMock(return_value=corpus)
+        ), mock.patch.object(brain.llm_json, "chat_json", mock.AsyncMock(return_value=llm_out)), mock.patch.object(
+            brain, "_upsert", side_effect=lambda cid, patch: upserts.append(patch) or {}
+        ):
+            await brain.run_sync("c1", "jacob")
 
         final = upserts[-1]
-        self.assertEqual(final["status"], "completed")
+        self.assertEqual(final["status"], "active")
         self.assertEqual(len(final["sections"]), len(brain.SECTION_ORDER))
         self.assertEqual(
             final["sections"]["never_recommends"]["points"],
             ["Never programs behind-the-neck presses"],
         )
         self.assertEqual(final["source_stats"]["stage"], "done")
+        self.assertIn("ingestion_state", final)
 
     async def test_scrape_failure_lands_on_row_not_raised(self):
         upserts: list = []
-        with mock.patch.object(
-            brain, "_gather_corpus", mock.AsyncMock(side_effect=brain.CreatorBrainError("no_videos_found"))
+        with mock.patch.object(brain, "_row", return_value=None), mock.patch.object(
+            brain,
+            "_gather_new_material",
+            mock.AsyncMock(side_effect=brain.CreatorBrainError("no_videos_found")),
         ), mock.patch.object(brain, "_upsert", side_effect=lambda cid, patch: upserts.append(patch) or {}):
-            await brain.run_build("c1", "jacob")
+            await brain.run_sync("c1", "jacob")
         self.assertEqual(upserts[-1]["status"], "failed")
         self.assertIn("no_videos_found", upserts[-1]["error"])
 
     async def test_empty_distillation_fails_build(self):
-        corpus = {"videos_found": 3, "captions": ["x"], "transcripts": []}
-        with mock.patch.object(brain, "_gather_corpus", mock.AsyncMock(return_value=corpus)), \
-            mock.patch.object(brain.llm_json, "chat_json", mock.AsyncMock(return_value={})), \
-            mock.patch.object(brain, "_upsert", side_effect=lambda cid, patch: patch) as upsert:
-            await brain.run_build("c1", "jacob")
+        corpus = {"videos_found": 3, "new_items": 3, "captions": ["x"], "transcripts": [], "new_video_ids": ["1"]}
+        with mock.patch.object(brain, "_row", return_value=None), mock.patch.object(
+            brain, "_gather_new_material", mock.AsyncMock(return_value=corpus)
+        ), mock.patch.object(brain.llm_json, "chat_json", mock.AsyncMock(return_value={})), mock.patch.object(
+            brain, "_upsert", side_effect=lambda cid, patch: patch
+        ) as upsert:
+            await brain.run_sync("c1", "jacob")
         self.assertEqual(upsert.call_args.args[1]["status"], "failed")
+
+    async def test_incremental_noop_when_no_new_posts(self):
+        row = {
+            "sections": {"programming_philosophy": {"summary": "s", "points": ["p"], "evidence": [], "confidence": "high"}},
+            "ingestion_state": {"ingested_video_ids": ["1"], "total_ingested": 1},
+        }
+        empty = {
+            "videos_found": 10,
+            "new_items": 0,
+            "captions": [],
+            "transcripts": [],
+            "new_video_ids": [],
+        }
+        upserts: list = []
+        llm_mock = mock.AsyncMock(return_value={})
+        with mock.patch.object(brain, "_row", return_value=row), mock.patch.object(
+            brain, "_gather_new_material", mock.AsyncMock(return_value=empty)
+        ), mock.patch.object(brain.llm_json, "chat_json", llm_mock), mock.patch.object(
+            brain, "_upsert", side_effect=lambda cid, patch: upserts.append(patch) or {}
+        ):
+            await brain.run_sync("c1", "jacob")
+        self.assertEqual(upserts[-1]["status"], "active")
+        self.assertEqual(upserts[-1]["source_stats"]["new_items"], 0)
+        llm_mock.assert_not_called()
 
 
 class RouterImportTests(unittest.TestCase):

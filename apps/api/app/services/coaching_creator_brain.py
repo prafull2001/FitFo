@@ -1,21 +1,12 @@
 """Creator Brain: distill a creator's content into their coaching ruleset.
 
-One click on the coach dashboard kicks off a background build:
+One-time enable on the coach dashboard turns on continuous background sync:
 
-  1. Scrape the coach's TikTok profile (Apify, captions for up to ~100 recent
-     videos — the same actor/cost model as the corpus pipeline).
-  2. Whisper-transcribe the top-N most-viewed videos so the brain captures
-     what the creator actually *says*, not just captions.
-  3. One JSON-mode LLM call distills everything into eight fixed sections:
-     programming philosophy, exercise preferences, progression rules,
-     nutrition philosophy, communication tone, injury modifications,
-     beginner-vs-advanced decision rules, and things they never recommend.
+  1. Initial pass scrapes TikTok, transcribes top videos, distills eight sections.
+  2. The in-process scheduler re-scrapes periodically and ingests only NEW posts,
+     merging them into the existing brain without a manual rebuild.
 
-The result lives in ``coaching_creator_brain`` (one row per coach) and is the
-approved knowledge layer downstream agents (program AI, reply suggestions)
-can read from. Currently gated to Jacob & Nuno via the shared
-``coaching_cohort`` allowlist; more sources (IG/YouTube/PDFs/check-ins) bolt
-onto the same corpus + sections contract later.
+The result lives in ``coaching_creator_brain`` (one row per coach).
 """
 
 from __future__ import annotations
@@ -24,8 +15,8 @@ import asyncio
 import logging
 import os
 import re
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Mapping, Optional
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Mapping, Optional, Set
 
 from app.services import apify_tiktok_profile, coaching_cohort, llm_json, transcribe_only
 from app.services.coaching_db import get_coaching_supabase
@@ -37,6 +28,9 @@ _MAX_CAPTIONS = 100
 _CAPTION_CHARS = 220
 _TRANSCRIPT_CHARS = 4000
 _STALE_RUNNING_MINUTES = 25
+_MAX_INGESTED_IDS = 300
+_SYNC_INTERVAL_HOURS = 12
+_SYNC_BATCH_LIMIT = 3
 
 SECTION_ORDER = [
     ("programming_philosophy", "Programming philosophy"),
@@ -71,6 +65,24 @@ evidence: max 3 short verbatim quotes from the source that back the section.
 summary: 1-2 sentences.
 """
 
+_MERGE_SYSTEM_PROMPT = """You are updating a fitness creator's existing "Creator Brain" with NEW TikTok content only.
+
+You receive:
+- existing_brain_sections: the current approved brain
+- new_video_captions and new_video_transcripts: material not seen before
+
+Merge rules:
+- ADD new specific points supported by the new material; do not duplicate existing points.
+- Refine summaries when the new material adds nuance, but keep the creator's voice.
+- Keep existing points unless the new material clearly contradicts them (rare — prefer keeping both with context).
+- Never invent rules that aren't evidenced in the new OR existing material.
+- evidence quotes should prefer new verbatim phrases when they support added points.
+
+Return the FULL updated brain as JSON with exactly the same eight keys and shape as the initial brain:
+{"summary": string, "points": string[], "evidence": string[], "confidence": "high"|"medium"|"low"}
+points: max 8 per section. evidence: max 3 per section.
+"""
+
 
 class CreatorBrainError(RuntimeError):
     pass
@@ -83,7 +95,6 @@ def is_enabled_for(coach: Mapping[str, Any]) -> bool:
     coach_id = str(coach.get("id") or "")
     if not coach_id or coach.get("email"):
         return False
-    # Token auth often returns only {id, handle}; load email for allowlist checks.
     try:
         rows = (
             get_coaching_supabase()
@@ -160,28 +171,75 @@ def _upsert(coach_id: str, patch: Dict[str, Any]) -> Dict[str, Any]:
     return res.data[0] if res.data else payload
 
 
+def _normalize_status(status: Optional[str]) -> str:
+    raw = str(status or "idle").strip().lower()
+    if raw == "completed":
+        return "active"
+    return raw
+
+
+def _ingested_ids(state: Optional[Mapping[str, Any]]) -> Set[str]:
+    if not state:
+        return set()
+    raw = state.get("ingested_video_ids")
+    if not isinstance(raw, list):
+        return set()
+    return {str(item).strip() for item in raw if str(item).strip()}
+
+
+def _merge_ingestion_state(
+    existing: Optional[Mapping[str, Any]],
+    new_ids: List[str],
+) -> Dict[str, Any]:
+    merged = list(_ingested_ids(existing))
+    seen = set(merged)
+    added = 0
+    for vid in new_ids:
+        text = str(vid).strip()
+        if not text or text in seen:
+            continue
+        merged.append(text)
+        seen.add(text)
+        added += 1
+    if len(merged) > _MAX_INGESTED_IDS:
+        merged = merged[-_MAX_INGESTED_IDS:]
+    return {
+        "ingested_video_ids": merged,
+        "total_ingested": len(merged),
+        "last_new_items": added,
+    }
+
+
 def serialize(row: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
     if not row:
-        return {"status": "idle", "sections": None}
+        return {"status": "idle", "sections": None, "sync_enabled": False}
+    ingestion = row.get("ingestion_state") if isinstance(row.get("ingestion_state"), Mapping) else {}
+    stats = row.get("source_stats") if isinstance(row.get("source_stats"), Mapping) else {}
     return {
-        "status": row.get("status") or "idle",
+        "status": _normalize_status(row.get("status")),
+        "sync_enabled": bool(row.get("sync_enabled")),
         "source_handle": row.get("source_handle"),
-        "source_stats": row.get("source_stats"),
+        "source_stats": stats,
+        "ingestion": {
+            "total_ingested": int(ingestion.get("total_ingested") or 0),
+            "last_new_items": int(ingestion.get("last_new_items") or 0),
+        },
         "sections": row.get("sections"),
         "error": row.get("error"),
         "started_at": row.get("started_at"),
         "generated_at": row.get("generated_at"),
+        "last_synced_at": row.get("last_synced_at"),
     }
 
 
 def get_brain(coach_id: str) -> Dict[str, Any]:
     try:
         return serialize(_row(coach_id))
-    except Exception as exc:  # noqa: BLE001 — a missing table must not hide the tab
+    except Exception as exc:  # noqa: BLE001
         _LOG.warning(
             "creator brain read failed for %s (migration 122 applied?): %s", coach_id, exc
         )
-        return {"status": "idle", "sections": None, "storage_ready": False}
+        return {"status": "idle", "sections": None, "storage_ready": False, "sync_enabled": False}
 
 
 def _running_recently(row: Optional[Mapping[str, Any]]) -> bool:
@@ -196,25 +254,68 @@ def _running_recently(row: Optional[Mapping[str, Any]]) -> bool:
     return age_minutes < _STALE_RUNNING_MINUTES
 
 
-def start_build(coach: Mapping[str, Any], handle: Optional[str]) -> Dict[str, Any]:
-    """Mark the build running (idempotency gate). Raises on bad input."""
-    coach_id = str(coach["id"])
+def _sync_due(row: Mapping[str, Any], *, now: Optional[datetime] = None) -> bool:
+    if not row.get("sync_enabled"):
+        return False
+    if _running_recently(row):
+        return False
+    status = _normalize_status(row.get("status"))
+    if status not in ("active", "failed"):
+        return False
+    last = row.get("last_synced_at") or row.get("generated_at")
+    if not last:
+        return True
+    try:
+        last_at = datetime.fromisoformat(str(last).replace("Z", "+00:00"))
+    except ValueError:
+        return True
+    if last_at.tzinfo is None:
+        last_at = last_at.replace(tzinfo=timezone.utc)
+    current = now or datetime.now(timezone.utc)
+    return current - last_at >= timedelta(hours=_SYNC_INTERVAL_HOURS)
+
+
+def _resolve_handle(coach: Mapping[str, Any], handle: Optional[str]) -> str:
     cleaned = (handle or "").strip().lstrip("@")
     if not cleaned:
         cleaned = default_handle(coach) or ""
     if not cleaned or not re.fullmatch(r"[\w.\-]+", cleaned):
         raise CreatorBrainError("tiktok_handle_required")
+    return cleaned
 
+
+def start_build(coach: Mapping[str, Any], handle: Optional[str]) -> Dict[str, Any]:
+    """One-time enable: turn on sync and kick the first ingestion if needed."""
+    coach_id = str(coach["id"])
+    cleaned = _resolve_handle(coach, handle)
     existing = _row(coach_id)
+
+    if existing and existing.get("sync_enabled"):
+        current_handle = str(existing.get("source_handle") or "").strip()
+        if current_handle and current_handle.lower() != cleaned.lower():
+            raise CreatorBrainError("brain_already_enabled")
+        if _running_recently(existing):
+            return serialize(existing)
+        status = _normalize_status(existing.get("status"))
+        if status == "active" and existing.get("sections"):
+            return serialize(existing)
+
     if _running_recently(existing):
         raise CreatorBrainError("build_already_running")
 
+    initial = not bool(existing and existing.get("sections"))
     row = _upsert(
         coach_id,
         {
+            "sync_enabled": True,
             "status": "running",
             "source_handle": cleaned,
-            "source_stats": {"stage": "scraping", "videos_found": 0, "transcribed": 0},
+            "source_stats": {
+                "stage": "scraping",
+                "sync_mode": "initial" if initial else "incremental",
+                "videos_found": 0,
+                "transcribed": 0,
+            },
             "error": None,
             "started_at": _now_iso(),
         },
@@ -222,11 +323,16 @@ def start_build(coach: Mapping[str, Any], handle: Optional[str]) -> Dict[str, An
     return serialize(row)
 
 
-def _transcribe_target() -> int:
+def _transcribe_target(*, initial: bool) -> int:
+    if initial:
+        try:
+            return max(0, int(os.environ.get("CREATOR_BRAIN_TRANSCRIBE_COUNT") or 8))
+        except ValueError:
+            return 8
     try:
-        return max(0, int(os.environ.get("CREATOR_BRAIN_TRANSCRIBE_COUNT") or 8))
+        return max(0, int(os.environ.get("CREATOR_BRAIN_INCREMENTAL_TRANSCRIBE_COUNT") or 3))
     except ValueError:
-        return 8
+        return 3
 
 
 def _play_count(item: Mapping[str, Any]) -> int:
@@ -238,25 +344,69 @@ def _play_count(item: Mapping[str, Any]) -> int:
     return 0
 
 
-async def _gather_corpus(coach_id: str, handle: str) -> Dict[str, Any]:
+def _video_key(item: Mapping[str, Any]) -> Optional[str]:
+    return apify_tiktok_profile.pick_video_id(item)
+
+
+async def _gather_new_material(
+    coach_id: str,
+    handle: str,
+    ingested: Set[str],
+    *,
+    initial: bool,
+) -> Dict[str, Any]:
     videos = await apify_tiktok_profile.fetch_profile_videos(handle)
     if not videos:
-        raise CreatorBrainError("no_videos_found")
+        if initial:
+            raise CreatorBrainError("no_videos_found")
+        return {
+            "videos_found": 0,
+            "new_items": 0,
+            "captions": [],
+            "transcripts": [],
+            "new_video_ids": [],
+        }
+
+    if initial:
+        pool = list(videos)
+    else:
+        pool = [item for item in videos if (_video_key(item) or "") not in ingested]
+
+    if not initial and not pool:
+        return {
+            "videos_found": len(videos),
+            "new_items": 0,
+            "captions": [],
+            "transcripts": [],
+            "new_video_ids": [],
+        }
 
     captions: List[str] = []
-    for item in videos[:_MAX_CAPTIONS]:
+    new_video_ids: List[str] = []
+    for item in pool[:_MAX_CAPTIONS]:
+        vid = _video_key(item)
+        if not vid:
+            continue
         caption = apify_tiktok_profile.pick_caption(item)
         if caption:
             captions.append(caption[:_CAPTION_CHARS])
+            new_video_ids.append(vid)
 
-    ranked = sorted(videos, key=_play_count, reverse=True)
-    target = _transcribe_target()
+    # Track every new video we saw, even when caption-less.
+    for item in pool:
+        vid = _video_key(item)
+        if vid and vid not in new_video_ids:
+            new_video_ids.append(vid)
+
+    target = _transcribe_target(initial=initial)
     _upsert(
         coach_id,
         {
             "source_stats": {
                 "stage": "transcribing",
+                "sync_mode": "initial" if initial else "incremental",
                 "videos_found": len(videos),
+                "new_items": len(pool),
                 "captions": len(captions),
                 "transcribe_target": target,
                 "transcribed": 0,
@@ -264,6 +414,7 @@ async def _gather_corpus(coach_id: str, handle: str) -> Dict[str, Any]:
         },
     )
 
+    ranked = sorted(pool, key=_play_count, reverse=True)
     transcripts: List[str] = []
     attempted = 0
     for item in ranked:
@@ -285,7 +436,9 @@ async def _gather_corpus(coach_id: str, handle: str) -> Dict[str, Any]:
                 {
                     "source_stats": {
                         "stage": "transcribing",
+                        "sync_mode": "initial" if initial else "incremental",
                         "videos_found": len(videos),
+                        "new_items": len(pool),
                         "captions": len(captions),
                         "transcribe_target": target,
                         "transcribed": len(transcripts),
@@ -295,8 +448,10 @@ async def _gather_corpus(coach_id: str, handle: str) -> Dict[str, Any]:
 
     return {
         "videos_found": len(videos),
+        "new_items": len(pool),
         "captions": captions,
         "transcripts": transcripts,
+        "new_video_ids": new_video_ids,
     }
 
 
@@ -329,66 +484,187 @@ def _normalize_sections(raw: Mapping[str, Any]) -> Dict[str, Any]:
 
 
 async def run_build(coach_id: str, handle: str) -> None:
-    """The background build. Never raises — failures land on the row."""
+    """Run one ingestion pass (initial or incremental). Never raises."""
+    await run_sync(coach_id, handle)
+
+
+async def run_sync(coach_id: str, handle: str) -> None:
+    """Background sync: ingest new TikTok posts and merge into the brain."""
     try:
-        corpus = await _gather_corpus(coach_id, handle)
+        row = _row(coach_id) or {}
+        existing_sections = row.get("sections") if isinstance(row.get("sections"), Mapping) else None
+        ingestion_state = (
+            row.get("ingestion_state") if isinstance(row.get("ingestion_state"), Mapping) else {}
+        )
+        ingested = _ingested_ids(ingestion_state)
+        initial = not bool(existing_sections)
+
+        corpus = await _gather_new_material(coach_id, handle, ingested, initial=initial)
+
+        if not initial and corpus["new_items"] == 0:
+            _upsert(
+                coach_id,
+                {
+                    "status": "active",
+                    "error": None,
+                    "last_synced_at": _now_iso(),
+                    "source_stats": {
+                        "stage": "done",
+                        "sync_mode": "incremental",
+                        "videos_found": corpus["videos_found"],
+                        "new_items": 0,
+                        "captions": 0,
+                        "transcribed": 0,
+                    },
+                },
+            )
+            _LOG.info("creator brain sync noop for coach %s (@%s)", coach_id, handle)
+            return
 
         _upsert(
             coach_id,
             {
                 "source_stats": {
                     "stage": "distilling",
+                    "sync_mode": "initial" if initial else "incremental",
                     "videos_found": corpus["videos_found"],
+                    "new_items": corpus["new_items"],
                     "captions": len(corpus["captions"]),
                     "transcribed": len(corpus["transcripts"]),
                 }
             },
         )
 
-        payload = {
-            "creator_tiktok_handle": handle,
-            "video_captions": corpus["captions"],
-            "video_transcripts": corpus["transcripts"],
-        }
-        raw = await llm_json.chat_json(
-            _SYSTEM_PROMPT,
-            payload,
-            label="creator_brain",
-            temperature=0.3,
-            max_tokens=4000,
-        )
+        if initial:
+            payload = {
+                "creator_tiktok_handle": handle,
+                "video_captions": corpus["captions"],
+                "video_transcripts": corpus["transcripts"],
+            }
+            raw = await llm_json.chat_json(
+                _SYSTEM_PROMPT,
+                payload,
+                label="creator_brain",
+                temperature=0.3,
+                max_tokens=4000,
+            )
+        else:
+            payload = {
+                "creator_tiktok_handle": handle,
+                "existing_brain_sections": existing_sections,
+                "new_video_captions": corpus["captions"],
+                "new_video_transcripts": corpus["transcripts"],
+            }
+            raw = await llm_json.chat_json(
+                _MERGE_SYSTEM_PROMPT,
+                payload,
+                label="creator_brain_merge",
+                temperature=0.25,
+                max_tokens=4000,
+            )
+
         sections = _normalize_sections(raw)
         if not any(section["points"] or section["summary"] for section in sections.values()):
-            raise CreatorBrainError("distillation_empty")
+            if existing_sections:
+                sections = _normalize_sections(existing_sections)
+            else:
+                raise CreatorBrainError("distillation_empty")
 
+        next_ingestion = _merge_ingestion_state(ingestion_state, corpus["new_video_ids"])
+        now = _now_iso()
         _upsert(
             coach_id,
             {
-                "status": "completed",
+                "status": "active",
                 "sections": sections,
                 "error": None,
-                "generated_at": _now_iso(),
+                "generated_at": now,
+                "last_synced_at": now,
+                "ingestion_state": next_ingestion,
                 "source_stats": {
                     "stage": "done",
+                    "sync_mode": "initial" if initial else "incremental",
                     "videos_found": corpus["videos_found"],
+                    "new_items": corpus["new_items"],
                     "captions": len(corpus["captions"]),
                     "transcribed": len(corpus["transcripts"]),
+                    "total_ingested": next_ingestion["total_ingested"],
                 },
             },
         )
         _LOG.info(
-            "creator brain built for coach %s (@%s): %d captions, %d transcripts",
+            "creator brain synced for coach %s (@%s): mode=%s new=%d captions=%d transcripts=%d total=%d",
             coach_id,
             handle,
+            "initial" if initial else "incremental",
+            corpus["new_items"],
             len(corpus["captions"]),
             len(corpus["transcripts"]),
+            next_ingestion["total_ingested"],
         )
-    except asyncio.CancelledError:  # server shutdown mid-build
+    except asyncio.CancelledError:
         raise
-    except Exception as exc:  # noqa: BLE001 — background task must not crash the loop
-        _LOG.warning("creator brain build failed for coach %s: %s", coach_id, exc)
-        detail = str(exc)[:300] or "build_failed"
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning("creator brain sync failed for coach %s: %s", coach_id, exc)
+        detail = str(exc)[:300] or "sync_failed"
         try:
-            _upsert(coach_id, {"status": "failed", "error": detail})
+            row = _row(coach_id)
+            patch: Dict[str, Any] = {"error": detail}
+            if row and row.get("sections"):
+                patch["status"] = "active"
+            else:
+                patch["status"] = "failed"
+            _upsert(coach_id, patch)
         except Exception:  # noqa: BLE001
             _LOG.exception("creator brain: could not record failure for %s", coach_id)
+
+
+def process_due_brain_syncs(*, limit: int = _SYNC_BATCH_LIMIT) -> int:
+    """Scheduler entry: incremental sync for coaches with sync enabled."""
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table(_TABLE)
+            .select("coach_id, source_handle, status, sync_enabled, last_synced_at, generated_at, started_at")
+            .eq("sync_enabled", True)
+            .limit(50)
+            .execute()
+            .data
+            or []
+        )
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning("creator brain sync tick: could not list rows: %s", exc)
+        return 0
+
+    due = [row for row in rows if _sync_due(row)]
+    processed = 0
+    for row in due[: max(1, min(limit, 10))]:
+        coach_id = str(row.get("coach_id") or "")
+        handle = str(row.get("source_handle") or "").strip()
+        if not coach_id or not handle:
+            continue
+        fresh = _row(coach_id)
+        if not fresh or not _sync_due(fresh):
+            continue
+        _upsert(
+            coach_id,
+            {
+                "status": "running",
+                "started_at": _now_iso(),
+                "source_stats": {
+                    "stage": "scraping",
+                    "sync_mode": "incremental",
+                    "videos_found": 0,
+                    "transcribed": 0,
+                },
+                "error": None,
+            },
+        )
+        try:
+            asyncio.run(run_sync(coach_id, handle))
+            processed += 1
+        except Exception:  # noqa: BLE001
+            _LOG.exception("creator brain sync tick failed for coach %s", coach_id)
+    if processed:
+        _LOG.info("creator brain sync tick processed %s coach(es)", processed)
+    return processed

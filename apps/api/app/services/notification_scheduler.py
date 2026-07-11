@@ -253,6 +253,15 @@ def _vc_outreach_autopilot_tick() -> None:
         _LOG.exception("VC outreach autopilot tick failed")
 
 
+def _creator_brain_sync_tick() -> None:
+    try:
+        from app.services import coaching_creator_brain
+
+        coaching_creator_brain.process_due_brain_syncs()
+    except Exception:
+        _LOG.exception("creator brain sync tick failed")
+
+
 def start_scheduler() -> None:
     """Start the APScheduler background scheduler. Idempotent."""
     global _scheduler
@@ -331,12 +340,22 @@ def start_scheduler() -> None:
         coalesce=True,
         misfire_grace_time=600,
     )
+    sched.add_job(
+        _creator_brain_sync_tick,
+        trigger="interval",
+        hours=6,
+        id="creator_brain_sync",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=900,
+    )
     sched.start()
     _scheduler = sched
     _LOG.info(
         "notification scheduler started "
         "(pre_charge=15m, converted=5m, plans=5m, engagement=30m, "
-        "sms_nudge=30m, launch_calendar=15m, vc_outreach_autopilot=30m)"
+        "sms_nudge=30m, launch_calendar=15m, vc_outreach_autopilot=30m, "
+        "creator_brain_sync=6h)"
     )
 
 

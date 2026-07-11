@@ -2403,24 +2403,24 @@ def build_creator_brain(
     background_tasks: BackgroundTasks,
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
-    """One click: scrape the coach's TikTok and distill it into their brain."""
+    """One click: enable TikTok sync and distill the coach's Creator Brain."""
     if not coaching_creator_brain.is_enabled_for(coach):
         raise HTTPException(status_code=403, detail="creator_brain_not_available")
     try:
         brain = coaching_creator_brain.start_build(coach, body.tiktok_handle)
     except coaching_creator_brain.CreatorBrainError as exc:
         detail = str(exc)
-        raise HTTPException(
-            status_code=409 if detail == "build_already_running" else 400, detail=detail
-        ) from exc
+        status_code = 409 if detail in ("build_already_running", "brain_already_enabled") else 400
+        raise HTTPException(status_code=status_code, detail=detail) from exc
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         _LOG.exception("creator brain build failed to start for coach %s", coach.get("id"))
         raise HTTPException(status_code=503, detail="creator_brain_storage_unavailable") from exc
-    background_tasks.add_task(
-        coaching_creator_brain.run_build, str(coach["id"]), brain["source_handle"]
-    )
+    if brain.get("status") == "running":
+        background_tasks.add_task(
+            coaching_creator_brain.run_build, str(coach["id"]), brain["source_handle"]
+        )
     return {"enabled": True, "brain": brain}
 
 

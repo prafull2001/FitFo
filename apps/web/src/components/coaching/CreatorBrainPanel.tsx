@@ -10,7 +10,6 @@ import {
   HeartPulse,
   Loader2,
   MessageCircle,
-  RefreshCw,
   Salad,
   Sparkles,
   TrendingUp,
@@ -88,7 +87,13 @@ const SECTION_META: Record<
   },
 };
 
-type FlowPhase = "setup" | "building" | "review";
+type FlowPhase = "setup" | "building" | "active";
+
+function brainIsLive(brain: CreatorBrain | null | undefined): boolean {
+  if (!brain) return false;
+  const status = brain.status === "completed" ? "active" : brain.status;
+  return Boolean(brain.sync_enabled && status === "active" && brain.sections);
+}
 
 function stageLabel(brain: CreatorBrain | null | undefined): string {
   const stats = brain?.source_stats;
@@ -152,8 +157,8 @@ function ConfidenceBadge({ level }: { level: CreatorBrainSection["confidence"] }
 function FlowSteps({ phase }: { phase: FlowPhase }) {
   const steps = [
     { key: "connect", label: "Connect" },
-    { key: "analyze", label: "Analyze" },
-    { key: "review", label: "Review" },
+    { key: "learn", label: "Learn" },
+    { key: "live", label: "Live" },
   ] as const;
   const activeIndex = phase === "setup" ? 0 : phase === "building" ? 1 : 2;
 
@@ -228,8 +233,8 @@ function SetupPhase({
           Teach FitFo how you coach
         </h2>
         <p className="mt-2 max-w-lg text-[14px] leading-relaxed text-text-secondary">
-          Connect your TikTok and we&apos;ll scrape your content, transcribe your top videos, and
-          extract the rules behind your programming, nutrition, and client voice.
+          Connect your TikTok once. FitFo learns how you coach from your posts and keeps
+          updating in the background as you publish — no rebuilds.
         </p>
 
         <label className="mt-6 block text-[11px] font-bold uppercase tracking-wide text-text-muted">
@@ -256,7 +261,7 @@ function SetupPhase({
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-[14px] font-semibold text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
           >
             {starting ? <Loader2 className="animate-spin" size={16} /> : <Sparkles size={16} />}
-            {failed ? "Try again" : "Build my brain"}
+            {failed ? "Try again" : "Connect TikTok"}
           </button>
         </div>
 
@@ -315,6 +320,11 @@ function BuildingPhase({ brain }: { brain: CreatorBrain | null }) {
         <p className="mt-2 text-[14px] text-text-secondary">
           Usually takes a few minutes. You can leave this page — we&apos;ll keep working.
         </p>
+        {brain?.source_handle ? (
+          <p className="mt-3 break-all text-[14px] font-medium text-text-primary">
+            @{brain.source_handle}
+          </p>
+        ) : null}
       </div>
 
       <div className="rounded-2xl border border-border-soft bg-surface p-5">
@@ -382,7 +392,7 @@ function SectionDetail({ section }: { section: CreatorBrainSection }) {
           </div>
         ) : (
           <p className="rounded-xl border border-dashed border-border-soft bg-surface-muted/40 px-4 py-8 text-center text-[13px] text-text-muted">
-            Not enough source material for this area yet. Rebuild after posting more content.
+            Not enough source material for this area yet. Post more TikTok content and FitFo will pick it up automatically.
           </p>
         )}
 
@@ -418,24 +428,12 @@ function SectionDetail({ section }: { section: CreatorBrainSection }) {
   );
 }
 
-function ReviewPhase({
+function ActivePhase({
   entries,
   brain,
-  handle,
-  setHandle,
-  setHandleTouched,
-  starting,
-  running,
-  onRebuild,
 }: {
   entries: { key: SectionKey; section: CreatorBrainSection }[];
   brain: CreatorBrain;
-  handle: string;
-  setHandle: (value: string) => void;
-  setHandleTouched: (value: boolean) => void;
-  starting: boolean;
-  running: boolean;
-  onRebuild: () => void;
 }) {
   const defaultKey =
     entries.find((entry) => entry.section.points.length > 0)?.key ?? entries[0]?.key ?? SECTION_ORDER[0];
@@ -443,54 +441,36 @@ function ReviewPhase({
   const active = entries.find((entry) => entry.key === activeKey)?.section ?? entries[0]?.section;
 
   const filledCount = entries.filter((entry) => entry.section.points.length > 0).length;
+  const totalIngested =
+    brain.ingestion?.total_ingested ?? brain.source_stats?.total_ingested ?? 0;
+  const lastSynced = brain.last_synced_at || brain.generated_at;
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border-soft bg-surface px-4 py-3 sm:px-5">
-        <div>
-          <p className="text-[11px] font-bold uppercase tracking-wide text-primary">Brain ready</p>
-          <p className="text-[14px] font-semibold text-text-primary">
+      <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-border-soft bg-surface px-4 py-3 sm:px-5">
+        <div className="min-w-0 flex-1">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-primary">Always learning</p>
+          {brain.source_handle ? (
+            <p className="mt-1 break-all text-[15px] font-semibold text-text-primary">
+              @{brain.source_handle}
+            </p>
+          ) : null}
+          <p className="mt-1 text-[14px] font-semibold text-text-primary">
             {filledCount} of {entries.length} areas populated
-            {brain.generated_at
-              ? ` · Built ${new Date(brain.generated_at).toLocaleDateString(undefined, {
+            {lastSynced
+              ? ` · Updated ${new Date(lastSynced).toLocaleDateString(undefined, {
                   month: "short",
                   day: "numeric",
                 })}`
               : ""}
           </p>
-          {brain.source_stats?.videos_found ? (
-            <p className="text-[12px] text-text-muted">
-              @{brain.source_handle} · {brain.source_stats.videos_found} videos ·{" "}
-              {brain.source_stats.transcribed ?? 0} transcripts
-            </p>
-          ) : null}
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="hidden items-center rounded-xl border border-border-soft bg-bg px-3 sm:flex">
-            <span className="text-[13px] text-text-muted">@</span>
-            <input
-              value={handle}
-              onChange={(e) => {
-                setHandle(e.target.value.replace(/^@/, ""));
-                setHandleTouched(true);
-              }}
-              disabled={running || starting}
-              className="w-36 bg-transparent px-1 py-2 text-[13px] text-text-primary outline-none disabled:opacity-60"
-            />
-          </div>
-          <button
-            type="button"
-            disabled={running || starting || !handle.trim()}
-            onClick={onRebuild}
-            className="inline-flex items-center gap-2 rounded-xl border border-border-soft bg-surface-muted px-3.5 py-2 text-[13px] font-semibold text-text-primary transition hover:bg-surface disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {starting || running ? (
-              <Loader2 className="animate-spin" size={14} />
-            ) : (
-              <RefreshCw size={14} />
-            )}
-            Rebuild
-          </button>
+          <p className="text-[12px] text-text-muted">
+            {totalIngested ? `${totalIngested} posts ingested` : "Syncing your content"}
+            {brain.source_stats?.transcribed ? ` · ${brain.source_stats.transcribed} transcripts` : ""}
+          </p>
+          <p className="mt-1 text-[12px] text-text-secondary">
+            New TikTok posts are picked up automatically in the background.
+          </p>
         </div>
       </div>
 
@@ -619,8 +599,8 @@ export function CreatorBrainPanel() {
 
   const phase: FlowPhase = running
     ? "building"
-    : brain?.status === "completed" && entries.length
-      ? "review"
+    : brainIsLive(brain)
+      ? "active"
       : "setup";
 
   if (loading) {
@@ -653,11 +633,11 @@ export function CreatorBrainPanel() {
               className="mt-1 text-[22px] font-bold text-text-primary sm:text-[26px]"
               style={{ fontFamily: "var(--font-display)" }}
             >
-              {phase === "review"
-                ? "Review your coaching system"
+              {phase === "active"
+                ? "Your coaching brain"
                 : phase === "building"
-                  ? "Building from your content"
-                  : "Set up your coaching brain"}
+                  ? "Learning from your content"
+                  : "Connect your TikTok once"}
             </h1>
           </div>
         </div>
@@ -679,18 +659,7 @@ export function CreatorBrainPanel() {
 
       {phase === "building" ? <BuildingPhase brain={brain} /> : null}
 
-      {phase === "review" && brain ? (
-        <ReviewPhase
-          brain={brain}
-          entries={entries}
-          handle={handle}
-          onRebuild={() => void startBuild()}
-          running={running}
-          setHandle={setHandle}
-          setHandleTouched={setHandleTouched}
-          starting={starting}
-        />
-      ) : null}
+      {phase === "active" && brain ? <ActivePhase brain={brain} entries={entries} /> : null}
     </div>
   );
 }

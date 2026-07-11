@@ -839,19 +839,28 @@ export interface CreatorBrainSection {
 }
 
 export interface CreatorBrain {
-  status: "idle" | "running" | "completed" | "failed";
+  status: "idle" | "running" | "active" | "completed" | "failed";
+  sync_enabled?: boolean;
   source_handle?: string | null;
   source_stats?: {
     stage?: string;
+    sync_mode?: "initial" | "incremental";
     videos_found?: number;
+    new_items?: number;
+    total_ingested?: number;
     captions?: number;
     transcribe_target?: number;
     transcribed?: number;
+  } | null;
+  ingestion?: {
+    total_ingested?: number;
+    last_new_items?: number;
   } | null;
   sections?: Record<string, CreatorBrainSection> | null;
   error?: string | null;
   started_at?: string | null;
   generated_at?: string | null;
+  last_synced_at?: string | null;
 }
 
 export interface CreatorBrainState {
@@ -865,7 +874,7 @@ export function getCreatorBrain(): Promise<CreatorBrainState> {
   return request<CreatorBrainState>("/creator-brain", { auth: "coach" });
 }
 
-/** One click: scrape the coach's TikTok and rebuild their Creator Brain. */
+/** One click: enable TikTok sync for the coach's Creator Brain. */
 export function buildCreatorBrain(tiktokHandle?: string): Promise<CreatorBrainState> {
   return request<CreatorBrainState>("/creator-brain/build", {
     method: "POST",
