@@ -819,6 +819,21 @@ export function AiProgramEditBox({
             <span className="text-[12px] text-text-muted">
               {listening ? "Listening…" : "Preview before anything is saved."}
             </span>
+            <button
+              type="button"
+              onClick={() => void runPreview()}
+              disabled={loading || !instruction.trim()}
+              className={primaryBtn}
+            >
+              {loading ? (
+                <>
+                  <Loader2 size={16} className="animate-spin" /> Previewing…
+                </>
+              ) : (
+                <>
+                  <Sparkles size={16} /> Preview changes
+                </>
+              )}
             </button>
           </div>
         </>
