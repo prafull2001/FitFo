@@ -7,10 +7,12 @@ import {
   StyleSheet,
   View,
 } from "react-native";
-import { Text, TextInput } from "./LocalizedText";
+import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
+import { MonthCalendarPicker } from "./MonthCalendarPicker";
 import { useDeviceInsets } from "../lib/appInsets";
+import { toIsoDate } from "../lib/workoutCalendarDates";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
 
@@ -24,25 +26,22 @@ interface LogDateEditModalProps {
   workoutTitle?: string | null;
 }
 
-function parseDateParts(iso: string): { year: number; month: number; day: number } {
-  const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) {
-    const now = new Date();
-    return {
-      year: now.getFullYear(),
-      month: now.getMonth() + 1,
-      day: now.getDate(),
-    };
-  }
-  return {
-    year: parsed.getFullYear(),
-    month: parsed.getMonth() + 1,
-    day: parsed.getDate(),
-  };
+function isoFromDate(date: Date): string {
+  return toIsoDate(date);
 }
 
-function mergeDateWithExistingTime(sourceIso: string, year: number, month: number, day: number) {
+function parseIsoToDate(iso: string): Date {
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) {
+    return new Date();
+  }
+  parsed.setHours(0, 0, 0, 0);
+  return parsed;
+}
+
+function mergeDateWithExistingTime(sourceIso: string, selectedIso: string) {
   const source = new Date(sourceIso);
+  const [year, month, day] = selectedIso.split("-").map(Number);
   const next = new Date(year, month - 1, day);
   if (Number.isNaN(next.getTime())) {
     return null;
@@ -71,42 +70,20 @@ export function LogDateEditModal({
   const insets = useDeviceInsets();
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
-  const initialParts = useMemo(() => parseDateParts(initialIso), [initialIso]);
-  const [month, setMonth] = useState(String(initialParts.month));
-  const [day, setDay] = useState(String(initialParts.day));
-  const [year, setYear] = useState(String(initialParts.year));
+  const initialSelectedIso = useMemo(() => isoFromDate(parseIsoToDate(initialIso)), [initialIso]);
+  const [selectedIso, setSelectedIso] = useState(initialSelectedIso);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!visible) {
       return;
     }
-    const parts = parseDateParts(initialIso);
-    setMonth(String(parts.month));
-    setDay(String(parts.day));
-    setYear(String(parts.year));
+    setSelectedIso(isoFromDate(parseIsoToDate(initialIso)));
     setError(null);
   }, [initialIso, visible]);
 
   const handleSave = async () => {
-    const parsedMonth = Number.parseInt(month, 10);
-    const parsedDay = Number.parseInt(day, 10);
-    const parsedYear = Number.parseInt(year, 10);
-    if (
-      !Number.isFinite(parsedMonth) ||
-      !Number.isFinite(parsedDay) ||
-      !Number.isFinite(parsedYear)
-    ) {
-      setError("Enter a valid month, day, and year.");
-      return;
-    }
-
-    const nextIso = mergeDateWithExistingTime(
-      initialIso,
-      parsedYear,
-      parsedMonth,
-      parsedDay,
-    );
+    const nextIso = mergeDateWithExistingTime(initialIso, selectedIso);
     if (!nextIso) {
       setError("Pick a valid date that is not in the future.");
       return;
@@ -154,50 +131,14 @@ export function LogDateEditModal({
             </Text>
           ) : null}
           <Text style={styles.lead}>
-            Move this session to another day on your calendar. Time of day stays the same.
+            Move this session to another day. Time of day stays the same.
           </Text>
 
-          <View style={styles.dateRow}>
-            <View style={styles.dateField}>
-              <Text style={styles.dateLabel}>Month</Text>
-              <TextInput
-                editable={!isSaving}
-                keyboardType="number-pad"
-                maxLength={2}
-                onChangeText={setMonth}
-                placeholder="MM"
-                placeholderTextColor={theme.colors.textMuted}
-                style={styles.dateInput}
-                value={month}
-              />
-            </View>
-            <View style={styles.dateField}>
-              <Text style={styles.dateLabel}>Day</Text>
-              <TextInput
-                editable={!isSaving}
-                keyboardType="number-pad"
-                maxLength={2}
-                onChangeText={setDay}
-                placeholder="DD"
-                placeholderTextColor={theme.colors.textMuted}
-                style={styles.dateInput}
-                value={day}
-              />
-            </View>
-            <View style={[styles.dateField, styles.dateFieldYear]}>
-              <Text style={styles.dateLabel}>Year</Text>
-              <TextInput
-                editable={!isSaving}
-                keyboardType="number-pad"
-                maxLength={4}
-                onChangeText={setYear}
-                placeholder="YYYY"
-                placeholderTextColor={theme.colors.textMuted}
-                style={styles.dateInput}
-                value={year}
-              />
-            </View>
-          </View>
+          <MonthCalendarPicker
+            onSelect={setSelectedIso}
+            selectedIso={selectedIso}
+            themeMode={themeMode}
+          />
 
           {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
@@ -273,36 +214,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: F.medium,
       fontSize: 14,
       lineHeight: 21,
-      textAlign: "center",
-    },
-    dateRow: {
-      flexDirection: "row",
-      gap: 10,
-    },
-    dateField: {
-      flex: 1,
-      gap: 6,
-    },
-    dateFieldYear: {
-      flex: 1.2,
-    },
-    dateLabel: {
-      color: theme.colors.textMuted,
-      fontFamily: F.bold,
-      fontSize: 11,
-      letterSpacing: 0.8,
-      textTransform: "uppercase",
-    },
-    dateInput: {
-      backgroundColor: theme.colors.surface,
-      borderColor: theme.colors.borderSoft,
-      borderRadius: 14,
-      borderWidth: 1,
-      color: theme.colors.textPrimary,
-      fontFamily: F.bold,
-      fontSize: 18,
-      minHeight: 52,
-      paddingHorizontal: 14,
       textAlign: "center",
     },
     errorText: {

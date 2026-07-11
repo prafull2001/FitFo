@@ -86,16 +86,20 @@ function NumberField({
   onChange,
   theme,
   value,
+  flex,
 }: {
   label: string;
   onChange: (value: string) => void;
   theme: ReturnType<typeof getTheme>;
   value: string;
+  flex?: number;
 }) {
   const styles = fieldStyles(theme);
   return (
-    <View style={styles.wrap}>
-      <Text style={styles.label}>{label}</Text>
+    <View style={[styles.wrap, flex != null ? { flex } : null]}>
+      <Text numberOfLines={1} style={styles.label}>
+        {label}
+      </Text>
       <TextInput
         keyboardType="number-pad"
         onChangeText={onChange}
@@ -312,44 +316,55 @@ export function CompletedWorkoutEditScreen({
               </View>
             </Pressable>
 
-            <View style={styles.timeRow}>
-              <NumberField
-                label="Start hour"
-                onChange={setStartHour}
-                theme={theme}
-                value={startHour}
-              />
-              <NumberField
-                label="Start min"
-                onChange={setStartMinute}
-                theme={theme}
-                value={startMinute}
-              />
-              <View style={fieldStyles(theme).wrap}>
-                <Text style={fieldStyles(theme).label}>AM/PM</Text>
-                <Pressable
-                  onPress={() =>
-                    setStartPeriod((current) => (current === "AM" ? "PM" : "AM"))
-                  }
-                  style={styles.periodToggle}
-                >
-                  <Text style={styles.periodToggleText}>{startPeriod}</Text>
-                </Pressable>
+            <View style={styles.timeSection}>
+              <Text style={styles.fieldLabel}>Start time</Text>
+              <View style={styles.timeRow}>
+                <NumberField
+                  flex={1}
+                  label="Hour"
+                  onChange={setStartHour}
+                  theme={theme}
+                  value={startHour}
+                />
+                <NumberField
+                  flex={1}
+                  label="Min"
+                  onChange={setStartMinute}
+                  theme={theme}
+                  value={startMinute}
+                />
+                <View style={[fieldStyles(theme).wrap, { flex: 1 }]}>
+                  <Text numberOfLines={1} style={fieldStyles(theme).label}>
+                    AM/PM
+                  </Text>
+                  <Pressable
+                    onPress={() =>
+                      setStartPeriod((current) => (current === "AM" ? "PM" : "AM"))
+                    }
+                    style={styles.periodToggle}
+                  >
+                    <Text style={styles.periodToggleText}>{startPeriod}</Text>
+                  </Pressable>
+                </View>
               </View>
-              <NumberField
-                label="Duration (min)"
-                onChange={setDurationMinutes}
-                theme={theme}
-                value={durationMinutes}
-              />
             </View>
 
-            {previewDuration != null ? (
-              <Text style={styles.durationHint}>
-                Current saved duration: {formatCompletedWorkoutDuration(previewDuration)}
-              </Text>
-            ) : null}
+            <View style={styles.durationSection}>
+              <Text style={styles.fieldLabel}>Duration (minutes)</Text>
+              <TextInput
+                keyboardType="number-pad"
+                onChangeText={setDurationMinutes}
+                style={styles.textInput}
+                value={durationMinutes}
+              />
+              {previewDuration != null ? (
+                <Text style={styles.durationHint}>
+                  Saved as {formatCompletedWorkoutDuration(previewDuration)}
+                </Text>
+              ) : null}
+            </View>
 
+            <View style={styles.notesSection}>
             <Text style={styles.fieldLabel}>Notes</Text>
             <TextInput
               multiline
@@ -359,6 +374,7 @@ export function CompletedWorkoutEditScreen({
               style={[styles.textInput, styles.notesInput]}
               value={notes}
             />
+            </View>
           </View>
         </View>
 
@@ -438,15 +454,16 @@ export function CompletedWorkoutEditScreen({
 const fieldStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
     wrap: {
-      flex: 1,
       gap: 6,
       minWidth: 0,
     },
     label: {
       color: theme.colors.textMuted,
       fontFamily: F.bold,
-      fontSize: 11,
-      letterSpacing: 0.8,
+      fontSize: 10,
+      letterSpacing: 0.6,
+      lineHeight: 12,
+      minHeight: 12,
       textTransform: "uppercase",
     },
     input: {
@@ -457,7 +474,7 @@ const fieldStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textPrimary,
       fontFamily: F.medium,
       fontSize: 15,
-      minHeight: 42,
+      height: 42,
       paddingHorizontal: 10,
       textAlign: "center",
     },
@@ -553,9 +570,21 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: F.bold,
       fontSize: 15,
     },
+    timeSection: {
+      gap: 8,
+    },
     timeRow: {
+      alignItems: "flex-end",
       flexDirection: "row",
       gap: 8,
+    },
+    durationSection: {
+      gap: 8,
+      marginTop: 4,
+    },
+    notesSection: {
+      gap: 8,
+      marginTop: 6,
     },
     periodToggle: {
       alignItems: "center",
@@ -563,8 +592,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderColor: theme.colors.borderSoft,
       borderRadius: 10,
       borderWidth: 1,
+      height: 42,
       justifyContent: "center",
-      minHeight: 42,
     },
     periodToggleText: {
       color: theme.colors.textPrimary,
@@ -575,6 +604,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textMuted,
       fontFamily: F.regular,
       fontSize: 12,
+      marginTop: -2,
     },
     setRow: {
       alignItems: "center",

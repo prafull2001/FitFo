@@ -2147,7 +2147,7 @@ def get_client_nutrition_diet(
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
     """Coach Diet panel — targets, tier anchors, and intake constraints."""
-    if not coaching_chat._coach_owns_client(str(coach["id"]), client_id):
+    if not coaching_cohort.coach_can_access_client(coach, client_id):
         raise HTTPException(status_code=404, detail="client_not_found")
     try:
         return coaching_nutrition_service.get_client_diet(client_id)
@@ -2166,7 +2166,7 @@ def patch_client_nutrition_diet(
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
     """Adjust a client's diet (tier switch or explicit macro override)."""
-    if not coaching_chat._coach_owns_client(str(coach["id"]), client_id):
+    if not coaching_cohort.coach_can_access_client(coach, client_id):
         raise HTTPException(status_code=404, detail="client_not_found")
     try:
         return coaching_nutrition_service.update_client_diet(
@@ -2187,7 +2187,7 @@ def get_client_nutrition_plan(
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
     """Full nutrition plan for coach authoring (macros, markdown, weekly recipes)."""
-    if not coaching_chat._coach_owns_client(str(coach["id"]), client_id):
+    if not coaching_cohort.coach_can_access_client(coach, client_id):
         raise HTTPException(status_code=404, detail="client_not_found")
     try:
         plan = coaching_nutrition_service.get_client_nutrition_plan(client_id)
@@ -2212,7 +2212,7 @@ def generate_client_nutrition_plan(
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
     """Ensure intake-based draft exists and queue LLM enrichment in the background."""
-    if not coaching_chat._coach_owns_client(str(coach["id"]), client_id):
+    if not coaching_cohort.coach_can_access_client(coach, client_id):
         raise HTTPException(status_code=404, detail="client_not_found")
     try:
         plan = coaching_nutrition_service.generate_client_nutrition_plan(client_id)
@@ -2237,7 +2237,7 @@ def patch_client_nutrition_plan(
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
     """Edit nutrition guidance and/or macro targets before sending to the client."""
-    if not coaching_chat._coach_owns_client(str(coach["id"]), client_id):
+    if not coaching_cohort.coach_can_access_client(coach, client_id):
         raise HTTPException(status_code=404, detail="client_not_found")
     try:
         payload = body.model_dump(exclude_none=True)
@@ -2266,7 +2266,7 @@ async def preview_nutrition_ai_edit(
     """Preview a natural-language edit to nutrition guidance (no writes)."""
     if str(body.client_id) != str(client_id):
         raise HTTPException(status_code=400, detail="client_id_mismatch")
-    if not coaching_chat._coach_owns_client(str(coach["id"]), client_id):
+    if not coaching_cohort.coach_can_access_client(coach, client_id):
         raise HTTPException(status_code=404, detail="client_not_found")
     client_context: Optional[str] = None
     deep = coaching_cohort.get_client_deep_dive(coach, client_id)
@@ -2293,7 +2293,7 @@ def coach_generate_client_meal_plan(
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
     """Coach-triggered weekly recipe plan (same pipeline as the client self-serve flow)."""
-    if not coaching_chat._coach_owns_client(str(coach["id"]), client_id):
+    if not coaching_cohort.coach_can_access_client(coach, client_id):
         raise HTTPException(status_code=404, detail="client_not_found")
     try:
         result = coaching_nutrition_service.generate_meal_plan(client_id)
@@ -2322,7 +2322,7 @@ def send_client_nutrition_plan(
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
     """Notify the client that their nutrition plan is ready."""
-    if not coaching_chat._coach_owns_client(str(coach["id"]), client_id):
+    if not coaching_cohort.coach_can_access_client(coach, client_id):
         raise HTTPException(status_code=404, detail="client_not_found")
     try:
         return coaching_nutrition_service.send_client_nutrition_plan(client_id)

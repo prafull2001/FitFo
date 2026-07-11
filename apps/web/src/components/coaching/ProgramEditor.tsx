@@ -31,6 +31,18 @@ import {
   type ProgramAiEditPreview,
   type ProgramWeek,
 } from "@/lib/coachingApi";
+import {
+  formatIntakeChoice,
+  formatIntakeDaysPerWeek,
+  formatIntakeEquipment,
+  formatIntakeExperience,
+  formatIntakeGoal,
+  formatIntakeNutritionSupport,
+  formatIntakeSessionLength,
+  formatIntakeTrainingDay,
+  PAIN_FLAG_LABELS,
+  TRAINING_SPLIT_LABELS,
+} from "@/lib/clientIntakeDisplay";
 
 const panelCard = "rounded-3xl border border-border-soft bg-surface p-6 sm:p-7";
 const fieldInput =
@@ -165,13 +177,18 @@ export function deriveClientContext(
     str(client.email) ||
     "Client";
 
+  const intakeInjury = str(intake?.injuries);
   const injuries =
     dedupeParts([
-      str(intake?.injuries),
+      intakeInjury
+        ? formatIntakeChoice(PAIN_FLAG_LABELS, intakeInjury) ?? prettify(intakeInjury)
+        : null,
       str(extra.pain_notes),
-      ...toList(extra.pain_flags).map(prettify),
+      ...toList(extra.pain_flags).map((flag) => formatIntakeChoice(PAIN_FLAG_LABELS, flag) ?? prettify(flag)),
       str(review?.injuries?.pain_notes),
-      ...(review?.injuries?.pain_flags ?? []).map(prettify),
+      ...(review?.injuries?.pain_flags ?? []).map(
+        (flag) => formatIntakeChoice(PAIN_FLAG_LABELS, flag) ?? prettify(flag),
+      ),
     ]).join(" · ") || null;
 
   const equipmentRaw = toList(intake?.equipment).length
@@ -181,23 +198,32 @@ export function deriveClientContext(
   const sessionLength =
     review?.session_length_minutes != null
       ? `${review.session_length_minutes} min`
-      : str(intake?.time_per_session) || str(extra.session_length);
+      : formatIntakeSessionLength(str(intake?.time_per_session)) ||
+        formatIntakeSessionLength(str(extra.session_length));
 
   const body = deep
     ? deriveBodyMetrics(deep)
     : { age: null, height: null, weight: null };
 
+  const nutritionSupport =
+    formatIntakeNutritionSupport(str(review?.nutrition_phase)) ||
+    formatIntakeNutritionSupport(str(extra.nutrition_support));
+
   return {
     name,
-    goal: (review?.goal ? prettify(review.goal) : null) || str(intake?.primary_goal) || str(client.goal_statement),
+    goal:
+      formatIntakeGoal(str(review?.goal)) ||
+      formatIntakeGoal(str(intake?.primary_goal)) ||
+      formatIntakeGoal(str(client.goal_statement)),
     experience:
-      (review?.experience_level ? prettify(review.experience_level) : null) ||
-      str(intake?.experience_level) ||
-      str(onboarding.experience_level),
+      formatIntakeExperience(str(review?.experience_level)) ||
+      formatIntakeExperience(str(intake?.experience_level)) ||
+      formatIntakeExperience(str(onboarding.experience_level)),
     daysPerWeek:
       review?.days_per_week != null
-        ? String(review.days_per_week)
-        : str(intake?.sessions_per_week) || str(onboarding.days_per_week),
+        ? formatIntakeDaysPerWeek(review.days_per_week)
+        : formatIntakeDaysPerWeek(str(intake?.sessions_per_week)) ||
+          formatIntakeDaysPerWeek(str(onboarding.days_per_week)),
     sessionLength: sessionLength ?? null,
     age: body.age,
     height: body.height,
@@ -208,13 +234,17 @@ export function deriveClientContext(
       ...(review?.avoid_exercises ?? []).map(prettify),
     ]),
     weakPoints: (review?.weak_points ?? []).map(prettify),
-    equipment: dedupeParts([...(review?.equipment ?? []).map(prettify), ...equipmentRaw.map(prettify)]),
-    trainingDays: review?.training_day_names?.length ? review.training_day_names : toList(extra.training_days),
+    equipment: dedupeParts([
+      ...(review?.equipment ?? []).map((item) => formatIntakeEquipment(item)),
+      ...equipmentRaw.map(formatIntakeEquipment),
+    ]),
+    trainingDays: review?.training_day_names?.length
+      ? review.training_day_names
+      : toList(extra.training_days).map(formatIntakeTrainingDay),
     goalDetail: str(review?.goal_detail) || str(intake?.motivation) || str(extra.goal_detail),
     cardioPreference: review?.cardio_preference ? prettify(review.cardio_preference) : null,
-    nutritionPhase:
-      (review?.nutrition_phase ? prettify(review.nutrition_phase) : null) || str(extra.nutrition_support),
-    preferredSplit: str(onboarding.training_split),
+    nutritionPhase: nutritionSupport,
+    preferredSplit: formatIntakeChoice(TRAINING_SPLIT_LABELS, str(onboarding.training_split)),
     notes: dedupeParts([
       ...(review?.coach_notes ?? []),
       str(extra.extra_notes),
@@ -406,12 +436,23 @@ export function getExerciseConflictWarning(
   return null;
 }
 
-function FactPill({ label, value }: { label: string; value: string }) {
+function ContextFact({ label, value }: { label: string; value: string }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-border-soft bg-surface-muted px-3 py-1.5 text-[12.5px]">
-      <span className="text-text-muted">{label}</span>
-      <span className="font-semibold text-text-primary">{value}</span>
-    </span>
+    <div className="flex items-start justify-between gap-4 py-2.5">
+      <span className="shrink-0 text-[12px] text-text-muted">{label}</span>
+      <span className="text-right text-[13px] font-medium leading-snug text-text-primary">{value}</span>
+    </div>
+  );
+}
+
+function ContextFactGrid({ facts }: { facts: { label: string; value: string }[] }) {
+  if (!facts.length) return null;
+  return (
+    <div className="divide-y divide-border-soft rounded-[10px] border border-border-soft bg-bg px-3">
+      {facts.map((fact) => (
+        <ContextFact key={fact.label} label={fact.label} value={fact.value} />
+      ))}
+    </div>
   );
 }
 
@@ -421,7 +462,7 @@ function Chip({ children, tone = "default" }: { children: ReactNode; tone?: "def
       ? "border-red-500/30 bg-red-500/10 text-red-200/90"
       : "border-border-soft bg-surface-muted text-text-secondary";
   return (
-    <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[12px] font-medium ${toneClass}`}>
+    <span className={`inline-flex items-center rounded-[8px] border px-2.5 py-1 text-[12px] ${toneClass}`}>
       {children}
     </span>
   );
@@ -490,6 +531,21 @@ export function ClientContextPanel({
   className?: string;
 }) {
   const ctx = useMemo(() => deriveClientContext(deep, review), [deep, review]);
+  const profileFacts = useMemo(() => {
+    if (!ctx) return [];
+    return [
+      ctx.goal ? { label: "Goal", value: ctx.goal } : null,
+      ctx.experience ? { label: "Experience", value: ctx.experience } : null,
+      ctx.daysPerWeek ? { label: "Frequency", value: ctx.daysPerWeek } : null,
+      ctx.sessionLength ? { label: "Session", value: ctx.sessionLength } : null,
+      ctx.age ? { label: "Age", value: ctx.age } : null,
+      ctx.height ? { label: "Height", value: ctx.height } : null,
+      ctx.weight ? { label: "Weight", value: ctx.weight } : null,
+      ctx.preferredSplit ? { label: "Split", value: ctx.preferredSplit } : null,
+      ctx.nutritionPhase ? { label: "Nutrition", value: ctx.nutritionPhase } : null,
+      ctx.cardioPreference ? { label: "Cardio", value: ctx.cardioPreference } : null,
+    ].filter((row): row is { label: string; value: string } => Boolean(row));
+  }, [ctx]);
 
   if (loading) {
     return (
@@ -512,16 +568,7 @@ export function ClientContextPanel({
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-1.5">
-        {ctx.goal ? <FactPill label="Goal" value={ctx.goal} /> : null}
-        {ctx.experience ? <FactPill label="Exp" value={ctx.experience} /> : null}
-        {ctx.daysPerWeek ? <FactPill label="Days" value={`${ctx.daysPerWeek}/wk`} /> : null}
-        {ctx.sessionLength ? <FactPill label="Session" value={ctx.sessionLength} /> : null}
-        {ctx.age ? <FactPill label="Age" value={ctx.age} /> : null}
-        {ctx.height ? <FactPill label="Height" value={ctx.height} /> : null}
-        {ctx.weight ? <FactPill label="Weight" value={ctx.weight} /> : null}
-        {ctx.preferredSplit ? <FactPill label="Split" value={ctx.preferredSplit} /> : null}
-      </div>
+      <ContextFactGrid facts={profileFacts} />
 
       <ChipGroup label="Equipment" items={ctx.equipment} />
 
@@ -537,13 +584,6 @@ export function ClientContextPanel({
       <ChipGroup label="Avoid" items={ctx.avoidExercises} tone="avoid" />
       <ChipGroup label="Weak points" items={ctx.weakPoints} />
       <ChipGroup label="Training days" items={ctx.trainingDays} />
-
-      {ctx.cardioPreference || ctx.nutritionPhase ? (
-        <div className="flex flex-wrap gap-1.5">
-          {ctx.cardioPreference ? <FactPill label="Cardio" value={ctx.cardioPreference} /> : null}
-          {ctx.nutritionPhase ? <FactPill label="Nutrition" value={ctx.nutritionPhase} /> : null}
-        </div>
-      ) : null}
 
       {ctx.goalDetail ? (
         <div className="rounded-[12px] border border-border-soft bg-bg px-3 py-2.5">
