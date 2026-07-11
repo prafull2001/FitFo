@@ -14,7 +14,9 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   Check,
+  ImagePlus,
   Loader2,
+  MessageSquareText,
   Mic,
   RotateCcw,
   Sparkles,
@@ -23,12 +25,14 @@ import {
 } from "lucide-react";
 
 import {
+  importProgramFromPhotos,
   previewNutritionAiEdit,
   previewProgramAiEdit,
   type ClientDeepDive,
   type NutritionAiEditPreview,
   type PlanReviewClientContext,
   type ProgramAiEditPreview,
+  type ProgramMessageNote,
   type ProgramWeek,
 } from "@/lib/coachingApi";
 import {
@@ -43,6 +47,10 @@ import {
   PAIN_FLAG_LABELS,
   TRAINING_SPLIT_LABELS,
 } from "@/lib/clientIntakeDisplay";
+import { groupProgramMessageNotes } from "@/lib/programMessageNotes";
+
+const IMPORT_ACCEPT = "image/png,image/jpeg,image/webp,image/heic,application/pdf";
+const IMPORT_MAX_FILES = 12;
 
 const panelCard = "rounded-3xl border border-border-soft bg-surface p-6 sm:p-7";
 const fieldInput =
@@ -608,6 +616,99 @@ export function ClientContextPanel({
   );
 }
 
+// ── Program message notes ────────────────────────────────────────────────────
+
+/**
+ * Passive reminder card of what the client asked for in chat since the coach
+ * last built their program (e.g. "Wants PPLPPL", "Rest day Saturday"). Clicking
+ * a note jumps to the source message. Renders nothing when there are no asks.
+ */
+export function ProgramMessageNotes({
+  notes,
+  loading,
+  onOpenMessage,
+  className,
+}: {
+  notes: ProgramMessageNote[];
+  loading?: boolean;
+  onOpenMessage?: (messageId: string) => void;
+  className?: string;
+}) {
+  const grouped = useMemo(() => groupProgramMessageNotes(notes), [notes]);
+
+  if (loading) {
+    return (
+      <div
+        className={`rounded-3xl border border-primary/25 bg-primary/[0.06] p-5 ${className ?? ""}`}
+      >
+        <div className="flex items-center gap-2 text-[13px] text-text-muted">
+          <Loader2 className="animate-spin text-primary" size={15} /> Checking recent messages…
+        </div>
+      </div>
+    );
+  }
+
+  if (!notes.length) return null;
+
+  return (
+    <div
+      className={`rounded-3xl border border-primary/25 bg-primary/[0.06] p-5 space-y-3 ${className ?? ""}`}
+    >
+      <div className="flex items-center gap-2">
+        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary/15 text-primary-bright">
+          <MessageSquareText size={15} />
+        </span>
+        <div>
+          <h3 className="text-[13px] font-bold uppercase tracking-[0.1em] text-primary">
+            From recent messages
+          </h3>
+          <p className="text-[11.5px] text-text-muted">What they&apos;ve asked for since your last build</p>
+        </div>
+      </div>
+
+      <div className="space-y-2.5">
+        {grouped.map((group) => (
+          <div key={group.category} className="space-y-1.5">
+            <span className="text-[10.5px] font-semibold uppercase tracking-wide text-text-muted">
+              {group.label}
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {group.items.map((note, i) => {
+                const linkable = Boolean(note.source_message_id && onOpenMessage);
+                const chip = (
+                  <span className="text-[12.5px] font-medium text-text-primary">{note.text}</span>
+                );
+                if (!linkable) {
+                  return (
+                    <span
+                      key={`${group.category}-${i}`}
+                      className="inline-flex items-center rounded-full border border-border-soft bg-surface px-2.5 py-1"
+                      title={note.source_excerpt ?? undefined}
+                    >
+                      {chip}
+                    </span>
+                  );
+                }
+                return (
+                  <button
+                    key={`${group.category}-${i}`}
+                    type="button"
+                    onClick={() => onOpenMessage!(note.source_message_id!)}
+                    title={note.source_excerpt ?? "View message"}
+                    className="inline-flex items-center rounded-full border border-primary/30 bg-surface px-2.5 py-1 transition hover:border-primary hover:bg-primary/10"
+                  >
+                    {chip}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // ── Diff preview ────────────────────────────────────────────────────────────
 
 export function ProgramDiffPreview({ preview }: { preview: ProgramAiEditPreview }) {
@@ -714,10 +815,22 @@ export function AiProgramEditBox({
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<ProgramAiEditPreview | null>(null);
   const [listening, setListening] = useState(false);
+  const [photos, setPhotos] = useState<File[]>([]);
 
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const baseTextRef = useRef("");
   const speechSupported = useMemo(() => getSpeechRecognition() !== null, []);
+
+  const addPhotos = (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setError(null);
+    setPhotos((prev) => [...prev, ...Array.from(files)].slice(0, IMPORT_MAX_FILES));
+  };
+
+  const removePhoto = (idx: number) => {
+    setPhotos((prev) => prev.filter((_, i) => i !== idx));
+  };
 
   useEffect(() => {
     return () => {
@@ -755,21 +868,35 @@ export function AiProgramEditBox({
     }
   };
 
+  const canPreview = instruction.trim().length > 0 || photos.length > 0;
+
   const runPreview = async () => {
-    if (loading || !instruction.trim()) return;
+    if (loading || !canPreview) return;
     if (listening) recognitionRef.current?.stop();
     setLoading(true);
     setError(null);
     try {
-      const result = await previewProgramAiEdit({
-        program_id: source.programId,
-        plan_review_job_id: source.planReviewJobId,
-        client_id: source.clientId ?? undefined,
-        weeks: source.programId || source.planReviewJobId ? undefined : source.weeks,
-        instruction: instruction.trim(),
-        apply_scope: applyScope,
-        equipment: source.equipment,
-      });
+      const result =
+        photos.length > 0
+          ? await importProgramFromPhotos({
+              files: photos,
+              instruction: instruction.trim() || undefined,
+              programId: source.programId,
+              planReviewJobId: source.planReviewJobId,
+              clientId: source.clientId ?? undefined,
+              weeks: source.programId || source.planReviewJobId ? undefined : source.weeks,
+              applyScope,
+              equipment: source.equipment,
+            })
+          : await previewProgramAiEdit({
+              program_id: source.programId,
+              plan_review_job_id: source.planReviewJobId,
+              client_id: source.clientId ?? undefined,
+              weeks: source.programId || source.planReviewJobId ? undefined : source.weeks,
+              instruction: instruction.trim(),
+              apply_scope: applyScope,
+              equipment: source.equipment,
+            });
       setPreview(result);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't preview those changes. Try again.");
@@ -783,6 +910,7 @@ export function AiProgramEditBox({
     onApply(preview.proposed_weeks);
     setPreview(null);
     setInstruction("");
+    setPhotos([]);
   };
 
   return (
@@ -794,7 +922,7 @@ export function AiProgramEditBox({
         <div>
           <h3 className="text-[15px] font-semibold text-text-primary">Edit with FitFo</h3>
           <p className="text-[12px] text-text-muted">
-            Describe the change in plain English — it only touches what you ask for.
+            Describe the change in plain English, or upload photos of a plan to import it.
             {loading ? " This can take up to a minute." : ""}
           </p>
         </div>
@@ -815,6 +943,7 @@ export function AiProgramEditBox({
               onClick={() => {
                 setPreview(null);
                 setInstruction("");
+                setPhotos([]);
               }}
               className={ghostBtn}
             >
@@ -828,7 +957,11 @@ export function AiProgramEditBox({
             <textarea
               value={instruction}
               onChange={(e) => setInstruction(e.target.value)}
-              placeholder="Ask FitFo to change this program… e.g. “Have him squat twice a week — one heavy day at 3-5 reps and one lighter recovery day at 12-15 — and add hip hinges 3x a week.”"
+              placeholder={
+                photos.length > 0
+                  ? "Optional: how should FitFo apply these photos? e.g. “only import the push day” — leave blank to import the whole plan."
+                  : "Ask FitFo to change this program… e.g. “Have him squat twice a week — one heavy day at 3-5 reps and one lighter recovery day at 12-15 — and add hip hinges 3x a week.”"
+              }
               rows={4}
               className={`${fieldInput} w-full resize-none pr-12`}
             />
@@ -848,6 +981,40 @@ export function AiProgramEditBox({
             ) : null}
           </div>
 
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={IMPORT_ACCEPT}
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              addPhotos(e.target.files);
+              e.target.value = "";
+            }}
+          />
+
+          {photos.length > 0 ? (
+            <div className="flex flex-wrap gap-2">
+              {photos.map((file, i) => (
+                <span
+                  key={`${file.name}-${i}`}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border-soft bg-surface-muted px-3 py-1.5 text-[12px] text-text-secondary"
+                >
+                  <ImagePlus size={13} className="shrink-0 text-primary-bright" />
+                  <span className="max-w-[140px] truncate">{file.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => removePhoto(i)}
+                    aria-label={`Remove ${file.name}`}
+                    className="text-text-muted hover:text-text-primary"
+                  >
+                    <X size={13} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : null}
+
           {error ? (
             <div className="flex items-center gap-2 rounded-[12px] border border-red-500/30 bg-red-500/10 px-3 py-2.5 text-sm text-red-300">
               <span className="shrink-0 text-red-400">!</span>
@@ -856,22 +1023,28 @@ export function AiProgramEditBox({
           ) : null}
 
           <div className="flex items-center justify-between gap-3">
-            <span className="text-[12px] text-text-muted">
-              {listening ? "Listening…" : "Preview before anything is saved."}
-            </span>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={loading || photos.length >= IMPORT_MAX_FILES}
+              className={ghostBtn}
+            >
+              <ImagePlus size={15} /> {photos.length > 0 ? "Add more" : "Upload photos"}
+            </button>
             <button
               type="button"
               onClick={() => void runPreview()}
-              disabled={loading || !instruction.trim()}
+              disabled={loading || !canPreview}
               className={primaryBtn}
             >
               {loading ? (
                 <>
-                  <Loader2 size={16} className="animate-spin" /> Previewing…
+                  <Loader2 size={16} className="animate-spin" />{" "}
+                  {photos.length > 0 ? "Importing…" : "Previewing…"}
                 </>
               ) : (
                 <>
-                  <Sparkles size={16} /> Preview changes
+                  <Sparkles size={16} /> {photos.length > 0 ? "Import plan" : "Preview changes"}
                 </>
               )}
             </button>

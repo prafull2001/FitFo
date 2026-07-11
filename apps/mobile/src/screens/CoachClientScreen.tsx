@@ -16,6 +16,7 @@ import {
   buildClientIntakeSummary,
   collectIntakePhotos,
 } from "../lib/coachIntakeDisplay";
+import { buildClientVitals, type NutritionTargets } from "../lib/coachClientNutrition";
 import {
   buildClientWorkoutActivity,
   coachingSessionTitle,
@@ -183,7 +184,11 @@ export function CoachClientScreen({
           <>
             <RecentWorkoutsPanel data={data} onViewAll={() => setTab("logs")} theme={theme} />
             {tab === "intake" ? (
-              <IntakeTab data={data} theme={theme} />
+              <IntakeTab
+                data={data}
+                theme={theme}
+                weightTodayLbs={client.weight_today?.weight_lbs ?? null}
+              />
             ) : tab === "about" ? (
               <AboutTab data={data} theme={theme} />
             ) : tab === "program" ? (
@@ -207,17 +212,30 @@ export function CoachClientScreen({
 }
 
 // ── Intake ───────────────────────────────────────────────────────────────
-function IntakeTab({ data, theme }: { data: ClientDeepDive; theme: Theme }) {
+function IntakeTab({
+  data,
+  theme,
+  weightTodayLbs,
+}: {
+  data: ClientDeepDive;
+  theme: Theme;
+  weightTodayLbs?: number | null;
+}) {
   const styles = createStyles(theme);
   const weightTrend = data.weight.map((row) => ({
     weight_lbs: gnum(row, "weight_lbs"),
   }));
   const summary = buildClientIntakeSummary(data.intake, data.mobile, weightTrend);
   const photos = collectIntakePhotos(data.weekly_check_ins, data.progress_photos);
+  const vitals = useMemo(
+    () => buildClientVitals(data, weightTodayLbs ?? null),
+    [data, weightTodayLbs],
+  );
 
   if (!summary.hasIntake && photos.length === 0) {
     return (
       <View style={styles.tabBody}>
+        <VitalsPanel vitals={vitals} theme={theme} />
         <Card theme={theme}>
           <Text style={styles.emptyIntakeTitle}>No intake yet</Text>
           <Text style={styles.emptyIntakeBody}>
@@ -241,6 +259,8 @@ function IntakeTab({ data, theme }: { data: ClientDeepDive; theme: Theme }) {
 
   return (
     <View style={styles.tabBody}>
+      <VitalsPanel vitals={vitals} theme={theme} />
+
       <Text translate={false} style={styles.intakeEyebrow}>
         CLIENT INTAKE
       </Text>
@@ -642,6 +662,141 @@ function CheckinsTab({
   );
 }
 
+// ── Vitals + nutrition targets ─────────────────────────────────────────────
+function VitalsPanel({
+  vitals,
+  theme,
+}: {
+  vitals: ReturnType<typeof buildClientVitals>;
+  theme: Theme;
+}) {
+  const styles = createStyles(theme);
+  return (
+    <View style={styles.vitalsWrap}>
+      <View style={styles.vitalRow}>
+        <VitalTile label="Age" value={vitals.age} theme={theme} />
+        <VitalTile label="Height" value={vitals.height} theme={theme} />
+        <VitalTile label="Weight" value={vitals.weight} theme={theme} />
+      </View>
+      <NutritionCard targets={vitals.targets} theme={theme} />
+    </View>
+  );
+}
+
+function VitalTile({
+  label,
+  value,
+  theme,
+}: {
+  label: string;
+  value: string | null;
+  theme: Theme;
+}) {
+  const styles = createStyles(theme);
+  const has = Boolean(value);
+  return (
+    <View style={[styles.vitalTile, has ? styles.vitalTileFilled : null]}>
+      <Text translate={false} style={styles.vitalLabel}>
+        {label.toUpperCase()}
+      </Text>
+      <Text style={[styles.vitalValue, has ? null : styles.vitalValueEmpty]}>{value || "—"}</Text>
+    </View>
+  );
+}
+
+const MACRO_LABEL = { protein: "Protein", carbs: "Carbs", fat: "Fat" } as const;
+
+function MacroRow({
+  kind,
+  grams,
+  kcal,
+  maintenance,
+  theme,
+}: {
+  kind: keyof typeof MACRO_LABEL;
+  grams: number;
+  kcal: number;
+  maintenance: number;
+  theme: Theme;
+}) {
+  const styles = createStyles(theme);
+  const barColor =
+    kind === "protein" ? theme.colors.primary : kind === "carbs" ? "#38bdf8" : "#fbbf24";
+  const pct = maintenance > 0 ? Math.min(100, Math.round((kcal / maintenance) * 100)) : 0;
+  return (
+    <View style={styles.macroRow}>
+      <View style={styles.macroTop}>
+        <Text style={styles.macroLabel}>{MACRO_LABEL[kind]}</Text>
+        <Text style={styles.macroGrams}>{grams}g</Text>
+      </View>
+      <View style={styles.macroTrack}>
+        <View style={[styles.macroFill, { backgroundColor: barColor, width: `${pct}%` }]} />
+      </View>
+    </View>
+  );
+}
+
+function NutritionCard({ targets, theme }: { targets: NutritionTargets | null; theme: Theme }) {
+  const styles = createStyles(theme);
+  if (!targets) {
+    return (
+      <View style={styles.nutritionEmpty}>
+        <Text translate={false} style={styles.nutritionEmptyTitle}>
+          MAINTENANCE & MACROS
+        </Text>
+        <Text style={styles.nutritionEmptyBody}>Add age & height to calculate targets.</Text>
+      </View>
+    );
+  }
+
+  const days = targets.daysPerWeek;
+  const basis = [
+    "Mifflin-St Jeor",
+    days ? `${days} day${days === 1 ? "" : "s"}/wk` : null,
+    targets.sexKnown ? null : "sex est.",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  return (
+    <View style={styles.nutritionCard}>
+      <View style={styles.nutritionHead}>
+        <Text translate={false} style={styles.nutritionEyebrow}>
+          MAINTENANCE
+        </Text>
+        <Text style={styles.nutritionValue}>
+          {targets.maintenance.toLocaleString()}
+          <Text style={styles.nutritionUnit}> kcal / day</Text>
+        </Text>
+        <Text style={styles.nutritionBasis}>{basis}</Text>
+      </View>
+      <View style={styles.macroBlock}>
+        <MacroRow
+          kind="protein"
+          grams={targets.protein}
+          kcal={targets.proteinKcal}
+          maintenance={targets.maintenance}
+          theme={theme}
+        />
+        <MacroRow
+          kind="carbs"
+          grams={targets.carbs}
+          kcal={targets.carbsKcal}
+          maintenance={targets.maintenance}
+          theme={theme}
+        />
+        <MacroRow
+          kind="fat"
+          grams={targets.fat}
+          kcal={targets.fatKcal}
+          maintenance={targets.maintenance}
+          theme={theme}
+        />
+      </View>
+    </View>
+  );
+}
+
 // ── Shared bits ───────────────────────────────────────────────────────────
 type Theme = ReturnType<typeof getTheme>;
 
@@ -719,6 +874,69 @@ function createStyles(theme: Theme) {
     tabUnderlineActive: { backgroundColor: colors.primary },
     scroll: { flexGrow: 1, paddingTop: 16 },
     tabBody: { gap: 12, paddingHorizontal: 16 },
+    vitalsWrap: { gap: 10 },
+    vitalRow: { flexDirection: "row", gap: 8 },
+    vitalTile: {
+      alignItems: "center",
+      backgroundColor: colors.surfaceMuted,
+      borderColor: colors.borderSoft,
+      borderRadius: 12,
+      borderWidth: 1,
+      flex: 1,
+      gap: 2,
+      paddingVertical: 12,
+    },
+    vitalTileFilled: {
+      backgroundColor: `${colors.primary}10`,
+      borderColor: `${colors.primary}40`,
+    },
+    vitalLabel: { color: colors.textMuted, fontFamily: MONO, fontSize: 10, letterSpacing: 0.6 },
+    vitalValue: { color: colors.textPrimary, fontFamily: F.black, fontSize: 20 },
+    vitalValueEmpty: { color: colors.textMuted },
+    nutritionCard: {
+      backgroundColor: `${colors.primary}10`,
+      borderColor: `${colors.primary}40`,
+      borderRadius: 12,
+      borderWidth: 1,
+      overflow: "hidden",
+    },
+    nutritionHead: { alignItems: "center", gap: 2, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 12 },
+    nutritionEyebrow: { color: colors.primary, fontFamily: F.bold, fontSize: 10, letterSpacing: 0.8 },
+    nutritionValue: { color: colors.textPrimary, fontFamily: F.black, fontSize: 30, letterSpacing: -0.5 },
+    nutritionUnit: { color: colors.textMuted, fontFamily: F.bold, fontSize: 12 },
+    nutritionBasis: { color: colors.textMuted, fontFamily: F.medium, fontSize: 11 },
+    macroBlock: {
+      backgroundColor: colors.surface,
+      borderTopColor: `${colors.primary}22`,
+      borderTopWidth: 1,
+      gap: 10,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+    },
+    macroRow: { gap: 6 },
+    macroTop: { alignItems: "baseline", flexDirection: "row", justifyContent: "space-between" },
+    macroLabel: { color: colors.textSecondary, fontFamily: F.bold, fontSize: 12 },
+    macroGrams: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 13 },
+    macroTrack: {
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: 999,
+      height: 6,
+      overflow: "hidden",
+    },
+    macroFill: { borderRadius: 999, height: "100%" },
+    nutritionEmpty: {
+      alignItems: "center",
+      backgroundColor: colors.surfaceMuted,
+      borderColor: colors.borderSoft,
+      borderRadius: 12,
+      borderStyle: "dashed",
+      borderWidth: 1,
+      gap: 4,
+      paddingHorizontal: 16,
+      paddingVertical: 16,
+    },
+    nutritionEmptyTitle: { color: colors.textSecondary, fontFamily: F.bold, fontSize: 11, letterSpacing: 0.6 },
+    nutritionEmptyBody: { color: colors.textMuted, fontFamily: F.medium, fontSize: 12, textAlign: "center" },
     centered: { alignItems: "center", gap: 14, paddingTop: 56 },
     card: {
       backgroundColor: colors.surface,

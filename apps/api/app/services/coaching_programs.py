@@ -24,7 +24,7 @@ from app.services.coaching_db import get_coaching_supabase
 
 PROGRAM_COLS = (
     "id, coach_id, client_id, name, description, status, is_template, weeks, "
-    "assigned_at, start_date, created_at, version, metadata, parent_program_id"
+    "assigned_at, start_date, created_at, updated_at, version, metadata, parent_program_id"
 )
 
 
@@ -538,6 +538,10 @@ def update_program(program_id: str, patch: Dict[str, Any]) -> Optional[Dict[str,
         existing = get_program(program_id)
         if existing and existing.get("client_id") and not existing.get("is_template"):
             _archive_active_for_client(existing["client_id"])
+
+    # Advance updated_at on every save so "since last program update" windows
+    # (e.g. program message notes) reset once the coach builds the next program.
+    patch = {**patch, "updated_at": "now()"}
 
     res = (
         get_coaching_supabase()

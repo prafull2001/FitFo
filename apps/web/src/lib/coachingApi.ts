@@ -830,6 +830,40 @@ export function suggestClientReply(clientId: string): Promise<CoachSuggestedRepl
   );
 }
 
+export type ProgramMessageNoteCategory =
+  | "split"
+  | "schedule"
+  | "focus"
+  | "exercise_pref"
+  | "injury"
+  | "nutrition"
+  | "other";
+
+export interface ProgramMessageNote {
+  text: string;
+  category: ProgramMessageNoteCategory;
+  source_message_id: string | null;
+  source_excerpt: string | null;
+}
+
+export interface ProgramMessageNotes {
+  notes: ProgramMessageNote[];
+  generated_at: string | null;
+  stale?: boolean;
+}
+
+/**
+ * Program/nutrition asks the client made in chat since the coach last built
+ * their program (cached server-side). Powers the "From recent messages"
+ * reminder card in the program editor.
+ */
+export function getClientProgramNotes(clientId: string): Promise<ProgramMessageNotes> {
+  return request<ProgramMessageNotes>(
+    `/clients/${encodeURIComponent(clientId)}/program-notes`,
+    { auth: "coach" },
+  );
+}
+
 export interface CreatorBrainSection {
   title: string;
   summary: string;
@@ -2891,6 +2925,74 @@ export function previewProgramAiEdit(input: ProgramAiEditInput): Promise<Program
     body: input,
     timeoutMs: AI_REQUEST_TIMEOUT_MS,
   });
+}
+
+/** Import a plan from uploaded photos/PDF into the program editor. */
+export interface ProgramPhotoImportInput {
+  files: File[];
+  /** Optional plain-English note on how to apply the import (e.g. merge vs replace). */
+  instruction?: string;
+  /** Client the program targets (loads intake context + constraints). */
+  clientId?: string;
+  /** Import into a saved program by id. */
+  programId?: string;
+  /** Import into the draft behind a plan-review job. */
+  planReviewJobId?: string;
+  /** Current editor weeks, so the import can merge/diff against them. */
+  weeks?: ProgramWeek[];
+  applyScope?: string;
+  equipment?: string;
+}
+
+/**
+ * Upload photos/PDF of a training plan and get back the structured program as a
+ * preview (same shape as `previewProgramAiEdit`). Preview-only — apply
+ * `proposed_weeks` into the editor and save through the normal paths.
+ */
+export async function importProgramFromPhotos(
+  input: ProgramPhotoImportInput,
+): Promise<ProgramAiEditPreview> {
+  const token = getCoachToken();
+  const form = new FormData();
+  for (const file of input.files) form.append("files", file);
+  if (input.instruction?.trim()) form.append("instruction", input.instruction.trim());
+  if (input.clientId) form.append("client_id", input.clientId);
+  if (input.programId) form.append("program_id", input.programId);
+  if (input.planReviewJobId) form.append("plan_review_job_id", input.planReviewJobId);
+  if (input.weeks) form.append("weeks", JSON.stringify(input.weeks));
+  if (input.applyScope) form.append("apply_scope", input.applyScope);
+  if (input.equipment) form.append("equipment", input.equipment);
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AI_REQUEST_TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await fetch(coachingRequestUrl(`/programs/ai-edit/import`), {
+      method: "POST",
+      credentials: "include",
+      headers: token ? { "X-Coach-Token": token } : {},
+      body: form,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    clearTimeout(timer);
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new CoachingApiError(504, "The import timed out. Try fewer or smaller photos.");
+    }
+    throw new CoachingApiError(0, "Network error. Check your connection and try again.");
+  }
+  clearTimeout(timer);
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let message = `HTTP ${res.status}`;
+    try {
+      message = JSON.parse(text).detail || message;
+    } catch {
+      if (text) message = text;
+    }
+    throw new CoachingApiError(res.status, message);
+  }
+  return (await res.json()) as ProgramAiEditPreview;
 }
 
 export interface PlanReviewCard {

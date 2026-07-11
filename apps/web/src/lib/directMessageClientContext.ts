@@ -206,6 +206,160 @@ export function buildDirectMessageProfileSummary(
   };
 }
 
+// ─── Maintenance calories & macro targets ──────────────────────────────────
+// Mirrors the backend Mifflin-St Jeor math in
+// apps/api/app/services/coaching_nutrition.py so the coach sees a consistent
+// number, then applies the coach's own macro split (1 g/lb protein,
+// 0.3 g/lb fat, remaining calories as carbs).
+
+const LB_PER_KG = 2.205;
+const INCH_TO_CM = 2.54;
+const CAL_PER_G = { protein: 4, carbs: 4, fat: 9 } as const;
+const SEX_TERM = { male: 5, female: -161 } as const;
+const SEX_TERM_UNKNOWN = -78;
+const PROTEIN_G_PER_LB = 1.0;
+const FAT_G_PER_LB = 0.3;
+
+function toNumber(value: unknown): number | null {
+  if (value == null || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function roundTo25(value: number): number {
+  return Math.round(value / 25) * 25;
+}
+
+/** TDEE activity multiplier from weekly training frequency (backend parity). */
+export function activityMultiplier(daysPerWeek: number | null): number {
+  const days = daysPerWeek ?? 3;
+  if (days >= 6) return 1.65;
+  if (days === 5) return 1.55;
+  if (days === 4) return 1.45;
+  if (days === 3) return 1.375;
+  return 1.3;
+}
+
+export function numericWeightLbs(
+  deep: ClientDeepDive | null,
+  cohort: CohortClient | null,
+): number | null {
+  const today = cohort?.weight_today?.weight_lbs;
+  if (today != null && Number.isFinite(today) && today > 0) return today;
+  const bodyData = deep?.intake?.extra?.body_data;
+  const fromIntake = toNumber(bodyData?.weight_lbs);
+  if (fromIntake != null) return fromIntake;
+  const trend = deep?.weight?.filter((w) => w.weight_lbs != null) ?? [];
+  const last = trend.length ? trend[trend.length - 1]?.weight_lbs : null;
+  if (last != null && Number.isFinite(last) && last > 0) return last;
+  return toNumber(deep?.mobile?.onboarding?.weight_lbs);
+}
+
+export function numericHeightInches(deep: ClientDeepDive | null): number | null {
+  return (
+    toNumber(deep?.intake?.extra?.body_data?.height_inches) ??
+    toNumber(deep?.mobile?.onboarding?.height_inches)
+  );
+}
+
+export function numericAge(deep: ClientDeepDive | null): number | null {
+  return (
+    toNumber(deep?.intake?.extra?.body_data?.age) ??
+    toNumber(deep?.mobile?.onboarding?.age)
+  );
+}
+
+export function clientSex(deep: ClientDeepDive | null): "male" | "female" | null {
+  const raw = String(deep?.mobile?.onboarding?.sex ?? "").trim().toLowerCase();
+  if (raw === "male" || raw === "female") return raw;
+  return null;
+}
+
+export function numericDaysPerWeek(
+  deep: ClientDeepDive | null,
+  summaryDaysPerWeek: string | null,
+): number | null {
+  const fromMobile = toNumber(deep?.mobile?.onboarding?.days_per_week);
+  if (fromMobile != null) return Math.round(fromMobile);
+  const fromSessions = toNumber(deep?.intake?.sessions_per_week);
+  if (fromSessions != null) return Math.round(fromSessions);
+  const parsed = summaryDaysPerWeek ? Number.parseInt(summaryDaysPerWeek, 10) : NaN;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+export type NutritionTargets = {
+  bmr: number;
+  maintenance: number;
+  activityMult: number;
+  daysPerWeek: number | null;
+  sexKnown: boolean;
+  protein: number;
+  fat: number;
+  carbs: number;
+  proteinKcal: number;
+  fatKcal: number;
+  carbsKcal: number;
+};
+
+/**
+ * Estimate maintenance calories (Mifflin-St Jeor × activity) and a macro split
+ * anchored at maintenance. Returns null when weight, height, or age is missing.
+ */
+export function computeNutritionTargets(input: {
+  weightLbs: number | null;
+  heightInches: number | null;
+  age: number | null;
+  sex: "male" | "female" | null;
+  daysPerWeek: number | null;
+}): NutritionTargets | null {
+  const { weightLbs, heightInches, age, sex, daysPerWeek } = input;
+  if (!weightLbs || !heightInches || !age) return null;
+
+  const weightKg = weightLbs / LB_PER_KG;
+  const heightCm = heightInches * INCH_TO_CM;
+  const sexTerm = sex ? SEX_TERM[sex] : SEX_TERM_UNKNOWN;
+  const bmr = 10 * weightKg + 6.25 * heightCm - 5 * age + sexTerm;
+
+  const activityMult = activityMultiplier(daysPerWeek);
+  const maintenance = roundTo25(bmr * activityMult);
+
+  const protein = Math.round(weightLbs * PROTEIN_G_PER_LB);
+  const fat = Math.round(weightLbs * FAT_G_PER_LB);
+  const proteinKcal = protein * CAL_PER_G.protein;
+  const fatKcal = fat * CAL_PER_G.fat;
+  const carbs = Math.max(0, Math.round((maintenance - proteinKcal - fatKcal) / CAL_PER_G.carbs));
+  const carbsKcal = carbs * CAL_PER_G.carbs;
+
+  return {
+    bmr: Math.round(bmr),
+    maintenance,
+    activityMult,
+    daysPerWeek,
+    sexKnown: sex != null,
+    protein,
+    fat,
+    carbs,
+    proteinKcal,
+    fatKcal,
+    carbsKcal,
+  };
+}
+
+/** Convenience: resolve inputs from the deep-dive payload and compute targets. */
+export function buildDmNutritionTargets(
+  deep: ClientDeepDive | null,
+  cohort: CohortClient | null,
+  summaryDaysPerWeek: string | null,
+): NutritionTargets | null {
+  return computeNutritionTargets({
+    weightLbs: numericWeightLbs(deep, cohort),
+    heightInches: numericHeightInches(deep),
+    age: numericAge(deep),
+    sex: clientSex(deep),
+    daysPerWeek: numericDaysPerWeek(deep, summaryDaysPerWeek),
+  });
+}
+
 export function fmtMessageTime(iso: string | null): string {
   if (!iso) return "";
   const d = new Date(iso);

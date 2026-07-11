@@ -51,6 +51,7 @@ import {
   getClientDeepDive,
   getCohort,
   getProgramLibrary,
+  importProgramFromPhotos,
   listPlanReviews,
   regeneratePlanReview,
   savePlanReview,
@@ -64,6 +65,7 @@ import {
     type ProgramWeek,
 } from "../../lib/coachApi";
 import { ClientContextPanel, ProgramAiEditBox, ProgramLogicPanel } from "../../components/coaching/ProgramAiEditBox";
+import { pickProgramPlanPhotos } from "../../lib/pickProgramPlanPhotos";
 
 type Theme = ReturnType<typeof getTheme>;
 
@@ -95,6 +97,7 @@ export function CoachProgramsScreen({
   const [activeWeek, setActiveWeek] = useState(0);
   const [genWarnings, setGenWarnings] = useState<string[]>([]);
   const [generating, setGenerating] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [bulkResult, setBulkResult] = useState<BulkAssignResult | null>(null);
@@ -252,6 +255,34 @@ export function CoachProgramsScreen({
       setError(err instanceof CoachApiError ? err.message : "Couldn't generate the program. Try again.");
     } finally {
       setGenerating(false);
+    }
+  };
+
+  // Start a brand-new program by importing photos/PDF of an existing plan.
+  const importFromPhotos = async () => {
+    if (importing) return;
+    const picked = await pickProgramPlanPhotos();
+    if (!picked?.length) return;
+    setImporting(true);
+    setError(null);
+    setGenWarnings([]);
+    setReviewingJobId(null);
+    try {
+      const result = await importProgramFromPhotos(session.token, { files: picked });
+      setDraft({
+        id: null,
+        name: "Imported Program",
+        description: "",
+        weeks: programToDraftWeeks(result.proposed_weeks),
+      });
+      setGenWarnings(result.warnings ?? []);
+      setActiveWeek(0);
+      setShowScratch(true);
+      setStep("build");
+    } catch (err) {
+      setError(err instanceof CoachApiError ? err.message : "Couldn't import that plan. Try clearer photos.");
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -488,6 +519,24 @@ export function CoachProgramsScreen({
               >
                 <Ionicons color={theme.colors.textPrimary} name="add" size={18} />
                 <Text style={styles.scratchBtnText}>Build from scratch</Text>
+              </Pressable>
+              <Pressable
+                disabled={importing}
+                onPress={() => void importFromPhotos()}
+                style={({ pressed }) => [
+                  styles.scratchBtn,
+                  pressed ? styles.pressed : null,
+                  importing ? styles.pressed : null,
+                ]}
+              >
+                {importing ? (
+                  <ActivityIndicator color={theme.colors.textPrimary} size="small" />
+                ) : (
+                  <Ionicons color={theme.colors.textPrimary} name="image-outline" size={18} />
+                )}
+                <Text style={styles.scratchBtnText}>
+                  {importing ? "Importing…" : "Import from photos"}
+                </Text>
               </Pressable>
             </View>
           </View>
@@ -1705,6 +1754,7 @@ function createStyles(theme: Theme) {
     scratchBtnWrap: {
       borderTopColor: colors.borderSoft,
       borderTopWidth: StyleSheet.hairlineWidth,
+      gap: 10,
       paddingTop: 20,
     },
     scratchBtn: {
