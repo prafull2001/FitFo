@@ -9,6 +9,7 @@ from app.services.coaching_cohort import (
     _is_jacob_nuno_coach,
     _launch_stats_for_leads,
     _merge_jacob_nuno_2on1_leads,
+    coach_can_access_client,
 )
 
 
@@ -101,6 +102,36 @@ class TestLaunchStats(unittest.TestCase):
         self.assertEqual(stats["total"], 2)
         self.assertEqual(stats["joined"], 1)
         self.assertEqual(stats["in_conversation"], 1)
+
+
+class TestCoachCanAccessClient(unittest.TestCase):
+    def test_jacob_can_access_nuno_client(self) -> None:
+        coach = {"id": "jacob-id", "handle": "jacob", "email": "jacob@fitfo.app"}
+        with patch(
+            "app.services.coaching_cohort.get_coaching_supabase",
+            return_value=object(),
+        ), patch(
+            "app.services.coaching_cohort._jacob_nuno_coach_ids",
+            return_value=frozenset({"jacob-id", "nuno-id"}),
+        ), patch(
+            "app.services.coaching_cohort._safe_rows",
+            return_value=[{"id": "client-on-nuno"}],
+        ):
+            self.assertTrue(coach_can_access_client(coach, "client-on-nuno"))
+
+    def test_unrelated_coach_denied(self) -> None:
+        coach = {"id": "other-id", "handle": "solo", "email": "solo@example.com"}
+        with patch(
+            "app.services.coaching_cohort.get_coaching_supabase",
+            return_value=object(),
+        ), patch(
+            "app.services.coaching_cohort._jacob_nuno_coach_ids",
+            return_value=frozenset({"jacob-id", "nuno-id"}),
+        ), patch(
+            "app.services.coaching_cohort._safe_rows",
+            return_value=[],
+        ):
+            self.assertFalse(coach_can_access_client(coach, "client-on-nuno"))
 
 
 if __name__ == "__main__":

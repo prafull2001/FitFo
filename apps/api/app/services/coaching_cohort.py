@@ -1420,6 +1420,22 @@ def get_cohort_overview(
     }
 
 
+def coach_can_access_client(coach: Dict[str, Any], client_id: str) -> bool:
+    """True when this coach may read or edit client-scoped coaching data."""
+    supa = get_coaching_supabase()
+    jn_ids = _jacob_nuno_coach_ids() if _is_jacob_nuno_coach(coach) else frozenset()
+
+    def client_query():
+        query = supa.table("coaching_clients").select("id").eq("id", client_id)
+        if jn_ids:
+            query = query.in_("coach_id", list(jn_ids))
+        else:
+            query = query.eq("coach_id", coach["id"])
+        return query.limit(1).execute()
+
+    return bool(_safe_rows(client_query))
+
+
 def get_client_deep_dive(coach: Dict[str, Any], client_id: str) -> Optional[Dict[str, Any]]:
     """One client's coach-scoped snapshot. Returns None if not found."""
     supa = get_coaching_supabase()

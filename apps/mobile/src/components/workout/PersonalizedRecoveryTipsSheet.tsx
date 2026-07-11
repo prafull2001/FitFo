@@ -37,21 +37,6 @@ function tipIcon(category: RecoveryTipCategory): keyof typeof Ionicons.glyphMap 
   }
 }
 
-function tipCategoryLabel(category: RecoveryTipCategory): string {
-  switch (category) {
-    case "stretch":
-      return "Stretch";
-    case "nutrition":
-      return "Nutrition";
-    case "hydrate":
-      return "Hydrate";
-    case "sleep":
-      return "Sleep";
-    case "mobility":
-      return "Mobility";
-  }
-}
-
 function RecoveryTipRow({
   tip,
   themeMode,
@@ -65,10 +50,9 @@ function RecoveryTipRow({
   return (
     <View style={styles.tipRow}>
       <View style={styles.iconWrap}>
-        <Ionicons color={theme.colors.primary} name={tipIcon(tip.category)} size={18} />
+        <Ionicons color={theme.colors.primary} name={tipIcon(tip.category)} size={16} />
       </View>
       <View style={styles.tipCopy}>
-        <Text style={styles.tipCategory}>{tipCategoryLabel(tip.category)}</Text>
         <Text style={styles.tipTitle}>{tip.title}</Text>
         <Text style={styles.tipBody}>{tip.body}</Text>
       </View>
@@ -88,7 +72,7 @@ export function PersonalizedRecoveryTipsSheet({
   const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
-  const sheetHeight = Math.round(windowHeight * 0.92);
+  const sheetMaxHeight = windowHeight * 0.92;
   const proPitch = getProPitch("recovery_tips");
 
   if (!plan) {
@@ -97,33 +81,32 @@ export function PersonalizedRecoveryTipsSheet({
 
   return (
     <Modal animationType="slide" onRequestClose={onClose} transparent visible={visible}>
-      <Pressable accessibilityRole="button" onPress={onClose} style={styles.backdrop}>
-        <View style={[styles.sheet, { height: sheetHeight }]}>
-          <View style={styles.header}>
-            <View style={styles.headerCopy}>
-              <View style={styles.eyebrowRow}>
-                <Text style={styles.eyebrow}>RECOVERY TIPS</Text>
-                {!isPro ? <ProBadge themeMode={themeMode} /> : null}
-              </View>
-              <Text style={styles.title}>{plan.headline}</Text>
-            </View>
-            <Pressable accessibilityLabel="Close recovery tips" hitSlop={8} onPress={onClose}>
-              <Ionicons color={theme.colors.textMuted} name="close" size={22} />
-            </Pressable>
-          </View>
-
-          <Text style={styles.subtitle}>{plan.summary}</Text>
-
+      <View style={styles.backdrop}>
+        <Pressable accessibilityRole="button" onPress={onClose} style={StyleSheet.absoluteFill} />
+        <View style={[styles.sheet, { maxHeight: sheetMaxHeight }]}>
           <ScrollView
             bounces
             contentContainerStyle={[
               styles.scrollContent,
-              { paddingBottom: Math.max(insets.bottom, 16) },
+              { paddingBottom: Math.max(insets.bottom, 16) + 8 },
             ]}
-            nestedScrollEnabled
             showsVerticalScrollIndicator={false}
-            style={styles.scroll}
           >
+            <View style={styles.header}>
+              <View style={styles.headerCopy}>
+                <View style={styles.eyebrowRow}>
+                  <Text style={styles.eyebrow}>Recovery tips</Text>
+                  {!isPro ? <ProBadge themeMode={themeMode} /> : null}
+                </View>
+                <Text style={styles.title}>{plan.headline}</Text>
+              </View>
+              <Pressable accessibilityLabel="Close recovery tips" hitSlop={8} onPress={onClose}>
+                <Ionicons color={theme.colors.textMuted} name="close" size={22} />
+              </Pressable>
+            </View>
+
+            <Text style={styles.subtitle}>{plan.summary}</Text>
+
             <ProLock
               locked={!isPro}
               minHeight={360}
@@ -134,7 +117,7 @@ export function PersonalizedRecoveryTipsSheet({
             >
               {plan.insights.length > 0 ? (
                 <View style={styles.insightsCard}>
-                  <Text style={styles.sectionLabel}>Personalized for you</Text>
+                  <Text style={styles.sectionLabel}>For you</Text>
                   {plan.insights.map((insight) => (
                     <View key={insight.id} style={styles.insightRow}>
                       <Ionicons color={theme.colors.primary} name="sparkles" size={16} />
@@ -149,14 +132,19 @@ export function PersonalizedRecoveryTipsSheet({
 
               <View style={styles.tipsCard}>
                 <Text style={styles.sectionLabel}>What to do next</Text>
-                {plan.tips.map((tip) => (
-                  <RecoveryTipRow key={tip.id} themeMode={themeMode} tip={tip} />
+                {plan.tips.map((tip, index) => (
+                  <View
+                    key={tip.id}
+                    style={[styles.tipRowWrap, index > 0 ? styles.tipRowBorder : null]}
+                  >
+                    <RecoveryTipRow themeMode={themeMode} tip={tip} />
+                  </View>
                 ))}
               </View>
             </ProLock>
           </ScrollView>
         </View>
-      </Pressable>
+      </View>
     </Modal>
   );
 }
@@ -165,16 +153,22 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
     backdrop: {
       flex: 1,
-      backgroundColor: "rgba(0,0,0,0.55)",
       justifyContent: "flex-end",
+      backgroundColor: "rgba(0,0,0,0.55)",
     },
     sheet: {
-      borderTopLeftRadius: 24,
-      borderTopRightRadius: 24,
+      width: "100%",
+      borderTopLeftRadius: 16,
+      borderTopRightRadius: 16,
       backgroundColor: theme.colors.surface,
-      paddingTop: 18,
-      paddingHorizontal: 18,
+      borderTopWidth: 1,
+      borderColor: theme.colors.borderSoft,
       overflow: "hidden",
+    },
+    scrollContent: {
+      paddingTop: 16,
+      paddingHorizontal: 18,
+      gap: 12,
     },
     header: {
       flexDirection: "row",
@@ -193,45 +187,36 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     eyebrow: {
       color: theme.colors.primary,
-      fontFamily: F.bold,
+      fontFamily: F.semiBold,
       fontSize: 11,
-      letterSpacing: 0.9,
+      letterSpacing: 0.3,
     },
     title: {
       color: theme.colors.textPrimary,
-      fontFamily: F.black,
-      fontSize: 24,
-      lineHeight: 28,
-      letterSpacing: -0.5,
+      fontFamily: F.bold,
+      fontSize: 22,
+      lineHeight: 26,
+      letterSpacing: -0.4,
     },
     subtitle: {
       color: theme.colors.textSecondary,
       fontFamily: F.medium,
       fontSize: 13,
-      lineHeight: 19,
-      marginTop: 8,
-      marginBottom: 14,
-    },
-    scroll: {
-      flex: 1,
-      minHeight: 0,
-    },
-    scrollContent: {
-      gap: 12,
+      lineHeight: 18,
     },
     insightsCard: {
-      borderRadius: 16,
+      borderRadius: 10,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
       backgroundColor: theme.colors.background,
-      padding: 14,
+      padding: 12,
       gap: 10,
     },
     sectionLabel: {
       color: theme.colors.textMuted,
-      fontFamily: F.bold,
+      fontFamily: F.semiBold,
       fontSize: 11,
-      letterSpacing: 0.8,
+      letterSpacing: 0.4,
       textTransform: "uppercase",
     },
     insightRow: {
@@ -244,7 +229,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     insightTitle: {
       color: theme.colors.textPrimary,
-      fontFamily: F.bold,
+      fontFamily: F.semiBold,
       fontSize: 14,
     },
     insightBody: {
@@ -254,21 +239,29 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 18,
     },
     tipsCard: {
-      borderRadius: 16,
+      borderRadius: 10,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
       backgroundColor: theme.colors.background,
-      padding: 14,
-      gap: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      gap: 0,
+    },
+    tipRowWrap: {
+      paddingVertical: 10,
+    },
+    tipRowBorder: {
+      borderTopWidth: 1,
+      borderTopColor: theme.colors.borderSoft,
     },
     tipRow: {
       flexDirection: "row",
-      gap: 12,
+      gap: 10,
     },
     iconWrap: {
-      width: 34,
-      height: 34,
-      borderRadius: 10,
+      width: 30,
+      height: 30,
+      borderRadius: 8,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: `${theme.colors.primary}12`,
@@ -277,17 +270,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flex: 1,
       gap: 2,
     },
-    tipCategory: {
-      color: theme.colors.textMuted,
-      fontFamily: F.bold,
-      fontSize: 11,
-      letterSpacing: 0.6,
-      textTransform: "uppercase",
-    },
     tipTitle: {
       color: theme.colors.textPrimary,
-      fontFamily: F.bold,
-      fontSize: 15,
+      fontFamily: F.semiBold,
+      fontSize: 14,
     },
     tipBody: {
       color: theme.colors.textSecondary,

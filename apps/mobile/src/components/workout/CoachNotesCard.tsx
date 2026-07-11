@@ -12,6 +12,7 @@ type CoachNotesCardProps = {
   targetReps?: number | null;
   targetDurationSec?: number | null;
   themeMode?: ThemeMode;
+  variant?: "default" | "minimal";
 };
 
 export function CoachNotesCard({
@@ -21,9 +22,10 @@ export function CoachNotesCard({
   targetReps,
   targetDurationSec,
   themeMode = "dark",
+  variant = "default",
 }: CoachNotesCardProps) {
   const theme = getTheme(themeMode);
-  const styles = createStyles(theme);
+  const styles = createStyles(theme, variant);
   const lines = resolveCoachCueLines({
     exerciseName,
     exerciseNotes,
@@ -38,65 +40,50 @@ export function CoachNotesCard({
 
   return (
     <View style={styles.card}>
-      <View style={styles.header}>
-        <Text style={styles.label}>Coach cue</Text>
-      </View>
+      <Text style={styles.label}>Coach cue</Text>
       <View style={styles.lineList}>
         {lines.map((line) => (
-          <View key={line} style={styles.lineRow}>
-            <View style={styles.lineDot} />
-            <Text style={styles.lineText}>{line}</Text>
-          </View>
+          <Text key={line} style={styles.lineText}>
+            {line}
+          </Text>
         ))}
       </View>
     </View>
   );
 }
 
-function createStyles(theme: ReturnType<typeof getTheme>) {
+function createStyles(theme: ReturnType<typeof getTheme>, variant: "default" | "minimal") {
+  const isMinimal = variant === "minimal";
+
   return StyleSheet.create({
-    card: {
-      borderRadius: theme.radii.medium,
-      backgroundColor: theme.colors.surfaceMuted,
-      paddingHorizontal: 14,
-      paddingVertical: 12,
-      gap: 8,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-    },
-    header: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-    },
+    card: isMinimal
+      ? {
+          gap: 4,
+        }
+      : {
+          borderRadius: theme.radii.medium,
+          backgroundColor: theme.colors.surfaceMuted,
+          paddingHorizontal: 14,
+          paddingVertical: 12,
+          gap: 8,
+          borderWidth: 1,
+          borderColor: theme.colors.borderSoft,
+        },
     label: {
       color: theme.colors.textMuted,
-      fontSize: 11,
+      fontSize: isMinimal ? 10 : 11,
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
-      letterSpacing: 0.6,
+      letterSpacing: 0.5,
       textTransform: "uppercase",
     },
     lineList: {
-      gap: 6,
-    },
-    lineRow: {
-      flexDirection: "row",
-      alignItems: "flex-start",
-      gap: 8,
-    },
-    lineDot: {
-      width: 5,
-      height: 5,
-      borderRadius: 999,
-      marginTop: 7,
-      backgroundColor: theme.colors.primary,
+      gap: isMinimal ? 2 : 6,
     },
     lineText: {
-      flex: 1,
       color: theme.colors.textSecondary,
-      fontSize: 14,
-      lineHeight: 20,
+      fontSize: isMinimal ? 13 : 14,
+      lineHeight: isMinimal ? 18 : 20,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
     },

@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import { StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -7,158 +6,174 @@ import { F } from "../../lib/fonts";
 import type { AppleHealthWorkoutSyncResult } from "../../lib/appleHealthService";
 import { getTheme, type ThemeMode } from "../../theme";
 import type { WorkoutEnergySummary } from "../../lib/workoutEnergyEstimate";
+import {
+  WORKOUT_STAT_CARD_HEIGHT,
+  WORKOUT_STAT_HERO_SIZE,
+  WORKOUT_STAT_PILL_HEIGHT,
+} from "./workoutStatCardLayout";
 
 interface WorkoutEnergyCardProps {
   energy: WorkoutEnergySummary;
   appleHealthSync?: AppleHealthWorkoutSyncResult | null;
   themeMode?: ThemeMode;
+  fullWidth?: boolean;
+  inCarousel?: boolean;
 }
 
 export function WorkoutEnergyCard({
   energy,
   appleHealthSync = null,
   themeMode = "dark",
+  fullWidth = false,
+  inCarousel = false,
 }: WorkoutEnergyCardProps) {
   const theme = getTheme(themeMode);
-  const c = theme.colors;
-  const isDark = themeMode === "dark";
-  const styles = useMemo(() => createStyles(themeMode), [themeMode]);
+  const styles = createStyles(theme, fullWidth, inCarousel);
 
   const healthLabel =
-    appleHealthSync === "saved"
+    !inCarousel && appleHealthSync === "saved"
       ? "Saved to Apple Health"
-      : appleHealthSync === "failed"
+      : !inCarousel && appleHealthSync === "failed"
         ? "Could not save to Apple Health"
         : null;
 
   return (
-    <View style={[styles.card, isDark ? styles.cardGlow : null]}>
-      <View style={styles.header}>
-        <Ionicons color={c.primary} name="flame" size={18} />
-        <Text style={[styles.title, { color: c.textPrimary }]}>Energy burned</Text>
-      </View>
+    <View style={styles.card}>
+      <View style={styles.energyBlock}>
+        <View style={styles.header}>
+          <View style={styles.headerTitle}>
+            <Ionicons color={theme.colors.primary} name="flame" size={14} />
+            <Text style={styles.blockEyebrow}>Energy burned</Text>
+          </View>
+        </View>
 
-      <View style={styles.statsRow}>
-        <View style={styles.statBlock}>
-          <Text style={[styles.statValue, { color: c.textPrimary }]}>
-            {energy.activeCaloriesKcal}
-          </Text>
-          <Text style={[styles.statLabel, { color: c.textMuted }]}>Active cal</Text>
-        </View>
-        <View style={styles.divider} />
-        <View style={styles.statBlock}>
-          <Text style={[styles.statValue, { color: c.primary }]}>
-            +{energy.afterburnCaloriesKcal}
-          </Text>
-          <Text style={[styles.statLabel, { color: c.textMuted }]}>Gym effect</Text>
-        </View>
-        <View style={styles.divider} />
-        <View style={styles.statBlock}>
-          <Text style={[styles.statValue, { color: c.textPrimary }]}>
-            {energy.totalEffectKcal}
-          </Text>
-          <Text style={[styles.statLabel, { color: c.textMuted }]}>Total effect</Text>
+        <View style={styles.energyBody}>
+          <View style={styles.heroWrap}>
+            <Text style={styles.heroValue}>{energy.totalEffectKcal}</Text>
+            <Text style={styles.heroLabel}>total kcal</Text>
+          </View>
+
+          <View style={styles.effectPill}>
+            <Text style={styles.effectPillText}>{energy.gymEffectLabel}</Text>
+          </View>
         </View>
       </View>
 
-      <View style={[styles.effectPill, { backgroundColor: isDark ? "rgba(255,111,34,0.12)" : "rgba(71,88,240,0.08)" }]}>
-        <Text style={[styles.effectLabel, { color: c.primary }]}>{energy.gymEffectLabel}</Text>
-        <Text style={[styles.effectDetail, { color: c.textSecondary }]}>{energy.gymEffectDetail}</Text>
-      </View>
+      {!inCarousel ? (
+        <>
+          <Text numberOfLines={1} style={styles.effectDetail}>
+            {energy.activeCaloriesKcal} active · +{energy.afterburnCaloriesKcal} gym ·{" "}
+            {energy.gymEffectDetail}
+          </Text>
 
-      {healthLabel ? (
-        <View style={styles.healthRow}>
-          <Ionicons
-            color={appleHealthSync === "saved" ? "#34D399" : c.textMuted}
-            name={appleHealthSync === "saved" ? "heart-circle" : "alert-circle-outline"}
-            size={16}
-          />
-          <Text style={[styles.healthText, { color: c.textSecondary }]}>{healthLabel}</Text>
-        </View>
+          {healthLabel ? (
+            <View style={styles.healthRow}>
+              <Ionicons
+                color={appleHealthSync === "saved" ? "#34D399" : theme.colors.textMuted}
+                name={appleHealthSync === "saved" ? "heart-circle" : "alert-circle-outline"}
+                size={14}
+              />
+              <Text style={styles.healthText}>{healthLabel}</Text>
+            </View>
+          ) : null}
+        </>
       ) : null}
     </View>
   );
 }
 
-const createStyles = (mode: ThemeMode) => {
-  const theme = getTheme(mode);
-  const c = theme.colors;
-  return StyleSheet.create({
+const createStyles = (theme: ReturnType<typeof getTheme>, fullWidth: boolean, inCarousel: boolean) =>
+  StyleSheet.create({
     card: {
-      borderRadius: 18,
+      width: "100%",
+      ...(fullWidth ? null : { maxWidth: 360 }),
+      ...(inCarousel ? { height: WORKOUT_STAT_CARD_HEIGHT } : null),
+      borderRadius: 10,
+      backgroundColor: theme.colors.surfaceMuted,
       borderWidth: 1,
-      borderColor: mode === "dark" ? "rgba(255,111,34,0.28)" : "rgba(71,88,240,0.18)",
-      backgroundColor: c.surface,
-      padding: 16,
+      borderColor: theme.colors.borderSoft,
+      paddingHorizontal: 14,
+      paddingVertical: 14,
       gap: 12,
-      ...theme.shadows.card,
     },
-    cardGlow: {
-      shadowColor: "#FF6F22",
-      shadowOpacity: 0.14,
-      shadowRadius: 14,
-      shadowOffset: { width: 0, height: 6 },
-      elevation: 4,
+    energyBlock: {
+      flex: inCarousel ? 1 : undefined,
+      gap: 10,
+      justifyContent: inCarousel ? "center" : undefined,
     },
     header: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 8,
+      justifyContent: "space-between",
     },
-    title: {
-      fontFamily: F.bold,
-      fontSize: 16,
-      letterSpacing: -0.2,
-    },
-    statsRow: {
-      flexDirection: "row",
-      alignItems: "center",
-    },
-    statBlock: {
-      flex: 1,
-      alignItems: "center",
-      gap: 2,
-    },
-    statValue: {
-      fontFamily: F.black,
-      fontSize: 28,
-      lineHeight: 30,
-      letterSpacing: -0.8,
-    },
-    statLabel: {
-      fontFamily: F.bold,
-      fontSize: 10,
-      letterSpacing: 0.8,
-      textTransform: "uppercase",
-    },
-    divider: {
-      width: 1,
-      height: 36,
-      backgroundColor: c.borderSoft,
-    },
-    effectPill: {
-      borderRadius: 14,
-      paddingHorizontal: 12,
-      paddingVertical: 10,
-      gap: 2,
-    },
-    effectLabel: {
-      fontFamily: F.bold,
-      fontSize: 13,
-    },
-    effectDetail: {
-      fontFamily: F.medium,
-      fontSize: 12,
-      lineHeight: 16,
-    },
-    healthRow: {
+    headerTitle: {
       flexDirection: "row",
       alignItems: "center",
       gap: 6,
     },
+    blockEyebrow: {
+      fontFamily: F.semiBold,
+      fontSize: 11,
+      letterSpacing: 0.4,
+      color: theme.colors.textMuted,
+    },
+    energyBody: {
+      alignItems: "center",
+      gap: 10,
+      paddingVertical: 2,
+    },
+    heroWrap: {
+      width: WORKOUT_STAT_HERO_SIZE,
+      height: WORKOUT_STAT_HERO_SIZE,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    heroValue: {
+      fontFamily: F.black,
+      fontSize: 36,
+      lineHeight: 38,
+      letterSpacing: -1,
+      color: theme.colors.textPrimary,
+    },
+    heroLabel: {
+      fontFamily: F.medium,
+      fontSize: 11,
+      color: theme.colors.textMuted,
+      marginTop: -2,
+    },
+    effectPill: {
+      minWidth: 36,
+      height: WORKOUT_STAT_PILL_HEIGHT,
+      paddingHorizontal: 10,
+      borderRadius: 6,
+      borderWidth: 1,
+      borderColor: `${theme.colors.primary}66`,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: "rgba(255,255,255,0.02)",
+    },
+    effectPillText: {
+      fontFamily: F.bold,
+      fontSize: 14,
+      letterSpacing: 0.1,
+      color: theme.colors.primary,
+    },
+    effectDetail: {
+      fontFamily: F.medium,
+      fontSize: 11,
+      lineHeight: 15,
+      color: theme.colors.textMuted,
+      textAlign: "center",
+    },
+    healthRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
+    },
     healthText: {
       fontFamily: F.medium,
-      fontSize: 12,
+      fontSize: 11,
+      color: theme.colors.textMuted,
     },
   });
-};
