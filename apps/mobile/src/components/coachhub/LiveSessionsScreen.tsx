@@ -14,9 +14,15 @@ import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import { formatLiveTime } from "../../lib/coachHub";
 import {
+  ApiError,
   getCoachLiveSessions,
   type CoachingLiveSession,
 } from "../../lib/api";
+
+const LIVE_ERROR_MESSAGES: Record<string, string> = {
+  no_entitlement: "You don't have access to this coach's live calls.",
+  not_linked: "Link your coaching account before joining live calls.",
+};
 import { HubScreenHeader } from "./HubScreenHeader";
 import { LiveStreamViewerScreen } from "./LiveStreamViewerScreen";
 import {
@@ -55,9 +61,13 @@ export function LiveSessionsScreen({
     setLoading(true);
     getCoachLiveSessions(accessToken, coachId)
       .then(setSessions)
-      .catch((e: unknown) =>
-        setError(e instanceof Error ? e.message : "Couldn't load lives."),
-      )
+      .catch((e: unknown) => {
+        const code = e instanceof ApiError ? e.message : null;
+        setError(
+          (code && LIVE_ERROR_MESSAGES[code]) ||
+            (e instanceof Error ? e.message : "Couldn't load lives."),
+        );
+      })
       .finally(() => setLoading(false));
   };
 

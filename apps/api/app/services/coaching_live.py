@@ -20,7 +20,10 @@ from typing import Any, Dict, List, Optional
 
 from app.services.coaching_db import get_coaching_supabase
 from app.services.http_cache import TtlCache, TtlCacheMap
-from app.services.coaching_entitlements import require_entitlement
+from app.services.coaching_entitlements import (
+    is_community_member_for_coach,
+    require_entitlement,
+)
 from app.services.coaching_public import community_member_coach_ids
 
 _SESSION_COLS = (
@@ -288,9 +291,32 @@ def _assert_co_host(coach_id: str, session: Dict[str, Any]) -> None:
 def _require_live_entitlement(profile_id: str, session_coach_id: str) -> Dict[str, Any]:
     for cid in _community_coach_ids(session_coach_id):
         try:
-            return require_entitlement(profile_id, cid)
+            ent = require_entitlement(profile_id, cid)
+            if not ent.get("client_id"):
+                from app.services.coaching_client import ensure_client_for_coach
+
+                client = ensure_client_for_coach(profile_id, cid)
+                if client:
+                    ent = {**ent, "client_id": client.get("id")}
+            return ent
         except PermissionError:
             continue
+
+    # Community members can access lives for their coach (matches chat gating).
+    for cid in _community_coach_ids(session_coach_id):
+        if not is_community_member_for_coach(profile_id, cid):
+            continue
+        from app.services.coaching_client import ensure_client_for_coach
+
+        client = ensure_client_for_coach(profile_id, cid)
+        if not client:
+            raise PermissionError("not_linked")
+        return {
+            "coach_id": cid,
+            "profile_id": profile_id,
+            "client_id": client.get("id"),
+            "access_active": True,
+        }
     raise PermissionError("no_entitlement")
 
 

@@ -104,6 +104,45 @@ class LiveServiceTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             _run(db, lambda: svc.list_for_member("prof-1", "coach-1", now=NOW))
 
+    def test_list_allows_community_member_without_paid_entitlement(self):
+        from app.services import coaching_live as svc
+
+        sessions = [
+            {
+                "id": "s1",
+                "coach_id": "coach-1",
+                "status": "scheduled",
+                "scheduled_start_at": "2026-06-30T19:00:00Z",
+            }
+        ]
+        db = FakeSupabase(
+            {
+                "coaching_entitlements": [],
+                "coaching_live_sessions": sessions,
+                "coaching_clients": [
+                    {
+                        "id": "client-1",
+                        "profile_id": "prof-1",
+                        "coach_id": "coach-1",
+                        "name": "Member",
+                    }
+                ],
+            }
+        )
+
+        def run():
+            with patch(
+                "app.services.coaching_live.is_community_member_for_coach",
+                return_value=True,
+            ), patch(
+                "app.services.coaching_client.ensure_client_for_coach",
+                return_value={"id": "client-1", "profile_id": "prof-1", "coach_id": "coach-1"},
+            ):
+                return svc.list_for_member("prof-1", "coach-1", now=NOW)
+
+        out = _run(db, run)
+        self.assertEqual([s["id"] for s in out], ["s1"])
+
     def test_ask_question_inserts(self):
         from app.services import coaching_live as svc
 
