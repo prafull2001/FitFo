@@ -10,9 +10,9 @@ import {
   generatePlanReviewMealPlan,
   previewNutritionAiEdit,
   previewPlanReviewNutritionAiEdit,
-  type ClientNutritionPlan,
+  type CoachNutritionMealPlan,
+  type CoachNutritionSkeleton,
   type PlanReviewNutritionAiEditPreview,
-  type PlanReviewDetail,
 } from "@/lib/coachingApi";
 
 type SpeechRecognitionLike = {
@@ -54,10 +54,8 @@ const SLOT_LABELS: Record<string, string> = {
   post_workout: "Post-workout",
 };
 
-type NutritionSkeleton =
-  | PlanReviewDetail["nutrition_skeleton"]
-  | ClientNutritionPlan["nutrition_skeleton"];
-type NutritionMealPlan = PlanReviewDetail["meal_plan"] | ClientNutritionPlan["meal_plan"];
+type NutritionSkeleton = CoachNutritionSkeleton;
+type NutritionMealPlan = CoachNutritionMealPlan;
 
 type PreviewState = PlanReviewNutritionAiEditPreview;
 
@@ -208,7 +206,7 @@ export function NutritionAgentPanel({
         onStateChange({
           nutritionMarkdown: plan.nutrition_markdown ?? preview.nutrition_notes,
           nutritionPlan: plan.nutrition_plan ?? preview.nutrition_plan,
-          nutritionSkeleton: plan.nutrition_skeleton ?? preview.nutrition_skeleton,
+          nutritionSkeleton: plan.nutrition_skeleton ?? preview.nutrition_skeleton ?? null,
           mealPlan: plan.meal_plan ?? mealPlan,
           mealPlanDirty: plan.meal_plan_dirty ?? true,
           mealPlanFingerprint: plan.meal_plan_fingerprint,
@@ -218,7 +216,7 @@ export function NutritionAgentPanel({
         onStateChange({
           nutritionMarkdown: detail.nutrition_markdown ?? preview.nutrition_notes,
           nutritionPlan: detail.nutrition_plan ?? preview.nutrition_plan,
-          nutritionSkeleton: detail.nutrition_skeleton ?? preview.nutrition_skeleton,
+          nutritionSkeleton: detail.nutrition_skeleton ?? preview.nutrition_skeleton ?? null,
           mealPlan: detail.meal_plan ?? mealPlan,
           mealPlanDirty: detail.meal_plan_dirty ?? true,
           mealPlanFingerprint: detail.meal_plan_fingerprint,

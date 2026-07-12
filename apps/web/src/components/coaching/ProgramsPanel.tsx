@@ -60,7 +60,7 @@ import {
   deriveExerciseConflictContext,
   getExerciseConflictWarning,
 } from "./ProgramEditor";
-import { NutritionAgentPanel } from "./NutritionAgentPanel";
+import { NutritionAgentPanel, type NutritionAgentStateChange } from "./NutritionAgentPanel";
 import { NutritionPlanDocumentView } from "./NutritionPlanDocumentView";
 import { resolveNutritionDocument, type NutritionDocument } from "@/lib/nutritionDocument";
 
@@ -2983,14 +2983,7 @@ function BuildStep(props: {
   mealPlan?: PlanReviewDetail["meal_plan"];
   mealPlanDirty?: boolean;
   nutritionClientName: string;
-  onNutritionStateChange?: (next: {
-    nutritionMarkdown: string;
-    nutritionPlan: Record<string, unknown> | null;
-    nutritionSkeleton: PlanReviewDetail["nutrition_skeleton"];
-    mealPlan: PlanReviewDetail["meal_plan"];
-    mealPlanDirty: boolean;
-    mealPlanFingerprint?: string | null;
-  }) => void;
+  onNutritionStateChange?: (next: NutritionAgentStateChange) => void;
   onNutritionMarkdownChange: (value: string) => void;
 }) {
   const {
@@ -3078,8 +3071,8 @@ function BuildStep(props: {
               clientName={nutritionClientName}
               nutritionMarkdown={nutritionMarkdown}
               nutritionPlan={nutritionPlan}
-              nutritionSkeleton={nutritionSkeleton}
-              mealPlan={mealPlan}
+              nutritionSkeleton={nutritionSkeleton ?? null}
+              mealPlan={mealPlan ?? null}
               mealPlanDirty={mealPlanDirty}
               onStateChange={onNutritionStateChange}
             />

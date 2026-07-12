@@ -2801,38 +2801,54 @@ export interface ClientNutritionStatus {
   status: ClientNutritionStatusState;
 }
 
+export type NutritionEnrichmentStatus = "none" | "ready" | "running" | "completed";
+
+/** Shared Hub meal-plan shape used by plan-review drafts and live Client Diet. */
+export type CoachNutritionMealPlan = {
+  generated_at?: string;
+  source?: string;
+  days?: Array<{
+    day: string;
+    week_start?: string;
+    meals: Array<{
+      meal_id?: string;
+      slot: string;
+      recipe?: {
+        name?: string;
+        ingredients?: unknown[];
+        /** API may return a single string or a step list. */
+        instructions?: string | string[] | null;
+        servings?: number;
+      } | null;
+      nutrition?: {
+        calories?: number;
+        protein_g?: number;
+        carbs_g?: number;
+        fat_g?: number;
+      } | null;
+    }>;
+  }>;
+} | null;
+
+export type CoachNutritionSkeleton = {
+  meals_per_day?: number;
+  days?: Array<{ day: string; meals: Array<{ slot: string; focus?: string | null }> }>;
+} | null;
+
 export interface ClientNutritionPlan {
   client_id: string;
   client_name: string;
   nutrition_plan: Record<string, unknown>;
   nutrition_document?: Record<string, unknown> | null;
   nutrition_markdown: string | null;
-  nutrition_skeleton?: {
-    meals_per_day?: number;
-    days?: Array<{ day: string; meals: Array<{ slot: string; focus?: string | null }> }>;
-  } | null;
-  meal_plan: {
-    generated_at?: string;
-    source?: string;
-    days?: Array<{
-      day: string;
-      week_start?: string;
-      meals: Array<{
-        meal_id?: string;
-        slot: string;
-        recipe?: { name?: string; ingredients?: unknown[]; instructions?: string | null };
-        nutrition?: { calories?: number; protein_g?: number; carbs_g?: number; fat_g?: number };
-      }>;
-    }>;
-  } | null;
+  nutrition_skeleton?: CoachNutritionSkeleton;
+  meal_plan: CoachNutritionMealPlan;
   meal_plan_fingerprint?: string | null;
   meal_plan_dirty?: boolean;
   status: ClientNutritionStatus;
   constraints: Record<string, unknown>;
   enrichment_status?: NutritionEnrichmentStatus;
 }
-
-export type NutritionEnrichmentStatus = "none" | "ready" | "running" | "completed";
 
 export interface ClientNutritionPlanPatch {
   nutrition_markdown?: string;
@@ -3126,24 +3142,8 @@ export interface PlanReviewDetail {
   };
   nutrition_markdown: string | null;
   nutrition_plan?: Record<string, unknown> | null;
-  nutrition_skeleton?: {
-    meals_per_day?: number;
-    days?: Array<{ day: string; meals: Array<{ slot: string; focus?: string | null }> }>;
-  } | null;
-  meal_plan?: {
-    generated_at?: string;
-    source?: string;
-    days?: Array<{
-      day: string;
-      week_start?: string;
-      meals: Array<{
-        meal_id?: string;
-        slot: string;
-        recipe?: { name?: string; ingredients?: unknown[]; instructions?: string[]; servings?: number } | null;
-        nutrition?: { calories?: number; protein_g?: number; carbs_g?: number; fat_g?: number } | null;
-      }>;
-    }>;
-  } | null;
+  nutrition_skeleton?: CoachNutritionSkeleton;
+  meal_plan?: CoachNutritionMealPlan;
   meal_plan_fingerprint?: string | null;
   meal_plan_dirty?: boolean;
   match_info: Record<string, unknown>;
