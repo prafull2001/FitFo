@@ -290,6 +290,8 @@ export function numericDaysPerWeek(
 export type NutritionTargets = {
   bmr: number;
   maintenance: number;
+  /** Body weight used for the macro split — needed to recompute per calorie mode. */
+  weightLbs: number;
   activityMult: number;
   daysPerWeek: number | null;
   sexKnown: boolean;
@@ -333,6 +335,7 @@ export function computeNutritionTargets(input: {
   return {
     bmr: Math.round(bmr),
     maintenance,
+    weightLbs,
     activityMult,
     daysPerWeek,
     sexKnown: sex != null,
@@ -358,6 +361,136 @@ export function buildDmNutritionTargets(
     sex: clientSex(deep),
     daysPerWeek: numericDaysPerWeek(deep, summaryDaysPerWeek),
   });
+}
+
+// ─── Calorie-target modes (Hard Cut → Hard Bulk) ────────────────────────────
+// The coach can shift the client's daily target off maintenance by a fixed
+// calorie offset (never a percentage). Protein (1 g/lb) and fat (0.3 g/lb) stay
+// fixed; carbs absorb the surplus/deficit.
+
+export type CalorieTargetMode =
+  | "hard_cut"
+  | "light_cut"
+  | "maintain"
+  | "lean_bulk"
+  | "hard_bulk";
+
+export const CALORIE_OFFSETS: Record<CalorieTargetMode, number> = {
+  hard_cut: -500,
+  light_cut: -250,
+  maintain: 0,
+  lean_bulk: 250,
+  hard_bulk: 500,
+};
+
+/** Left-to-right order for the segmented control. */
+export const CALORIE_MODE_ORDER: CalorieTargetMode[] = [
+  "hard_cut",
+  "light_cut",
+  "maintain",
+  "lean_bulk",
+  "hard_bulk",
+];
+
+/** Short two-word labels for the segmented control (rendered on two lines). */
+export const CALORIE_MODE_LABELS: Record<CalorieTargetMode, string> = {
+  hard_cut: "Hard Cut",
+  light_cut: "Light Cut",
+  maintain: "Maintain",
+  lean_bulk: "Lean Bulk",
+  hard_bulk: "Hard Bulk",
+};
+
+/** Uppercase heading shown above the calorie number. */
+export const CALORIE_MODE_HEADINGS: Record<CalorieTargetMode, string> = {
+  hard_cut: "HARD CUT",
+  light_cut: "LIGHT CUT",
+  maintain: "MAINTENANCE",
+  lean_bulk: "LEAN BULK",
+  hard_bulk: "HARD BULK",
+};
+
+/** "500 kcal deficit" / "Maintenance target" / "250 kcal surplus" etc. */
+export function calorieModeDifferenceLabel(mode: CalorieTargetMode): string {
+  const offset = CALORIE_OFFSETS[mode];
+  if (offset === 0) return "Maintenance target";
+  const magnitude = Math.abs(offset);
+  return offset < 0 ? `${magnitude} kcal deficit` : `${magnitude} kcal surplus`;
+}
+
+export type TargetMacros = {
+  targetCalories: number;
+  proteinGrams: number;
+  carbGrams: number;
+  fatGrams: number;
+};
+
+/**
+ * Pure macro calculator for a calorie-target mode. Protein is fixed at 1 g/lb,
+ * fat at 0.3 g/lb, and carbs receive every remaining calorie (never negative).
+ */
+export function calculateTargetMacros({
+  maintenanceCalories,
+  weightLb,
+  mode,
+}: {
+  maintenanceCalories: number;
+  weightLb: number;
+  mode: CalorieTargetMode;
+}): TargetMacros {
+  const targetCalories = maintenanceCalories + CALORIE_OFFSETS[mode];
+
+  const proteinGrams = Math.round(weightLb);
+  const fatGrams = Math.round(weightLb * 0.3);
+
+  const proteinCalories = proteinGrams * 4;
+  const fatCalories = fatGrams * 9;
+
+  const carbGrams = Math.max(
+    0,
+    Math.round((targetCalories - proteinCalories - fatCalories) / 4),
+  );
+
+  return {
+    targetCalories,
+    proteinGrams,
+    carbGrams,
+    fatGrams,
+  };
+}
+
+/** Map a client's intake goal token/text onto a sensible default calorie mode. */
+export function defaultCalorieModeFromGoal(
+  goal: string | null | undefined,
+): CalorieTargetMode {
+  const raw = String(goal ?? "").trim().toLowerCase();
+  if (!raw) return "maintain";
+  // Explicit intake tokens first (see INTAKE_GOAL_LABELS).
+  if (raw === "lose_fat_keep_muscle") return "light_cut";
+  if (raw === "build_muscle") return "lean_bulk";
+  // Free-text / other tokens: fall back to keyword matching.
+  if (/\b(cut|fat[\s_-]?loss|lose|shred|lean[\s_-]?out|deficit|weight[\s_-]?loss)\b/.test(raw)) {
+    return "light_cut";
+  }
+  if (/\b(bulk|gain|build|muscle|mass|surplus|size)\b/.test(raw)) {
+    return "lean_bulk";
+  }
+  return "maintain";
+}
+
+/** Resolve the default calorie mode from a deep-dive payload's intake goal. */
+export function deriveDefaultCalorieMode(deep: ClientDeepDive | null): CalorieTargetMode {
+  const goal =
+    (typeof deep?.intake?.primary_goal === "string" ? deep.intake.primary_goal : null) ??
+    (typeof deep?.client?.goal_statement === "string" ? deep.client.goal_statement : null);
+  return defaultCalorieModeFromGoal(goal);
+}
+
+export function isCalorieTargetMode(value: unknown): value is CalorieTargetMode {
+  return (
+    typeof value === "string" &&
+    Object.prototype.hasOwnProperty.call(CALORIE_OFFSETS, value)
+  );
 }
 
 export function fmtMessageTime(iso: string | null): string {
