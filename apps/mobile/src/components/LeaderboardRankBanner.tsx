@@ -9,12 +9,9 @@ import { resolveCurrentUserLeaderboardEntry } from "../lib/leaderboardCurrentUse
 import { getTheme, type ThemeMode } from "../theme";
 import type { CompletedWorkoutRecord, LeaderboardEntry, LeaderboardResponse } from "../types";
 
-function formatRankLabel(entry: LeaderboardEntry | null, isLoading: boolean): string {
-  if (isLoading) {
-    return "—";
-  }
+function formatRankLabel(entry: LeaderboardEntry | null): string | null {
   if (!entry || entry.rank <= 0) {
-    return "—";
+    return null;
   }
   return `#${entry.rank.toLocaleString()}`;
 }
@@ -62,16 +59,21 @@ export function LeaderboardRankBanner({
     [data, userId],
   );
   const isLoading = rankLoading || streakLoading;
-  const rankLabel = formatRankLabel(entry, rankLoading);
+  const rankLabel = formatRankLabel(entry);
   const streakDetail = formatStreakDetail(streakDays, isLoading);
+  const hasRank = rankLabel != null;
 
   return (
     <Pressable
       accessibilityHint="Opens the full streak leaderboard"
       accessibilityLabel={
-        streakDetail
-          ? `Your current rank, ${rankLabel}, ${streakDetail}`
-          : `Your current rank, ${rankLabel}`
+        isLoading
+          ? "Your FitFo rank, loading"
+          : hasRank
+            ? streakDetail
+              ? `Your current rank, ${rankLabel}, ${streakDetail}`
+              : `Your current rank, ${rankLabel}`
+            : "Your FitFo rank, not ranked yet"
       }
       accessibilityRole="button"
       onPress={onPress}
@@ -81,7 +83,7 @@ export function LeaderboardRankBanner({
         <Text style={styles.eyebrow}>Your FitFo rank</Text>
         {isLoading ? (
           <ActivityIndicator color={theme.colors.primaryBright} size="small" />
-        ) : (
+        ) : hasRank ? (
           <View style={styles.rankRow}>
             <Text style={styles.rankLabel}>{rankLabel}</Text>
             {streakDetail ? (
@@ -91,6 +93,8 @@ export function LeaderboardRankBanner({
               </>
             ) : null}
           </View>
+        ) : (
+          <Text style={styles.rankPlaceholder}>Not ranked yet</Text>
         )}
       </View>
 
@@ -144,6 +148,13 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontWeight: "800",
       letterSpacing: -0.6,
       lineHeight: 24,
+    },
+    rankPlaceholder: {
+      color: isDark ? theme.colors.textMuted : theme.colors.textSecondary,
+      fontSize: 13,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
+      lineHeight: 18,
     },
     rankDivider: {
       color: isDark ? "rgba(255, 248, 245, 0.42)" : theme.colors.textMuted,

@@ -5918,6 +5918,10 @@ export default function App() {
   );
 
   const handleStartQuickWorkoutFromHub = useCallback(() => {
+    if (completedWorkouts.length === 0) {
+      setIsFirstWorkoutPromptVisible(true);
+      return;
+    }
     handleStartGeneratedTodayWorkout(
       buildActivationQuickWorkout(completedWorkouts),
     );

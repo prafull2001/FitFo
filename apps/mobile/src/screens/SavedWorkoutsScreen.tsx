@@ -9,8 +9,6 @@ import {
   } from "react";
 import {
   Alert,
-  Animated,
-  Easing,
   Image,
   Platform,
   Pressable,
@@ -938,7 +936,6 @@ function HubPrimaryActions({
   primaryAccessibilityLabel,
   primaryEyebrow,
   primaryIcon,
-  primaryPulse = false,
   primarySubtitle,
   primaryTitle,
   secondaryActions,
@@ -953,8 +950,6 @@ function HubPrimaryActions({
   primaryAccessibilityLabel: string;
   primaryEyebrow: string;
   primaryIcon: keyof typeof Ionicons.glyphMap;
-  /** Loops a breathing glow + scale pulse to pull the eye to the row. */
-  primaryPulse?: boolean;
   primarySubtitle: string;
   primaryTitle: string;
   secondaryActions?: Array<{
@@ -966,47 +961,10 @@ function HubPrimaryActions({
   theme: ReturnType<typeof getTheme>;
 }) {
   const styles = createStyles(theme);
-  const accent = getBrandAccent(theme);
-  const pulseAnim = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (!primaryPulse) {
-      pulseAnim.stopAnimation();
-      pulseAnim.setValue(0);
-      return;
-    }
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, {
-          toValue: 1,
-          duration: 850,
-          easing: Easing.inOut(Easing.quad),
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulseAnim, {
-          toValue: 0,
-          duration: 850,
-          easing: Easing.inOut(Easing.quad),
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [primaryPulse, pulseAnim]);
-
-  const pulseCardScale = pulseAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [1, 1.02],
-  });
-  const pulseRingOpacity = pulseAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, 0.65],
-  });
-  const pulseRingScale = pulseAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [1, 1.035],
-  });
+  const isFirstWorkoutActivation =
+    primaryEyebrow === "START HERE" ||
+    primaryEyebrow === "NEW WORKOUT" ||
+    primaryEyebrow === "YOUR FIRST WORKOUT";
   const showInProgressMenu =
     primaryEyebrow === "IN PROGRESS" &&
     Boolean(onDiscardWorkout || onEndWorkout);
@@ -1049,22 +1007,6 @@ function HubPrimaryActions({
   return (
     <View style={styles.hubPrimaryActions}>
       <View style={styles.hubPrimaryCardShell}>
-        {primaryPulse ? (
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.hubPrimaryPulseRing,
-              {
-                borderColor: accent,
-                opacity: pulseRingOpacity,
-                transform: [{ scale: pulseRingScale }],
-              },
-            ]}
-          />
-        ) : null}
-        <Animated.View
-          style={primaryPulse ? { transform: [{ scale: pulseCardScale }] } : null}
-        >
         <Pressable
           accessibilityLabel={primaryAccessibilityLabel}
           accessibilityRole="button"
@@ -1075,33 +1017,71 @@ function HubPrimaryActions({
             colors={[...hubGradientColors(theme)]}
             end={{ x: 1, y: 1 }}
             start={{ x: 0, y: 0 }}
-            style={styles.hubPrimaryGradient}
+            style={[
+              styles.hubPrimaryGradient,
+              isFirstWorkoutActivation ? styles.hubPrimaryGradientCompact : null,
+            ]}
           >
-            <View style={styles.hubPrimaryBody}>
-              <View style={styles.hubPrimaryIconWrap}>
-                <Ionicons color="#FFFFFF" name={primaryIcon} size={22} />
+            <View
+              style={[
+                styles.hubPrimaryBody,
+                isFirstWorkoutActivation ? styles.hubPrimaryBodyCompact : null,
+              ]}
+            >
+              <View
+                style={[
+                  styles.hubPrimaryIconWrap,
+                  isFirstWorkoutActivation ? styles.hubPrimaryIconWrapCompact : null,
+                ]}
+              >
+                <Ionicons
+                  color="#FFFFFF"
+                  name={primaryIcon}
+                  size={isFirstWorkoutActivation ? 24 : 22}
+                />
               </View>
-              <View style={styles.hubPrimaryCopy}>
+              <View
+                style={[
+                  styles.hubPrimaryCopy,
+                  isFirstWorkoutActivation ? styles.hubPrimaryCopyCompact : null,
+                ]}
+              >
                 {primaryEyebrow ? (
                   <Text style={styles.hubPrimaryEyebrow}>{primaryEyebrow}</Text>
                 ) : null}
-                <Text numberOfLines={2} style={styles.hubPrimaryTitle}>
+                <Text
+                  numberOfLines={isFirstWorkoutActivation ? 1 : 2}
+                  style={[
+                    styles.hubPrimaryTitle,
+                    isFirstWorkoutActivation ? styles.hubPrimaryTitleCompact : null,
+                  ]}
+                >
                   {primaryTitle}
                 </Text>
-                <Text numberOfLines={2} style={styles.hubPrimarySub}>
-                  {primarySubtitle}
-                </Text>
+                {primarySubtitle ? (
+                  <Text
+                    numberOfLines={2}
+                    style={[
+                      styles.hubPrimarySub,
+                      isFirstWorkoutActivation ? styles.hubPrimarySubCompact : null,
+                    ]}
+                  >
+                    {primarySubtitle}
+                  </Text>
+                ) : null}
               </View>
             </View>
             <Ionicons
               color="rgba(255, 255, 255, 0.88)"
               name="chevron-forward"
               size={20}
-              style={styles.hubPrimaryChevron}
+              style={[
+                styles.hubPrimaryChevron,
+                isFirstWorkoutActivation ? styles.hubPrimaryChevronCompact : null,
+              ]}
             />
           </LinearGradient>
         </Pressable>
-        </Animated.View>
         {onOpenOptions ? (
           <Pressable
             accessibilityLabel="Workout options"
@@ -1427,7 +1407,7 @@ export function SavedWorkoutsScreen({
     if (suggestedFocusOverride) {
       return `Start ${focusLabel}`;
     }
-    return completedWorkouts.length === 0 ? "Start your first workout" : `Start ${focusLabel}`;
+    return completedWorkouts.length === 0 ? "New workout" : `Start ${focusLabel}`;
   }, [
     completedWorkouts,
     suggestedFocusOverride,
@@ -1482,8 +1462,6 @@ export function SavedWorkoutsScreen({
     eyebrow: string;
     icon: keyof typeof Ionicons.glyphMap;
     onPress: () => void;
-    /** Loops an attention pulse on the primary row (first-workout activation). */
-    pulse?: boolean;
     subtitle: string;
     title: string;
   }>(() => {
@@ -1541,10 +1519,9 @@ export function SavedWorkoutsScreen({
     ) {
       return {
         accessibilityLabel: `Start your first workout: ${latestSavedPlan.title}`,
-        eyebrow: "YOUR FIRST WORKOUT",
+        eyebrow: "START HERE",
         icon: "play" as const,
         onPress: () => onQuickStartWorkout(latestSavedPlan),
-        pulse: true,
         subtitle: `${latestSavedPlan.metaLeft} · ${latestSavedPlan.metaRight}`,
         title: latestSavedPlan.title,
       };
@@ -1594,15 +1571,13 @@ export function SavedWorkoutsScreen({
       const isFirstWorkout = completedWorkouts.length === 0;
       return {
         accessibilityLabel: isFirstWorkout
-          ? "Start your first workout"
+          ? "Start new workout"
           : `Start ${focusLabel} workout`,
-        eyebrow: isFirstWorkout ? "YOUR FIRST WORKOUT" : "READY TO GO",
+        eyebrow: isFirstWorkout ? "START HERE" : "READY TO GO",
         icon: "play" as const,
         onPress: onStartQuickWorkout,
-        subtitle: isFirstWorkout
-          ? "Built from your onboarding profile"
-          : `${focusLabel} workout is ready`,
-        title: isFirstWorkout ? "Start your first workout" : `Start ${focusLabel}`,
+        subtitle: isFirstWorkout ? "" : `${focusLabel} workout is ready`,
+        title: isFirstWorkout ? "New workout" : `Start ${focusLabel}`,
       };
     }
     return {
@@ -1838,7 +1813,6 @@ export function SavedWorkoutsScreen({
                   primaryAccessibilityLabel={todayPrimaryAction.accessibilityLabel}
                   primaryEyebrow={todayPrimaryAction.eyebrow}
                   primaryIcon={todayPrimaryAction.icon}
-                  primaryPulse={Boolean(todayPrimaryAction.pulse)}
                   primarySubtitle={todayPrimaryAction.subtitle}
                   primaryTitle={todayPrimaryAction.title}
                   showAssignedByCoach={showAssignedByCoach}
@@ -2429,15 +2403,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     hubPrimaryCardShell: {
       position: "relative",
     },
-    hubPrimaryPulseRing: {
-      position: "absolute",
-      top: -5,
-      left: -5,
-      right: -5,
-      bottom: -5,
-      borderRadius: theme.radii.large + 6,
-      borderWidth: 2.5,
-    },
     hubPrimaryMenuButton: {
       position: "absolute",
       top: 14,
@@ -2459,16 +2424,31 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderRadius: theme.radii.large,
       overflow: "hidden",
     },
+    hubPrimaryGradientCompact: {
+      minHeight: 92,
+      paddingVertical: 20,
+      paddingHorizontal: 18,
+      paddingRight: 42,
+      paddingBottom: 22,
+    },
     hubPrimaryBody: {
       flexDirection: "row",
       alignItems: "center",
       gap: 14,
       paddingRight: 18,
     },
+    hubPrimaryBodyCompact: {
+      gap: 16,
+      paddingRight: 18,
+    },
     hubPrimaryChevron: {
       position: "absolute",
       right: 16,
       bottom: 16,
+    },
+    hubPrimaryChevronCompact: {
+      bottom: 20,
+      right: 18,
     },
     hubPrimaryIconWrap: {
       width: 46,
@@ -2479,10 +2459,18 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: "rgba(255, 255, 255, 0.16)",
       flexShrink: 0,
     },
+    hubPrimaryIconWrapCompact: {
+      width: 52,
+      height: 52,
+      borderRadius: 15,
+    },
     hubPrimaryCopy: {
       flex: 1,
       minWidth: 0,
       gap: 2,
+    },
+    hubPrimaryCopyCompact: {
+      gap: 6,
     },
     hubPrimaryEyebrow: {
       color: "rgba(255, 255, 255, 0.82)",
@@ -2498,12 +2486,21 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
       letterSpacing: -0.35,
     },
+    hubPrimaryTitleCompact: {
+      fontSize: 18,
+      lineHeight: 22,
+      letterSpacing: -0.35,
+    },
     hubPrimarySub: {
       color: "rgba(255, 255, 255, 0.82)",
       fontSize: 13,
       lineHeight: 18,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
+    },
+    hubPrimarySubCompact: {
+      fontSize: 12,
+      lineHeight: 16,
     },
     hubScheduleUnderPrimary: {
       flexDirection: "row",
