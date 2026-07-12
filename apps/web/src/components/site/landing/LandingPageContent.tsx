@@ -80,7 +80,7 @@ function LandingHero() {
         Training from your favorite fitness creators,{" "}
         <span className="text-[#ff5a1f]">built for you.</span>
       </h1>
-      <p className="mt-4 max-w-[420px] text-pretty text-[15px] leading-[1.55] text-[#a39b94] sm:mt-5 sm:text-lg">
+      <p className="mt-4 whitespace-nowrap text-[clamp(11px,2.8vw,18px)] leading-[1.55] text-[#a39b94] sm:mt-5">
         Your favorite creators. A training plan built around you.
       </p>
       <div className="mt-8 flex w-full flex-col items-center gap-3.5 sm:mt-9 sm:gap-4">
