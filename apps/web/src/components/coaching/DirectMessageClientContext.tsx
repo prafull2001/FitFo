@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { ExternalLink, Loader2, UserRound } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Camera, ExternalLink, Loader2, UserRound } from "lucide-react";
 
 import {
   CoachingApiError,
@@ -11,21 +11,224 @@ import {
   type CohortClient,
 } from "@/lib/coachingApi";
 import {
-  analyzeClientMessages,
   buildDirectMessageProfileSummary,
+  buildDmNutritionTargets,
+  calculateTargetMacros,
+  CALORIE_MODE_HEADINGS,
+  CALORIE_MODE_LABELS,
+  CALORIE_MODE_ORDER,
+  calorieModeDifferenceLabel,
   deriveClientPlanStatus,
-  deriveNutritionStatus,
-  fmtMessageTime,
+  deriveDefaultCalorieMode,
+  isCalorieTargetMode,
+  type CalorieTargetMode,
+  type NutritionTargets,
 } from "@/lib/directMessageClientContext";
 
-function Field({ label, value }: { label: string; value: string | null | undefined }) {
-  if (!value) return null;
+function StatTile({ label, value }: { label: string; value: string | null | undefined }) {
+  const has = Boolean(value);
   return (
-    <div className="rounded-lg border border-border-soft bg-surface-muted/50 px-3 py-2.5">
+    <div
+      className={`rounded-xl border px-2 py-2.5 text-center transition ${
+        has
+          ? "border-primary/25 bg-primary/[0.06]"
+          : "border-border-soft bg-surface-muted/40"
+      }`}
+    >
       <p className="text-[10px] font-bold uppercase tracking-wide text-text-muted">{label}</p>
-      <p className="mt-1 whitespace-pre-wrap text-[13px] leading-snug text-text-primary">{value}</p>
+      <p
+        className={`mt-0.5 truncate text-[17px] font-bold ${
+          has ? "text-text-primary" : "text-text-muted"
+        }`}
+      >
+        {value || "—"}
+      </p>
     </div>
   );
+}
+
+const MACRO_STYLES = {
+  protein: { label: "Protein", bar: "bg-primary" },
+  carbs: { label: "Carbs", bar: "bg-sky-400" },
+  fat: { label: "Fat", bar: "bg-amber-400" },
+} as const;
+
+function MacroRow({
+  kind,
+  grams,
+  kcal,
+  total,
+}: {
+  kind: keyof typeof MACRO_STYLES;
+  grams: number;
+  kcal: number;
+  /** Denominator for the proportion bar — the current target calories. */
+  total: number;
+}) {
+  const style = MACRO_STYLES[kind];
+  const pct = total > 0 ? Math.min(100, Math.round((kcal / total) * 100)) : 0;
+  return (
+    <div>
+      <div className="flex items-baseline justify-between">
+        <span className="text-[12px] font-semibold text-text-secondary">{style.label}</span>
+        <span className="text-[13px] font-bold tabular-nums text-text-primary transition-all duration-300">
+          {grams}
+          <span className="ml-0.5 text-[11px] font-medium text-text-muted">g</span>
+        </span>
+      </div>
+      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-muted">
+        <div
+          className={`h-full rounded-full ${style.bar} transition-[width] duration-300 ease-out`}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function CalorieModeControl({
+  mode,
+  onChange,
+}: {
+  mode: CalorieTargetMode;
+  onChange: (mode: CalorieTargetMode) => void;
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label="Calorie target mode"
+      className="flex gap-1 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
+      {CALORIE_MODE_ORDER.map((option) => {
+        const active = option === mode;
+        return (
+          <button
+            key={option}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            onClick={() => onChange(option)}
+            className={`flex min-h-[34px] min-w-[52px] flex-1 items-center justify-center rounded-lg border px-1 py-1 text-center text-[9.5px] font-bold uppercase leading-[1.15] tracking-tight transition-colors ${
+              active
+                ? "border-primary bg-primary/15 text-primary"
+                : "border-border-soft bg-surface-muted/40 text-text-muted hover:border-primary/30 hover:text-text-secondary"
+            }`}
+          >
+            <span className="block">
+              {CALORIE_MODE_LABELS[option].split(" ").map((word) => (
+                <span key={word} className="block">
+                  {word}
+                </span>
+              ))}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function NutritionCard({
+  targets,
+  mode,
+  onModeChange,
+}: {
+  targets: NutritionTargets | null;
+  mode: CalorieTargetMode;
+  onModeChange: (mode: CalorieTargetMode) => void;
+}) {
+  if (!targets) {
+    return (
+      <section className="rounded-xl border border-dashed border-border-soft bg-surface-muted/30 px-3.5 py-4 text-center">
+        <p className="text-[12px] font-semibold text-text-secondary">Maintenance & macros</p>
+        <p className="mt-1 text-[12px] leading-snug text-text-muted">
+          Add age &amp; height to calculate targets.
+        </p>
+      </section>
+    );
+  }
+
+  const days = targets.daysPerWeek;
+  const basis = [
+    "Mifflin-St Jeor",
+    days ? `${days} day${days === 1 ? "" : "s"}/wk` : null,
+    targets.sexKnown ? null : "sex est.",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const macros = calculateTargetMacros({
+    maintenanceCalories: targets.maintenance,
+    weightLb: targets.weightLbs,
+    mode,
+  });
+  const proteinKcal = macros.proteinGrams * 4;
+  const carbsKcal = macros.carbGrams * 4;
+  const fatKcal = macros.fatGrams * 9;
+
+  return (
+    <section className="overflow-hidden rounded-xl border border-primary/25 bg-primary/[0.06]">
+      <div className="px-3.5 pt-3.5 pb-3">
+        <CalorieModeControl mode={mode} onChange={onModeChange} />
+        <div className="mt-3 text-center">
+          <p className="text-[10px] font-bold uppercase tracking-wide text-primary">
+            {CALORIE_MODE_HEADINGS[mode]}
+          </p>
+          <p className="mt-0.5 text-[26px] font-extrabold leading-none tabular-nums text-text-primary transition-all duration-300">
+            {macros.targetCalories.toLocaleString()}
+            <span className="ml-1 text-[12px] font-semibold text-text-muted">kcal / day</span>
+          </p>
+          <p className="mt-1 text-[11px] font-semibold text-text-secondary transition-colors duration-300">
+            {calorieModeDifferenceLabel(mode)}
+          </p>
+          <p className="mt-0.5 text-[11px] text-text-muted">{basis}</p>
+        </div>
+      </div>
+      <div className="space-y-2.5 border-t border-primary/15 bg-surface/40 px-3.5 py-3">
+        <MacroRow
+          kind="protein"
+          grams={macros.proteinGrams}
+          kcal={proteinKcal}
+          total={macros.targetCalories}
+        />
+        <MacroRow
+          kind="carbs"
+          grams={macros.carbGrams}
+          kcal={carbsKcal}
+          total={macros.targetCalories}
+        />
+        <MacroRow
+          kind="fat"
+          grams={macros.fatGrams}
+          kcal={fatKcal}
+          total={macros.targetCalories}
+        />
+      </div>
+    </section>
+  );
+}
+
+// Per-client persistence of the coach's chosen calorie mode (survives refresh /
+// reopening the client). Scoped to the coach's browser — no backend write.
+const CALORIE_MODE_STORAGE_PREFIX = "fitfo:dm-calorie-mode:";
+
+function readStoredCalorieMode(clientId: string): CalorieTargetMode | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(`${CALORIE_MODE_STORAGE_PREFIX}${clientId}`);
+    return isCalorieTargetMode(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredCalorieMode(clientId: string, mode: CalorieTargetMode): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(`${CALORIE_MODE_STORAGE_PREFIX}${clientId}`, mode);
+  } catch {
+    // Ignore quota / privacy-mode failures — the mode just won't persist.
+  }
 }
 
 function StatusPill({
@@ -54,21 +257,45 @@ function StatusPill({
 export function DirectMessageClientContext({
   clientId,
   cohortClient,
-  messages,
-  meId,
   onOpenProgram,
   onOpenProfile,
+  onOpenCheckIns,
 }: {
   clientId: string;
   cohortClient?: CohortClient | null;
-  messages: CoachRoomChatMessage[];
-  meId: string;
+  /** Kept for API compatibility with the chat surface; not rendered here. */
+  messages?: CoachRoomChatMessage[];
+  meId?: string;
   onOpenProgram?: () => void;
   onOpenProfile?: () => void;
+  onOpenCheckIns?: () => void;
 }) {
   const [deep, setDeep] = useState<ClientDeepDive | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [calorieMode, setCalorieMode] = useState<CalorieTargetMode | null>(() =>
+    readStoredCalorieMode(clientId),
+  );
+
+  // Reload the stored mode when the coach switches to a different client.
+  useEffect(() => {
+    setCalorieMode(readStoredCalorieMode(clientId));
+  }, [clientId]);
+
+  // Once the client's data loads, default from their intake goal — unless a
+  // stored or manually-chosen mode already exists for this client.
+  useEffect(() => {
+    if (!deep) return;
+    setCalorieMode((prev) => prev ?? deriveDefaultCalorieMode(deep));
+  }, [deep]);
+
+  const handleModeChange = useCallback(
+    (next: CalorieTargetMode) => {
+      setCalorieMode(next);
+      writeStoredCalorieMode(clientId, next);
+    },
+    [clientId],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -98,18 +325,14 @@ export function DirectMessageClientContext({
     [cohortClient, deep],
   );
   const planStatus = useMemo(() => deriveClientPlanStatus(deep), [deep]);
-  const nutritionNote = useMemo(() => deriveNutritionStatus(deep), [deep]);
-  const { highlights, topics } = useMemo(
-    () => analyzeClientMessages(messages, meId),
-    [messages, meId],
+  const targets = useMemo(
+    () => buildDmNutritionTargets(deep, cohortClient ?? null, profile.summary.daysPerWeek),
+    [cohortClient, deep, profile.summary.daysPerWeek],
   );
 
-  const rosterBits = [
-    profile.workoutsThisWeek != null ? `${profile.workoutsThisWeek} workouts this week` : null,
-    profile.adherencePct != null ? `${Math.round(profile.adherencePct)}% adherence` : null,
-    profile.weightToday != null ? `${Math.round(profile.weightToday)} lb today` : null,
-    profile.lastActivityAt ? `Active ${fmtMessageTime(profile.lastActivityAt)}` : null,
-  ].filter(Boolean) as string[];
+  const goalLine = [profile.summary.goal, profile.summary.trainingExperience]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <aside className="flex w-[min(100%,320px)] shrink-0 flex-col border-l border-border-soft bg-surface-muted/20">
@@ -133,6 +356,9 @@ export function DirectMessageClientContext({
         {profile.email ? (
           <p className="mt-1 truncate text-[12px] text-text-muted">{profile.email}</p>
         ) : null}
+        {goalLine ? (
+          <p className="mt-1.5 truncate text-[12px] font-medium text-text-secondary">{goalLine}</p>
+        ) : null}
       </div>
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
@@ -149,94 +375,44 @@ export function DirectMessageClientContext({
 
         {!loading ? (
           <>
-            <section className="space-y-2">
-              <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">
-                What they asked
-              </p>
-              {highlights.length === 0 ? (
-                <p className="text-[13px] leading-relaxed text-text-muted">
-                  No client messages in this thread yet.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {topics.length ? (
-                    <div className="flex flex-wrap gap-1.5">
-                      {topics.map((topic) => (
-                        <span
-                          key={topic.id}
-                          title={topic.hint}
-                          className="rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary"
-                        >
-                          {topic.label}
-                        </span>
-                      ))}
-                    </div>
-                  ) : null}
-                  {highlights.map((item) => (
-                    <div
-                      key={item.id}
-                      className="rounded-xl border border-border-soft bg-surface px-3 py-2.5"
-                    >
-                      <p className="text-[11px] text-text-muted">{fmtMessageTime(item.created_at)}</p>
-                      <p className="mt-1 whitespace-pre-wrap text-[13px] leading-snug text-text-primary">
-                        {item.body}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
+            <div className="grid grid-cols-3 gap-2">
+              <StatTile label="Age" value={profile.age} />
+              <StatTile label="Height" value={profile.height} />
+              <StatTile label="Weight" value={profile.weight} />
+            </div>
 
-            <section className="space-y-2">
-              <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">Plan status</p>
-              <StatusPill {...planStatus} />
-              {nutritionNote ? (
-                <Field label="Nutrition preference (intake)" value={nutritionNote} />
-              ) : (
-                <p className="text-[12px] leading-relaxed text-text-muted">
-                  No meal-plan preference captured in intake yet.
-                </p>
-              )}
+            <NutritionCard
+              targets={targets}
+              mode={calorieMode ?? "maintain"}
+              onModeChange={handleModeChange}
+            />
+
+            <div className="grid gap-2">
+              {onOpenCheckIns ? (
+                <button
+                  type="button"
+                  onClick={onOpenCheckIns}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-[12px] font-semibold text-primary transition hover:bg-primary/20"
+                >
+                  <Camera size={14} />
+                  View check-ins & progress pics
+                </button>
+              ) : null}
               {onOpenProgram ? (
                 <button
                   type="button"
                   onClick={onOpenProgram}
-                  className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-primary transition hover:underline"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border-soft px-3 py-2 text-[12px] font-semibold text-text-secondary transition hover:border-primary/40 hover:text-primary"
                 >
-                  <ExternalLink size={13} />
+                  <ExternalLink size={14} />
                   Open program editor
                 </button>
               ) : null}
-            </section>
+            </div>
 
             <section className="space-y-2">
-              <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">Profile</p>
-              {profile.summary.hasIntake ? (
-                <div className="grid gap-2">
-                  <Field label="Goal" value={profile.summary.goal} />
-                  <Field label="Experience" value={profile.summary.trainingExperience} />
-                  <Field label="Schedule" value={profile.summary.daysPerWeek} />
-                  <Field label="Session length" value={profile.summary.sessionLength} />
-                  <Field label="Gym access" value={profile.summary.gymAccess} />
-                  <Field label="Bodyweight" value={profile.summary.currentBodyweight} />
-                  <Field label="Success looks like" value={profile.summary.mainStruggle} />
-                  <Field label="Injuries / limits" value={profile.summary.injuriesLimitations} />
-                </div>
-              ) : (
-                <p className="text-[13px] text-text-muted">Intake not submitted yet.</p>
-              )}
-              {rosterBits.length ? (
-                <div className="rounded-lg border border-border-soft bg-surface-muted/50 px-3 py-2.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wide text-text-muted">Activity</p>
-                  <ul className="mt-2 space-y-1">
-                    {rosterBits.map((line) => (
-                      <li key={line} className="text-[12px] text-text-secondary">
-                        {line}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
+              <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">Plan status</p>
+              <StatusPill {...planStatus} />
             </section>
           </>
         ) : null}

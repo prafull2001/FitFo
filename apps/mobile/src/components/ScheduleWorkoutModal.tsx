@@ -36,7 +36,6 @@ import {
 import {
   formatScheduleDateHeading,
   formatScheduleDateOrbParts,
-  getScheduleDateRelativeKind,
   normalizeScheduleTimeMinutes,
 } from "../lib/scheduleTime";
 import { getTheme, type ThemeMode } from "../theme";
@@ -133,39 +132,6 @@ function resolveInitialScheduleTarget(
   return customChoice;
 }
 
-function buildScheduleDateStepCopy(
-  selectedDate: string | null,
-  workoutTitle: string | null | undefined,
-  isReschedule: boolean,
-): { headline: string; subline: string } {
-  if (isReschedule) {
-    return {
-      headline: "Pick your new day",
-      subline: "Move this session to when you'll actually get it done.",
-    };
-  }
-
-  const workout = workoutTitle?.trim();
-  const relative = getScheduleDateRelativeKind(selectedDate);
-
-  if (relative === "today") {
-    return {
-      headline: workout ? `${workout} today. Let's go.` : "Show up today.",
-      subline: "Lock in the day while you're motivated. Then just execute.",
-    };
-  }
-  if (relative === "tomorrow") {
-    return {
-      headline: workout ? `${workout} tomorrow. You in?` : "Tomorrow's the move",
-      subline: "Future you is already proud. Commit now, show up later.",
-    };
-  }
-  return {
-    headline: workout ? `Plan your ${workout} day` : "Claim your training day",
-    subline: "Scheduled beats spontaneous. Pick when you'll show up.",
-  };
-}
-
 function scheduleOptionIcon(
   option: ScheduleWorkoutTarget,
   pastOptions: ScheduleWorkoutTarget[],
@@ -201,11 +167,13 @@ export function ScheduleWorkoutModal({
   const accent = getBrandAccent(theme);
   const insets = useDeviceInsets();
   const isReschedule = initialTarget?.mode === "reschedule";
+  const isRepeat = initialTarget?.mode === "repeat";
+  const isLockedWorkout = isReschedule || isRepeat;
   const upcomingDates = useMemo(() => buildUpcomingDates(14), []);
   const defaultDateIso = upcomingDates[0] ? toIsoDate(upcomingDates[0]) : null;
   const defaultScheduleTimeMinutes = useDefaultScheduleTimeMinutes();
   const wasVisibleRef = useRef(visible);
-  const initialStep: ScheduleWorkoutStep = isReschedule ? "date" : "workout";
+  const initialStep: ScheduleWorkoutStep = isLockedWorkout ? "date" : "workout";
 
   const [step, setStep] = useState<ScheduleWorkoutStep>(initialStep);
   const [selectedTarget, setSelectedTarget] = useState<ScheduleWorkoutTarget | null>(
@@ -227,14 +195,14 @@ export function ScheduleWorkoutModal({
   );
 
   const templateOptions = useMemo(() => {
-    if (!visible || isReschedule) {
+    if (!visible || isLockedWorkout) {
       return [];
     }
     return buildTemplateScheduleTargets();
-  }, [isReschedule, visible]);
+  }, [isLockedWorkout, visible]);
 
   const scheduleChoices = useMemo(() => {
-    if (isReschedule) {
+    if (isLockedWorkout) {
       return initialTarget ? [initialTarget] : [];
     }
     const userWorkouts = mergeScheduleChoices(pastWorkoutOptions, savedWorkoutOptions);
@@ -245,7 +213,7 @@ export function ScheduleWorkoutModal({
     ];
   }, [
     initialTarget,
-    isReschedule,
+    isLockedWorkout,
     pastWorkoutOptions,
     savedWorkoutOptions,
     templateOptions,
@@ -266,7 +234,7 @@ export function ScheduleWorkoutModal({
     if (visible && !wasVisibleRef.current) {
       setStep(initialStep);
       setSearchQuery("");
-      if (!isReschedule) {
+      if (!isLockedWorkout) {
         setSelectedTarget(
           resolveInitialScheduleTarget(initialTarget, scheduleChoices),
         );
@@ -292,13 +260,13 @@ export function ScheduleWorkoutModal({
     defaultScheduleTimeMinutes,
     initialStep,
     initialTarget,
-    isReschedule,
+    isLockedWorkout,
     scheduleChoices,
     visible,
   ]);
 
   useEffect(() => {
-    if (isReschedule || scheduleChoices.length === 0) {
+    if (isLockedWorkout || scheduleChoices.length === 0) {
       return;
     }
     if (
@@ -308,7 +276,7 @@ export function ScheduleWorkoutModal({
     ) {
       setSelectedTarget(scheduleChoices[0] ?? null);
     }
-  }, [isReschedule, scheduleChoices, selectedTarget]);
+  }, [isLockedWorkout, scheduleChoices, selectedTarget]);
 
   useEffect(() => {
     if (
@@ -341,7 +309,7 @@ export function ScheduleWorkoutModal({
 
   const primaryFooterLabel = useMemo(() => {
     if (isScheduling) {
-      if (step === "time") {
+      if (step === "time" || isRepeat) {
         return isReschedule ? "Saving…" : "Scheduling…";
       }
       return "Continue…";
@@ -350,6 +318,9 @@ export function ScheduleWorkoutModal({
       return "Continue";
     }
     if (step === "date") {
+      if (isRepeat) {
+        return selectedTarget?.title ? `Schedule ${selectedTarget.title}` : "Schedule again";
+      }
       return "Continue";
     }
     if (isReschedule) {
@@ -361,6 +332,7 @@ export function ScheduleWorkoutModal({
     return "Schedule workout";
   }, [
     hasRescheduleChanges,
+    isRepeat,
     isReschedule,
     isScheduling,
     selectedTarget?.title,
@@ -388,6 +360,7 @@ export function ScheduleWorkoutModal({
     canContinueDate,
     canContinueWorkout,
     hasRescheduleChanges,
+    isRepeat,
     isReschedule,
     isScheduling,
     selectedDate,
@@ -408,6 +381,7 @@ export function ScheduleWorkoutModal({
     return true;
   }, [
     hasRescheduleChangesWithoutTime,
+    isRepeat,
     isReschedule,
     isScheduling,
     selectedDate,
@@ -424,16 +398,6 @@ export function ScheduleWorkoutModal({
     return "";
   }, [step]);
 
-  const dateStepCopy = useMemo(
-    () =>
-      buildScheduleDateStepCopy(
-        selectedDate,
-        selectedTarget?.title,
-        isReschedule,
-      ),
-    [isReschedule, selectedDate, selectedTarget?.title],
-  );
-
   const selectedDateOrb = useMemo(
     () => (selectedDate ? formatScheduleDateOrbParts(selectedDate) : null),
     [selectedDate],
@@ -443,7 +407,8 @@ export function ScheduleWorkoutModal({
     step === "time" ? "Optional. Add a reminder time or skip." : null;
 
   const canGoBack =
-    !isScheduling && (step === "time" || (step === "date" && !isReschedule));
+    !isScheduling &&
+    (step === "time" || (step === "date" && !isLockedWorkout));
 
   const handleBack = () => {
     if (step === "time") {
@@ -464,6 +429,10 @@ export function ScheduleWorkoutModal({
     }
     if (step === "date") {
       if (canContinueDate) {
+        if (isRepeat) {
+          handleConfirm(null);
+          return;
+        }
         setStep("time");
       }
       return;
@@ -496,7 +465,11 @@ export function ScheduleWorkoutModal({
     onConfirm(selectedDate, timeMinutes, selectedTarget);
   };
 
-  const headerTitle = isReschedule ? "Reschedule workout" : "Schedule workout";
+  const headerTitle = isReschedule
+    ? "Reschedule workout"
+    : isRepeat
+      ? "Schedule again"
+      : "Schedule workout";
 
   const showFooter = step === "workout" ? canContinueWorkout : true;
 
@@ -548,39 +521,35 @@ export function ScheduleWorkoutModal({
           </View>
 
           <View style={styles.stepBody}>
-            {step === "date" ? (
+            {step === "date" && selectedDateOrb ? (
               <View style={styles.dateStepHero}>
-                <Text style={styles.dateStepHeadline}>{dateStepCopy.headline}</Text>
-                <Text style={styles.dateStepSubline}>{dateStepCopy.subline}</Text>
-                {selectedDateOrb ? (
-                  <View
-                    accessibilityLabel={
-                      selectedDate
-                        ? formatScheduleDateHeading(selectedDate)
-                        : undefined
+                <View
+                  accessibilityLabel={
+                    selectedDate
+                      ? formatScheduleDateHeading(selectedDate)
+                      : undefined
+                  }
+                  style={styles.dateOrbWrap}
+                >
+                  <LinearGradient
+                    colors={
+                      theme.mode === "dark"
+                        ? ["#FF9A52", "#FF6F22", "#E05612"]
+                        : ["#7B86FF", "#4758F0", "#3A48D6"]
                     }
-                    style={styles.dateOrbWrap}
+                    end={{ x: 1, y: 1 }}
+                    start={{ x: 0, y: 0 }}
+                    style={styles.dateOrb}
                   >
-                    <LinearGradient
-                      colors={
-                        theme.mode === "dark"
-                          ? ["#FF9A52", "#FF6F22", "#E05612"]
-                          : ["#7B86FF", "#4758F0", "#3A48D6"]
-                      }
-                      end={{ x: 1, y: 1 }}
-                      start={{ x: 0, y: 0 }}
-                      style={styles.dateOrb}
-                    >
-                      <Text style={styles.dateOrbWeekday}>
-                        {selectedDateOrb.weekday}
-                      </Text>
-                      <Text style={styles.dateOrbDay}>{selectedDateOrb.day}</Text>
-                      <Text style={styles.dateOrbMonth}>
-                        {selectedDateOrb.month}
-                      </Text>
-                    </LinearGradient>
-                  </View>
-                ) : null}
+                    <Text style={styles.dateOrbWeekday}>
+                      {selectedDateOrb.weekday}
+                    </Text>
+                    <Text style={styles.dateOrbDay}>{selectedDateOrb.day}</Text>
+                    <Text style={styles.dateOrbMonth}>
+                      {selectedDateOrb.month}
+                    </Text>
+                  </LinearGradient>
+                </View>
               </View>
             ) : stepTitle ? (
               <View style={styles.stepHeading}>
@@ -591,7 +560,7 @@ export function ScheduleWorkoutModal({
               </View>
             ) : null}
 
-            {step === "workout" && !isReschedule ? (
+            {step === "workout" && !isLockedWorkout ? (
               <View style={styles.workoutPickerShell}>
                 <View style={styles.searchBar}>
                   <Ionicons
@@ -874,29 +843,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     dateStepHero: {
       alignItems: "center",
-      gap: 10,
       paddingBottom: 6,
     },
-    dateStepHeadline: {
-      color: theme.colors.textPrimary,
-      fontFamily: "Satoshi-Bold",
-      fontSize: 24,
-      fontWeight: "800",
-      letterSpacing: -0.45,
-      lineHeight: 30,
-      textAlign: "center",
-    },
-    dateStepSubline: {
-      color: theme.colors.textSecondary,
-      fontFamily: "Satoshi-Medium",
-      fontSize: 15,
-      fontWeight: "500",
-      lineHeight: 22,
-      textAlign: "center",
-      maxWidth: 320,
-    },
     dateOrbWrap: {
-      marginTop: 10,
       ...theme.shadows.primary,
     },
     dateOrb: {

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -11,78 +10,52 @@ import {
   type NativeSyntheticEvent,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import * as Clipboard from "expo-clipboard";
 
 import { Text } from "../components/LocalizedText";
 import { F } from "../lib/fonts";
 import { useTabBarScrollPadding, useCoachTabBarFooterInset } from "../lib/tabBarLayout";
-import {
-  dedupeWelcomeClients,
-  formatWelcomePendingLabel,
-  isClientNeedingWelcome,
-  applyWelcomeSentToClients,
-} from "../lib/coachWelcome";
-import {
-  buildReengagementMessage,
-  getInactiveClients,
-  inactivityReasonLabel,
-  INACTIVE_HEADLINE,
-  INACTIVE_NOTE,
-  type InactiveClientSnapshot,
-} from "../lib/coachClientActivity";
+import { applyWelcomeSentToClients } from "../lib/coachWelcome";
 import { getTheme, type ThemeMode } from "../theme";
 import {
   CoachApiError,
   getCohort,
+  getCurrentLive,
+  listPlanReviews,
   markCoachNotificationsRead,
   sendAutoWelcome,
+  type CoachLiveCurrent,
   type CoachNotification,
-  type CohortClient,
-  type CohortLead,
-  type CohortOverview,
   type CoachSession,
-  type LaunchCalendar,
+  type CohortClient,
+  type CohortOverview,
+  type PlanReviewCard,
 } from "../lib/coachApi";
 import { syncLaunchCalendarReminders } from "../lib/notifications";
-import { AddClientModal } from "./coach/AddClientModal";
-import { LaunchCalendarCard } from "./coach/LaunchCalendarCard";
+import { LaunchChecklistCard } from "./coach/LaunchChecklistCard";
 
 interface CoachDashboardScreenProps {
   session: CoachSession;
-  onSignOut: () => void;
   onOpenClient?: (client: CohortClient) => void;
   onOpenClientById?: (clientId: string, tab?: "intake" | "about" | "program" | "logs" | "checkins") => void;
   onOpenPlanReview?: (clientId: string) => void;
-  onReengageClient?: (client: CohortClient, message: string) => void;
+  onOpenClientChat?: (client: CohortClient) => void;
+  onGoLive?: () => void;
+  onOpenInbox?: () => void;
+  onOpenPrograms?: () => void;
   themeMode?: ThemeMode;
 }
 
-function leadLabel(lead: CohortLead): string {
-  const raw = lead.name?.trim() || lead.phone?.trim() || "Unknown";
-  if (raw === "Unknown" || raw.startsWith("+")) return raw;
-  return raw
-    .split(/\s+/)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
-    .join(" ");
-}
-
-function leadStatusBadge(lead: CohortLead): {
-  label: string;
-  tone: "paid" | "help" | "active" | "muted";
-} | null {
-  if (lead.launch_paid_at) return { label: "Paid", tone: "paid" };
-  if (lead.pipeline_status === "needs_help") return { label: "Needs help", tone: "help" };
-  if (lead.texted_in_at) return { label: "In conversation", tone: "active" };
-  if (lead.kind === "2on1_presale") return { label: "Presale", tone: "muted" };
-  if (lead.status === "presale") return { label: "Presale", tone: "muted" };
-  return null;
-}
-
-const LEADS_PAGE_SIZE = 10;
 const CLIENTS_PAGE_SIZE = 10;
+const UNREAD_PREVIEW_COUNT = 3;
+const REVIEW_PREVIEW_COUNT = 3;
+// Home stays mounted while the coach uses other tabs — re-poll so the live
+// card and approval badge don't go stale between pull-to-refreshes.
+const STATUS_POLL_MS = 60_000;
 
 /**
- * Coach roster — clients plus community/presale signups from `/coaching/me-cohort`.
+ * Coach home — the three things a coach actually does, one glance each:
+ * go live, reply to unread messages, approve generated programs. Everything
+ * else lives in its own tab; this screen just launches into them.
  */
 function handleCoachNotificationPress(
   notification: CoachNotification,
@@ -115,11 +88,13 @@ function handleCoachNotificationPress(
 
 export function CoachDashboardScreen({
   session,
-  onSignOut,
   onOpenClient,
   onOpenClientById,
   onOpenPlanReview,
-  onReengageClient,
+  onOpenClientChat,
+  onGoLive,
+  onOpenInbox,
+  onOpenPrograms,
   themeMode = "dark",
 }: CoachDashboardScreenProps) {
   const theme = getTheme(themeMode);
@@ -129,14 +104,30 @@ export function CoachDashboardScreen({
   const scrollBottomPad = Math.max(tabBarScrollPad, coachTabBarPad);
 
   const [overview, setOverview] = useState<CohortOverview | null>(null);
+  const [reviews, setReviews] = useState<PlanReviewCard[]>([]);
+  const [live, setLive] = useState<CoachLiveCurrent | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMoreClients, setLoadingMoreClients] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [showAdd, setShowAdd] = useState(false);
-  const [visibleLeadCount, setVisibleLeadCount] = useState(LEADS_PAGE_SIZE);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [clientsOpen, setClientsOpen] = useState(false);
   const hasLoadedOnce = useRef(false);
+
+  // Live status + pending reviews are best-effort: the dashboard still works
+  // (cards show their empty states) if either endpoint fails.
+  const loadStatus = useCallback(async () => {
+    const [liveResult, reviewsResult] = await Promise.allSettled([
+      getCurrentLive(session.token),
+      listPlanReviews(session.token),
+    ]);
+    if (liveResult.status === "fulfilled") {
+      setLive(liveResult.value);
+    }
+    if (reviewsResult.status === "fulfilled") {
+      setReviews(reviewsResult.value.reviews);
+    }
+  }, [session.token]);
 
   const load = useCallback(
     async (mode: "initial" | "refresh") => {
@@ -146,6 +137,7 @@ export function CoachDashboardScreen({
         setLoading(true);
       }
       setError(null);
+      void loadStatus();
       try {
         const data = await getCohort(session.token, {
           limit: CLIENTS_PAGE_SIZE,
@@ -167,7 +159,7 @@ export function CoachDashboardScreen({
           .catch(() => undefined);
       } catch (err) {
         setError(
-          err instanceof CoachApiError ? err.message : "Couldn't load your roster.",
+          err instanceof CoachApiError ? err.message : "Couldn't load your dashboard.",
         );
       } finally {
         hasLoadedOnce.current = true;
@@ -175,7 +167,7 @@ export function CoachDashboardScreen({
         setRefreshing(false);
       }
     },
-    [session.token],
+    [session.token, loadStatus],
   );
 
   const loadMoreClients = useCallback(async () => {
@@ -212,6 +204,13 @@ export function CoachDashboardScreen({
   }, [load]);
 
   useEffect(() => {
+    const id = setInterval(() => {
+      void loadStatus();
+    }, STATUS_POLL_MS);
+    return () => clearInterval(id);
+  }, [loadStatus]);
+
+  useEffect(() => {
     const calendar = overview?.launch_calendar;
     if (!calendar) {
       void syncLaunchCalendarReminders({ active: false });
@@ -227,24 +226,18 @@ export function CoachDashboardScreen({
   const clients = overview?.clients ?? [];
   const totalClients = overview?.clients_pagination?.total ?? clients.length;
   const hasMoreClients = overview?.clients_pagination?.has_more ?? false;
-  const welcomeClients = useMemo(() => dedupeWelcomeClients(clients), [clients]);
-  const leads = overview?.leads ?? [];
-  const launch = overview?.stats?.launch;
-  const channels = overview?.community_channels ?? [];
 
-  useEffect(() => {
-    setVisibleLeadCount(LEADS_PAGE_SIZE);
-  }, [leads]);
-
-  const visibleLeads = useMemo(
-    () => leads.slice(0, visibleLeadCount),
-    [leads, visibleLeadCount],
+  const unreadClients = useMemo(
+    () =>
+      clients
+        .filter((client) => client.unread_message_count > 0)
+        .sort((a, b) => b.unread_message_count - a.unread_message_count),
+    [clients],
   );
-  const hasMoreLeads = visibleLeadCount < leads.length;
-
-  const loadMoreLeads = useCallback(() => {
-    setVisibleLeadCount((count) => Math.min(leads.length, count + LEADS_PAGE_SIZE));
-  }, [leads.length]);
+  const unreadTotal =
+    overview?.stats?.unread_messages ??
+    unreadClients.reduce((sum, client) => sum + client.unread_message_count, 0);
+  const isLive = Boolean(live?.id && live.status === "live");
 
   const handleScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -252,41 +245,17 @@ export function CoachDashboardScreen({
       const distanceFromBottom =
         contentSize.height - layoutMeasurement.height - contentOffset.y;
 
-      if (hasMoreClients && distanceFromBottom < 360) {
+      if (clientsOpen && hasMoreClients && distanceFromBottom < 360) {
         void loadMoreClients();
       }
     },
-    [hasMoreClients, loadMoreClients],
+    [clientsOpen, hasMoreClients, loadMoreClients],
   );
-
-  const signupCount = useMemo(
-    () => launch?.total ?? overview?.stats?.leads?.total ?? leads.length,
-    [launch?.total, overview?.stats?.leads?.total, leads.length],
-  );
-
-  const needingWelcome = useMemo(
-    () => welcomeClients.filter(isClientNeedingWelcome),
-    [welcomeClients],
-  );
-
-  const inactiveSource = overview?.inactive_clients?.length
-    ? overview.inactive_clients
-    : clients;
-  const inactiveClients = useMemo(() => getInactiveClients(inactiveSource), [inactiveSource]);
-  const atRiskCount = overview?.stats?.at_risk ?? inactiveClients.length;
-
-  const inactiveByClientId = useMemo(() => {
-    const map = new Map<string, InactiveClientSnapshot>();
-    for (const row of inactiveClients) map.set(row.client.id, row);
-    return map;
-  }, [inactiveClients]);
 
   return (
     <View style={[styles.container, { paddingTop: 8 }]}>
       <View style={styles.header}>
-        <View style={styles.headerText}>
-          <Text style={styles.title}>Overview</Text>
-        </View>
+        <Text style={styles.title}>Overview</Text>
         <View style={styles.headerActions}>
           <Pressable
             hitSlop={8}
@@ -312,16 +281,10 @@ export function CoachDashboardScreen({
                 return next;
               });
             }}
-            style={styles.signOut}
+            style={styles.iconBtn}
           >
-            <Ionicons color={theme.colors.textMuted} name="notifications-outline" size={20} />
+            <Ionicons color={theme.colors.textMuted} name="notifications-outline" size={19} />
             {(overview?.notifications_unread ?? 0) > 0 ? <View style={styles.notifDot} /> : null}
-          </Pressable>
-          <Pressable onPress={() => setShowAdd(true)} hitSlop={8} style={styles.signOut}>
-            <Ionicons color={theme.colors.primary} name="person-add-outline" size={20} />
-          </Pressable>
-          <Pressable onPress={onSignOut} hitSlop={8} style={styles.signOut}>
-            <Ionicons color={theme.colors.textMuted} name="log-out-outline" size={20} />
           </Pressable>
         </View>
       </View>
@@ -356,32 +319,6 @@ export function CoachDashboardScreen({
         </View>
       ) : null}
 
-      <AddClientModal
-        token={session.token}
-        visible={showAdd}
-        onClose={() => setShowAdd(false)}
-        onAdded={() => void load("refresh")}
-        themeMode={themeMode}
-      />
-
-      {overview ? (
-        <View style={styles.statsRow}>
-          <StatCard label="Signups" value={signupCount} theme={theme} accent />
-          <StatCard
-            label="Paid"
-            value={launch?.paid ?? clients.filter((c) => c.status === "active").length}
-            theme={theme}
-          />
-          <StatCard label="Clients" value={overview.stats.active_clients} theme={theme} />
-          <StatCard
-            label="At risk"
-            value={atRiskCount}
-            theme={theme}
-            warn={atRiskCount > 0}
-          />
-        </View>
-      ) : null}
-
       <ScrollView
         contentContainerStyle={[styles.scroll, { paddingBottom: scrollBottomPad }]}
         refreshControl={
@@ -408,290 +345,210 @@ export function CoachDashboardScreen({
           </View>
         ) : (
           <>
-            {needingWelcome.length > 0 ? (
-              <View style={styles.welcomeBanner}>
-                <View style={styles.welcomeIcon}>
-                  <Ionicons color={theme.colors.primary} name="chatbubble-outline" size={18} />
-                </View>
-                <View style={styles.welcomeCopy}>
-                  <Text translate={false} style={styles.welcomeTitle}>
-                    {formatWelcomePendingLabel(needingWelcome)}
-                  </Text>
-                  <Text style={styles.welcomeSub}>Automatic. Nothing for you to do.</Text>
-                </View>
-              </View>
-            ) : null}
-
             {overview?.launch_calendar ? (
-              <LaunchCalendarCard
+              <LaunchChecklistCard
                 calendar={overview.launch_calendar}
-                onChange={(next: LaunchCalendar) =>
+                token={session.token}
+                themeMode={themeMode}
+                onChange={(next) =>
                   setOverview((prev) => (prev ? { ...prev, launch_calendar: next } : prev))
                 }
-                themeMode={themeMode}
-                token={session.token}
               />
             ) : null}
 
-            {inactiveClients.length > 0 && onReengageClient ? (
-              <InactiveClientsCard
-                items={inactiveClients}
-                onReengage={onReengageClient}
-                theme={theme}
-              />
-            ) : null}
-
-            {channels.length > 0 ? (
-              <View style={styles.section}>
-                <Text translate={false} style={styles.sectionLabel}>
-                  COMMUNITY
+            <Pressable
+              onPress={onGoLive}
+              style={({ pressed }) => [styles.heroCard, pressed ? styles.pressed : null]}
+            >
+              <View style={styles.heroIcon}>
+                <Ionicons color={theme.colors.background} name="videocam" size={22} />
+              </View>
+              <View style={styles.heroCopy}>
+                <Text style={styles.heroTitle}>{isLive ? "You're live" : "Go live"}</Text>
+                <Text translate={!isLive} style={styles.heroSub}>
+                  {isLive
+                    ? `${live?.audience_count ?? 0} watching · Tap to return`
+                    : "Start a live session for your clients"}
                 </Text>
-                {channels.map((ch) => (
-                  <View key={ch.id} style={styles.channelRow}>
-                    <Ionicons color={theme.colors.primary} name="people-outline" size={18} />
-                    <View style={styles.channelCopy}>
-                      <Text style={styles.channelName}>{ch.name}</Text>
-                      {ch.description ? (
-                        <Text numberOfLines={1} style={styles.channelSub}>
-                          {ch.description}
-                        </Text>
-                      ) : null}
+              </View>
+              <Ionicons color={theme.colors.background} name="chevron-forward" size={20} />
+            </Pressable>
+
+            <View style={styles.card}>
+              <Pressable
+                onPress={onOpenInbox}
+                style={({ pressed }) => [styles.cardHeader, pressed ? styles.pressed : null]}
+              >
+                <View style={styles.cardHeaderLeft}>
+                  <Text style={styles.cardTitle}>Messages</Text>
+                  {unreadTotal > 0 ? (
+                    <View style={styles.countBadge}>
+                      <Text translate={false} style={styles.countBadgeText}>
+                        {unreadTotal}
+                      </Text>
                     </View>
-                  </View>
-                ))}
-              </View>
-            ) : null}
-
-            {clients.length > 0 ? (
-              <View style={styles.section}>
-                <Text translate={false} style={styles.sectionLabel}>
-                  CLIENTS ({totalClients})
-                </Text>
-                {clients.map((client) => {
-                  const inactive = inactiveByClientId.get(client.id);
+                  ) : null}
+                </View>
+                <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={17} />
+              </Pressable>
+              {unreadClients.length === 0 ? (
+                <Text style={styles.cardEmpty}>You're all caught up.</Text>
+              ) : (
+                unreadClients.slice(0, UNREAD_PREVIEW_COUNT).map((client) => {
+                  const name = client.preferred_name || client.name || "Client";
                   return (
-                  <ClientRow
-                    key={client.id}
-                    client={client}
-                    inactive={inactive}
-                    onPress={onOpenClient ? () => onOpenClient(client) : undefined}
-                    onReengage={
-                      inactive && onReengageClient
-                        ? () =>
-                            onReengageClient(
-                              client,
-                              buildReengagementMessage(client, inactive.primaryReason),
-                            )
-                        : undefined
-                    }
-                    theme={theme}
-                  />
+                    <Pressable
+                      key={client.id}
+                      onPress={onOpenClientChat ? () => onOpenClientChat(client) : undefined}
+                      style={({ pressed }) => [styles.cardRow, pressed ? styles.pressed : null]}
+                    >
+                      <View style={styles.avatar}>
+                        <Text translate={false} style={styles.avatarText}>
+                          {name.trim().charAt(0).toUpperCase() || "?"}
+                        </Text>
+                      </View>
+                      <View style={styles.rowBody}>
+                        <Text numberOfLines={1} translate={false} style={styles.rowName}>
+                          {name}
+                        </Text>
+                        {client.pending_message_preview ? (
+                          <Text numberOfLines={1} translate={false} style={styles.rowSub}>
+                            {client.pending_message_preview}
+                          </Text>
+                        ) : null}
+                      </View>
+                      <View style={styles.countBadge}>
+                        <Text translate={false} style={styles.countBadgeText}>
+                          {client.unread_message_count}
+                        </Text>
+                      </View>
+                    </Pressable>
                   );
-                })}
-                {hasMoreClients && loadingMoreClients ? (
-                  <View style={styles.loadMoreFooter}>
-                    <ActivityIndicator color={theme.colors.textMuted} size="small" />
-                  </View>
-                ) : null}
-              </View>
-            ) : null}
+                })
+              )}
+            </View>
 
-            {leads.length > 0 ? (
-              <View style={styles.section}>
-                <Text translate={false} style={styles.sectionLabel}>
-                  {launch ? "LAUNCH SIGNUPS" : "COMMUNITY SIGNUPS"} ({leads.length})
-                </Text>
-                <Text translate={false} style={styles.sectionSub}>
-                  Showing {visibleLeads.length} of {leads.length}
-                </Text>
-                {visibleLeads.map((lead) => (
-                  <LeadRow key={lead.id} lead={lead} theme={theme} />
-                ))}
-                {hasMoreLeads ? (
-                  <Pressable
-                    onPress={loadMoreLeads}
-                    style={({ pressed }) => [styles.loadMoreBtn, pressed ? styles.rowPressed : null]}
-                  >
-                    <Text style={styles.loadMoreBtnText}>
-                      Load {Math.min(LEADS_PAGE_SIZE, leads.length - visibleLeads.length)} more
+            <View style={styles.card}>
+              <Pressable
+                onPress={onOpenPrograms}
+                style={({ pressed }) => [styles.cardHeader, pressed ? styles.pressed : null]}
+              >
+                <View style={styles.cardHeaderLeft}>
+                  <Text style={styles.cardTitle}>Approve programs</Text>
+                  {reviews.length > 0 ? (
+                    <View style={styles.countBadge}>
+                      <Text translate={false} style={styles.countBadgeText}>
+                        {reviews.length}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+                <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={17} />
+              </Pressable>
+              {reviews.length === 0 ? (
+                <Text style={styles.cardEmpty}>Nothing waiting for approval.</Text>
+              ) : (
+                <>
+                  {reviews.slice(0, REVIEW_PREVIEW_COUNT).map((review) => (
+                    <Pressable
+                      key={review.job_id}
+                      onPress={
+                        onOpenPlanReview ? () => onOpenPlanReview(review.client_id) : undefined
+                      }
+                      style={({ pressed }) => [styles.cardRow, pressed ? styles.pressed : null]}
+                    >
+                      <View style={styles.rowBody}>
+                        <Text numberOfLines={1} translate={false} style={styles.rowName}>
+                          {review.client_name}
+                        </Text>
+                        <Text numberOfLines={1} translate={false} style={styles.rowSub}>
+                          {review.program_name} · {review.weeks} wk
+                        </Text>
+                      </View>
+                      <View style={styles.reviewPill}>
+                        <Text style={styles.reviewPillText}>Review</Text>
+                      </View>
+                    </Pressable>
+                  ))}
+                  {reviews.length > REVIEW_PREVIEW_COUNT ? (
+                    <Pressable
+                      onPress={onOpenPrograms}
+                      style={({ pressed }) => [styles.cardRow, pressed ? styles.pressed : null]}
+                    >
+                      <Text translate={false} style={styles.viewAllText}>
+                        View all {reviews.length}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </>
+              )}
+            </View>
+
+            <View style={styles.card}>
+              <Pressable
+                onPress={() => setClientsOpen((open) => !open)}
+                style={({ pressed }) => [styles.cardHeader, pressed ? styles.pressed : null]}
+              >
+                <View style={styles.cardHeaderLeft}>
+                  <Text style={styles.cardTitle}>Clients</Text>
+                  <View style={styles.countPill}>
+                    <Text translate={false} style={styles.countPillText}>
+                      {totalClients}
                     </Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            ) : null}
-
-            {clients.length === 0 && leads.length === 0 ? (
-              <View style={styles.centered}>
-                <Text style={styles.emptyText}>No signups or clients yet.</Text>
-              </View>
-            ) : null}
+                  </View>
+                </View>
+                <Ionicons
+                  color={theme.colors.textMuted}
+                  name={clientsOpen ? "chevron-up" : "chevron-down"}
+                  size={17}
+                />
+              </Pressable>
+              {!clientsOpen ? null : clients.length === 0 ? (
+                <Text style={styles.cardEmpty}>No clients yet.</Text>
+              ) : (
+                <>
+                  {clients.map((client) => {
+                    const name = client.preferred_name || client.name || "Client";
+                    return (
+                      <Pressable
+                        key={client.id}
+                        onPress={onOpenClient ? () => onOpenClient(client) : undefined}
+                        style={({ pressed }) => [styles.cardRow, pressed ? styles.pressed : null]}
+                      >
+                        <View style={styles.avatar}>
+                          <Text translate={false} style={styles.avatarText}>
+                            {name.trim().charAt(0).toUpperCase() || "?"}
+                          </Text>
+                        </View>
+                        <Text numberOfLines={1} translate={false} style={styles.clientName}>
+                          {name}
+                        </Text>
+                        {client.unread_message_count > 0 ? (
+                          <View style={styles.countBadge}>
+                            <Text translate={false} style={styles.countBadgeText}>
+                              {client.unread_message_count}
+                            </Text>
+                          </View>
+                        ) : null}
+                        <Ionicons
+                          color={theme.colors.textMuted}
+                          name="chevron-forward"
+                          size={17}
+                        />
+                      </Pressable>
+                    );
+                  })}
+                  {hasMoreClients && loadingMoreClients ? (
+                    <View style={styles.loadMoreFooter}>
+                      <ActivityIndicator color={theme.colors.textMuted} size="small" />
+                    </View>
+                  ) : null}
+                </>
+              )}
+            </View>
           </>
         )}
       </ScrollView>
-    </View>
-  );
-}
-
-function StatCard({
-  label,
-  value,
-  theme,
-  accent,
-  warn,
-}: {
-  label: string;
-  value: number;
-  theme: ReturnType<typeof getTheme>;
-  accent?: boolean;
-  warn?: boolean;
-}) {
-  const styles = createStyles(theme);
-  return (
-    <View
-      style={[
-        styles.statCard,
-        accent ? styles.statCardAccent : null,
-        warn ? styles.statCardWarn : null,
-      ]}
-    >
-      <Text
-        style={[
-          styles.statValue,
-          accent ? styles.statValueAccent : null,
-          warn ? styles.statValueWarn : null,
-        ]}
-      >
-        {value}
-      </Text>
-      <Text translate={false} style={styles.statLabel}>
-        {label}
-      </Text>
-    </View>
-  );
-}
-
-function InactiveClientsCard({
-  items,
-  onReengage,
-  theme,
-}: {
-  items: InactiveClientSnapshot[];
-  onReengage: (client: CohortClient, message: string) => void;
-  theme: ReturnType<typeof getTheme>;
-}) {
-  const styles = createStyles(theme);
-
-  return (
-    <View style={styles.inactiveCard}>
-      <Text translate={false} style={styles.inactiveHeadline}>
-        {INACTIVE_HEADLINE.toUpperCase()}
-      </Text>
-      <Text style={styles.inactiveNote}>{INACTIVE_NOTE}</Text>
-      <Text translate={false} style={styles.inactiveSub}>
-        {items.length === 1
-          ? "1 client needs a nudge"
-          : `${items.length} clients need a nudge`}
-      </Text>
-
-      {items.slice(0, 8).map(({ client, reasons, primaryReason }) => {
-        const name = client.preferred_name || client.name || "Client";
-        const message = buildReengagementMessage(client, primaryReason);
-        const isReply = primaryReason === "waiting_on_you";
-        return (
-          <View key={client.id} style={styles.inactiveRow}>
-            <View style={styles.inactiveRowCopy}>
-              <Text numberOfLines={1} style={styles.inactiveName}>
-                {name}
-              </Text>
-              <View style={styles.reasonRow}>
-                {reasons.slice(0, 3).map((reason) => (
-                  <View key={reason} style={styles.reasonPill}>
-                    <Text translate={false} style={styles.reasonPillText}>
-                      {inactivityReasonLabel(reason)}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-            </View>
-            <Pressable
-              onPress={() => onReengage(client, message)}
-              style={({ pressed }) => [
-                styles.inactiveBtn,
-                isReply ? styles.inactiveBtnReply : null,
-                pressed ? styles.welcomeBtnPressed : null,
-              ]}
-            >
-              <Ionicons
-                color={isReply ? theme.colors.textPrimary : "#000"}
-                name="chatbubble-outline"
-                size={14}
-              />
-              <Text
-                translate={false}
-                style={[styles.inactiveBtnText, isReply ? styles.inactiveBtnTextReply : null]}
-              >
-                {isReply ? "Open chat" : "Copy & message"}
-              </Text>
-            </Pressable>
-          </View>
-        );
-      })}
-    </View>
-  );
-}
-
-function LeadRow({ lead, theme }: { lead: CohortLead; theme: ReturnType<typeof getTheme> }) {
-  const styles = createStyles(theme);
-  const name = leadLabel(lead);
-  const initial = name.trim().charAt(0).toUpperCase() || "?";
-  const status = leadStatusBadge(lead);
-  const detail =
-    status?.label ||
-    lead.phone?.trim() ||
-    lead.email?.trim() ||
-    "Signup";
-
-  return (
-    <View style={styles.row}>
-      <View style={styles.avatar}>
-        <Text style={styles.avatarText}>{initial}</Text>
-      </View>
-      <View style={styles.rowBody}>
-        <Text numberOfLines={1} style={styles.rowName}>
-          {name}
-        </Text>
-        {!status ? (
-          <Text numberOfLines={1} style={styles.rowSub}>
-            {detail}
-          </Text>
-        ) : null}
-      </View>
-      {status ? (
-        <View
-          style={[
-            styles.leadStatusBadge,
-            status.tone === "help"
-              ? styles.leadStatusHelp
-              : status.tone === "paid"
-                ? styles.leadStatusPaid
-                : status.tone === "active"
-                  ? styles.leadStatusActive
-                  : styles.leadStatusMuted,
-          ]}
-        >
-          <Text
-            translate={false}
-            style={[
-              styles.leadStatusText,
-              status.tone === "help" ? styles.leadStatusTextHelp : null,
-              status.tone === "paid" ? styles.leadStatusTextPaid : null,
-              status.tone === "active" ? styles.leadStatusTextActive : null,
-            ]}
-          >
-            {status.label}
-          </Text>
-        </View>
-      ) : null}
     </View>
   );
 }
@@ -724,108 +581,37 @@ function CoachNotificationRow({
   );
 }
 
-function ClientRow({
-  client,
-  onPress,
-  onReengage,
-  inactive,
-  theme,
-}: {
-  client: CohortClient;
-  onPress?: () => void;
-  onReengage?: () => void;
-  inactive?: InactiveClientSnapshot;
-  theme: ReturnType<typeof getTheme>;
-}) {
-  const styles = createStyles(theme);
-  const name = client.preferred_name || client.name || "Unnamed client";
-  const initial = name.trim().charAt(0).toUpperCase() || "?";
-  const adherence = client.adherence?.workout_adherence_pct;
-  const inactiveLabel = inactive
-    ? inactive.reasons.slice(0, 2).map(inactivityReasonLabel).join(" · ")
-    : null;
-  const subtitle =
-    inactiveLabel ||
-    (adherence != null
-      ? `${Math.round(adherence)}% adherence`
-      : client.goal_statement || client.email || "No recent activity");
-
-  return (
-    <View style={styles.row}>
-      <Pressable
-        disabled={!onPress}
-        onPress={onPress}
-        style={({ pressed }) => [styles.rowMain, pressed ? styles.rowPressed : null]}
-      >
-        <View style={styles.avatar}>
-          <Text style={styles.avatarText}>{initial}</Text>
-        </View>
-        <View style={styles.rowBody}>
-          <View style={styles.rowTop}>
-            <Text numberOfLines={1} style={styles.rowName}>
-              {name}
-            </Text>
-            {client.hit_yesterday ? <View style={styles.dot} /> : null}
-          </View>
-          <Text numberOfLines={1} style={[styles.rowSub, inactive ? styles.rowSubWarn : null]}>
-            {subtitle}
-          </Text>
-        </View>
-        {client.unread_message_count > 0 ? (
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>{client.unread_message_count}</Text>
-          </View>
-        ) : null}
-        {onPress ? (
-          <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
-        ) : null}
-      </Pressable>
-      {onReengage ? (
-        <Pressable
-          onPress={onReengage}
-          style={({ pressed }) => [styles.inactivePill, pressed ? styles.welcomeBtnPressed : null]}
-        >
-          <Text translate={false} style={styles.inactivePillText}>
-            Nudge
-          </Text>
-        </Pressable>
-      ) : null}
-    </View>
-  );
-}
-
 function createStyles(theme: ReturnType<typeof getTheme>) {
   const { colors } = theme;
-  const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
   return StyleSheet.create({
     container: {
       backgroundColor: colors.background,
       flex: 1,
     },
     header: {
-      alignItems: "flex-start",
+      alignItems: "center",
       flexDirection: "row",
       justifyContent: "space-between",
       paddingHorizontal: 20,
       paddingTop: 4,
     },
-    headerText: {
-      flex: 1,
-      gap: 2,
-    },
     title: {
       color: colors.textPrimary,
-      fontFamily: F.bold,
-      fontSize: 26,
-      letterSpacing: -0.5,
-    },
-    signOut: {
-      padding: 4,
+      fontFamily: F.display,
+      fontSize: 24,
     },
     headerActions: {
       alignItems: "center",
       flexDirection: "row",
       gap: 8,
+    },
+    iconBtn: {
+      alignItems: "center",
+      backgroundColor: colors.surface,
+      borderRadius: 18,
+      height: 36,
+      justifyContent: "center",
+      width: 36,
     },
     notifDot: {
       backgroundColor: colors.primary,
@@ -901,244 +687,175 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontFamily: F.regular,
       fontSize: 13,
     },
-    statsRow: {
-      flexDirection: "row",
-      gap: 8,
-      paddingHorizontal: 20,
-      paddingTop: 12,
-    },
-    statCard: {
-      backgroundColor: colors.surface,
-      borderColor: colors.borderSoft,
-      borderRadius: 4,
-      borderWidth: 1,
-      flex: 1,
-      gap: 2,
-      paddingHorizontal: 10,
-      paddingVertical: 10,
-    },
-    statCardAccent: {
-      borderColor: colors.primary,
-    },
-    statCardWarn: {
-      borderColor: colors.error,
-    },
-    statValue: {
-      color: colors.textPrimary,
-      fontFamily: F.black,
-      fontSize: 20,
-    },
-    statValueAccent: {
-      color: colors.primary,
-    },
-    statValueWarn: {
-      color: colors.error,
-    },
-    statLabel: {
-      color: colors.textMuted,
-      fontFamily: MONO,
-      fontSize: 9,
-      letterSpacing: 0.5,
-    },
     scroll: {
       flexGrow: 1,
-      paddingTop: 12,
-    },
-    section: {
-      gap: 6,
-      marginBottom: 18,
+      gap: 14,
       paddingHorizontal: 20,
-    },
-    sectionLabel: {
-      color: colors.textMuted,
-      fontFamily: MONO,
-      fontSize: 10,
-      letterSpacing: 0.8,
-      marginBottom: 2,
-    },
-    sectionSub: {
-      color: colors.textSecondary,
-      fontFamily: F.medium,
-      fontSize: 12,
-      marginBottom: 4,
-    },
-    channelRow: {
-      alignItems: "center",
-      backgroundColor: colors.surface,
-      borderColor: colors.borderSoft,
-      borderRadius: 4,
-      borderWidth: 1,
-      flexDirection: "row",
-      gap: 10,
-      paddingHorizontal: 12,
-      paddingVertical: 10,
-    },
-    channelCopy: {
-      flex: 1,
-      gap: 2,
-    },
-    channelName: {
-      color: colors.textPrimary,
-      fontFamily: F.bold,
-      fontSize: 15,
-    },
-    channelSub: {
-      color: colors.textSecondary,
-      fontFamily: F.medium,
-      fontSize: 12,
+      paddingTop: 16,
     },
     centered: {
       alignItems: "center",
       gap: 12,
       paddingTop: 40,
     },
-    row: {
+    pressed: {
+      opacity: 0.85,
+    },
+    heroCard: {
       alignItems: "center",
+      backgroundColor: colors.primary,
+      borderRadius: 18,
+      flexDirection: "row",
+      gap: 14,
+      padding: 18,
+      ...theme.shadows.primary,
+    },
+    heroIcon: {
+      alignItems: "center",
+      backgroundColor: `${colors.background}2E`,
+      borderRadius: 22,
+      height: 44,
+      justifyContent: "center",
+      width: 44,
+    },
+    heroCopy: {
+      flex: 1,
+      gap: 2,
+    },
+    heroTitle: {
+      color: colors.background,
+      fontFamily: F.bold,
+      fontSize: 17,
+    },
+    heroSub: {
+      color: colors.background,
+      fontFamily: F.medium,
+      fontSize: 13,
+      opacity: 0.75,
+    },
+    card: {
       backgroundColor: colors.surface,
       borderColor: colors.borderSoft,
-      borderRadius: 12,
+      borderRadius: 18,
       borderWidth: 1,
-      flexDirection: "row",
-      gap: 10,
-      marginBottom: 8,
       overflow: "hidden",
-      paddingHorizontal: 12,
-      paddingVertical: 10,
     },
-    rowMain: {
+    cardHeader: {
       alignItems: "center",
-      flex: 1,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+    },
+    cardHeaderLeft: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 8,
+    },
+    cardTitle: {
+      color: colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 15,
+    },
+    cardEmpty: {
+      color: colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 13,
+      paddingBottom: 14,
+      paddingHorizontal: 16,
+    },
+    cardRow: {
+      alignItems: "center",
+      borderTopColor: colors.borderSoft,
+      borderTopWidth: StyleSheet.hairlineWidth,
       flexDirection: "row",
       gap: 10,
-      paddingVertical: 0,
-    },
-    rowPressed: {
-      opacity: 0.85,
+      paddingHorizontal: 16,
+      paddingVertical: 11,
     },
     avatar: {
       alignItems: "center",
       backgroundColor: colors.surfaceMuted,
-      borderRadius: 18,
-      height: 36,
+      borderRadius: 17,
+      height: 34,
       justifyContent: "center",
-      width: 36,
+      width: 34,
     },
     avatarText: {
       color: colors.textPrimary,
       fontFamily: F.bold,
-      fontSize: 14,
+      fontSize: 13,
     },
     rowBody: {
       flex: 1,
       gap: 1,
-    },
-    rowTop: {
-      alignItems: "center",
-      flexDirection: "row",
-      gap: 6,
+      minWidth: 0,
     },
     rowName: {
       color: colors.textPrimary,
-      flexShrink: 1,
       fontFamily: F.bold,
-      fontSize: 15,
-    },
-    dot: {
-      backgroundColor: colors.success,
-      borderRadius: 3,
-      height: 6,
-      width: 6,
+      fontSize: 14,
     },
     rowSub: {
       color: colors.textSecondary,
       fontFamily: F.medium,
       fontSize: 12,
     },
-    rowSubWarn: {
-      color: colors.error,
-    },
-    paidBadge: {
-      backgroundColor: colors.primary,
-      borderRadius: 4,
-      paddingHorizontal: 6,
-      paddingVertical: 2,
-    },
-    paidBadgeText: {
-      color: colors.background,
-      fontFamily: F.bold,
-      fontSize: 10,
-    },
-    leadStatusBadge: {
-      borderRadius: 999,
-      borderWidth: 1,
-      paddingHorizontal: 8,
-      paddingVertical: 4,
-    },
-    leadStatusHelp: {
-      backgroundColor: "rgba(245,158,11,0.12)",
-      borderColor: "rgba(245,158,11,0.38)",
-    },
-    leadStatusPaid: {
-      backgroundColor: colors.primary,
-      borderColor: colors.primary,
-    },
-    leadStatusActive: {
-      backgroundColor: "rgba(255,111,34,0.12)",
-      borderColor: "rgba(255,111,34,0.35)",
-    },
-    leadStatusMuted: {
-      backgroundColor: colors.surfaceMuted,
-      borderColor: colors.borderSoft,
-    },
-    leadStatusText: {
-      fontFamily: F.bold,
-      fontSize: 10,
-      letterSpacing: 0.2,
-    },
-    leadStatusTextHelp: {
-      color: "#fbbf24",
-    },
-    leadStatusTextPaid: {
-      color: colors.background,
-    },
-    leadStatusTextActive: {
-      color: colors.primary,
-    },
-    loadMoreBtn: {
-      alignItems: "center",
-      borderColor: colors.borderSoft,
-      borderRadius: 12,
-      borderWidth: 1,
-      marginTop: 4,
-      paddingVertical: 12,
-    },
-    loadMoreBtnText: {
-      color: colors.textSecondary,
-      fontFamily: F.bold,
-      fontSize: 13,
-    },
-    badge: {
+    countBadge: {
       alignItems: "center",
       backgroundColor: colors.primary,
       borderRadius: 10,
+      height: 20,
       justifyContent: "center",
       minWidth: 20,
       paddingHorizontal: 6,
-      paddingVertical: 2,
     },
-    badgeText: {
+    countBadgeText: {
       color: colors.background,
       fontFamily: F.bold,
       fontSize: 11,
     },
+    reviewPill: {
+      backgroundColor: colors.primary,
+      borderRadius: 999,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+    },
+    reviewPillText: {
+      color: colors.background,
+      fontFamily: F.bold,
+      fontSize: 11,
+    },
+    viewAllText: {
+      color: colors.primaryBright,
+      flex: 1,
+      fontFamily: F.bold,
+      fontSize: 13,
+      textAlign: "center",
+    },
+    countPill: {
+      alignItems: "center",
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: 10,
+      height: 20,
+      justifyContent: "center",
+      minWidth: 20,
+      paddingHorizontal: 6,
+    },
+    countPillText: {
+      color: colors.textSecondary,
+      fontFamily: F.bold,
+      fontSize: 11,
+    },
+    clientName: {
+      color: colors.textPrimary,
+      flex: 1,
+      fontFamily: F.bold,
+      fontSize: 14,
+    },
     loadMoreFooter: {
       alignItems: "center",
       paddingVertical: 16,
-    },
-    emptyText: {
-      color: colors.textSecondary,
-      fontFamily: F.medium,
-      fontSize: 14,
     },
     errorText: {
       color: colors.error,
@@ -1148,7 +865,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     retry: {
       borderColor: colors.borderSoft,
-      borderRadius: 4,
+      borderRadius: 12,
       borderWidth: 1,
       paddingHorizontal: 16,
       paddingVertical: 8,
@@ -1157,162 +874,6 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       color: colors.textPrimary,
       fontFamily: F.bold,
       fontSize: 13,
-    },
-    welcomeBanner: {
-      alignItems: "center",
-      backgroundColor: colors.surface,
-      borderColor: colors.borderSoft,
-      borderRadius: 12,
-      borderWidth: 1,
-      flexDirection: "row",
-      gap: 12,
-      marginBottom: 18,
-      marginHorizontal: 20,
-      paddingHorizontal: 14,
-      paddingVertical: 14,
-    },
-    welcomeIcon: {
-      alignItems: "center",
-      backgroundColor: `${colors.primary}18`,
-      borderRadius: 999,
-      height: 40,
-      justifyContent: "center",
-      width: 40,
-    },
-    welcomeCopy: {
-      flex: 1,
-      gap: 2,
-    },
-    welcomeTitle: {
-      color: colors.textPrimary,
-      fontFamily: F.bold,
-      fontSize: 14,
-      lineHeight: 20,
-    },
-    welcomeSub: {
-      color: colors.textMuted,
-      fontFamily: F.medium,
-      fontSize: 12,
-      lineHeight: 16,
-    },
-    welcomeBtn: {
-      alignItems: "center",
-      backgroundColor: colors.primary,
-      borderRadius: 999,
-      flexDirection: "row",
-      gap: 4,
-      paddingHorizontal: 12,
-      paddingVertical: 6,
-    },
-    welcomeBtnPressed: {
-      opacity: 0.85,
-    },
-    welcomeBtnText: {
-      color: "#000",
-      fontFamily: F.bold,
-      fontSize: 11,
-    },
-    inactivePill: {
-      borderColor: `${colors.error}55`,
-      borderRadius: 999,
-      borderWidth: 1,
-      marginRight: 10,
-      paddingHorizontal: 10,
-      paddingVertical: 4,
-    },
-    inactivePillText: {
-      color: colors.error,
-      fontFamily: F.bold,
-      fontSize: 11,
-    },
-    inactiveCard: {
-      backgroundColor: `${colors.error}10`,
-      borderColor: `${colors.error}35`,
-      borderRadius: 8,
-      borderWidth: 1,
-      gap: 8,
-      marginBottom: 18,
-      marginHorizontal: 20,
-      padding: 16,
-    },
-    inactiveHeadline: {
-      color: colors.error,
-      fontFamily: F.bold,
-      fontSize: 10,
-      letterSpacing: 0.6,
-    },
-    inactiveNote: {
-      color: colors.textSecondary,
-      fontFamily: F.medium,
-      fontSize: 13,
-      lineHeight: 19,
-    },
-    inactiveSub: {
-      color: colors.textMuted,
-      fontFamily: F.medium,
-      fontSize: 11,
-      marginTop: 2,
-    },
-    inactiveRow: {
-      alignItems: "flex-start",
-      backgroundColor: colors.surface,
-      borderColor: colors.borderSoft,
-      borderRadius: 6,
-      borderWidth: 1,
-      flexDirection: "row",
-      gap: 8,
-      justifyContent: "space-between",
-      paddingHorizontal: 12,
-      paddingVertical: 10,
-    },
-    inactiveRowCopy: {
-      flex: 1,
-      gap: 6,
-      minWidth: 0,
-    },
-    inactiveName: {
-      color: colors.textPrimary,
-      fontFamily: F.bold,
-      fontSize: 14,
-    },
-    reasonRow: {
-      flexDirection: "row",
-      flexWrap: "wrap",
-      gap: 4,
-    },
-    reasonPill: {
-      backgroundColor: `${colors.error}14`,
-      borderRadius: 999,
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-    },
-    reasonPillText: {
-      color: colors.error,
-      fontFamily: F.bold,
-      fontSize: 10,
-    },
-    inactiveBtn: {
-      alignItems: "center",
-      backgroundColor: colors.primary,
-      borderRadius: 999,
-      flexDirection: "row",
-      flexShrink: 0,
-      gap: 4,
-      paddingHorizontal: 10,
-      paddingVertical: 6,
-    },
-    inactiveBtnReply: {
-      backgroundColor: colors.surfaceMuted,
-      borderColor: colors.borderSoft,
-      borderWidth: 1,
-    },
-    inactiveBtnText: {
-      color: "#000",
-      fontFamily: F.bold,
-      fontSize: 10,
-    },
-    inactiveBtnTextReply: {
-      color: colors.textPrimary,
     },
   });
 }

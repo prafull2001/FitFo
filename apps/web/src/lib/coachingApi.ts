@@ -44,6 +44,8 @@ export class CoachingApiError extends Error {
 }
 
 const COACHING_API_ERROR_MESSAGES: Record<string, string> = {
+  creator_brain_storage_unavailable:
+    "Brain storage isn't set up yet. Apply migration 122 on Supabase, then try again.",
   email_required: "Enter a valid email so we can send your access code.",
   coach_required: "This checkout link is missing coach information.",
   coach_not_found: "This coach page could not be found.",
@@ -58,6 +60,9 @@ const COACHING_API_ERROR_MESSAGES: Record<string, string> = {
 /** Turn FastAPI `detail` codes into copy buyers can act on. */
 export function formatCoachingApiError(message: string): string {
   const trimmed = message.trim();
+  if (trimmed.toLowerCase() === "internal server error") {
+    return "Something went wrong on the server — try again in a moment.";
+  }
   return COACHING_API_ERROR_MESSAGES[trimmed] ?? trimmed;
 }
 
@@ -823,6 +828,96 @@ export function suggestClientReply(clientId: string): Promise<CoachSuggestedRepl
       auth: "coach",
     },
   );
+}
+
+export type ProgramMessageNoteCategory =
+  | "split"
+  | "schedule"
+  | "focus"
+  | "exercise_pref"
+  | "injury"
+  | "nutrition"
+  | "other";
+
+export interface ProgramMessageNote {
+  text: string;
+  category: ProgramMessageNoteCategory;
+  source_message_id: string | null;
+  source_excerpt: string | null;
+}
+
+export interface ProgramMessageNotes {
+  notes: ProgramMessageNote[];
+  generated_at: string | null;
+  stale?: boolean;
+}
+
+/**
+ * Program/nutrition asks the client made in chat since the coach last built
+ * their program (cached server-side). Powers the "From recent messages"
+ * reminder card in the program editor.
+ */
+export function getClientProgramNotes(clientId: string): Promise<ProgramMessageNotes> {
+  return request<ProgramMessageNotes>(
+    `/clients/${encodeURIComponent(clientId)}/program-notes`,
+    { auth: "coach" },
+  );
+}
+
+export interface CreatorBrainSection {
+  title: string;
+  summary: string;
+  points: string[];
+  evidence: string[];
+  confidence: "high" | "medium" | "low";
+}
+
+export interface CreatorBrain {
+  status: "idle" | "running" | "active" | "completed" | "failed";
+  sync_enabled?: boolean;
+  source_handle?: string | null;
+  source_stats?: {
+    stage?: string;
+    sync_mode?: "initial" | "incremental";
+    videos_found?: number;
+    new_items?: number;
+    total_ingested?: number;
+    captions?: number;
+    transcribe_target?: number;
+    transcribed?: number;
+    sections_done?: number;
+    sections_total?: number;
+    recent_snippets?: string[];
+  } | null;
+  ingestion?: {
+    total_ingested?: number;
+    last_new_items?: number;
+  } | null;
+  sections?: Record<string, CreatorBrainSection> | null;
+  error?: string | null;
+  started_at?: string | null;
+  generated_at?: string | null;
+  last_synced_at?: string | null;
+}
+
+export interface CreatorBrainState {
+  enabled: boolean;
+  default_handle?: string | null;
+  brain?: CreatorBrain | null;
+}
+
+/** The coach's Creator Brain (AI-distilled coaching ruleset) + build status. */
+export function getCreatorBrain(): Promise<CreatorBrainState> {
+  return request<CreatorBrainState>("/creator-brain", { auth: "coach" });
+}
+
+/** One click: enable TikTok sync for the coach's Creator Brain. */
+export function buildCreatorBrain(tiktokHandle?: string): Promise<CreatorBrainState> {
+  return request<CreatorBrainState>("/creator-brain/build", {
+    method: "POST",
+    auth: "coach",
+    body: { tiktok_handle: tiktokHandle?.trim() || undefined },
+  });
 }
 
 /** AI-draft a proactive workout nudge (never auto-sends). */
@@ -1800,8 +1895,10 @@ export interface CohortStats {
   unread_messages: number;
   leads: { total: number };
   pending_programs: number;
+  nutrition_plans_needed?: number;
   coaching_price_cents?: number;
   projected_sales_cents?: number;
+  creator_brain_enabled?: boolean;
   launch?: LaunchOverviewStats;
 }
 
@@ -2320,6 +2417,43 @@ export function deleteCoachLiveChat(sessionId: string, messageId: string): Promi
   );
 }
 
+export type CoachLiveMuteDuration = "1h" | "24h" | "7d" | "forever";
+
+export interface CoachLiveChatMute {
+  coach_id: string;
+  user_id: string;
+  muted_until: string | null;
+}
+
+export function fetchCoachLiveChatMutes(sessionId: string): Promise<{ mutes: CoachLiveChatMute[] }> {
+  return request<{ mutes: CoachLiveChatMute[] }>(
+    `/live-sessions/${encodeURIComponent(sessionId)}/mutes`,
+    { auth: "coach" },
+  );
+}
+
+export function muteCoachLiveChatParticipant(
+  sessionId: string,
+  userId: string,
+  duration: CoachLiveMuteDuration,
+): Promise<CoachLiveChatMute> {
+  return request<CoachLiveChatMute>(`/live-sessions/${encodeURIComponent(sessionId)}/mutes`, {
+    auth: "coach",
+    method: "PUT",
+    body: { user_id: userId, duration },
+  });
+}
+
+export function unmuteCoachLiveChatParticipant(
+  sessionId: string,
+  userId: string,
+): Promise<CoachLiveChatMute> {
+  return request<CoachLiveChatMute>(
+    `/live-sessions/${encodeURIComponent(sessionId)}/mutes/${encodeURIComponent(userId)}`,
+    { auth: "coach", method: "DELETE" },
+  );
+}
+
 /** Single-client deep dive (passcode-gated). */
 export function fetchClientDeepDive(clientId: string): Promise<ClientDeepDive> {
   return request<ClientDeepDive>(`/me-cohort?client_id=${encodeURIComponent(clientId)}`, {
@@ -2403,6 +2537,77 @@ export function updateClientDiet(
     method: "PATCH",
     body: patch,
   });
+}
+
+export function fetchClientNutritionPlan(clientId: string): Promise<{ plan: ClientNutritionPlan }> {
+  return request<{ plan: ClientNutritionPlan }>(
+    `/clients/${encodeURIComponent(clientId)}/nutrition/plan`,
+    { auth: "coach" },
+  );
+}
+
+export function generateClientNutritionPlan(
+  clientId: string,
+): Promise<{ plan: ClientNutritionPlan }> {
+  return request<{ plan: ClientNutritionPlan }>(
+    `/clients/${encodeURIComponent(clientId)}/nutrition/generate-plan`,
+    { auth: "coach", method: "POST" },
+  );
+}
+
+export interface NutritionAiEditInput {
+  instruction: string;
+  nutrition_markdown: string;
+  nutrition_plan?: Record<string, unknown> | null;
+}
+
+export interface NutritionAiEditPreview {
+  summary: string;
+  proposed_markdown: string;
+  proposed_plan?: Record<string, unknown> | null;
+  warnings: string[];
+  model?: string | null;
+}
+
+export function previewNutritionAiEdit(
+  clientId: string,
+  input: NutritionAiEditInput,
+): Promise<NutritionAiEditPreview> {
+  return request<NutritionAiEditPreview>(
+    `/clients/${encodeURIComponent(clientId)}/nutrition/ai-edit/preview`,
+    {
+      auth: "coach",
+      method: "POST",
+      body: { client_id: clientId, ...input },
+      timeoutMs: AI_REQUEST_TIMEOUT_MS,
+    },
+  );
+}
+
+export function updateClientNutritionPlan(
+  clientId: string,
+  patch: ClientNutritionPlanPatch,
+): Promise<{ plan: ClientNutritionPlan }> {
+  return request<{ plan: ClientNutritionPlan }>(
+    `/clients/${encodeURIComponent(clientId)}/nutrition/plan`,
+    { auth: "coach", method: "PATCH", body: patch },
+  );
+}
+
+export function generateClientMealPlan(
+  clientId: string,
+): Promise<{ status: string; mode?: string; job_id?: string; reason?: string }> {
+  return request<{ status: string; mode?: string; job_id?: string; reason?: string }>(
+    `/clients/${encodeURIComponent(clientId)}/nutrition/generate-meal-plan`,
+    { auth: "coach", method: "POST" },
+  );
+}
+
+export function sendClientNutritionPlan(clientId: string): Promise<{ ok: boolean; plan: ClientNutritionPlan }> {
+  return request<{ ok: boolean; plan: ClientNutritionPlan }>(
+    `/clients/${encodeURIComponent(clientId)}/nutrition/send-plan`,
+    { auth: "coach", method: "POST" },
+  );
 }
 
 // ─── Link a client to a FitFo app account ───────────────────────────────
@@ -2538,6 +2743,43 @@ export interface CoachProgramLibraryClient {
   client_id: string;
   client_name: string;
   programs: CoachProgram[];
+  nutrition?: ClientNutritionStatus;
+}
+
+export type ClientNutritionStatusState = "none" | "targets" | "guidance" | "meal_plan";
+
+export interface ClientNutritionStatus {
+  has_targets: boolean;
+  has_guidance: boolean;
+  has_meal_plan: boolean;
+  meal_plan_days: number;
+  status: ClientNutritionStatusState;
+}
+
+export interface ClientNutritionPlan {
+  client_id: string;
+  client_name: string;
+  nutrition_plan: Record<string, unknown>;
+  nutrition_document?: Record<string, unknown> | null;
+  nutrition_markdown: string | null;
+  meal_plan: Record<string, unknown> | null;
+  status: ClientNutritionStatus;
+  constraints: Record<string, unknown>;
+  enrichment_status?: NutritionEnrichmentStatus;
+}
+
+export type NutritionEnrichmentStatus = "none" | "ready" | "running" | "completed";
+
+export interface ClientNutritionPlanPatch {
+  nutrition_markdown?: string;
+  nutrition_document?: Record<string, unknown>;
+  calories?: number;
+  protein_g?: number;
+  carbs_g?: number;
+  fat_g?: number;
+  water_oz?: number;
+  steps?: number;
+  meals_per_day?: number;
 }
 
 export interface CoachProgramLibrary {
@@ -2722,6 +2964,74 @@ export function previewProgramAiEdit(input: ProgramAiEditInput): Promise<Program
   });
 }
 
+/** Import a plan from uploaded photos/PDF into the program editor. */
+export interface ProgramPhotoImportInput {
+  files: File[];
+  /** Optional plain-English note on how to apply the import (e.g. merge vs replace). */
+  instruction?: string;
+  /** Client the program targets (loads intake context + constraints). */
+  clientId?: string;
+  /** Import into a saved program by id. */
+  programId?: string;
+  /** Import into the draft behind a plan-review job. */
+  planReviewJobId?: string;
+  /** Current editor weeks, so the import can merge/diff against them. */
+  weeks?: ProgramWeek[];
+  applyScope?: string;
+  equipment?: string;
+}
+
+/**
+ * Upload photos/PDF of a training plan and get back the structured program as a
+ * preview (same shape as `previewProgramAiEdit`). Preview-only — apply
+ * `proposed_weeks` into the editor and save through the normal paths.
+ */
+export async function importProgramFromPhotos(
+  input: ProgramPhotoImportInput,
+): Promise<ProgramAiEditPreview> {
+  const token = getCoachToken();
+  const form = new FormData();
+  for (const file of input.files) form.append("files", file);
+  if (input.instruction?.trim()) form.append("instruction", input.instruction.trim());
+  if (input.clientId) form.append("client_id", input.clientId);
+  if (input.programId) form.append("program_id", input.programId);
+  if (input.planReviewJobId) form.append("plan_review_job_id", input.planReviewJobId);
+  if (input.weeks) form.append("weeks", JSON.stringify(input.weeks));
+  if (input.applyScope) form.append("apply_scope", input.applyScope);
+  if (input.equipment) form.append("equipment", input.equipment);
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AI_REQUEST_TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await fetch(coachingRequestUrl(`/programs/ai-edit/import`), {
+      method: "POST",
+      credentials: "include",
+      headers: token ? { "X-Coach-Token": token } : {},
+      body: form,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    clearTimeout(timer);
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new CoachingApiError(504, "The import timed out. Try fewer or smaller photos.");
+    }
+    throw new CoachingApiError(0, "Network error. Check your connection and try again.");
+  }
+  clearTimeout(timer);
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let message = `HTTP ${res.status}`;
+    try {
+      message = JSON.parse(text).detail || message;
+    } catch {
+      if (text) message = text;
+    }
+    throw new CoachingApiError(res.status, message);
+  }
+  return (await res.json()) as ProgramAiEditPreview;
+}
+
 export interface PlanReviewCard {
   job_id: string;
   client_id: string;
@@ -2850,7 +3160,7 @@ export function savePlanReview(
   });
 }
 
-export interface NutritionAiEditPreview {
+export interface PlanReviewNutritionAiEditPreview {
   assistant_message: string;
   summary: string;
   nutrition_plan: Record<string, unknown>;
@@ -2871,8 +3181,8 @@ export function previewPlanReviewNutritionAiEdit(
     nutrition_skeleton?: PlanReviewDetail["nutrition_skeleton"];
     nutrition_notes?: string;
   },
-): Promise<NutritionAiEditPreview> {
-  return request<NutritionAiEditPreview>(
+): Promise<PlanReviewNutritionAiEditPreview> {
+  return request<PlanReviewNutritionAiEditPreview>(
     `/me/plan-reviews/${encodeURIComponent(jobId)}/nutrition/ai-edit/preview`,
     {
       auth: "coach",

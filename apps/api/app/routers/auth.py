@@ -26,6 +26,7 @@ from app.schemas.auth import (
     LinkPhoneSendRequest,
     LinkPhoneSendResponse,
     LinkPhoneVerifyRequest,
+    LinkEmailRequest,
     MergeAccountRequest,
     MergeAccountResponse,
     MergeAccountSummary,
@@ -275,6 +276,25 @@ def _clean_onboarding_payload(body: SaveOnboardingRequest) -> Dict[str, Any]:
 
     sex = str(body.sex).strip()
     training_split = str(body.training_split)
+    raw_splits = [str(s).strip() for s in (body.training_splits or []) if str(s).strip()]
+    valid_splits = {
+        "ppl", "upper_lower", "bro_split", "full_body", "five_three_one", "arnold_split", "custom",
+    }
+    training_splits = [s for s in raw_splits if s in valid_splits]
+    if training_splits and training_split not in training_splits:
+        training_split = training_splits[0]
+    elif training_splits:
+        training_split = training_splits[0]
+    elif training_split in valid_splits:
+        training_splits = [training_split]
+    else:
+        training_splits = ["full_body"]
+        training_split = "full_body"
+    if len(training_splits) > 3:
+        training_splits = training_splits[:3]
+    if "custom" in training_splits and len(training_splits) > 1:
+        training_splits = ["custom"]
+        training_split = "custom"
     raw_notes = (body.custom_split_notes or "").strip()
     custom_split_notes: Optional[str] = raw_notes or None
 
@@ -291,6 +311,7 @@ def _clean_onboarding_payload(body: SaveOnboardingRequest) -> Dict[str, Any]:
         "goals": goals,
         "sex": sex,
         "training_split": training_split,
+        "training_splits": training_splits,
         "custom_split_notes": custom_split_notes,
         "days_per_week": body.days_per_week,
         "weight_lbs": body.weight_lbs,
@@ -1321,6 +1342,68 @@ def link_phone_verify(
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Failed to link the phone number: {exc}"
+        ) from exc
+
+
+@router.post("/link/email", response_model=LinkMethodResponse)
+def link_email(
+    body: LinkEmailRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> LinkMethodResponse:
+    """Attach email + password sign-in to the calling profile."""
+    clean_email = _clean_email(body.email)
+    clean_password = _clean_password(body.password)
+    try:
+        profile = _require_own_profile(profile_id)
+        existing = supabase_db.get_profile_by_email(clean_email)
+        if existing is not None and str(existing["id"]) != profile_id:
+            raise _identity_conflict(
+                "email",
+                "This email is already linked to another FitFo account.",
+            )
+
+        current_email = str(profile.get("email") or "").strip().lower()
+        already_linked = bool(profile.get("password_set_at")) and current_email == clean_email
+        if already_linked:
+            message = "Email sign-in already linked."
+            updated = profile
+        else:
+            updated = supabase_db.update_profile_email(profile_id, email=clean_email)
+            updated = supabase_db.set_profile_password(profile_id, clean_password)
+            from app.services import coaching_client
+
+            coaching_client.sync_profile_email_to_coaching(profile_id, clean_email)
+            message = "Email linked."
+
+        return LinkMethodResponse(
+            ok=True,
+            profile=embed_fitfo_pro_bypass(updated),
+            message=message,
+        )
+    except HTTPException:
+        raise
+    except supabase_db.EmailInUseError as exc:
+        raise _identity_conflict(
+            "email",
+            "This email is already linked to another FitFo account.",
+        ) from exc
+    except ValueError as exc:
+        if str(exc) == "invalid_email":
+            raise HTTPException(
+                status_code=400, detail="Enter a valid email address."
+            ) from exc
+        if str(exc) == "password_too_short":
+            raise HTTPException(
+                status_code=400, detail="Use a password with at least 8 characters."
+            ) from exc
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except supabase_db.ProfileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to link email: {exc}"
         ) from exc
 
 

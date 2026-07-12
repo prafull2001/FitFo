@@ -101,7 +101,11 @@ export function LiveChatPanel({
       if (messageType === "message") setText("");
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not send.");
+      if (err instanceof Error && /\bmuted\b/i.test(err.message)) {
+        setError("You’ve been muted by the coach and can’t post in this chat.");
+      } else {
+        setError(err instanceof Error ? err.message : "Could not send.");
+      }
     } finally {
       setSending(false);
     }

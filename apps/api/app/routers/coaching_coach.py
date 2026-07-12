@@ -9,14 +9,16 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, Form, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, Field
 
 from app.services import (
     coaching_chat,
     coaching_client,
     coaching_cohort,
+    coaching_creator_brain,
     coaching_nutrition_service,
+    coaching_program_notes,
     coaching_reply_suggest,
     coaching_live,
     coaching_plan_delivery,
@@ -185,6 +187,27 @@ class ClientDietPatch(BaseModel):
     protein_g: Optional[int] = Field(default=None, ge=0, le=1000)
     carbs_g: Optional[int] = Field(default=None, ge=0, le=2000)
     fat_g: Optional[int] = Field(default=None, ge=0, le=500)
+
+
+class ClientNutritionPlanPatch(BaseModel):
+    nutrition_markdown: Optional[str] = Field(default=None, max_length=50000)
+    nutrition_document: Optional[Dict[str, Any]] = None
+    calories: Optional[int] = Field(default=None, ge=500, le=20000)
+    protein_g: Optional[int] = Field(default=None, ge=0, le=1000)
+    carbs_g: Optional[int] = Field(default=None, ge=0, le=2000)
+    fat_g: Optional[int] = Field(default=None, ge=0, le=500)
+    water_oz: Optional[int] = Field(default=None, ge=0, le=500)
+    steps: Optional[int] = Field(default=None, ge=0, le=100000)
+    meals_per_day: Optional[int] = Field(default=None, ge=1, le=8)
+
+
+class NutritionAiEditRequest(BaseModel):
+    """Natural-language edit against a client's nutrition plan (preview only)."""
+
+    client_id: str = Field(..., min_length=1, max_length=64)
+    instruction: str = Field(..., min_length=1, max_length=4000)
+    nutrition_markdown: str = Field(..., min_length=1, max_length=50000)
+    nutrition_plan: Optional[Dict[str, Any]] = None
 
 
 class ClientMessageRequest(BaseModel):
@@ -1764,6 +1787,169 @@ def _spec_edit_warnings(proposed_weeks: Any) -> List[str]:
         return []
 
 
+_IMPORT_MAX_FILES = 12
+_IMPORT_MAX_FILE_BYTES = 15 * 1024 * 1024  # generous for high-res screenshots / PDFs
+
+
+@router.post("/programs/ai-edit/import")
+async def import_program_from_photos(
+    files: List[UploadFile] = File(...),
+    instruction: Optional[str] = Form(default=None),
+    client_id: Optional[str] = Form(default=None),
+    program_id: Optional[str] = Form(default=None),
+    plan_review_job_id: Optional[str] = Form(default=None),
+    weeks: Optional[str] = Form(default=None),
+    apply_scope: str = Form(default="all_weeks"),
+    equipment: Optional[str] = Form(default=None),
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Import a training plan from uploaded photos/PDF into the program editor.
+
+    OCRs the uploaded files into plain text (same vision pass the personal-workout
+    document import uses), structures that into the editor's ``weeks`` shape while
+    preserving the source sets/reps, and returns the same ``proposed_weeks`` /
+    ``diff`` / ``warnings`` payload the "Edit with FitFo" preview returns. Preview
+    only — nothing is persisted. When ``weeks`` (or a program/plan-review source)
+    is supplied the import is merged/compared against it; otherwise it becomes a
+    fresh program.
+    """
+    import json
+    import uuid
+
+    from app.services import document_workout
+
+    if not files:
+        raise HTTPException(status_code=400, detail="No photos were uploaded.")
+    if len(files) > _IMPORT_MAX_FILES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Too many files — upload at most {_IMPORT_MAX_FILES} at once.",
+        )
+
+    image_inputs: List[tuple[bytes, str]] = []
+    pdf_inputs: List[bytes] = []
+    for upload in files:
+        data = await upload.read()
+        if not data:
+            continue
+        if len(data) > _IMPORT_MAX_FILE_BYTES:
+            raise HTTPException(status_code=400, detail=f"“{upload.filename or 'A file'}” is too large.")
+        content_type = (upload.content_type or "").lower().split(";")[0].strip()
+        if not content_type and upload.filename:
+            lower = upload.filename.lower()
+            if lower.endswith(".pdf"):
+                content_type = "application/pdf"
+            elif lower.endswith(".png"):
+                content_type = "image/png"
+            elif lower.endswith(".webp"):
+                content_type = "image/webp"
+            elif lower.endswith(".heic"):
+                content_type = "image/heic"
+            elif lower.endswith((".jpg", ".jpeg")):
+                content_type = "image/jpeg"
+        if content_type in document_workout.PDF_CONTENT_TYPES:
+            pdf_inputs.append(data)
+        elif content_type in document_workout.IMAGE_CONTENT_TYPES or content_type.startswith("image/"):
+            image_inputs.append((data, content_type or "image/jpeg"))
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported file type: {content_type or 'unknown'}. Upload photos or a PDF.",
+            )
+
+    if not image_inputs and not pdf_inputs:
+        raise HTTPException(status_code=400, detail="No readable photos were uploaded.")
+
+    # OCR everything into one plain-text plan.
+    try:
+        text_parts: List[str] = []
+        for pdf_bytes in pdf_inputs:
+            pdf_text = document_workout.extract_text_from_pdf(pdf_bytes)
+            if pdf_text.strip():
+                text_parts.append(pdf_text.strip())
+        if image_inputs:
+            image_text = await document_workout.extract_text_from_images(image_inputs)
+            if image_text.strip():
+                text_parts.append(image_text.strip())
+    except document_workout.DocumentWorkoutError as exc:
+        raise HTTPException(status_code=502, detail=f"Couldn't read those files: {exc}") from exc
+
+    extracted = "\n\n".join(p for p in text_parts if p.strip()).strip()
+    if not extracted:
+        raise HTTPException(
+            status_code=422,
+            detail="We couldn't read a plan in those photos. Try clearer screenshots.",
+        )
+
+    # Resolve current weeks + client for context (mirrors the ai-edit preview),
+    # but unlike edit, importing without existing weeks is allowed (new program).
+    resolved_weeks: Optional[List[Dict[str, Any]]] = None
+    if weeks:
+        try:
+            parsed = json.loads(weeks)
+            if isinstance(parsed, list):
+                resolved_weeks = parsed
+        except (TypeError, ValueError):
+            resolved_weeks = None
+
+    resolved_client_id: Optional[str] = client_id
+    if plan_review_job_id:
+        try:
+            review = coaching_plan_delivery.get_plan_review(coach["id"], plan_review_job_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        resolved_client_id = resolved_client_id or review.get("client_id")
+        if not resolved_weeks:
+            resolved_weeks = (review.get("program") or {}).get("weeks") or []
+    elif program_id:
+        program = coaching_programs.get_program(program_id)
+        if not program:
+            raise HTTPException(status_code=404, detail="program_not_found")
+        if program.get("coach_id") and str(program["coach_id"]) != str(coach["id"]):
+            raise HTTPException(status_code=403, detail="not_your_program")
+        resolved_client_id = resolved_client_id or program.get("client_id")
+        if not resolved_weeks:
+            resolved_weeks = program.get("weeks") or []
+
+    client_context: Optional[str] = None
+    constraints: Optional[Dict[str, Any]] = None
+    if resolved_client_id:
+        deep = coaching_cohort.get_client_deep_dive(coach, resolved_client_id)
+        if deep is not None:
+            client_context = coaching_program_ai.format_client_context(deep)
+            constraints = coaching_program_ai.extract_client_constraints(deep)
+
+    coach_context = _coach_style_context(coach["id"])
+
+    try:
+        result = await coaching_program_ai.structure_program_from_text(
+            text=extracted,
+            weeks=resolved_weeks,
+            instruction=instruction,
+            client_context=client_context,
+            coach_context=coach_context,
+            equipment=equipment,
+            constraints=constraints,
+        )
+    except coaching_program_ai.ProgramGenerationError as exc:
+        _LOG.warning("coaching program photo import failed: %s", exc)
+        raise HTTPException(status_code=502, detail=f"Could not import that plan: {exc}") from exc
+    except Exception as exc:  # noqa: BLE001 — surface a clean message to the UI
+        _LOG.exception("coaching program photo import crashed")
+        raise HTTPException(status_code=500, detail=f"Could not import that plan: {exc}") from exc
+
+    return {
+        "edit_id": str(uuid.uuid4()),
+        "summary": result.summary,
+        "proposed_weeks": result.proposed_weeks,
+        "diff": result.diff,
+        "warnings": list(dict.fromkeys(list(result.warnings) + _spec_edit_warnings(result.proposed_weeks))),
+        "model": result.model,
+    }
+
+
 @router.post("/transcribe")
 async def transcribe_audio(
     audio: UploadFile = File(...),
@@ -2275,7 +2461,7 @@ def get_client_nutrition_diet(
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
     """Coach Diet panel — targets, tier anchors, and intake constraints."""
-    if not coaching_chat._coach_owns_client(str(coach["id"]), client_id):
+    if not coaching_cohort.coach_can_access_client(coach, client_id):
         raise HTTPException(status_code=404, detail="client_not_found")
     try:
         return coaching_nutrition_service.get_client_diet(client_id)
@@ -2294,7 +2480,7 @@ def patch_client_nutrition_diet(
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
     """Adjust a client's diet (tier switch or explicit macro override)."""
-    if not coaching_chat._coach_owns_client(str(coach["id"]), client_id):
+    if not coaching_cohort.coach_can_access_client(coach, client_id):
         raise HTTPException(status_code=404, detail="client_not_found")
     try:
         return coaching_nutrition_service.update_client_diet(
@@ -2306,6 +2492,166 @@ def patch_client_nutrition_diet(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not update diet: {exc}") from exc
+
+
+@router.get("/clients/{client_id}/nutrition/plan")
+def get_client_nutrition_plan(
+    client_id: str,
+    background_tasks: BackgroundTasks,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Full nutrition plan for coach authoring (macros, markdown, weekly recipes)."""
+    if not coaching_cohort.coach_can_access_client(coach, client_id):
+        raise HTTPException(status_code=404, detail="client_not_found")
+    try:
+        plan = coaching_nutrition_service.get_client_nutrition_plan(client_id)
+        if coaching_nutrition_service.maybe_enqueue_nutrition_enrichment(client_id):
+            background_tasks.add_task(
+                coaching_nutrition_service.run_nutrition_llm_enrichment, client_id
+            )
+            plan["enrichment_status"] = "running"
+        return {"plan": plan}
+    except LookupError:
+        raise HTTPException(status_code=404, detail="client_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not load nutrition plan: {exc}") from exc
+
+
+@router.post("/clients/{client_id}/nutrition/generate-plan")
+def generate_client_nutrition_plan(
+    client_id: str,
+    background_tasks: BackgroundTasks,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Ensure intake-based draft exists and queue LLM enrichment in the background."""
+    if not coaching_cohort.coach_can_access_client(coach, client_id):
+        raise HTTPException(status_code=404, detail="client_not_found")
+    try:
+        plan = coaching_nutrition_service.generate_client_nutrition_plan(client_id)
+        if coaching_nutrition_service.maybe_enqueue_nutrition_enrichment(client_id):
+            background_tasks.add_task(
+                coaching_nutrition_service.run_nutrition_llm_enrichment, client_id
+            )
+            plan["enrichment_status"] = "running"
+        return {"plan": plan}
+    except LookupError:
+        raise HTTPException(status_code=404, detail="client_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not generate nutrition plan: {exc}") from exc
+
+
+@router.patch("/clients/{client_id}/nutrition/plan")
+def patch_client_nutrition_plan(
+    client_id: str,
+    body: ClientNutritionPlanPatch,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Edit nutrition guidance and/or macro targets before sending to the client."""
+    if not coaching_cohort.coach_can_access_client(coach, client_id):
+        raise HTTPException(status_code=404, detail="client_not_found")
+    try:
+        payload = body.model_dump(exclude_none=True)
+        markdown = payload.pop("nutrition_markdown", None)
+        document = payload.pop("nutrition_document", None)
+        return {
+            "plan": coaching_nutrition_service.update_client_nutrition_plan(
+                client_id,
+                nutrition_markdown=markdown,
+                nutrition_document_payload=document,
+                nutrition_plan=payload or None,
+            )
+        }
+    except LookupError:
+        raise HTTPException(status_code=404, detail="client_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not update nutrition plan: {exc}") from exc
+
+
+@router.post("/clients/{client_id}/nutrition/ai-edit/preview")
+async def preview_nutrition_ai_edit(
+    client_id: str,
+    body: NutritionAiEditRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Preview a natural-language edit to nutrition guidance (no writes)."""
+    if str(body.client_id) != str(client_id):
+        raise HTTPException(status_code=400, detail="client_id_mismatch")
+    if not coaching_cohort.coach_can_access_client(coach, client_id):
+        raise HTTPException(status_code=404, detail="client_not_found")
+    client_context: Optional[str] = None
+    deep = coaching_cohort.get_client_deep_dive(coach, client_id)
+    if deep is not None:
+        client_context = coaching_program_ai.format_client_context(deep)
+    try:
+        return await coaching_nutrition_service.preview_nutrition_ai_edit(
+            client_id=client_id,
+            instruction=body.instruction,
+            nutrition_markdown=body.nutrition_markdown,
+            nutrition_plan=body.nutrition_plan or {},
+            client_context=client_context,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not preview nutrition edit: {exc}") from exc
+
+
+@router.post("/clients/{client_id}/nutrition/generate-meal-plan")
+def coach_generate_client_meal_plan(
+    client_id: str,
+    background_tasks: BackgroundTasks,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Coach-triggered weekly recipe plan (same pipeline as the client self-serve flow)."""
+    if not coaching_cohort.coach_can_access_client(coach, client_id):
+        raise HTTPException(status_code=404, detail="client_not_found")
+    try:
+        result = coaching_nutrition_service.generate_meal_plan(client_id)
+        if result.get("status") == "local":
+            background_tasks.add_task(
+                coaching_nutrition_service.generate_meal_plan_local, client_id
+            )
+            return {"status": "queued", "mode": "local"}
+        job_id = result.get("job_id")
+        if result.get("status") == "queued" and job_id:
+            background_tasks.add_task(
+                coaching_nutrition_service.await_and_store_meal_plan, client_id, job_id
+            )
+        return result
+    except LookupError:
+        raise HTTPException(status_code=404, detail="client_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not generate meal plan: {exc}") from exc
+
+
+@router.post("/clients/{client_id}/nutrition/send-plan")
+def send_client_nutrition_plan(
+    client_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Notify the client that their nutrition plan is ready."""
+    if not coaching_cohort.coach_can_access_client(coach, client_id):
+        raise HTTPException(status_code=404, detail="client_not_found")
+    try:
+        return coaching_nutrition_service.send_client_nutrition_plan(client_id)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="client_not_found")
+    except ValueError as exc:
+        if str(exc) == "nutrition_plan_empty":
+            raise HTTPException(status_code=400, detail="nutrition_plan_empty") from exc
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not send nutrition plan: {exc}") from exc
 
 
 @router.get("/clients/{client_id}/messages")
@@ -2346,6 +2692,62 @@ def send_client_message(
         raise HTTPException(status_code=400, detail=f"Could not send message: {exc}") from exc
 
 
+class CreatorBrainBuildRequest(BaseModel):
+    tiktok_handle: Optional[str] = Field(default=None, max_length=80)
+
+
+@router.get("/creator-brain")
+def get_creator_brain(
+    background_tasks: BackgroundTasks,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """The coach's Creator Brain (AI-distilled coaching ruleset) + build status."""
+    if not coaching_creator_brain.is_enabled_for(coach):
+        return {"enabled": False}
+    try:
+        coach_id = str(coach["id"])
+        brain = coaching_creator_brain.get_brain(coach_id)
+        handle = str(brain.get("source_handle") or "").strip()
+        if handle and coaching_creator_brain.resume_build_if_needed(coach_id):
+            background_tasks.add_task(coaching_creator_brain.run_build, coach_id, handle)
+        return {
+            "enabled": True,
+            "default_handle": coaching_creator_brain.default_handle(coach),
+            "brain": brain,
+        }
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=f"Could not load creator brain: {exc}") from exc
+
+
+@router.post("/creator-brain/build", status_code=202)
+def build_creator_brain(
+    body: CreatorBrainBuildRequest,
+    background_tasks: BackgroundTasks,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """One click: enable TikTok sync and distill the coach's Creator Brain."""
+    if not coaching_creator_brain.is_enabled_for(coach):
+        raise HTTPException(status_code=403, detail="creator_brain_not_available")
+    try:
+        brain = coaching_creator_brain.start_build(coach, body.tiktok_handle)
+    except coaching_creator_brain.CreatorBrainError as exc:
+        detail = str(exc)
+        status_code = 409 if detail in ("build_already_running", "brain_already_enabled") else 400
+        raise HTTPException(status_code=status_code, detail=detail) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        _LOG.exception("creator brain build failed to start for coach %s", coach.get("id"))
+        raise HTTPException(status_code=503, detail="creator_brain_storage_unavailable") from exc
+    if brain.get("status") == "running":
+        background_tasks.add_task(
+            coaching_creator_brain.run_build, str(coach["id"]), brain["source_handle"]
+        )
+    return {"enabled": True, "brain": brain}
+
+
 @router.post("/clients/{client_id}/messages/suggest")
 async def suggest_client_reply(
     client_id: str,
@@ -2368,6 +2770,31 @@ async def suggest_client_reply(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=503, detail="suggestion_unavailable") from exc
+
+
+@router.get("/clients/{client_id}/program-notes")
+async def get_client_program_notes(
+    client_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Program/nutrition asks the client made in chat since the last program build.
+
+    Cached per (coach, client); recomputed only when a new message arrives or the
+    program is updated. Never hard-fails — an LLM outage returns no notes so the
+    program editor is never blocked.
+    """
+    if not coach_suggest_reply_limiter.check(
+        str(coach["id"]), limit=20, window_seconds=60.0
+    ):
+        raise HTTPException(status_code=429, detail="Too many requests — give it a moment.")
+    try:
+        return await coaching_program_notes.get_program_notes(coach, client_id)
+    except PermissionError as exc:
+        raise HTTPException(status_code=404, detail="client_not_found") from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception:  # noqa: BLE001 — reminders are best-effort, never block the editor
+        return {"notes": [], "generated_at": None, "stale": True}
 
 
 @router.post("/clients/{client_id}/messages/suggest-outreach")
@@ -2477,6 +2904,11 @@ class LiveStartRequest(BaseModel):
 class LiveChatMessageRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=1000)
     message_type: str = Field(default="message", max_length=20)
+
+
+class LiveChatMuteRequest(BaseModel):
+    user_id: str = Field(..., min_length=1)
+    duration: str = Field(default="forever", max_length=20)
 
 
 def _live_provider_error(exc: Exception) -> HTTPException:
@@ -2662,3 +3094,54 @@ def delete_live_chat_as_coach(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not delete chat: {exc}") from exc
+
+
+@router.get("/live-sessions/{session_id}/mutes")
+def list_live_chat_mutes(
+    session_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, List[Dict[str, Any]]]:
+    try:
+        return {"mutes": coaching_live.list_muted_participants_as_coach(str(coach["id"]), session_id)}
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not load mutes: {exc}") from exc
+
+
+@router.put("/live-sessions/{session_id}/mutes")
+def mute_live_chat_participant(
+    session_id: str,
+    body: LiveChatMuteRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    try:
+        return coaching_live.mute_participant_as_coach(
+            str(coach["id"]), session_id, body.user_id, duration=body.duration
+        )
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not mute: {exc}") from exc
+
+
+@router.delete("/live-sessions/{session_id}/mutes/{user_id}")
+def unmute_live_chat_participant(
+    session_id: str,
+    user_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    try:
+        return coaching_live.unmute_participant_as_coach(str(coach["id"]), session_id, user_id)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not unmute: {exc}") from exc

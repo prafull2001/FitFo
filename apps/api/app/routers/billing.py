@@ -7,7 +7,10 @@ from pydantic import BaseModel
 
 from app.routers.deps import require_profile_id
 from app.services import admin_managed_codes, creator_codes, creator_pass, supabase_db
-from app.services.supabase_db import ProfileNotFoundError
+from app.services.supabase_db import (
+    CreatorCodeAlreadyRedeemedError,
+    ProfileNotFoundError,
+)
 
 router = APIRouter(prefix="/billing", tags=["billing"])
 
@@ -42,7 +45,9 @@ class CreatorCodeRedeemResponse(BaseModel):
     ok: bool
     code: str
     trial_expires_at: Optional[str] = None
-    reason: Optional[Literal["expired", "unknown", "not_configured"]] = None
+    reason: Optional[
+        Literal["expired", "unknown", "not_configured", "already_used"]
+    ] = None
 
 
 @router.post("/creator-code/validate", response_model=CreatorCodeValidateResponse)
@@ -74,10 +79,16 @@ def redeem_creator_code(
             reason=redemption.reason,
         )
     try:
-        supabase_db.redeem_creator_code_trial(
+        profile = supabase_db.redeem_creator_code_trial(
             profile_id,
             code=redemption.code,
             trial_expires_at=redemption.trial_expires_at,
+        )
+    except CreatorCodeAlreadyRedeemedError:
+        return CreatorCodeRedeemResponse(
+            ok=False,
+            code=redemption.code,
+            reason="already_used",
         )
     except ProfileNotFoundError:
         return CreatorCodeRedeemResponse(
@@ -87,10 +98,15 @@ def redeem_creator_code(
         )
     if admin_managed_codes.get_active_pro_trial_row(redemption.code):
         admin_managed_codes.record_redemption("pro_trial", redemption.code)
+    # Use the persisted window so the idempotent same-code case returns the
+    # original expiry rather than a freshly-computed one.
+    persisted_expiry = (
+        profile.get("creator_code_trial_expires_at") or redemption.trial_expires_at
+    )
     return CreatorCodeRedeemResponse(
         ok=True,
         code=redemption.code,
-        trial_expires_at=redemption.trial_expires_at,
+        trial_expires_at=persisted_expiry,
     )
 
 

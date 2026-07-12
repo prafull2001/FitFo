@@ -43,7 +43,7 @@ PROFILE_EXTRA_KEYS: tuple[str, ...] = (
     "cardio_preference", "current_steps", "nutrition_phase", "tracking_willingness",
     "program_commitment", "sport_context", "pain_flags", "pain_notes",
     "recent_consistency", "days_per_week", "session_length", "current_lifts", "body_data",
-    "current_split", "keep_current_split", "custom_split_notes",
+    "current_split", "current_splits", "keep_current_split", "custom_split_notes",
     "secondary_goal", "pain_severity",
     # Preference fields the dynamic program builder reads.
     "preferred_exercises", "disliked_exercises", "body_focus_areas",
@@ -83,6 +83,7 @@ class ClientTrainingProfile:
     program_commitment: str = "ongoing_coaching"
     sport_context: Optional[str] = None
     current_split: Optional[str] = None
+    current_splits: tuple[str, ...] = ()
     keep_current_split: bool = False
     custom_split_notes: str = ""
     needs_human_review: bool = False
@@ -117,6 +118,40 @@ def _normalize_pain_severity(raw: object, pain_flags: tuple[str, ...]) -> dict:
         if f in pain_flags and s in PAIN_SEVERITY_VALUES:
             out[f] = s
     return out
+
+
+def _resolve_current_splits(
+    *,
+    extra: Mapping[str, Any],
+    profile: Mapping[str, Any],
+) -> tuple[str, ...]:
+    valid = {
+        "ppl", "upper_lower", "bro_split", "full_body", "five_three_one", "arnold_split", "custom",
+    }
+    tokens: list[str] = []
+    raw_list = extra.get("current_splits")
+    if isinstance(raw_list, list):
+        tokens.extend(_norm(item) for item in raw_list if _norm(item) in valid)
+    if not tokens:
+        single = _norm(extra.get("current_split")) or _norm(profile.get("training_split"))
+        if single in valid:
+            tokens.append(single)
+    raw_onboarding = profile.get("training_splits")
+    if not tokens and isinstance(raw_onboarding, list):
+        tokens.extend(_norm(item) for item in raw_onboarding if _norm(item) in valid)
+    if not tokens:
+        single = _norm(profile.get("training_split"))
+        if single in valid:
+            tokens.append(single)
+    deduped: list[str] = []
+    seen: set[str] = set()
+    for token in tokens:
+        if token not in seen:
+            deduped.append(token)
+            seen.add(token)
+    if "custom" in deduped and len(deduped) > 1:
+        return ("custom",)
+    return tuple(deduped[:3])
 
 
 def _normalize_experience(raw: object) -> str:
@@ -266,6 +301,7 @@ def normalize_legacy_intake_to_training_profile(
         program_commitment=_norm(extra.get("program_commitment")) or "ongoing_coaching",
         sport_context=_norm(extra.get("sport_context")) or None,
         current_split=_norm(extra.get("current_split")) or _norm(profile.get("training_split")) or None,
+        current_splits=_resolve_current_splits(extra=extra, profile=profile),
         keep_current_split=str(extra.get("keep_current_split") or "").lower() in {"yes", "true", "1"},
         custom_split_notes=str(extra.get("custom_split_notes") or profile.get("custom_split_notes") or "").strip(),
     )

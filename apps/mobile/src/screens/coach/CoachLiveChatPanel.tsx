@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Pressable,
   StyleSheet,
@@ -12,9 +13,14 @@ import { Ionicons } from "@expo/vector-icons";
 import { Text } from "../../components/LocalizedText";
 import { F } from "../../lib/fonts";
 import {
+  CoachApiError,
   getCoachLiveChat,
+  getCoachLiveChatMutes,
+  muteLiveChatParticipant,
   sendCoachLiveChat,
+  unmuteLiveChatParticipant,
   type CoachLiveChatMessage,
+  type CoachMuteDuration,
 } from "../../lib/coachApi";
 import { liveChatAuthorLabel } from "../../lib/liveChatDisplay";
 import { getTheme, type ThemeMode } from "../../theme";
@@ -28,12 +34,20 @@ interface CoachLiveChatPanelProps {
 
 const REACTIONS = ["100", "Strong", "Lets go"];
 
+const MUTE_OPTIONS: { label: string; duration: CoachMuteDuration }[] = [
+  { label: "Mute for 1 hour", duration: "1h" },
+  { label: "Mute for 24 hours", duration: "24h" },
+  { label: "Mute for 7 days", duration: "7d" },
+  { label: "Mute forever", duration: "forever" },
+];
+
 export function CoachLiveChatPanel({ token, sessionId, themeMode }: CoachLiveChatPanelProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
   const listRef = useRef<FlatList<CoachLiveChatMessage>>(null);
 
   const [messages, setMessages] = useState<CoachLiveChatMessage[]>([]);
+  const [mutedUserIds, setMutedUserIds] = useState<Set<string>>(new Set());
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
@@ -52,6 +66,15 @@ export function CoachLiveChatPanel({ token, sessionId, themeMode }: CoachLiveCha
     }
   };
 
+  const loadMutes = useCallback(async () => {
+    try {
+      const payload = await getCoachLiveChatMutes(token, sessionId);
+      setMutedUserIds(new Set((payload.mutes ?? []).map((m) => m.user_id)));
+    } catch {
+      // Non-fatal: moderation state simply won't reflect until next poll.
+    }
+  }, [token, sessionId]);
+
   useEffect(() => {
     let cancelled = false;
     const tick = async (quiet = false) => {
@@ -59,12 +82,13 @@ export function CoachLiveChatPanel({ token, sessionId, themeMode }: CoachLiveCha
       await load(quiet);
     };
     void tick(false);
+    void loadMutes();
     const id = setInterval(() => void tick(true), 3000);
     return () => {
       cancelled = true;
       clearInterval(id);
     };
-  }, [sessionId, token]);
+  }, [sessionId, token, loadMutes]);
 
   const send = async (message: string, messageType: "message" | "reaction" = "message") => {
     const body = message.trim();
@@ -83,17 +107,88 @@ export function CoachLiveChatPanel({ token, sessionId, themeMode }: CoachLiveCha
     }
   };
 
+  const applyMute = useCallback(
+    (userId: string, name: string, duration: CoachMuteDuration) => {
+      void (async () => {
+        try {
+          await muteLiveChatParticipant(token, sessionId, userId, duration);
+          setMutedUserIds((prev) => new Set(prev).add(userId));
+        } catch (err) {
+          Alert.alert(
+            `Couldn’t mute ${name}`,
+            err instanceof CoachApiError ? err.message : "Try again.",
+          );
+        }
+      })();
+    },
+    [token, sessionId],
+  );
+
+  const unmute = useCallback(
+    (userId: string, name: string) => {
+      void (async () => {
+        try {
+          await unmuteLiveChatParticipant(token, sessionId, userId);
+          setMutedUserIds((prev) => {
+            const next = new Set(prev);
+            next.delete(userId);
+            return next;
+          });
+        } catch (err) {
+          Alert.alert(
+            `Couldn’t unmute ${name}`,
+            err instanceof CoachApiError ? err.message : "Try again.",
+          );
+        }
+      })();
+    },
+    [token, sessionId],
+  );
+
+  const onMessageLongPress = useCallback(
+    (item: CoachLiveChatMessage) => {
+      const userId = item.user_id;
+      if (item.sender_role === "coach" || !userId) return;
+      const name = liveChatAuthorLabel(item) || "This person";
+      if (mutedUserIds.has(userId)) {
+        Alert.alert("Moderate", undefined, [
+          { text: `Unmute ${name}`, onPress: () => unmute(userId, name) },
+          { text: "Cancel", style: "cancel" },
+        ]);
+        return;
+      }
+      Alert.alert(`Mute ${name}`, "They can still watch and listen, but can’t post in chat.", [
+        ...MUTE_OPTIONS.map((option) => ({
+          text: option.label,
+          onPress: () => applyMute(userId, name, option.duration),
+        })),
+        { text: "Cancel", style: "cancel" as const },
+      ]);
+    },
+    [applyMute, unmute, mutedUserIds],
+  );
+
   const renderMessage = (item: CoachLiveChatMessage) => {
     const isCoach = item.sender_role === "coach";
+    const muted = Boolean(item.user_id && mutedUserIds.has(item.user_id));
     return (
-      <View style={[s.messageRow, isCoach ? s.messageRowCoach : null]}>
-        <Text style={[s.author, isCoach ? s.authorCoach : null]} numberOfLines={1}>
-          {liveChatAuthorLabel(item)}
-        </Text>
+      <Pressable
+        onLongPress={() => onMessageLongPress(item)}
+        delayLongPress={250}
+        style={[s.messageRow, isCoach ? s.messageRowCoach : null]}
+      >
+        <View style={s.authorRow}>
+          <Text style={[s.author, isCoach ? s.authorCoach : null]} numberOfLines={1}>
+            {liveChatAuthorLabel(item)}
+          </Text>
+          {muted ? (
+            <Ionicons name="volume-mute" size={12} color={theme.colors.textMuted} />
+          ) : null}
+        </View>
         <LinkifiedText style={s.message} linkStyle={s.messageLink}>
           {item.message}
         </LinkifiedText>
-      </View>
+      </Pressable>
     );
   };
 
@@ -117,9 +212,13 @@ export function CoachLiveChatPanel({ token, sessionId, themeMode }: CoachLiveCha
         ref={listRef}
         data={messages}
         keyExtractor={(item) => item.id}
+        style={s.list}
         contentContainerStyle={[s.messages, messages.length === 0 ? s.messagesEmpty : null]}
         renderItem={({ item }) => renderMessage(item)}
         ListEmptyComponent={empty}
+        onContentSizeChange={() =>
+          messages.length > 0 && listRef.current?.scrollToEnd({ animated: false })
+        }
       />
 
       {error ? <Text style={s.error}>{error}</Text> : null}
@@ -177,6 +276,8 @@ function createStyles(mode: ThemeMode) {
       minHeight: 320,
       overflow: "hidden",
     },
+    list: { flexGrow: 0, height: 300 },
+    authorRow: { flexDirection: "row", alignItems: "center", gap: 5 },
     header: {
       minHeight: 48,
       flexDirection: "row",

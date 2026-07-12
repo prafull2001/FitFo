@@ -6,6 +6,7 @@
 import type { CoachingHubLive } from "./api";
 import type { CoachingHubCommunity, CoachingHubEntitlement, CoachingHubResponse } from "./api";
 import type { CoachingPlanDelivery, CoachingProgram } from "../types";
+import { hasTrainableCoachingProgram } from "./coachingProgramPlan";
 
 const EMPTY_CHECK_IN: CoachingHubEntitlement["checkIn"] = {
   submittedThisWeek: false,
@@ -212,11 +213,11 @@ export function planCardState(
   recentSessions?: CompletedSession[],
 ): PlanCardState {
   const progress = planProgressSummary(program, currentWeek, recentSessions);
-  const hasProgram = progress != null;
+  const trainable = hasTrainableCoachingProgram(program);
 
   if (plan) {
     if (plan.status === "queued" || plan.status === "generating" || plan.status === "pending_review") {
-      if (hasProgram && plan.change_pending) {
+      if (trainable && plan.change_pending) {
         return {
           kind: "ready",
           progress,
@@ -226,18 +227,25 @@ export function planCardState(
       return {
         kind: "building",
         revision: plan.kind === "revision",
-        expectedAt: null,
+        expectedAt: plan.deliver_at ?? null,
       };
     }
     if (plan.status === "failed") {
       // Prefer showing a real program over an error when one exists.
-      return progress ? { kind: "ready", progress, nutritionReady: false } : { kind: "failed" };
+      return trainable ? { kind: "ready", progress, nutritionReady: false } : { kind: "failed" };
     }
-    // ready / delivered
+    // Marked ready/delivered but nothing trainable yet — coach is still preparing.
+    if (!trainable) {
+      return {
+        kind: "building",
+        revision: plan.kind === "revision",
+        expectedAt: plan.deliver_at ?? null,
+      };
+    }
     return { kind: "ready", progress, nutritionReady: false };
   }
 
-  if (progress) {
+  if (trainable) {
     return { kind: "ready", progress, nutritionReady: false };
   }
   return { kind: "none" };

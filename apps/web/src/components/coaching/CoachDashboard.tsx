@@ -13,6 +13,7 @@ import {
 } from "react";
 import {
   Bell,
+  Brain,
   Camera,
   Check,
   Dumbbell,
@@ -52,6 +53,7 @@ import {
   fetchClientDeepDive,
   fetchCoachOnboarding,
   fetchCoachLiveChat,
+  getCreatorBrain,
   fetchCoachLiveSessions,
   fetchCohort,
   sendAutoWelcome,
@@ -59,6 +61,9 @@ import {
   getCoachToken,
   syncCoachSessionCookie,
   deleteCoachLiveChat,
+  fetchCoachLiveChatMutes,
+  muteCoachLiveChatParticipant,
+  unmuteCoachLiveChatParticipant,
   endCoachLive,
   joinCoachLiveAsHost,
   markCoachNotificationsRead,
@@ -73,6 +78,7 @@ import {
   uploadCoachVsl,
   clearCoachVsl,
   type CoachLiveChatMessage,
+  type CoachLiveMuteDuration,
   type CoachLiveJoin,
   type CoachLiveSession,
   type ClientDeepDive,
@@ -104,6 +110,7 @@ import { CoachMessagesPanel } from "./CoachMessagesPanel";
 import { CoachOnboarding } from "./CoachOnboarding";
 import { CoachOverviewPanel } from "./CoachOverviewPanel";
 import { LaunchCalendarPanel } from "./LaunchCalendarPanel";
+import { CreatorBrainPanel } from "./CreatorBrainPanel";
 import { ProgramsPanel } from "./ProgramsPanel";
 import { CoachShareLink } from "./CoachShareLink";
 import { AvatarCropper } from "./AvatarCropper";
@@ -112,7 +119,7 @@ import { normalizeImageFile } from "@/lib/normalizeImageFile";
 import { liveChatAuthorLabel } from "@/lib/liveChatDisplay";
 import { LAUNCH_PIPELINE_META } from "@/lib/coaching2on1Launch";
 
-type View = "overview" | "clients" | "programs" | "messages" | "calls" | "settings";
+type View = "overview" | "clients" | "programs" | "messages" | "calls" | "brain" | "settings";
 
 const CLIENTS_PAGE_SIZE = 25;
 
@@ -185,11 +192,36 @@ export function CoachDashboard() {
   const [view, setView] = useState<View>("overview");
   const [search, setSearch] = useState("");
   const [navOpen, setNavOpen] = useState(false);
+  const [creatorBrainEnabled, setCreatorBrainEnabled] = useState(false);
+
+  useEffect(() => {
+    if (overview?.stats?.creator_brain_enabled || overview?.stats?.launch) {
+      setCreatorBrainEnabled(true);
+    }
+  }, [overview?.stats?.creator_brain_enabled, overview?.stats?.launch]);
+
+  const creatorBrainCoachId = overview?.coach?.id ? String(overview.coach.id) : null;
+  useEffect(() => {
+    if (!creatorBrainCoachId || overview?.stats?.creator_brain_enabled || overview?.stats?.launch) return;
+    let cancelled = false;
+    // Fallback when cohort stats predate the API flag (older deploys).
+    void getCreatorBrain()
+      .then((res) => {
+        if (!cancelled) setCreatorBrainEnabled(Boolean(res.enabled));
+      })
+      .catch((e) => {
+        console.warn("[creator-brain] availability check failed:", e);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [creatorBrainCoachId, overview?.stats?.creator_brain_enabled, overview?.stats?.launch]);
   const [justOnboarded, setJustOnboarded] = useState(false);
   const [showAddClient, setShowAddClient] = useState(false);
   const [programClientId, setProgramClientId] = useState<string | null>(null);
   const [programReviewClientId, setProgramReviewClientId] = useState<string | null>(null);
   const [messageClientId, setMessageClientId] = useState<string | null>(null);
+  const [messageHighlightId, setMessageHighlightId] = useState<string | null>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [profileInitialTab, setProfileInitialTab] = useState<ProfileTab>("intake");
 
@@ -475,23 +507,58 @@ export function CoachDashboard() {
   }, []);
 
   const markClientMessageRead = useCallback((clientId: string) => {
-    setOverview((prev) =>
-      prev
-        ? {
-            ...prev,
-            clients: mapClientMessageUnreadCleared(prev.clients, clientId),
-          }
-        : prev,
-    );
+    setOverview((prev) => {
+      if (!prev) return prev;
+      const cleared = prev.clients.find((client) => client.id === clientId);
+      const clearedCount = cleared?.unread_message_count ?? 0;
+      const nextUnread = Math.max(0, (prev.stats?.unread_messages ?? 0) - clearedCount);
+      return {
+        ...prev,
+        clients: mapClientMessageUnreadCleared(prev.clients, clientId),
+        stats: prev.stats
+          ? {
+              ...prev.stats,
+              unread_messages: nextUnread,
+            }
+          : prev.stats,
+      };
+    });
     setFullRosterClients((prev) =>
       prev ? mapClientMessageUnreadCleared(prev, clientId) : prev,
     );
   }, []);
 
+  const markPlanReviewCleared = useCallback(() => {
+    setOverview((prev) => {
+      if (!prev?.stats) return prev;
+      return {
+        ...prev,
+        stats: {
+          ...prev.stats,
+          pending_programs: Math.max(0, (prev.stats.pending_programs ?? 0) - 1),
+        },
+      };
+    });
+  }, []);
+
+  const markNutritionPlanCreated = useCallback(() => {
+    setOverview((prev) => {
+      if (!prev?.stats) return prev;
+      return {
+        ...prev,
+        stats: {
+          ...prev.stats,
+          nutrition_plans_needed: Math.max(0, (prev.stats.nutrition_plans_needed ?? 0) - 1),
+        },
+      };
+    });
+  }, []);
+
   const openClientMessage = useCallback(
-    (clientId: string) => {
+    (clientId: string, messageId?: string) => {
       markClientMessageRead(clientId);
       setMessageClientId(clientId);
+      setMessageHighlightId(messageId ?? null);
       setSelected(null);
       setSelectedLead(null);
       setView("messages");
@@ -621,6 +688,8 @@ export function CoachDashboard() {
   const coach = overview?.coach;
   const coachName = (coach?.brand_name as string) || (coach?.name as string) || "Coach";
   const stats = overview?.stats;
+  const programsAttentionCount =
+    (stats?.pending_programs ?? 0) + (stats?.nutrition_plans_needed ?? 0);
 
   const navItems: { key: View; label: string; icon: typeof Users; count?: number }[] = [
     { key: "overview", label: "Overview", icon: LayoutDashboard },
@@ -629,10 +698,13 @@ export function CoachDashboard() {
       key: "programs",
       label: "Programs",
       icon: Dumbbell,
-      count: stats?.pending_programs ?? 0,
+      count: programsAttentionCount,
     },
-    { key: "messages", label: "Messages", icon: MessageSquare },
+    { key: "messages", label: "Messages", icon: MessageSquare, count: stats?.unread_messages ?? 0 },
     { key: "calls", label: "Calls", icon: Video },
+    ...(creatorBrainEnabled
+      ? [{ key: "brain" as View, label: "Brain", icon: Brain }]
+      : []),
     { key: "settings", label: "Profile", icon: UserRound },
   ];
 
@@ -642,6 +714,7 @@ export function CoachDashboard() {
     programs: "Programs",
     messages: "Messages",
     calls: "Calls",
+    brain: "Brain",
     settings: "Profile",
   };
 
@@ -855,8 +928,8 @@ export function CoachDashboard() {
           </div>
         ) : null}
 
-        <main className="flex-1 px-3 py-5 sm:px-5">
-          <div className="mx-auto max-w-6xl">
+        <main className={`flex-1 py-5 ${view === "programs" ? "px-2 sm:px-4" : "px-3 sm:px-5"}`}>
+          <div className={`mx-auto w-full ${view === "programs" ? "max-w-none" : "max-w-6xl"}`}>
             {selected ? (
               <ClientProfileScreen
                 client={selected}
@@ -938,19 +1011,27 @@ export function CoachDashboard() {
                 initialReviewClientId={programReviewClientId}
                 onInitialReviewHandled={() => setProgramReviewClientId(null)}
                 onInitialClientHandled={() => setProgramClientId(null)}
+                onPlanReviewResolved={markPlanReviewCleared}
+                onNutritionPlanCreated={markNutritionPlanCreated}
+                onOpenClientMessage={openClientMessage}
               />
             ) : view === "messages" ? (
               <CoachMessagesPanel
                 clients={rosterForPrograms}
                 onAddClient={() => setShowAddClient(true)}
                 initialClientId={messageClientId}
+                initialMessageId={messageHighlightId}
+                onInitialMessageHandled={() => setMessageHighlightId(null)}
                 onInitialClientHandled={() => setMessageClientId(null)}
                 onClientUnreadCleared={markClientMessageRead}
                 onOpenClientProgram={openClientProgramEdit}
                 onOpenClientProfile={(clientId) => void openClientProfile(clientId, "intake")}
+                onOpenClientCheckIns={(clientId) => void openClientProfile(clientId, "checkins")}
               />
             ) : view === "calls" ? (
               <CoachCallsPanel coachId={overview.coach.id} />
+            ) : view === "brain" ? (
+              <CreatorBrainPanel />
             ) : (
               <CoachSettingsPanel
                 coach={overview.coach}
@@ -2465,7 +2546,9 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [errorInfo, setErrorInfo] = useState<CoachLiveSetupErrorInfo | null>(null);
   const [hdMode, setHdMode] = useState(false);
+  const [hasCoHostVideo, setHasCoHostVideo] = useState(false);
   const videoRef = useRef<HTMLDivElement | null>(null);
+  const coHostVideoRef = useRef<HTMLDivElement | null>(null);
   const clientRef = useRef<AgoraClient | null>(null);
   const tracksRef = useRef<AgoraLocalTrack[]>([]);
 
@@ -2485,7 +2568,7 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
       } else {
         setCurrent(null);
       }
-      setRecent((sessionsPayload.sessions ?? []).slice(0, 12));
+      setRecent(sessionsPayload.sessions ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load live status.");
     } finally {
@@ -2552,6 +2635,8 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
       }
     }
     if (videoRef.current) videoRef.current.innerHTML = "";
+    if (coHostVideoRef.current) coHostVideoRef.current.innerHTML = "";
+    setHasCoHostVideo(false);
     setHasPreview(false);
     setStartingStep(null);
   };
@@ -2585,25 +2670,56 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
       }
     };
 
-    const subscribeCoHostAudio = async (user: AgoraRemoteUser) => {
-      if (!user.hasAudio) return;
-      await client.subscribe(user, "audio");
-      playCoHostAudio(user);
+    const playCoHostVideo = (user: AgoraRemoteUser) => {
+      if (!user.videoTrack || !coHostVideoRef.current) return;
+      try {
+        coHostVideoRef.current.innerHTML = "";
+        user.videoTrack.play(coHostVideoRef.current);
+        setHasCoHostVideo(true);
+      } catch {
+        /* rendering failure degrades to audio-only — never break the broadcast */
+      }
+    };
+
+    const subscribeCoHost = async (user: AgoraRemoteUser) => {
+      if (user.hasAudio) {
+        await client.subscribe(user, "audio");
+        playCoHostAudio(user);
+      }
+      if (user.hasVideo) {
+        await client.subscribe(user, "video");
+        playCoHostVideo(user);
+      }
     };
 
     client.on("user-published", async (user, mediaType) => {
-      if (mediaType !== "audio") return;
       try {
-        await subscribeCoHostAudio(user);
+        if (mediaType === "audio") {
+          await client.subscribe(user, "audio");
+          playCoHostAudio(user);
+        } else if (mediaType === "video") {
+          await client.subscribe(user, "video");
+          playCoHostVideo(user);
+        }
       } catch (err) {
-        logCoachLiveSetup("warn", "cohost_audio_subscribe_failed", {
+        logCoachLiveSetup("warn", "cohost_subscribe_failed", {
           coachId,
           sessionId: payload.session_id,
           uid: user.uid,
+          mediaType,
           error: err instanceof Error ? err.message : String(err),
         });
       }
     });
+
+    const clearCoHostVideo = () => {
+      if (coHostVideoRef.current) coHostVideoRef.current.innerHTML = "";
+      setHasCoHostVideo(false);
+    };
+    client.on("user-unpublished", (_user, mediaType) => {
+      if (mediaType === "video") clearCoHostVideo();
+    });
+    client.on("user-left", clearCoHostVideo);
 
     await client.setClientRole("host");
     try {
@@ -2611,9 +2727,9 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
       await client.publish(tracks);
       for (const user of client.remoteUsers) {
         try {
-          await subscribeCoHostAudio(user);
+          await subscribeCoHost(user);
         } catch (err) {
-          logCoachLiveSetup("warn", "cohost_audio_subscribe_failed", {
+          logCoachLiveSetup("warn", "cohost_subscribe_failed", {
             coachId,
             sessionId: payload.session_id,
             uid: user.uid,
@@ -2928,6 +3044,16 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
         <div className="w-full lg:w-72">
           <div className="relative aspect-[9/12] overflow-hidden rounded-xl border border-border-soft bg-black">
             <div ref={videoRef} className="absolute inset-0 h-full w-full" />
+            <div
+              className={`absolute right-3 bottom-3 z-10 aspect-[3/4] w-24 overflow-hidden rounded-lg border border-white/40 bg-black shadow-lg ${
+                hasCoHostVideo ? "" : "hidden"
+              }`}
+            >
+              <div ref={coHostVideoRef} className="h-full w-full" />
+              <span className="absolute bottom-1 left-1 rounded-full bg-black/60 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                Co-host
+              </span>
+            </div>
             {isLive && hdMode ? (
               <span className="absolute right-3 top-3 z-10 rounded-full bg-black/60 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white">
                 HD
@@ -2979,6 +3105,67 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
   );
 }
 
+function formatLiveSessionWhen(iso?: string | null): string | null {
+  if (!iso) {
+    return null;
+  }
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(date);
+  } catch {
+    return date.toLocaleString();
+  }
+}
+
+function sessionReplayUrl(session: CoachLiveSession): string {
+  return (session.replay_url || session.recording_url || "").trim();
+}
+
+function sortPastLiveSessions(sessions: CoachLiveSession[]): CoachLiveSession[] {
+  const seen = new Set<string>();
+  return sessions
+    .filter((session) => {
+      const status = (session.status || "").toLowerCase();
+      if (status === "cancelled" || status === "scheduled") {
+        return false;
+      }
+      if (!(status === "ended" || status === "replay" || Boolean(session.ended_at))) {
+        return false;
+      }
+      if (!session.id || seen.has(session.id)) {
+        return false;
+      }
+      seen.add(session.id);
+      return true;
+    })
+    .sort((a, b) => {
+      const aTime = new Date(a.ended_at || a.started_at || a.scheduled_start_at || 0).getTime();
+      const bTime = new Date(b.ended_at || b.started_at || b.scheduled_start_at || 0).getTime();
+      return bTime - aTime;
+    });
+}
+
+function liveSessionRowTitle(session: CoachLiveSession): string {
+  const raw = (session.title || "").trim();
+  const when = formatLiveSessionWhen(
+    session.ended_at || session.started_at || session.scheduled_start_at,
+  );
+  const isGeneric = !raw || /^live coaching$/i.test(raw);
+  if (isGeneric) {
+    return when ? `Coaching call · ${when}` : "Coaching call";
+  }
+  return when ? `${raw} · ${when}` : raw;
+}
+
 function CoachVideoLibraryPanel({
   sessions,
   onUpdated,
@@ -2986,10 +3173,12 @@ function CoachVideoLibraryPanel({
   sessions: CoachLiveSession[];
   onUpdated: () => void;
 }) {
-  const past = sessions.filter((session) => {
-    const status = (session.status || "").toLowerCase();
-    return status === "ended" || status === "replay" || Boolean(session.ended_at);
-  });
+  const [showAllNeedsReplay, setShowAllNeedsReplay] = useState(false);
+  const [showInLibrary, setShowInLibrary] = useState(false);
+  const past = sortPastLiveSessions(sessions);
+  const needsReplay = past.filter((session) => !sessionReplayUrl(session));
+  const inLibrary = past.filter((session) => sessionReplayUrl(session));
+  const visibleNeedsReplay = showAllNeedsReplay ? needsReplay : needsReplay.slice(0, 5);
 
   if (past.length === 0) {
     return (
@@ -3013,11 +3202,52 @@ function CoachVideoLibraryPanel({
       <p className="mt-1 text-sm text-text-secondary">
         Add a Zoom / Drive / MP4 link so clients can catch missed calls in the app.
       </p>
-      <div className="mt-3 space-y-3">
-        {past.slice(0, 8).map((session) => (
-          <CoachReplayRow key={session.id} session={session} onUpdated={onUpdated} />
-        ))}
-      </div>
+
+      {needsReplay.length > 0 ? (
+        <div className="mt-3 space-y-3">
+          <p className="text-xs font-medium text-text-muted">
+            Needs replay link ({needsReplay.length})
+          </p>
+          {visibleNeedsReplay.map((session) => (
+            <CoachReplayRow key={session.id} session={session} onUpdated={onUpdated} />
+          ))}
+          {needsReplay.length > 5 ? (
+            <button
+              type="button"
+              onClick={() => setShowAllNeedsReplay((open) => !open)}
+              className="text-xs font-medium text-primary transition hover:text-primary-bright"
+            >
+              {showAllNeedsReplay
+                ? "Show fewer"
+                : `Show all ${needsReplay.length} calls needing a link`}
+            </button>
+          ) : null}
+        </div>
+      ) : (
+        <p className="mt-3 text-sm text-text-secondary">
+          All recent calls are in the library. Members can watch them in the app.
+        </p>
+      )}
+
+      {inLibrary.length > 0 ? (
+        <div className="mt-4">
+          <button
+            type="button"
+            onClick={() => setShowInLibrary((open) => !open)}
+            className="text-xs font-medium text-text-muted transition hover:text-text-secondary"
+          >
+            {showInLibrary ? "Hide" : "Show"} {inLibrary.length} call
+            {inLibrary.length === 1 ? "" : "s"} already in library
+          </button>
+          {showInLibrary ? (
+            <div className="mt-2 space-y-3">
+              {inLibrary.map((session) => (
+                <CoachReplayRow key={session.id} session={session} onUpdated={onUpdated} />
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -3029,16 +3259,19 @@ function CoachReplayRow({
   session: CoachLiveSession;
   onUpdated: () => void;
 }) {
-  const existing = (session.replay_url || session.recording_url || "").trim();
+  const existing = sessionReplayUrl(session);
   const [url, setUrl] = useState(existing);
+  const [editing, setEditing] = useState(!existing);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
-    setUrl((session.replay_url || session.recording_url || "").trim());
+    const next = sessionReplayUrl(session);
+    setUrl(next);
     setSaved(false);
     setError(null);
+    setEditing(!next);
   }, [session.id, session.replay_url, session.recording_url]);
 
   const save = async () => {
@@ -3053,6 +3286,7 @@ function CoachReplayRow({
     try {
       await updateCoachLiveSession(session.id, { replay_url: next });
       setSaved(true);
+      setEditing(false);
       onUpdated();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save replay link.");
@@ -3065,34 +3299,45 @@ function CoachReplayRow({
     <div className="rounded-xl border border-border-soft bg-surface-muted px-3 py-3">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-text-primary">
-            {session.title || "Live coaching"}
-          </p>
-          <p className="mt-0.5 text-xs capitalize text-text-muted">
-            {existing ? "In video library" : session.status || "ended"}
+          <p className="text-sm font-semibold text-text-primary">{liveSessionRowTitle(session)}</p>
+          <p className="mt-0.5 text-xs text-text-muted">
+            {existing ? "In video library — members can watch in the app" : "No replay link yet"}
           </p>
         </div>
+        {existing && !editing ? (
+          <button
+            type="button"
+            onClick={() => setEditing(true)}
+            className="shrink-0 text-xs font-medium text-primary transition hover:text-primary-bright"
+          >
+            Edit link
+          </button>
+        ) : null}
       </div>
-      <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-        <input
-          type="url"
-          value={url}
-          onChange={(e) => {
-            setUrl(e.target.value);
-            setSaved(false);
-          }}
-          placeholder="https://… replay or recording link"
-          className="min-w-0 flex-1 rounded-lg border border-border-soft bg-surface px-3 py-2 text-sm text-text-primary outline-none placeholder:text-text-muted focus:border-primary/40"
-        />
-        <button
-          type="button"
-          onClick={() => void save()}
-          disabled={saving}
-          className="shrink-0 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:opacity-60"
-        >
-          {saving ? "Saving…" : existing ? "Update" : "Add to library"}
-        </button>
-      </div>
+      {editing || !existing ? (
+        <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+          <input
+            type="url"
+            value={url}
+            onChange={(e) => {
+              setUrl(e.target.value);
+              setSaved(false);
+            }}
+            placeholder="https://… replay or recording link"
+            className="min-w-0 flex-1 rounded-lg border border-border-soft bg-surface px-3 py-2 text-sm text-text-primary outline-none placeholder:text-text-muted focus:border-primary/40"
+          />
+          <button
+            type="button"
+            onClick={() => void save()}
+            disabled={saving}
+            className="shrink-0 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:opacity-60"
+          >
+            {saving ? "Saving…" : existing ? "Update" : "Add to library"}
+          </button>
+        </div>
+      ) : (
+        <p className="mt-2 truncate text-xs text-text-secondary">{existing}</p>
+      )}
       {error ? <p className="mt-2 text-xs text-red-400">{error}</p> : null}
       {saved ? <p className="mt-2 text-xs text-emerald-400">Saved — members can watch this now.</p> : null}
     </div>
@@ -3107,6 +3352,8 @@ function CoachLiveChatPanel({
   live: boolean;
 }) {
   const [messages, setMessages] = useState<CoachLiveChatMessage[]>([]);
+  const [mutedUserIds, setMutedUserIds] = useState<Set<string>>(new Set());
+  const [muteMenuFor, setMuteMenuFor] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -3125,11 +3372,54 @@ function CoachLiveChatPanel({
     }
   }, [sessionId]);
 
+  const loadMutes = useCallback(async () => {
+    try {
+      const payload = await fetchCoachLiveChatMutes(sessionId);
+      setMutedUserIds(new Set((payload.mutes ?? []).map((m) => m.user_id)));
+    } catch {
+      // Non-fatal: moderation state simply won't reflect until next poll.
+    }
+  }, [sessionId]);
+
   useEffect(() => {
     void load(false);
-    const id = window.setInterval(() => void load(true), 3000);
+    void loadMutes();
+    const id = window.setInterval(() => {
+      void load(true);
+      void loadMutes();
+    }, 3000);
     return () => window.clearInterval(id);
-  }, [load]);
+  }, [load, loadMutes]);
+
+  const MUTE_OPTIONS: { label: string; duration: CoachLiveMuteDuration }[] = [
+    { label: "1 hour", duration: "1h" },
+    { label: "24 hours", duration: "24h" },
+    { label: "7 days", duration: "7d" },
+    { label: "Forever", duration: "forever" },
+  ];
+
+  const mute = async (userId: string, duration: CoachLiveMuteDuration) => {
+    setMuteMenuFor(null);
+    try {
+      await muteCoachLiveChatParticipant(sessionId, userId, duration);
+      setMutedUserIds((prev) => new Set(prev).add(userId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not mute participant.");
+    }
+  };
+
+  const unmute = async (userId: string) => {
+    try {
+      await unmuteCoachLiveChatParticipant(sessionId, userId);
+      setMutedUserIds((prev) => {
+        const next = new Set(prev);
+        next.delete(userId);
+        return next;
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not unmute participant.");
+    }
+  };
 
   const send = async (text: string, kind: "message" | "reaction" = "message") => {
     const body = text.trim();
@@ -3176,6 +3466,9 @@ function CoachLiveChatPanel({
         ) : (
           messages.map((item) => {
             const isCoach = item.sender_role === "coach";
+            const userId = item.user_id;
+            const isMuted = Boolean(userId && mutedUserIds.has(userId));
+            const menuOpen = muteMenuFor === item.id;
             return (
               <div
                 key={item.id}
@@ -3187,13 +3480,55 @@ function CoachLiveChatPanel({
                   <span className={`text-xs font-bold ${isCoach ? "text-primary" : "text-text-muted"}`}>
                     {liveChatAuthorLabel(item)}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => void remove(item.id)}
-                    className="ml-auto text-[11px] font-medium text-text-muted hover:text-red-300"
-                  >
-                    Delete
-                  </button>
+                  {isMuted ? (
+                    <span className="rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px] font-semibold text-text-muted">
+                      Muted
+                    </span>
+                  ) : null}
+                  <div className="ml-auto flex items-center gap-2">
+                    {!isCoach && userId ? (
+                      isMuted ? (
+                        <button
+                          type="button"
+                          onClick={() => void unmute(userId)}
+                          className="text-[11px] font-medium text-text-muted hover:text-text-primary"
+                        >
+                          Unmute
+                        </button>
+                      ) : (
+                        <div className="relative">
+                          <button
+                            type="button"
+                            onClick={() => setMuteMenuFor(menuOpen ? null : item.id)}
+                            className="text-[11px] font-medium text-text-muted hover:text-text-primary"
+                          >
+                            Mute
+                          </button>
+                          {menuOpen ? (
+                            <div className="absolute right-0 z-10 mt-1 w-32 overflow-hidden rounded-lg border border-border-soft bg-surface shadow-lg">
+                              {MUTE_OPTIONS.map((option) => (
+                                <button
+                                  key={option.duration}
+                                  type="button"
+                                  onClick={() => void mute(userId, option.duration)}
+                                  className="block w-full px-3 py-1.5 text-left text-[11px] text-text-secondary hover:bg-surface-muted hover:text-text-primary"
+                                >
+                                  {option.label}
+                                </button>
+                              ))}
+                            </div>
+                          ) : null}
+                        </div>
+                      )
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => void remove(item.id)}
+                      className="text-[11px] font-medium text-text-muted hover:text-red-300"
+                    >
+                      Delete
+                    </button>
+                  </div>
                 </div>
                 <p className="mt-1 text-sm text-text-primary">{item.message}</p>
               </div>

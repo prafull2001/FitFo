@@ -129,6 +129,7 @@ export interface UserOnboarding {
   goals: OnboardingGoal[];
   sex: OnboardingSex | null;
   training_split: TrainingSplit;
+  training_splits?: TrainingSplit[];
   custom_split_notes: string | null;
   days_per_week: number;
   weight_lbs: number;
@@ -179,7 +180,7 @@ export interface CreatorCodeRedeemResponse {
   ok: boolean;
   code: string;
   trial_expires_at: string | null;
-  reason: "expired" | "unknown" | "not_configured" | null;
+  reason: "expired" | "unknown" | "not_configured" | "already_used" | null;
 }
 
 export interface CreatorPassRedeemRequest {
@@ -694,6 +695,7 @@ export interface SaveOnboardingRequest {
   goals: OnboardingGoal[];
   sex: OnboardingSex;
   training_split: TrainingSplit;
+  training_splits?: TrainingSplit[];
   custom_split_notes?: string | null;
   days_per_week: number;
   weight_lbs: number;

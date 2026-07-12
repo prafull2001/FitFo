@@ -7,7 +7,7 @@ import {
   applyPlanReviewNutritionAiEdit,
   generatePlanReviewMealPlan,
   previewPlanReviewNutritionAiEdit,
-  type NutritionAiEditPreview,
+  type PlanReviewNutritionAiEditPreview,
   type PlanReviewDetail,
 } from "@/lib/coachingApi";
 
@@ -85,7 +85,7 @@ export function NutritionAgentPanel({
 }) {
   const [instruction, setInstruction] = useState("");
   const [chat, setChat] = useState<Array<{ role: "coach" | "agent"; content: string }>>([]);
-  const [preview, setPreview] = useState<NutritionAiEditPreview | null>(null);
+  const [preview, setPreview] = useState<PlanReviewNutritionAiEditPreview | null>(null);
   const [loading, setLoading] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);

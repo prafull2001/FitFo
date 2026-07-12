@@ -1335,6 +1335,34 @@ def get_cohort_overview(
     except Exception:
         plan_review_count = 0
 
+    nutrition_plans_needed = 0
+    try:
+        from app.services import coaching_nutrition_service
+
+        program_client_rows = _safe_rows(
+            lambda: supa.table("coaching_programs")
+            .select("client_id")
+            .eq("coach_id", coach["id"])
+            .eq("is_template", False)
+            .eq("status", "active")
+            .not_.is_("client_id", "null")
+            .execute()
+        )
+        program_client_ids = sorted(
+            {str(row["client_id"]) for row in program_client_rows if row.get("client_id")}
+        )
+        if program_client_ids:
+            nutrition_by_client = coaching_nutrition_service.list_nutrition_status_for_clients(
+                program_client_ids
+            )
+            nutrition_plans_needed = sum(
+                1
+                for cid in program_client_ids
+                if nutrition_by_client.get(cid, {}).get("status") == "none"
+            )
+    except Exception:
+        nutrition_plans_needed = 0
+
     launch_calendar = None
     try:
         from app.services import coaching_launch_calendar
@@ -1346,6 +1374,14 @@ def get_cohort_overview(
             coach.get("id"),
             exc_info=True,
         )
+
+    creator_brain_enabled = False
+    try:
+        from app.services import coaching_creator_brain
+
+        creator_brain_enabled = coaching_creator_brain.is_enabled_for(coach_full)
+    except Exception:
+        creator_brain_enabled = _is_jacob_nuno_coach(coach_full)
 
     return {
         "coach": coach_full,
@@ -1374,12 +1410,30 @@ def get_cohort_overview(
             "unread_messages": unread_messages,
             "leads": {"total": lead_total},
             "pending_programs": plan_review_count,
+            "nutrition_plans_needed": nutrition_plans_needed,
             "coaching_price_cents": coaching_price_cents,
             "projected_sales_cents": projected_sales_cents,
+            "creator_brain_enabled": creator_brain_enabled,
             **({"launch": launch_stats} if launch_stats else {}),
         },
         "analytics": analytics,
     }
+
+
+def coach_can_access_client(coach: Dict[str, Any], client_id: str) -> bool:
+    """True when this coach may read or edit client-scoped coaching data."""
+    supa = get_coaching_supabase()
+    jn_ids = _jacob_nuno_coach_ids() if _is_jacob_nuno_coach(coach) else frozenset()
+
+    def client_query():
+        query = supa.table("coaching_clients").select("id").eq("id", client_id)
+        if jn_ids:
+            query = query.in_("coach_id", list(jn_ids))
+        else:
+            query = query.eq("coach_id", coach["id"])
+        return query.limit(1).execute()
+
+    return bool(_safe_rows(client_query))
 
 
 def get_client_deep_dive(coach: Dict[str, Any], client_id: str) -> Optional[Dict[str, Any]]:

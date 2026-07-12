@@ -11,6 +11,7 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import Svg, { Circle } from "react-native-svg";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
@@ -33,11 +34,9 @@ import {
   cloneMealForReuse,
   formatMacroSummary,
   loadRecentParsedMeals,
-  roundMacro,
   saveRecentParsedMeal,
   toNutritionLogInputs,
   type ParsedMeal,
-  isTargetPunched,
   macroProgressRatio,
 } from "../../lib/nutritionMealLogging";
 import type {
@@ -46,7 +45,6 @@ import type {
   NutritionMealPlanDay,
   NutritionTargets,
 } from "../../types";
-import { CoachingPageHeader } from "../coaching/CoachingPageHeader";
 import { CoachPlanWaitingGate } from "../coaching/CoachPlanWaitingGate";
 import { COACHING_PAGE } from "../coaching/coachingTabStyles";
 import { NutritionGoalsSheet } from "./NutritionGoalsSheet";
@@ -562,7 +560,7 @@ export function HubNutritionScreen({
         contentContainerStyle={[
           s.content,
           embedded ? s.contentEmbedded : null,
-          { paddingBottom: coachFooterInset + 64 },
+          { paddingBottom: coachFooterInset + 76 },
         ]}
         refreshControl={
           <RefreshControl
@@ -574,7 +572,9 @@ export function HubNutritionScreen({
         showsVerticalScrollIndicator={false}
         style={s.scroll}
       >
-        <CoachingPageHeader eyebrow="Fuel your training" title="Nutrition" themeMode={themeMode} />
+        <View style={s.pageHeader}>
+          <Text style={s.pageTitle}>Nutrition</Text>
+        </View>
 
         {waitingForCoach ? (
           <CoachPlanWaitingGate
@@ -613,156 +613,40 @@ export function HubNutritionScreen({
         ) : null}
 
         {showNutritionTracking && targets ? (
-          <View style={[s.heroCard, isDark ? s.heroCardGlow : null]}>
-            <View style={s.dateStrip}>
-              <Pressable
-                accessibilityLabel="Previous day"
-                accessibilityRole="button"
-                hitSlop={8}
-                onPress={() => setViewDate((d) => shiftIsoDate(d, -1))}
-                style={s.dateChevron}
-              >
-                <Ionicons color={c.textMuted} name="chevron-back" size={18} />
-              </Pressable>
-              <Pressable
-                accessibilityLabel={`Selected date ${formatViewDateLabel(viewDate, today)}`}
-                accessibilityRole="button"
-                onPress={() => setViewDate(today)}
-                style={[s.dateChip, isViewingToday ? s.dateChipActive : null]}
-              >
-                <Text style={[s.dateChipText, isViewingToday ? s.dateChipTextActive : null]}>
-                  {formatViewDateLabel(viewDate, today)}
-                </Text>
-              </Pressable>
-              <Pressable
-                accessibilityLabel="Next day"
-                accessibilityRole="button"
-                hitSlop={8}
-                onPress={() => setViewDate((d) => shiftIsoDate(d, 1))}
-                style={s.dateChevron}
-              >
-                <Ionicons color={c.textMuted} name="chevron-forward" size={18} />
-              </Pressable>
-              {!isViewingToday ? (
-                <Pressable accessibilityRole="button" onPress={() => setViewDate(today)} style={s.todayJump}>
-                  <Text style={s.todayJumpText}>Today</Text>
-                </Pressable>
-              ) : null}
-            </View>
-
-            <SessionTicket
-              caloriesLogged={num(totals.calories)}
-              caloriesTarget={num(targets.calories)}
-              carbsLogged={num(totals.carbs_g)}
-              carbsTarget={num(targets.carbs_g)}
-              fatLogged={num(totals.fat_g)}
-              fatTarget={num(targets.fat_g)}
-              goalTier={targets.goal_tier}
-              onEditGoals={() => setGoalsOpen(true)}
-              proteinLogged={num(totals.protein_g)}
-              proteinTarget={num(targets.protein_g)}
-              styles={s}
-              themeMode={themeMode}
-              waterLogged={waterOz}
-              waterTarget={waterTarget}
-            />
-          </View>
-        ) : null}
-
-        {showNutritionTracking && recentMeals.length > 0 ? (
-          <View style={s.recentSection}>
-            <Text style={s.sectionTitle}>Log again</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.recentRow}>
-              {recentMeals.slice(0, 5).map((meal) => (
-                <View key={meal.id} style={s.recentChip}>
-                  <Pressable
-                    accessibilityLabel={`Log again ${meal.name || "saved meal"}`}
-                    accessibilityRole="button"
-                    onPress={() => openConfirm(meal)}
-                    style={s.recentChipMain}
-                  >
-                    <Text numberOfLines={1} style={s.recentChipTitle}>{meal.name || "Saved meal"}</Text>
-                    <Text numberOfLines={1} style={s.recentChipMeta}>
-                      {roundMacro(meal.totalMacros.calories)} cal
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    accessibilityLabel={`Edit ${meal.name || "saved meal"}`}
-                    accessibilityRole="button"
-                    hitSlop={8}
-                    onPress={() => openEditMeal(meal)}
-                    style={s.recentEditBtn}
-                  >
-                    <Ionicons color={c.primary} name="create-outline" size={15} />
-                    <Text style={s.recentEditText}>Edit</Text>
-                  </Pressable>
-                </View>
-              ))}
-            </ScrollView>
-          </View>
-        ) : null}
-
-        {showNutritionTracking ? (
-          <View style={s.card}>
-          <Text style={s.sectionTitle}>Hydration & movement</Text>
-          <View style={s.dualRow}>
-            <View style={s.miniPanel}>
-              <View style={s.miniHead}>
-                <Ionicons color="#60A5FA" name="water" size={18} />
-                <Text style={s.miniTitle}>Water</Text>
-              </View>
-              <Text style={s.miniValue}>{waterOz} oz</Text>
-              <Text style={s.miniSub}>{waterTarget ? `Goal ${waterTarget} oz` : "Track intake"}</Text>
-              <View style={s.quickRow}>
-                <Pressable
-                  accessibilityLabel="Add 8 ounces of water"
-                  accessibilityRole="button"
-                  disabled={waterBusy}
-                  onPress={() => void addWater(1)}
-                  style={s.quickChip}
-                >
-                  <Text style={s.quickChipText}>+8 oz</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityLabel="Add 16 ounces of water"
-                  accessibilityRole="button"
-                  disabled={waterBusy}
-                  onPress={() => void addWater(2)}
-                  style={s.quickChip}
-                >
-                  <Text style={s.quickChipText}>+16 oz</Text>
-                </Pressable>
-              </View>
-            </View>
-
-            <View style={s.miniPanel}>
-              <View style={s.miniHead}>
-                <Ionicons color={c.primary} name="footsteps" size={18} />
-                <Text style={s.miniTitle}>Steps</Text>
-              </View>
-              <Text style={s.miniValue}>{stepsToday.toLocaleString()}</Text>
-              <Text style={s.miniSub}>
-                {stepsTarget ? `Goal ${stepsTarget.toLocaleString()}` : "Daily target"}
-                {isViewingToday && appleHealth.status === "connected" ? " · Apple Health" : ""}
-              </Text>
-              {isViewingToday && appleHealth.status !== "connected" ? (
-                <Pressable
-                  accessibilityLabel="Connect Apple Health"
-                  accessibilityRole="button"
-                  onPress={() => void appleHealth.connect()}
-                  style={s.linkChip}
-                >
-                  <Text style={s.linkChipText}>Connect Health</Text>
-                </Pressable>
-              ) : null}
-            </View>
-          </View>
-        </View>
+          <NutritionSummaryCard
+            caloriesLogged={num(totals.calories)}
+            caloriesTarget={num(targets.calories)}
+            carbsLogged={num(totals.carbs_g)}
+            carbsTarget={num(targets.carbs_g)}
+            fatLogged={num(totals.fat_g)}
+            fatTarget={num(targets.fat_g)}
+            healthConnected={appleHealth.status === "connected"}
+            isViewingToday={isViewingToday}
+            onAddWater16={() => void addWater(2)}
+            onAddWater8={() => void addWater(1)}
+            onConnectHealth={() => void appleHealth.connect()}
+            onEditGoals={() => setGoalsOpen(true)}
+            onNextDay={() => setViewDate((d) => shiftIsoDate(d, 1))}
+            onPrevDay={() => setViewDate((d) => shiftIsoDate(d, -1))}
+            onToday={() => setViewDate(today)}
+            proteinLogged={num(totals.protein_g)}
+            proteinTarget={num(targets.protein_g)}
+            stepsTarget={stepsTarget}
+            stepsToday={stepsToday}
+            styles={s}
+            themeMode={themeMode}
+            today={today}
+            viewDate={viewDate}
+            viewDateLabel={formatViewDateLabel(viewDate, today)}
+            waterBusy={waterBusy}
+            waterLogged={waterOz}
+            waterTarget={waterTarget}
+          />
         ) : null}
 
         {showNutritionTracking && groupedLogs.length > 0 ? (
           <View style={s.logSection}>
-            <Text style={s.sectionTitle}>{isViewingToday ? "Today's food" : "Food logged"}</Text>
+            <Text style={s.sectionTitle}>{isViewingToday ? "Today" : "Logged"}</Text>
             {groupedLogs.map((group) => (
               <View key={group.key} style={s.mealGroup}>
                 <Text style={s.mealGroupTitle}>{group.label}</Text>
@@ -782,17 +666,15 @@ export function HubNutritionScreen({
         ) : null}
 
         {showNutritionTracking && isViewingToday && logs.length === 0 ? (
-          <View style={s.card}>
-            <Text style={s.cardTitle}>No food logged yet</Text>
-            <Text style={s.cardBody}>Copy yesterday&apos;s meals or log something new.</Text>
+          <View style={s.emptyRow}>
+            <Text style={s.emptyText}>No food logged yet.</Text>
             <Pressable
               accessibilityLabel="Copy yesterday meals"
               accessibilityRole="button"
               disabled={copyBusy}
               onPress={() => void copyYesterdayMeals()}
-              style={[s.primaryBtn, copyBusy ? s.btnDisabled : null]}
             >
-              {copyBusy ? <ActivityIndicator color={c.surface} size="small" /> : <Text style={s.primaryBtnText}>Copy yesterday</Text>}
+              <Text style={s.emptyLink}>{copyBusy ? "Copying…" : "Copy yesterday"}</Text>
             </Pressable>
           </View>
         ) : null}
@@ -950,159 +832,262 @@ export function HubNutritionScreen({
   );
 }
 
-function isPunched(value: number, target: number): boolean {
-  return isTargetPunched(value, target);
+const MACRO_RING_COLORS = {
+  protein: "#F87171",
+  carbs: "#60A5FA",
+  fat: "#FBBF24",
+} as const;
+
+function ProgressRing({
+  size,
+  stroke,
+  progress,
+  trackColor,
+  fillColor,
+}: {
+  size: number;
+  stroke: number;
+  progress: number;
+  trackColor: string;
+  fillColor: string;
+}) {
+  const radius = (size - stroke) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const clamped = Math.max(0, Math.min(1, progress));
+  const offset = circumference * (1 - clamped);
+
+  return (
+    <Svg height={size} width={size}>
+      <Circle cx={size / 2} cy={size / 2} fill="none" r={radius} stroke={trackColor} strokeWidth={stroke} />
+      <Circle
+        cx={size / 2}
+        cy={size / 2}
+        fill="none"
+        r={radius}
+        stroke={fillColor}
+        strokeDasharray={`${circumference} ${circumference}`}
+        strokeDashoffset={offset}
+        strokeLinecap="round"
+        strokeWidth={stroke}
+        transform={`rotate(-90 ${size / 2} ${size / 2})`}
+      />
+    </Svg>
+  );
 }
 
-function SessionTicket({
+function CalorieProgressRing({
   caloriesLogged,
   caloriesTarget,
+  styles,
+  themeMode,
+}: {
+  caloriesLogged: number;
+  caloriesTarget: number;
+  styles: ReturnType<typeof createStyles>;
+  themeMode: ThemeMode;
+}) {
+  const theme = getTheme(themeMode);
+  const progress = macroProgressRatio(caloriesLogged, caloriesTarget);
+  const remaining = Math.max(0, caloriesTarget - caloriesLogged);
+  const size = 188;
+  const stroke = 14;
+  const track = theme.mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.08)";
+
+  return (
+    <View
+      accessibilityLabel={`${Math.round(progress * 100)} percent of calorie goal. ${remaining} calories remaining.`}
+      style={styles.calorieRingWrap}
+    >
+      <View style={styles.calorieRingBox}>
+        <ProgressRing
+          fillColor={theme.colors.primary}
+          progress={progress}
+          size={size}
+          stroke={stroke}
+          trackColor={track}
+        />
+        <View style={styles.calorieRingCenter}>
+          <Text style={styles.calorieRingValue}>{remaining.toLocaleString()}</Text>
+          <Text style={styles.calorieRingLabel}>cal left</Text>
+        </View>
+      </View>
+      <Text style={styles.calorieRingMeta}>
+        {caloriesLogged.toLocaleString()} of {caloriesTarget.toLocaleString()} eaten
+      </Text>
+    </View>
+  );
+}
+
+function MacroProgressRing({
+  label,
+  logged,
+  target,
+  color,
+  styles,
+  themeMode,
+}: {
+  label: string;
+  logged: number;
+  target: number;
+  color: string;
+  styles: ReturnType<typeof createStyles>;
+  themeMode: ThemeMode;
+}) {
+  const theme = getTheme(themeMode);
+  const progress = macroProgressRatio(logged, target);
+  const size = 72;
+  const stroke = 7;
+  const track = theme.mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.08)";
+
+  return (
+    <View
+      accessibilityLabel={`${label} ${Math.round(logged)} of ${Math.round(target)} grams, ${Math.round(progress * 100)} percent`}
+      style={styles.macroRingCell}
+    >
+      <View style={styles.macroRingWrap}>
+        <ProgressRing fillColor={color} progress={progress} size={size} stroke={stroke} trackColor={track} />
+        <Text style={styles.macroRingLetter}>{label}</Text>
+      </View>
+      <Text style={styles.macroRingValue}>
+        {Math.round(logged)}
+        <Text style={styles.macroRingTarget}>/{Math.round(target)}g</Text>
+      </Text>
+    </View>
+  );
+}
+
+function NutritionSummaryCard({
+  caloriesLogged,
+  caloriesTarget,
+  proteinLogged,
+  proteinTarget,
   carbsLogged,
   carbsTarget,
   fatLogged,
   fatTarget,
-  goalTier,
-  onEditGoals,
-  proteinLogged,
-  proteinTarget,
-  styles,
-  themeMode,
   waterLogged,
   waterTarget,
+  stepsToday,
+  stepsTarget,
+  viewDate,
+  viewDateLabel,
+  today,
+  isViewingToday,
+  onPrevDay,
+  onNextDay,
+  onToday,
+  onEditGoals,
+  onAddWater8,
+  onAddWater16,
+  waterBusy,
+  onConnectHealth,
+  healthConnected,
+  styles,
+  themeMode,
 }: {
   caloriesLogged: number;
   caloriesTarget: number;
+  proteinLogged: number;
+  proteinTarget: number;
   carbsLogged: number;
   carbsTarget: number;
   fatLogged: number;
   fatTarget: number;
-  goalTier?: "cut" | "maintain" | "bulk" | null;
-  onEditGoals: () => void;
-  proteinLogged: number;
-  proteinTarget: number;
-  styles: ReturnType<typeof createStyles>;
-  themeMode: ThemeMode;
   waterLogged: number;
   waterTarget: number;
+  stepsToday: number;
+  stepsTarget: number;
+  viewDate: string;
+  viewDateLabel: string;
+  today: string;
+  isViewingToday: boolean;
+  onPrevDay: () => void;
+  onNextDay: () => void;
+  onToday: () => void;
+  onEditGoals: () => void;
+  onAddWater8: () => void;
+  onAddWater16: () => void;
+  waterBusy: boolean;
+  onConnectHealth: () => void;
+  healthConnected: boolean;
+  styles: ReturnType<typeof createStyles>;
+  themeMode: ThemeMode;
 }) {
-  const theme = getTheme(themeMode);
-  const c = theme.colors;
-  const remaining = Math.max(0, caloriesTarget - caloriesLogged);
-  const punches = [
-    {
-      key: "p",
-      label: "P",
-      sub: `${proteinLogged}/${proteinTarget}g`,
-      punched: isPunched(proteinLogged, proteinTarget),
-      progress: macroProgressRatio(proteinLogged, proteinTarget),
-    },
-    {
-      key: "c",
-      label: "C",
-      sub: `${carbsLogged}/${carbsTarget}g`,
-      punched: isPunched(carbsLogged, carbsTarget),
-      progress: macroProgressRatio(carbsLogged, carbsTarget),
-    },
-    {
-      key: "f",
-      label: "F",
-      sub: `${fatLogged}/${fatTarget}g`,
-      punched: isPunched(fatLogged, fatTarget),
-      progress: macroProgressRatio(fatLogged, fatTarget),
-    },
-    ...(waterTarget > 0
-      ? [
-          {
-            key: "h2o",
-            label: "H2O",
-            sub: `${waterLogged}/${waterTarget} oz`,
-            punched: isPunched(waterLogged, waterTarget),
-            progress: macroProgressRatio(waterLogged, waterTarget),
-          },
-        ]
-      : []),
-  ];
-  const punchedCount = punches.filter((p) => p.punched).length;
-  const phase =
-    goalTier === "cut" ? "Cut phase" : goalTier === "bulk" ? "Bulk phase" : goalTier === "maintain" ? "Maintain phase" : null;
-  const allPunched = punches.length > 0 && punchedCount === punches.length;
-  const progressSummary = punches
-    .map((p) => `${p.label} ${Math.round(p.progress * 100)}%`)
-    .join(", ");
-
   return (
-    <View
-      accessibilityLabel={`Session ticket. ${remaining} calories remaining. ${progressSummary}. ${punchedCount} of ${punches.length} punches filled.`}
-      style={styles.ticket}
-    >
-      <View style={styles.ticketPerforation}>
-        {Array.from({ length: 14 }).map((_, i) => (
-          <View key={i} style={styles.ticketNotch} />
-        ))}
-      </View>
-
-      <View style={styles.ticketHead}>
-        <View>
-          <Text style={styles.ticketEyebrow}>SESSION TICKET</Text>
-          <Text style={styles.ticketBrand}>FitFo fuel pass</Text>
+    <View style={styles.summaryCard}>
+      <View style={styles.summaryTop}>
+        <View style={styles.dateStrip}>
+          <Pressable accessibilityLabel="Previous day" accessibilityRole="button" hitSlop={8} onPress={onPrevDay} style={styles.dateChevron}>
+            <Ionicons color={getTheme(themeMode).colors.textMuted} name="chevron-back" size={16} />
+          </Pressable>
+          <Pressable accessibilityLabel={`Selected date ${viewDateLabel}`} accessibilityRole="button" onPress={onToday} style={styles.dateChip}>
+            <Text style={[styles.dateChipText, viewDate === today ? styles.dateChipTextActive : null]}>{viewDateLabel}</Text>
+          </Pressable>
+          <Pressable accessibilityLabel="Next day" accessibilityRole="button" hitSlop={8} onPress={onNextDay} style={styles.dateChevron}>
+            <Ionicons color={getTheme(themeMode).colors.textMuted} name="chevron-forward" size={16} />
+          </Pressable>
         </View>
-        <Pressable
-          accessibilityLabel="Edit nutrition goals"
-          accessibilityRole="button"
-          onPress={onEditGoals}
-          style={styles.editGoalsBtn}
-        >
-          <Ionicons color={c.primary} name="options-outline" size={16} />
-          <Text style={styles.editGoalsText}>Goals</Text>
+        <Pressable accessibilityLabel="Edit nutrition goals" accessibilityRole="button" onPress={onEditGoals} style={styles.editGoalsBtn}>
+          <Ionicons color={getTheme(themeMode).colors.primary} name="options-outline" size={15} />
         </Pressable>
       </View>
 
-      <View style={styles.ticketBody}>
-        <Text style={styles.ticketCalories}>{remaining.toLocaleString()}</Text>
-        <Text style={styles.ticketCalMeta}>
-          cal remaining · {caloriesLogged.toLocaleString()} / {caloriesTarget.toLocaleString()}
-        </Text>
-        <Text style={styles.ticketStatus}>
-          {allPunched
-            ? "Fully punched — session fueled"
-            : `${punchedCount} of ${punches.length} punched${phase ? ` · ${phase}` : ""}`}
-        </Text>
+      <CalorieProgressRing
+        caloriesLogged={caloriesLogged}
+        caloriesTarget={caloriesTarget}
+        styles={styles}
+        themeMode={themeMode}
+      />
+
+      <View style={styles.macroRingRow}>
+        <MacroProgressRing
+          color={MACRO_RING_COLORS.protein}
+          label="P"
+          logged={proteinLogged}
+          styles={styles}
+          target={proteinTarget}
+          themeMode={themeMode}
+        />
+        <MacroProgressRing
+          color={MACRO_RING_COLORS.carbs}
+          label="C"
+          logged={carbsLogged}
+          styles={styles}
+          target={carbsTarget}
+          themeMode={themeMode}
+        />
+        <MacroProgressRing
+          color={MACRO_RING_COLORS.fat}
+          label="F"
+          logged={fatLogged}
+          styles={styles}
+          target={fatTarget}
+          themeMode={themeMode}
+        />
       </View>
 
-      <View style={styles.punchRow}>
-        {punches.map((punch) => (
-          <View
-            key={punch.key}
-            accessibilityLabel={`${punch.label} ${punch.sub}, ${Math.round(punch.progress * 100)} percent`}
-            style={styles.punchCell}
-          >
-            <View style={[styles.punchHole, punch.punched ? styles.punchHoleFilled : null]}>
-              {punch.punched ? (
-                <Ionicons color={themeMode === "dark" ? "#1A0A02" : c.surface} name="checkmark" size={18} />
-              ) : (
-                <Text style={styles.punchLabel}>{punch.label}</Text>
-              )}
-            </View>
-            <Text style={styles.punchCaption}>{punch.label}</Text>
-            <Text style={styles.punchSub}>{punch.sub}</Text>
-            <View style={styles.punchTrack}>
-              <View
-                style={[
-                  styles.punchFill,
-                  { width: `${Math.round(punch.progress * 100)}%` as `${number}%` },
-                  punch.punched ? styles.punchFillDone : null,
-                ]}
-              />
-            </View>
-          </View>
-        ))}
-      </View>
-
-      <View style={styles.ticketStub}>
-        <Text style={styles.ticketStubText}>
-          {allPunched ? "ADMIT — FUELED" : "KEEP LOGGING"}
-        </Text>
-      </View>
+      {isViewingToday ? (
+        <View style={styles.utilityRow}>
+          <Pressable accessibilityLabel="Add 8 ounces of water" accessibilityRole="button" disabled={waterBusy} onPress={onAddWater8} style={styles.utilityChip}>
+            <Text style={styles.utilityChipText}>+8 oz water</Text>
+          </Pressable>
+          <Pressable accessibilityLabel="Add 16 ounces of water" accessibilityRole="button" disabled={waterBusy} onPress={onAddWater16} style={styles.utilityChip}>
+            <Text style={styles.utilityChipText}>+16 oz</Text>
+          </Pressable>
+          <Text style={styles.utilityMeta}>
+            {waterLogged}/{waterTarget || "—"} oz
+          </Text>
+          <Text style={styles.utilityMeta}>
+            {stepsToday.toLocaleString()}
+            {stepsTarget ? `/${stepsTarget.toLocaleString()}` : ""} steps
+          </Text>
+          {!healthConnected ? (
+            <Pressable accessibilityLabel="Connect Apple Health" accessibilityRole="button" onPress={onConnectHealth}>
+              <Text style={styles.utilityLink}>Health</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -1156,12 +1141,46 @@ const createStyles = (mode: ThemeMode) => {
     scroll: { flex: 1 },
     content: { paddingHorizontal: COACHING_PAGE.padH, paddingTop: COACHING_PAGE.padTop, gap: COACHING_PAGE.gap },
     contentEmbedded: { paddingTop: 18 },
+    pageHeader: { paddingHorizontal: 2, marginBottom: 2 },
+    pageTitle: { fontFamily: F.black, fontSize: 28, letterSpacing: -0.8, color: c.textPrimary },
     center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10 },
     loadingText: { fontFamily: F.medium, fontSize: 13, color: c.textMuted },
     card: { borderRadius: COACHING_PAGE.cardRadius, padding: COACHING_PAGE.cardPad + 2, gap: 12, borderWidth: 1, borderColor: isDark ? "rgba(255,111,34,0.22)" : "rgba(71,88,240,0.16)", backgroundColor: c.surface, ...theme.shadows.card },
-    heroCard: { borderRadius: 20, padding: 18, gap: 12, backgroundColor: isDark ? "#121212" : c.surface, borderWidth: 1, borderColor: isDark ? "rgba(255,111,34,0.35)" : "rgba(71,88,240,0.2)" },
-    heroCardGlow: { shadowColor: "#FF6F22", shadowOpacity: 0.18, shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: 6 },
-    dateStrip: { flexDirection: "row", alignItems: "center", gap: 6 },
+    summaryCard: {
+      borderRadius: COACHING_PAGE.cardRadius,
+      padding: COACHING_PAGE.cardPad + 2,
+      gap: 14,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      backgroundColor: c.surface,
+    },
+    summaryTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
+    calorieRingWrap: { alignItems: "center", paddingVertical: 4 },
+    calorieRingBox: { width: 188, height: 188, alignItems: "center", justifyContent: "center" },
+    calorieRingCenter: { position: "absolute", alignItems: "center" },
+    calorieRingValue: { fontFamily: F.black, fontSize: 34, lineHeight: 36, color: c.textPrimary, letterSpacing: -1 },
+    calorieRingLabel: { fontFamily: F.semiBold, fontSize: 12, color: c.textMuted, marginTop: 2 },
+    calorieRingMeta: { marginTop: 8, fontFamily: F.medium, fontSize: 13, color: c.textMuted },
+    macroRingRow: { flexDirection: "row", justifyContent: "space-around", paddingHorizontal: 8 },
+    macroRingCell: { alignItems: "center", gap: 6 },
+    macroRingWrap: { width: 72, height: 72, alignItems: "center", justifyContent: "center" },
+    macroRingLetter: {
+      position: "absolute",
+      fontFamily: F.bold,
+      fontSize: 13,
+      color: c.textSecondary,
+    },
+    macroRingValue: { fontFamily: F.bold, fontSize: 13, color: c.textPrimary },
+    macroRingTarget: { fontFamily: F.medium, fontSize: 11, color: c.textMuted },
+    utilityRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 2 },
+    utilityChip: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: isDark ? "rgba(96,165,250,0.14)" : "rgba(59,130,246,0.12)" },
+    utilityChipText: { fontFamily: F.bold, fontSize: 11, color: "#60A5FA" },
+    utilityMeta: { fontFamily: F.medium, fontSize: 11, color: c.textMuted },
+    utilityLink: { fontFamily: F.bold, fontSize: 11, color: c.primary },
+    emptyRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 2, paddingVertical: 4 },
+    emptyText: { fontFamily: F.medium, fontSize: 13, color: c.textMuted },
+    emptyLink: { fontFamily: F.bold, fontSize: 13, color: c.primary },
+    dateStrip: { flex: 1, flexDirection: "row", alignItems: "center", gap: 6 },
     dateChevron: {
       width: 32,
       height: 32,
@@ -1173,41 +1192,12 @@ const createStyles = (mode: ThemeMode) => {
     dateChip: {
       flex: 1,
       alignItems: "center",
-      paddingVertical: 8,
+      paddingVertical: 7,
       borderRadius: 999,
       backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(15,23,42,0.05)",
     },
-    dateChipActive: { backgroundColor: isDark ? "rgba(255,111,34,0.16)" : "rgba(71,88,240,0.12)" },
     dateChipText: { fontFamily: F.bold, fontSize: 13, color: c.textMuted },
     dateChipTextActive: { color: c.primary },
-    todayJump: { paddingHorizontal: 10, paddingVertical: 6 },
-    todayJumpText: { fontFamily: F.bold, fontSize: 12, color: c.primary },
-    recentSection: { gap: 8 },
-    recentRow: { gap: 8, paddingRight: 8 },
-    recentChip: {
-      maxWidth: 180,
-      borderRadius: 14,
-      paddingHorizontal: 12,
-      paddingVertical: 10,
-      gap: 8,
-      backgroundColor: c.surface,
-      borderWidth: 1,
-      borderColor: c.borderSoft,
-    },
-    recentChipMain: { gap: 2 },
-    recentChipTitle: { fontFamily: F.bold, fontSize: 13, color: c.textPrimary },
-    recentChipMeta: { fontFamily: F.medium, fontSize: 11, color: c.textMuted },
-    recentEditBtn: {
-      alignSelf: "flex-start",
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 4,
-      paddingHorizontal: 8,
-      paddingVertical: 5,
-      borderRadius: 999,
-      backgroundColor: isDark ? "rgba(255,111,34,0.12)" : "rgba(71,88,240,0.08)",
-    },
-    recentEditText: { fontFamily: F.bold, fontSize: 11, color: c.primary },
     confirmBackdrop: {
       flex: 1,
       justifyContent: "flex-end",
@@ -1234,93 +1224,14 @@ const createStyles = (mode: ThemeMode) => {
     secondaryBtnText: { fontFamily: F.bold, fontSize: 13, color: c.primary },
     cancelText: { fontFamily: F.semiBold, fontSize: 13, color: c.textMuted, textAlign: "center", paddingVertical: 6 },
     mealLogHint: { fontFamily: F.medium, fontSize: 11, color: c.primary, marginTop: 2 },
-    heroTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" },
-    heroEyebrow: { fontFamily: F.bold, fontSize: 10, letterSpacing: 1.4, color: c.primary },
-    heroCalories: { fontFamily: F.black, fontSize: 38, lineHeight: 40, color: c.textPrimary, letterSpacing: -1.2 },
-    heroTarget: { fontFamily: F.bold, fontSize: 20, color: c.textMuted },
-    heroLabel: { fontFamily: F.medium, fontSize: 12, color: c.textMuted, marginTop: 2 },
-    editGoalsBtn: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 999, backgroundColor: isDark ? "rgba(255,111,34,0.12)" : "rgba(71,88,240,0.08)" },
-    editGoalsText: { fontFamily: F.bold, fontSize: 12, color: c.primary },
-    ticket: {
-      borderRadius: 16,
-      borderWidth: 1.5,
-      borderStyle: "dashed",
-      borderColor: isDark ? "rgba(255,111,34,0.45)" : "rgba(71,88,240,0.35)",
-      backgroundColor: isDark ? "#101010" : c.surfaceMuted,
-      padding: 14,
-      gap: 14,
-      overflow: "hidden",
-    },
-    ticketPerforation: {
-      position: "absolute",
-      right: -6,
-      top: 18,
-      bottom: 18,
-      width: 12,
-      justifyContent: "space-between",
-    },
-    ticketNotch: {
-      width: 10,
-      height: 10,
-      borderRadius: 5,
-      backgroundColor: isDark ? "#080808" : c.background,
-    },
-    ticketHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" },
-    ticketEyebrow: { fontFamily: F.bold, fontSize: 11, letterSpacing: 1.6, color: c.primary },
-    ticketBrand: { fontFamily: F.medium, fontSize: 12, color: c.textMuted, marginTop: 2 },
-    ticketBody: { gap: 4 },
-    ticketCalories: { fontFamily: F.black, fontSize: 44, lineHeight: 46, color: c.textPrimary, letterSpacing: -1.4 },
-    ticketCalMeta: { fontFamily: F.medium, fontSize: 12, color: c.textMuted },
-    ticketStatus: { fontFamily: F.semiBold, fontSize: 13, color: c.textSecondary, marginTop: 2 },
-    punchRow: { flexDirection: "row", gap: 8 },
-    punchCell: { flex: 1, alignItems: "center", gap: 4 },
-    punchHole: {
-      width: 44,
-      height: 44,
-      borderRadius: 22,
-      borderWidth: 2,
-      borderColor: isDark ? "rgba(255,255,255,0.18)" : "rgba(15,23,42,0.16)",
+    editGoalsBtn: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: isDark ? "rgba(255,255,255,0.03)" : "rgba(255,255,255,0.7)",
+      backgroundColor: isDark ? "rgba(255,111,34,0.12)" : "rgba(71,88,240,0.08)",
     },
-    punchHoleFilled: {
-      borderColor: c.primary,
-      backgroundColor: c.primary,
-    },
-    punchLabel: { fontFamily: F.bold, fontSize: 11, color: c.textMuted },
-    punchCaption: { fontFamily: F.bold, fontSize: 11, color: c.textPrimary },
-    punchSub: { fontFamily: F.medium, fontSize: 10, color: c.textMuted, textAlign: "center" },
-    punchTrack: {
-      alignSelf: "stretch",
-      height: 4,
-      borderRadius: 2,
-      marginTop: 2,
-      overflow: "hidden",
-      backgroundColor: isDark ? "rgba(255,255,255,0.1)" : "rgba(15,23,42,0.1)",
-    },
-    punchFill: {
-      height: "100%",
-      borderRadius: 2,
-      backgroundColor: isDark ? "rgba(255,111,34,0.75)" : "rgba(71,88,240,0.7)",
-    },
-    punchFillDone: {
-      backgroundColor: c.primary,
-    },
-    ticketStub: {
-      marginTop: 2,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: c.borderSoft,
-      paddingTop: 10,
-      alignItems: "center",
-    },
-    ticketStubText: {
-      fontFamily: F.bold,
-      fontSize: 11,
-      letterSpacing: 1.4,
-      color: c.primary,
-    },
-    remainingText: { fontFamily: F.semiBold, fontSize: 12, color: c.textSecondary },
     cardTitle: { fontFamily: F.bold, fontSize: 18, color: c.textPrimary },
     cardBody: { fontFamily: F.medium, fontSize: 13, lineHeight: 18, color: c.textSecondary },
     errorText: { fontFamily: F.medium, fontSize: 13, color: c.error },
@@ -1328,17 +1239,6 @@ const createStyles = (mode: ThemeMode) => {
     mealGroup: { gap: 0 },
     mealGroupTitle: { fontFamily: F.bold, fontSize: 12, letterSpacing: 0.8, textTransform: "uppercase", color: c.textMuted, marginBottom: 2 },
     sectionTitle: { fontFamily: F.bold, fontSize: 16, color: c.textPrimary, letterSpacing: -0.3 },
-    dualRow: { flexDirection: "row", gap: 10 },
-    miniPanel: { flex: 1, borderRadius: 14, padding: 12, gap: 4, backgroundColor: c.surfaceMuted },
-    miniHead: { flexDirection: "row", alignItems: "center", gap: 6 },
-    miniTitle: { fontFamily: F.bold, fontSize: 12, color: c.textPrimary },
-    miniValue: { fontFamily: F.black, fontSize: 24, color: c.textPrimary, letterSpacing: -0.5 },
-    miniSub: { fontFamily: F.medium, fontSize: 11, color: c.textMuted },
-    quickRow: { flexDirection: "row", gap: 6, marginTop: 6 },
-    quickChip: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: isDark ? "rgba(96,165,250,0.14)" : "rgba(59,130,246,0.12)" },
-    quickChipText: { fontFamily: F.bold, fontSize: 11, color: "#60A5FA" },
-    linkChip: { marginTop: 6, alignSelf: "flex-start", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: isDark ? "rgba(255,111,34,0.12)" : "rgba(71,88,240,0.08)" },
-    linkChipText: { fontFamily: F.bold, fontSize: 11, color: c.primary },
     primaryBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, borderRadius: COACHING_PAGE.btnRadius, paddingHorizontal: 12, paddingVertical: 11, backgroundColor: c.primary },
     primaryBtnText: { fontFamily: F.bold, fontSize: 13, color: c.surface },
     btnDisabled: { opacity: 0.5 },

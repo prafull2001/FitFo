@@ -9,7 +9,6 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
-import * as Clipboard from "expo-clipboard";
 import * as Notifications from "expo-notifications";
 
 import { getTheme, type ThemeMode } from "../../theme";
@@ -194,15 +193,7 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
     return () => sub.remove();
   }, [openClientById, openPlanReview]);
 
-  const handleReengageClient = useCallback(async (client: CohortClient, message: string) => {
-    const isReplyOnly = client.unread_message_count > 0;
-    if (!isReplyOnly) {
-      try {
-        await Clipboard.setStringAsync(message);
-      } catch {
-        /* clipboard may be unavailable */
-      }
-    }
+  const openClientChat = useCallback((client: CohortClient) => {
     setTab("inbox");
     setChatClient(client);
   }, []);
@@ -261,8 +252,10 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
                 void openClientById(clientId, initialTab);
               }}
               onOpenPlanReview={openPlanReview}
-              onReengageClient={handleReengageClient}
-              onSignOut={handleSignOut}
+              onOpenClientChat={openClientChat}
+              onGoLive={() => setTab("calls")}
+              onOpenInbox={() => setTab("inbox")}
+              onOpenPrograms={() => setTab("programs")}
               themeMode={themeMode}
             />
           </TabPanel>

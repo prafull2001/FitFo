@@ -143,6 +143,12 @@ class ProfileNotFoundError(RuntimeError):
     pass
 
 
+class CreatorCodeAlreadyRedeemedError(RuntimeError):
+    """Raised when an account has already used its one creator-code trial."""
+
+    pass
+
+
 class UsernameTakenError(RuntimeError):
     pass
 
@@ -331,7 +337,7 @@ PROFILE_SELECT_FIELDS = (
     "created_at, updated_at"
 )
 PROFILE_ONBOARDING_SELECT_FIELDS = (
-    "user_id, goals, sex, training_split, custom_split_notes, days_per_week, weight_lbs, "
+    "user_id, goals, sex, training_split, training_splits, custom_split_notes, days_per_week, weight_lbs, "
     "height_inches, experience_level, age, birth_date, available_equipment, "
     "completed_at, created_at, updated_at"
 )
@@ -2343,10 +2349,32 @@ def redeem_creator_code_trial(
     code: str,
     trial_expires_at: str,
 ) -> Dict[str, Any]:
-    """Grant timed Pro access from a public creator code (e.g. Striker)."""
+    """Grant timed Pro access from a public creator code (e.g. Striker).
+
+    One creator-code trial per account, EVER. Once an account has redeemed any
+    creator code, it can't redeem again (same or different code) — this closes
+    the perpetual-free-trial hole where a user re-entered a code after expiry.
+    Re-entering the same, still-active code is an idempotent no-op that returns
+    the original window rather than refreshing it.
+    """
     existing = get_profile_by_id(profile_id)
     if existing is None:
         raise ProfileNotFoundError(f"Profile {profile_id} not found")
+
+    prior_code = str(existing.get("creator_code_trial_code") or "").strip()
+    prior_expires = existing.get("creator_code_trial_expires_at")
+    if prior_expires:
+        # Same code and still within its window → return the original trial
+        # unchanged (don't extend it). Any other case (different code, or the
+        # same code after it lapsed) is refused: the one trial is spent.
+        prior_end = _parse_utc_datetime(prior_expires)
+        still_active = prior_end is not None and prior_end > datetime.now(timezone.utc)
+        if prior_code and prior_code == code and still_active:
+            return existing
+        raise CreatorCodeAlreadyRedeemedError(
+            "This account has already used a creator code."
+        )
+
     supa = get_supabase()
     result = (
         supa.table("profiles")
@@ -2431,6 +2459,22 @@ def _sanitize_onboarding_row(row: Optional[Dict[str, Any]]) -> Optional[Dict[str
     if training_split not in _VALID_TRAINING_SPLITS:
         training_split = "full_body"
 
+    raw_splits = row.get("training_splits")
+    training_splits: List[str] = []
+    if isinstance(raw_splits, list):
+        training_splits = [
+            str(item).strip()
+            for item in raw_splits
+            if str(item).strip() in _VALID_TRAINING_SPLITS
+        ][:3]
+    if not training_splits:
+        training_splits = [training_split]
+    elif training_split not in training_splits:
+        training_split = training_splits[0]
+    if "custom" in training_splits and len(training_splits) > 1:
+        training_splits = ["custom"]
+        training_split = "custom"
+
     experience_level = row.get("experience_level")
     if experience_level not in _VALID_EXPERIENCE_LEVELS:
         experience_level = "intermediate"
@@ -2487,6 +2531,7 @@ def _sanitize_onboarding_row(row: Optional[Dict[str, Any]]) -> Optional[Dict[str
         "goals": goals,
         "sex": sex,
         "training_split": training_split,
+        "training_splits": training_splits,
         "custom_split_notes": custom_split_notes,
         "days_per_week": days_per_week,
         "weight_lbs": weight_lbs,
@@ -3246,6 +3291,7 @@ def upsert_profile_onboarding(
     experience_level: str,
     age: int,
     custom_split_notes: Optional[str] = None,
+    training_splits: Optional[List[str]] = None,
     birth_date: Optional[str] = None,
     available_equipment: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
@@ -3264,12 +3310,26 @@ def upsert_profile_onboarding(
     if training_split != "custom":
         cleaned_notes = None
 
+    cleaned_splits = [
+        split.strip()
+        for split in (training_splits or [])
+        if split.strip() in _VALID_TRAINING_SPLITS
+    ][:3]
+    if not cleaned_splits:
+        cleaned_splits = [training_split]
+    elif training_split not in cleaned_splits:
+        training_split = cleaned_splits[0]
+    if "custom" in cleaned_splits and len(cleaned_splits) > 1:
+        cleaned_splits = ["custom"]
+        training_split = "custom"
+
     existing = get_profile_onboarding(user_id)
 
     payload: Dict[str, Any] = {
         "goals": cleaned_goals,
         "sex": sex,
         "training_split": training_split,
+        "training_splits": cleaned_splits,
         "custom_split_notes": cleaned_notes,
         "days_per_week": days_per_week,
         "weight_lbs": weight_lbs,

@@ -15,12 +15,18 @@ import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import {
   CoachApiError,
+  importProgramFromPhotos,
   previewProgramAiEdit,
   transcribeCoachAudio,
   type ClientDeepDive,
   type ProgramAiEditPreview,
+  type ProgramPhotoImportFile,
   type ProgramWeek,
 } from "../../lib/coachApi";
+import {
+  MAX_PROGRAM_PLAN_PHOTOS,
+  pickProgramPlanPhotos,
+} from "../../lib/pickProgramPlanPhotos";
 
 // ── Client context ──────────────────────────────────────────────────────────
 
@@ -307,6 +313,18 @@ export function ProgramAiEditBox({
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<ProgramAiEditPreview | null>(null);
   const [transcribing, setTranscribing] = useState(false);
+  const [photos, setPhotos] = useState<ProgramPhotoImportFile[]>([]);
+
+  const attachPhotos = useCallback(async () => {
+    const picked = await pickProgramPlanPhotos();
+    if (!picked?.length) return;
+    setError(null);
+    setPhotos((prev) => [...prev, ...picked].slice(0, MAX_PROGRAM_PLAN_PHOTOS));
+  }, []);
+
+  const removePhoto = useCallback((idx: number) => {
+    setPhotos((prev) => prev.filter((_, i) => i !== idx));
+  }, []);
 
   const recorder = useAudioRecorder(RECORD_OPTIONS);
   const recorderState = useAudioRecorderState(recorder, 250);
@@ -382,33 +400,47 @@ export function ProgramAiEditBox({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const canPreview = instruction.trim().length > 0 || photos.length > 0;
+
   const runPreview = useCallback(async () => {
-    if (loading || !instruction.trim()) return;
+    if (loading || !canPreview) return;
     if (isRecording) await stopAndTranscribe();
     setLoading(true);
     setError(null);
     try {
-      const result = await previewProgramAiEdit(token, {
-        program_id: source.programId,
-        plan_review_job_id: source.planReviewJobId,
-        client_id: source.clientId ?? undefined,
-        weeks: source.programId || source.planReviewJobId ? undefined : source.weeks,
-        instruction: instruction.trim(),
-        apply_scope: applyScope,
-      });
+      const result =
+        photos.length > 0
+          ? await importProgramFromPhotos(token, {
+              files: photos,
+              instruction: instruction.trim() || undefined,
+              programId: source.programId,
+              planReviewJobId: source.planReviewJobId,
+              clientId: source.clientId ?? undefined,
+              weeks: source.programId || source.planReviewJobId ? undefined : source.weeks,
+              applyScope,
+            })
+          : await previewProgramAiEdit(token, {
+              program_id: source.programId,
+              plan_review_job_id: source.planReviewJobId,
+              client_id: source.clientId ?? undefined,
+              weeks: source.programId || source.planReviewJobId ? undefined : source.weeks,
+              instruction: instruction.trim(),
+              apply_scope: applyScope,
+            });
       setPreview(result);
     } catch (e) {
       setError(e instanceof CoachApiError ? e.message : "Couldn't preview those changes.");
     } finally {
       setLoading(false);
     }
-  }, [applyScope, instruction, isRecording, loading, source, stopAndTranscribe, token]);
+  }, [applyScope, canPreview, instruction, isRecording, loading, photos, source, stopAndTranscribe, token]);
 
   const apply = useCallback(() => {
     if (!preview) return;
     onApply(preview.proposed_weeks);
     setPreview(null);
     setInstruction("");
+    setPhotos([]);
   }, [onApply, preview]);
 
   return (
@@ -420,7 +452,7 @@ export function ProgramAiEditBox({
         <View style={styles.headerTextWrap}>
           <Text style={styles.headerTitle}>Edit with FitFo</Text>
           <Text style={styles.headerSub}>
-            Describe the change in plain English — it only touches what you ask for.
+            Describe the change in plain English, or upload photos of a plan to import it.
           </Text>
         </View>
       </View>
@@ -477,6 +509,7 @@ export function ProgramAiEditBox({
               onPress={() => {
                 setPreview(null);
                 setInstruction("");
+                setPhotos([]);
               }}
               style={styles.ghostBtn}
             >
@@ -493,7 +526,11 @@ export function ProgramAiEditBox({
               keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
               multiline
               onChangeText={setInstruction}
-              placeholder="Ask FitFo to change this program… e.g. squat twice a week, one heavy day 3-5 reps and one light recovery day 12-15, and add hip hinges 3x a week."
+              placeholder={
+                photos.length > 0
+                  ? "Optional: how should FitFo apply these photos? Leave blank to import the whole plan."
+                  : "Ask FitFo to change this program… e.g. squat twice a week, one heavy day 3-5 reps and one light recovery day 12-15, and add hip hinges 3x a week."
+              }
               placeholderTextColor={theme.colors.textMuted}
               style={styles.input}
               value={instruction}
@@ -515,16 +552,48 @@ export function ProgramAiEditBox({
             </Pressable>
           </View>
 
+          {photos.length > 0 ? (
+            <View style={styles.photoChips}>
+              {photos.map((file, i) => (
+                <View key={`${file.uri}-${i}`} style={styles.photoChip}>
+                  <Ionicons color={theme.colors.primary} name="image" size={13} />
+                  <Text style={styles.photoChipText} translate={false}>
+                    {file.name?.trim() || `Photo ${i + 1}`}
+                  </Text>
+                  <Pressable
+                    accessibilityLabel="Remove photo"
+                    onPress={() => removePhoto(i)}
+                    hitSlop={8}
+                  >
+                    <Ionicons color={theme.colors.textMuted} name="close" size={13} />
+                  </Pressable>
+                </View>
+              ))}
+            </View>
+          ) : null}
+
           {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
           <View style={styles.footerRow}>
-            <Text style={styles.footerHint} translate={false}>
-              {isRecording ? "Listening…" : "Preview before anything is saved."}
-            </Text>
             <Pressable
-              disabled={loading || !instruction.trim()}
+              accessibilityLabel="Upload plan photos"
+              disabled={loading || photos.length >= MAX_PROGRAM_PLAN_PHOTOS}
+              onPress={() => void attachPhotos()}
+              style={[
+                styles.ghostBtn,
+                styles.attachBtn,
+                loading || photos.length >= MAX_PROGRAM_PLAN_PHOTOS ? styles.btnDisabled : null,
+              ]}
+            >
+              <Ionicons color={theme.colors.textSecondary} name="image-outline" size={15} />
+              <Text style={styles.ghostBtnText} translate={false}>
+                {photos.length > 0 ? "Add more" : "Upload photos"}
+              </Text>
+            </Pressable>
+            <Pressable
+              disabled={loading || !canPreview}
               onPress={() => void runPreview()}
-              style={[styles.primaryBtn, loading || !instruction.trim() ? styles.btnDisabled : null]}
+              style={[styles.primaryBtn, loading || !canPreview ? styles.btnDisabled : null]}
             >
               {loading ? (
                 <ActivityIndicator color="#000" size="small" />
@@ -532,7 +601,13 @@ export function ProgramAiEditBox({
                 <Ionicons color="#000" name="sparkles" size={15} />
               )}
               <Text style={styles.primaryBtnText} translate={false}>
-                {loading ? "Previewing…" : "Preview changes"}
+                {loading
+                  ? photos.length > 0
+                    ? "Importing…"
+                    : "Previewing…"
+                  : photos.length > 0
+                    ? "Import plan"
+                    : "Preview changes"}
               </Text>
             </Pressable>
           </View>
@@ -617,6 +692,21 @@ function makeStyles(theme: ReturnType<typeof getTheme>) {
       backgroundColor: "rgba(239,68,68,0.15)",
     },
     errorText: { color: colors.error, fontFamily: F.medium, fontSize: 13 },
+    photoChips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    photoChip: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: colors.borderSoft,
+      backgroundColor: colors.surfaceMuted,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      maxWidth: "100%",
+    },
+    photoChipText: { color: colors.textSecondary, fontFamily: F.medium, fontSize: 12, maxWidth: 120 },
+    attachBtn: { flexDirection: "row", gap: 6 },
     footerRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
     footerHint: { color: colors.textMuted, fontFamily: F.medium, fontSize: 12, flex: 1 },
     primaryBtn: {

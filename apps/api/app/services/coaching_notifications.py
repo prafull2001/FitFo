@@ -333,6 +333,25 @@ def notify_coach_plan_needs_review(
         )
 
 
+def notify_client_nutrition_ready(*, profile_id: str, client_id: str) -> None:
+    """Let a client know their coach published a nutrition / meal plan."""
+    title = "Your nutrition plan is ready"
+    body = "Your coach sent your nutrition plan — open FitFo to view macros and meals."
+    create_notification(
+        client_id=client_id,
+        kind="nutrition_ready",
+        title=title,
+        body=body,
+        link_path="/coaching",
+    )
+    _push_to_profile(
+        profile_id,
+        title=title,
+        body=body,
+        data={"type": "coaching_nutrition_ready", "client_id": client_id},
+    )
+
+
 def notify_client_plan_ready(*, profile_id: str, client_id: str) -> None:
     """Let a client know their scheduled program and nutrition plan are ready."""
     title = "Your coaching plan is ready"

@@ -18,11 +18,9 @@ import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { FitFoScoreCard } from "../components/workout/FitFoScoreCard";
+import { WorkoutStatsCarousel } from "../components/workout/WorkoutStatsCarousel";
 import { FitFoScoreBreakdownSheet } from "../components/workout/FitFoScoreBreakdownSheet";
-import { PostWorkoutRecoveryCard } from "../components/workout/PostWorkoutRecoveryCard";
 import { PersonalizedRecoveryTipsSheet } from "../components/workout/PersonalizedRecoveryTipsSheet";
-import { WorkoutEnergyCard } from "../components/workout/WorkoutEnergyCard";
 import {
   ShareCustomizerModal,
   type ShareCustomizerSelection,
@@ -133,7 +131,7 @@ export function WorkoutCelebrationScreen({
   const { isPro, promptUpgrade } = useEntitlements();
   const theme = getTheme(themeMode);
   const insets = useSafeAreaInsets();
-  const styles = createStyles(theme, insets.bottom);
+  const styles = createStyles(theme, insets);
   const [isSharing, setIsSharing] = useState(false);
   const [isShareCustomizerVisible, setIsShareCustomizerVisible] = useState(false);
   const [isScoreBreakdownVisible, setIsScoreBreakdownVisible] = useState(false);
@@ -332,22 +330,20 @@ export function WorkoutCelebrationScreen({
           {stats.volumeLabel || stats.topLift ? ` · ${stats.setsLabel}` : null}
         </Text>
 
-        <FitFoScoreCard
+        <WorkoutStatsCarousel
+          appleHealthSync={appleHealthSync}
+          energySummary={resolvedEnergySummary}
           fitfoScore={fitfoScore}
           isPro={isPro}
           onOpenBreakdown={() => setIsScoreBreakdownVisible(true)}
+          onOpenRecovery={onOpenRecovery}
           onPromptUpgrade={() => promptUpgrade("workout_score")}
+          onSeePersonalizedTips={() => setIsPersonalizedRecoveryVisible(true)}
+          recoveryPlan={recoveryPlan}
           selfGrade={workout.difficulty}
+          showPersonalizedTipsLock={!isPro}
           themeMode={themeMode}
         />
-
-        {resolvedEnergySummary ? (
-          <WorkoutEnergyCard
-            appleHealthSync={appleHealthSync}
-            energy={resolvedEnergySummary}
-            themeMode={themeMode}
-          />
-        ) : null}
 
         {weeklyProgressInsights.length > 0 ? (
           <View style={styles.progressCard}>
@@ -380,16 +376,6 @@ export function WorkoutCelebrationScreen({
             ))}
           </View>
         ) : null}
-
-        <View style={styles.recoveryCardWrap}>
-          <PostWorkoutRecoveryCard
-            onOpenRecovery={onOpenRecovery}
-            onSeePersonalizedTips={() => setIsPersonalizedRecoveryVisible(true)}
-            plan={recoveryPlan}
-            showPersonalizedTipsLock={!isPro}
-            themeMode={themeMode}
-          />
-        </View>
 
         {nextWorkoutOffer && onStartNextWorkout ? (
           <View style={styles.loopCard}>
@@ -547,7 +533,7 @@ export function WorkoutCelebrationScreen({
   );
 }
 
-const createStyles = (theme: ReturnType<typeof getTheme>, bottomInset: number) =>
+const createStyles = (theme: ReturnType<typeof getTheme>, insets: { top: number; bottom: number }) =>
   StyleSheet.create({
     container: {
       ...StyleSheet.absoluteFillObject,
@@ -560,10 +546,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>, bottomInset: number) =
     scrollContent: {
       flexGrow: 1,
       alignItems: "center",
-      justifyContent: "center",
       paddingHorizontal: 24,
-      paddingTop: 24,
-      paddingBottom: 16,
+      paddingTop: insets.top + 16,
+      paddingBottom: 24,
       gap: 14,
     },
     checkShell: {
@@ -675,10 +660,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>, bottomInset: number) =
       lineHeight: 20,
       color: theme.colors.textPrimary,
     },
-    recoveryCardWrap: {
-      width: "100%",
-      maxWidth: 360,
-    },
     loopCard: {
       width: "100%",
       maxWidth: 360,
@@ -762,8 +743,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>, bottomInset: number) =
       borderColor: theme.colors.borderSoft,
       paddingHorizontal: 24,
       paddingTop: 20,
-      paddingBottom: bottomInset > 0 ? bottomInset + 12 : 16,
-      marginBottom: bottomInset > 0 ? -bottomInset : 0,
+      paddingBottom: insets.bottom > 0 ? insets.bottom + 20 : 32,
+      marginBottom: insets.bottom > 0 ? -insets.bottom : 0,
       gap: 12,
       alignItems: "center",
       shadowColor: "#000",

@@ -32,6 +32,7 @@ class UserOnboardingResponse(BaseModel):
     goals: List[OnboardingGoal] = Field(default_factory=list)
     sex: Optional[OnboardingSex] = None
     training_split: TrainingSplit
+    training_splits: List[TrainingSplit] = Field(default_factory=list)
     custom_split_notes: Optional[str] = Field(default=None, max_length=500)
     days_per_week: int = Field(..., ge=1, le=7)
     weight_lbs: float = Field(..., gt=0, le=1000)
@@ -335,6 +336,11 @@ class LinkPhoneVerifyRequest(BaseModel):
     code: str = Field(..., min_length=4, max_length=10)
 
 
+class LinkEmailRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=320)
+    password: str = Field(..., min_length=8, max_length=128)
+
+
 class LinkMethodResponse(BaseModel):
     ok: bool
     profile: UserProfileResponse
@@ -388,6 +394,7 @@ class SaveOnboardingRequest(BaseModel):
     goals: List[OnboardingGoal] = Field(..., min_length=1, max_length=6)
     sex: OnboardingSex
     training_split: TrainingSplit
+    training_splits: List[TrainingSplit] = Field(default_factory=list)
     custom_split_notes: Optional[str] = Field(default=None, max_length=500)
     days_per_week: int = Field(..., ge=1, le=7)
     weight_lbs: float = Field(..., gt=0, le=1000)

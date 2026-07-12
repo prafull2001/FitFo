@@ -205,6 +205,14 @@ export function countGeneratedWeeks(weeks: { status?: string; workouts?: unknown
   return weeks.filter((w) => !isProgramWeekLocked(w)).length;
 }
 
+/** True when at least one week has real generated workouts to train from. */
+export function hasTrainableCoachingProgram(
+  program: { weeks?: { status?: string; workouts?: unknown[] }[] } | null | undefined,
+): boolean {
+  if (!program?.weeks?.length) return false;
+  return countGeneratedWeeks(program.weeks) > 0;
+}
+
 export function parseCoachingSessionNotes(notes?: string | null): {
   week?: number;
   day?: number;

@@ -163,18 +163,25 @@ export function CoachMessagesPanel({
   clients,
   onAddClient,
   initialClientId,
+  initialMessageId,
+  onInitialMessageHandled,
   onInitialClientHandled,
   onClientUnreadCleared,
   onOpenClientProgram,
   onOpenClientProfile,
+  onOpenClientCheckIns,
 }: {
   clients: CohortClient[];
   onAddClient?: () => void;
   initialClientId?: string | null;
+  /** When set, open the thread and scroll/flash this message (e.g. from a program-editor reminder). */
+  initialMessageId?: string | null;
+  onInitialMessageHandled?: () => void;
   onInitialClientHandled?: () => void;
   onClientUnreadCleared?: (clientId: string) => void;
   onOpenClientProgram?: (clientId: string) => void;
   onOpenClientProfile?: (clientId: string) => void;
+  onOpenClientCheckIns?: (clientId: string) => void;
 }) {
   const [elements, setElements] = useState<WhopElementsHandle | null>(null);
   const [config, setConfig] = useState<CoachChatConfig | null>(null);
@@ -575,8 +582,15 @@ export function CoachMessagesPanel({
                 ? () => onOpenClientProfile(activeDirectClientId)
                 : undefined
             }
+            onOpenCheckIns={
+              onOpenClientCheckIns
+                ? () => onOpenClientCheckIns(activeDirectClientId)
+                : undefined
+            }
             onThreadOpened={clearClientUnread}
             onMessageActivity={bumpDirectMessageActivity}
+            highlightMessageId={initialMessageId ?? null}
+            onHighlightHandled={onInitialMessageHandled}
             hasReminder={hasReminder(activeDirectClientId)}
             onToggleReminder={() => toggleReminder(activeDirectClientId)}
           />
@@ -703,8 +717,11 @@ function DirectClientChat({
   cohortClient = null,
   onOpenProgram,
   onOpenProfile,
+  onOpenCheckIns,
   onThreadOpened,
   onMessageActivity,
+  highlightMessageId = null,
+  onHighlightHandled,
   hasReminder,
   onToggleReminder,
 }: {
@@ -713,8 +730,11 @@ function DirectClientChat({
   cohortClient?: CohortClient | null;
   onOpenProgram?: () => void;
   onOpenProfile?: () => void;
+  onOpenCheckIns?: () => void;
   onThreadOpened?: (clientId: string) => void;
   onMessageActivity?: (clientId: string) => void;
+  highlightMessageId?: string | null;
+  onHighlightHandled?: () => void;
   hasReminder: boolean;
   onToggleReminder: () => void;
 }) {
@@ -732,6 +752,8 @@ function DirectClientChat({
   const suggestReqFor = useRef<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const draftRef = useRef<HTMLTextAreaElement | null>(null);
+  const [flashMessageId, setFlashMessageId] = useState<string | null>(null);
+  const handledHighlightRef = useRef<string | null>(null);
 
   // The thread is "awaiting the coach" when its newest message is from the
   // client; that message id keys the auto-drafted suggestion.
@@ -808,6 +830,26 @@ function DirectClientChat({
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages.length, loading]);
+
+  // Deep-link from the program editor's "From recent messages" card: scroll the
+  // source message into view and flash it. Runs once per target id.
+  useEffect(() => {
+    const target = highlightMessageId;
+    if (!target || loading) return;
+    if (handledHighlightRef.current === target) return;
+    if (!messages.some((m) => m.id === target)) return;
+    handledHighlightRef.current = target;
+    window.requestAnimationFrame(() => {
+      const el = scrollRef.current?.querySelector(`[data-message-id="${target}"]`);
+      el?.scrollIntoView({ block: "center", behavior: "smooth" });
+      setFlashMessageId(target);
+      window.setTimeout(
+        () => setFlashMessageId((cur) => (cur === target ? null : cur)),
+        2200,
+      );
+      onHighlightHandled?.();
+    });
+  }, [highlightMessageId, loading, messages, onHighlightHandled]);
 
   const send = useCallback(async () => {
     const text = draft.trim();
@@ -917,17 +959,25 @@ function DirectClientChat({
               const showDivider = dayKey && dayKey !== prevDayKey;
               const isGroupStart = chatMessageGroupStart(messages, index);
               return (
-                <div key={m.id}>
+                <div key={m.id} data-message-id={m.id}>
                   {showDivider ? (
                     <ChatDateDivider label={formatMessageDayDivider(m.created_at)} />
                   ) : null}
-                  <CoachingChatMessageRow
-                    message={m}
-                    meId={meId}
-                    isGroupStart={isGroupStart}
-                    onReply={() => startReply(m)}
-                    onLikeChange={(patch) => patchMessageLike(m.id, patch)}
-                  />
+                  <div
+                    className={
+                      flashMessageId === m.id
+                        ? "rounded-2xl bg-primary/10 ring-2 ring-primary/60 transition-all duration-500"
+                        : "transition-all duration-500"
+                    }
+                  >
+                    <CoachingChatMessageRow
+                      message={m}
+                      meId={meId}
+                      isGroupStart={isGroupStart}
+                      onReply={() => startReply(m)}
+                      onLikeChange={(patch) => patchMessageLike(m.id, patch)}
+                    />
+                  </div>
                 </div>
               );
             })
@@ -1040,6 +1090,7 @@ function DirectClientChat({
         messages={messages}
         onOpenProgram={onOpenProgram}
         onOpenProfile={onOpenProfile}
+        onOpenCheckIns={onOpenCheckIns}
       />
     </div>
   );

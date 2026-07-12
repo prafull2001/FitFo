@@ -14,7 +14,9 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   Check,
+  ImagePlus,
   Loader2,
+  MessageSquareText,
   Mic,
   RotateCcw,
   Sparkles,
@@ -23,12 +25,32 @@ import {
 } from "lucide-react";
 
 import {
+  importProgramFromPhotos,
+  previewNutritionAiEdit,
   previewProgramAiEdit,
   type ClientDeepDive,
+  type NutritionAiEditPreview,
   type PlanReviewClientContext,
   type ProgramAiEditPreview,
+  type ProgramMessageNote,
   type ProgramWeek,
 } from "@/lib/coachingApi";
+import {
+  formatIntakeChoice,
+  formatIntakeDaysPerWeek,
+  formatIntakeEquipment,
+  formatIntakeExperience,
+  formatIntakeGoal,
+  formatIntakeNutritionSupport,
+  formatIntakeSessionLength,
+  formatIntakeTrainingDay,
+  PAIN_FLAG_LABELS,
+  TRAINING_SPLIT_LABELS,
+} from "@/lib/clientIntakeDisplay";
+import { groupProgramMessageNotes } from "@/lib/programMessageNotes";
+
+const IMPORT_ACCEPT = "image/png,image/jpeg,image/webp,image/heic,application/pdf";
+const IMPORT_MAX_FILES = 12;
 
 const panelCard = "rounded-3xl border border-border-soft bg-surface p-6 sm:p-7";
 const fieldInput =
@@ -57,6 +79,7 @@ export interface ClientContextFields {
   goalDetail?: string | null;
   cardioPreference?: string | null;
   nutritionPhase?: string | null;
+  diet?: string | null;
   preferredSplit?: string | null;
   notes: string[];
 }
@@ -163,13 +186,18 @@ export function deriveClientContext(
     str(client.email) ||
     "Client";
 
+  const intakeInjury = str(intake?.injuries);
   const injuries =
     dedupeParts([
-      str(intake?.injuries),
+      intakeInjury
+        ? formatIntakeChoice(PAIN_FLAG_LABELS, intakeInjury) ?? prettify(intakeInjury)
+        : null,
       str(extra.pain_notes),
-      ...toList(extra.pain_flags).map(prettify),
+      ...toList(extra.pain_flags).map((flag) => formatIntakeChoice(PAIN_FLAG_LABELS, flag) ?? prettify(flag)),
       str(review?.injuries?.pain_notes),
-      ...(review?.injuries?.pain_flags ?? []).map(prettify),
+      ...(review?.injuries?.pain_flags ?? []).map(
+        (flag) => formatIntakeChoice(PAIN_FLAG_LABELS, flag) ?? prettify(flag),
+      ),
     ]).join(" · ") || null;
 
   const equipmentRaw = toList(intake?.equipment).length
@@ -179,23 +207,32 @@ export function deriveClientContext(
   const sessionLength =
     review?.session_length_minutes != null
       ? `${review.session_length_minutes} min`
-      : str(intake?.time_per_session) || str(extra.session_length);
+      : formatIntakeSessionLength(str(intake?.time_per_session)) ||
+        formatIntakeSessionLength(str(extra.session_length));
 
   const body = deep
     ? deriveBodyMetrics(deep)
     : { age: null, height: null, weight: null };
 
+  const nutritionSupport =
+    formatIntakeNutritionSupport(str(review?.nutrition_phase)) ||
+    formatIntakeNutritionSupport(str(extra.nutrition_support));
+
   return {
     name,
-    goal: (review?.goal ? prettify(review.goal) : null) || str(intake?.primary_goal) || str(client.goal_statement),
+    goal:
+      formatIntakeGoal(str(review?.goal)) ||
+      formatIntakeGoal(str(intake?.primary_goal)) ||
+      formatIntakeGoal(str(client.goal_statement)),
     experience:
-      (review?.experience_level ? prettify(review.experience_level) : null) ||
-      str(intake?.experience_level) ||
-      str(onboarding.experience_level),
+      formatIntakeExperience(str(review?.experience_level)) ||
+      formatIntakeExperience(str(intake?.experience_level)) ||
+      formatIntakeExperience(str(onboarding.experience_level)),
     daysPerWeek:
       review?.days_per_week != null
-        ? String(review.days_per_week)
-        : str(intake?.sessions_per_week) || str(onboarding.days_per_week),
+        ? formatIntakeDaysPerWeek(review.days_per_week)
+        : formatIntakeDaysPerWeek(str(intake?.sessions_per_week)) ||
+          formatIntakeDaysPerWeek(str(onboarding.days_per_week)),
     sessionLength: sessionLength ?? null,
     age: body.age,
     height: body.height,
@@ -206,13 +243,23 @@ export function deriveClientContext(
       ...(review?.avoid_exercises ?? []).map(prettify),
     ]),
     weakPoints: (review?.weak_points ?? []).map(prettify),
-    equipment: dedupeParts([...(review?.equipment ?? []).map(prettify), ...equipmentRaw.map(prettify)]),
-    trainingDays: review?.training_day_names?.length ? review.training_day_names : toList(extra.training_days),
+    equipment: dedupeParts([
+      ...(review?.equipment ?? []).map((item) => formatIntakeEquipment(item)),
+      ...equipmentRaw.map(formatIntakeEquipment),
+    ]),
+    trainingDays: review?.training_day_names?.length
+      ? review.training_day_names
+      : toList(extra.training_days).map(formatIntakeTrainingDay),
     goalDetail: str(review?.goal_detail) || str(intake?.motivation) || str(extra.goal_detail),
     cardioPreference: review?.cardio_preference ? prettify(review.cardio_preference) : null,
-    nutritionPhase:
-      (review?.nutrition_phase ? prettify(review.nutrition_phase) : null) || str(extra.nutrition_support),
-    preferredSplit: str(onboarding.training_split),
+    nutritionPhase: nutritionSupport,
+    diet:
+      dedupeParts([
+        ...toList(extra.dietary_restrictions).map(prettify),
+        str(extra.diet_notes),
+        ...toList(intake?.food_restrictions).map(prettify),
+      ]).join(" · ") || null,
+    preferredSplit: formatIntakeChoice(TRAINING_SPLIT_LABELS, str(onboarding.training_split)),
     notes: dedupeParts([
       ...(review?.coach_notes ?? []),
       str(extra.extra_notes),
@@ -404,12 +451,23 @@ export function getExerciseConflictWarning(
   return null;
 }
 
-function FactPill({ label, value }: { label: string; value: string }) {
+function ContextFact({ label, value }: { label: string; value: string }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-border-soft bg-surface-muted px-3 py-1.5 text-[12.5px]">
-      <span className="text-text-muted">{label}</span>
-      <span className="font-semibold text-text-primary">{value}</span>
-    </span>
+    <div className="flex items-start justify-between gap-4 py-2.5">
+      <span className="shrink-0 text-[12px] text-text-muted">{label}</span>
+      <span className="text-right text-[13px] font-medium leading-snug text-text-primary">{value}</span>
+    </div>
+  );
+}
+
+function ContextFactGrid({ facts }: { facts: { label: string; value: string }[] }) {
+  if (!facts.length) return null;
+  return (
+    <div className="divide-y divide-border-soft rounded-[10px] border border-border-soft bg-bg px-3">
+      {facts.map((fact) => (
+        <ContextFact key={fact.label} label={fact.label} value={fact.value} />
+      ))}
+    </div>
   );
 }
 
@@ -419,7 +477,7 @@ function Chip({ children, tone = "default" }: { children: ReactNode; tone?: "def
       ? "border-red-500/30 bg-red-500/10 text-red-200/90"
       : "border-border-soft bg-surface-muted text-text-secondary";
   return (
-    <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[12px] font-medium ${toneClass}`}>
+    <span className={`inline-flex items-center rounded-[8px] border px-2.5 py-1 text-[12px] ${toneClass}`}>
       {children}
     </span>
   );
@@ -488,6 +546,22 @@ export function ClientContextPanel({
   className?: string;
 }) {
   const ctx = useMemo(() => deriveClientContext(deep, review), [deep, review]);
+  const profileFacts = useMemo(() => {
+    if (!ctx) return [];
+    return [
+      ctx.goal ? { label: "Goal", value: ctx.goal } : null,
+      ctx.experience ? { label: "Experience", value: ctx.experience } : null,
+      ctx.daysPerWeek ? { label: "Frequency", value: ctx.daysPerWeek } : null,
+      ctx.sessionLength ? { label: "Session", value: ctx.sessionLength } : null,
+      ctx.age ? { label: "Age", value: ctx.age } : null,
+      ctx.height ? { label: "Height", value: ctx.height } : null,
+      ctx.weight ? { label: "Weight", value: ctx.weight } : null,
+      ctx.preferredSplit ? { label: "Split", value: ctx.preferredSplit } : null,
+      ctx.nutritionPhase ? { label: "Nutrition", value: ctx.nutritionPhase } : null,
+      ctx.diet ? { label: "Diet", value: ctx.diet } : null,
+      ctx.cardioPreference ? { label: "Cardio", value: ctx.cardioPreference } : null,
+    ].filter((row): row is { label: string; value: string } => Boolean(row));
+  }, [ctx]);
 
   if (loading) {
     return (
@@ -510,16 +584,7 @@ export function ClientContextPanel({
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-1.5">
-        {ctx.goal ? <FactPill label="Goal" value={ctx.goal} /> : null}
-        {ctx.experience ? <FactPill label="Exp" value={ctx.experience} /> : null}
-        {ctx.daysPerWeek ? <FactPill label="Days" value={`${ctx.daysPerWeek}/wk`} /> : null}
-        {ctx.sessionLength ? <FactPill label="Session" value={ctx.sessionLength} /> : null}
-        {ctx.age ? <FactPill label="Age" value={ctx.age} /> : null}
-        {ctx.height ? <FactPill label="Height" value={ctx.height} /> : null}
-        {ctx.weight ? <FactPill label="Weight" value={ctx.weight} /> : null}
-        {ctx.preferredSplit ? <FactPill label="Split" value={ctx.preferredSplit} /> : null}
-      </div>
+      <ContextFactGrid facts={profileFacts} />
 
       <ChipGroup label="Equipment" items={ctx.equipment} />
 
@@ -535,13 +600,6 @@ export function ClientContextPanel({
       <ChipGroup label="Avoid" items={ctx.avoidExercises} tone="avoid" />
       <ChipGroup label="Weak points" items={ctx.weakPoints} />
       <ChipGroup label="Training days" items={ctx.trainingDays} />
-
-      {ctx.cardioPreference || ctx.nutritionPhase ? (
-        <div className="flex flex-wrap gap-1.5">
-          {ctx.cardioPreference ? <FactPill label="Cardio" value={ctx.cardioPreference} /> : null}
-          {ctx.nutritionPhase ? <FactPill label="Nutrition" value={ctx.nutritionPhase} /> : null}
-        </div>
-      ) : null}
 
       {ctx.goalDetail ? (
         <div className="rounded-[12px] border border-border-soft bg-bg px-3 py-2.5">
@@ -562,6 +620,99 @@ export function ClientContextPanel({
           ))}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+// ── Program message notes ────────────────────────────────────────────────────
+
+/**
+ * Passive reminder card of what the client asked for in chat since the coach
+ * last built their program (e.g. "Wants PPLPPL", "Rest day Saturday"). Clicking
+ * a note jumps to the source message. Renders nothing when there are no asks.
+ */
+export function ProgramMessageNotes({
+  notes,
+  loading,
+  onOpenMessage,
+  className,
+}: {
+  notes: ProgramMessageNote[];
+  loading?: boolean;
+  onOpenMessage?: (messageId: string) => void;
+  className?: string;
+}) {
+  const grouped = useMemo(() => groupProgramMessageNotes(notes), [notes]);
+
+  if (loading) {
+    return (
+      <div
+        className={`rounded-3xl border border-primary/25 bg-primary/[0.06] p-5 ${className ?? ""}`}
+      >
+        <div className="flex items-center gap-2 text-[13px] text-text-muted">
+          <Loader2 className="animate-spin text-primary" size={15} /> Checking recent messages…
+        </div>
+      </div>
+    );
+  }
+
+  if (!notes.length) return null;
+
+  return (
+    <div
+      className={`rounded-3xl border border-primary/25 bg-primary/[0.06] p-5 space-y-3 ${className ?? ""}`}
+    >
+      <div className="flex items-center gap-2">
+        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary/15 text-primary-bright">
+          <MessageSquareText size={15} />
+        </span>
+        <div>
+          <h3 className="text-[13px] font-bold uppercase tracking-[0.1em] text-primary">
+            From recent messages
+          </h3>
+          <p className="text-[11.5px] text-text-muted">What they&apos;ve asked for since your last build</p>
+        </div>
+      </div>
+
+      <div className="space-y-2.5">
+        {grouped.map((group) => (
+          <div key={group.category} className="space-y-1.5">
+            <span className="text-[10.5px] font-semibold uppercase tracking-wide text-text-muted">
+              {group.label}
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {group.items.map((note, i) => {
+                const linkable = Boolean(note.source_message_id && onOpenMessage);
+                const chip = (
+                  <span className="text-[12.5px] font-medium text-text-primary">{note.text}</span>
+                );
+                if (!linkable) {
+                  return (
+                    <span
+                      key={`${group.category}-${i}`}
+                      className="inline-flex items-center rounded-full border border-border-soft bg-surface px-2.5 py-1"
+                      title={note.source_excerpt ?? undefined}
+                    >
+                      {chip}
+                    </span>
+                  );
+                }
+                return (
+                  <button
+                    key={`${group.category}-${i}`}
+                    type="button"
+                    onClick={() => onOpenMessage!(note.source_message_id!)}
+                    title={note.source_excerpt ?? "View message"}
+                    className="inline-flex items-center rounded-full border border-primary/30 bg-surface px-2.5 py-1 transition hover:border-primary hover:bg-primary/10"
+                  >
+                    {chip}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -672,6 +823,284 @@ export function AiProgramEditBox({
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<ProgramAiEditPreview | null>(null);
   const [listening, setListening] = useState(false);
+  const [photos, setPhotos] = useState<File[]>([]);
+
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const baseTextRef = useRef("");
+  const speechSupported = useMemo(() => getSpeechRecognition() !== null, []);
+
+  const addPhotos = (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setError(null);
+    setPhotos((prev) => [...prev, ...Array.from(files)].slice(0, IMPORT_MAX_FILES));
+  };
+
+  const removePhoto = (idx: number) => {
+    setPhotos((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.stop();
+    };
+  }, []);
+
+  const toggleMic = () => {
+    if (listening) {
+      recognitionRef.current?.stop();
+      return;
+    }
+    const Ctor = getSpeechRecognition();
+    if (!Ctor) return;
+    const rec = new Ctor();
+    rec.lang = "en-US";
+    rec.interimResults = true;
+    rec.continuous = false;
+    baseTextRef.current = instruction ? instruction.trim() + " " : "";
+    rec.onresult = (event) => {
+      let transcript = "";
+      for (let i = 0; i < event.results.length; i += 1) {
+        transcript += event.results[i][0].transcript;
+      }
+      setInstruction(baseTextRef.current + transcript);
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+    recognitionRef.current = rec;
+    setListening(true);
+    try {
+      rec.start();
+    } catch {
+      setListening(false);
+    }
+  };
+
+  const canPreview = instruction.trim().length > 0 || photos.length > 0;
+
+  const runPreview = async () => {
+    if (loading || !canPreview) return;
+    if (listening) recognitionRef.current?.stop();
+    setLoading(true);
+    setError(null);
+    try {
+      const result =
+        photos.length > 0
+          ? await importProgramFromPhotos({
+              files: photos,
+              instruction: instruction.trim() || undefined,
+              programId: source.programId,
+              planReviewJobId: source.planReviewJobId,
+              clientId: source.clientId ?? undefined,
+              weeks: source.programId || source.planReviewJobId ? undefined : source.weeks,
+              applyScope,
+              equipment: source.equipment,
+            })
+          : await previewProgramAiEdit({
+              program_id: source.programId,
+              plan_review_job_id: source.planReviewJobId,
+              client_id: source.clientId ?? undefined,
+              weeks: source.programId || source.planReviewJobId ? undefined : source.weeks,
+              instruction: instruction.trim(),
+              apply_scope: applyScope,
+              equipment: source.equipment,
+            });
+      setPreview(result);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't preview those changes. Try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const apply = () => {
+    if (!preview) return;
+    onApply(preview.proposed_weeks);
+    setPreview(null);
+    setInstruction("");
+    setPhotos([]);
+  };
+
+  return (
+    <div className={`${panelCard} space-y-4`}>
+      <div className="flex items-center gap-2.5">
+        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/15 text-primary-bright">
+          <Sparkles size={17} />
+        </span>
+        <div>
+          <h3 className="text-[15px] font-semibold text-text-primary">Edit with FitFo</h3>
+          <p className="text-[12px] text-text-muted">
+            Describe the change in plain English, or upload photos of a plan to import it.
+            {loading ? " This can take up to a minute." : ""}
+          </p>
+        </div>
+      </div>
+
+      {preview ? (
+        <>
+          <ProgramDiffPreview preview={preview} />
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={apply} className={primaryBtn}>
+              <Check size={16} /> Apply changes
+            </button>
+            <button type="button" onClick={() => setPreview(null)} className={ghostBtn}>
+              <RotateCcw size={15} /> Try again
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPreview(null);
+                setInstruction("");
+                setPhotos([]);
+              }}
+              className={ghostBtn}
+            >
+              <X size={15} /> Cancel
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="relative">
+            <textarea
+              value={instruction}
+              onChange={(e) => setInstruction(e.target.value)}
+              placeholder={
+                photos.length > 0
+                  ? "Optional: how should FitFo apply these photos? e.g. “only import the push day” — leave blank to import the whole plan."
+                  : "Ask FitFo to change this program… e.g. “Have him squat twice a week — one heavy day at 3-5 reps and one lighter recovery day at 12-15 — and add hip hinges 3x a week.”"
+              }
+              rows={4}
+              className={`${fieldInput} w-full resize-none pr-12`}
+            />
+            {speechSupported ? (
+              <button
+                type="button"
+                onClick={toggleMic}
+                aria-label={listening ? "Stop dictation" : "Dictate instruction"}
+                className={`absolute right-2.5 top-2.5 flex h-9 w-9 items-center justify-center rounded-full border transition ${
+                  listening
+                    ? "border-red-500/40 bg-red-500/15 text-red-300 animate-pulse"
+                    : "border-border-soft bg-surface-muted text-text-secondary hover:text-text-primary"
+                }`}
+              >
+                <Mic size={16} />
+              </button>
+            ) : null}
+          </div>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={IMPORT_ACCEPT}
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              addPhotos(e.target.files);
+              e.target.value = "";
+            }}
+          />
+
+          {photos.length > 0 ? (
+            <div className="flex flex-wrap gap-2">
+              {photos.map((file, i) => (
+                <span
+                  key={`${file.name}-${i}`}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border-soft bg-surface-muted px-3 py-1.5 text-[12px] text-text-secondary"
+                >
+                  <ImagePlus size={13} className="shrink-0 text-primary-bright" />
+                  <span className="max-w-[140px] truncate">{file.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => removePhoto(i)}
+                    aria-label={`Remove ${file.name}`}
+                    className="text-text-muted hover:text-text-primary"
+                  >
+                    <X size={13} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : null}
+
+          {error ? (
+            <div className="flex items-center gap-2 rounded-[12px] border border-red-500/30 bg-red-500/10 px-3 py-2.5 text-sm text-red-300">
+              <span className="shrink-0 text-red-400">!</span>
+              {error}
+            </div>
+          ) : null}
+
+          <div className="flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={loading || photos.length >= IMPORT_MAX_FILES}
+              className={ghostBtn}
+            >
+              <ImagePlus size={15} /> {photos.length > 0 ? "Add more" : "Upload photos"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void runPreview()}
+              disabled={loading || !canPreview}
+              className={primaryBtn}
+            >
+              {loading ? (
+                <>
+                  <Loader2 size={16} className="animate-spin" />{" "}
+                  {photos.length > 0 ? "Importing…" : "Previewing…"}
+                </>
+              ) : (
+                <>
+                  <Sparkles size={16} /> {photos.length > 0 ? "Import plan" : "Preview changes"}
+                </>
+              )}
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function NutritionAiDiffPreview({ preview }: { preview: NutritionAiEditPreview }) {
+  return (
+    <div className="space-y-3 rounded-[14px] border border-border-soft bg-bg px-4 py-3.5">
+      <p className="text-[14px] leading-snug text-text-primary">{preview.summary}</p>
+      {preview.warnings.length ? (
+        <div className="rounded-[12px] border border-amber-500/30 bg-amber-500/10 px-4 py-3">
+          <p className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wide text-amber-300">
+            <AlertTriangle size={13} /> Coaching cautions
+          </p>
+          <ul className="mt-1.5 list-disc space-y-1 pl-4">
+            {preview.warnings.map((w, i) => (
+              <li key={i} className="text-[13px] leading-snug text-amber-100/90">
+                {w}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function AiNutritionEditBox({
+  clientId,
+  nutritionMarkdown,
+  nutritionPlan,
+  onApply,
+}: {
+  clientId: string;
+  nutritionMarkdown: string;
+  nutritionPlan: Record<string, unknown> | null;
+  onApply: (markdown: string, planPatch: Record<string, unknown> | null) => void;
+}) {
+  const [instruction, setInstruction] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<NutritionAiEditPreview | null>(null);
+  const [listening, setListening] = useState(false);
 
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const baseTextRef = useRef("");
@@ -714,19 +1143,15 @@ export function AiProgramEditBox({
   };
 
   const runPreview = async () => {
-    if (loading || !instruction.trim()) return;
+    if (loading || !instruction.trim() || !nutritionMarkdown.trim()) return;
     if (listening) recognitionRef.current?.stop();
     setLoading(true);
     setError(null);
     try {
-      const result = await previewProgramAiEdit({
-        program_id: source.programId,
-        plan_review_job_id: source.planReviewJobId,
-        client_id: source.clientId ?? undefined,
-        weeks: source.programId || source.planReviewJobId ? undefined : source.weeks,
+      const result = await previewNutritionAiEdit(clientId, {
         instruction: instruction.trim(),
-        apply_scope: applyScope,
-        equipment: source.equipment,
+        nutrition_markdown: nutritionMarkdown,
+        nutrition_plan: nutritionPlan,
       });
       setPreview(result);
     } catch (e) {
@@ -738,7 +1163,7 @@ export function AiProgramEditBox({
 
   const apply = () => {
     if (!preview) return;
-    onApply(preview.proposed_weeks);
+    onApply(preview.proposed_markdown, preview.proposed_plan ?? null);
     setPreview(null);
     setInstruction("");
   };
@@ -752,7 +1177,7 @@ export function AiProgramEditBox({
         <div>
           <h3 className="text-[15px] font-semibold text-text-primary">Edit with FitFo</h3>
           <p className="text-[12px] text-text-muted">
-            Describe the change in plain English — it only touches what you ask for.
+            Describe the change in plain English — macros and guidance update together.
             {loading ? " This can take up to a minute." : ""}
           </p>
         </div>
@@ -760,7 +1185,7 @@ export function AiProgramEditBox({
 
       {preview ? (
         <>
-          <ProgramDiffPreview preview={preview} />
+          <NutritionAiDiffPreview preview={preview} />
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={apply} className={primaryBtn}>
               <Check size={16} /> Apply changes
@@ -786,7 +1211,7 @@ export function AiProgramEditBox({
             <textarea
               value={instruction}
               onChange={(e) => setInstruction(e.target.value)}
-              placeholder="Ask FitFo to change this program… e.g. “Have him squat twice a week — one heavy day at 3-5 reps and one lighter recovery day at 12-15 — and add hip hinges 3x a week.”"
+              placeholder="Ask FitFo to change this nutrition plan… e.g. “Drop carbs on rest days and add a high-protein breakfast option.”"
               rows={4}
               className={`${fieldInput} w-full resize-none pr-12`}
             />
@@ -817,7 +1242,12 @@ export function AiProgramEditBox({
             <span className="text-[12px] text-text-muted">
               {listening ? "Listening…" : "Preview before anything is saved."}
             </span>
-            <button type="button" onClick={() => void runPreview()} disabled={loading || !instruction.trim()} className={primaryBtn}>
+            <button
+              type="button"
+              onClick={() => void runPreview()}
+              disabled={loading || !instruction.trim() || !nutritionMarkdown.trim()}
+              className={primaryBtn}
+            >
               {loading ? (
                 <>
                   <Loader2 size={16} className="animate-spin" /> Previewing…

@@ -1,3 +1,20 @@
+import type { ActiveExercisePreview } from "../../types";
+
+export function resolveActiveRestSeconds(
+  exercise: ActiveExercisePreview | undefined,
+  globalRestSeconds: number,
+  fallbackSeconds: number,
+): number {
+  const perExercise = exercise?.restSeconds;
+  if (perExercise != null && perExercise > 0) {
+    return perExercise;
+  }
+  if (globalRestSeconds > 0) {
+    return globalRestSeconds;
+  }
+  return fallbackSeconds;
+}
+
 export function resolveRestTimerNowMs(
   nowMs: number,
   options?: { isPaused?: boolean; pausedAtWallMs?: number | null },

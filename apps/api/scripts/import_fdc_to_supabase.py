@@ -16,12 +16,16 @@ Usage:
   # low-disk hosts: smaller batches (default 100k fdc_id ranges)
   python scripts/import_fdc_to_supabase.py --download --batch-size 50000
 
+  # resume after foods are already loaded (skips reference + foods):
+  python scripts/import_fdc_to_supabase.py --csv-dir ... --skip-foods --keep-download
+
 The full import stages each CSV into fdc_stage.* (all-text columns, straight
 COPY of the file — fast, no per-row Python), then INSERT..SELECTs with casts
 into the private nutrition.* tables and computes per-100g macro columns from
-food_nutrient. Expect the complete run to take on the order of an hour and
-~10 GB of database disk. Re-running is safe: foods upsert on fdc_id and the
-child tables are replaced per food present in the dump.
+food_nutrient. Child tables (food_nutrient.csv) stream in chunks to avoid OOM.
+Expect the complete run to take on the order of an hour and ~10 GB of database
+disk. Re-running is safe: foods upsert on fdc_id and child tables are replaced
+per food present in the dump.
 
 Requires SUPABASE_DB_URL (or DATABASE_URL) in apps/api/.env — use the direct
 (non-pooler, port 5432) connection string for COPY throughput if available.
@@ -111,6 +115,23 @@ def _download_dump(url: str, dest_dir: Path) -> Path:
     if (dest_dir / "food.csv").exists():
         return dest_dir
     raise SystemExit(f"food.csv not found under {dest_dir} after unzip")
+
+
+def _cleanup_fdc_download(download_dir: Path) -> None:
+    """Remove FDC zip + extracted CSVs (~13 GB) after a successful import."""
+    import shutil
+
+    if not download_dir.exists():
+        return
+    bytes_freed = 0
+    for path in download_dir.rglob("*"):
+        if path.is_file():
+            try:
+                bytes_freed += path.stat().st_size
+            except OSError:
+                pass
+    shutil.rmtree(download_dir)
+    print(f"Cleaned up {download_dir} (~{bytes_freed / 1e9:.2f} GB freed)")
 
 
 def _csv_header(path: Path) -> list[str]:
@@ -214,6 +235,9 @@ def _import_reference_tables(conn, csv_dir: Path, limit: int | None) -> None:
         print(f"  loaded nutrition.{table}")
 
 
+_BATCH_FILTER_PLACEHOLDER = "__BATCH_FILTER__"
+
+
 def _import_foods(
     conn,
     csv_dir: Path,
@@ -278,7 +302,7 @@ def _import_foods(
         where f."data_type" in ({', '.join(f"'{k}'" for k in _DATA_TYPE_LABELS)})
           and trim(f."fdc_id") ~ '^[0-9]+$'
           and nullif(trim(f."description"), '') is not null
-          {{batch_filter}}
+          {_BATCH_FILTER_PLACEHOLDER}
           {country_filter}
         on conflict (fdc_id) do update set
             data_type = excluded.data_type,
@@ -311,7 +335,7 @@ def _import_foods(
             cur.execute("analyze fdc_stage.branded_food")
 
         if limit is not None:
-            cur.execute(insert_sql.format(batch_filter=""))
+            cur.execute(insert_sql.replace(_BATCH_FILTER_PLACEHOLDER, ""))
             total = cur.rowcount
             print(f"  upserted {total:,} foods in {time.monotonic() - started:.0f}s")
         else:
@@ -333,7 +357,7 @@ def _import_foods(
                     batch_filter = (
                         f' and f."fdc_id"::bigint between {batch_start} and {batch_end}'
                     )
-                    cur.execute(insert_sql.format(batch_filter=batch_filter))
+                    cur.execute(insert_sql.replace(_BATCH_FILTER_PLACEHOLDER, batch_filter))
                     batch_count = cur.rowcount
                     total += batch_count
                     elapsed = time.monotonic() - started
@@ -358,8 +382,96 @@ def _import_food_children(
     cols: dict[str, str],
     *,
     batch_size: int = 100_000,
+    chunk_rows: int = 75_000,
 ) -> None:
-    """Replace nutrition.<table> rows for every food present in the staged dump."""
+    """Load nutrition.<table> in CSV chunks (avoids OOM on food_nutrient.csv)."""
+    path = csv_dir / csv_name
+    if not path.exists():
+        print(f"  ! {csv_name} missing, skipping")
+        return
+
+    header = _csv_header(path)
+    available = set(header)
+    select_list = ", ".join(f'{_col_or_null(available, c, cast)}' for c, cast in cols.items())
+    insert_sql = (
+        f"insert into nutrition.{table} ({', '.join(cols)}) "
+        f"select {select_list} from fdc_stage.{table}_chunk s "
+        f"where trim(s.\"fdc_id\") ~ '^[0-9]+$' "
+        f'and exists (select 1 from nutrition.foods f where f.fdc_id = trim(s."fdc_id")::bigint)'
+    )
+    stage_cols = ", ".join(f'"{c}" text' for c in header)
+    stage_col_list = ", ".join(f'"{c}"' for c in header)
+    copy_sql = (
+        f"copy fdc_stage.{table}_chunk ({stage_col_list}) "
+        "from stdin (format csv, header true)"
+    )
+
+    started = time.monotonic()
+    inserted = 0
+    chunk_num = 0
+    with conn.cursor() as cur:
+        cur.execute("set work_mem = '256MB'")
+        cur.execute(
+            f"delete from nutrition.{table} t using nutrition.foods f "
+            f"where t.fdc_id = f.fdc_id"
+        )
+        deleted = cur.rowcount
+        print(f"  cleared {deleted:,} existing rows from nutrition.{table}")
+
+    with path.open("r", encoding="utf-8-sig", newline="") as handle:
+        reader = csv.DictReader(handle)
+        pending: list[dict[str, str]] = []
+
+        def flush_chunk() -> int:
+            nonlocal chunk_num, inserted
+            if not pending:
+                return 0
+            chunk_num += 1
+            payload = io.StringIO()
+            writer = csv.DictWriter(payload, fieldnames=header, extrasaction="ignore")
+            writer.writeheader()
+            writer.writerows(pending)
+            pending.clear()
+            with conn.cursor() as cur:
+                cur.execute(f"drop table if exists fdc_stage.{table}_chunk")
+                cur.execute(
+                    f"create unlogged table fdc_stage.{table}_chunk ({stage_cols})"
+                )
+                with cur.copy(copy_sql) as copy:
+                    copy.write(payload.getvalue())
+                cur.execute(insert_sql)
+                batch_count = cur.rowcount
+                cur.execute(f"drop table if exists fdc_stage.{table}_chunk")
+            inserted += batch_count
+            elapsed = time.monotonic() - started
+            print(
+                f"    chunk {chunk_num}: inserted {batch_count:,} rows "
+                f"(total {inserted:,}, {elapsed:.0f}s)"
+            )
+            return batch_count
+
+        for row in reader:
+            pending.append(row)
+            if len(pending) >= chunk_rows:
+                flush_chunk()
+        flush_chunk()
+
+    print(
+        f"  loaded {inserted:,} rows into nutrition.{table} "
+        f"in {time.monotonic() - started:.0f}s"
+    )
+
+
+def _import_food_children_legacy(
+    conn,
+    csv_dir: Path,
+    csv_name: str,
+    table: str,
+    cols: dict[str, str],
+    *,
+    batch_size: int = 100_000,
+) -> None:
+    """Legacy: stage the entire CSV then batch by fdc_id (high memory)."""
     path = csv_dir / csv_name
     if not path.exists():
         print(f"  ! {csv_name} missing, skipping")
@@ -464,6 +576,11 @@ def main() -> None:
     parser.add_argument("--download", action="store_true", help="Download + unzip the dump first")
     parser.add_argument("--download-url", default=DEFAULT_DOWNLOAD_URL)
     parser.add_argument("--download-dir", type=Path, default=Path("/tmp/fdc"))
+    parser.add_argument(
+        "--keep-download",
+        action="store_true",
+        help="Keep zip + CSVs after import (default: delete when using --download)",
+    )
     parser.add_argument("--limit", type=int, default=None, help="Only stage the first N rows of food/branded_food (smoke test)")
     parser.add_argument("--all-countries", action="store_true", help="Keep non-US branded foods (default: US only)")
     parser.add_argument(
@@ -473,6 +590,17 @@ def main() -> None:
         help="Upsert this many foods per batch (lower on small disks, e.g. 25000)",
     )
     parser.add_argument("--skip-children", action="store_true", help="Skip food_nutrients/food_portions (foods + macros come from a prior full run)")
+    parser.add_argument(
+        "--skip-foods",
+        action="store_true",
+        help="Skip reference tables + foods (resume nutrients/portions/macros only)",
+    )
+    parser.add_argument(
+        "--chunk-rows",
+        type=int,
+        default=75_000,
+        help="CSV rows per chunk when importing food_nutrients/food_portions (lower on small RAM)",
+    )
     args = parser.parse_args()
 
     if args.download:
@@ -492,12 +620,20 @@ def main() -> None:
     with psycopg.connect(_resolve_db_url(), autocommit=True) as conn:
         with conn.cursor() as cur:
             cur.execute("set statement_timeout = 0")
-        print("Importing reference tables …")
-        _import_reference_tables(conn, csv_dir, args.limit)
-        print("Importing foods …")
-        _import_foods(
-            conn, csv_dir, args.limit, us_only=not args.all_countries, batch_size=args.batch_size
-        )
+        if not args.skip_foods:
+            print("Importing reference tables …")
+            _import_reference_tables(conn, csv_dir, args.limit)
+            print("Importing foods …")
+            _import_foods(
+                conn, csv_dir, args.limit, us_only=not args.all_countries, batch_size=args.batch_size
+            )
+        else:
+            with conn.cursor() as cur:
+                cur.execute("select count(*) from nutrition.foods")
+                food_count = cur.fetchone()[0]
+            print(f"Skipping reference + foods ({food_count:,} foods already loaded)")
+            if food_count == 0:
+                raise SystemExit("nutrition.foods is empty — run without --skip-foods first")
         if not args.skip_children:
             print("Importing food_nutrients (largest file, be patient) …")
             _import_food_children(
@@ -510,6 +646,7 @@ def main() -> None:
                     "min_year_acquired": "::integer", "percent_daily_value": "::numeric",
                 },
                 batch_size=args.batch_size,
+                chunk_rows=args.chunk_rows,
             )
             print("Importing food_portions …")
             _import_food_children(
@@ -521,10 +658,13 @@ def main() -> None:
                     "data_points": "::integer", "footnote": "", "min_year_acquired": "::integer",
                 },
                 batch_size=args.batch_size,
+                chunk_rows=args.chunk_rows,
             )
             _denormalize_macros(conn, batch_size=args.batch_size)
         with conn.cursor() as cur:
             cur.execute("analyze nutrition.foods")
+    if args.download and not args.keep_download and not args.skip_foods:
+        _cleanup_fdc_download(args.download_dir.expanduser())
     print("Done. Try: select * from public.search_foods('greek yogurt', 5);")
 
 

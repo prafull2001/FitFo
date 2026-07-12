@@ -18,28 +18,79 @@ archive any existing active plan before activating a new one.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Mapping, Optional
+import logging
+from typing import Any, Callable, Dict, List, Mapping, Optional
 
 from app.services.coaching_db import get_coaching_supabase
 
-PROGRAM_COLS = (
+_LOG = logging.getLogger(__name__)
+
+PROGRAM_COLS_BASE = (
     "id, coach_id, client_id, name, description, status, is_template, weeks, "
     "assigned_at, start_date, created_at, version, metadata, parent_program_id"
 )
+PROGRAM_COLS_WITH_UPDATED = f"{PROGRAM_COLS_BASE}, updated_at"
+PROGRAM_COLS = PROGRAM_COLS_WITH_UPDATED
+
+
+def _is_missing_program_column_error(
+    exc: Exception,
+    column: str = "updated_at",
+) -> bool:
+    msg = str(exc).lower()
+    return "42703" in msg or (
+        column.lower() in msg and "does not exist" in msg
+    )
+
+
+def _normalize_program_row(row: Dict[str, Any]) -> Dict[str, Any]:
+    out = dict(row)
+    out.setdefault("updated_at", out.get("created_at"))
+    return out
+
+
+def _normalize_program_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    return [_normalize_program_row(row) for row in rows]
+
+
+def _execute_program_select(
+    build_query: Callable[[str], Any],
+) -> List[Dict[str, Any]]:
+    """Select coaching_programs rows, falling back if updated_at isn't migrated."""
+    last_exc: Optional[Exception] = None
+    for cols in (PROGRAM_COLS_WITH_UPDATED, PROGRAM_COLS_BASE):
+        try:
+            res = build_query(cols).execute()
+            return _normalize_program_rows(list(res.data or []))
+        except Exception as exc:
+            last_exc = exc
+            if cols == PROGRAM_COLS_BASE or not _is_missing_program_column_error(exc):
+                raise
+            _LOG.warning(
+                "coaching_programs select: dropping updated_at (migration 116 pending?)"
+            )
+    if last_exc:
+        raise last_exc
+    return []
+
+
+def _execute_program_select_one(
+    build_query: Callable[[str], Any],
+) -> Optional[Dict[str, Any]]:
+    rows = _execute_program_select(build_query)
+    return rows[0] if rows else None
 
 
 def list_client_programs(client_id: str) -> List[Dict[str, Any]]:
     """All non-template programs for a client (active first, newest first)."""
-    res = (
-        get_coaching_supabase()
-        .table("coaching_programs")
-        .select(PROGRAM_COLS)
+    supa = get_coaching_supabase()
+    rows = _execute_program_select(
+        lambda cols: supa.table("coaching_programs")
+        .select(cols)
         .eq("client_id", client_id)
         .eq("is_template", False)
         .order("created_at", desc=True)
-        .execute()
     )
-    rows = list(res.data or [])
     rows.sort(key=lambda r: (r.get("status") != "active", r.get("created_at") or ""), reverse=False)
     return rows
 
@@ -56,32 +107,27 @@ def list_templates(coach_id: str) -> List[Dict[str, Any]]:
     Global starters (``coach_id IS NULL``) are seeded by migration so a brand-new
     coach always has ready-made plans to assign or customize. They surface first.
     """
-    res = (
-        get_coaching_supabase()
-        .table("coaching_programs")
-        .select(PROGRAM_COLS)
+    supa = get_coaching_supabase()
+    rows = _execute_program_select(
+        lambda cols: supa.table("coaching_programs")
+        .select(cols)
         .eq("is_template", True)
         .or_(f"coach_id.eq.{coach_id},coach_id.is.null")
         .order("created_at", desc=True)
-        .execute()
     )
-    rows = list(res.data or [])
     # Global starters (coach_id None) first, then the coach's own templates.
     rows.sort(key=lambda r: (r.get("coach_id") is not None, r.get("created_at") or ""))
     return rows
 
 
 def get_program(program_id: str) -> Optional[Dict[str, Any]]:
-    res = (
-        get_coaching_supabase()
-        .table("coaching_programs")
-        .select(PROGRAM_COLS)
+    supa = get_coaching_supabase()
+    return _execute_program_select_one(
+        lambda cols: supa.table("coaching_programs")
+        .select(cols)
         .eq("id", program_id)
         .limit(1)
-        .execute()
     )
-    rows = res.data or []
-    return rows[0] if rows else None
 
 
 def _archive_active_for_client(client_id: str) -> None:
@@ -305,27 +351,23 @@ def list_coach_program_library(coach_id: str) -> Dict[str, Any]:
 
     supa = get_coaching_supabase()
 
-    template_res = (
-        supa.table("coaching_programs")
-        .select(PROGRAM_COLS)
+    templates = _execute_program_select(
+        lambda cols: supa.table("coaching_programs")
+        .select(cols)
         .eq("coach_id", coach_id)
         .eq("is_template", True)
         .neq("status", "archived")
         .order("created_at", desc=True)
-        .execute()
     )
-    templates = list(template_res.data or [])
 
-    client_res = (
-        supa.table("coaching_programs")
-        .select(PROGRAM_COLS)
+    client_programs = _execute_program_select(
+        lambda cols: supa.table("coaching_programs")
+        .select(cols)
         .eq("coach_id", coach_id)
         .eq("is_template", False)
         .neq("status", "archived")
         .order("created_at", desc=True)
-        .execute()
     )
-    client_programs = list(client_res.data or [])
 
     broadcast_groups: Dict[tuple, List[Dict[str, Any]]] = defaultdict(list)
     for program in client_programs:
@@ -385,6 +427,11 @@ def list_coach_program_library(coach_id: str) -> Dict[str, Any]:
         by_client_map[str(cid)].append(program)
 
     client_sections: List[Dict[str, Any]] = []
+    nutrition_by_client: Dict[str, Dict[str, Any]] = {}
+    if client_ids:
+        from app.services import coaching_nutrition_service
+
+        nutrition_by_client = coaching_nutrition_service.list_nutrition_status_for_clients(client_ids)
     for cid, programs in by_client_map.items():
         roster_row = clients_by_id.get(cid, {"id": cid})
         client_sections.append(
@@ -392,6 +439,14 @@ def list_coach_program_library(coach_id: str) -> Dict[str, Any]:
                 "client_id": cid,
                 "client_name": _client_display_name(roster_row),
                 "programs": programs,
+                "nutrition": nutrition_by_client.get(cid)
+                or {
+                    "has_targets": False,
+                    "has_guidance": False,
+                    "has_meal_plan": False,
+                    "meal_plan_days": 0,
+                    "status": "none",
+                },
             }
         )
     client_sections.sort(key=lambda row: str(row.get("client_name") or "").lower())
@@ -526,15 +581,30 @@ def update_program(program_id: str, patch: Dict[str, Any]) -> Optional[Dict[str,
         if existing and existing.get("client_id") and not existing.get("is_template"):
             _archive_active_for_client(existing["client_id"])
 
-    res = (
-        get_coaching_supabase()
-        .table("coaching_programs")
-        .update(patch)
-        .eq("id", program_id)
-        .execute()
-    )
-    rows = res.data or []
-    updated = rows[0] if rows else None
+    # Advance updated_at on every save so "since last program update" windows
+    # (e.g. program message notes) reset once the coach builds the next program.
+    attempt = {**patch, "updated_at": "now()"}
+    supa = get_coaching_supabase()
+    updated: Optional[Dict[str, Any]] = None
+    while attempt:
+        try:
+            res = (
+                supa.table("coaching_programs")
+                .update(attempt)
+                .eq("id", program_id)
+                .execute()
+            )
+            rows = res.data or []
+            updated = _normalize_program_row(rows[0]) if rows else None
+            break
+        except Exception as exc:
+            if "updated_at" in attempt and _is_missing_program_column_error(exc):
+                _LOG.warning(
+                    "coaching_programs update: dropping updated_at (migration 116 pending?)"
+                )
+                attempt = {k: v for k, v in attempt.items() if k != "updated_at"}
+                continue
+            raise
     # Activating a pending-review draft (e.g. coach hit "Save changes" instead of
     # Approve) must clear the Needs-review queue entry — before calendar sync, so a
     # schedule failure cannot leave the job stuck on pending_review.

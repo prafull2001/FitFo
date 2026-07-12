@@ -1,6 +1,6 @@
 {
   "name": "fitfo-mobile",
-  "version": "3.0.2",
+  "version": "3.0.3",
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
@@ -11,6 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "setup:live-activity": "node scripts/setup-live-activity.js",
+    "sync-version": "node scripts/sync-native-version.js",
     "postinstall": "patch-package"
   },
   "dependencies": {
@@ -28,6 +29,7 @@
     "expo-audio": "~1.1.1",
     "expo-blur": "~15.0.8",
     "expo-calendar": "~15.0.8",
+    "expo-camera": "~17.0.10",
     "expo-clipboard": "~8.0.8",
     "expo-crypto": "^15.0.8",
     "expo-device": "^55.0.15",

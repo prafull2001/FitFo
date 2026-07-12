@@ -14,6 +14,7 @@ import logging
 import os
 import subprocess
 import tempfile
+import asyncio
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -91,7 +92,7 @@ async def transcribe_tiktok_url(source_url: str) -> TranscriptResult:
         except Exception as exc:
             raise TranscribeOnlyError(f"Video download failed: {exc}") from exc
 
-        if not has_audio_stream(video_path):
+        if not await asyncio.to_thread(has_audio_stream, video_path):
             return TranscriptResult(
                 text="",
                 language=None,
@@ -101,7 +102,7 @@ async def transcribe_tiktok_url(source_url: str) -> TranscriptResult:
             )
 
         try:
-            _extract_audio_ffmpeg(video_path, audio_path)
+            await asyncio.to_thread(_extract_audio_ffmpeg, video_path, audio_path)
         except IngestionPipelineError as exc:
             _log.warning("ffmpeg audio extract failed for %s: %s", cleaned, exc)
             return TranscriptResult(
@@ -151,7 +152,7 @@ async def transcribe_instagram_url(source_url: str) -> TranscriptResult:
         except Exception as exc:
             raise TranscribeOnlyError(f"Video download failed: {exc}") from exc
 
-        if not has_audio_stream(video_path):
+        if not await asyncio.to_thread(has_audio_stream, video_path):
             return TranscriptResult(
                 text="",
                 language=None,
@@ -161,7 +162,7 @@ async def transcribe_instagram_url(source_url: str) -> TranscriptResult:
             )
 
         try:
-            _extract_audio_ffmpeg(video_path, audio_path)
+            await asyncio.to_thread(_extract_audio_ffmpeg, video_path, audio_path)
         except IngestionPipelineError as exc:
             _log.warning("ffmpeg audio extract failed for %s: %s", cleaned, exc)
             return TranscriptResult(

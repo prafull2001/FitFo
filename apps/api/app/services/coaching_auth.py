@@ -115,7 +115,7 @@ def coach_by_id(coach_id: str) -> Optional[Dict[str, Any]]:
         res = (
             get_coaching_supabase()
             .table("coaching_coaches")
-            .select("id, handle")
+            .select("id, handle, email, tiktok_url")
             .eq("id", coach_id)
             .eq("active", True)
             .limit(1)

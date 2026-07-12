@@ -101,6 +101,7 @@ const PRO_ANNUAL_USD = 49.99;
 const DISPLAY_MONTHLY_PRICE = "$9.99";
 const DISPLAY_ANNUAL_PRICE = "$49.99";
 const STICKY_FOOTER_SCROLL_PAD = 196;
+const DEFAULT_STICKY_FOOTER_HEIGHT = 168;
 
 function formatMoney(amount: number, currencyCode: string): string {
   try {
@@ -144,6 +145,8 @@ function creatorCodeMessage(reason: string | null): string {
       return "That creator code has expired.";
     case "not_configured":
       return "Creator code discounts are not active right now.";
+    case "already_used":
+      return "You've already used a creator code on this account.";
     case "unknown":
       return "That creator code was not found.";
     default:
@@ -175,7 +178,6 @@ export function PaywallScreen({
   const topInset = useScreenTopInset(Platform.OS === "ios" ? 4 : 8);
   const handleBack = onBack ?? onBackToOnboarding;
   const handleContinueFreePress = onContinueFree ?? onBackToOnboarding;
-  const showTopBar = Boolean(handleBack);
   const showContinueFree = Boolean(handleContinueFreePress);
   const proPitch = useMemo(() => {
     const base = getProPitch(reasonKey ?? "generic");
@@ -190,6 +192,9 @@ export function PaywallScreen({
   }, [reason, reasonKey]);
 
   const [selectedPlan, setSelectedPlan] = useState<PlanKey>("annual");
+  const [stickyFooterHeight, setStickyFooterHeight] = useState(
+    DEFAULT_STICKY_FOOTER_HEIGHT,
+  );
   const [purchasingId, setPurchasingId] = useState<string | null>(null);
   const [unlockSuccessKind, setUnlockSuccessKind] =
     useState<UnlockSuccessKind | null>(null);
@@ -575,7 +580,7 @@ export function PaywallScreen({
 
   return (
     <View style={[styles.page, pageStyle]}>
-      {showTopBar ? (
+      {handleBack ? (
         <View
           style={[
             styles.topBar,
@@ -594,21 +599,43 @@ export function PaywallScreen({
           >
             <Ionicons color={theme.colors.textPrimary} name="chevron-back" size={24} />
           </Pressable>
-          <Text style={styles.topBarTitle}>Fitfo Pro</Text>
-          <View style={styles.topBarSpacer} />
         </View>
       ) : null}
 
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: STICKY_FOOTER_SCROLL_PAD + footerGap },
+          {
+            paddingTop: handleBack ? 4 : topInset + 8,
+            paddingBottom: Math.max(
+              STICKY_FOOTER_SCROLL_PAD,
+              stickyFooterHeight + footerGap + 16,
+            ),
+          },
         ]}
         keyboardShouldPersistTaps="handled"
+        nestedScrollEnabled
         showsVerticalScrollIndicator={false}
         style={styles.scroll}
       >
-      
+      <View style={styles.paywallHero}>
+        <View style={styles.heroIcon}>
+          <Image
+            accessibilityIgnoresInvertColors
+            resizeMode="contain"
+            source={require("../../assets/vector-no-bg.png")}
+            style={styles.logo}
+          />
+        </View>
+        <View style={styles.paywallHeroTitleRow}>
+          <Text style={styles.paywallHeroTitle} translate={false}>
+            FitFo{" "}
+          </Text>
+          <Text style={styles.paywallHeroPro} translate={false}>
+            Pro
+          </Text>
+        </View>
+      </View>
 
       <View style={styles.creatorCodeBlock}>
         <View style={styles.creatorCodeHeader}>
@@ -880,6 +907,12 @@ export function PaywallScreen({
       </ScrollView>
 
       <View
+        onLayout={(event) => {
+          const nextHeight = Math.ceil(event.nativeEvent.layout.height);
+          if (nextHeight > 0 && nextHeight !== stickyFooterHeight) {
+            setStickyFooterHeight(nextHeight);
+          }
+        }}
         pointerEvents="box-none"
         style={[styles.stickyFooter, { paddingBottom: footerGap + 8 }]}
       >
@@ -954,15 +987,17 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     page: {
       backgroundColor: theme.colors.background,
       flex: 1,
+      minHeight: 0,
     },
     scroll: {
       flex: 1,
+      flexGrow: 1,
       flexShrink: 1,
+      minHeight: 0,
     },
     scrollContent: {
       gap: 12,
       paddingHorizontal: 22,
-      paddingTop: 10,
     },
     stickyFooter: {
       backgroundColor: theme.colors.background,
@@ -981,13 +1016,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingBottom: 2,
     },
     topBar: {
-      alignItems: "center",
+      alignItems: "flex-start",
       backgroundColor: theme.colors.background,
       elevation: 8,
       flexDirection: "row",
       flexShrink: 0,
-      justifyContent: "space-between",
-      paddingBottom: 4,
+      paddingBottom: 0,
       paddingHorizontal: 8,
       zIndex: 2,
     },
@@ -1000,14 +1034,32 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     backButtonPressed: {
       opacity: 0.7,
     },
-    topBarTitle: {
-      color: theme.colors.textPrimary,
-      fontSize: 15,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+    paywallHero: {
+      alignItems: "center",
+      gap: 10,
+      paddingBottom: 6,
+      paddingTop: 2,
     },
-    topBarSpacer: {
-      width: 44,
+    paywallHeroTitleRow: {
+      alignItems: "baseline",
+      flexDirection: "row",
+      justifyContent: "center",
+    },
+    paywallHeroTitle: {
+      color: theme.colors.textPrimary,
+      fontFamily: "Satoshi-Bold",
+      fontSize: 36,
+      fontWeight: "800",
+      letterSpacing: -1.4,
+      lineHeight: 40,
+    },
+    paywallHeroPro: {
+      color: theme.colors.primary,
+      fontFamily: "Satoshi-Bold",
+      fontSize: 36,
+      fontWeight: "800",
+      letterSpacing: -1.4,
+      lineHeight: 40,
     },
     closeButton: {
       width: 32,
@@ -1030,14 +1082,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingTop: 0,
     },
     heroIcon: {
-      width: 64,
-      height: 56,
+      width: 72,
+      height: 64,
       alignItems: "center",
       justifyContent: "center",
     },
     logo: {
-      width: 40,
-      height: 40,
+      width: 48,
+      height: 48,
     },
     eyebrow: {
       color: theme.colors.primary,

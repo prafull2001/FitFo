@@ -19,7 +19,7 @@ export type InactiveClientSnapshot = {
 
 export const INACTIVE_HEADLINE = "Clients slipping on workouts";
 export const INACTIVE_NOTE =
-  "FitFo drafts a personal nudge for each client. Review it, edit if you want, then tap Send — nothing goes out automatically.";
+  "Personal nudges drafted for you — review, edit, and send.";
 
 const MS_DAY = 86400000;
 const NEW_CLIENT_GRACE_DAYS = 5;

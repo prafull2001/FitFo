@@ -93,7 +93,7 @@ describe("planCardState", () => {
   it("is building while the delivery is queued or generating without a program", () => {
     expect(
       planCardState({ status: "queued", kind: "initial", deliver_at: "2026-06-25T18:00:00Z" }, null, null),
-    ).toEqual({ kind: "building", revision: false, expectedAt: null });
+    ).toEqual({ kind: "building", revision: false, expectedAt: "2026-06-25T18:00:00Z" });
     expect(planCardState({ status: "generating", kind: "revision" }, null, null)).toMatchObject({
       kind: "building",
       revision: true,
@@ -103,7 +103,7 @@ describe("planCardState", () => {
   it("is building without a timer while pending coach review", () => {
     expect(
       planCardState({ status: "pending_review", kind: "revision", deliver_at: "2026-06-25T18:00:00Z" }, null, null),
-    ).toEqual({ kind: "building", revision: true, expectedAt: null });
+    ).toEqual({ kind: "building", revision: true, expectedAt: "2026-06-25T18:00:00Z" });
   });
 
   it("is building during intake even if a stale program row exists", () => {
@@ -127,6 +127,20 @@ describe("planCardState", () => {
         [],
       ),
     ).toMatchObject({ kind: "ready", nutritionReady: false });
+  });
+
+  it("is building when delivery is ready but nothing is trainable yet", () => {
+    const shell: CoachingProgram = {
+      id: "p1",
+      name: "Starter",
+      status: "active",
+      weeks: [{ label: "Week 0", status: "locked", workouts: [] }],
+    };
+    expect(planCardState({ status: "ready" }, null, null)).toMatchObject({
+      kind: "building",
+      revision: false,
+    });
+    expect(planCardState({ status: "ready" }, shell, 1)).toMatchObject({ kind: "building" });
   });
 
   it("is ready with program progress once delivered", () => {

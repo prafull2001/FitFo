@@ -15,9 +15,9 @@ import {
 import { CompanyCostsSection } from "@/components/admin/CompanyCostsSection";
 import { AdminPageHeader, ADMIN_PAGE_MAIN_WIDE_CLASS } from "@/components/admin/AdminPageHeader";
 import { canLaunchSms, launchSmsHref } from "@/lib/coaching2on1Launch";
-import { resolveLaunchAccessCode } from "@/lib/coachingApi";
 
 const API = "/api/admin/business";
+const CONTACTED_LEADS_STORAGE_KEY = "fitfo-admin-business-leads-contacted";
 
 interface BusinessTotals {
   gmv_cents: number;
@@ -461,30 +461,34 @@ function firstName(name: string | null | undefined): string {
   return (name || "").trim().split(/\s+/)[0] || "";
 }
 
-function onboardingSmsMessage(name: string | null | undefined, accessCode: string): string {
-  const first = firstName(name) || "there";
-  return (
-    `Hey ${first},\n\n` +
-    `The app is back up on the App Store and working. You are ready to be onboarded in to the coaching community.\n\n` +
-    `your Fitfo coaching access code:\n${accessCode}\n\n` +
-    `download the fitfo app, create your account, and enter that code to join jacob & nuno.\n\n` +
-    `if you have questions, you can message me here (9145225446) or email support@fitfo.app`
-  );
+function leadStorageKey(lead: BusinessLead): string {
+  return `${lead.kind}:${lead.id}`;
 }
 
-function coachAccessSmsMessage(
-  name: string | null | undefined,
-  coachName: string | null | undefined,
-  accessCode: string,
-): string {
+function loadContactedLeadKeys(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = window.localStorage.getItem(CONTACTED_LEADS_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw) as unknown;
+    return new Set(Array.isArray(parsed) ? parsed.filter((v) => typeof v === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveContactedLeadKeys(keys: Set<string>): void {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(CONTACTED_LEADS_STORAGE_KEY, JSON.stringify([...keys]));
+}
+
+function businessLeadOutreachSmsMessage(name: string | null | undefined): string {
   const first = firstName(name) || "there";
-  const label = coachName?.trim() || "your coach";
   return (
-    `Hey ${first},\n\n` +
-    `You're ready to join ${label}'s coaching community on FitFo.\n\n` +
-    `your access code:\n${accessCode}\n\n` +
-    `download the fitfo app, create your account, and enter that code on the coaching community page.\n\n` +
-    `if you have questions, reply here or email support@fitfo.app`
+    `yo ${first} its jacob. saw your interested in coaching, we have 80 guys already in going crazy, you wanna join?\n\n` +
+    `me and nuno are running this together so that means two coaches who help with plans and stuff.\n\n` +
+    `keeping the group pretty small fn so i can actually help out. if you've been looking for a solid routine and want to lock in and join the community let me know or just go to https://fitfo.app/coaching/jacob-and-nuno\n\n` +
+    `just text back here or email me at jacob@fitfo.app for any questions. Let's get jacked.`
   );
 }
 
@@ -509,26 +513,7 @@ async function openLeadSms(
   event.preventDefault();
   if (!canLaunchSms(lead.phone)) return;
 
-  let accessCode: string;
-  try {
-    accessCode = await resolveLaunchAccessCode({
-      leadId: lead.id,
-      phone: lead.phone,
-      coachId: lead.coach_id,
-      auth: "admin",
-      adminChannel: "business",
-    });
-  } catch (err) {
-    onError(err instanceof Error ? err.message : "Could not get access code");
-    return;
-  }
-
-  const body =
-    lead.kind === "2on1"
-      ? onboardingSmsMessage(lead.name, accessCode)
-      : coachAccessSmsMessage(lead.name, lead.coach_name, accessCode);
-  const noticeDetail = `access code ${accessCode}`;
-
+  const body = businessLeadOutreachSmsMessage(lead.name);
   const href = launchSmsHref(lead.phone, lead.name, body);
   if (!href) {
     onError("No valid phone number");
@@ -539,8 +524,8 @@ async function openLeadSms(
   window.location.href = href;
   onNotice(
     copied
-      ? `Message copied (${noticeDetail}). Paste into Messages if it didn't fill automatically.`
-      : `Messages opened. Paste the text with ${noticeDetail} if needed.`,
+      ? "Outreach text copied. Paste into Messages if it didn't fill automatically."
+      : "Messages opened. Paste the outreach text if needed.",
   );
 }
 
@@ -556,6 +541,24 @@ export default function AdminBusinessPage() {
   const [txnSearch, setTxnSearch] = useState("");
   const [textNotice, setTextNotice] = useState<string | null>(null);
   const [textError, setTextError] = useState<string | null>(null);
+  const [contactedLeadKeys, setContactedLeadKeys] = useState<Set<string>>(() => new Set());
+
+  useEffect(() => {
+    setContactedLeadKeys(loadContactedLeadKeys());
+  }, []);
+
+  const toggleLeadContacted = useCallback((key: string) => {
+    setContactedLeadKeys((current) => {
+      const next = new Set(current);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      saveContactedLeadKeys(next);
+      return next;
+    });
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -1262,6 +1265,9 @@ export default function AdminBusinessPage() {
           <table className="w-full min-w-[1200px] text-left text-sm">
             <thead>
               <tr className="border-b border-border-soft text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                <th className="w-12 px-3 py-3 text-center" title="Mark when you've emailed or texted">
+                  ✓
+                </th>
                 <th className="px-5 py-3">Lead</th>
                 <th className="px-5 py-3">Offer / creator</th>
                 <th className="px-5 py-3">Stage</th>
@@ -1275,13 +1281,13 @@ export default function AdminBusinessPage() {
             <tbody>
               {loading && !data ? (
                 <tr>
-                  <td colSpan={8} className="px-5 py-12 text-center text-text-muted">
+                  <td colSpan={9} className="px-5 py-12 text-center text-text-muted">
                     Loading…
                   </td>
                 </tr>
               ) : visibleLeads.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-5 py-12 text-center text-text-muted">
+                  <td colSpan={9} className="px-5 py-12 text-center text-text-muted">
                     No leads match.
                   </td>
                 </tr>
@@ -1291,12 +1297,23 @@ export default function AdminBusinessPage() {
                     label: lead.close_stage,
                   };
                   const lastActivity = leadLastActivity(lead);
+                  const storageKey = leadStorageKey(lead);
+                  const contacted = contactedLeadKeys.has(storageKey);
 
                   return (
                     <tr
                       key={`${lead.kind}-${lead.id}`}
-                      className="border-b border-border-soft/60 last:border-0"
+                      className={`border-b border-border-soft/60 last:border-0 ${contacted ? "opacity-60" : ""}`}
                     >
+                      <td className="px-3 py-3 text-center">
+                        <input
+                          aria-label={`Mark ${leadLabel(lead)} as contacted`}
+                          checked={contacted}
+                          className="h-4 w-4 cursor-pointer accent-[#ff6f22]"
+                          onChange={() => toggleLeadContacted(storageKey)}
+                          type="checkbox"
+                        />
+                      </td>
                       <td className="px-5 py-3">
                         <p className="font-medium text-text-primary">{leadLabel(lead)}</p>
                         {lead.phone ? (
@@ -1356,11 +1373,7 @@ export default function AdminBusinessPage() {
                               );
                             }}
                             className="inline-flex rounded-md border border-border-soft px-3 py-1 text-xs font-medium text-text-secondary hover:border-border hover:text-text-primary"
-                            title={
-                              lead.kind === "2on1"
-                                ? "Open Messages with a fresh Jacob & Nuno access code"
-                                : "Open Messages with a fresh coach access code (e.g. JW-XXXXXX)"
-                            }
+                            title="Open Messages with Jacob's coaching outreach text"
                           >
                             Text
                           </button>

@@ -481,6 +481,7 @@ import {
 // Push `data.kind` for "a coach is live now" (server: coaching_notifications.notify_live_started).
 const COACHING_LIVE_NOTIFICATION_KIND = "coaching-live";
 import { isCoachingChatMuted, syncCoachingChatMutesFromServer } from "./src/lib/coachingChatMute";
+import { formatCoachDisplayName } from "./src/lib/coachingCommunityDisplay";
 import { ProgressChartsScreen } from "./src/screens/ProgressChartsScreen";
 import { CustomProgramScreen } from "./src/screens/CustomProgramScreen";
 import { HubQuickAccessModal } from "./src/components/HubQuickAccessModal";
@@ -561,7 +562,7 @@ interface ScheduleAgainTarget {
   scheduledWorkoutId?: string | null;
   initialScheduledFor?: string | null;
   initialScheduledTimeMinutes?: number | null;
-  mode?: "schedule" | "reschedule";
+  mode?: "schedule" | "reschedule" | "repeat";
 }
 
 const HUB_SCHEDULE_TARGET_ID = HUB_SCHEDULE_PLACEHOLDER_ID;
@@ -1268,6 +1269,36 @@ export default function App() {
   );
   const hasCoachingHub = resolvedCoachingHubEntitlements.length > 0;
   const hasMemberCommunity = (coachingHubPayload?.communities?.length ?? 0) > 0;
+  const isHubCommunityMember =
+    Boolean(coachingMe?.linked) || hasCoachingHub || hasMemberCommunity;
+  const hubMessageCoach = useMemo(() => {
+    if (!isHubCommunityMember) {
+      return null;
+    }
+    const hubCoach =
+      coachingMe?.coach ??
+      (resolvedCoachingHubEntitlements[0]?.coach
+        ? {
+            id: resolvedCoachingHubEntitlements[0].coach.id,
+            name: resolvedCoachingHubEntitlements[0].coach.name,
+            handle: resolvedCoachingHubEntitlements[0].coach.handle,
+            photo_url: resolvedCoachingHubEntitlements[0].coach.avatarUrl,
+            brand_name: resolvedCoachingHubEntitlements[0].coach.brandName,
+          }
+        : null);
+    if (!hubCoach?.id) {
+      return null;
+    }
+    return {
+      coachId: hubCoach.id,
+      coachName: formatCoachDisplayName({
+        coachName: hubCoach.name,
+        brandName: hubCoach.brand_name,
+        handle: hubCoach.handle,
+      }),
+      coachPhotoUrl: hubCoach.photo_url ?? null,
+    };
+  }, [coachingMe?.coach, isHubCommunityMember, resolvedCoachingHubEntitlements]);
   const needsCoachingIntake = Boolean(
     coachingMe?.client?.id && !coachingMe.client.intake_completed_at,
   );
@@ -2556,6 +2587,18 @@ export default function App() {
     setCoachingSection("hub");
     setPendingCoachingChat(parsed);
   }, []);
+
+  const openMessageCoachFromHub = useCallback(() => {
+    if (!hubMessageCoach) {
+      return;
+    }
+    setActiveTab("coaching");
+    setCoachingSection("hub");
+    setPendingCoachingChat({
+      coachId: hubMessageCoach.coachId,
+      kind: "direct",
+    });
+  }, [hubMessageCoach]);
 
   const openPublicLives = useCallback(() => {
     setShowPublicLives(true);
@@ -5037,6 +5080,7 @@ export default function App() {
         metaRight: meta.metaRight,
         badgeLabel: "Scheduled",
         savedWorkoutId: null,
+        mode: "repeat",
       });
     },
     [],
@@ -5140,6 +5184,7 @@ export default function App() {
         metaRight: meta.metaRight,
         badgeLabel: "Scheduled",
         savedWorkoutId: null,
+        mode: "repeat",
         initialScheduledFor: getTomorrowIsoDate(),
         initialScheduledTimeMinutes: DEFAULT_SCHEDULE_TIME_MINUTES,
       });
@@ -5873,6 +5918,10 @@ export default function App() {
   );
 
   const handleStartQuickWorkoutFromHub = useCallback(() => {
+    if (completedWorkouts.length === 0) {
+      setIsFirstWorkoutPromptVisible(true);
+      return;
+    }
     handleStartGeneratedTodayWorkout(
       buildActivationQuickWorkout(completedWorkouts),
     );
@@ -8443,10 +8492,9 @@ export default function App() {
             setIsEditingCompletedWorkout(false);
             setSelectedCompletedWorkout(null);
           }}
-          onOpenRecovery={() => setHubSubpage("recovery")}
           onEditWorkout={() => setIsEditingCompletedWorkout(true)}
-          onRepeatWorkout={() =>
-            handleReplayCompletedWorkoutWithPreview(selectedCompletedWorkout)
+          onScheduleAgain={() =>
+            handleRequestScheduleAgainForCompleted(selectedCompletedWorkout)
           }
           onDeleteWorkout={() =>
             handleDeleteCompletedWorkoutRecord(selectedCompletedWorkout)
@@ -8657,6 +8705,15 @@ export default function App() {
           }
           accessToken={accessToken}
           onOpenPublicLives={openPublicLives}
+          messageCoach={
+            hubMessageCoach
+              ? {
+                  coachName: hubMessageCoach.coachName,
+                  coachPhotoUrl: hubMessageCoach.coachPhotoUrl,
+                  onPress: openMessageCoachFromHub,
+                }
+              : null
+          }
           onOpenLeaderboard={() => setHubSubpage("leaderboard")}
           userId={currentUser?.id ?? null}
         />

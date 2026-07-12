@@ -7,11 +7,12 @@ import {
   Alert,
   Linking,
   Pressable,
-  ScrollView,
   StyleSheet,
   View,
 } from "react-native";
-import DraggableFlatList, {
+import {
+  NestableDraggableFlatList,
+  NestableScrollContainer,
   type RenderItemParams,
 } from "react-native-draggable-flatlist";
 import { Text } from "../components/LocalizedText";
@@ -541,11 +542,11 @@ export function SavedWorkoutDetailScreen({
 
   return (
     <>
-    <ScrollView
+    <NestableScrollContainer
       style={styles.container}
       contentContainerStyle={[styles.content, { paddingTop: topInset }]}
       showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="never"
+      keyboardShouldPersistTaps="handled"
       keyboardDismissMode="interactive"
       onScrollBeginDrag={dismissActiveInlineEditor}
     >
@@ -966,14 +967,13 @@ export function SavedWorkoutDetailScreen({
                     )
                   ) : null}
                   {canEdit ? (
-                    <DraggableFlatList
+                    <NestableDraggableFlatList
                       data={exercises}
                       keyExtractor={(item, index) =>
                         `${blockIndex}-${index}-${item.name}`
                       }
                       scrollEnabled={false}
-                      nestedScrollEnabled
-                      activationDistance={8}
+                      activationDistance={12}
                       contentContainerStyle={styles.draggableExerciseList}
                       onDragBegin={() => dismissActiveInlineEditor()}
                       onDragEnd={({ data, from, to }) => {
@@ -1286,7 +1286,7 @@ export function SavedWorkoutDetailScreen({
         ) : null}
       </View>
 
-    </ScrollView>
+    </NestableScrollContainer>
 
       <ExercisePickerSheet
         visible={isExercisePickerVisible}

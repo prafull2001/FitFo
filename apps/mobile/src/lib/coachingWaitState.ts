@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-import { countGeneratedWeeks } from "./coachingProgramPlan";
+import { hasTrainableCoachingProgram } from "./coachingProgramPlan";
 import type { CoachingPlanDelivery, CoachingProgram } from "../types";
 
 const DISMISS_KEY_PREFIX = "@fitfo:coaching-wait-modal-dismissed:v1:";
@@ -49,11 +49,7 @@ export function isWaitingForCoachDelivery(args: {
     return true;
   }
 
-  if (program && countGeneratedWeeks(program.weeks) === 0) {
-    return true;
-  }
-
-  if (!program && (!planDelivery || planDelivery.status !== "ready")) {
+  if (!hasTrainableCoachingProgram(program)) {
     return true;
   }
 

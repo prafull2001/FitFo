@@ -125,13 +125,13 @@ function stretchTips(muscles: RecoveryMuscle[], focus: string): PostWorkoutRecov
         id: "stretch-legs-quad",
         category: "stretch",
         title: "Unwind your legs",
-        body: "Hold a quad stretch and a hamstring hinge for 30–45s each side. Light walking helps flush the legs too.",
+        body: "Hold a quad stretch and a hamstring hinge for 30 to 45 seconds each side. Light walking helps too.",
       },
       {
         id: "stretch-legs-hips",
         category: "mobility",
         title: "Open the hips",
-        body: "Try 90/90 hip switches or a couch stretch for 60s per side — great after squats and lunges.",
+        body: "Try 90/90 hip switches or a couch stretch for 60 seconds per side.",
       },
     ];
   }
@@ -142,7 +142,7 @@ function stretchTips(muscles: RecoveryMuscle[], focus: string): PostWorkoutRecov
         id: "stretch-pull-lats",
         category: "stretch",
         title: "Decompress your back",
-        body: "Hang from a bar for 20–30s or do a gentle lat stretch — it takes tension off rows and pull-ups.",
+        body: "Hang from a bar for 20 to 30 seconds or do a gentle lat stretch.",
       },
       {
         id: "stretch-pull-chest",
@@ -159,13 +159,13 @@ function stretchTips(muscles: RecoveryMuscle[], focus: string): PostWorkoutRecov
         id: "stretch-push-pecs",
         category: "stretch",
         title: "Open the chest",
-        body: "Doorway stretch, 30s per side. Push days tighten the front of the shoulders — this keeps you moving well.",
+        body: "Doorway stretch, 30 seconds per side.",
       },
       {
         id: "stretch-push-triceps",
         category: "mobility",
         title: "Loosen pressing muscles",
-        body: "Overhead triceps stretch + slow shoulder circles for 60s help pressing muscles recover faster.",
+        body: "Overhead triceps stretch and slow shoulder circles for 60 seconds.",
       },
     ];
   }
@@ -175,7 +175,7 @@ function stretchTips(muscles: RecoveryMuscle[], focus: string): PostWorkoutRecov
       id: "stretch-general",
       category: "stretch",
       title: "Cool down for 5 minutes",
-      body: `Light stretching for the muscles you trained in ${focus.toLowerCase()} — hold each stretch 30s, no bouncing.`,
+      body: `Light stretching for the muscles you trained in ${focus.toLowerCase()}. Hold each stretch 30 seconds without bouncing.`,
     },
   ];
 }
@@ -188,8 +188,8 @@ function nutritionTips(durationSec: number, focus: string): PostWorkoutRecoveryT
       category: "nutrition",
       title: "Refuel with protein",
       body: longSession
-        ? "Aim for 30–45g protein in the next 2 hours — chicken, Greek yogurt, or a shake all work."
-        : "Aim for 20–35g protein in the next 2 hours to support the work you just did.",
+        ? "Get 30 to 45g protein in the next 2 hours."
+        : "Get 20 to 35g protein in the next 2 hours.",
     },
     {
       id: "nutrition-carbs",
@@ -197,8 +197,8 @@ function nutritionTips(durationSec: number, focus: string): PostWorkoutRecoveryT
       title: "Add smart carbs",
       body:
         focus.includes("Leg") || focus.includes("Lower")
-          ? "Pair protein with carbs (rice, fruit, oats) — leg days burn through glycogen."
-          : "A banana, rice, or toast with your protein helps replenish what you burned.",
+          ? "Pair protein with carbs like rice, fruit, or oats."
+          : "Add a banana, rice, or toast with your protein.",
     },
   ];
 }
@@ -210,8 +210,8 @@ function hydrateTip(durationSec: number): PostWorkoutRecoveryTip {
     category: "hydrate",
     title: "Rehydrate now",
     body: longSession
-      ? "Drink 20–32 oz of water over the next hour. Add electrolytes if you were sweating hard."
-      : "Drink 16–24 oz of water in the next hour — even a short session still needs fluids.",
+      ? "Drink 20 to 32 oz of water in the next hour."
+      : "Drink 16 to 24 oz of water in the next hour.",
   };
 }
 
@@ -222,8 +222,8 @@ function sleepTip(durationSec: number): PostWorkoutRecoveryTip {
     category: "sleep",
     title: "Protect tonight's sleep",
     body: hardSession
-      ? "Most recovery happens asleep. Try to get 7–9 hours tonight — that's when the real gains settle in."
-      : "Keep your bedtime consistent tonight. Sleep is when your body rebuilds from training stress.",
+      ? "Aim for 7 to 9 hours of sleep tonight."
+      : "Keep your bedtime consistent tonight.",
   };
 }
 
@@ -379,8 +379,8 @@ function goalRecoveryTips(
       title: "Feed the muscle you trained",
       body:
         experience === "beginner"
-          ? "Aim for 25–35g protein within 2 hours, then another protein-rich meal before bed."
-          : "Hit 30–45g protein post-session and keep total daily protein high on training days.",
+          ? "Aim for 25 to 35g protein within 2 hours, then another protein-rich meal before bed."
+          : "Hit 30 to 45g protein post-session and keep daily protein high on training days.",
     });
   }
 
@@ -390,7 +390,7 @@ function goalRecoveryTips(
       category: "hydrate",
       title: "Hydrate without over-restricting",
       body:
-        "Drink water steadily after training. Recovery still needs fuel — pair protein with fruit or whole grains.",
+        "Drink water steadily after training. Pair protein with fruit or whole grains.",
     });
   }
 
@@ -409,7 +409,7 @@ function goalRecoveryTips(
       id: "goal-cardio-mobility",
       category: "mobility",
       title: "Flush the legs and hips",
-      body: "5–10 minutes of easy walking plus ankle and hip mobility helps cardio-heavy weeks recover faster.",
+      body: "5 to 10 minutes of easy walking plus ankle and hip mobility helps cardio-heavy weeks recover faster.",
     });
   }
 
@@ -510,7 +510,7 @@ function historyRecoveryInsights(
     insights.push({
       id: "history-frequency",
       title: `${workoutsThisWeek} sessions this week`,
-      body: "High weekly volume — prioritize protein, sleep, and at least one easy recovery block.",
+      body: "High weekly volume. Prioritize protein, sleep, and at least one easy recovery block.",
     });
   }
 
@@ -557,8 +557,8 @@ export function buildPersonalizedRecoveryPlan(
       title: "Tonight sets up tomorrow",
       body:
         onboarding?.experience_level === "advanced"
-          ? "Advanced training needs advanced recovery. Protect 7–9 hours and keep alcohol/light late meals low tonight."
-          : "Aim for 7–9 hours of sleep. Most adaptation happens after you leave the gym.",
+          ? "Advanced training needs advanced recovery. Protect 7 to 9 hours and keep late meals light tonight."
+          : "Aim for 7 to 9 hours of sleep. Most adaptation happens after you leave the gym.",
     },
   ]).slice(0, 6);
 

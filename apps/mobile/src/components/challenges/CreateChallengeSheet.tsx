@@ -194,9 +194,9 @@ export function CreateChallengeSheet({
   };
 
   return (
-    <>
     <Modal animationType="slide" onRequestClose={onDismiss} transparent visible={visible}>
-      <View style={styles.backdrop}>
+      <View style={styles.modalRoot}>
+        <View style={styles.backdrop}>
         <Pressable accessibilityRole="button" onPress={onDismiss} style={styles.backdropTap} />
         <View style={styles.sheet}>
           <View style={styles.handle} />
@@ -426,21 +426,23 @@ export function CreateChallengeSheet({
             </Pressable>
           </ScrollView>
         </View>
+        </View>
+        <ChallengeExercisePickerSheet
+          embedded
+          excludeNames={exercises}
+          onDismiss={() => setPickerVisible(false)}
+          onSelect={addExercise}
+          themeMode={themeMode}
+          visible={pickerVisible}
+        />
       </View>
     </Modal>
-    <ChallengeExercisePickerSheet
-      excludeNames={exercises}
-      onDismiss={() => setPickerVisible(false)}
-      onSelect={addExercise}
-      themeMode={themeMode}
-      visible={pickerVisible}
-    />
-    </>
   );
 }
 
 const createStyles = (theme: ReturnType<typeof getTheme>, bottomInset: number) =>
   StyleSheet.create({
+    modalRoot: { flex: 1 },
     backdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.55)" },
     backdropTap: { flex: 1 },
     sheet: {

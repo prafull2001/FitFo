@@ -393,7 +393,7 @@ function buildScreens(coachFirst: string): Screen[] {
     },
     { id: "trainingDays", kind: "days", title: "Which days are yours?", sub: "Tap the days you can reliably train." },
     { id: "sessionLength", kind: "choice", field: "sessionLength", title: "How long is a session?", choices: SESSION_LENGTH },
-    { id: "currentSplit", kind: "choice", field: "currentSplit", title: "What split are you running now?", choices: TRAINING_SPLIT },
+    { id: "currentSplit", kind: "multi", field: "currentSplits", title: "What splits do you rotate between?", sub: "Pick all that apply — e.g. Arnold + Upper/Lower", choices: TRAINING_SPLIT, max: 3 },
     {
       id: "keepCurrentSplit",
       kind: "choice",
@@ -607,6 +607,11 @@ function mapSubmissionToForm(submission: CoachingIntakeSubmission): IntakeFormPr
     sessionLength:
       String(extra.session_length ?? "") || minutesToSessionLength(submission.time_per_session),
     currentSplit: String(extra.current_split ?? ""),
+    currentSplits: Array.isArray(extra.current_splits)
+      ? extra.current_splits.map(String).filter(Boolean)
+      : extra.current_split
+        ? [String(extra.current_split)]
+        : [],
     keepCurrentSplit: String(extra.keep_current_split ?? ""),
     customSplitNotes: String(extra.custom_split_notes ?? ""),
     equipment: submission.equipment ?? [],
@@ -982,7 +987,8 @@ export function CoachingIntakeCard({
           intensity_comfort: form.intensityComfort || undefined,
           days_per_week: form.daysPerWeek || undefined,
           session_length: form.sessionLength || undefined,
-          current_split: form.currentSplit || undefined,
+          current_split: form.currentSplits[0] || form.currentSplit || undefined,
+          current_splits: form.currentSplits.length ? form.currentSplits : undefined,
           keep_current_split: form.keepCurrentSplit || undefined,
           custom_split_notes: intakeText(form.customSplitNotes) || undefined,
           avoid_exercises: form.exercisesToAvoid.length ? form.exercisesToAvoid : undefined,

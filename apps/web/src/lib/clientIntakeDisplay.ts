@@ -21,6 +21,43 @@ const EXPERIENCE_LABELS: Record<string, string> = {
   returning_after_layoff: "Returning after a break",
 };
 
+export const NUTRITION_SUPPORT_LABELS: Record<string, string> = {
+  no_nutrition_guidance: "No nutrition guidance",
+  nutrition_plan: "Meal plan + macros",
+  macros_only: "Macros only",
+  macro_targets: "Macro targets",
+  general_guidance: "General guidance",
+  full_nutrition_coaching: "Full nutrition coaching",
+};
+
+export const TRAINING_SPLIT_LABELS: Record<string, string> = {
+  ppl: "Push / pull / legs",
+  upper_lower: "Upper / lower",
+  bro_split: "Bro split",
+  full_body: "Full body",
+  five_three_one: "5/3/1",
+  arnold_split: "Arnold split",
+  custom: "Custom split",
+};
+
+export const PAIN_FLAG_LABELS: Record<string, string> = {
+  shoulder: "Shoulder",
+  elbow: "Elbow",
+  wrist: "Wrist",
+  lower_back: "Lower back",
+  hip: "Hip",
+  knee: "Knee",
+  ankle: "Ankle",
+  neck: "Neck",
+};
+
+const SESSION_LENGTH_LABELS: Record<string, string> = {
+  under_45: "Under 45 min",
+  fortyfive_to_60: "45–60 min",
+  sixty_to_75: "60–75 min",
+  seventyfive_to_90: "75–90 min",
+};
+
 const EQUIPMENT_LABELS: Record<string, string> = {
   full_commercial_gym: "Full commercial gym",
   barbell: "Barbell",
@@ -66,6 +103,56 @@ export type ClientIntakeSummary = {
 
 function prettify(value: string): string {
   return value.replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+export function formatIntakeChoice(
+  map: Record<string, string>,
+  value: string | null | undefined,
+): string | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+  return map[lower] ?? map[trimmed] ?? prettify(trimmed);
+}
+
+export function formatIntakeGoal(value: string | null | undefined): string | null {
+  return formatIntakeChoice(INTAKE_GOAL_LABELS, value);
+}
+
+export function formatIntakeExperience(value: string | null | undefined): string | null {
+  return formatIntakeChoice(EXPERIENCE_LABELS, value);
+}
+
+export function formatIntakeNutritionSupport(value: string | null | undefined): string | null {
+  return formatIntakeChoice(NUTRITION_SUPPORT_LABELS, value);
+}
+
+export function formatIntakeEquipment(value: string): string {
+  return formatIntakeChoice(EQUIPMENT_LABELS, value) ?? prettify(value);
+}
+
+export function formatIntakeTrainingDay(value: string): string {
+  return formatIntakeChoice(DAY_LABELS, value) ?? prettify(value);
+}
+
+export function formatIntakeSessionLength(value: string | number | null | undefined): string | null {
+  if (value == null || value === "") return null;
+  const text = String(value).trim();
+  if (/^\d+$/.test(text)) {
+    const n = Number(text);
+    if (Number.isFinite(n) && n > 0) return `${Math.round(n)} min`;
+  }
+  return formatIntakeChoice(SESSION_LENGTH_LABELS, text);
+}
+
+export function formatIntakeDaysPerWeek(value: string | number | null | undefined): string | null {
+  if (value == null || value === "") return null;
+  const n = Number(value);
+  if (Number.isFinite(n) && n > 0) {
+    return n === 1 ? "1 day / week" : `${Math.round(n)} days / week`;
+  }
+  return prettify(String(value));
 }
 
 function labelFrom(map: Record<string, string>, value: string | null | undefined): string | null {
@@ -130,7 +217,9 @@ function injuriesLimitations(intake: ClientIntakeResponse | null | undefined): s
   const parts: string[] = [];
   const painFlags = listValues(extra.pain_flags as string[] | undefined).filter((f) => f !== "none");
   if (painFlags.length) {
-    parts.push(`Pain: ${painFlags.map((f) => prettify(f)).join(", ")}`);
+    parts.push(
+      `Pain: ${painFlags.map((f) => formatIntakeChoice(PAIN_FLAG_LABELS, f) ?? prettify(f)).join(", ")}`,
+    );
   }
   const avoid = listValues(extra.avoid_exercises as string[] | undefined).filter((f) => f !== "none");
   if (avoid.length) {
@@ -159,32 +248,21 @@ export function buildClientIntakeSummary(
 ): ClientIntakeSummary {
   const extra = extraDict(intake);
   const weakPoints = listValues(extra.weak_points as string[] | undefined);
-  const equipment = listValues(intake?.equipment).map(
-    (item) => EQUIPMENT_LABELS[item] ?? prettify(item),
-  );
+  const equipment = listValues(intake?.equipment).map(formatIntakeEquipment);
   const trainingDays = listValues(extra.training_days as string[] | undefined).map(
-    (day) => DAY_LABELS[day] ?? prettify(day),
+    formatIntakeTrainingDay,
   );
   const sessionKey =
     typeof extra.session_length === "string" ? extra.session_length : null;
   const sessionLength =
-    sessionKey === "under_45"
-      ? "Under 45 min"
-      : sessionKey === "fortyfive_to_60"
-        ? "45–60 min"
-        : sessionKey === "sixty_to_75"
-          ? "60–75 min"
-          : sessionKey === "seventyfive_to_90"
-            ? "75–90 min"
-            : intake?.time_per_session
-              ? `${intake.time_per_session} min`
-              : null;
+    formatIntakeSessionLength(sessionKey) ??
+    formatIntakeSessionLength(intake?.time_per_session ?? null);
 
   return {
     hasIntake: Boolean(intake),
     submittedAt: intake?.completed_at ?? null,
-    goal: labelFrom(INTAKE_GOAL_LABELS, intake?.primary_goal ?? null),
-    trainingExperience: labelFrom(EXPERIENCE_LABELS, intake?.experience_level ?? null),
+    goal: formatIntakeGoal(intake?.primary_goal ?? null),
+    trainingExperience: formatIntakeExperience(intake?.experience_level ?? null),
     daysPerWeek: daysPerWeek(intake ?? null),
     trainingDays: trainingDays.length ? trainingDays.join(", ") : null,
     injuriesLimitations: injuriesLimitations(intake ?? null),

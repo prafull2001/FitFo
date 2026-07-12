@@ -861,29 +861,14 @@ function NeedsAttentionCard({
   return (
     <View style={styles.needsCard}>
       <View style={styles.needsHeader}>
-        <View style={styles.summaryCopy}>
-          <Text style={styles.summaryTitle}>Recovery demand</Text>
-          <Text style={styles.summarySubtitle}>
-            From your logged training. Harder sessions need more recovery.
-          </Text>
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Change recovery status for demand muscles"
-          onPress={onOpenStatusModal}
-          style={({ pressed }) => [
-            styles.changeStatusHeaderButton,
-            pressed ? styles.changeStatusHeaderButtonPressed : null,
-          ]}
-        >
-          <Ionicons color={theme.colors.primary} name="options-outline" size={15} />
-          <Text style={styles.changeStatusHeaderText}>Change status</Text>
-        </Pressable>
+        <Text style={styles.summaryTitle}>Recovery demand</Text>
+        <Text style={styles.summarySubtitle}>Based on logged training.</Text>
       </View>
       <View style={styles.bars}>
         {states.map((state) => (
           <RecoveryBar
             key={state.muscle}
+            onPress={onOpenStatusModal}
             state={state}
             themeMode={themeMode}
           />
@@ -1047,9 +1032,11 @@ function ReadyToTrainCard({
 }
 
 function RecoveryBar({
+  onPress,
   state,
   themeMode,
 }: {
+  onPress: () => void;
   state: MuscleRecoveryState;
   themeMode: ThemeMode;
 }) {
@@ -1061,7 +1048,12 @@ function RecoveryBar({
   const barColor = recoveryColorForState(state);
 
   return (
-    <View style={styles.row}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Update recovery status for ${label}`}
+      onPress={onPress}
+      style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}
+    >
       <View style={styles.rowHeader}>
         <Text style={styles.muscle}>{label}</Text>
         <View style={styles.stagePill}>
@@ -1075,7 +1067,7 @@ function RecoveryBar({
       <View style={styles.track}>
         <View style={[styles.fill, { width: `${percent}%`, backgroundColor: barColor }]} />
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -1502,9 +1494,9 @@ const createRecoverySummaryStyles = (theme: ReturnType<typeof getTheme>) =>
     needsCard: {
       borderRadius: 24,
       backgroundColor: theme.colors.surface,
-      paddingVertical: 20,
+      paddingVertical: 16,
       paddingHorizontal: 18,
-      gap: 16,
+      gap: 12,
       borderWidth: 1,
       borderColor:
         theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
@@ -1522,10 +1514,6 @@ const createRecoverySummaryStyles = (theme: ReturnType<typeof getTheme>) =>
         theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
       ...theme.shadows.card,
     },
-    summaryCopy: {
-      flex: 1,
-      gap: 3,
-    },
     summaryTitle: {
       fontSize: 18,
       lineHeight: 22,
@@ -1534,42 +1522,18 @@ const createRecoverySummaryStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textPrimary,
     },
     summarySubtitle: {
+      marginTop: 2,
       fontSize: 13,
       lineHeight: 18,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
-      color: theme.colors.textSecondary,
+      color: theme.colors.textMuted,
     },
     needsHeader: {
-      flexDirection: "row",
-      alignItems: "flex-start",
-      justifyContent: "space-between",
-      gap: 12,
+      gap: 2,
     },
     bars: {
-      gap: 12,
-    },
-    changeStatusHeaderButton: {
-      minHeight: 36,
-      borderRadius: 999,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      backgroundColor: theme.colors.surfaceMuted,
-      paddingHorizontal: 12,
-      paddingVertical: 8,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-      flexShrink: 0,
-    },
-    changeStatusHeaderButtonPressed: {
-      opacity: 0.7,
-    },
-    changeStatusHeaderText: {
-      color: theme.colors.primary,
-      fontSize: 12,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+      gap: 10,
     },
     readyHeader: {
       flexDirection: "row",
@@ -1665,16 +1629,19 @@ const createRecoverySummaryStyles = (theme: ReturnType<typeof getTheme>) =>
 const createBarStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
     row: {
-      gap: 12,
-      paddingVertical: 16,
-      paddingHorizontal: 16,
-      borderRadius: 18,
+      gap: 10,
+      paddingVertical: 14,
+      paddingHorizontal: 14,
+      borderRadius: 16,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
       backgroundColor:
         theme.mode === "dark"
           ? theme.colors.surfaceMuted
           : theme.colors.background,
+    },
+    rowPressed: {
+      opacity: 0.72,
     },
     rowHeader: {
       flexDirection: "row",

@@ -1134,13 +1134,20 @@ async def request_llm_edit(user_prompt: str) -> dict:
     return obj
 
 
-def assemble_edited_weeks(raw_weeks: Any) -> tuple[list[dict], int]:
+def assemble_edited_weeks(
+    raw_weeks: Any, *, preserve_scheme: bool = False
+) -> tuple[list[dict], int]:
     """Validate an edited weeks payload into the safe canonical shape. Pure.
 
     Unlike ``assemble_program`` this does NOT enforce a target week/day count —
     edits should preserve whatever structure the coach + model produced. Returns
     ``(weeks, dropped)`` where ``dropped`` counts off-catalog exercises kept as
     plain text.
+
+    When ``preserve_scheme`` is True (used by photo/document import) the exercise
+    sets and reps are carried through exactly as written in the source instead of
+    being coerced into the house 2-sets-to-failure scheme, and notes are kept
+    verbatim. Catalog resolution (linking to ``exercise_id``) still runs.
     """
     if not isinstance(raw_weeks, list) or not raw_weeks:
         raise ProgramGenerationError("Edit returned no weeks")
@@ -1176,6 +1183,20 @@ def assemble_edited_weeks(raw_weeks: Any) -> tuple[list[dict], int]:
                 if key in seen:
                     continue
                 seen.add(key)
+                if preserve_scheme:
+                    # Import path: carry the source sets/reps/notes through as-is so
+                    # a coach's imported "3x12" stays "3x12" instead of being
+                    # rewritten to the house scheme.
+                    exercises.append(
+                        {
+                            "name": ex_name,
+                            "sets": str(_clamp_int(raw_ex.get("sets"), MIN_SETS, MAX_SETS, default_sets)),
+                            "reps": _clean_reps(raw_ex.get("reps")) if raw_ex.get("reps") not in (None, "") else str(default_reps),
+                            "notes": _clean_str(raw_ex.get("notes"), limit=400),
+                            **({"exercise_id": entry.id} if entry is not None else {}),
+                        }
+                    )
+                    continue
                 # Edits honor explicit coach set changes but still enforce the
                 # house rules: reps stay in the failure-protocol buckets (never over
                 # 10) and the note keeps the failure-inside-the-range guidance.
@@ -1418,6 +1439,250 @@ async def edit_program_with_instruction(
     diff = compute_weeks_diff(current, proposed)
     if not diff:
         warnings.append("No structural changes were detected — the instruction may not have applied.")
+
+    return ProgramEditResult(
+        proposed_weeks=proposed,
+        summary=summary,
+        diff=diff,
+        warnings=warnings,
+        model=str(llm_obj.get("_model")) if llm_obj.get("_model") else None,
+    )
+
+
+# ── Photo / document import layer (OCR'd plan text → structured program) ────────
+#
+# Takes the plain text an OCR pass extracted from a coach's uploaded plan photos
+# (or PDF) and structures it into the ``weeks`` shape the editor renders. Each
+# training day in the source becomes one workout; the coach's original sets/reps
+# are preserved (``preserve_scheme=True``) rather than rewritten to the house
+# scheme. Like the edit layer it is preview-only and re-resolves every exercise
+# against the catalog in deterministic Python. When an existing ``weeks`` payload
+# and/or an instruction is supplied the model merges the import into the current
+# program; otherwise the imported plan becomes a fresh one-week program.
+
+IMPORT_SYSTEM_PROMPT = (
+    "You are an elite strength & conditioning coach transcribing a training plan "
+    "that another app or coach produced into this platform's program format. You "
+    "are given the raw text extracted from the coach's uploaded plan (screenshots "
+    "or a document), and you convert it faithfully into structured JSON. Copy the "
+    "plan as written: keep each training day as its own workout in the order they "
+    "appear, keep every exercise, and keep the sets and reps EXACTLY as written in "
+    "the source (do not invent a set/rep scheme, do not force everything to 2 "
+    "sets). Match each exercise to the EXERCISE LIBRARY by id when you are "
+    "confident it is the same movement; if nothing in the library clearly matches, "
+    "keep the exercise's original written name and omit the id rather than "
+    "substituting a different exercise. Never invent exercises. Keep each "
+    "session's name exactly as written in the source (e.g. \"Anterior\", "
+    "\"Posterior\", \"Push\"). "
+    "FREQUENCY EXPANSION: if the client's available training days per week is "
+    "given and is GREATER than the number of distinct sessions in the source, "
+    "repeat the sessions in their original rotation order to fill the week (e.g. "
+    "an Anterior/Posterior plan for a client training 4 days/week becomes "
+    "Anterior, Posterior, Anterior, Posterior). Each repeated session keeps the "
+    "same name, exercises, sets, and reps as its original — do not vary them. Do "
+    "not expand when the client's frequency is unknown or already matches the "
+    "number of sessions. Return only valid JSON matching the schema. Do not "
+    "include markdown."
+)
+
+_IMPORT_SCHEMA_BLOCK = """\
+Return ONLY a JSON object with this exact shape (no markdown, no prose):
+{
+  "summary": string,            // 1-2 sentences describing what you imported
+  "warnings": [string],         // anything unclear/unreadable in the source. May be empty.
+  "weeks": [                    // the imported program
+    {
+      "week": number,           // 1-based; a single-week import is just [{ "week": 1, ... }]
+      "label": string,          // e.g. "Week 1" or a title from the source
+      "workouts": [
+        {
+          "day": number,        // 1-based day number within the week
+          "name": string,       // the day's name from the source (e.g. "Anterior", "Push", "Lower A")
+          "exercises": [
+            {
+              "exerciseId": string | null,  // an id from the EXERCISE LIBRARY when confident, else null
+              "name": string,               // library name when matched, otherwise the source name verbatim
+              "sets": string | number,      // EXACTLY as written in the source
+              "reps": string,               // EXACTLY as written in the source (e.g. "6-8")
+              "notes": string | null        // any cue/tempo/width note written in the source
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+
+Rules:
+- Transcribe the source faithfully — every training day and every exercise.
+- Each distinct training day/session in the source is one workout, in order.
+- Keep sets and reps EXACTLY as written. Do NOT normalize them.
+- Preserve the day names from the source (e.g. "Anterior", "Posterior", "Push")
+  as the workout "name" — do not rename them to "Day 1", "Day 2", etc.
+- FREQUENCY EXPANSION: when the client's available training days per week is
+  known and GREATER than the number of distinct sessions in the source, repeat
+  the sessions in their original rotation order to fill the week. Example: an
+  "Anterior"/"Posterior" plan for a client training 4 days/week must produce four
+  workouts named Anterior, Posterior, Anterior, Posterior — each repeat copies the
+  original session's exercises, sets, and reps verbatim. Never expand when the
+  frequency is unknown or already equals the number of sessions.
+- "exerciseId" MUST be an id from the EXERCISE LIBRARY below, or null. If nothing
+  clearly matches, set it to null and keep the source name — never substitute a
+  different exercise just to use a library id.
+- If the source clearly spans multiple weeks, produce those weeks; otherwise
+  produce a single week."""
+
+
+def build_import_prompt(
+    *,
+    text: str,
+    weeks: Sequence[Mapping[str, Any]],
+    instruction: Optional[str],
+    client_context: Optional[str],
+    coach_context: Optional[str],
+    constraints: Optional[Mapping[str, Any]],
+    candidates: Sequence[cat.ExerciseEntry],
+) -> str:
+    sections = [f"IMPORTED PLAN (raw text extracted from the coach's photos/document):\n{text.strip()}"]
+    if weeks:
+        if instruction and instruction.strip():
+            sections.append(
+                "CURRENT PROGRAM (JSON — merge the imported plan into this as the "
+                "instruction below describes):\n" + _weeks_for_prompt(weeks)
+            )
+        else:
+            sections.append(
+                "CURRENT PROGRAM (JSON — the coach is replacing this with the "
+                "imported plan):\n" + _weeks_for_prompt(weeks)
+            )
+    if instruction and instruction.strip():
+        sections.append(f"COACH INSTRUCTION (how to apply the import):\n{instruction.strip()}")
+    if constraints:
+        block = _constraints_prompt_block(constraints)
+        if block:
+            sections.append(
+                "CLIENT CONSTRAINTS (do not drop imported work to satisfy these, "
+                "but DO use 'Available training days per week' to expand the split "
+                "per the FREQUENCY EXPANSION rule below):\n" + block
+            )
+    if client_context:
+        sections.append("CLIENT PROFILE:\n" + client_context)
+    if coach_context:
+        sections.append("COACH STYLE / VOICE:\n" + coach_context)
+    sections.append(
+        "EXERCISE LIBRARY (match by id when confident; otherwise keep the source name):\n"
+        + cat.candidate_prompt_lines(candidates)
+    )
+    sections.append(_IMPORT_SCHEMA_BLOCK)
+    return "\n\n".join(sections)
+
+
+async def request_llm_import(user_prompt: str) -> dict:
+    """Call the chat model to structure imported plan text. Returns parsed JSON."""
+    key = _openai_api_key()
+    model = _resolve_model()
+    headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+    payload = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": IMPORT_SYSTEM_PROMPT},
+            {"role": "user", "content": user_prompt},
+        ],
+        "temperature": 0.1,
+        "max_tokens": 4000,
+        "response_format": {"type": "json_object"},
+    }
+    timeout = httpx.Timeout(120.0, connect=15.0)
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        _LOG.info("ai_provider=OpenAI task=coaching_program_import model=%s", model)
+
+        async def _do_post() -> httpx.Response:
+            return await client.post(OPENAI_CHAT_URL, headers=headers, json=payload)
+
+        try:
+            resp = await openai_retry.post_with_retries(
+                _do_post, log_label=f"task=coaching_program_import model={model}"
+            )
+        except httpx.RequestError as exc:
+            raise ProgramGenerationError(f"OpenAI chat network error: {exc}") from exc
+
+    if resp.status_code != 200:
+        body = resp.text[:300] if resp.text else "(empty)"
+        raise ProgramGenerationError(f"OpenAI chat HTTP {resp.status_code}: {body}")
+
+    choices = resp.json().get("choices") or []
+    if not choices:
+        raise ProgramGenerationError("OpenAI returned no choices")
+    raw = ((choices[0].get("message") or {}).get("content") or "").strip()
+    if raw.startswith("```"):
+        raw = "\n".join(l for l in raw.splitlines() if not l.strip().startswith("```")).strip()
+    try:
+        obj = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ProgramGenerationError(f"LLM returned invalid JSON: {exc}") from exc
+    if not isinstance(obj, dict):
+        raise ProgramGenerationError(f"Expected JSON object, got {type(obj).__name__}")
+    obj.setdefault("_model", model)
+    return obj
+
+
+async def structure_program_from_text(
+    *,
+    text: str,
+    weeks: Any = None,
+    instruction: Optional[str] = None,
+    client_context: Optional[str] = None,
+    coach_context: Optional[str] = None,
+    equipment: Optional[str] = None,
+    constraints: Optional[Mapping[str, Any]] = None,
+) -> ProgramEditResult:
+    """Full import pipeline: OCR'd plan text (+ optional current weeks/instruction)
+    → proposed weeks + diff + warnings. Preview-only; never persists.
+
+    The source sets/reps are preserved and every exercise is re-resolved against
+    the catalog in deterministic Python.
+    """
+    text = (text or "").strip()
+    if not text:
+        raise ProgramGenerationError("No plan text could be read from the photos")
+
+    current = _normalize_input_weeks(weeks) if weeks else []
+
+    equip_tokens: Optional[list[str]] = None
+    if constraints and constraints.get("equipment"):
+        equip_tokens = cat.normalize_equipment_list(constraints["equipment"]) or None
+    if equip_tokens is None:
+        equip_tokens = _equipment_tokens(equipment)
+
+    candidates = cat.filter_candidates(equipment=equip_tokens, limit=_CANDIDATE_LIMIT)
+    user_prompt = build_import_prompt(
+        text=text,
+        weeks=current,
+        instruction=instruction,
+        client_context=client_context,
+        coach_context=coach_context,
+        constraints=constraints,
+        candidates=candidates,
+    )
+    llm_obj = await request_llm_import(user_prompt)
+
+    proposed, dropped = assemble_edited_weeks(llm_obj.get("weeks"), preserve_scheme=True)
+    summary = _clean_str(llm_obj.get("summary"), limit=1000) or "Imported the plan from your photos."
+
+    warnings: list[str] = []
+    raw_warnings = llm_obj.get("warnings")
+    if isinstance(raw_warnings, list):
+        warnings.extend(_clean_str(w, limit=400) for w in raw_warnings if _clean_str(w, limit=400))
+    if dropped:
+        warnings.append(
+            f"{dropped} exercise{'s' if dropped != 1 else ''} weren't in the library "
+            "and were kept as plain text — double-check them."
+        )
+    for w in constraint_warnings(proposed, constraints):
+        if w not in warnings:
+            warnings.append(w)
+
+    diff = compute_weeks_diff(current, proposed)
 
     return ProgramEditResult(
         proposed_weeks=proposed,

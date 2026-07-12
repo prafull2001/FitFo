@@ -9,8 +9,6 @@ import {
   } from "react";
 import {
   Alert,
-  Animated,
-  Easing,
   Image,
   Platform,
   Pressable,
@@ -40,6 +38,7 @@ import {
   getRoutineDisplayTitle,
 } from "../lib/fitfo";
 import { NotificationBellButton } from "../components/NotificationBellButton";
+import { HubMessageCoachBanner } from "../components/coachhub/HubMessageCoachBanner";
 import { PublicLiveBanner } from "../components/coachhub/PublicLiveBanner";
 import { LeaderboardRankBanner } from "../components/LeaderboardRankBanner";
 import { DEFAULT_SCHEDULE_TIME_MINUTES, formatScheduleTimeMinutes } from "../lib/scheduleTime";
@@ -132,6 +131,12 @@ interface SavedWorkoutsScreenProps {
   userId?: string | null;
   /** Opens the app-level public live viewer (same banner as Coaching tab). */
   onOpenPublicLives?: () => void;
+  /** Community members only — opens direct coach chat from the hub. */
+  messageCoach?: {
+    coachName: string;
+    coachPhotoUrl?: string | null;
+    onPress: () => void;
+  } | null;
 }
 
 const HUB_ORANGE_GRADIENT = ["#FF853D", "#FF6F22", "#E05612"] as const;
@@ -856,6 +861,7 @@ function StatTile({
 type HubQuickLink = {
   hasNotif?: boolean;
   iconName: keyof typeof Ionicons.glyphMap;
+  id?: string;
   label: string;
   onPress: () => void;
   subtitle: string;
@@ -864,14 +870,75 @@ type HubQuickLink = {
 function HubQuickLinksList({
   fillAvailable = false,
   links,
+  onSpotlightLinkMeasured,
+  spotlightLinkId,
   theme,
+  tourSpotlightsLink = false,
 }: {
   fillAvailable?: boolean;
   links: HubQuickLink[];
+  onSpotlightLinkMeasured?: (
+    rect: { x: number; y: number; width: number; height: number } | null,
+  ) => void;
+  spotlightLinkId?: string;
   theme: ReturnType<typeof getTheme>;
+  tourSpotlightsLink?: boolean;
 }) {
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
+  const spotlightRef = useRef<View | null>(null);
+
+  const reportSpotlightMeasure = useCallback(() => {
+    if (!onSpotlightLinkMeasured) {
+      return;
+    }
+    spotlightRef.current?.measureInWindow?.((x, y, width, height) => {
+      if (
+        !Number.isFinite(x) ||
+        !Number.isFinite(y) ||
+        !Number.isFinite(width) ||
+        !Number.isFinite(height)
+      ) {
+        onSpotlightLinkMeasured(null);
+        return;
+      }
+      onSpotlightLinkMeasured({ x, y, width, height });
+    });
+  }, [onSpotlightLinkMeasured]);
+
+  useLayoutEffect(() => {
+    if (!tourSpotlightsLink || !onSpotlightLinkMeasured || !spotlightLinkId) {
+      return;
+    }
+    let cancelled = false;
+    const timers: Array<ReturnType<typeof setTimeout>> = [];
+    const frames: number[] = [];
+
+    const measureAfterFrame = (delay: number) => {
+      const timer = setTimeout(() => {
+        if (cancelled) {
+          return;
+        }
+        const frame = requestAnimationFrame(() => {
+          if (!cancelled) {
+            reportSpotlightMeasure();
+          }
+        });
+        frames.push(frame);
+      }, delay);
+      timers.push(timer);
+    };
+
+    measureAfterFrame(0);
+    measureAfterFrame(80);
+    measureAfterFrame(220);
+
+    return () => {
+      cancelled = true;
+      timers.forEach(clearTimeout);
+      frames.forEach(cancelAnimationFrame);
+    };
+  }, [onSpotlightLinkMeasured, reportSpotlightMeasure, spotlightLinkId, tourSpotlightsLink]);
 
   if (links.length === 0) {
     return null;
@@ -884,18 +951,35 @@ function HubQuickLinksList({
         fillAvailable ? styles.hubLinksListFill : null,
       ]}
     >
-      {links.map((link, index) => (
-        <View key={link.label}>
-          {index > 0 ? <View style={styles.listRowDivider} /> : null}
-          <Pressable
-            accessibilityLabel={link.label}
-            accessibilityRole="button"
-            onPress={link.onPress}
-            style={({ pressed }) => [
-              styles.hubQuickLinkRow,
-              pressed ? styles.bentoPressed : null,
-            ]}
-          >
+      {links.map((link, index) => {
+        const isSpotlightLink = Boolean(spotlightLinkId && link.id === spotlightLinkId);
+        return (
+          <View key={link.id ?? link.label}>
+            {index > 0 ? <View style={styles.listRowDivider} /> : null}
+            <Pressable
+              accessibilityLabel={link.label}
+              accessibilityRole="button"
+              collapsable={isSpotlightLink ? false : undefined}
+              onLayout={
+                isSpotlightLink
+                  ? () => {
+                      reportSpotlightMeasure();
+                    }
+                  : undefined
+              }
+              onPress={link.onPress}
+              ref={
+                isSpotlightLink
+                  ? (node) => {
+                      spotlightRef.current = node;
+                    }
+                  : undefined
+              }
+              style={({ pressed }) => [
+                styles.hubQuickLinkRow,
+                pressed ? styles.bentoPressed : null,
+              ]}
+            >
             <View
               style={[
                 styles.hubQuickLinkIcon,
@@ -917,7 +1001,8 @@ function HubQuickLinksList({
             <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
           </Pressable>
         </View>
-      ))}
+        );
+      })}
     </View>
   );
 }
@@ -931,7 +1016,6 @@ function HubPrimaryActions({
   primaryAccessibilityLabel,
   primaryEyebrow,
   primaryIcon,
-  primaryPulse = false,
   primarySubtitle,
   primaryTitle,
   secondaryActions,
@@ -946,8 +1030,6 @@ function HubPrimaryActions({
   primaryAccessibilityLabel: string;
   primaryEyebrow: string;
   primaryIcon: keyof typeof Ionicons.glyphMap;
-  /** Loops a breathing glow + scale pulse to pull the eye to the row. */
-  primaryPulse?: boolean;
   primarySubtitle: string;
   primaryTitle: string;
   secondaryActions?: Array<{
@@ -959,47 +1041,10 @@ function HubPrimaryActions({
   theme: ReturnType<typeof getTheme>;
 }) {
   const styles = createStyles(theme);
-  const accent = getBrandAccent(theme);
-  const pulseAnim = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (!primaryPulse) {
-      pulseAnim.stopAnimation();
-      pulseAnim.setValue(0);
-      return;
-    }
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, {
-          toValue: 1,
-          duration: 850,
-          easing: Easing.inOut(Easing.quad),
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulseAnim, {
-          toValue: 0,
-          duration: 850,
-          easing: Easing.inOut(Easing.quad),
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [primaryPulse, pulseAnim]);
-
-  const pulseCardScale = pulseAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [1, 1.02],
-  });
-  const pulseRingOpacity = pulseAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, 0.65],
-  });
-  const pulseRingScale = pulseAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [1, 1.035],
-  });
+  const isFirstWorkoutActivation =
+    primaryEyebrow === "START HERE" ||
+    primaryEyebrow === "NEW WORKOUT" ||
+    primaryEyebrow === "YOUR FIRST WORKOUT";
   const showInProgressMenu =
     primaryEyebrow === "IN PROGRESS" &&
     Boolean(onDiscardWorkout || onEndWorkout);
@@ -1042,22 +1087,6 @@ function HubPrimaryActions({
   return (
     <View style={styles.hubPrimaryActions}>
       <View style={styles.hubPrimaryCardShell}>
-        {primaryPulse ? (
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.hubPrimaryPulseRing,
-              {
-                borderColor: accent,
-                opacity: pulseRingOpacity,
-                transform: [{ scale: pulseRingScale }],
-              },
-            ]}
-          />
-        ) : null}
-        <Animated.View
-          style={primaryPulse ? { transform: [{ scale: pulseCardScale }] } : null}
-        >
         <Pressable
           accessibilityLabel={primaryAccessibilityLabel}
           accessibilityRole="button"
@@ -1068,33 +1097,71 @@ function HubPrimaryActions({
             colors={[...hubGradientColors(theme)]}
             end={{ x: 1, y: 1 }}
             start={{ x: 0, y: 0 }}
-            style={styles.hubPrimaryGradient}
+            style={[
+              styles.hubPrimaryGradient,
+              isFirstWorkoutActivation ? styles.hubPrimaryGradientCompact : null,
+            ]}
           >
-            <View style={styles.hubPrimaryBody}>
-              <View style={styles.hubPrimaryIconWrap}>
-                <Ionicons color="#FFFFFF" name={primaryIcon} size={22} />
+            <View
+              style={[
+                styles.hubPrimaryBody,
+                isFirstWorkoutActivation ? styles.hubPrimaryBodyCompact : null,
+              ]}
+            >
+              <View
+                style={[
+                  styles.hubPrimaryIconWrap,
+                  isFirstWorkoutActivation ? styles.hubPrimaryIconWrapCompact : null,
+                ]}
+              >
+                <Ionicons
+                  color="#FFFFFF"
+                  name={primaryIcon}
+                  size={isFirstWorkoutActivation ? 24 : 22}
+                />
               </View>
-              <View style={styles.hubPrimaryCopy}>
+              <View
+                style={[
+                  styles.hubPrimaryCopy,
+                  isFirstWorkoutActivation ? styles.hubPrimaryCopyCompact : null,
+                ]}
+              >
                 {primaryEyebrow ? (
                   <Text style={styles.hubPrimaryEyebrow}>{primaryEyebrow}</Text>
                 ) : null}
-                <Text numberOfLines={2} style={styles.hubPrimaryTitle}>
+                <Text
+                  numberOfLines={isFirstWorkoutActivation ? 1 : 2}
+                  style={[
+                    styles.hubPrimaryTitle,
+                    isFirstWorkoutActivation ? styles.hubPrimaryTitleCompact : null,
+                  ]}
+                >
                   {primaryTitle}
                 </Text>
-                <Text numberOfLines={2} style={styles.hubPrimarySub}>
-                  {primarySubtitle}
-                </Text>
+                {primarySubtitle ? (
+                  <Text
+                    numberOfLines={2}
+                    style={[
+                      styles.hubPrimarySub,
+                      isFirstWorkoutActivation ? styles.hubPrimarySubCompact : null,
+                    ]}
+                  >
+                    {primarySubtitle}
+                  </Text>
+                ) : null}
               </View>
             </View>
             <Ionicons
               color="rgba(255, 255, 255, 0.88)"
               name="chevron-forward"
               size={20}
-              style={styles.hubPrimaryChevron}
+              style={[
+                styles.hubPrimaryChevron,
+                isFirstWorkoutActivation ? styles.hubPrimaryChevronCompact : null,
+              ]}
             />
           </LinearGradient>
         </Pressable>
-        </Animated.View>
         {onOpenOptions ? (
           <Pressable
             accessibilityLabel="Workout options"
@@ -1193,14 +1260,17 @@ export function SavedWorkoutsScreen({
   onQuickStartWorkout,
   onUnschedule,
   onWorkoutCardViewed,
+  onSavedWorkoutsCardMeasured,
   scheduledError,
   scheduledWorkouts,
+  tourSpotlightsSavedWorkoutsCard = false,
   themeMode = "light",
   assignedByCoachName = null,
   accessToken = null,
   onOpenLeaderboard,
   userId = null,
   onOpenPublicLives,
+  messageCoach = null,
 }: SavedWorkoutsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
   const hubHeaderLayout = useHubHeaderLayout();
@@ -1404,7 +1474,9 @@ export function SavedWorkoutsScreen({
   ]);
 
   const showTodaySuggestionCard =
-    showTodaySecondaryActions && !hubSuggestionDismissed;
+    showTodaySecondaryActions &&
+    !hubSuggestionDismissed &&
+    completedWorkouts.length > 0;
 
   const todaySuggestionTitle = useMemo(() => {
     if (suggestedSavedOverride) {
@@ -1419,7 +1491,7 @@ export function SavedWorkoutsScreen({
     if (suggestedFocusOverride) {
       return `Start ${focusLabel}`;
     }
-    return completedWorkouts.length === 0 ? "Start your first workout" : `Start ${focusLabel}`;
+    return completedWorkouts.length === 0 ? "New workout" : `Start ${focusLabel}`;
   }, [
     completedWorkouts,
     suggestedFocusOverride,
@@ -1474,8 +1546,6 @@ export function SavedWorkoutsScreen({
     eyebrow: string;
     icon: keyof typeof Ionicons.glyphMap;
     onPress: () => void;
-    /** Loops an attention pulse on the primary row (first-workout activation). */
-    pulse?: boolean;
     subtitle: string;
     title: string;
   }>(() => {
@@ -1533,10 +1603,9 @@ export function SavedWorkoutsScreen({
     ) {
       return {
         accessibilityLabel: `Start your first workout: ${latestSavedPlan.title}`,
-        eyebrow: "YOUR FIRST WORKOUT",
+        eyebrow: "START HERE",
         icon: "play" as const,
         onPress: () => onQuickStartWorkout(latestSavedPlan),
-        pulse: true,
         subtitle: `${latestSavedPlan.metaLeft} · ${latestSavedPlan.metaRight}`,
         title: latestSavedPlan.title,
       };
@@ -1586,15 +1655,13 @@ export function SavedWorkoutsScreen({
       const isFirstWorkout = completedWorkouts.length === 0;
       return {
         accessibilityLabel: isFirstWorkout
-          ? "Start your first workout"
+          ? "Start new workout"
           : `Start ${focusLabel} workout`,
-        eyebrow: isFirstWorkout ? "YOUR FIRST WORKOUT" : "READY TO GO",
+        eyebrow: isFirstWorkout ? "START HERE" : "READY TO GO",
         icon: "play" as const,
         onPress: onStartQuickWorkout,
-        subtitle: isFirstWorkout
-          ? "Built from your onboarding profile"
-          : `${focusLabel} workout is ready`,
-        title: isFirstWorkout ? "Start your first workout" : `Start ${focusLabel}`,
+        subtitle: isFirstWorkout ? "" : `${focusLabel} workout is ready`,
+        title: isFirstWorkout ? "New workout" : `Start ${focusLabel}`,
       };
     }
     return {
@@ -1630,6 +1697,14 @@ export function SavedWorkoutsScreen({
 
   const hubQuickLinks = useMemo(() => {
     const links: HubQuickLink[] = [];
+    links.push({
+      hasNotif: savedHasNotif,
+      iconName: "folder-open-outline",
+      id: "saved_workouts",
+      label: "Saved Workouts",
+      onPress: onOpenSavedList,
+      subtitle: "Manage & schedule plans",
+    });
     if (onOpenProgress) {
       links.push({
         hasNotif: progressHasNotif,
@@ -1659,8 +1734,10 @@ export function SavedWorkoutsScreen({
     onBuildCustomProgram,
     onOpenProgress,
     onOpenRecovery,
+    onOpenSavedList,
     progressHasNotif,
     recoveryHasNotif,
+    savedHasNotif,
   ]);
 
   const showAssignedByCoach =
@@ -1830,7 +1907,6 @@ export function SavedWorkoutsScreen({
                   primaryAccessibilityLabel={todayPrimaryAction.accessibilityLabel}
                   primaryEyebrow={todayPrimaryAction.eyebrow}
                   primaryIcon={todayPrimaryAction.icon}
-                  primaryPulse={Boolean(todayPrimaryAction.pulse)}
                   primarySubtitle={todayPrimaryAction.subtitle}
                   primaryTitle={todayPrimaryAction.title}
                   showAssignedByCoach={showAssignedByCoach}
@@ -1874,15 +1950,25 @@ export function SavedWorkoutsScreen({
         </View>
       </View>
 
-      {onOpenLeaderboard ? (
+      {onOpenLeaderboard || messageCoach ? (
         <View style={styles.hubRankBannerBridge}>
-          <LeaderboardRankBanner
-            accessToken={accessToken}
-            completedWorkouts={completedWorkouts}
-            onPress={onOpenLeaderboard}
-            themeMode={themeMode}
-            userId={userId}
-          />
+          {onOpenLeaderboard ? (
+            <LeaderboardRankBanner
+              accessToken={accessToken}
+              completedWorkouts={completedWorkouts}
+              onPress={onOpenLeaderboard}
+              themeMode={themeMode}
+              userId={userId}
+            />
+          ) : null}
+          {messageCoach ? (
+            <HubMessageCoachBanner
+              coachName={messageCoach.coachName}
+              onPress={messageCoach.onPress}
+              themeMode={themeMode}
+              style={onOpenLeaderboard ? styles.hubMessageCoachBelowRank : null}
+            />
+          ) : null}
         </View>
       ) : null}
 
@@ -1928,7 +2014,10 @@ export function SavedWorkoutsScreen({
             <HubQuickLinksList
               fillAvailable={!hubBottomHasExtraContent}
               links={hubQuickLinks}
+              onSpotlightLinkMeasured={onSavedWorkoutsCardMeasured}
+              spotlightLinkId="saved_workouts"
               theme={theme}
+              tourSpotlightsLink={tourSpotlightsSavedWorkoutsCard}
             />
 
             {!isViewingToday && showSelectedDayEmptyCard ? (
@@ -2039,6 +2128,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     hubPublicLiveBanner: {
       marginTop: 10,
       marginBottom: 14,
+    },
+    hubMessageCoachBelowRank: {
+      marginTop: 6,
     },
     headerRow: {
       flexDirection: "row",
@@ -2408,15 +2500,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     hubPrimaryCardShell: {
       position: "relative",
     },
-    hubPrimaryPulseRing: {
-      position: "absolute",
-      top: -5,
-      left: -5,
-      right: -5,
-      bottom: -5,
-      borderRadius: theme.radii.large + 6,
-      borderWidth: 2.5,
-    },
     hubPrimaryMenuButton: {
       position: "absolute",
       top: 14,
@@ -2438,16 +2521,31 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderRadius: theme.radii.large,
       overflow: "hidden",
     },
+    hubPrimaryGradientCompact: {
+      minHeight: 92,
+      paddingVertical: 20,
+      paddingHorizontal: 18,
+      paddingRight: 42,
+      paddingBottom: 22,
+    },
     hubPrimaryBody: {
       flexDirection: "row",
       alignItems: "center",
       gap: 14,
       paddingRight: 18,
     },
+    hubPrimaryBodyCompact: {
+      gap: 16,
+      paddingRight: 18,
+    },
     hubPrimaryChevron: {
       position: "absolute",
       right: 16,
       bottom: 16,
+    },
+    hubPrimaryChevronCompact: {
+      bottom: 20,
+      right: 18,
     },
     hubPrimaryIconWrap: {
       width: 46,
@@ -2458,10 +2556,18 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: "rgba(255, 255, 255, 0.16)",
       flexShrink: 0,
     },
+    hubPrimaryIconWrapCompact: {
+      width: 52,
+      height: 52,
+      borderRadius: 15,
+    },
     hubPrimaryCopy: {
       flex: 1,
       minWidth: 0,
       gap: 2,
+    },
+    hubPrimaryCopyCompact: {
+      gap: 6,
     },
     hubPrimaryEyebrow: {
       color: "rgba(255, 255, 255, 0.82)",
@@ -2477,12 +2583,21 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "800",
       letterSpacing: -0.35,
     },
+    hubPrimaryTitleCompact: {
+      fontSize: 18,
+      lineHeight: 22,
+      letterSpacing: -0.35,
+    },
     hubPrimarySub: {
       color: "rgba(255, 255, 255, 0.82)",
       fontSize: 13,
       lineHeight: 18,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
+    },
+    hubPrimarySubCompact: {
+      fontSize: 12,
+      lineHeight: 16,
     },
     hubScheduleUnderPrimary: {
       flexDirection: "row",

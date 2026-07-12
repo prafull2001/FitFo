@@ -676,6 +676,84 @@ export function previewProgramAiEdit(
   });
 }
 
+export interface ProgramPhotoImportFile {
+  uri: string;
+  mimeType?: string | null;
+  name?: string | null;
+}
+
+export interface ProgramPhotoImportInput {
+  files: ProgramPhotoImportFile[];
+  instruction?: string;
+  clientId?: string;
+  programId?: string;
+  planReviewJobId?: string;
+  weeks?: ProgramWeek[];
+  applyScope?: string;
+  equipment?: string;
+}
+
+function guessImportFileName(mimeType: string, index: number): string {
+  const suffix = index > 0 ? `-${index + 1}` : "";
+  const type = mimeType.toLowerCase();
+  if (type.includes("pdf")) return `plan${suffix}.pdf`;
+  if (type.includes("png")) return `plan${suffix}.png`;
+  if (type.includes("webp")) return `plan${suffix}.webp`;
+  if (type.includes("heic")) return `plan${suffix}.heic`;
+  return `plan${suffix}.jpg`;
+}
+
+/** Import a plan from photos/PDF; returns the structured program preview. */
+export async function importProgramFromPhotos(
+  token: string,
+  input: ProgramPhotoImportInput,
+): Promise<ProgramAiEditPreview> {
+  const form = new FormData();
+  input.files.forEach((file, index) => {
+    const type = file.mimeType?.trim() || "image/jpeg";
+    form.append(
+      "files",
+      {
+        uri: file.uri,
+        name: file.name?.trim() || guessImportFileName(type, index),
+        type,
+      } as unknown as Blob,
+    );
+  });
+  if (input.instruction?.trim()) form.append("instruction", input.instruction.trim());
+  if (input.clientId) form.append("client_id", input.clientId);
+  if (input.programId) form.append("program_id", input.programId);
+  if (input.planReviewJobId) form.append("plan_review_job_id", input.planReviewJobId);
+  if (input.weeks) form.append("weeks", JSON.stringify(input.weeks));
+  if (input.applyScope) form.append("apply_scope", input.applyScope);
+  if (input.equipment) form.append("equipment", input.equipment);
+
+  let res: Response;
+  try {
+    res = await fetch(`${COACHING_API_BASE}/programs/ai-edit/import`, {
+      method: "POST",
+      headers: { "X-Coach-Token": token },
+      body: form,
+    });
+  } catch {
+    throw new CoachApiError(0, "Network connection lost. Check your connection and try again.");
+  }
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let detail = `HTTP ${res.status}`;
+    try {
+      const parsed = JSON.parse(text) as { detail?: unknown };
+      if (typeof parsed.detail === "string" && parsed.detail.trim()) detail = parsed.detail;
+    } catch {
+      // keep default
+    }
+    throw new CoachApiError(res.status, detail);
+  }
+
+  return (await res.json()) as ProgramAiEditPreview;
+}
+
 /** Transcribe a short audio clip to text for the AI edit box (mic dictation). */
 export async function transcribeCoachAudio(
   token: string,
@@ -886,6 +964,48 @@ export function sendCoachLiveChat(
       token,
       body: { message, message_type: messageType },
     },
+  );
+}
+
+export interface CoachLiveChatMute {
+  coach_id: string;
+  user_id: string;
+  muted_until: string | null;
+}
+
+/** Active live-chat mutes for a session (shared across duo co-hosts). */
+export function getCoachLiveChatMutes(
+  token: string,
+  sessionId: string,
+): Promise<{ mutes: CoachLiveChatMute[] }> {
+  return coachRequest<{ mutes: CoachLiveChatMute[] }>(
+    `/live-sessions/${encodeURIComponent(sessionId)}/mutes`,
+    { token },
+  );
+}
+
+/** Mute a participant's live chat for a preset duration. */
+export function muteLiveChatParticipant(
+  token: string,
+  sessionId: string,
+  userId: string,
+  duration: CoachMuteDuration,
+): Promise<CoachLiveChatMute> {
+  return coachRequest<CoachLiveChatMute>(
+    `/live-sessions/${encodeURIComponent(sessionId)}/mutes`,
+    { method: "PUT", token, body: { user_id: userId, duration } },
+  );
+}
+
+/** Lift a participant's live-chat mute. */
+export function unmuteLiveChatParticipant(
+  token: string,
+  sessionId: string,
+  userId: string,
+): Promise<CoachLiveChatMute> {
+  return coachRequest<CoachLiveChatMute>(
+    `/live-sessions/${encodeURIComponent(sessionId)}/mutes/${encodeURIComponent(userId)}`,
+    { method: "DELETE", token },
   );
 }
 

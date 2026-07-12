@@ -4,10 +4,30 @@ import {
   computeRestElapsedSeconds,
   computeRestEndAtMs,
   computeRestRemainingSeconds,
+  resolveActiveRestSeconds,
   resolveRestTimerNowMs,
 } from "./workoutRestTimer";
+import type { ActiveExercisePreview } from "../../types";
+
+const sampleExercise = (restSeconds: number | null): ActiveExercisePreview => ({
+  id: "ex-1",
+  name: "Bench Press",
+  blockName: "Main",
+  notes: null,
+  restSeconds,
+  sets: [],
+});
 
 describe("workoutRestTimer", () => {
+  it("prefers a positive per-exercise rest target", () => {
+    expect(resolveActiveRestSeconds(sampleExercise(120), 90, 150)).toBe(120);
+  });
+
+  it("falls back when per-exercise rest is zero or missing", () => {
+    expect(resolveActiveRestSeconds(sampleExercise(0), 90, 150)).toBe(90);
+    expect(resolveActiveRestSeconds(sampleExercise(null), 0, 150)).toBe(150);
+  });
+
   it("freezes now while the workout is paused", () => {
     expect(
       resolveRestTimerNowMs(5_000, {

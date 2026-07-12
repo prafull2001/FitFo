@@ -97,7 +97,7 @@ function scoreCompletion(completed: number, skipped: number): FitFoScoreBreakdow
     return {
       id: "completion",
       label: "Set completion",
-      description: "No completed sets were logged in this session.",
+      description: "No sets logged.",
       points: 0,
       maxPoints,
     };
@@ -112,8 +112,8 @@ function scoreCompletion(completed: number, skipped: number): FitFoScoreBreakdow
     label: "Set completion",
     description:
       skipped > 0
-        ? `${completed} sets completed with ${skipped} skipped.`
-        : `${completed} working sets logged cleanly.`,
+        ? `${completed} done, ${skipped} skipped.`
+        : `${completed} sets logged.`,
     points,
     maxPoints,
   };
@@ -133,8 +133,8 @@ function scoreVolumeProgress(
       label: "Volume progress",
       description:
         priorWorkouts.length === 0
-          ? "Not enough history yet to compare progressive overload."
-          : "No comparable prior session found for volume progression.",
+          ? "Need more workout history."
+          : "No prior session to compare.",
       points: 12,
       maxPoints,
     };
@@ -145,7 +145,7 @@ function scoreVolumeProgress(
     return {
       id: "volume_progress",
       label: "Volume progress",
-      description: "Prior comparable session had no logged volume to benchmark against.",
+      description: "Prior session had no volume.",
       points: 12,
       maxPoints,
     };
@@ -179,7 +179,7 @@ function scoreVolumeProgress(
   return {
     id: "volume_progress",
     label: "Volume progress",
-    description: `Total tonnage was ${direction}.`,
+    description: `Tonnage ${direction}.`,
     points,
     maxPoints,
   };
@@ -198,7 +198,7 @@ function scorePersonalRecords(
     return {
       id: "records",
       label: "Personal records",
-      description: "No new weight or rep records were detected this session.",
+      description: "No new PRs.",
       points: 6,
       maxPoints,
     };
@@ -210,8 +210,8 @@ function scorePersonalRecords(
     label: "Personal records",
     description:
       prCount > 0
-        ? `You hit ${prCount} new weight PR${prCount === 1 ? "" : "s"}${hasRepPr ? " plus rep progress" : ""}.`
-        : "You pushed rep records on at least one lift.",
+        ? `${prCount} new weight PR${prCount === 1 ? "" : "s"}${hasRepPr ? ", plus rep progress" : ""}.`
+        : "New rep records logged.",
     points,
     maxPoints,
   };
@@ -224,8 +224,7 @@ function scoreTrainingIntensity(rirValues: number[], completed: number): FitFoSc
     return {
       id: "intensity",
       label: "Training intensity",
-      description:
-        "No RIR was logged, so effort was estimated neutrally. Logging RIR improves this score.",
+      description: "No RIR logged.",
       points: 10,
       maxPoints,
     };
@@ -240,17 +239,17 @@ function scoreTrainingIntensity(rirValues: number[], completed: number): FitFoSc
 
   const effortLabel =
     avgRir <= 1
-      ? "high-intensity work"
+      ? "High effort"
       : avgRir <= 2.5
-        ? "solid working-set effort"
+        ? "Solid effort"
         : avgRir <= 3.5
-          ? "moderate effort"
-          : "lighter effort";
+          ? "Moderate effort"
+          : "Light effort";
 
   return {
     id: "intensity",
     label: "Training intensity",
-    description: `Average RIR was ${avgRir.toFixed(1)} across logged sets — ${effortLabel}.`,
+    description: `Avg RIR ${avgRir.toFixed(1)}. ${effortLabel}.`,
     points,
     maxPoints,
   };
@@ -297,7 +296,7 @@ function scoreConsistency(
   return {
     id: "consistency",
     label: "Session consistency",
-    description: `${exerciseCount} exercises and ${setCount} logged sets over ${Math.max(1, Math.round(durationSec / 60))} minutes compared with your recent training pattern.`,
+    description: `${exerciseCount} exercises, ${setCount} sets, ${Math.max(1, Math.round(durationSec / 60))} min.`,
     points: clamp(points, 0, maxPoints),
     maxPoints,
   };

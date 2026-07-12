@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -13,6 +13,7 @@ import {
   TextInput,
   Vibration,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
@@ -63,6 +64,7 @@ import {
   type ParsedMeal,
 } from "../../lib/nutritionMealLogging";
 import { getTheme, type ThemeMode } from "../../theme";
+import { barcodeLookupQueries } from "../../lib/normalizeFoodBarcode";
 import type {
   NutritionFoodDetails,
   NutritionFoodItem,
@@ -78,6 +80,19 @@ const SPEECH_RECORDING_OPTIONS = {
   numberOfChannels: 1,
   bitRate: 64000,
 };
+
+const MEAL_EXAMPLES = [
+  "150g chicken, rice, broccoli",
+  "2 eggs, avocado toast, coffee",
+  "Greek yogurt, banana, peanut butter",
+];
+
+type FoodBarcodeScanModalComponent = ComponentType<{
+  visible: boolean;
+  onClose: () => void;
+  onScanned: (value: string) => void;
+  themeMode?: ThemeMode;
+}>;
 
 interface FoodLoggingModalProps {
   accessToken: string;
@@ -130,6 +145,8 @@ export function FoodLoggingModal({
   const theme = getTheme(themeMode);
   const c = theme.colors;
   const s = useMemo(() => createStyles(themeMode), [themeMode]);
+  const { height: windowHeight } = useWindowDimensions();
+  const composeInputHeight = Math.max(128, Math.min(168, windowHeight * 0.2));
 
   const [mode, setMode] = useState<LogMode>("input");
   const [mealText, setMealText] = useState("");
@@ -154,6 +171,10 @@ export function FoodLoggingModal({
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
+  const [barcodeScanVisible, setBarcodeScanVisible] = useState(false);
+  const [BarcodeScanModal, setBarcodeScanModal] =
+    useState<FoodBarcodeScanModalComponent | null>(null);
+  const [barcodeBusy, setBarcodeBusy] = useState(false);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const appliedInitialKey = useRef<string | null>(null);
   const recorder = useAudioRecorder(SPEECH_RECORDING_OPTIONS);
@@ -180,6 +201,19 @@ export function FoodLoggingModal({
       appliedInitialKey.current = null;
     }
   }, [refreshRecentMeals, refreshSavedMeals, visible]);
+
+  useEffect(() => {
+    if (!barcodeScanVisible || BarcodeScanModal) return;
+    void import("./FoodBarcodeScanModal")
+      .then((mod) => setBarcodeScanModal(() => mod.FoodBarcodeScanModal))
+      .catch(() => {
+        setBarcodeScanVisible(false);
+        Alert.alert(
+          "Barcode scanner unavailable",
+          "Camera scanning isn't available in this build yet. Try search or photo instead.",
+        );
+      });
+  }, [BarcodeScanModal, barcodeScanVisible]);
 
   useEffect(() => {
     if (!visible || !initialMeal) return;
@@ -228,6 +262,8 @@ export function FoodLoggingModal({
     setQuickProtein("");
     setQuickCarbs("");
     setQuickFat("");
+    setBarcodeScanVisible(false);
+    setBarcodeBusy(false);
   };
 
   const close = () => {
@@ -461,6 +497,42 @@ export function FoodLoggingModal({
     }
   };
 
+  const lookupBarcode = async (raw: string) => {
+    setBarcodeScanVisible(false);
+    setBarcodeBusy(true);
+    setParseError(null);
+    try {
+      let match: NutritionFoodItem | null = null;
+      for (const query of barcodeLookupQueries(raw)) {
+        const { foods } = await searchNutritionFoods(accessToken, query);
+        if (foods?.length) {
+          match = foods[0];
+          break;
+        }
+      }
+      if (!match) {
+        const digits = raw.replace(/\D/g, "");
+        setParseError(
+          digits
+            ? `No food found for barcode ${digits}. Try search or describe the meal.`
+            : "Couldn't read that barcode. Try again.",
+        );
+        return;
+      }
+      await pickSearchFood(match);
+    } catch {
+      setParseError("Couldn't look up that barcode right now.");
+    } finally {
+      setBarcodeBusy(false);
+    }
+  };
+
+  const openBarcodeScanner = () => {
+    if (barcodeBusy) return;
+    setParseError(null);
+    setBarcodeScanVisible(true);
+  };
+
   const submitMeal = async (mealToSubmit: ParsedMeal | null = meal) => {
     if (!mealToSubmit || !mealToSubmit.items.length || !canLog(mealToSubmit.totalMacros)) {
       setParseError("Add at least one macro before logging.");
@@ -564,27 +636,40 @@ export function FoodLoggingModal({
     : [...quickFoods, ...commonFoods].slice(0, 8);
 
   return (
+    <>
     <Modal animationType="slide" onRequestClose={close} presentationStyle="pageSheet" visible={visible}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={s.modalRoot}>
         <SafeAreaView style={s.modalRoot}>
           <View style={s.header}>
-            <View>
+            <View style={s.headerText}>
               <Text style={s.title}>Log food</Text>
-              <Text style={s.subtitle}>Log your whole meal in one sentence.</Text>
+              <Text style={s.subtitle}>Describe your meal — FitFo handles the rest.</Text>
             </View>
             <Pressable accessibilityRole="button" hitSlop={10} onPress={close} style={s.iconBtn}>
               <Ionicons color={c.textPrimary} name="close" size={20} />
             </Pressable>
           </View>
 
-          <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-            {mode === "input" ? (
-              <>
-                <View style={s.heroInput}>
-                  <View style={s.inputHead}>
-                    <Ionicons color={c.primary} name="sparkles" size={18} />
-                    <Text style={s.inputLabel}>Whole meal</Text>
+          {mode === "input" ? (
+            <View key="log-input" style={s.inputScreen}>
+              <ScrollView
+                contentContainerStyle={s.inputBodyContent}
+                keyboardShouldPersistTaps="handled"
+                nestedScrollEnabled
+                showsVerticalScrollIndicator={false}
+                style={s.inputBody}
+              >
+                <View style={s.composeCard}>
+                  <View style={s.composeHead}>
+                    <View style={s.composeBadge}>
+                      <Ionicons color={c.primary} name="sparkles" size={14} />
+                    </View>
+                    <View style={s.composeHeadText}>
+                      <Text style={s.composeEyebrow}>Whole meal</Text>
+                      <Text style={s.composeHint}>One sentence is enough</Text>
+                    </View>
                   </View>
+
                   <TextInput
                     multiline
                     onChangeText={(value) => {
@@ -592,85 +677,137 @@ export function FoodLoggingModal({
                       setParseError(null);
                       setVoiceNotice(null);
                     }}
-                    placeholder="Ex: 150g beef, 80g rice, guac cup, 2 Oikos"
+                    placeholder="What did you eat?"
                     placeholderTextColor={c.textMuted}
-                    style={s.nlInput}
+                    style={[s.nlInput, { height: composeInputHeight }]}
                     textAlignVertical="top"
                     value={mealText}
                   />
+
+                  {!mealText.trim() ? (
+                    <View style={s.exampleRow}>
+                      {MEAL_EXAMPLES.map((example) => (
+                        <Pressable
+                          key={example}
+                          onPress={() => {
+                            setMealText(example);
+                            setParseError(null);
+                          }}
+                          style={s.exampleChip}
+                        >
+                          <Text numberOfLines={1} style={s.exampleChipText}>{example}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  ) : null}
                 </View>
 
-                <View style={s.actionGrid}>
-                  <ActionButton
-                    busy={parsing}
-                    icon="sparkles"
-                    label="Parse with AI"
-                    onPress={() => void parseWithAi()}
-                    primary
-                    styles={s}
-                    themeMode={themeMode}
-                  />
-                  <ActionButton
-                    busy={isTranscribing}
-                    icon={isRecording ? "stop-circle" : "mic-outline"}
-                    label={isRecording ? "Stop & log" : "Voice"}
-                    onPress={handleVoicePress}
-                    styles={s}
-                    themeMode={themeMode}
-                  />
-                  <ActionButton
-                    busy={photoBusy}
-                    icon="camera-outline"
-                    label="Photo"
-                    onPress={handlePhotoPress}
-                    styles={s}
-                    themeMode={themeMode}
-                  />
-                  <ActionButton
-                    icon="search"
-                    label="Search manually"
-                    onPress={() => {
-                      setMode("search");
-                      setParseError(null);
-                    }}
-                    styles={s}
-                    themeMode={themeMode}
-                  />
-                  <ActionButton
-                    icon="flash-outline"
-                    label="Quick add calories"
-                    onPress={() => {
-                      setMode("quick");
-                      setParseError(null);
-                    }}
-                    styles={s}
-                    themeMode={themeMode}
-                  />
+                <View style={s.methodSection}>
+                  <View style={s.methodGrid}>
+                    <MethodTile
+                      active={isRecording}
+                      busy={isTranscribing}
+                      icon={isRecording ? "stop-circle" : "mic"}
+                      label={isRecording ? "Stop" : "Voice"}
+                      onPress={handleVoicePress}
+                      styles={s}
+                      themeMode={themeMode}
+                    />
+                    <MethodTile
+                      busy={photoBusy}
+                      icon="camera"
+                      label="Photo"
+                      onPress={handlePhotoPress}
+                      styles={s}
+                      themeMode={themeMode}
+                    />
+                    <MethodTile
+                      busy={barcodeBusy}
+                      icon="barcode"
+                      label="Barcode"
+                      onPress={openBarcodeScanner}
+                      styles={s}
+                      themeMode={themeMode}
+                    />
+                  </View>
+                  <View style={s.methodGridPair}>
+                    <MethodTile
+                      icon="search"
+                      label="Search"
+                      onPress={() => {
+                        setSearchQuery("");
+                        setSearchResults([]);
+                        setParseError(null);
+                        setMode("search");
+                      }}
+                      styles={s}
+                      themeMode={themeMode}
+                    />
+                    <MethodTile
+                      icon="flash"
+                      label="Quick add"
+                      onPress={() => {
+                        setMode("quick");
+                        setParseError(null);
+                      }}
+                      styles={s}
+                      themeMode={themeMode}
+                    />
+                  </View>
                 </View>
 
                 <Notice error={parseError} styles={s} text={voiceNotice} themeMode={themeMode} />
-                {parsing || photoBusy || isTranscribing ? (
-                  <View style={s.skeletonBlock}>
+
+                {parsing || photoBusy || isTranscribing || barcodeBusy ? (
+                  <View style={s.loadingCard}>
                     <ActivityIndicator color={c.primary} size="small" />
-                    <Text style={s.skeletonText}>
-                      {isTranscribing
-                        ? "Transcribing…"
+                    <Text style={s.loadingText}>
+                      {barcodeBusy
+                        ? "Looking up barcode…"
+                        : isTranscribing
+                        ? "Transcribing your meal…"
                         : photoBusy
                           ? "Reading your photo…"
-                          : "Parsing meal…"}
+                          : "Breaking down foods…"}
                     </Text>
-                    <View style={s.skeletonLine} />
-                    <View style={[s.skeletonLine, s.skeletonLineShort]} />
                   </View>
                 ) : null}
-                <RecentMeals meals={recentMeals} onPick={reuseMeal} styles={s} />
-                <SavedMeals meals={savedMeals} onPick={reuseSavedMeal} styles={s} />
-              </>
-            ) : null}
 
-            {mode === "search" ? (
-              <View style={s.modePanel}>
-                <ModeHeader onBack={() => setMode(meal ? "review" : "input")} styles={s} themeMode={themeMode} title="Search manually" />
+                <RecentMeals meals={recentMeals} onPick={reuseMeal} styles={s} themeMode={themeMode} />
+                <SavedMeals meals={savedMeals} onPick={reuseSavedMeal} styles={s} themeMode={themeMode} />
+              </ScrollView>
+
+              <View style={s.footer}>
+                <Pressable
+                  disabled={parsing || !mealText.trim()}
+                  onPress={() => void parseWithAi()}
+                  style={[
+                    s.footerPrimaryBtn,
+                    (!mealText.trim() || parsing) ? s.footerPrimaryBtnDisabled : null,
+                  ]}
+                >
+                  {parsing ? (
+                    <ActivityIndicator color={c.surface} size="small" />
+                  ) : (
+                    <>
+                      <Ionicons color={c.surface} name="sparkles" size={18} />
+                      <Text style={s.footerPrimaryText}>Parse with AI</Text>
+                    </>
+                  )}
+                </Pressable>
+              </View>
+            </View>
+          ) : mode === "search" ? (
+            <View key="log-search" style={s.inputScreen}>
+              <View style={s.secondaryHeader}>
+                <ModeHeader onBack={() => setMode("input")} styles={s} themeMode={themeMode} title="Search foods" />
+              </View>
+              <ScrollView
+                contentContainerStyle={s.secondaryBodyContent}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+                style={s.inputBody}
+              >
                 <View style={s.searchBox}>
                   <Ionicons color={c.textMuted} name="search" size={16} />
                   <TextInput
@@ -703,9 +840,10 @@ export function FoodLoggingModal({
                     )}
                   </Pressable>
                 ))}
-              </View>
-            ) : null}
-
+              </ScrollView>
+            </View>
+          ) : (
+          <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             {mode === "portion" && portionFood ? (
               <View style={s.modePanel}>
                 <ModeHeader
@@ -823,38 +961,55 @@ export function FoodLoggingModal({
               </View>
             ) : null}
           </ScrollView>
+          )}
         </SafeAreaView>
       </KeyboardAvoidingView>
     </Modal>
+    {BarcodeScanModal ? (
+      <BarcodeScanModal
+        onClose={() => setBarcodeScanVisible(false)}
+        onScanned={(value) => void lookupBarcode(value)}
+        themeMode={themeMode}
+        visible={barcodeScanVisible}
+      />
+    ) : null}
+  </>
   );
 }
 
-function ActionButton({
+function MethodTile({
+  active = false,
   busy,
   icon,
   label,
   onPress,
-  primary = false,
   styles,
   themeMode,
 }: {
+  active?: boolean;
   busy?: boolean;
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
   onPress: () => void;
-  primary?: boolean;
   styles: ReturnType<typeof createStyles>;
   themeMode: ThemeMode;
 }) {
   const theme = getTheme(themeMode);
+  const c = theme.colors;
   return (
-    <Pressable disabled={busy} onPress={onPress} style={[styles.actionBtn, primary ? styles.actionBtnPrimary : null]}>
-      {busy ? (
-        <ActivityIndicator color={primary ? theme.colors.surface : theme.colors.primary} size="small" />
-      ) : (
-        <Ionicons color={primary ? theme.colors.surface : theme.colors.primary} name={icon} size={16} />
-      )}
-      <Text style={[styles.actionBtnText, primary ? styles.actionBtnTextPrimary : null]}>{label}</Text>
+    <Pressable
+      disabled={busy}
+      onPress={onPress}
+      style={[styles.methodTile, active ? styles.methodTileActive : null]}
+    >
+      <View style={[styles.methodIconWrap, active ? styles.methodIconWrapActive : null]}>
+        {busy ? (
+          <ActivityIndicator color={c.primary} size="small" />
+        ) : (
+          <Ionicons color={active ? c.surface : c.primary} name={icon} size={18} />
+        )}
+      </View>
+      <Text style={[styles.methodLabel, active ? styles.methodLabelActive : null]}>{label}</Text>
     </Pressable>
   );
 }
@@ -885,15 +1040,21 @@ function RecentMeals({
   meals,
   onPick,
   styles,
+  themeMode,
 }: {
   meals: ParsedMeal[];
   onPick: (meal: ParsedMeal) => void;
   styles: ReturnType<typeof createStyles>;
+  themeMode: ThemeMode;
 }) {
   if (!meals.length) return null;
+  const c = getTheme(themeMode).colors;
   return (
     <View style={styles.recentBlock}>
-      <Text style={styles.recentTitle}>Recent meals</Text>
+      <View style={styles.recentHead}>
+        <Ionicons color={c.textMuted} name="time-outline" size={14} />
+        <Text style={styles.recentTitle}>Recent meals</Text>
+      </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.recentRow}>
         {meals.map((meal) => (
           <Pressable
@@ -916,15 +1077,21 @@ function SavedMeals({
   meals,
   onPick,
   styles,
+  themeMode,
 }: {
   meals: NutritionSavedMeal[];
   onPick: (meal: NutritionSavedMeal) => void;
   styles: ReturnType<typeof createStyles>;
+  themeMode: ThemeMode;
 }) {
   if (!meals.length) return null;
+  const c = getTheme(themeMode).colors;
   return (
     <View style={styles.recentBlock}>
-      <Text style={styles.recentTitle}>Saved meals</Text>
+      <View style={styles.recentHead}>
+        <Ionicons color={c.textMuted} name="bookmark-outline" size={14} />
+        <Text style={styles.recentTitle}>Saved meals</Text>
+      </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.recentRow}>
         {meals.map((meal) => (
           <Pressable
@@ -1237,64 +1404,163 @@ const createStyles = (mode: ThemeMode) => {
     modalRoot: { flex: 1, backgroundColor: c.background },
     header: {
       flexDirection: "row",
-      alignItems: "center",
+      alignItems: "flex-start",
       justifyContent: "space-between",
       gap: 12,
-      paddingHorizontal: 18,
-      paddingBottom: 12,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: c.borderSoft,
+      paddingHorizontal: 20,
+      paddingTop: 4,
+      paddingBottom: 10,
     },
-    title: { fontFamily: F.black, fontSize: 25, color: c.textPrimary, letterSpacing: 0 },
-    subtitle: { fontFamily: F.medium, fontSize: 12, color: c.textMuted, marginTop: 2 },
+    headerText: { flex: 1, minWidth: 0 },
+    title: { fontFamily: F.black, fontSize: 26, color: c.textPrimary, letterSpacing: -0.6 },
+    subtitle: { fontFamily: F.medium, fontSize: 12, color: c.textMuted, marginTop: 3, lineHeight: 17 },
     iconBtn: {
-      width: 36,
-      height: 36,
-      borderRadius: 18,
+      width: 38,
+      height: 38,
+      borderRadius: 19,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: c.surfaceMuted,
+      marginTop: 2,
     },
-    content: { padding: 18, gap: 14, paddingBottom: 34 },
-    heroInput: {
-      borderRadius: 18,
-      padding: 14,
+    inputScreen: {
+      flex: 1,
+      minHeight: 0,
+    },
+    inputBody: {
+      flex: 1,
+      minHeight: 0,
+    },
+    inputBodyContent: {
+      paddingHorizontal: 20,
+      paddingBottom: 10,
+    },
+    secondaryHeader: {
+      paddingHorizontal: 20,
+      paddingBottom: 4,
+    },
+    secondaryBodyContent: {
+      paddingHorizontal: 20,
+      paddingBottom: 24,
       gap: 10,
+    },
+    composeCard: {
+      borderRadius: 20,
+      padding: 14,
+      marginBottom: 10,
       backgroundColor: c.surface,
       borderWidth: 1,
-      borderColor: isDark ? "rgba(255,111,34,0.28)" : "rgba(71,88,240,0.18)",
-      ...theme.shadows.card,
+      borderColor: isDark ? "rgba(255,111,34,0.22)" : "rgba(71,88,240,0.16)",
+      overflow: "hidden",
     },
-    inputHead: { flexDirection: "row", alignItems: "center", gap: 8 },
-    inputLabel: { fontFamily: F.bold, fontSize: 13, color: c.textPrimary },
+    composeHead: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 10 },
+    composeBadge: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: isDark ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.1)",
+    },
+    composeHeadText: { flex: 1, gap: 1 },
+    composeEyebrow: { fontFamily: F.bold, fontSize: 14, color: c.textPrimary },
+    composeHint: { fontFamily: F.medium, fontSize: 12, color: c.textMuted },
     nlInput: {
-      minHeight: 126,
       borderRadius: 14,
       paddingHorizontal: 12,
       paddingVertical: 12,
+      marginBottom: 10,
       backgroundColor: c.surfaceMuted,
       color: c.textPrimary,
       fontFamily: F.medium,
       fontSize: 16,
       lineHeight: 22,
     },
-    actionGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-    actionBtn: {
-      width: "48.4%",
-      minHeight: 46,
-      borderRadius: 13,
+    exampleRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    exampleChip: {
+      maxWidth: "100%",
+      borderRadius: 999,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(15,23,42,0.05)",
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+    },
+    exampleChipText: { fontFamily: F.medium, fontSize: 12, color: c.textSecondary },
+    methodSection: {
+      gap: 10,
+      marginBottom: 10,
+    },
+    methodGrid: {
       flexDirection: "row",
+      gap: 10,
+    },
+    methodGridPair: {
+      flexDirection: "row",
+      gap: 10,
+    },
+    methodTile: {
+      flex: 1,
       alignItems: "center",
-      justifyContent: "center",
-      gap: 7,
-      paddingHorizontal: 10,
+      gap: 6,
+      borderRadius: 14,
+      paddingVertical: 10,
+      paddingHorizontal: 4,
       backgroundColor: c.surface,
       borderWidth: 1,
       borderColor: c.borderSoft,
     },
-    actionBtnPrimary: { backgroundColor: c.primary, borderColor: c.primary },
-    actionBtnText: { fontFamily: F.bold, fontSize: 12, color: c.textPrimary, textAlign: "center" },
-    actionBtnTextPrimary: { color: c.surface },
+    methodTileActive: {
+      borderColor: c.primary,
+      backgroundColor: isDark ? "rgba(255,111,34,0.12)" : "rgba(71,88,240,0.08)",
+    },
+    methodIconWrap: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: isDark ? "rgba(255,111,34,0.12)" : "rgba(71,88,240,0.08)",
+    },
+    methodIconWrapActive: {
+      backgroundColor: c.primary,
+    },
+    methodLabel: { fontFamily: F.bold, fontSize: 11, color: c.textSecondary, textAlign: "center" },
+    methodLabelActive: { color: c.primary },
+    loadingCard: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      borderRadius: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+    },
+    loadingText: { fontFamily: F.semiBold, fontSize: 13, color: c.textMuted },
+    footer: {
+      flexShrink: 0,
+      paddingHorizontal: 20,
+      paddingTop: 8,
+      paddingBottom: Platform.OS === "ios" ? 10 : 16,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: c.borderSoft,
+      backgroundColor: c.background,
+    },
+    footerPrimaryBtn: {
+      minHeight: 50,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      borderRadius: 16,
+      backgroundColor: c.primary,
+      ...theme.shadows.primary,
+    },
+    footerPrimaryBtnDisabled: { opacity: 0.45 },
+    footerPrimaryText: { fontFamily: F.bold, fontSize: 16, color: c.surface },
+    content: { padding: 18, gap: 14, paddingBottom: 34 },
     modePanel: { gap: 12 },
     modeHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
     backBtn: {
@@ -1395,23 +1661,6 @@ const createStyles = (mode: ThemeMode) => {
       backgroundColor: isDark ? "rgba(232,152,144,0.08)" : "rgba(197,31,45,0.05)",
     },
     compactMacroText: { fontFamily: F.medium, fontSize: 12, color: c.textMuted },
-    skeletonBlock: {
-      borderRadius: 14,
-      padding: 14,
-      gap: 10,
-      backgroundColor: c.surface,
-      borderWidth: 1,
-      borderColor: c.borderSoft,
-      alignItems: "flex-start",
-    },
-    skeletonText: { fontFamily: F.semiBold, fontSize: 13, color: c.textMuted },
-    skeletonLine: {
-      height: 10,
-      width: "100%",
-      borderRadius: 6,
-      backgroundColor: c.surfaceMuted,
-    },
-    skeletonLineShort: { width: "62%" },
     portionFoodName: { fontFamily: F.bold, fontSize: 17, color: c.textPrimary },
     portionChipWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
     portionChip: {
@@ -1547,14 +1796,15 @@ const createStyles = (mode: ThemeMode) => {
     noticeError: { backgroundColor: c.errorSoft },
     noticeText: { flex: 1, fontFamily: F.medium, fontSize: 12, color: c.textSecondary },
     noticeTextError: { color: c.error },
-    recentBlock: { gap: 8 },
-    recentTitle: { fontFamily: F.bold, fontSize: 12, color: c.textMuted, textTransform: "uppercase" },
-    recentRow: { gap: 9, paddingRight: 8 },
+    recentBlock: { gap: 8, marginBottom: 10 },
+    recentHead: { flexDirection: "row", alignItems: "center", gap: 6 },
+    recentTitle: { fontFamily: F.bold, fontSize: 11, color: c.textMuted, textTransform: "uppercase", letterSpacing: 0.8 },
+    recentRow: { gap: 10, paddingRight: 4 },
     recentChip: {
-      width: 172,
-      borderRadius: 13,
-      padding: 11,
-      gap: 3,
+      width: 168,
+      borderRadius: 14,
+      padding: 12,
+      gap: 4,
       backgroundColor: c.surface,
       borderWidth: 1,
       borderColor: c.borderSoft,
