@@ -266,6 +266,41 @@ def slots_from_skeleton(skeleton: Mapping[str, Any]) -> List[str]:
     return slots or slots_for_meals_per_day(3)
 
 
+def skeleton_from_targets_row(row: Mapping[str, Any], plan: Mapping[str, Any] | None = None) -> Dict[str, Any]:
+    """Resolve live-target skeleton from stored column, meal_plan slots, or defaults."""
+    plan = plan if isinstance(plan, Mapping) else {}
+    skeleton = row.get("nutrition_skeleton")
+    if isinstance(skeleton, Mapping) and isinstance(skeleton.get("days"), list) and skeleton.get("days"):
+        return normalize_skeleton(
+            skeleton,
+            meals_per_day=int(plan.get("meals_per_day") or skeleton.get("meals_per_day") or 3),
+        )
+    meal_plan = row.get("meal_plan") if isinstance(row.get("meal_plan"), Mapping) else None
+    if meal_plan and isinstance(meal_plan.get("days"), list) and meal_plan["days"]:
+        days_out: List[Dict[str, Any]] = []
+        for day_row in meal_plan["days"]:
+            if not isinstance(day_row, Mapping):
+                continue
+            day = str(day_row.get("day") or "").strip().lower()[:3]
+            meals = []
+            for meal in day_row.get("meals") or []:
+                if isinstance(meal, Mapping) and meal.get("slot"):
+                    meals.append({"slot": str(meal["slot"]), "focus": None})
+            if day and meals:
+                days_out.append({"day": day, "meals": meals})
+        if days_out:
+            return normalize_skeleton(
+                {"meals_per_day": len(days_out[0]["meals"]), "days": days_out},
+                meals_per_day=len(days_out[0]["meals"]),
+            )
+    mpd = 3
+    try:
+        mpd = int(plan.get("meals_per_day") or row.get("meals_per_day") or 3)
+    except (TypeError, ValueError):
+        mpd = 3
+    return default_skeleton(mpd)
+
+
 async def edit_nutrition_with_instruction(
     *,
     instruction: str,

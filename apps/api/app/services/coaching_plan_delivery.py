@@ -646,6 +646,7 @@ def _persist_plan_nutrition(job: Mapping[str, Any]) -> None:
     nutrition_plan = job.get("nutrition_plan")
     if not client_id or not isinstance(nutrition_plan, Mapping):
         return
+    from app.services import coaching_nutrition_ai as nutrition_ai
     from app.services import coaching_nutrition_service
 
     patch: Dict[str, Any] = {
@@ -662,18 +663,37 @@ def _persist_plan_nutrition(job: Mapping[str, Any]) -> None:
     if not patch:
         return
     try:
-        # update_targets normally preserves meal_plan; write meal_plan via direct update
-        # after targets so recipes ship with approve.
+        # update_targets normally preserves meal_plan; write meal_plan + dirty-bit via
+        # direct update after targets so recipes ship with approve and Client Diet
+        # stays coherent post-send.
         coaching_nutrition_service.update_targets(
             client_id, {k: v for k, v in patch.items() if k not in ("meal_plan",)}
         )
+        skeleton = job.get("nutrition_skeleton")
+        if not isinstance(skeleton, Mapping) or not skeleton.get("days"):
+            mpd = 3
+            try:
+                mpd = int(nutrition_plan.get("meals_per_day") or 3)
+            except (TypeError, ValueError):
+                mpd = 3
+            skeleton = nutrition_ai.default_skeleton(mpd)
+        else:
+            skeleton = nutrition_ai.normalize_skeleton(
+                skeleton, meals_per_day=int(nutrition_plan.get("meals_per_day") or skeleton.get("meals_per_day") or 3)
+            )
+        fp = job.get("meal_plan_fingerprint")
+        if not fp and "meal_plan" in patch:
+            fp = nutrition_ai.fingerprint_for(nutrition_plan, skeleton)
+        live_update: Dict[str, Any] = {
+            "nutrition_skeleton": skeleton,
+            "updated_at": _now().isoformat(),
+        }
         if "meal_plan" in patch:
-            get_coaching_supabase().table("coaching_nutrition_targets").update(
-                {
-                    "meal_plan": patch["meal_plan"],
-                    "updated_at": _now().isoformat(),
-                }
-            ).eq("client_id", client_id).execute()
+            live_update["meal_plan"] = patch["meal_plan"]
+            live_update["meal_plan_fingerprint"] = str(fp) if fp else None
+        get_coaching_supabase().table("coaching_nutrition_targets").update(live_update).eq(
+            "client_id", client_id
+        ).execute()
     except Exception as exc:  # noqa: BLE001 - approval must not fail on nutrition write
         _LOG.warning("failed to persist plan nutrition for %s: %s", client_id, exc)
 

@@ -27,7 +27,6 @@ import {
   fetchClientDeepDive,
   fetchClientNutritionPlan,
   fetchProgramLibrary,
-  generateClientMealPlan,
   generateClientNutritionPlan,
   generateProgram,
   getClientProgramNotes,
@@ -55,7 +54,6 @@ import {
 import { ExerciseCombobox } from "./ExerciseCombobox";
 import { cueForCatalogExercise } from "@/lib/exerciseCues";
 import {
-  AiNutritionEditBox,
   AiProgramEditBox,
   ClientContextPanel,
   ProgramMessageNotes,
@@ -2692,18 +2690,6 @@ function NutritionEditorStep({
     }
   };
 
-  const applyAiEdit = (nextMarkdown: string, planPatch: Record<string, unknown> | null) => {
-    setMarkdown(nextMarkdown);
-    setDocument(resolveNutritionDocument(null, nextMarkdown, clientName, plan?.nutrition_plan ?? null));
-    if (planPatch && plan) {
-      setPlan({
-        ...plan,
-        nutrition_markdown: nextMarkdown,
-        nutrition_plan: { ...plan.nutrition_plan, ...planPatch },
-      });
-    }
-  };
-
   const savePlan = async () => {
     const patch: Parameters<typeof updateClientNutritionPlan>[1] = {
       nutrition_markdown: markdown,
@@ -2718,6 +2704,7 @@ function NutritionEditorStep({
     }
     const res = await updateClientNutritionPlan(clientId, patch);
     setPlan(res.plan);
+    setMarkdown(res.plan.nutrition_markdown ?? markdown);
     setDocument(
       resolveNutritionDocument(
         res.plan.nutrition_document,
@@ -2730,11 +2717,6 @@ function NutritionEditorStep({
     setNotice("Nutrition plan saved.");
     onUpdated();
   };
-
-  const mealPlanDays =
-    plan?.meal_plan && Array.isArray((plan.meal_plan as { days?: unknown }).days)
-      ? ((plan.meal_plan as { days: unknown[] }).days.length ?? 0)
-      : 0;
 
   const enriching = plan?.enrichment_status === "running";
 
@@ -2808,8 +2790,6 @@ function NutritionEditorStep({
         </div>
       ) : (
         <>
-          <NutritionMacroGrid plan={plan?.nutrition_plan ?? null} />
-
           <div>
             <p className="text-[11px] font-bold uppercase tracking-wide text-primary">Nutrition plan</p>
             <h2
@@ -2832,19 +2812,49 @@ function NutritionEditorStep({
           ) : null}
 
           <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
-            <AiNutritionEditBox
+            <NutritionAgentPanel
+              mode="clientDiet"
               clientId={clientId}
+              clientName={clientName}
               nutritionMarkdown={markdown}
               nutritionPlan={plan?.nutrition_plan ?? null}
-              onApply={applyAiEdit}
+              nutritionSkeleton={plan?.nutrition_skeleton ?? null}
+              mealPlan={plan?.meal_plan ?? null}
+              mealPlanDirty={Boolean(plan?.meal_plan_dirty ?? true)}
+              onStateChange={(next) => {
+                setMarkdown(next.nutritionMarkdown);
+                setDocument(
+                  resolveNutritionDocument(
+                    null,
+                    next.nutritionMarkdown,
+                    clientName,
+                    next.nutritionPlan,
+                  ),
+                );
+                setPlan((current) =>
+                  current
+                    ? {
+                        ...current,
+                        nutrition_markdown: next.nutritionMarkdown,
+                        nutrition_plan: next.nutritionPlan ?? current.nutrition_plan,
+                        nutrition_skeleton: next.nutritionSkeleton ?? current.nutrition_skeleton,
+                        meal_plan: next.mealPlan ?? current.meal_plan,
+                        meal_plan_dirty: next.mealPlanDirty,
+                        meal_plan_fingerprint:
+                          next.mealPlanFingerprint ?? current.meal_plan_fingerprint,
+                      }
+                    : current,
+                );
+                onUpdated();
+              }}
             />
             <ClientContextPanel deep={clientDeep} loading={clientDeepLoading} />
           </div>
 
           <div className="rounded-[14px] border border-primary/25 bg-primary/10 px-4 py-2.5 text-[13.5px] text-text-secondary">
             {enriching
-              ? "FitFo drafted a starting plan from intake and is refining it in the background. You can review and edit now — changes save when you hit Save."
-              : "FitFo drafted this from the client's intake. Review macros and guidance below, chat to change anything, then send when you're ready."}
+              ? "FitFo drafted a starting plan from intake and is refining it in the background. You can review and edit now — Apply on the agent writes live to Hub."
+              : "Ongoing diet agent writes live to this client's Hub. Use Preview → Apply, generate recipes, then Send to notify them."}
           </div>
 
           {enriching ? (
@@ -2852,12 +2862,6 @@ function NutritionEditorStep({
               <Loader2 size={16} className="animate-spin text-primary" />
               Refining nutrition plan…
             </div>
-          ) : null}
-
-          {mealPlanDays > 0 ? (
-            <p className="text-sm text-text-secondary">
-              Weekly meal plan ready — {mealPlanDays} day{mealPlanDays === 1 ? "" : "s"} of recipes saved.
-            </p>
           ) : null}
 
           <NutritionPlanPanel
@@ -2877,28 +2881,6 @@ function NutritionEditorStep({
             <p className="text-sm text-text-muted">
               {plan ? <NutritionStatusBadge status={plan.status} /> : null}
             </p>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={busy != null || plan?.status.status === "none"}
-                onClick={() =>
-                  void run("meals", async () => {
-                    const res = await generateClientMealPlan(clientId);
-                    if (res.status === "queued") {
-                      setNotice("Weekly meal plan is generating. Refresh in a minute.");
-                    } else if (res.status === "skipped") {
-                      setError("Meal plan generator is not configured on this server.");
-                    } else {
-                      setNotice("Meal plan request submitted.");
-                    }
-                  })
-                }
-                className={ghostBtn}
-              >
-                {busy === "meals" ? <Loader2 size={16} className="animate-spin" /> : null}
-                Generate meal plan
-              </button>
-            </div>
           </div>
         </>
       )}

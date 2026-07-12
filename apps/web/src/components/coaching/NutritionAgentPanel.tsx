@@ -4,9 +4,13 @@ import { useMemo, useRef, useState } from "react";
 import { Check, Loader2, Mic, RotateCcw, Sparkles, X } from "lucide-react";
 
 import {
+  applyClientNutritionAiEdit,
   applyPlanReviewNutritionAiEdit,
+  generateClientMealPlan,
   generatePlanReviewMealPlan,
+  previewNutritionAiEdit,
   previewPlanReviewNutritionAiEdit,
+  type ClientNutritionPlan,
   type PlanReviewNutritionAiEditPreview,
   type PlanReviewDetail,
 } from "@/lib/coachingApi";
@@ -50,6 +54,13 @@ const SLOT_LABELS: Record<string, string> = {
   post_workout: "Post-workout",
 };
 
+type NutritionSkeleton =
+  | PlanReviewDetail["nutrition_skeleton"]
+  | ClientNutritionPlan["nutrition_skeleton"];
+type NutritionMealPlan = PlanReviewDetail["meal_plan"] | ClientNutritionPlan["meal_plan"];
+
+type PreviewState = PlanReviewNutritionAiEditPreview;
+
 function macroValue(plan: Record<string, unknown> | null | undefined, key: string): string {
   const raw = plan?.[key];
   if (typeof raw === "number" && Number.isFinite(raw)) return String(Math.round(raw));
@@ -57,8 +68,33 @@ function macroValue(plan: Record<string, unknown> | null | undefined, key: strin
   return "—";
 }
 
+export type NutritionAgentStateChange = {
+  nutritionMarkdown: string;
+  nutritionPlan: Record<string, unknown> | null;
+  nutritionSkeleton: NutritionSkeleton;
+  mealPlan: NutritionMealPlan;
+  mealPlanDirty: boolean;
+  mealPlanFingerprint?: string | null;
+};
+
+type NutritionAgentPanelProps = {
+  clientName: string;
+  nutritionMarkdown: string;
+  nutritionPlan: Record<string, unknown> | null;
+  nutritionSkeleton: NutritionSkeleton;
+  mealPlan: NutritionMealPlan;
+  mealPlanDirty: boolean;
+  onStateChange: (next: NutritionAgentStateChange) => void;
+  /** When set, Apply updates Hub live targets immediately. */
+  mode?: "planReview" | "clientDiet";
+  jobId?: string;
+  clientId?: string;
+  footerHint?: string;
+};
+
 export function NutritionAgentPanel({
   jobId,
+  clientId,
   clientName,
   nutritionMarkdown,
   nutritionPlan,
@@ -66,26 +102,14 @@ export function NutritionAgentPanel({
   mealPlan,
   mealPlanDirty,
   onStateChange,
-}: {
-  jobId: string;
-  clientName: string;
-  nutritionMarkdown: string;
-  nutritionPlan: Record<string, unknown> | null;
-  nutritionSkeleton: PlanReviewDetail["nutrition_skeleton"];
-  mealPlan: PlanReviewDetail["meal_plan"];
-  mealPlanDirty: boolean;
-  onStateChange: (next: {
-    nutritionMarkdown: string;
-    nutritionPlan: Record<string, unknown> | null;
-    nutritionSkeleton: PlanReviewDetail["nutrition_skeleton"];
-    mealPlan: PlanReviewDetail["meal_plan"];
-    mealPlanDirty: boolean;
-    mealPlanFingerprint?: string | null;
-  }) => void;
-}) {
+  mode: modeProp,
+  footerHint,
+}: NutritionAgentPanelProps) {
+  const mode =
+    modeProp ?? (clientId && !jobId ? "clientDiet" : "planReview");
   const [instruction, setInstruction] = useState("");
   const [chat, setChat] = useState<Array<{ role: "coach" | "agent"; content: string }>>([]);
-  const [preview, setPreview] = useState<PlanReviewNutritionAiEditPreview | null>(null);
+  const [preview, setPreview] = useState<PreviewState | null>(null);
   const [loading, setLoading] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -96,11 +120,8 @@ export function NutritionAgentPanel({
   const baseTextRef = useRef("");
   const speechSupported = useMemo(() => getSpeechRecognition() !== null, []);
 
-  const days = mealPlan?.days?.length
-    ? mealPlan.days
-    : nutritionSkeleton?.days ?? [];
-  const activeDay =
-    days.find((d) => d.day === selectedDay) ?? days[0] ?? null;
+  const days = mealPlan?.days?.length ? mealPlan.days : nutritionSkeleton?.days ?? [];
+  const activeDay = days.find((d) => d.day === selectedDay) ?? days[0] ?? null;
   const recipeReady = Boolean(mealPlan?.days?.length) && !mealPlanDirty;
 
   const toggleMic = () => {
@@ -135,11 +156,13 @@ export function NutritionAgentPanel({
 
   const runPreview = async () => {
     if (loading || !instruction.trim()) return;
+    if (mode === "planReview" && !jobId) return;
+    if (mode === "clientDiet" && !clientId) return;
     if (listening) recognitionRef.current?.stop();
     setLoading(true);
     setError(null);
     try {
-      const result = await previewPlanReviewNutritionAiEdit(jobId, {
+      const body = {
         instruction: instruction.trim(),
         chat_history: chat.map((c) => ({
           role: c.role === "coach" ? "user" : "assistant",
@@ -148,8 +171,12 @@ export function NutritionAgentPanel({
         nutrition_plan: nutritionPlan,
         nutrition_skeleton: nutritionSkeleton,
         nutrition_notes: nutritionMarkdown,
-      });
-      setPreview(result);
+      };
+      const result =
+        mode === "clientDiet" && clientId
+          ? await previewNutritionAiEdit(clientId, body)
+          : await previewPlanReviewNutritionAiEdit(jobId!, body);
+      setPreview(result as PreviewState);
       setChat((prev) => [
         ...prev,
         { role: "coach", content: instruction.trim() },
@@ -168,19 +195,35 @@ export function NutritionAgentPanel({
     setLoading(true);
     setError(null);
     try {
-      const detail = await applyPlanReviewNutritionAiEdit(jobId, {
+      const applyBody = {
         nutrition_plan: preview.nutrition_plan,
-        nutrition_skeleton: preview.nutrition_skeleton ?? { meals_per_day: 3, days: [] },
+        nutrition_skeleton: (preview.nutrition_skeleton ?? {
+          meals_per_day: 3,
+          days: [],
+        }) as NonNullable<NutritionSkeleton>,
         nutrition_notes: preview.nutrition_notes,
-      });
-      onStateChange({
-        nutritionMarkdown: detail.nutrition_markdown ?? preview.nutrition_notes,
-        nutritionPlan: detail.nutrition_plan ?? preview.nutrition_plan,
-        nutritionSkeleton: detail.nutrition_skeleton ?? preview.nutrition_skeleton,
-        mealPlan: detail.meal_plan ?? mealPlan,
-        mealPlanDirty: detail.meal_plan_dirty ?? true,
-        mealPlanFingerprint: detail.meal_plan_fingerprint,
-      });
+      };
+      if (mode === "clientDiet" && clientId) {
+        const { plan } = await applyClientNutritionAiEdit(clientId, applyBody);
+        onStateChange({
+          nutritionMarkdown: plan.nutrition_markdown ?? preview.nutrition_notes,
+          nutritionPlan: plan.nutrition_plan ?? preview.nutrition_plan,
+          nutritionSkeleton: plan.nutrition_skeleton ?? preview.nutrition_skeleton,
+          mealPlan: plan.meal_plan ?? mealPlan,
+          mealPlanDirty: plan.meal_plan_dirty ?? true,
+          mealPlanFingerprint: plan.meal_plan_fingerprint,
+        });
+      } else {
+        const detail = await applyPlanReviewNutritionAiEdit(jobId!, applyBody);
+        onStateChange({
+          nutritionMarkdown: detail.nutrition_markdown ?? preview.nutrition_notes,
+          nutritionPlan: detail.nutrition_plan ?? preview.nutrition_plan,
+          nutritionSkeleton: detail.nutrition_skeleton ?? preview.nutrition_skeleton,
+          mealPlan: detail.meal_plan ?? mealPlan,
+          mealPlanDirty: detail.meal_plan_dirty ?? true,
+          mealPlanFingerprint: detail.meal_plan_fingerprint,
+        });
+      }
       setPreview(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't apply those changes.");
@@ -194,22 +237,53 @@ export function NutritionAgentPanel({
     setGenerating(true);
     setError(null);
     try {
-      const result = await generatePlanReviewMealPlan(jobId);
-      const review = result.review;
-      onStateChange({
-        nutritionMarkdown: review?.nutrition_markdown ?? nutritionMarkdown,
-        nutritionPlan: review?.nutrition_plan ?? nutritionPlan,
-        nutritionSkeleton: review?.nutrition_skeleton ?? nutritionSkeleton,
-        mealPlan: result.meal_plan ?? review?.meal_plan ?? null,
-        mealPlanDirty: false,
-        mealPlanFingerprint: result.meal_plan_fingerprint ?? review?.meal_plan_fingerprint,
-      });
+      if (mode === "clientDiet" && clientId) {
+        const result = await generateClientMealPlan(clientId);
+        if (result.status === "queued") {
+          setError("Meal plan is generating in the background — refresh in a moment.");
+          return;
+        }
+        const plan = result.plan;
+        onStateChange({
+          nutritionMarkdown: plan?.nutrition_markdown ?? nutritionMarkdown,
+          nutritionPlan: plan?.nutrition_plan ?? nutritionPlan,
+          nutritionSkeleton: result.nutrition_skeleton ?? plan?.nutrition_skeleton ?? nutritionSkeleton,
+          mealPlan: result.meal_plan ?? plan?.meal_plan ?? null,
+          mealPlanDirty: false,
+          mealPlanFingerprint: result.meal_plan_fingerprint ?? plan?.meal_plan_fingerprint,
+        });
+      } else {
+        const result = await generatePlanReviewMealPlan(jobId!);
+        const review = result.review;
+        onStateChange({
+          nutritionMarkdown: review?.nutrition_markdown ?? nutritionMarkdown,
+          nutritionPlan: review?.nutrition_plan ?? nutritionPlan,
+          nutritionSkeleton: review?.nutrition_skeleton ?? nutritionSkeleton,
+          mealPlan: result.meal_plan ?? review?.meal_plan ?? null,
+          mealPlanDirty: false,
+          mealPlanFingerprint: result.meal_plan_fingerprint ?? review?.meal_plan_fingerprint,
+        });
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't generate meal plan.");
     } finally {
       setGenerating(false);
     }
   };
+
+  const subtitle =
+    mode === "clientDiet"
+      ? "Talk to FitFo to update live macros and meal slots. Generate recipes to refresh Hub."
+      : "Talk to FitFo to change macros and meal slots. Generate recipes before you send.";
+
+  const defaultFooter =
+    mode === "clientDiet"
+      ? recipeReady
+        ? "Recipes match current macros — live on the client Hub after Generate."
+        : "Generate recipes so the client Hub gets an updated meal plan."
+      : recipeReady
+        ? "Recipes match current macros — ready to send with Week 1."
+        : "Generate recipes so the client Hub gets a real meal plan on Send.";
 
   return (
     <div className="space-y-4">
@@ -243,9 +317,7 @@ export function NutritionAgentPanel({
             <p className="text-[11px] font-bold uppercase tracking-wide text-primary">
               Nutrition plan · {clientName}
             </p>
-            <p className="mt-1 text-sm text-text-muted">
-              Talk to FitFo to change macros and meal slots. Generate recipes before you send.
-            </p>
+            <p className="mt-1 text-sm text-text-muted">{subtitle}</p>
           </div>
           <span
             className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
@@ -338,7 +410,11 @@ export function NutritionAgentPanel({
                     <X size={15} /> Cancel
                   </button>
                 </div>
-                <p className="text-[11px] text-text-muted">Preview before anything is saved.</p>
+                <p className="text-[11px] text-text-muted">
+                  {mode === "clientDiet"
+                    ? "Preview before anything is saved to the client Hub."
+                    : "Preview before anything is saved."}
+                </p>
               </div>
             ) : (
               <div className="space-y-3">
@@ -478,11 +554,7 @@ export function NutritionAgentPanel({
           ) : null}
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-soft/60 pt-4">
-            <p className="text-[12px] text-text-muted">
-              {recipeReady
-                ? "Recipes match current macros — ready to send with Week 1."
-                : "Generate recipes so the client Hub gets a real meal plan on Send."}
-            </p>
+            <p className="text-[12px] text-text-muted">{footerHint ?? defaultFooter}</p>
             <button
               type="button"
               onClick={() => void generateRecipes()}

@@ -7,6 +7,7 @@ in agent output), dirty-bit semantics, and deterministic offline edits.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import unittest
 from unittest import mock
@@ -239,6 +240,91 @@ class LlmParseTests(unittest.TestCase):
         self.assertEqual(result.nutrition_plan["calories"], 1800)
         self.assertEqual(result.nutrition_skeleton["meals_per_day"], 4)
         self.assertEqual(len(result.nutrition_skeleton["days"]), 7)
+
+
+class LiveClientDietAgentTests(unittest.TestCase):
+    """Ongoing agent: live skeleton derivation + dirty-bit after structure change."""
+
+    def test_live_skeleton_derived_from_meal_plan_slots(self):
+        row = {
+            "calories": 2200,
+            "protein_g": 160,
+            "carbs_g": 200,
+            "fat_g": 60,
+            "meals_per_day": 3,
+            "meal_plan": {
+                "days": [
+                    {
+                        "day": "mon",
+                        "meals": [
+                            {"slot": "breakfast"},
+                            {"slot": "lunch"},
+                            {"slot": "dinner"},
+                        ],
+                    }
+                ]
+            },
+        }
+        plan = {"calories": 2200, "protein_g": 160, "carbs_g": 200, "fat_g": 60, "meals_per_day": 3}
+        sk = ai.skeleton_from_targets_row(row, plan)
+        self.assertEqual(sk["meals_per_day"], 3)
+        self.assertEqual(len(sk["days"]), 7)
+        self.assertEqual([m["slot"] for m in sk["days"][0]["meals"]], ["breakfast", "lunch", "dinner"])
+
+    def test_stored_skeleton_wins_over_meal_plan(self):
+        stored = ai.default_skeleton(5)
+        row = {
+            "nutrition_skeleton": stored,
+            "meal_plan": {
+                "days": [{"day": "mon", "meals": [{"slot": "dinner"}]}],
+            },
+        }
+        sk = ai.skeleton_from_targets_row(row, {"meals_per_day": 5})
+        self.assertEqual(sk["meals_per_day"], 5)
+        self.assertEqual(len(sk["days"][0]["meals"]), 5)
+
+    def test_apply_structure_change_marks_dirty(self):
+        plan = ai.normalize_plan({"calories": 2200, "protein_g": 160, "carbs_g": 200, "fat_g": 60})
+        sk = ai.default_skeleton(3)
+        fp = ai.fingerprint_for(plan, sk)
+        meal = {"days": [{"day": "mon", "meals": [{"slot": "breakfast"}]}]}
+        self.assertFalse(ai.is_meal_plan_dirty(plan=plan, skeleton=sk, fingerprint=fp, meal_plan=meal))
+        # Simulate Apply clearing fingerprint after macro edit
+        next_plan = ai.normalize_plan({**plan, "calories": 1800})
+        self.assertTrue(
+            ai.is_meal_plan_dirty(plan=next_plan, skeleton=sk, fingerprint=None, meal_plan=meal)
+        )
+
+    def test_generate_fingerprint_clears_dirty(self):
+        plan = ai.normalize_plan({"calories": 1800, "protein_g": 170, "carbs_g": 120, "fat_g": 55})
+        sk = ai.default_skeleton(4)
+        meal = {"days": [{"day": "mon", "meals": [{"slot": "breakfast", "recipe": {"name": "Eggs"}}]}]}
+        fp = ai.fingerprint_for(plan, sk)
+        self.assertFalse(ai.is_meal_plan_dirty(plan=plan, skeleton=sk, fingerprint=fp, meal_plan=meal))
+
+    def test_agent_output_has_no_recipe_objects(self):
+        prev = os.environ.pop("OPENAI_API_KEY", None)
+        try:
+            result = asyncio.run(
+                ai.edit_nutrition_with_instruction(
+                    instruction="Add a snack",
+                    nutrition_plan={"calories": 2200, "protein_g": 160, "carbs_g": 200, "fat_g": 60},
+                    nutrition_skeleton=ai.default_skeleton(3),
+                    nutrition_notes=ai.default_notes({"calories": 2200}, []),
+                )
+            )
+        finally:
+            if prev is not None:
+                os.environ["OPENAI_API_KEY"] = prev
+        raw = json.dumps(
+            {
+                "plan": result.nutrition_plan,
+                "skeleton": result.nutrition_skeleton,
+                "notes": result.nutrition_notes,
+            }
+        )
+        self.assertNotIn('"recipe"', raw)
+        self.assertNotIn("ingredients", raw.lower())
 
 
 if __name__ == "__main__":
