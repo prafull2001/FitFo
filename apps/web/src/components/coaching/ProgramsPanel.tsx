@@ -2766,28 +2766,7 @@ function NutritionEditorStep({
         </div>
       ) : (
         <>
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-wide text-primary">Nutrition plan</p>
-            <h2
-              className="mt-1 text-[28px] font-semibold leading-tight tracking-[-0.6px] text-text-primary"
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              {clientName}
-            </h2>
-          </div>
-
-          {error ? (
-            <div className="rounded-[12px] border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
-              {error}
-            </div>
-          ) : null}
-          {notice ? (
-            <div className="rounded-[12px] border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
-              {notice}
-            </div>
-          ) : null}
-
-          <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
+          <div className="grid gap-5 lg:grid-cols-[1fr_260px]">
             <NutritionAgentPanel
               mode="clientDiet"
               clientId={clientId}
@@ -2817,14 +2796,19 @@ function NutritionEditorStep({
                 onUpdated();
               }}
             />
-            <ClientContextPanel deep={clientDeep} loading={clientDeepLoading} />
+            <ClientContextPanel compact deep={clientDeep} loading={clientDeepLoading} />
           </div>
 
-          <div className="rounded-[14px] border border-primary/25 bg-primary/10 px-4 py-2.5 text-[13.5px] text-text-secondary">
-            {enriching
-              ? "FitFo drafted a starting plan from intake and is refining it in the background. You can review and edit now — Apply on the agent writes live to Hub."
-              : "Ongoing diet agent writes live to this client's Hub. Apply changes and recipes refresh automatically."}
-          </div>
+          {error ? (
+            <div className="rounded-[10px] border border-red-500/30 bg-red-500/10 px-3 py-2 text-[12px] text-red-300">
+              {error}
+            </div>
+          ) : null}
+          {notice ? (
+            <div className="rounded-[10px] border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[12px] text-emerald-200">
+              {notice}
+            </div>
+          ) : null}
 
           {enriching ? (
             <div className="flex items-center gap-2 text-sm text-text-muted">
@@ -2832,12 +2816,6 @@ function NutritionEditorStep({
               Refining nutrition plan…
             </div>
           ) : null}
-
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-soft pt-4">
-            <p className="text-sm text-text-muted">
-              {plan ? <NutritionStatusBadge status={plan.status} /> : null}
-            </p>
-          </div>
         </>
       )}
     </div>
@@ -3044,10 +3022,10 @@ function BuildStep(props: {
               onMarkdownChange={onNutritionMarkdownChange}
             />
           )}
-          <div className="rounded-[14px] border border-border-soft bg-surface-muted/30 px-4 py-2.5 text-[13.5px] text-text-secondary">
+          <div className="rounded-[12px] border border-border-soft/60 bg-surface-muted/20 px-3 py-2 text-[12px] text-text-muted">
             {isPlanReview
-              ? "Talk to FitFo, then send Week 1 and the meal plan together."
-              : "Review the plan from intake. Use Edit raw only if you need to change the underlying text."}
+              ? "Preview changes, then send Week 1 and nutrition together."
+              : "Edit raw notes only when you need to change the underlying text."}
           </div>
         </>
       ) : null}

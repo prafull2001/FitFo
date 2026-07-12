@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Loader2, Mic, RotateCcw, Sparkles, X } from "lucide-react";
+import { Check, Loader2, Mic, Sparkles } from "lucide-react";
 
 import {
   applyClientNutritionAiEdit,
@@ -320,314 +320,266 @@ export function NutritionAgentPanel({
     }
   };
 
-  const subtitle =
-    mode === "clientDiet"
-      ? "Talk to FitFo to update live macros and meal slots. Recipes refresh automatically."
-      : "Talk to FitFo to change macros and meal slots. Recipes refresh automatically before you send.";
-
   const defaultFooter = generating
     ? "Generating meal plan…"
+    : needsAutoGenerate
+      ? "Updating recipes…"
+      : "Meal slots will fill in once macros are set.";
+
+  const statusLabel = generating
+    ? "Generating"
     : recipeReady
-      ? mode === "clientDiet"
-        ? "Recipes match current macros and are live on the client Hub."
-        : "Recipes match current macros — ready to send with Week 1."
-      : needsAutoGenerate
-        ? "Updating recipes to match current macros…"
-        : mode === "clientDiet"
-          ? "Meal slots will fill in once macros are set."
-          : "Meal slots will fill in once macros are set.";
+      ? "Ready"
+      : mealPlanDirty && mealPlan?.days?.length
+        ? "Updating"
+        : "Draft";
+
+  const showFooter = generating || needsAutoGenerate || Boolean(error) || Boolean(footerHint);
 
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {[
-          { label: "Calories", value: macroValue(nutritionPlan, "calories"), suffix: "kcal" },
-          { label: "Protein", value: macroValue(nutritionPlan, "protein_g"), suffix: "g" },
-          { label: "Carbs", value: macroValue(nutritionPlan, "carbs_g"), suffix: "g" },
-          { label: "Fat", value: macroValue(nutritionPlan, "fat_g"), suffix: "g" },
-        ].map((item) => (
-          <div
-            key={item.label}
-            className="rounded-[14px] border border-border-soft bg-surface px-4 py-3"
-          >
-            <p className="text-[10px] font-bold uppercase tracking-wide text-text-muted">
-              {item.label}
-            </p>
-            <p className="mt-1 text-xl font-bold text-text-primary">
-              {item.value}
-              {item.value !== "—" ? (
-                <span className="ml-1 text-sm font-medium text-text-muted">{item.suffix}</span>
-              ) : null}
-            </p>
-          </div>
-        ))}
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+            {clientName}
+          </p>
+          <p className="mt-1 text-[15px] font-medium text-text-primary">
+            {macroValue(nutritionPlan, "calories")}
+            {macroValue(nutritionPlan, "calories") !== "—" ? " kcal" : ""}
+            <span className="text-text-muted">
+              {" · "}
+              {macroValue(nutritionPlan, "protein_g")}p · {macroValue(nutritionPlan, "carbs_g")}c ·{" "}
+              {macroValue(nutritionPlan, "fat_g")}f
+            </span>
+          </p>
+        </div>
+        <span
+          className={`text-[11px] font-medium ${
+            recipeReady
+              ? "text-emerald-300"
+              : generating || (mealPlanDirty && mealPlan?.days?.length)
+                ? "text-amber-200"
+                : "text-text-muted"
+          }`}
+        >
+          {statusLabel}
+        </span>
       </div>
 
-      <div className="overflow-hidden rounded-[20px] border border-border-soft bg-surface">
-        <div className="flex items-start justify-between gap-3 border-b border-border-soft/60 px-5 py-3.5">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-wide text-primary">
-              Nutrition plan · {clientName}
-            </p>
-            <p className="mt-1 text-sm text-text-muted">{subtitle}</p>
-          </div>
-          <span
-            className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-              recipeReady
-                ? "bg-emerald-500/15 text-emerald-300"
-                : mealPlanDirty && mealPlan?.days?.length
-                  ? "bg-amber-500/15 text-amber-200"
-                  : "bg-primary/15 text-primary-bright"
-            }`}
-          >
-            {generating
-              ? "Generating recipes"
-              : recipeReady
-              ? "Recipes ready"
-              : mealPlanDirty && mealPlan?.days?.length
-                ? "Updating recipes"
-                : "Guidance ready"}
-          </span>
-        </div>
-
-        <div className="space-y-4 px-5 py-4">
-          <div className="rounded-[16px] border border-primary/20 bg-primary/5 p-4">
-            <div className="mb-3 flex items-center gap-2.5">
-              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/15 text-primary-bright">
-                <Sparkles size={17} />
-              </span>
-              <div>
-                <h3 className="text-[15px] font-semibold text-text-primary">Edit with FitFo</h3>
-                <p className="text-[12px] text-text-muted">
-                  Describe the change in plain English — macros and slots update together.
-                  {loading ? " This can take up to a minute." : ""}
-                </p>
-              </div>
-            </div>
-
-            {chat.length ? (
-              <div className="mb-3 max-h-40 space-y-2 overflow-y-auto rounded-[12px] border border-border-soft/70 bg-black/20 p-3">
-                {chat.slice(-8).map((turn, i) => (
-                  <div key={`${turn.role}-${i}`} className="text-[13px] leading-snug">
-                    <span className="font-semibold text-primary-bright">
-                      {turn.role === "coach" ? "You" : "FitFo"}
-                    </span>
-                    <span className="text-text-secondary"> · {turn.content}</span>
-                  </div>
-                ))}
-              </div>
-            ) : null}
-
-            {preview ? (
-              <div className="space-y-3">
-                <div className="rounded-[12px] border border-border-soft bg-surface-muted px-3 py-2.5 text-[13px] text-text-secondary">
-                  <p className="font-semibold text-text-primary">{preview.summary}</p>
-                  <p className="mt-1">
-                    Preview macros: {macroValue(preview.nutrition_plan, "calories")} kcal ·{" "}
-                    {macroValue(preview.nutrition_plan, "protein_g")}p ·{" "}
-                    {macroValue(preview.nutrition_plan, "carbs_g")}c ·{" "}
-                    {macroValue(preview.nutrition_plan, "fat_g")}f
-                  </p>
-                  {preview.warnings?.length ? (
-                    <ul className="mt-2 list-disc pl-4 text-amber-200/90">
-                      {preview.warnings.map((w) => (
-                        <li key={w}>{w}</li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void applyPreview()}
-                    disabled={loading}
-                    className="inline-flex items-center gap-1.5 rounded-[12px] bg-primary px-3.5 py-2 text-[13px] font-semibold text-black disabled:opacity-60"
-                  >
-                    {loading ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
-                    Apply changes
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPreview(null)}
-                    className="inline-flex items-center gap-1.5 rounded-[12px] border border-border-soft px-3.5 py-2 text-[13px] font-semibold text-text-secondary"
-                  >
-                    <RotateCcw size={15} /> Try again
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPreview(null);
-                      setInstruction("");
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-[12px] border border-border-soft px-3.5 py-2 text-[13px] font-semibold text-text-secondary"
-                  >
-                    <X size={15} /> Cancel
-                  </button>
-                </div>
-                <p className="text-[11px] text-text-muted">
-                  {mode === "clientDiet"
-                    ? "Preview before anything is saved to the client Hub."
-                    : "Preview before anything is saved."}
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <div className="relative">
-                  <textarea
-                    value={instruction}
-                    onChange={(e) => setInstruction(e.target.value)}
-                    rows={3}
-                    placeholder={`Ask FitFo to change this nutrition plan… e.g. "Drop carbs on rest days and add a high-protein breakfast option."`}
-                    className="w-full resize-none rounded-[14px] border border-border-soft bg-black/25 px-4 py-3 pr-12 text-[14px] text-text-primary outline-none placeholder:text-text-muted/70"
-                  />
-                  {speechSupported ? (
-                    <button
-                      type="button"
-                      onClick={toggleMic}
-                      className={`absolute right-3 top-3 rounded-full p-1.5 ${
-                        listening ? "bg-primary text-black" : "text-text-muted hover:text-text-primary"
-                      }`}
-                      aria-label="Dictate instruction"
-                    >
-                      <Mic size={16} />
-                    </button>
-                  ) : null}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void runPreview()}
-                  disabled={loading || !instruction.trim()}
-                  className="inline-flex items-center gap-1.5 rounded-[12px] bg-primary px-3.5 py-2 text-[13px] font-semibold text-black disabled:opacity-50"
-                >
-                  {loading ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
-                  Preview changes
-                </button>
-              </div>
-            )}
-          </div>
-
-          {error ? (
-            <div className="rounded-[12px] border border-red-500/30 bg-red-500/10 px-3 py-2 text-[13px] text-red-200">
-              {error}
-            </div>
-          ) : null}
-
-          <div>
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">
-                Weekly meal plan
+      <div className="space-y-3">
+        {chat.length ? (
+          <div className="max-h-32 space-y-1.5 overflow-y-auto rounded-[10px] border border-border-soft/60 bg-bg/40 px-3 py-2">
+            {chat.slice(-6).map((turn, i) => (
+              <p key={`${turn.role}-${i}`} className="text-[12px] leading-snug text-text-secondary">
+                <span className="font-medium text-text-primary">
+                  {turn.role === "coach" ? "You" : "FitFo"}
+                </span>
+                {" · "}
+                {turn.content}
               </p>
+            ))}
+          </div>
+        ) : null}
+
+        {preview ? (
+          <div className="space-y-2.5 rounded-[12px] border border-border-soft bg-surface-muted/40 px-3 py-3">
+            <p className="text-[13px] text-text-primary">{preview.summary}</p>
+            <p className="text-[12px] text-text-muted">
+              {macroValue(preview.nutrition_plan, "calories")} kcal ·{" "}
+              {macroValue(preview.nutrition_plan, "protein_g")}p ·{" "}
+              {macroValue(preview.nutrition_plan, "carbs_g")}c ·{" "}
+              {macroValue(preview.nutrition_plan, "fat_g")}f
+            </p>
+            {preview.warnings?.length ? (
+              <ul className="list-disc pl-4 text-[12px] text-amber-200/90">
+                {preview.warnings.map((w) => (
+                  <li key={w}>{w}</li>
+                ))}
+              </ul>
+            ) : null}
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => setShowRaw((v) => !v)}
-                className="text-[12px] font-semibold text-text-muted hover:text-text-primary"
+                onClick={() => void applyPreview()}
+                disabled={loading}
+                className="inline-flex items-center gap-1.5 rounded-[10px] bg-primary px-3 py-1.5 text-[12px] font-semibold text-black disabled:opacity-60"
               >
-                {showRaw ? "Hide notes" : "Edit notes"}
+                {loading ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+                Apply
               </button>
-            </div>
-
-            {days.length ? (
-              <>
-                <div className="mb-3 flex gap-1.5 overflow-x-auto pb-1">
-                  {days.map((d) => {
-                    const key = d.day;
-                    const active = (activeDay?.day ?? selectedDay) === key;
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() => setSelectedDay(key)}
-                        className={`shrink-0 rounded-[10px] px-3 py-1.5 text-[12px] font-semibold ${
-                          active
-                            ? "bg-primary text-black"
-                            : "border border-border-soft bg-surface-muted text-text-muted"
-                        }`}
-                      >
-                        {DAY_LABELS[key] ?? key}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="space-y-2">
-                  {(activeDay?.meals ?? []).map((meal, idx) => {
-                    const recipeName =
-                      "recipe" in meal && meal.recipe && typeof meal.recipe === "object"
-                        ? (meal.recipe as { name?: string }).name
-                        : null;
-                    const nutrition =
-                      "nutrition" in meal && meal.nutrition && typeof meal.nutrition === "object"
-                        ? (meal.nutrition as { calories?: number })
-                        : null;
-                    return (
-                      <div
-                        key={`${meal.slot}-${idx}`}
-                        className="rounded-[14px] border border-border-soft bg-surface-muted px-4 py-3"
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <p className="text-[12px] font-bold uppercase tracking-wide text-text-muted">
-                              {SLOT_LABELS[meal.slot] ?? meal.slot}
-                            </p>
-                            <p className="mt-0.5 text-[15px] font-semibold text-text-primary">
-                              {recipeName || "Slot ready — generate recipes"}
-                            </p>
-                          </div>
-                          {nutrition?.calories != null ? (
-                            <p className="text-[13px] font-semibold text-text-secondary">
-                              {Math.round(Number(nutrition.calories))} cal
-                            </p>
-                          ) : null}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </>
-            ) : (
-              <p className="rounded-[14px] border border-dashed border-border-soft px-4 py-6 text-center text-[13px] text-text-muted">
-                No meal slots yet. Use the agent to set meals/day, then generate recipes.
-              </p>
-            )}
-          </div>
-
-          {showRaw ? (
-            <textarea
-              value={nutritionMarkdown}
-              onChange={(e) =>
-                onStateChange({
-                  nutritionMarkdown: e.target.value,
-                  nutritionPlan,
-                  nutritionSkeleton,
-                  mealPlan,
-                  mealPlanDirty,
-                })
-              }
-              rows={10}
-              className="min-h-[200px] w-full resize-y rounded-[14px] border border-border-soft bg-black/20 px-4 py-3 font-mono text-[12.5px] leading-relaxed text-text-primary outline-none"
-            />
-          ) : null}
-
-          <div className="flex flex-wrap items-center gap-3 border-t border-border-soft/60 pt-4">
-            <p className="inline-flex items-center gap-2 text-[12px] text-text-muted">
-              {generating ? <Loader2 size={14} className="animate-spin text-primary" /> : null}
-              {footerHint ?? defaultFooter}
-            </p>
-            {error ? (
+              <button
+                type="button"
+                onClick={() => setPreview(null)}
+                className="rounded-[10px] px-3 py-1.5 text-[12px] font-medium text-text-muted hover:text-text-primary"
+              >
+                Try again
+              </button>
               <button
                 type="button"
                 onClick={() => {
-                  autoGenerateKeyRef.current = null;
-                  void generateRecipes();
+                  setPreview(null);
+                  setInstruction("");
                 }}
-                disabled={generating}
-                className="text-[12px] font-semibold text-primary-bright hover:text-primary disabled:opacity-50"
+                className="rounded-[10px] px-3 py-1.5 text-[12px] font-medium text-text-muted hover:text-text-primary"
               >
-                Retry generation
+                Cancel
               </button>
-            ) : null}
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="space-y-2">
+            <div className="relative">
+              <textarea
+                value={instruction}
+                onChange={(e) => setInstruction(e.target.value)}
+                rows={2}
+                placeholder='e.g. "Drop carbs on rest days"'
+                className="w-full resize-none rounded-[12px] border border-border-soft bg-bg/50 px-3 py-2.5 pr-10 text-[13px] text-text-primary outline-none placeholder:text-text-muted/60"
+              />
+              {speechSupported ? (
+                <button
+                  type="button"
+                  onClick={toggleMic}
+                  className={`absolute right-2.5 top-2.5 rounded-full p-1 ${
+                    listening ? "bg-primary text-black" : "text-text-muted hover:text-text-primary"
+                  }`}
+                  aria-label="Dictate instruction"
+                >
+                  <Mic size={14} />
+                </button>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              onClick={() => void runPreview()}
+              disabled={loading || !instruction.trim()}
+              className="inline-flex items-center gap-1.5 rounded-[10px] bg-primary px-3 py-1.5 text-[12px] font-semibold text-black disabled:opacity-50"
+            >
+              {loading ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+              Preview
+            </button>
+          </div>
+        )}
       </div>
+
+      {error ? (
+        <div className="rounded-[10px] border border-red-500/30 bg-red-500/10 px-3 py-2 text-[12px] text-red-200">
+          {error}
+        </div>
+      ) : null}
+
+      <div>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+            Week
+          </p>
+          <button
+            type="button"
+            onClick={() => setShowRaw((v) => !v)}
+            className="text-[11px] font-medium text-text-muted hover:text-text-primary"
+          >
+            {showRaw ? "Hide notes" : "Notes"}
+          </button>
+        </div>
+
+        {days.length ? (
+          <>
+            <div className="mb-3 flex gap-1 overflow-x-auto pb-0.5">
+              {days.map((d) => {
+                const key = d.day;
+                const active = (activeDay?.day ?? selectedDay) === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setSelectedDay(key)}
+                    className={`shrink-0 rounded-[8px] px-2.5 py-1 text-[11px] font-medium ${
+                      active
+                        ? "bg-primary text-black"
+                        : "text-text-muted hover:text-text-secondary"
+                    }`}
+                  >
+                    {DAY_LABELS[key] ?? key}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="divide-y divide-border-soft/70 rounded-[12px] border border-border-soft/80">
+              {(activeDay?.meals ?? []).map((meal, idx) => {
+                const recipeName =
+                  "recipe" in meal && meal.recipe && typeof meal.recipe === "object"
+                    ? (meal.recipe as { name?: string }).name
+                    : null;
+                const nutrition =
+                  "nutrition" in meal && meal.nutrition && typeof meal.nutrition === "object"
+                    ? (meal.nutrition as { calories?: number })
+                    : null;
+                return (
+                  <div
+                    key={`${meal.slot}-${idx}`}
+                    className="flex items-start justify-between gap-3 px-3 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-medium uppercase tracking-wide text-text-muted">
+                        {SLOT_LABELS[meal.slot] ?? meal.slot}
+                      </p>
+                      <p className="mt-0.5 truncate text-[13px] text-text-primary">
+                        {recipeName || "—"}
+                      </p>
+                    </div>
+                    {nutrition?.calories != null ? (
+                      <p className="shrink-0 text-[12px] text-text-muted">
+                        {Math.round(Number(nutrition.calories))}
+                      </p>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        ) : (
+          <p className="py-6 text-center text-[12px] text-text-muted">
+            No meals yet — edit macros above to get started.
+          </p>
+        )}
+      </div>
+
+      {showRaw ? (
+        <textarea
+          value={nutritionMarkdown}
+          onChange={(e) =>
+            onStateChange({
+              nutritionMarkdown: e.target.value,
+              nutritionPlan,
+              nutritionSkeleton,
+              mealPlan,
+              mealPlanDirty,
+            })
+          }
+          rows={8}
+          className="min-h-[160px] w-full resize-y rounded-[12px] border border-border-soft bg-bg/40 px-3 py-2.5 font-mono text-[12px] leading-relaxed text-text-primary outline-none"
+        />
+      ) : null}
+
+      {showFooter ? (
+        <div className="flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
+          {generating ? <Loader2 size={12} className="animate-spin text-primary" /> : null}
+          <span>{footerHint ?? defaultFooter}</span>
+          {error ? (
+            <button
+              type="button"
+              onClick={() => {
+                autoGenerateKeyRef.current = null;
+                void generateRecipes();
+              }}
+              disabled={generating}
+              className="font-medium text-primary-bright hover:text-primary disabled:opacity-50"
+            >
+              Retry
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -539,16 +539,18 @@ export function ClientContextPanel({
   review,
   loading,
   className,
+  compact = false,
 }: {
   deep: ClientDeepDive | null;
   review?: PlanReviewClientContext | null;
   loading?: boolean;
   className?: string;
+  compact?: boolean;
 }) {
   const ctx = useMemo(() => deriveClientContext(deep, review), [deep, review]);
   const profileFacts = useMemo(() => {
     if (!ctx) return [];
-    return [
+    const all = [
       ctx.goal ? { label: "Goal", value: ctx.goal } : null,
       ctx.experience ? { label: "Experience", value: ctx.experience } : null,
       ctx.daysPerWeek ? { label: "Frequency", value: ctx.daysPerWeek } : null,
@@ -561,7 +563,11 @@ export function ClientContextPanel({
       ctx.diet ? { label: "Diet", value: ctx.diet } : null,
       ctx.cardioPreference ? { label: "Cardio", value: ctx.cardioPreference } : null,
     ].filter((row): row is { label: string; value: string } => Boolean(row));
-  }, [ctx]);
+    if (!compact) return all;
+    return all.filter((row) =>
+      ["Goal", "Weight", "Nutrition", "Split", "Experience"].includes(row.label),
+    );
+  }, [compact, ctx]);
 
   if (loading) {
     return (
@@ -573,52 +579,62 @@ export function ClientContextPanel({
   if (!ctx) return null;
 
   return (
-    <div className={`${panelCard} space-y-4 ${className ?? ""}`}>
-      <div className="flex items-center gap-2.5">
-        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/15 text-primary-bright">
-          <User size={17} />
-        </span>
-        <div>
-          <h3 className="text-[15px] font-semibold text-text-primary">{ctx.name}</h3>
-          <p className="text-[12px] text-text-muted">Intake &amp; onboarding</p>
+    <div className={`${panelCard} ${compact ? "space-y-3" : "space-y-4"} ${className ?? ""}`}>
+      {!compact ? (
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/15 text-primary-bright">
+            <User size={17} />
+          </span>
+          <div>
+            <h3 className="text-[15px] font-semibold text-text-primary">{ctx.name}</h3>
+            <p className="text-[12px] text-text-muted">Intake &amp; onboarding</p>
+          </div>
         </div>
-      </div>
+      ) : (
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">Client</p>
+      )}
 
       <ContextFactGrid facts={profileFacts} />
 
-      <ChipGroup label="Equipment" items={ctx.equipment} />
+      {!compact ? (
+        <>
+          <ChipGroup label="Equipment" items={ctx.equipment} />
 
-      {ctx.injuries ? (
-        <div className="rounded-[12px] border border-red-500/35 bg-red-500/10 px-3 py-2.5">
-          <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-red-300">
-            <AlertTriangle size={12} /> Injuries / limits
-          </span>
-          <p className="mt-1 text-[13px] leading-snug text-red-100/90">{ctx.injuries}</p>
-        </div>
-      ) : null}
+          {ctx.injuries ? (
+            <div className="rounded-[12px] border border-red-500/35 bg-red-500/10 px-3 py-2.5">
+              <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-red-300">
+                <AlertTriangle size={12} /> Injuries / limits
+              </span>
+              <p className="mt-1 text-[13px] leading-snug text-red-100/90">{ctx.injuries}</p>
+            </div>
+          ) : null}
 
-      <ChipGroup label="Avoid" items={ctx.avoidExercises} tone="avoid" />
-      <ChipGroup label="Weak points" items={ctx.weakPoints} />
-      <ChipGroup label="Training days" items={ctx.trainingDays} />
+          <ChipGroup label="Avoid" items={ctx.avoidExercises} tone="avoid" />
+          <ChipGroup label="Weak points" items={ctx.weakPoints} />
+          <ChipGroup label="Training days" items={ctx.trainingDays} />
 
-      {ctx.goalDetail ? (
-        <div className="rounded-[12px] border border-border-soft bg-bg px-3 py-2.5">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">Goal detail</span>
-          <div className="mt-1">
-            <ExpandableText text={ctx.goalDetail} />
-          </div>
-        </div>
-      ) : null}
+          {ctx.goalDetail ? (
+            <div className="rounded-[12px] border border-border-soft bg-bg px-3 py-2.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">Goal detail</span>
+              <div className="mt-1">
+                <ExpandableText text={ctx.goalDetail} />
+              </div>
+            </div>
+          ) : null}
 
-      {ctx.notes.length ? (
-        <div className="space-y-1 border-t border-border-soft pt-3">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">Notes</span>
-          {ctx.notes.map((n, i) => (
-            <p key={i} className="text-[13px] leading-snug text-text-secondary">
-              {n}
-            </p>
-          ))}
-        </div>
+          {ctx.notes.length ? (
+            <div className="space-y-1 border-t border-border-soft pt-3">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">Notes</span>
+              {ctx.notes.map((n, i) => (
+                <p key={i} className="text-[13px] leading-snug text-text-secondary">
+                  {n}
+                </p>
+              ))}
+            </div>
+          ) : null}
+        </>
+      ) : ctx.injuries ? (
+        <p className="text-[12px] leading-snug text-red-200/90">{ctx.injuries}</p>
       ) : null}
     </div>
   );
