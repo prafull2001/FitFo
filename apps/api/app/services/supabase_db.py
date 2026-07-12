@@ -2776,6 +2776,36 @@ def create_profile_with_email_password(
     return _attach_profile_onboarding(result.data[0])
 
 
+def create_profile_with_email(
+    *,
+    full_name: str,
+    email: str,
+) -> Dict[str, Any]:
+    """Create an email-only athlete account (verified via email OTP, no password).
+
+    Used by the email-OTP signup path — the address is already proven by the
+    code check, so no phone/OAuth/password is required.
+    """
+    supa = get_supabase()
+    clean_name = (full_name or "").strip()
+    if not clean_name:
+        raise ValueError("Full name is required")
+    clean_email = (email or "").strip().lower()
+    if not clean_email or "@" not in clean_email or is_placeholder_profile_email(clean_email):
+        raise ValueError("invalid_email")
+    if get_profile_by_email(clean_email) is not None:
+        raise EmailInUseError("email_in_use")
+
+    payload: Dict[str, Any] = {
+        "full_name": clean_name,
+        "email": clean_email,
+    }
+    result = supa.table("profiles").insert(payload).execute()
+    if not result.data:
+        raise RuntimeError("Supabase insert (profiles via email otp) returned no data")
+    return _attach_profile_onboarding(result.data[0])
+
+
 def authenticate_profile_by_email(
     email: str,
     password: str,

@@ -112,6 +112,35 @@ class VerifyOtpResponse(BaseModel):
     message: str
 
 
+class SendEmailOtpRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=320)
+    intent: AuthIntent
+    full_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+
+
+class SendEmailOtpResponse(BaseModel):
+    ok: bool
+    status: str
+    email: str
+    message: str
+
+
+class VerifyEmailOtpRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=320)
+    code: str = Field(..., min_length=6, max_length=6, pattern=r"^\d{6}$")
+    intent: AuthIntent
+    full_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+
+
+class VerifyEmailOtpResponse(BaseModel):
+    ok: bool
+    verified: bool
+    access_token: str
+    token_type: str
+    profile: UserProfileResponse
+    message: str
+
+
 class MeResponse(BaseModel):
     ok: bool
     profile: UserProfileResponse

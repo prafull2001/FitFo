@@ -54,9 +54,13 @@ from app.schemas.auth import (
     SaveEmailResponse,
     SaveUsernameRequest,
     SaveUsernameResponse,
+    SendEmailOtpRequest,
+    SendEmailOtpResponse,
     SendOtpRequest,
     SendOtpResponse,
     UsernameCheckResponse,
+    VerifyEmailOtpRequest,
+    VerifyEmailOtpResponse,
     VerifyOtpRequest,
     VerifyOtpResponse,
 )
@@ -64,6 +68,7 @@ from app.services import (
     account_merge,
     apple_auth,
     coaching_client,
+    email_verify,
     google_auth,
     jwt_auth,
     otp_rate_limit,
@@ -613,6 +618,176 @@ def verify_otp(body: VerifyOtpRequest) -> VerifyOtpResponse:
         ) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to verify OTP: {exc}") from exc
+
+
+def _email_log_hint(email: str) -> str:
+    clean = (email or "").strip().lower()
+    if "@" not in clean:
+        return "***"
+    local, _, domain = clean.partition("@")
+    return f"{(local[0] if local else '')}***@{domain}"
+
+
+@router.post("/send-email-otp", response_model=SendEmailOtpResponse)
+def send_email_otp(body: SendEmailOtpRequest, request: Request) -> SendEmailOtpResponse:
+    """Email counterpart to ``send-otp``. Owns the code (Redis) and sends via SES.
+
+    Dark until ``EMAIL_OTP_ENABLED`` is set (returns 404 otherwise), so it stays
+    invisible in production while the SES sandbox exit is pending.
+    """
+    if not email_verify.email_otp_enabled():
+        raise HTTPException(status_code=404, detail="Not found.")
+
+    email_hint = _email_log_hint(body.email)
+    try:
+        clean_email = _clean_email(body.email)
+        existing = supabase_db.get_profile_by_email(clean_email)
+        if body.intent == "login":
+            if existing is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="No account found for that email. Please sign up first.",
+                )
+        else:
+            _clean_signup_name(body.full_name)
+            if existing is not None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="You already have an account. Please log in.",
+                )
+
+        otp_rate_limit.enforce_send_email_otp_rate_limit(
+            email=clean_email,
+            request=request,
+        )
+
+        email_verify.send_code(clean_email, intent=body.intent)
+        logger.info(
+            "send_email_otp outcome=sent intent=%s email_hint=%s",
+            body.intent,
+            email_hint,
+        )
+        return SendEmailOtpResponse(
+            ok=True,
+            status="pending",
+            email=clean_email,
+            message=f"We sent a 6-digit code to {clean_email}.",
+        )
+    except HTTPException as exc:
+        logger.warning(
+            "send_email_otp http_error intent=%s email_hint=%s status=%s detail=%s",
+            body.intent,
+            email_hint,
+            exc.status_code,
+            getattr(exc, "detail", ""),
+        )
+        raise
+    except (
+        email_verify.EmailVerifyNotConfiguredError,
+        supabase_db.SupabaseNotConfiguredError,
+        jwt_auth.JwtNotConfiguredError,
+    ) as exc:
+        logger.error(
+            "send_email_otp misconfigured intent=%s email_hint=%s err=%s",
+            body.intent,
+            email_hint,
+            str(exc),
+        )
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except email_verify.EmailDeliveryError as exc:
+        logger.error(
+            "send_email_otp delivery_failed email_hint=%s err=%s", email_hint, str(exc)
+        )
+        raise HTTPException(
+            status_code=502,
+            detail="Couldn't send the code right now. Please try again in a moment.",
+        ) from exc
+    except Exception as exc:
+        logger.exception(
+            "send_email_otp unexpected failure intent=%s email_hint=%s",
+            body.intent,
+            email_hint,
+        )
+        raise HTTPException(status_code=500, detail=f"Failed to send code: {exc}") from exc
+
+
+@router.post("/verify-email-otp", response_model=VerifyEmailOtpResponse)
+def verify_email_otp(body: VerifyEmailOtpRequest) -> VerifyEmailOtpResponse:
+    """Email counterpart to ``verify-otp``: check the code, then upsert the
+    profile by email and mint our own access token (same JWT as the phone flow)."""
+    if not email_verify.email_otp_enabled():
+        raise HTTPException(status_code=404, detail="Not found.")
+
+    email_hint = _email_log_hint(body.email)
+    try:
+        clean_email = _clean_email(body.email)
+
+        if not email_verify.check_code(clean_email, body.code):
+            raise HTTPException(
+                status_code=400, detail="Invalid or expired verification code."
+            )
+
+        existing = supabase_db.get_profile_by_email(clean_email)
+        if body.intent == "login":
+            if existing is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="No account found for that email. Please sign up first.",
+                )
+            profile = existing
+            message = "Welcome back."
+        else:
+            if existing is not None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="You already have an account. Please log in.",
+                )
+            profile = supabase_db.create_profile_with_email(
+                full_name=_clean_signup_name(body.full_name),
+                email=clean_email,
+            )
+            message = "Account created."
+            _maybe_send_signup_confirmation_email(profile)
+
+        access_token = jwt_auth.create_access_token(
+            subject=str(profile["id"]),
+            phone=str(profile.get("phone") or ""),
+        )
+        logger.info(
+            "verify_email_otp outcome=verified intent=%s email_hint=%s",
+            body.intent,
+            email_hint,
+        )
+        return VerifyEmailOtpResponse(
+            ok=True,
+            verified=True,
+            access_token=access_token,
+            token_type="bearer",
+            profile=embed_fitfo_pro_bypass(profile),
+            message=message,
+        )
+    except HTTPException:
+        raise
+    except supabase_db.EmailInUseError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="You already have an account. Please log in.",
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except (
+        email_verify.EmailVerifyNotConfiguredError,
+        supabase_db.SupabaseNotConfiguredError,
+        jwt_auth.JwtNotConfiguredError,
+    ) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception(
+            "verify_email_otp unexpected failure intent=%s email_hint=%s",
+            body.intent,
+            email_hint,
+        )
+        raise HTTPException(status_code=500, detail=f"Failed to verify code: {exc}") from exc
 
 
 @router.post("/apple", response_model=AppleSignInResponse)
