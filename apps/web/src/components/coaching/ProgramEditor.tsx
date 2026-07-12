@@ -463,7 +463,7 @@ function ContextFact({ label, value }: { label: string; value: string }) {
 function ContextFactGrid({ facts }: { facts: { label: string; value: string }[] }) {
   if (!facts.length) return null;
   return (
-    <div className="divide-y divide-border-soft rounded-[10px] border border-border-soft bg-bg px-3">
+    <div className="divide-y divide-border-soft border border-border-soft bg-bg/40 px-3">
       {facts.map((fact) => (
         <ContextFact key={fact.label} label={fact.label} value={fact.value} />
       ))}
@@ -477,7 +477,7 @@ function Chip({ children, tone = "default" }: { children: ReactNode; tone?: "def
       ? "border-red-500/30 bg-red-500/10 text-red-200/90"
       : "border-border-soft bg-surface-muted text-text-secondary";
   return (
-    <span className={`inline-flex items-center rounded-[8px] border px-2.5 py-1 text-[12px] ${toneClass}`}>
+    <span className={`inline-flex items-center rounded-md border px-2.5 py-1 text-[12px] ${toneClass}`}>
       {children}
     </span>
   );
@@ -570,16 +570,19 @@ export function ClientContextPanel({
   }, [compact, ctx]);
 
   if (loading) {
+    const shell = className ?? panelCard;
     return (
-      <div className={`${panelCard} flex items-center gap-3 text-sm text-text-muted ${className ?? ""}`}>
+      <div className={`${shell} flex items-center gap-3 text-sm text-text-muted`}>
         <Loader2 className="animate-spin text-primary" size={18} /> Loading client…
       </div>
     );
   }
   if (!ctx) return null;
 
+  const shell = className ?? panelCard;
+
   return (
-    <div className={`${panelCard} ${compact ? "space-y-3" : "space-y-4"} ${className ?? ""}`}>
+    <div className={`${shell} ${compact ? "space-y-3" : "space-y-4"}`}>
       {!compact ? (
         <div className="flex items-center gap-2.5">
           <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/15 text-primary-bright">
@@ -601,7 +604,7 @@ export function ClientContextPanel({
           <ChipGroup label="Equipment" items={ctx.equipment} />
 
           {ctx.injuries ? (
-            <div className="rounded-[12px] border border-red-500/35 bg-red-500/10 px-3 py-2.5">
+            <div className="border border-red-500/35 bg-red-500/10 px-3 py-2.5">
               <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-red-300">
                 <AlertTriangle size={12} /> Injuries / limits
               </span>
@@ -614,7 +617,7 @@ export function ClientContextPanel({
           <ChipGroup label="Training days" items={ctx.trainingDays} />
 
           {ctx.goalDetail ? (
-            <div className="rounded-[12px] border border-border-soft bg-bg px-3 py-2.5">
+            <div className="border border-border-soft bg-bg/40 px-3 py-2.5">
               <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">Goal detail</span>
               <div className="mt-1">
                 <ExpandableText text={ctx.goalDetail} />

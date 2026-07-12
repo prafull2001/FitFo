@@ -2766,7 +2766,30 @@ function NutritionEditorStep({
         </div>
       ) : (
         <>
-          <div className="grid gap-5 lg:grid-cols-[1fr_260px]">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-primary">
+              Nutrition plan
+            </p>
+            <h2
+              className="mt-1 text-[28px] font-semibold leading-tight tracking-[-0.6px] text-text-primary"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
+              {clientName}
+            </h2>
+          </div>
+
+          {error ? (
+            <div className="border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+              {error}
+            </div>
+          ) : null}
+          {notice ? (
+            <div className="border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
+              {notice}
+            </div>
+          ) : null}
+
+          <div className="grid w-full gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(300px,360px)]">
             <NutritionAgentPanel
               mode="clientDiet"
               clientId={clientId}
@@ -2796,19 +2819,12 @@ function NutritionEditorStep({
                 onUpdated();
               }}
             />
-            <ClientContextPanel compact deep={clientDeep} loading={clientDeepLoading} />
+            <ClientContextPanel
+              deep={clientDeep}
+              loading={clientDeepLoading}
+              className="rounded-lg border border-border-soft bg-surface p-4 sm:p-5"
+            />
           </div>
-
-          {error ? (
-            <div className="rounded-[10px] border border-red-500/30 bg-red-500/10 px-3 py-2 text-[12px] text-red-300">
-              {error}
-            </div>
-          ) : null}
-          {notice ? (
-            <div className="rounded-[10px] border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[12px] text-emerald-200">
-              {notice}
-            </div>
-          ) : null}
 
           {enriching ? (
             <div className="flex items-center gap-2 text-sm text-text-muted">
