@@ -2417,6 +2417,43 @@ export function deleteCoachLiveChat(sessionId: string, messageId: string): Promi
   );
 }
 
+export type CoachLiveMuteDuration = "1h" | "24h" | "7d" | "forever";
+
+export interface CoachLiveChatMute {
+  coach_id: string;
+  user_id: string;
+  muted_until: string | null;
+}
+
+export function fetchCoachLiveChatMutes(sessionId: string): Promise<{ mutes: CoachLiveChatMute[] }> {
+  return request<{ mutes: CoachLiveChatMute[] }>(
+    `/live-sessions/${encodeURIComponent(sessionId)}/mutes`,
+    { auth: "coach" },
+  );
+}
+
+export function muteCoachLiveChatParticipant(
+  sessionId: string,
+  userId: string,
+  duration: CoachLiveMuteDuration,
+): Promise<CoachLiveChatMute> {
+  return request<CoachLiveChatMute>(`/live-sessions/${encodeURIComponent(sessionId)}/mutes`, {
+    auth: "coach",
+    method: "PUT",
+    body: { user_id: userId, duration },
+  });
+}
+
+export function unmuteCoachLiveChatParticipant(
+  sessionId: string,
+  userId: string,
+): Promise<CoachLiveChatMute> {
+  return request<CoachLiveChatMute>(
+    `/live-sessions/${encodeURIComponent(sessionId)}/mutes/${encodeURIComponent(userId)}`,
+    { auth: "coach", method: "DELETE" },
+  );
+}
+
 /** Single-client deep dive (passcode-gated). */
 export function fetchClientDeepDive(clientId: string): Promise<ClientDeepDive> {
   return request<ClientDeepDive>(`/me-cohort?client_id=${encodeURIComponent(clientId)}`, {

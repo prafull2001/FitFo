@@ -46,6 +46,9 @@ export function CoachLiveBroadcast({
   const [viewers, setViewers] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
+  // The other co-host in a duo community live (max one), so this coach can see
+  // their partner's video, not just hear them.
+  const [coHostUid, setCoHostUid] = useState<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -84,17 +87,39 @@ export function CoachLiveBroadcast({
         setAgora(mod);
 
         const engine = mod.createAgoraRtcEngine();
+        const subscribeCoHost = (uid: number) => {
+          if (cancelled) return;
+          try {
+            engine.muteRemoteAudioStream(uid, false);
+            engine.muteRemoteVideoStream(uid, false);
+            engine.setRemoteVideoStreamType(uid, mod.VideoStreamType.VideoStreamHigh);
+          } catch {
+            // Subscription still works via autoSubscribe; quality hint is best-effort.
+          }
+          setCoHostUid(uid);
+        };
         const handler: IRtcEngineEventHandler = {
           onJoinChannelSuccess: () => {
             if (!cancelled) setPublishing(true);
           },
           onUserJoined: (_connection, uid) => {
-            // Duo co-hosts publish as broadcasters; ensure the other host's mic
-            // is subscribed and not muted once they join the channel.
-            try {
-              engine.muteRemoteAudioStream(uid, false);
-            } catch {
-              // ignore — subscription still works via autoSubscribeAudio
+            // Duo co-hosts publish as broadcasters; subscribe to the other
+            // host's mic and camera so this coach sees and hears their partner.
+            subscribeCoHost(uid);
+          },
+          // Safety net: if the partner was already broadcasting before we
+          // joined, their video decoding still surfaces their tile.
+          onRemoteVideoStateChanged: (_connection, uid, state) => {
+            if (
+              state === mod.RemoteVideoState.RemoteVideoStateStarting ||
+              state === mod.RemoteVideoState.RemoteVideoStateDecoding
+            ) {
+              subscribeCoHost(uid);
+            }
+          },
+          onUserOffline: (_connection, uid) => {
+            if (!cancelled) {
+              setCoHostUid((current) => (current === uid ? null : current));
             }
           },
           onError: (_code, message) => {
@@ -113,7 +138,7 @@ export function CoachLiveBroadcast({
           publishCameraTrack: true,
           publishMicrophoneTrack: true,
           autoSubscribeAudio: true,
-          autoSubscribeVideo: false,
+          autoSubscribeVideo: true,
         });
 
         engineRef.current = engine;
@@ -181,6 +206,19 @@ export function CoachLiveBroadcast({
         </View>
       )}
 
+      {RtcSurfaceView && agora && coHostUid != null ? (
+        <View style={styles.coHostTile}>
+          <RtcSurfaceView
+            style={styles.coHostVideo}
+            canvas={{ uid: coHostUid }}
+            zOrderMediaOverlay
+          />
+          <View style={styles.coHostBadge}>
+            <Text style={styles.coHostBadgeText}>Co-host</Text>
+          </View>
+        </View>
+      ) : null}
+
       <View style={styles.topBar}>
         <View style={styles.liveBadge}>
           <View style={styles.liveDot} />
@@ -233,6 +271,29 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       position: "relative",
     },
     video: { height: "100%", width: "100%" },
+    coHostTile: {
+      position: "absolute",
+      top: 52,
+      right: 12,
+      width: 108,
+      height: 152,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: "rgba(255,255,255,0.5)",
+      overflow: "hidden",
+      backgroundColor: "#0b0b0b",
+    },
+    coHostVideo: { flex: 1 },
+    coHostBadge: {
+      position: "absolute",
+      bottom: 6,
+      left: 6,
+      backgroundColor: "rgba(0,0,0,0.6)",
+      borderRadius: 999,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+    },
+    coHostBadgeText: { color: "#fff", fontFamily: F.bold, fontSize: 10 },
     waiting: { alignItems: "center", flex: 1, gap: 12, justifyContent: "center" },
     waitingText: { color: "rgba(255,255,255,0.8)", fontFamily: F.medium, fontSize: 14 },
     topBar: {

@@ -967,6 +967,48 @@ export function sendCoachLiveChat(
   );
 }
 
+export interface CoachLiveChatMute {
+  coach_id: string;
+  user_id: string;
+  muted_until: string | null;
+}
+
+/** Active live-chat mutes for a session (shared across duo co-hosts). */
+export function getCoachLiveChatMutes(
+  token: string,
+  sessionId: string,
+): Promise<{ mutes: CoachLiveChatMute[] }> {
+  return coachRequest<{ mutes: CoachLiveChatMute[] }>(
+    `/live-sessions/${encodeURIComponent(sessionId)}/mutes`,
+    { token },
+  );
+}
+
+/** Mute a participant's live chat for a preset duration. */
+export function muteLiveChatParticipant(
+  token: string,
+  sessionId: string,
+  userId: string,
+  duration: CoachMuteDuration,
+): Promise<CoachLiveChatMute> {
+  return coachRequest<CoachLiveChatMute>(
+    `/live-sessions/${encodeURIComponent(sessionId)}/mutes`,
+    { method: "PUT", token, body: { user_id: userId, duration } },
+  );
+}
+
+/** Lift a participant's live-chat mute. */
+export function unmuteLiveChatParticipant(
+  token: string,
+  sessionId: string,
+  userId: string,
+): Promise<CoachLiveChatMute> {
+  return coachRequest<CoachLiveChatMute>(
+    `/live-sessions/${encodeURIComponent(sessionId)}/mutes/${encodeURIComponent(userId)}`,
+    { method: "DELETE", token },
+  );
+}
+
 // ─── Direct messages (coach 1:1 thread) ──────────────────────────────────────
 
 export interface ChatAttachment {

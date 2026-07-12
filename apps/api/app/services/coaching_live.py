@@ -25,6 +25,9 @@ from app.services.coaching_entitlements import (
     require_entitlement,
 )
 from app.services.coaching_public import community_member_coach_ids
+from app.services.profanity import censor
+from app.services import coaching_live_mute
+from app.services.coaching_live_mute import MutedError
 
 _SESSION_COLS = (
     "id, coach_id, offer_id, title, description, scheduled_start_at, "
@@ -735,6 +738,8 @@ def send_public_chat_message(
     _assert_public(session)
     if derive_status(session) == "ended":
         raise ValueError("session_ended")
+    if coaching_live_mute.is_muted(str(session["coach_id"]), profile_id):
+        raise MutedError("muted")
     payload = {
         "session_id": session_id,
         "user_id": profile_id,
@@ -849,7 +854,7 @@ def _clean_chat_body(body: str) -> str:
     text = (body or "").strip()
     if not text:
         raise ValueError("empty_message")
-    return text[:1000]
+    return censor(text[:1000])
 
 
 def _clean_message_type(value: Optional[str]) -> str:
@@ -1006,6 +1011,8 @@ def send_chat_message(
     if derive_status(session) == "ended":
         raise ValueError("session_ended")
     ent = _require_live_entitlement(profile_id, str(session["coach_id"]))
+    if coaching_live_mute.is_muted(str(session["coach_id"]), profile_id):
+        raise MutedError("muted")
     payload = {
         "session_id": session_id,
         "user_id": profile_id,
@@ -1064,3 +1071,39 @@ def delete_chat_message_as_coach(coach_id: str, session_id: str, message_id: str
     if not rows:
         raise LookupError("message_not_found")
     return rows[0]
+
+
+def mute_participant_as_coach(
+    coach_id: str,
+    session_id: str,
+    user_id: str,
+    *,
+    duration: str,
+) -> Dict[str, Any]:
+    """Mute a participant's live chat for a preset duration. Either co-host may act."""
+    session = _get_session(session_id)
+    if not session:
+        raise LookupError("session_not_found")
+    _assert_co_host(coach_id, session)
+    if not str(user_id or "").strip():
+        raise ValueError("invalid_user")
+    return coaching_live_mute.set_mute(
+        str(session["coach_id"]), str(user_id), duration=duration, muted_by=coach_id
+    )
+
+
+def unmute_participant_as_coach(coach_id: str, session_id: str, user_id: str) -> Dict[str, Any]:
+    session = _get_session(session_id)
+    if not session:
+        raise LookupError("session_not_found")
+    _assert_co_host(coach_id, session)
+    coaching_live_mute.clear_mute(str(session["coach_id"]), str(user_id))
+    return {"coach_id": str(session["coach_id"]), "user_id": str(user_id), "muted_until": None}
+
+
+def list_muted_participants_as_coach(coach_id: str, session_id: str) -> List[Dict[str, Any]]:
+    session = _get_session(session_id)
+    if not session:
+        raise LookupError("session_not_found")
+    _assert_co_host(coach_id, session)
+    return coaching_live_mute.list_mutes(str(session["coach_id"]))

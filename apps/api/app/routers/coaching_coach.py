@@ -2757,6 +2757,11 @@ class LiveChatMessageRequest(BaseModel):
     message_type: str = Field(default="message", max_length=20)
 
 
+class LiveChatMuteRequest(BaseModel):
+    user_id: str = Field(..., min_length=1)
+    duration: str = Field(default="forever", max_length=20)
+
+
 def _live_provider_error(exc: Exception) -> HTTPException:
     detail = str(exc)
     status_code = 503 if detail in {"agora_not_configured", "agora_token_builder_missing"} else 400
@@ -2940,3 +2945,54 @@ def delete_live_chat_as_coach(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not delete chat: {exc}") from exc
+
+
+@router.get("/live-sessions/{session_id}/mutes")
+def list_live_chat_mutes(
+    session_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, List[Dict[str, Any]]]:
+    try:
+        return {"mutes": coaching_live.list_muted_participants_as_coach(str(coach["id"]), session_id)}
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not load mutes: {exc}") from exc
+
+
+@router.put("/live-sessions/{session_id}/mutes")
+def mute_live_chat_participant(
+    session_id: str,
+    body: LiveChatMuteRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    try:
+        return coaching_live.mute_participant_as_coach(
+            str(coach["id"]), session_id, body.user_id, duration=body.duration
+        )
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not mute: {exc}") from exc
+
+
+@router.delete("/live-sessions/{session_id}/mutes/{user_id}")
+def unmute_live_chat_participant(
+    session_id: str,
+    user_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    try:
+        return coaching_live.unmute_participant_as_coach(str(coach["id"]), session_id, user_id)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not unmute: {exc}") from exc

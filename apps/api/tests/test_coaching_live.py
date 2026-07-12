@@ -38,6 +38,7 @@ def _db(sessions=None, questions=None):
 def _patch(db):
     return [
         patch("app.services.coaching_live.get_coaching_supabase", return_value=db),
+        patch("app.services.coaching_live_mute.get_coaching_supabase", return_value=db),
         patch("app.services.coaching_entitlements.get_coaching_supabase", return_value=db),
     ]
 
@@ -586,6 +587,94 @@ class LiveCoachRouterTests(unittest.TestCase):
             resp = self.client.post("/coaching/live-sessions/s1/end")
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json()["status"], "ended")
+
+
+class ProfanityCensorTests(unittest.TestCase):
+    def test_masks_banned_word(self):
+        from app.services.profanity import censor
+
+        self.assertEqual(censor("that is fuck"), "that is f***")
+        self.assertEqual(censor("Shit happens"), "S*** happens")
+
+    def test_leaves_clean_text_untouched(self):
+        from app.services.profanity import censor
+
+        self.assertEqual(censor("great class today"), "great class today")
+        self.assertEqual(censor("assess the situation"), "assess the situation")
+
+    def test_case_insensitive_and_obfuscation(self):
+        from app.services.profanity import censor
+
+        self.assertEqual(censor("FUCK"), "F***")
+        self.assertNotIn("shit", censor("sh1t").lower())
+        self.assertNotIn("fuck", censor("f u c k").lower().replace(" ", ""))
+
+    def test_only_masks_the_word_not_the_message(self):
+        from app.services.profanity import censor
+
+        out = censor("you are a bitch but ok")
+        self.assertTrue(out.startswith("you are a b"))
+        self.assertTrue(out.endswith("but ok"))
+
+
+class LiveChatMuteTests(unittest.TestCase):
+    def _live_db(self):
+        return _db([
+            {
+                "id": "s1",
+                "coach_id": "coach-1",
+                "status": "live",
+                "provider": "agora",
+                "provider_channel_id": "coach_1_live_s1",
+            }
+        ])
+
+    def test_muted_member_cannot_send(self):
+        from app.services import coaching_live as svc
+        from app.services.coaching_live_mute import MutedError
+
+        db = self._live_db()
+        _run(db, lambda: svc.mute_participant_as_coach("coach-1", "s1", "prof-1", duration="1h"))
+        with self.assertRaises(MutedError):
+            _run(db, lambda: svc.send_chat_message("prof-1", "s1", "let me post"))
+
+    def test_unmute_restores_posting(self):
+        from app.services import coaching_live as svc
+
+        db = self._live_db()
+        _run(db, lambda: svc.mute_participant_as_coach("coach-1", "s1", "prof-1", duration="forever"))
+        _run(db, lambda: svc.unmute_participant_as_coach("coach-1", "s1", "prof-1"))
+        sent = _run(db, lambda: svc.send_chat_message("prof-1", "s1", "back again"))
+        self.assertEqual(sent["message"], "back again")
+
+    def test_coach_send_bypasses_mute(self):
+        from app.services import coaching_live as svc
+
+        db = self._live_db()
+        _run(db, lambda: svc.mute_participant_as_coach("coach-1", "s1", "prof-1", duration="forever"))
+        sent = _run(db, lambda: svc.send_chat_message_as_coach("coach-1", "s1", "coach msg"))
+        self.assertEqual(sent["sender_role"], "coach")
+
+    def test_expired_mute_allows_send(self):
+        from app.services import coaching_live as svc
+
+        db = self._live_db()
+        db.tables["coaching_live_chat_mutes"] = [
+            {
+                "coach_id": "coach-1",
+                "user_id": "prof-1",
+                "muted_until": "2020-01-01T00:00:00Z",
+            }
+        ]
+        sent = _run(db, lambda: svc.send_chat_message("prof-1", "s1", "expired now"))
+        self.assertEqual(sent["message"], "expired now")
+
+    def test_censors_stored_chat(self):
+        from app.services import coaching_live as svc
+
+        db = self._live_db()
+        sent = _run(db, lambda: svc.send_chat_message("prof-1", "s1", "this is shit"))
+        self.assertEqual(sent["message"], "this is s***")
 
 
 if __name__ == "__main__":

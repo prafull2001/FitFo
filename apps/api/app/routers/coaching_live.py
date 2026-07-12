@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from app.routers.deps import require_profile_id
 from app.services import coaching_live
 from app.services.coaching_db import SupabaseNotConfiguredError
+from app.services.coaching_live_mute import MutedError
 
 router = APIRouter(prefix="/coaching/client", tags=["coaching-live"])
 
@@ -150,6 +151,8 @@ def send_public_live_chat(
             body.message,
             message_type=body.message_type,
         )
+    except MutedError:
+        raise HTTPException(status_code=403, detail="muted")
     except PermissionError:
         raise HTTPException(status_code=403, detail="not_public")
     except LookupError:
@@ -229,6 +232,8 @@ def send_live_chat(
             body.message,
             message_type=body.message_type,
         )
+    except MutedError:
+        raise HTTPException(status_code=403, detail="muted")
     except PermissionError:
         raise HTTPException(status_code=403, detail="no_entitlement")
     except LookupError:
