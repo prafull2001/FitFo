@@ -196,6 +196,10 @@ fixes as (
   inner join public.lift_set_logs l on l.id = ws.log_id
   inner join public.completed_workouts cw on cw.id = l.completed_workout_id
   where ws.stored_weight_lbs = ws.weight_txt::numeric
+    -- Junk-data guard: skip corrections that would violate
+    -- lift_set_logs_weight_lbs_check (> 0 and <= 15000). Absurd logged values
+    -- (e.g. "7425") stay as-is rather than aborting the whole backfill.
+    and round((ws.weight_txt::numeric * 2.2046226218)::numeric, 2) <= 15000
     and (
       ws.weight_unit = 'kg'
       or (
