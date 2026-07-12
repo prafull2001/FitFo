@@ -641,14 +641,15 @@ def generate_nutrition_plan(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any]
 
 
 def _persist_plan_nutrition(job: Mapping[str, Any]) -> None:
-    """Write approved plan macro targets onto the client's nutrition row."""
+    """Write approved plan macros + recipe week onto the client's nutrition row."""
     client_id = str(job.get("client_id") or "").strip()
     nutrition_plan = job.get("nutrition_plan")
     if not client_id or not isinstance(nutrition_plan, Mapping):
         return
+    from app.services import coaching_nutrition_ai as nutrition_ai
     from app.services import coaching_nutrition_service
 
-    patch = {
+    patch: Dict[str, Any] = {
         key: nutrition_plan.get(key)
         for key in ("calories", "protein_g", "carbs_g", "fat_g", "water_oz", "steps", "meals_per_day")
         if nutrition_plan.get(key) is not None
@@ -656,26 +657,87 @@ def _persist_plan_nutrition(job: Mapping[str, Any]) -> None:
     markdown = str(job.get("nutrition_markdown") or "").strip()
     if markdown:
         patch["nutrition_markdown"] = markdown
+    meal_plan = job.get("meal_plan")
+    if isinstance(meal_plan, Mapping) and isinstance(meal_plan.get("days"), list) and meal_plan.get("days"):
+        patch["meal_plan"] = meal_plan
     if not patch:
         return
     try:
-        coaching_nutrition_service.update_targets(client_id, patch)
+        # update_targets normally preserves meal_plan; write meal_plan + dirty-bit via
+        # direct update after targets so recipes ship with approve and Client Diet
+        # stays coherent post-send.
+        coaching_nutrition_service.update_targets(
+            client_id, {k: v for k, v in patch.items() if k not in ("meal_plan",)}
+        )
+        skeleton = job.get("nutrition_skeleton")
+        if not isinstance(skeleton, Mapping) or not skeleton.get("days"):
+            mpd = 3
+            try:
+                mpd = int(nutrition_plan.get("meals_per_day") or 3)
+            except (TypeError, ValueError):
+                mpd = 3
+            skeleton = nutrition_ai.default_skeleton(mpd)
+        else:
+            skeleton = nutrition_ai.normalize_skeleton(
+                skeleton, meals_per_day=int(nutrition_plan.get("meals_per_day") or skeleton.get("meals_per_day") or 3)
+            )
+        fp = job.get("meal_plan_fingerprint")
+        if not fp and "meal_plan" in patch:
+            fp = nutrition_ai.fingerprint_for(nutrition_plan, skeleton)
+        live_update: Dict[str, Any] = {
+            "nutrition_skeleton": skeleton,
+            "updated_at": _now().isoformat(),
+        }
+        if "meal_plan" in patch:
+            live_update["meal_plan"] = patch["meal_plan"]
+            live_update["meal_plan_fingerprint"] = str(fp) if fp else None
+        get_coaching_supabase().table("coaching_nutrition_targets").update(live_update).eq(
+            "client_id", client_id
+        ).execute()
     except Exception as exc:  # noqa: BLE001 - approval must not fail on nutrition write
         _LOG.warning("failed to persist plan nutrition for %s: %s", client_id, exc)
 
 
 def _ensure_job_nutrition(job: Mapping[str, Any]) -> Mapping[str, Any]:
     """Generate nutrition for legacy/missing drafts so coaches always see a plan."""
-    if job.get("nutrition_markdown") and job.get("nutrition_plan"):
-        return job
+    from app.services import coaching_nutrition_ai as nutrition_ai
+
+    needs_macros = not (job.get("nutrition_markdown") and job.get("nutrition_plan"))
     snapshot = job.get("input_snapshot") if isinstance(job.get("input_snapshot"), dict) else {}
-    if not snapshot:
+    update: Dict[str, Any] = {}
+    if needs_macros:
+        if not snapshot:
+            return job
+        nutrition_targets, nutrition_markdown, nutrition_document_payload = generate_nutrition_plan(snapshot)
+        update["nutrition_plan"] = {**nutrition_targets, "document": nutrition_document_payload}
+        update["nutrition_markdown"] = nutrition_markdown
+
+    plan = update.get("nutrition_plan") or job.get("nutrition_plan") or {}
+    skeleton = job.get("nutrition_skeleton")
+    if not isinstance(skeleton, dict) or not skeleton.get("days"):
+        mpd = 3
+        if isinstance(plan, Mapping) and plan.get("meals_per_day"):
+            try:
+                mpd = int(plan["meals_per_day"])
+            except (TypeError, ValueError):
+                mpd = 3
+        intake = snapshot.get("intake") if isinstance(snapshot.get("intake"), dict) else {}
+        if intake.get("meals_per_day"):
+            try:
+                mpd = int(intake["meals_per_day"])
+            except (TypeError, ValueError):
+                pass
+        skeleton = nutrition_ai.default_skeleton(mpd)
+        update["nutrition_skeleton"] = skeleton
+        if isinstance(plan, dict):
+            plan = {**plan, "meals_per_day": skeleton["meals_per_day"]}
+            update["nutrition_plan"] = plan
+
+    if not job.get("meal_plan_fingerprint") and isinstance(plan, Mapping):
+        update["meal_plan_fingerprint"] = nutrition_ai.fingerprint_for(plan, skeleton)
+
+    if not update:
         return job
-    nutrition_targets, nutrition_markdown, nutrition_document_payload = generate_nutrition_plan(snapshot)
-    update = {
-        "nutrition_plan": {**nutrition_targets, "document": nutrition_document_payload},
-        "nutrition_markdown": nutrition_markdown,
-    }
     result = (
         get_coaching_supabase()
         .table("coaching_plan_jobs")
@@ -688,10 +750,136 @@ def _ensure_job_nutrition(job: Mapping[str, Any]) -> Mapping[str, Any]:
     return {**job, **(result[0] if result else update)}
 
 
-def update_plan_review_nutrition(job_id: str, *, nutrition_markdown: str) -> None:
+def update_plan_review_nutrition(
+    job_id: str,
+    *,
+    nutrition_markdown: Optional[str] = None,
+    nutrition_plan: Optional[Mapping[str, Any]] = None,
+    nutrition_skeleton: Optional[Mapping[str, Any]] = None,
+    meal_plan: Optional[Mapping[str, Any]] = None,
+    meal_plan_fingerprint: Optional[str] = None,
+    clear_meal_plan: bool = False,
+) -> None:
+    """Persist coach/agent nutrition draft fields on the plan-review job."""
+    from app.services import coaching_nutrition_ai as nutrition_ai
+
+    update: Dict[str, Any] = {}
+    if nutrition_markdown is not None:
+        update["nutrition_markdown"] = nutrition_markdown.strip()
+    if nutrition_plan is not None:
+        update["nutrition_plan"] = nutrition_ai.normalize_plan(nutrition_plan)
+    if nutrition_skeleton is not None:
+        mpd = None
+        if isinstance(update.get("nutrition_plan"), dict):
+            mpd = update["nutrition_plan"].get("meals_per_day")
+        elif isinstance(nutrition_plan, Mapping):
+            mpd = nutrition_plan.get("meals_per_day")
+        update["nutrition_skeleton"] = nutrition_ai.normalize_skeleton(
+            nutrition_skeleton, meals_per_day=int(mpd) if mpd else None
+        )
+    if meal_plan is not None:
+        update["meal_plan"] = dict(meal_plan)
+    if meal_plan_fingerprint is not None:
+        update["meal_plan_fingerprint"] = meal_plan_fingerprint
+    if clear_meal_plan:
+        update["meal_plan"] = None
+        update["meal_plan_fingerprint"] = None
+
+    # Structure edits invalidate recipes unless caller supplies a fresh fingerprint+plan.
+    if ("nutrition_plan" in update or "nutrition_skeleton" in update) and meal_plan is None and not clear_meal_plan:
+        # Mark dirty by clearing fingerprint while keeping old meal_plan for preview
+        # until Generate runs again.
+        if "meal_plan_fingerprint" not in update:
+            update["meal_plan_fingerprint"] = None
+
+    if not update:
+        return
+    get_coaching_supabase().table("coaching_plan_jobs").update(update).eq("id", job_id).execute()
+
+
+def generate_job_meal_plan(job_id: str, *, coach_id: str) -> Dict[str, Any]:
+    """Generate a weekly recipe plan onto the plan-review job (Culin / local AI)."""
+    from app.services import coaching_nutrition_ai as nutrition_ai
+    from app.services import coaching_nutrition_service as nutrition_svc
+
+    rows = (
+        get_coaching_supabase().table("coaching_plan_jobs").select("*").eq("id", job_id).limit(1).execute().data
+        or []
+    )
+    if not rows:
+        raise LookupError("job_not_found")
+    job = rows[0]
+    if str(job.get("coach_id")) != str(coach_id):
+        raise PermissionError("not_your_job")
+    if job.get("status") != "pending_review":
+        raise ValueError(f"job_not_pending_review:{job.get('status')}")
+
+    job = _ensure_job_nutrition(job)
+    plan = job.get("nutrition_plan") if isinstance(job.get("nutrition_plan"), dict) else {}
+    skeleton = (
+        job.get("nutrition_skeleton")
+        if isinstance(job.get("nutrition_skeleton"), dict)
+        else nutrition_ai.default_skeleton(int(plan.get("meals_per_day") or 3))
+    )
+    snapshot = job.get("input_snapshot") if isinstance(job.get("input_snapshot"), dict) else {}
+    intake = snapshot.get("intake") if isinstance(snapshot.get("intake"), dict) else {}
+    restrictions = [str(x).strip() for x in (intake.get("food_restrictions") or []) if str(x).strip()]
+    slots = nutrition_ai.slots_from_skeleton(skeleton)
+    client_id = str(job["client_id"])
+
+    meal_plan = nutrition_svc.build_week_meal_plan_payload(
+        client_id=client_id,
+        targets=plan,
+        slots=slots,
+        restrictions=restrictions,
+    )
+    fp = nutrition_ai.fingerprint_for(plan, skeleton)
     get_coaching_supabase().table("coaching_plan_jobs").update(
-        {"nutrition_markdown": nutrition_markdown.strip()}
+        {
+            "meal_plan": meal_plan,
+            "meal_plan_fingerprint": fp,
+            "nutrition_skeleton": skeleton,
+            "nutrition_plan": {**plan, "meals_per_day": skeleton.get("meals_per_day") or plan.get("meals_per_day")},
+        }
     ).eq("id", job_id).execute()
+
+    return {
+        "status": "completed",
+        "days": len(meal_plan.get("days") or []),
+        "meal_plan": meal_plan,
+        "meal_plan_fingerprint": fp,
+        "meal_plan_dirty": False,
+        "source": meal_plan.get("source"),
+    }
+
+
+def ensure_job_meal_plan_for_approve(job: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Before approve: regenerate recipes if missing or dirty. Fail closed."""
+    from app.services import coaching_nutrition_ai as nutrition_ai
+
+    job = _ensure_job_nutrition(job)
+    plan = job.get("nutrition_plan") if isinstance(job.get("nutrition_plan"), dict) else {}
+    skeleton = (
+        job.get("nutrition_skeleton")
+        if isinstance(job.get("nutrition_skeleton"), dict)
+        else nutrition_ai.default_skeleton(3)
+    )
+    dirty = nutrition_ai.is_meal_plan_dirty(
+        plan=plan,
+        skeleton=skeleton,
+        fingerprint=job.get("meal_plan_fingerprint"),
+        meal_plan=job.get("meal_plan") if isinstance(job.get("meal_plan"), dict) else None,
+    )
+    if not dirty:
+        return job
+    result = generate_job_meal_plan(str(job["id"]), coach_id=str(job["coach_id"]))
+    if result.get("status") != "completed":
+        raise RuntimeError("meal_plan_required_before_send")
+    rows = (
+        get_coaching_supabase().table("coaching_plan_jobs").select("*").eq("id", job["id"]).limit(1).execute().data
+        or []
+    )
+    return rows[0] if rows else job
 
 
 def _next_scheduled_dates(start: date, weekdays: List[int], count: int) -> List[date]:
@@ -1173,6 +1361,13 @@ def approve_plan_job(job_id: str, *, coach_id: str, now: Optional[datetime] = No
         str(job["program_id"]), {"status": "active", "start_date": start.isoformat()}
     )
 
+    # Recipes must ship with Send. Regenerate if missing/dirty; fail closed.
+    try:
+        job = ensure_job_meal_plan_for_approve(job)
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning("meal plan required before approve failed job=%s: %s", job_id, exc)
+        raise ValueError("meal_plan_required_before_send") from exc
+
     _persist_plan_nutrition(job)
 
     update = {
@@ -1440,6 +1635,23 @@ def list_plan_reviews(coach_id: str) -> List[Dict[str, Any]]:
     return out
 
 
+def _job_meal_plan_dirty(job: Mapping[str, Any]) -> bool:
+    from app.services import coaching_nutrition_ai as nutrition_ai
+
+    plan = job.get("nutrition_plan") if isinstance(job.get("nutrition_plan"), dict) else {}
+    skeleton = (
+        job.get("nutrition_skeleton")
+        if isinstance(job.get("nutrition_skeleton"), dict)
+        else nutrition_ai.default_skeleton(int(plan.get("meals_per_day") or 3))
+    )
+    return nutrition_ai.is_meal_plan_dirty(
+        plan=plan,
+        skeleton=skeleton,
+        fingerprint=job.get("meal_plan_fingerprint"),
+        meal_plan=job.get("meal_plan") if isinstance(job.get("meal_plan"), dict) else None,
+    )
+
+
 def get_plan_review(coach_id: str, job_id: str) -> Dict[str, Any]:
     from app.services import coaching_programs
 
@@ -1478,6 +1690,10 @@ def get_plan_review(coach_id: str, job_id: str) -> Dict[str, Any]:
         },
         "nutrition_markdown": job.get("nutrition_markdown"),
         "nutrition_plan": job.get("nutrition_plan"),
+        "nutrition_skeleton": job.get("nutrition_skeleton"),
+        "meal_plan": job.get("meal_plan"),
+        "meal_plan_fingerprint": job.get("meal_plan_fingerprint"),
+        "meal_plan_dirty": _job_meal_plan_dirty(job),
         "match_info": match,
         "client_context": ctx.to_review_dict(),
         "program_logic": {

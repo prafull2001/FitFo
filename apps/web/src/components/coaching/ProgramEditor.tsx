@@ -1163,7 +1163,10 @@ export function AiNutritionEditBox({
 
   const apply = () => {
     if (!preview) return;
-    onApply(preview.proposed_markdown, preview.proposed_plan ?? null);
+    onApply(
+      preview.nutrition_notes || preview.proposed_markdown || nutritionMarkdown,
+      preview.nutrition_plan ?? preview.proposed_plan ?? null,
+    );
     setPreview(null);
     setInstruction("");
   };

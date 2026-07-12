@@ -17,7 +17,7 @@ import json
 import logging
 import os
 from datetime import date, datetime, timezone
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 import httpx
 
@@ -1314,22 +1314,41 @@ def _nutrition_document_for_row(
     )
 
 
+def _live_skeleton_from_row(row: Mapping[str, Any], plan: Mapping[str, Any]) -> Dict[str, Any]:
+    from app.services import coaching_nutrition_ai as nutrition_ai
+
+    return nutrition_ai.skeleton_from_targets_row(row, plan)
+
+
 def get_client_nutrition_plan(client_id: str) -> Dict[str, Any]:
     """Coach-facing nutrition plan read model (macros, guidance, weekly recipes)."""
+    from app.services import coaching_nutrition_ai as nutrition_ai
+
     client = _client_by_id(client_id)
     if not client:
         raise LookupError("client_not_found")
     row = ensure_nutrition_draft(client_id)
     meal_plan = row.get("meal_plan") if isinstance(row.get("meal_plan"), Mapping) else None
+    plan = _nutrition_plan_payload_from_row(row)
+    skeleton = _live_skeleton_from_row(row, plan)
+    fingerprint = row.get("meal_plan_fingerprint")
     client_name = str(client.get("preferred_name") or client.get("name") or "Client")
     document = _nutrition_document_for_row(row, client_id=client_id, client_name=client_name)
     return {
         "client_id": client_id,
         "client_name": client_name,
-        "nutrition_plan": _nutrition_plan_payload_from_row(row),
+        "nutrition_plan": plan,
         "nutrition_document": document,
         "nutrition_markdown": str(row.get("nutrition_markdown") or "").strip() or None,
+        "nutrition_skeleton": skeleton,
         "meal_plan": meal_plan,
+        "meal_plan_fingerprint": str(fingerprint) if fingerprint else None,
+        "meal_plan_dirty": nutrition_ai.is_meal_plan_dirty(
+            plan=plan,
+            skeleton=skeleton,
+            fingerprint=str(fingerprint) if fingerprint else None,
+            meal_plan=meal_plan,
+        ),
         "status": nutrition_status_from_row(row),
         "constraints": _diet_constraints_from_intake(_latest_intake_row(client_id)),
         "enrichment_status": _enrichment_status(row),
@@ -1358,7 +1377,11 @@ def update_client_nutrition_plan(
     nutrition_markdown: Optional[str] = None,
     nutrition_document_payload: Optional[Mapping[str, Any]] = None,
     nutrition_plan: Optional[Mapping[str, Any]] = None,
+    nutrition_skeleton: Optional[Mapping[str, Any]] = None,
+    clear_meal_plan_fingerprint: bool = False,
 ) -> Dict[str, Any]:
+    from app.services import coaching_nutrition_ai as nutrition_ai
+
     client = _client_by_id(client_id)
     if not client:
         raise LookupError("client_not_found")
@@ -1376,13 +1399,140 @@ def update_client_nutrition_plan(
             targets=targets,
             fallback_title=f"Nutrition Plan for {client.get('preferred_name') or client.get('name') or 'Client'}",
         )
+    macros_changed = False
     if nutrition_plan:
         for key in ("calories", "protein_g", "carbs_g", "fat_g", "water_oz", "steps", "meals_per_day"):
             if nutrition_plan.get(key) is not None:
                 patch[key] = nutrition_plan.get(key)
+                if key in ("calories", "protein_g", "carbs_g", "fat_g", "meals_per_day", "water_oz"):
+                    macros_changed = True
     if patch:
         update_targets(client_id, patch, source="coach")
+
+    live_update: Dict[str, Any] = {}
+    if nutrition_skeleton is not None:
+        mpd = None
+        if nutrition_plan and nutrition_plan.get("meals_per_day") is not None:
+            try:
+                mpd = int(nutrition_plan["meals_per_day"])
+            except (TypeError, ValueError):
+                mpd = None
+        live_update["nutrition_skeleton"] = nutrition_ai.normalize_skeleton(
+            nutrition_skeleton, meals_per_day=mpd
+        )
+        clear_meal_plan_fingerprint = True
+    if macros_changed or clear_meal_plan_fingerprint:
+        live_update["meal_plan_fingerprint"] = None
+    if live_update:
+        live_update["updated_at"] = datetime.now(timezone.utc).isoformat()
+        try:
+            get_coaching_supabase().table("coaching_nutrition_targets").update(live_update).eq(
+                "client_id", client_id
+            ).execute()
+        except Exception as exc:  # noqa: BLE001
+            _LOG.warning("failed to update live nutrition skeleton for %s: %s", client_id, exc)
     return get_client_nutrition_plan(client_id)
+
+
+async def preview_client_nutrition_agent(
+    client_id: str,
+    *,
+    instruction: str,
+    chat_history: Optional[Sequence[Mapping[str, str]]] = None,
+    nutrition_plan: Optional[Mapping[str, Any]] = None,
+    nutrition_skeleton: Optional[Mapping[str, Any]] = None,
+    nutrition_notes: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Preview-only structure agent against live client targets (no writes)."""
+    from app.services import coaching_nutrition_ai as nutrition_ai
+
+    plan = get_client_nutrition_plan(client_id)
+    snapshot = coaching_plan_delivery.build_snapshot_for_client(client_id)
+    result = await nutrition_ai.edit_nutrition_with_instruction(
+        instruction=instruction,
+        nutrition_plan=nutrition_plan if nutrition_plan is not None else plan.get("nutrition_plan"),
+        nutrition_skeleton=nutrition_skeleton
+        if nutrition_skeleton is not None
+        else plan.get("nutrition_skeleton"),
+        nutrition_notes=nutrition_notes
+        if nutrition_notes is not None
+        else (plan.get("nutrition_markdown") or ""),
+        snapshot=snapshot if isinstance(snapshot, Mapping) else {},
+        chat_history=chat_history,
+    )
+    return {
+        "assistant_message": result.assistant_message,
+        "summary": result.summary,
+        "nutrition_plan": result.nutrition_plan,
+        "nutrition_skeleton": result.nutrition_skeleton,
+        "nutrition_notes": result.nutrition_notes,
+        "warnings": result.warnings,
+        "model": result.model,
+        "fingerprint": result.fingerprint,
+        "meal_plan_dirty": True,
+    }
+
+
+def apply_client_nutrition_agent(
+    client_id: str,
+    *,
+    nutrition_plan: Mapping[str, Any],
+    nutrition_skeleton: Mapping[str, Any],
+    nutrition_notes: str,
+) -> Dict[str, Any]:
+    """Apply previewed macros/slots/notes to live targets; marks meal plan dirty."""
+    return update_client_nutrition_plan(
+        client_id,
+        nutrition_markdown=nutrition_notes,
+        nutrition_plan=dict(nutrition_plan),
+        nutrition_skeleton=dict(nutrition_skeleton),
+        clear_meal_plan_fingerprint=True,
+    )
+
+
+def generate_and_store_client_meal_plan(
+    client_id: str,
+    *,
+    week_start: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Synchronously generate weekly recipes onto live targets (coach agent path)."""
+    from app.services import coaching_nutrition_ai as nutrition_ai
+
+    client = _client_by_id(client_id)
+    if not client:
+        raise LookupError("client_not_found")
+    row = ensure_nutrition_draft(client_id)
+    plan = _nutrition_plan_payload_from_row(row)
+    if not plan.get("calories"):
+        raise RuntimeError("no_targets")
+    skeleton = _live_skeleton_from_row(row, plan)
+    intake_row = _latest_intake_row(client_id)
+    meal_plan = build_week_meal_plan_payload(
+        client_id=str(client_id),
+        targets=plan,
+        slots=nutrition_ai.slots_from_skeleton(skeleton),
+        restrictions=_restrictions_from_intake(intake_row),
+        week_start=week_start,
+    )
+    fp = nutrition_ai.fingerprint_for(plan, skeleton)
+    now = datetime.now(timezone.utc).isoformat()
+    get_coaching_supabase().table("coaching_nutrition_targets").update(
+        {
+            "meal_plan": meal_plan,
+            "meal_plan_fingerprint": fp,
+            "nutrition_skeleton": skeleton,
+            "updated_at": now,
+        }
+    ).eq("client_id", client_id).execute()
+    review = get_client_nutrition_plan(client_id)
+    return {
+        "status": "completed",
+        "days": len(meal_plan.get("days") or []),
+        "meal_plan": meal_plan,
+        "meal_plan_fingerprint": fp,
+        "nutrition_skeleton": skeleton,
+        "plan": review,
+    }
 
 
 def send_client_nutrition_plan(client_id: str) -> Dict[str, Any]:
@@ -1417,12 +1567,59 @@ def _restrictions_from_intake(intake_row: Optional[Mapping[str, Any]]) -> List[s
     return [str(x).strip() for x in raw if str(x).strip()]
 
 
+def build_week_meal_plan_payload(
+    *,
+    client_id: str,
+    targets: Mapping[str, Any],
+    slots: Optional[List[str]] = None,
+    restrictions: Optional[List[str]] = None,
+    week_start: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Build a Hub-shaped weekly meal_plan dict without persisting.
+
+    Prefer fitfo-planner when configured (Culin + Layer1). Fall back to
+    in-process meal_plan_ai (Culin port). Raises RuntimeError if neither path
+    can produce recipes.
+    """
+    if not targets.get("calories"):
+        raise RuntimeError("no_targets")
+
+    week = week_start or _today_iso()
+    slot_list = list(slots) if slots else _slots_for(_DEFAULT_MEALS_PER_DAY)
+    if not slot_list:
+        slot_list = _slots_for(3)
+    restrict = list(restrictions or [])
+
+    # Coach review needs a synchronous payload. Prefer the in-process Culin
+    # port (OpenAI recipes when configured, staples fallback otherwise). The
+    # async fitfo-planner path remains available via generate_meal_plan().
+    try:
+        plan = meal_plan_ai.build_week_plan(
+            targets=targets,
+            slots=slot_list,
+            restrictions=restrict,
+            week_start=week,
+            client_id=str(client_id),
+        )
+        return {
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "days": plan.get("days") or [],
+            "source": plan.get("source")
+            or ("fitfo_ai" if meal_plan_ai.is_configured() else "staples_fallback"),
+        }
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning("build_week_meal_plan_payload failed for %s: %s", client_id, exc)
+        raise RuntimeError(f"meal_plan_generation_failed:{exc}") from exc
+
+
 def generate_meal_plan_local(client_id: str, *, week_start: Optional[str] = None) -> Dict[str, Any]:
     """Generate + persist a weekly meal plan in-process (the Culin port).
 
     Blocking (a few LLM calls); run it from a background task. Used whenever
     fitfo-planner isn't deployed so clients still get full plans.
     """
+    from app.services import coaching_nutrition_ai as nutrition_ai
+
     client = _client_by_id(client_id)
     if not client:
         return {"status": "error", "reason": "client_not_found"}
@@ -1431,29 +1628,35 @@ def generate_meal_plan_local(client_id: str, *, week_start: Optional[str] = None
         return {"status": "error", "reason": "no_targets"}
 
     intake_row = _latest_intake_row(client_id)
-    meals_per_day = _meals_per_day_from_intake(intake_row)
     week = week_start or _today_iso()
+    plan = _nutrition_plan_payload_from_row(targets)
+    skeleton = _live_skeleton_from_row(targets, plan)
+    slots = nutrition_ai.slots_from_skeleton(skeleton)
 
-    plan = meal_plan_ai.build_week_plan(
-        targets=targets,
-        slots=_slots_for(meals_per_day),
-        restrictions=_restrictions_from_intake(intake_row),
-        week_start=week,
-        client_id=str(client_id),
-    )
-    meal_plan = {
-        "generated_at": datetime.now(timezone.utc).isoformat(),
-        "days": plan.get("days") or [],
-        "source": plan.get("source"),
-    }
+    try:
+        meal_plan = build_week_meal_plan_payload(
+            client_id=str(client_id),
+            targets=targets,
+            slots=slots,
+            restrictions=_restrictions_from_intake(intake_row),
+            week_start=week,
+        )
+    except RuntimeError as exc:
+        return {"status": "error", "reason": str(exc)}
+    fp = nutrition_ai.fingerprint_for(plan, skeleton)
     try:
         get_coaching_supabase().table("coaching_nutrition_targets").update(
-            {"meal_plan": meal_plan, "updated_at": datetime.now(timezone.utc).isoformat()}
+            {
+                "meal_plan": meal_plan,
+                "meal_plan_fingerprint": fp,
+                "nutrition_skeleton": skeleton,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            }
         ).eq("client_id", client_id).execute()
     except Exception as exc:  # noqa: BLE001
         _LOG.warning("failed to store local meal plan for %s: %s", client_id, exc)
         return {"status": "error", "reason": "store_failed"}
-    return {"status": "completed", "days": len(meal_plan["days"])}
+    return {"status": "completed", "days": len(meal_plan["days"]), "meal_plan_fingerprint": fp}
 
 
 def generate_meal_plan(client_id: str, *, week_start: Optional[str] = None) -> Dict[str, Any]:
@@ -1526,6 +1729,8 @@ def generate_meal_plan(client_id: str, *, week_start: Optional[str] = None) -> D
 
 def store_meal_plan_result(client_id: str, result: Mapping[str, Any]) -> bool:
     """Persist a completed fitfo-planner result onto the client's targets row."""
+    from app.services import coaching_nutrition_ai as nutrition_ai
+
     clients = result.get("clients") or []
     match = next((c for c in clients if str(c.get("client_id")) == str(client_id)), None)
     if not match:
@@ -1534,9 +1739,18 @@ def store_meal_plan_result(client_id: str, result: Mapping[str, Any]) -> bool:
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "days": match.get("days") or [],
     }
+    row = _read_targets_row(client_id) or {}
+    plan = _nutrition_plan_payload_from_row(row)
+    skeleton = _live_skeleton_from_row(row, plan)
+    fp = nutrition_ai.fingerprint_for(plan, skeleton)
     try:
         get_coaching_supabase().table("coaching_nutrition_targets").update(
-            {"meal_plan": meal_plan, "updated_at": datetime.now(timezone.utc).isoformat()}
+            {
+                "meal_plan": meal_plan,
+                "meal_plan_fingerprint": fp,
+                "nutrition_skeleton": skeleton,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            }
         ).eq("client_id", client_id).execute()
         return True
     except Exception as exc:  # noqa: BLE001

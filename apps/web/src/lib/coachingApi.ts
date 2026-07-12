@@ -2557,16 +2557,27 @@ export function generateClientNutritionPlan(
 
 export interface NutritionAiEditInput {
   instruction: string;
-  nutrition_markdown: string;
+  chat_history?: Array<{ role: string; content: string }>;
   nutrition_plan?: Record<string, unknown> | null;
+  nutrition_skeleton?: ClientNutritionPlan["nutrition_skeleton"];
+  nutrition_notes?: string;
+  /** @deprecated use nutrition_notes */
+  nutrition_markdown?: string;
 }
 
 export interface NutritionAiEditPreview {
+  assistant_message: string;
   summary: string;
-  proposed_markdown: string;
-  proposed_plan?: Record<string, unknown> | null;
+  nutrition_plan: Record<string, unknown>;
+  nutrition_skeleton: ClientNutritionPlan["nutrition_skeleton"];
+  nutrition_notes: string;
   warnings: string[];
   model?: string | null;
+  fingerprint: string;
+  meal_plan_dirty: boolean;
+  /** @deprecated legacy markdown preview shape */
+  proposed_markdown?: string;
+  proposed_plan?: Record<string, unknown> | null;
 }
 
 export function previewNutritionAiEdit(
@@ -2578,9 +2589,31 @@ export function previewNutritionAiEdit(
     {
       auth: "coach",
       method: "POST",
-      body: { client_id: clientId, ...input },
+      body: {
+        client_id: clientId,
+        instruction: input.instruction,
+        chat_history: input.chat_history,
+        nutrition_plan: input.nutrition_plan,
+        nutrition_skeleton: input.nutrition_skeleton,
+        nutrition_notes: input.nutrition_notes ?? input.nutrition_markdown,
+        nutrition_markdown: input.nutrition_markdown,
+      },
       timeoutMs: AI_REQUEST_TIMEOUT_MS,
     },
+  );
+}
+
+export function applyClientNutritionAiEdit(
+  clientId: string,
+  body: {
+    nutrition_plan: Record<string, unknown>;
+    nutrition_skeleton: NonNullable<ClientNutritionPlan["nutrition_skeleton"]>;
+    nutrition_notes: string;
+  },
+): Promise<{ plan: ClientNutritionPlan }> {
+  return request<{ plan: ClientNutritionPlan }>(
+    `/clients/${encodeURIComponent(clientId)}/nutrition/ai-edit/apply`,
+    { auth: "coach", method: "POST", body },
   );
 }
 
@@ -2594,12 +2627,24 @@ export function updateClientNutritionPlan(
   );
 }
 
-export function generateClientMealPlan(
-  clientId: string,
-): Promise<{ status: string; mode?: string; job_id?: string; reason?: string }> {
-  return request<{ status: string; mode?: string; job_id?: string; reason?: string }>(
+export function generateClientMealPlan(clientId: string): Promise<{
+  status: string;
+  mode?: string;
+  job_id?: string;
+  reason?: string;
+  days?: number;
+  meal_plan?: ClientNutritionPlan["meal_plan"];
+  meal_plan_fingerprint?: string;
+  nutrition_skeleton?: ClientNutritionPlan["nutrition_skeleton"];
+  plan?: ClientNutritionPlan;
+}> {
+  return request(
     `/clients/${encodeURIComponent(clientId)}/nutrition/generate-meal-plan`,
-    { auth: "coach", method: "POST" },
+    {
+      auth: "coach",
+      method: "POST",
+      timeoutMs: AI_REQUEST_TIMEOUT_MS,
+    },
   );
 }
 
@@ -2756,19 +2801,54 @@ export interface ClientNutritionStatus {
   status: ClientNutritionStatusState;
 }
 
+export type NutritionEnrichmentStatus = "none" | "ready" | "running" | "completed";
+
+/** Shared Hub meal-plan shape used by plan-review drafts and live Client Diet. */
+export type CoachNutritionMealPlan = {
+  generated_at?: string;
+  source?: string;
+  days?: Array<{
+    day: string;
+    week_start?: string;
+    meals: Array<{
+      meal_id?: string;
+      slot: string;
+      recipe?: {
+        name?: string;
+        ingredients?: unknown[];
+        /** API may return a single string or a step list. */
+        instructions?: string | string[] | null;
+        servings?: number;
+      } | null;
+      nutrition?: {
+        calories?: number;
+        protein_g?: number;
+        carbs_g?: number;
+        fat_g?: number;
+      } | null;
+    }>;
+  }>;
+} | null;
+
+export type CoachNutritionSkeleton = {
+  meals_per_day?: number;
+  days?: Array<{ day: string; meals: Array<{ slot: string; focus?: string | null }> }>;
+} | null;
+
 export interface ClientNutritionPlan {
   client_id: string;
   client_name: string;
   nutrition_plan: Record<string, unknown>;
   nutrition_document?: Record<string, unknown> | null;
   nutrition_markdown: string | null;
-  meal_plan: Record<string, unknown> | null;
+  nutrition_skeleton?: CoachNutritionSkeleton;
+  meal_plan: CoachNutritionMealPlan;
+  meal_plan_fingerprint?: string | null;
+  meal_plan_dirty?: boolean;
   status: ClientNutritionStatus;
   constraints: Record<string, unknown>;
   enrichment_status?: NutritionEnrichmentStatus;
 }
-
-export type NutritionEnrichmentStatus = "none" | "ready" | "running" | "completed";
 
 export interface ClientNutritionPlanPatch {
   nutrition_markdown?: string;
@@ -3062,6 +3142,10 @@ export interface PlanReviewDetail {
   };
   nutrition_markdown: string | null;
   nutrition_plan?: Record<string, unknown> | null;
+  nutrition_skeleton?: CoachNutritionSkeleton;
+  meal_plan?: CoachNutritionMealPlan;
+  meal_plan_fingerprint?: string | null;
+  meal_plan_dirty?: boolean;
   match_info: Record<string, unknown>;
   client_context?: PlanReviewClientContext;
   program_logic?: {
@@ -3124,16 +3208,91 @@ export function fetchPlanReview(jobId: string): Promise<PlanReviewDetail> {
 
 export function savePlanReview(
   jobId: string,
-  patch: { name?: string; description?: string; weeks?: ProgramWeek[]; nutrition_markdown?: string },
+  patch: {
+    name?: string;
+    description?: string;
+    weeks?: ProgramWeek[];
+    nutrition_markdown?: string;
+    nutrition_plan?: Record<string, unknown>;
+    nutrition_skeleton?: Record<string, unknown>;
+    meal_plan?: Record<string, unknown>;
+    meal_plan_fingerprint?: string;
+  },
 ): Promise<PlanReviewDetail> {
   return request<PlanReviewDetail>(`/me/plan-reviews/${encodeURIComponent(jobId)}`, {
     auth: "coach", method: "PATCH", body: patch,
   });
 }
 
+export interface PlanReviewNutritionAiEditPreview {
+  assistant_message: string;
+  summary: string;
+  nutrition_plan: Record<string, unknown>;
+  nutrition_skeleton: PlanReviewDetail["nutrition_skeleton"];
+  nutrition_notes: string;
+  warnings: string[];
+  model?: string | null;
+  fingerprint: string;
+  meal_plan_dirty: boolean;
+}
+
+export function previewPlanReviewNutritionAiEdit(
+  jobId: string,
+  body: {
+    instruction: string;
+    chat_history?: Array<{ role: string; content: string }>;
+    nutrition_plan?: Record<string, unknown> | null;
+    nutrition_skeleton?: PlanReviewDetail["nutrition_skeleton"];
+    nutrition_notes?: string;
+  },
+): Promise<PlanReviewNutritionAiEditPreview> {
+  return request<PlanReviewNutritionAiEditPreview>(
+    `/me/plan-reviews/${encodeURIComponent(jobId)}/nutrition/ai-edit/preview`,
+    {
+      auth: "coach",
+      method: "POST",
+      body,
+      timeoutMs: AI_REQUEST_TIMEOUT_MS,
+    },
+  );
+}
+
+export function applyPlanReviewNutritionAiEdit(
+  jobId: string,
+  body: {
+    nutrition_plan: Record<string, unknown>;
+    nutrition_skeleton: NonNullable<PlanReviewDetail["nutrition_skeleton"]>;
+    nutrition_notes: string;
+    meal_plan_fingerprint?: string | null;
+  },
+): Promise<PlanReviewDetail> {
+  return request<PlanReviewDetail>(
+    `/me/plan-reviews/${encodeURIComponent(jobId)}/nutrition/ai-edit/apply`,
+    { auth: "coach", method: "POST", body },
+  );
+}
+
+export function generatePlanReviewMealPlan(
+  jobId: string,
+): Promise<{
+  status: string;
+  days?: number;
+  meal_plan?: PlanReviewDetail["meal_plan"];
+  meal_plan_fingerprint?: string;
+  meal_plan_dirty?: boolean;
+  source?: string;
+  review?: PlanReviewDetail;
+}> {
+  return request(`/me/plan-reviews/${encodeURIComponent(jobId)}/nutrition/generate-plan`, {
+    auth: "coach",
+    method: "POST",
+    timeoutMs: AI_REQUEST_TIMEOUT_MS,
+  });
+}
+
 export function approvePlanReview(jobId: string): Promise<{ status: string }> {
   return request<{ status: string }>(`/me/plan-reviews/${encodeURIComponent(jobId)}/approve`, {
-    auth: "coach", method: "POST",
+    auth: "coach", method: "POST", timeoutMs: AI_REQUEST_TIMEOUT_MS,
   });
 }
 
