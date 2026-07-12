@@ -44,6 +44,7 @@ import {
 import { ExerciseCombobox } from "./ExerciseCombobox";
 import { cueForCatalogExercise } from "@/lib/exerciseCues";
 import { AiProgramEditBox, ClientContextPanel, deriveExerciseConflictContext, getExerciseConflictWarning } from "./ProgramEditor";
+import { NutritionAgentPanel } from "./NutritionAgentPanel";
 
 // ── Draft model ─────────────────────────────────────────────────────────
 interface DraftExercise {
@@ -353,6 +354,7 @@ export function ProgramsPanel({
   );
 
   const [saving, setSaving] = useState(false);
+  const [savingPhase, setSavingPhase] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const [selectedClientId, setSelectedClientId] = useState<string | null>(initialClientId ?? null);
@@ -368,6 +370,7 @@ export function ProgramsPanel({
   const [reviews, setReviews] = useState<PlanReviewCard[]>([]);
   const [reviewsLoading, setReviewsLoading] = useState(false);
   const [reviewingJobId, setReviewingJobId] = useState<string | null>(null);
+  const [reviewClientName, setReviewClientName] = useState<string | null>(null);
   const [showScratch, setShowScratch] = useState(false);
   const [clientDeep, setClientDeep] = useState<ClientDeepDive | null>(null);
   const [clientDeepLoading, setClientDeepLoading] = useState(false);
@@ -375,6 +378,10 @@ export function ProgramsPanel({
   const [reviewClientContext, setReviewClientContext] = useState<PlanReviewDetail["client_context"] | null>(null);
   const [nutritionMarkdown, setNutritionMarkdown] = useState("");
   const [nutritionPlan, setNutritionPlan] = useState<Record<string, unknown> | null>(null);
+  const [nutritionSkeleton, setNutritionSkeleton] = useState<PlanReviewDetail["nutrition_skeleton"]>(null);
+  const [mealPlan, setMealPlan] = useState<PlanReviewDetail["meal_plan"]>(null);
+  const [mealPlanDirty, setMealPlanDirty] = useState(true);
+  const [mealPlanFingerprint, setMealPlanFingerprint] = useState<string | null>(null);
   const [editorTab, setEditorTab] = useState<"workout" | "nutrition">("workout");
 
   const loadLibrary = async () => {
@@ -542,10 +549,15 @@ export function ProgramsPanel({
     try {
       const detail = await fetchPlanReview(jobId);
       setReviewingJobId(jobId);
+      setReviewClientName(detail.client_name?.trim() || null);
       setReviewProgramLogic(detail.program_logic ?? null);
       setReviewClientContext(detail.client_context ?? null);
       setNutritionMarkdown(detail.nutrition_markdown ?? "");
       setNutritionPlan(detail.nutrition_plan ?? null);
+      setNutritionSkeleton(detail.nutrition_skeleton ?? null);
+      setMealPlan(detail.meal_plan ?? null);
+      setMealPlanDirty(Boolean(detail.meal_plan_dirty ?? true));
+      setMealPlanFingerprint(detail.meal_plan_fingerprint ?? null);
       setEditorTab("workout");
       setShowScratch(false);
       setProgramTarget("client");
@@ -609,23 +621,35 @@ export function ProgramsPanel({
     setSaving(true);
     setError(null);
     try {
+      setSavingPhase("Saving draft…");
       await savePlanReview(reviewingJobId, {
         name: draft.name.trim(),
         description: draft.description.trim(),
         weeks: draftToWeeks(draft),
         nutrition_markdown: nutritionMarkdown.trim() || undefined,
+        nutrition_plan: nutritionPlan ?? undefined,
+        nutrition_skeleton: nutritionSkeleton ?? undefined,
+        meal_plan: mealPlan ?? undefined,
+        meal_plan_fingerprint: mealPlanFingerprint ?? undefined,
       });
+      setSavingPhase(
+        mealPlanDirty || !mealPlan?.days?.length
+          ? "Generating meal plan, then sending…"
+          : "Sending Week 1 + nutrition to client…",
+      );
       await approvePlanReview(reviewingJobId);
       setBulkResult(null);
       setLastSaveMode("assign");
       setStep("done");
       setReviewingJobId(null);
+      setReviewClientName(null);
       void loadReviews();
       void loadLibrary();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't approve the plan.");
     } finally {
       setSaving(false);
+      setSavingPhase(null);
     }
   };
 
@@ -885,6 +909,7 @@ export function ProgramsPanel({
           onBack={() => {
             if (reviewingJobId) {
               setReviewingJobId(null);
+              setReviewClientName(null);
               setShowScratch(false);
             }
             setStep("start");
@@ -896,17 +921,37 @@ export function ProgramsPanel({
           }
           sendLabel={
             reviewingJobId
-              ? `Send Week 1 to ${selectedClient ? clientDisplayName(selectedClient) : "client"}`
+              ? `Send Week 1 to ${
+                  reviewClientName ||
+                  (selectedClient ? clientDisplayName(selectedClient) : "client")
+                }`
               : null
           }
           onSendReview={reviewingJobId ? () => void approveReview() : undefined}
           saving={saving}
+          savingPhase={savingPhase}
           editorTab={editorTab}
           onEditorTabChange={setEditorTab}
           showNutritionTab={Boolean(reviewingJobId)}
           nutritionMarkdown={nutritionMarkdown}
           nutritionPlan={nutritionPlan}
-          onNutritionMarkdownChange={setNutritionMarkdown}
+          nutritionSkeleton={nutritionSkeleton}
+          mealPlan={mealPlan}
+          mealPlanDirty={mealPlanDirty}
+          nutritionClientName={
+            reviewClientName ||
+            (selectedClient ? clientDisplayName(selectedClient) : "Client")
+          }
+          onNutritionStateChange={(next) => {
+            setNutritionMarkdown(next.nutritionMarkdown);
+            setNutritionPlan(next.nutritionPlan);
+            setNutritionSkeleton(next.nutritionSkeleton);
+            setMealPlan(next.mealPlan);
+            setMealPlanDirty(next.mealPlanDirty);
+            if (next.mealPlanFingerprint !== undefined) {
+              setMealPlanFingerprint(next.mealPlanFingerprint ?? null);
+            }
+          }}
           onReview={() => {
             if (!draft.name.trim()) {
               setError("Give the program a name.");
@@ -2099,73 +2144,6 @@ function ProgramLogicPanel({ logic }: { logic: NonNullable<PlanReviewDetail["pro
   );
 }
 
-function nutritionMacroValue(plan: Record<string, unknown> | null, key: string): string {
-  const raw = plan?.[key];
-  if (typeof raw === "number" && Number.isFinite(raw)) {
-    return Math.round(raw).toLocaleString();
-  }
-  if (typeof raw === "string" && raw.trim()) {
-    const n = Number(raw);
-    if (Number.isFinite(n)) return Math.round(n).toLocaleString();
-    return raw;
-  }
-  return "—";
-}
-
-function NutritionPlanPanel({
-  markdown,
-  plan,
-  onMarkdownChange,
-}: {
-  markdown: string;
-  plan: Record<string, unknown> | null;
-  onMarkdownChange: (value: string) => void;
-}) {
-  return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {[
-          { label: "Calories", value: nutritionMacroValue(plan, "calories"), suffix: "kcal" },
-          { label: "Protein", value: nutritionMacroValue(plan, "protein_g"), suffix: "g" },
-          { label: "Carbs", value: nutritionMacroValue(plan, "carbs_g"), suffix: "g" },
-          { label: "Fat", value: nutritionMacroValue(plan, "fat_g"), suffix: "g" },
-        ].map((item) => (
-          <div
-            key={item.label}
-            className="rounded-[14px] border border-border-soft bg-surface px-4 py-3"
-          >
-            <p className="text-[10px] font-bold uppercase tracking-wide text-text-muted">
-              {item.label}
-            </p>
-            <p className="mt-1 text-xl font-bold text-text-primary">
-              {item.value}
-              {item.value !== "—" ? (
-                <span className="ml-1 text-sm font-medium text-text-muted">{item.suffix}</span>
-              ) : null}
-            </p>
-          </div>
-        ))}
-      </div>
-
-      <div className="overflow-hidden rounded-[20px] border border-border-soft bg-surface">
-        <div className="border-b border-border-soft/60 px-5 py-3.5">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-primary">Nutrition plan</p>
-          <p className="mt-1 text-sm text-text-muted">
-            Auto-generated from intake. Edit the plan below before sending to your client.
-          </p>
-        </div>
-        <textarea
-          value={markdown}
-          onChange={(e) => onMarkdownChange(e.target.value)}
-          placeholder="Nutrition plan will appear here after generation…"
-          rows={18}
-          className="min-h-[320px] w-full resize-y border-none bg-transparent px-5 py-4 font-mono text-[13px] leading-relaxed text-text-primary outline-none placeholder:text-text-muted/60"
-        />
-      </div>
-    </div>
-  );
-}
-
 function BuildStep(props: {
   draft: Draft;
   activeWeek: number;
@@ -2186,12 +2164,24 @@ function BuildStep(props: {
   sendLabel?: string | null;
   onSendReview?: () => void;
   saving?: boolean;
+  savingPhase?: string | null;
   editorTab: "workout" | "nutrition";
   onEditorTabChange: (tab: "workout" | "nutrition") => void;
   showNutritionTab: boolean;
   nutritionMarkdown: string;
   nutritionPlan: Record<string, unknown> | null;
-  onNutritionMarkdownChange: (value: string) => void;
+  nutritionSkeleton: PlanReviewDetail["nutrition_skeleton"];
+  mealPlan: PlanReviewDetail["meal_plan"];
+  mealPlanDirty: boolean;
+  nutritionClientName?: string;
+  onNutritionStateChange: (next: {
+    nutritionMarkdown: string;
+    nutritionPlan: Record<string, unknown> | null;
+    nutritionSkeleton: PlanReviewDetail["nutrition_skeleton"];
+    mealPlan: PlanReviewDetail["meal_plan"];
+    mealPlanDirty: boolean;
+    mealPlanFingerprint?: string | null;
+  }) => void;
 }) {
   const {
     draft,
@@ -2212,12 +2202,17 @@ function BuildStep(props: {
     sendLabel,
     onSendReview,
     saving = false,
+    savingPhase = null,
     editorTab,
     onEditorTabChange,
     showNutritionTab,
     nutritionMarkdown,
     nutritionPlan,
-    onNutritionMarkdownChange,
+    nutritionSkeleton,
+    mealPlan,
+    mealPlanDirty,
+    nutritionClientName = "Client",
+    onNutritionStateChange,
   } = props;
   const wi = Math.min(activeWeek, Math.max(0, draft.weeks.length - 1));
   const week = draft.weeks[wi];
@@ -2241,8 +2236,8 @@ function BuildStep(props: {
           {reviewProgramLogic ? <ProgramLogicPanel logic={reviewProgramLogic} /> : null}
         </div>
       ) : null}
-      {/* AI agent sits at the top of the editor. Outside plan review the client
-          card rides alongside it; during review it lives in the grid above. */}
+      {/* Workout AI agent — hidden on Nutrition tab (nutrition has its own agent). */}
+      {editorTab !== "nutrition" || !showNutritionTab ? (
       <div className={`grid gap-4 ${!reviewingJobId && hasClientContext ? "lg:grid-cols-[1fr_340px]" : ""}`}>
         <AiProgramEditBox
           source={{
@@ -2257,11 +2252,12 @@ function BuildStep(props: {
           <ClientContextPanel deep={clientDeep} loading={clientDeepLoading} />
         ) : null}
       </div>
+      ) : null}
 
       <div className="rounded-[14px] border border-primary/25 bg-primary/10 px-4 py-2.5 text-[13.5px] text-text-secondary">
         {isPlanReview
           ? editorTab === "nutrition"
-            ? "FitFo drafted this nutrition plan from the client's intake. Edit anything you want, then send Week 1 and the nutrition plan together."
+            ? "FitFo drafted macros and guidance from intake. Talk to the agent, generate recipes, then send Week 1 + the meal plan together."
             : "This is Week 1 only. Edit anything you want, then send it live. Later weeks unlock after their check-ins."
           : isExistingProgram
             ? "Describe changes in plain English above, or edit exercises directly. Save when you're ready — they'll see the update in their app."
@@ -2317,11 +2313,16 @@ function BuildStep(props: {
         </div>
       ) : null}
 
-      {editorTab === "nutrition" && showNutritionTab ? (
-        <NutritionPlanPanel
-          markdown={nutritionMarkdown}
-          plan={nutritionPlan}
-          onMarkdownChange={onNutritionMarkdownChange}
+      {editorTab === "nutrition" && showNutritionTab && reviewingJobId ? (
+        <NutritionAgentPanel
+          jobId={reviewingJobId}
+          clientName={nutritionClientName}
+          nutritionMarkdown={nutritionMarkdown}
+          nutritionPlan={nutritionPlan}
+          nutritionSkeleton={nutritionSkeleton}
+          mealPlan={mealPlan}
+          mealPlanDirty={mealPlanDirty}
+          onStateChange={onNutritionStateChange}
         />
       ) : (
       <div className="space-y-2">
@@ -2593,10 +2594,12 @@ function BuildStep(props: {
             disabled={saving}
             onClick={onSendReview}
             className={primaryBtn}
+            aria-busy={saving}
           >
             {saving ? (
               <>
-                <Loader2 size={18} className="animate-spin" /> Sending…
+                <Loader2 size={18} className="animate-spin" />
+                {savingPhase || "Sending…"}
               </>
             ) : (
               <>

@@ -59,6 +59,26 @@ class PlanReviewEditRequest(BaseModel):
     description: Optional[str] = None
     weeks: Optional[List[Dict[str, Any]]] = None
     nutrition_markdown: Optional[str] = None
+    nutrition_plan: Optional[Dict[str, Any]] = None
+    nutrition_skeleton: Optional[Dict[str, Any]] = None
+    meal_plan: Optional[Dict[str, Any]] = None
+    meal_plan_fingerprint: Optional[str] = None
+
+
+class PlanReviewNutritionAiEditRequest(BaseModel):
+    instruction: str = Field(..., min_length=1, max_length=4000)
+    chat_history: Optional[List[Dict[str, str]]] = None
+    # Optional live editor state (preview without saving first)
+    nutrition_plan: Optional[Dict[str, Any]] = None
+    nutrition_skeleton: Optional[Dict[str, Any]] = None
+    nutrition_notes: Optional[str] = Field(default=None, max_length=20_000)
+
+
+class PlanReviewNutritionAiApplyRequest(BaseModel):
+    nutrition_plan: Dict[str, Any]
+    nutrition_skeleton: Dict[str, Any]
+    nutrition_notes: str = Field(..., min_length=1, max_length=20_000)
+    meal_plan_fingerprint: Optional[str] = None
 
 
 class PlanReviewRegenerateRequest(BaseModel):
@@ -1948,11 +1968,24 @@ def edit_plan_review(
         if "name" in patch:
             patch["name"] = str(patch["name"]).strip()
         nutrition_markdown = patch.pop("nutrition_markdown", None)
-        if not patch and nutrition_markdown is None:
+        nutrition_plan = patch.pop("nutrition_plan", None)
+        nutrition_skeleton = patch.pop("nutrition_skeleton", None)
+        meal_plan = patch.pop("meal_plan", None)
+        meal_plan_fingerprint = patch.pop("meal_plan_fingerprint", None)
+        nutrition_touched = any(
+            v is not None
+            for v in (nutrition_markdown, nutrition_plan, nutrition_skeleton, meal_plan, meal_plan_fingerprint)
+        )
+        if not patch and not nutrition_touched:
             raise HTTPException(status_code=400, detail="No fields to update.")
-        if nutrition_markdown is not None:
+        if nutrition_touched:
             coaching_plan_delivery.update_plan_review_nutrition(
-                job_id, nutrition_markdown=str(nutrition_markdown)
+                job_id,
+                nutrition_markdown=str(nutrition_markdown) if nutrition_markdown is not None else None,
+                nutrition_plan=nutrition_plan,
+                nutrition_skeleton=nutrition_skeleton,
+                meal_plan=meal_plan,
+                meal_plan_fingerprint=str(meal_plan_fingerprint) if meal_plan_fingerprint is not None else None,
             )
         if not patch:
             return coaching_plan_delivery.get_plan_review(coach["id"], job_id)
@@ -1979,6 +2012,122 @@ def edit_plan_review(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not update plan: {exc}") from exc
+
+
+@router.post("/me/plan-reviews/{job_id}/nutrition/ai-edit/preview")
+async def preview_plan_review_nutrition_ai_edit(
+    job_id: str,
+    body: PlanReviewNutritionAiEditRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Preview-only nutrition agent edit (macros / slots / notes). Does not persist."""
+    from app.services import coaching_nutrition_ai as nutrition_ai
+
+    try:
+        review = coaching_plan_delivery.get_plan_review(coach["id"], job_id)
+        if review.get("status") != "pending_review":
+            raise HTTPException(status_code=409, detail="Plan is not pending review.")
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_plan_jobs")
+            .select("input_snapshot")
+            .eq("id", job_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        snapshot = (rows[0].get("input_snapshot") if rows else {}) or {}
+        result = await nutrition_ai.edit_nutrition_with_instruction(
+            instruction=body.instruction,
+            nutrition_plan=body.nutrition_plan or review.get("nutrition_plan"),
+            nutrition_skeleton=body.nutrition_skeleton or review.get("nutrition_skeleton"),
+            nutrition_notes=body.nutrition_notes
+            if body.nutrition_notes is not None
+            else (review.get("nutrition_markdown") or ""),
+            snapshot=snapshot if isinstance(snapshot, dict) else {},
+            chat_history=body.chat_history,
+        )
+        return {
+            "assistant_message": result.assistant_message,
+            "summary": result.summary,
+            "nutrition_plan": result.nutrition_plan,
+            "nutrition_skeleton": result.nutrition_skeleton,
+            "nutrition_notes": result.nutrition_notes,
+            "warnings": result.warnings,
+            "model": result.model,
+            "fingerprint": result.fingerprint,
+            "meal_plan_dirty": True,
+        }
+    except nutrition_ai.NutritionAgentError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except HTTPException:
+        raise
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        _LOG.exception("nutrition ai-edit preview failed")
+        raise HTTPException(status_code=500, detail=f"Nutrition agent failed: {exc}") from exc
+
+
+@router.post("/me/plan-reviews/{job_id}/nutrition/ai-edit/apply")
+def apply_plan_review_nutrition_ai_edit(
+    job_id: str,
+    body: PlanReviewNutritionAiApplyRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Apply a previously previewed nutrition structure to the plan-review job."""
+    try:
+        review = coaching_plan_delivery.get_plan_review(coach["id"], job_id)
+        if review.get("status") != "pending_review":
+            raise HTTPException(status_code=409, detail="Plan is not pending review.")
+        coaching_plan_delivery.update_plan_review_nutrition(
+            job_id,
+            nutrition_markdown=body.nutrition_notes,
+            nutrition_plan=body.nutrition_plan,
+            nutrition_skeleton=body.nutrition_skeleton,
+            meal_plan_fingerprint=None,  # structure change => dirty recipes
+        )
+        return coaching_plan_delivery.get_plan_review(coach["id"], job_id)
+    except HTTPException:
+        raise
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not apply nutrition edit: {exc}") from exc
+
+
+@router.post("/me/plan-reviews/{job_id}/nutrition/generate-plan")
+def generate_plan_review_meal_plan(
+    job_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Generate weekly recipes onto the plan-review draft (Culin / local fallback)."""
+    try:
+        result = coaching_plan_delivery.generate_job_meal_plan(job_id, coach_id=coach["id"])
+        review = coaching_plan_delivery.get_plan_review(coach["id"], job_id)
+        return {**result, "review": review}
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        _LOG.exception("coach meal plan generate failed")
+        raise HTTPException(status_code=500, detail=f"Could not generate meal plan: {exc}") from exc
 
 
 @router.post("/me/plan-reviews/{job_id}/approve")

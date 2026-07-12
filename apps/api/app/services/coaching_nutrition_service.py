@@ -1011,6 +1011,51 @@ def _restrictions_from_intake(intake_row: Optional[Mapping[str, Any]]) -> List[s
     return [str(x).strip() for x in raw if str(x).strip()]
 
 
+def build_week_meal_plan_payload(
+    *,
+    client_id: str,
+    targets: Mapping[str, Any],
+    slots: Optional[List[str]] = None,
+    restrictions: Optional[List[str]] = None,
+    week_start: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Build a Hub-shaped weekly meal_plan dict without persisting.
+
+    Prefer fitfo-planner when configured (Culin + Layer1). Fall back to
+    in-process meal_plan_ai (Culin port). Raises RuntimeError if neither path
+    can produce recipes.
+    """
+    if not targets.get("calories"):
+        raise RuntimeError("no_targets")
+
+    week = week_start or _today_iso()
+    slot_list = list(slots) if slots else _slots_for(_DEFAULT_MEALS_PER_DAY)
+    if not slot_list:
+        slot_list = _slots_for(3)
+    restrict = list(restrictions or [])
+
+    # Coach review needs a synchronous payload. Prefer the in-process Culin
+    # port (OpenAI recipes when configured, staples fallback otherwise). The
+    # async fitfo-planner path remains available via generate_meal_plan().
+    try:
+        plan = meal_plan_ai.build_week_plan(
+            targets=targets,
+            slots=slot_list,
+            restrictions=restrict,
+            week_start=week,
+            client_id=str(client_id),
+        )
+        return {
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "days": plan.get("days") or [],
+            "source": plan.get("source")
+            or ("fitfo_ai" if meal_plan_ai.is_configured() else "staples_fallback"),
+        }
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning("build_week_meal_plan_payload failed for %s: %s", client_id, exc)
+        raise RuntimeError(f"meal_plan_generation_failed:{exc}") from exc
+
+
 def generate_meal_plan_local(client_id: str, *, week_start: Optional[str] = None) -> Dict[str, Any]:
     """Generate + persist a weekly meal plan in-process (the Culin port).
 
@@ -1028,18 +1073,16 @@ def generate_meal_plan_local(client_id: str, *, week_start: Optional[str] = None
     meals_per_day = _meals_per_day_from_intake(intake_row)
     week = week_start or _today_iso()
 
-    plan = meal_plan_ai.build_week_plan(
-        targets=targets,
-        slots=_slots_for(meals_per_day),
-        restrictions=_restrictions_from_intake(intake_row),
-        week_start=week,
-        client_id=str(client_id),
-    )
-    meal_plan = {
-        "generated_at": datetime.now(timezone.utc).isoformat(),
-        "days": plan.get("days") or [],
-        "source": plan.get("source"),
-    }
+    try:
+        meal_plan = build_week_meal_plan_payload(
+            client_id=str(client_id),
+            targets=targets,
+            slots=_slots_for(meals_per_day),
+            restrictions=_restrictions_from_intake(intake_row),
+            week_start=week,
+        )
+    except RuntimeError as exc:
+        return {"status": "error", "reason": str(exc)}
     try:
         get_coaching_supabase().table("coaching_nutrition_targets").update(
             {"meal_plan": meal_plan, "updated_at": datetime.now(timezone.utc).isoformat()}
