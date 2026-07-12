@@ -17,8 +17,17 @@ flows; Home becomes a launcher into them.
 ## Home layout (top to bottom)
 
 1. **Header** — "Overview" in Clash Display, notification bell (unread dot +
-   dropdown panel, unchanged routing to check-ins/plan reviews), small add-client
-   "+" button. Sign-out icon removed (Profile tab already has sign out).
+   dropdown panel, unchanged routing to check-ins/plan reviews). Sign-out icon
+   removed (Profile tab already has sign out); add-client button later removed
+   by the owner.
+1b. **Launch checklist (centerpiece, added 2026-07-11)** — `LaunchChecklistCard`
+   renders `overview.launch_calendar` as a simple checklist: LAUNCH CHECKLIST
+   kicker + done/total, progress bar, "N steps left to fully launch". Unchecked
+   steps sit on top; tapping one checks it and it drops to the bottom crossed
+   out (tap again to undo). Optimistic toggle via
+   `completeLaunchCalendarTask`/`uncompleteLaunchCalendarTask`; server response
+   is authoritative. Replaces the old heavyweight `LaunchCalendarCard`
+   (dates/captions/tips), which is now unused.
 2. **Go live hero card** — full-width accent card. Idle: "Go live · Start a live
    session for your clients". When `getCurrentLive` reports `status === "live"`:
    live dot, "You're live · N watching", button reads "Return to live".

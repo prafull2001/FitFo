@@ -31,7 +31,7 @@ import {
   type PlanReviewCard,
 } from "../lib/coachApi";
 import { syncLaunchCalendarReminders } from "../lib/notifications";
-import { AddClientModal } from "./coach/AddClientModal";
+import { LaunchChecklistCard } from "./coach/LaunchChecklistCard";
 
 interface CoachDashboardScreenProps {
   session: CoachSession;
@@ -110,8 +110,8 @@ export function CoachDashboardScreen({
   const [loadingMoreClients, setLoadingMoreClients] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [showAdd, setShowAdd] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [clientsOpen, setClientsOpen] = useState(false);
   const hasLoadedOnce = useRef(false);
 
   // Live status + pending reviews are best-effort: the dashboard still works
@@ -245,11 +245,11 @@ export function CoachDashboardScreen({
       const distanceFromBottom =
         contentSize.height - layoutMeasurement.height - contentOffset.y;
 
-      if (hasMoreClients && distanceFromBottom < 360) {
+      if (clientsOpen && hasMoreClients && distanceFromBottom < 360) {
         void loadMoreClients();
       }
     },
-    [hasMoreClients, loadMoreClients],
+    [clientsOpen, hasMoreClients, loadMoreClients],
   );
 
   return (
@@ -286,9 +286,6 @@ export function CoachDashboardScreen({
             <Ionicons color={theme.colors.textMuted} name="notifications-outline" size={19} />
             {(overview?.notifications_unread ?? 0) > 0 ? <View style={styles.notifDot} /> : null}
           </Pressable>
-          <Pressable onPress={() => setShowAdd(true)} hitSlop={8} style={styles.iconBtn}>
-            <Ionicons color={theme.colors.primary} name="person-add-outline" size={19} />
-          </Pressable>
         </View>
       </View>
 
@@ -322,14 +319,6 @@ export function CoachDashboardScreen({
         </View>
       ) : null}
 
-      <AddClientModal
-        token={session.token}
-        visible={showAdd}
-        onClose={() => setShowAdd(false)}
-        onAdded={() => void load("refresh")}
-        themeMode={themeMode}
-      />
-
       <ScrollView
         contentContainerStyle={[styles.scroll, { paddingBottom: scrollBottomPad }]}
         refreshControl={
@@ -356,6 +345,17 @@ export function CoachDashboardScreen({
           </View>
         ) : (
           <>
+            {overview?.launch_calendar ? (
+              <LaunchChecklistCard
+                calendar={overview.launch_calendar}
+                token={session.token}
+                themeMode={themeMode}
+                onChange={(next) =>
+                  setOverview((prev) => (prev ? { ...prev, launch_calendar: next } : prev))
+                }
+              />
+            ) : null}
+
             <Pressable
               onPress={onGoLive}
               style={({ pressed }) => [styles.heroCard, pressed ? styles.pressed : null]}
@@ -484,50 +484,67 @@ export function CoachDashboardScreen({
               )}
             </View>
 
-            <View style={styles.section}>
-              <Text translate={false} style={styles.sectionLabel}>
-                CLIENTS ({totalClients})
-              </Text>
-              {clients.length === 0 ? (
-                <Text style={styles.emptyText}>No clients yet. Tap + to add one.</Text>
+            <View style={styles.card}>
+              <Pressable
+                onPress={() => setClientsOpen((open) => !open)}
+                style={({ pressed }) => [styles.cardHeader, pressed ? styles.pressed : null]}
+              >
+                <View style={styles.cardHeaderLeft}>
+                  <Text style={styles.cardTitle}>Clients</Text>
+                  <View style={styles.countPill}>
+                    <Text translate={false} style={styles.countPillText}>
+                      {totalClients}
+                    </Text>
+                  </View>
+                </View>
+                <Ionicons
+                  color={theme.colors.textMuted}
+                  name={clientsOpen ? "chevron-up" : "chevron-down"}
+                  size={17}
+                />
+              </Pressable>
+              {!clientsOpen ? null : clients.length === 0 ? (
+                <Text style={styles.cardEmpty}>No clients yet.</Text>
               ) : (
-                clients.map((client) => {
-                  const name = client.preferred_name || client.name || "Client";
-                  return (
-                    <Pressable
-                      key={client.id}
-                      onPress={onOpenClient ? () => onOpenClient(client) : undefined}
-                      style={({ pressed }) => [styles.clientRow, pressed ? styles.pressed : null]}
-                    >
-                      <View style={styles.avatar}>
-                        <Text translate={false} style={styles.avatarText}>
-                          {name.trim().charAt(0).toUpperCase() || "?"}
-                        </Text>
-                      </View>
-                      <Text numberOfLines={1} translate={false} style={styles.clientName}>
-                        {name}
-                      </Text>
-                      {client.unread_message_count > 0 ? (
-                        <View style={styles.countBadge}>
-                          <Text translate={false} style={styles.countBadgeText}>
-                            {client.unread_message_count}
+                <>
+                  {clients.map((client) => {
+                    const name = client.preferred_name || client.name || "Client";
+                    return (
+                      <Pressable
+                        key={client.id}
+                        onPress={onOpenClient ? () => onOpenClient(client) : undefined}
+                        style={({ pressed }) => [styles.cardRow, pressed ? styles.pressed : null]}
+                      >
+                        <View style={styles.avatar}>
+                          <Text translate={false} style={styles.avatarText}>
+                            {name.trim().charAt(0).toUpperCase() || "?"}
                           </Text>
                         </View>
-                      ) : null}
-                      <Ionicons
-                        color={theme.colors.textMuted}
-                        name="chevron-forward"
-                        size={17}
-                      />
-                    </Pressable>
-                  );
-                })
+                        <Text numberOfLines={1} translate={false} style={styles.clientName}>
+                          {name}
+                        </Text>
+                        {client.unread_message_count > 0 ? (
+                          <View style={styles.countBadge}>
+                            <Text translate={false} style={styles.countBadgeText}>
+                              {client.unread_message_count}
+                            </Text>
+                          </View>
+                        ) : null}
+                        <Ionicons
+                          color={theme.colors.textMuted}
+                          name="chevron-forward"
+                          size={17}
+                        />
+                      </Pressable>
+                    );
+                  })}
+                  {hasMoreClients && loadingMoreClients ? (
+                    <View style={styles.loadMoreFooter}>
+                      <ActivityIndicator color={theme.colors.textMuted} size="small" />
+                    </View>
+                  ) : null}
+                </>
               )}
-              {hasMoreClients && loadingMoreClients ? (
-                <View style={styles.loadMoreFooter}>
-                  <ActivityIndicator color={theme.colors.textMuted} size="small" />
-                </View>
-              ) : null}
             </View>
           </>
         )}
@@ -816,26 +833,19 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontSize: 13,
       textAlign: "center",
     },
-    section: {
-      gap: 8,
-      marginTop: 8,
+    countPill: {
+      alignItems: "center",
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: 10,
+      height: 20,
+      justifyContent: "center",
+      minWidth: 20,
+      paddingHorizontal: 6,
     },
-    sectionLabel: {
-      color: colors.textMuted,
+    countPillText: {
+      color: colors.textSecondary,
       fontFamily: F.bold,
       fontSize: 11,
-      letterSpacing: 0.6,
-    },
-    clientRow: {
-      alignItems: "center",
-      backgroundColor: colors.surface,
-      borderColor: colors.borderSoft,
-      borderRadius: 14,
-      borderWidth: 1,
-      flexDirection: "row",
-      gap: 12,
-      paddingHorizontal: 14,
-      paddingVertical: 12,
     },
     clientName: {
       color: colors.textPrimary,
@@ -846,11 +856,6 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     loadMoreFooter: {
       alignItems: "center",
       paddingVertical: 16,
-    },
-    emptyText: {
-      color: colors.textSecondary,
-      fontFamily: F.medium,
-      fontSize: 13,
     },
     errorText: {
       color: colors.error,
