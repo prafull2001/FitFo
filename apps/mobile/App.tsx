@@ -1837,8 +1837,8 @@ export default function App() {
   }, [trialExplainerStorageKey]);
 
   // The explainer promises a free trial, so it must only appear when the store
-  // offering actually carries a free intro offer. Without one (current setup:
-  // no trial), users go straight to the paywall and never see trial copy.
+  // offering actually carries a free intro offer. Without one, users go straight
+  // to the paywall and never see trial copy.
   const [introTrialAvailable, setIntroTrialAvailable] = useState(false);
   useEffect(() => {
     let cancelled = false;

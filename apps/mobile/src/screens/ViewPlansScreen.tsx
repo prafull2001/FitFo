@@ -103,6 +103,7 @@ export function ViewPlansScreen({
   const [offeringLoading, setOfferingLoading] = useState(false);
   const [purchasingId, setPurchasingId] = useState<string | null>(null);
   const [annualHasIntroTrial, setAnnualHasIntroTrial] = useState(false);
+  const [monthlyHasIntroTrial, setMonthlyHasIntroTrial] = useState(false);
 
   const sdkOk = isRevenueCatSdkAvailable();
   const nativeOk = isRevenueCatNativePaywallSupported();
@@ -146,6 +147,7 @@ export function ViewPlansScreen({
         const cc = mProduct?.currencyCode ?? yProduct?.currencyCode ?? "USD";
         setCurrencyCode(cc);
         setAnnualHasIntroTrial(packageHasIntroTrial(yearlyPkg));
+        setMonthlyHasIntroTrial(packageHasIntroTrial(monthlyPkg));
       } catch {
         if (!cancelled) {
           setMonthlyPrice(null);
@@ -153,6 +155,7 @@ export function ViewPlansScreen({
           setMonthlyAmount(null);
           setYearlyAmount(null);
           setAnnualHasIntroTrial(false);
+          setMonthlyHasIntroTrial(false);
         }
       } finally {
         if (!cancelled) {
@@ -331,7 +334,7 @@ export function ViewPlansScreen({
         <Text style={[styles.subhead, isManageVariant && styles.subheadManage]}>
           {isManageVariant ? manageSubhead : getProPitch("generic").subtitle}
         </Text>
-        {!isManageVariant && annualHasIntroTrial ? (
+        {!isManageVariant && (annualHasIntroTrial || monthlyHasIntroTrial) ? (
           <Text style={styles.trialTagline}>{proIntroTrialTagline()}</Text>
         ) : null}
 
@@ -509,7 +512,10 @@ export function ViewPlansScreen({
                       : styles.planCtaSecondaryText
                   }
                 >
-                  {planActionLabel(REVENUECAT_PRODUCT_IDS.monthly, "Try monthly")}
+                  {planActionLabel(
+                    REVENUECAT_PRODUCT_IDS.monthly,
+                    monthlyHasIntroTrial ? proIntroTrialCtaLabel() : "Try monthly",
+                  )}
                 </Text>
                 {!isManageVariant || !isMonthlyCurrent ? (
                   <Ionicons color={theme.colors.primary} name="arrow-forward" size={16} />

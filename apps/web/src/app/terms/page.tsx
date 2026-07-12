@@ -141,9 +141,13 @@ export default function TermsPage() {
               </p>
 
               <p>
-                <strong>6.2 Billing.</strong> Payment is charged through
-                Apple&apos;s In-App Purchase system at confirmation of
-                purchase. Fitfo Pro does not include a free trial.
+                <strong>6.2 Billing and free trial.</strong> Payment is processed
+                through Apple&apos;s In-App Purchase system. Eligible new
+                subscribers may receive a 3-day free trial before the first
+                charge. Trial availability and pricing are shown in the App Store
+                before you confirm. If you do not cancel at least 24 hours before
+                the trial ends, your subscription converts to a paid plan and
+                your Apple ID is charged at the then-current rate.
               </p>
 
               <p>

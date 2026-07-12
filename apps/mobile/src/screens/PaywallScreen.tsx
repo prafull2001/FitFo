@@ -48,8 +48,11 @@ import {
   type UpgradePromptKey,
 } from "../lib/fitfoProContent";
 import {
+  formatProIntroTrialDays,
   proIntroTrialCtaLabel,
+  proIntroTrialRenewalExplainer,
   proIntroTrialStickyExplainer,
+  proIntroTrialTagline,
 } from "../lib/proTrial";
 import { useFullScreenFooterLayout, useScreenTopInset } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
@@ -397,6 +400,9 @@ export function PaywallScreen({
   const selectedPackage =
     selectedPlan === "annual" ? annualPackage : monthlyPackage;
   const selectedPurchaseId = selectedPackage?.identifier ?? selectedPlan;
+  const annualHasIntroTrial = packageHasIntroTrial(annualPackage);
+  const monthlyHasIntroTrial = packageHasIntroTrial(monthlyPackage);
+  const anyPackageHasIntroTrial = annualHasIntroTrial || monthlyHasIntroTrial;
 
   const handlePurchase = async () => {
     if (busy) {
@@ -635,6 +641,9 @@ export function PaywallScreen({
             Pro
           </Text>
         </View>
+        {anyPackageHasIntroTrial ? (
+          <Text style={styles.trialTagline}>{proIntroTrialTagline()}</Text>
+        ) : null}
       </View>
 
       <View style={styles.creatorCodeBlock}>
@@ -789,6 +798,13 @@ export function PaywallScreen({
               <Ionicons color={theme.colors.primary} name="flame" size={12} />
               <Text style={styles.badgeText}>Most Popular</Text>
             </View>
+            {annualHasIntroTrial ? (
+              <View style={styles.trialPill}>
+                <Text style={styles.trialPillText}>
+                  {`${formatProIntroTrialDays()} free trial`}
+                </Text>
+              </View>
+            ) : null}
             {savingsPercent != null ? (
               <View style={styles.savingsPill}>
                 <Text style={styles.savingsPillText}>
@@ -809,7 +825,9 @@ export function PaywallScreen({
                 <Text style={styles.planPricePeriod}>/year</Text>
               </Text>
               <Text style={styles.planSubLabel}>
-                {annualMonthlyEquiv}/month billed annually
+                {annualHasIntroTrial
+                  ? proIntroTrialStickyExplainer(`${DISPLAY_ANNUAL_PRICE}/year`)
+                  : `${annualMonthlyEquiv}/month billed annually`}
               </Text>
             </View>
           </View>
@@ -839,7 +857,9 @@ export function PaywallScreen({
                 <Text style={styles.planPricePeriod}>/month</Text>
               </Text>
               <Text style={styles.planSubLabel}>
-                Billed every month · Cancel anytime
+                {monthlyHasIntroTrial
+                  ? proIntroTrialStickyExplainer(`${DISPLAY_MONTHLY_PRICE}/month`)
+                  : "Billed every month · Cancel anytime"}
               </Text>
             </View>
           </View>
@@ -902,7 +922,9 @@ export function PaywallScreen({
       ) : null}
 
       <Text style={styles.finePrint}>
-        {`Payment will be charged to ${BILLED_THROUGH} at confirmation of purchase. ${AUTO_RENEW_CLAUSE} Manage in ${MANAGE_SUBSCRIPTIONS_PATH}.`}
+        {anyPackageHasIntroTrial
+          ? `${proIntroTrialRenewalExplainer()} ${AUTO_RENEW_CLAUSE}`
+          : `Payment will be charged to ${BILLED_THROUGH} at confirmation of purchase. ${AUTO_RENEW_CLAUSE} Manage in ${MANAGE_SUBSCRIPTIONS_PATH}.`}
       </Text>
       </ScrollView>
 
@@ -1039,6 +1061,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 10,
       paddingBottom: 6,
       paddingTop: 2,
+    },
+    trialTagline: {
+      color: theme.colors.primary,
+      fontFamily: "Satoshi-Bold",
+      fontSize: 14,
+      fontWeight: "700",
+      lineHeight: 20,
+      textAlign: "center",
     },
     paywallHeroTitleRow: {
       alignItems: "baseline",
@@ -1298,6 +1328,23 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingHorizontal: 10,
       paddingVertical: 4,
       borderRadius: 999,
+    },
+    trialPill: {
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.22)"
+          : "rgba(71, 88, 240, 0.18)",
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 999,
+    },
+    trialPillText: {
+      color: theme.colors.primary,
+      fontFamily: "Satoshi-Black",
+      fontSize: 10.5,
+      fontWeight: "900",
+      letterSpacing: 0.8,
+      textTransform: "uppercase",
     },
     savingsPillText: {
       color: theme.colors.textPrimary,

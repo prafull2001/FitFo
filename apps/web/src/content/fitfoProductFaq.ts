@@ -17,7 +17,7 @@ export const FITFO_PRODUCT_FAQ: { question: string; answer: string }[] = [
   {
     question: "Is Fitfo free?",
     answer:
-      "Yes. Fitfo is free to use for workouts, logging, and your coach community. Fitfo Pro is optional and adds imports, AI coaching, and unlimited history for $9.99 per month or $49.99 per year. You can subscribe when you want Pro — there is no free trial.",
+      "Yes. Fitfo is free to use for workouts, logging, and your coach community. Fitfo Pro is optional and adds imports, AI coaching, and unlimited history for $9.99 per month or $49.99 per year. Eligible new subscribers can start with a 3-day free trial — availability is shown in the App Store before you subscribe.",
   },
   {
     question: "How accurate is the AI when it converts a video into a workout?",

@@ -23,6 +23,7 @@ import {
 } from "../lib/storeCopy";
 import {
   proIntroTrialCancelExplainer,
+  proIntroTrialCtaLabel,
   proIntroTrialHeadline,
   proIntroTrialPaymentExplainer,
   PRO_INTRO_TRIAL_DAYS,
@@ -187,7 +188,7 @@ export function TrialExplainerScreen({
       >
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Start 3-day free trial"
+          accessibilityLabel={proIntroTrialCtaLabel()}
           onPress={() => {
             posthog.capture("trial_explainer_continue");
             onContinue();
@@ -197,7 +198,7 @@ export function TrialExplainerScreen({
             pressed ? styles.primaryButtonPressed : null,
           ]}
         >
-          <Text style={styles.primaryButtonText}>Start free trial</Text>
+          <Text style={styles.primaryButtonText}>{proIntroTrialCtaLabel()}</Text>
           <Ionicons color={theme.colors.surface} name="arrow-forward" size={18} />
         </Pressable>
 
