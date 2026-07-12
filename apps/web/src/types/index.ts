@@ -41,6 +41,7 @@ export interface WorkoutExercise {
   duration_sec: number | null;
   rest_sec: number | null;
   notes: string | null;
+  superset_id?: string | null;
 }
 
 export interface WorkoutBlock {

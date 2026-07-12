@@ -1,4 +1,11 @@
 import type { ActiveExercisePreview } from "../../types";
+import type { Cursor } from "./workoutUtils";
+import {
+  getContiguousSupersetGroup,
+  isSupersetRoundCompleteRest,
+  isSupersetTransitionRest,
+  SUPERSET_TRANSITION_REST_SEC,
+} from "../../lib/supersetUtils";
 
 export function resolveActiveRestSeconds(
   exercise: ActiveExercisePreview | undefined,
@@ -47,4 +54,44 @@ export function computeRestElapsedSeconds(
 ): number {
   const remaining = computeRestRemainingSeconds(endAtMs, nowMs);
   return Math.min(targetSeconds, Math.max(0, targetSeconds - remaining));
+}
+
+export function resolveRestSecondsAfterLoggedSet(
+  exercises: ActiveExercisePreview[],
+  loggedCursor: Cursor,
+  nextCursor: Cursor | null,
+  globalRestSeconds: number,
+  fallbackSeconds: number,
+): number {
+  if (!nextCursor) {
+    return 0;
+  }
+
+  if (
+    isSupersetTransitionRest(exercises, loggedCursor, nextCursor)
+  ) {
+    return SUPERSET_TRANSITION_REST_SEC;
+  }
+
+  if (isSupersetRoundCompleteRest(exercises, loggedCursor, nextCursor)) {
+    const group = getContiguousSupersetGroup(
+      exercises,
+      loggedCursor.exerciseIndex,
+    );
+    return Math.max(
+      ...group.map((index) =>
+        resolveActiveRestSeconds(
+          exercises[index],
+          globalRestSeconds,
+          fallbackSeconds,
+        ),
+      ),
+    );
+  }
+
+  return resolveActiveRestSeconds(
+    exercises[loggedCursor.exerciseIndex],
+    globalRestSeconds,
+    fallbackSeconds,
+  );
 }

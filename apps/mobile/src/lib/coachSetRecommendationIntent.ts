@@ -1,5 +1,6 @@
 import type { Cursor } from "../components/workout/workoutUtils";
 import type { ActiveExercisePreview } from "../types";
+import { exercisesShareSuperset } from "./supersetUtils";
 import type { WorkoutContext } from "./chat";
 
 export type CoachSetRecommendationIntent =
@@ -34,6 +35,16 @@ export function resolveCoachSetRecommendationIntent(input: {
   }
 
   if (nextCursor.exerciseIndex === loggedCursor.exerciseIndex) {
+    return { kind: "next_set" };
+  }
+
+  if (
+    exercisesShareSuperset(
+      exercises,
+      loggedCursor.exerciseIndex,
+      nextCursor.exerciseIndex,
+    )
+  ) {
     return { kind: "next_set" };
   }
 

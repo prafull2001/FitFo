@@ -2618,7 +2618,6 @@ function NutritionEditorStep({
   onNutritionPlanCreated?: () => void;
 }) {
   const [plan, setPlan] = useState<ClientNutritionPlan | null>(null);
-  const [document, setDocument] = useState<NutritionDocument | null>(null);
   const [markdown, setMarkdown] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -2635,14 +2634,6 @@ function NutritionEditorStep({
       const res = await fetchClientNutritionPlan(clientId);
       setPlan(res.plan);
       setMarkdown(res.plan.nutrition_markdown ?? "");
-      setDocument(
-        resolveNutritionDocument(
-          res.plan.nutrition_document,
-          res.plan.nutrition_markdown,
-          res.plan.client_name || clientName,
-          res.plan.nutrition_plan ?? null,
-        ),
-      );
       if (res.plan.status.status === "none") {
         hadNoPlanRef.current = true;
       }
@@ -2705,14 +2696,6 @@ function NutritionEditorStep({
     const res = await updateClientNutritionPlan(clientId, patch);
     setPlan(res.plan);
     setMarkdown(res.plan.nutrition_markdown ?? markdown);
-    setDocument(
-      resolveNutritionDocument(
-        res.plan.nutrition_document,
-        res.plan.nutrition_markdown,
-        res.plan.client_name || clientName,
-        res.plan.nutrition_plan ?? null,
-      ),
-    );
     notifyNutritionCreated(res.plan);
     setNotice("Nutrition plan saved.");
     onUpdated();
@@ -2735,14 +2718,6 @@ function NutritionEditorStep({
                 const res = await generateClientNutritionPlan(clientId);
                 setPlan(res.plan);
                 setMarkdown(res.plan.nutrition_markdown ?? "");
-                setDocument(
-                  resolveNutritionDocument(
-                    res.plan.nutrition_document,
-                    res.plan.nutrition_markdown,
-                    res.plan.client_name || clientName,
-                    res.plan.nutrition_plan ?? null,
-                  ),
-                );
                 notifyNutritionCreated(res.plan);
                 setNotice("FitFo is refining this plan from intake — edits will appear shortly.");
                 onUpdated();
@@ -2823,14 +2798,6 @@ function NutritionEditorStep({
               mealPlanDirty={Boolean(plan?.meal_plan_dirty ?? true)}
               onStateChange={(next) => {
                 setMarkdown(next.nutritionMarkdown);
-                setDocument(
-                  resolveNutritionDocument(
-                    null,
-                    next.nutritionMarkdown,
-                    clientName,
-                    next.nutritionPlan,
-                  ),
-                );
                 setPlan((current) =>
                   current
                     ? {
@@ -2863,19 +2830,6 @@ function NutritionEditorStep({
               Refining nutrition plan…
             </div>
           ) : null}
-
-          <NutritionPlanPanel
-            document={document}
-            hideMacros
-            markdown={markdown}
-            plan={plan?.nutrition_plan ?? null}
-            onMarkdownChange={(value) => {
-              setMarkdown(value);
-              setDocument(
-                resolveNutritionDocument(null, value, clientName, plan?.nutrition_plan ?? null),
-              );
-            }}
-          />
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-soft pt-4">
             <p className="text-sm text-text-muted">

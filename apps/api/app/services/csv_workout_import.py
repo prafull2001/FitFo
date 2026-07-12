@@ -334,6 +334,11 @@ def parsed_workout_to_workout_plan(workout: ParsedWorkout) -> Dict[str, object]:
                 "duration_sec": primary_set.duration_seconds if primary_set else None,
                 "rest_sec": None,
                 "notes": exercise.notes,
+                **(
+                    {"superset_id": exercise.superset_id}
+                    if exercise.superset_id
+                    else {}
+                ),
             }
         )
 

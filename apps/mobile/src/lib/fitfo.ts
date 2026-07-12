@@ -1160,6 +1160,7 @@ function buildSessionExercises(plan: WorkoutPlan): ActiveExercisePreview[] {
       isCustom: exercise.is_custom ? true : undefined,
       customMuscleGroup: exercise.custom_muscle_group ?? null,
       isUnilateral: isUnilateralExerciseName(exercise.name),
+      supersetId: exercise.superset_id ?? null,
     })),
   );
 }
@@ -1296,6 +1297,7 @@ function workoutPlanFromCompletedExercises(
     duration_sec: exercise.sets[0]?.targetDurationSec ?? null,
     rest_sec: exercise.restSeconds,
     notes: exercise.notes,
+    ...(exercise.supersetId ? { superset_id: exercise.supersetId } : {}),
   }));
 
   return {
@@ -1831,6 +1833,26 @@ export function dedupeCompletedWorkouts(
 export interface BuildCompletedWorkoutRequestOptions {
   activeDurationSeconds?: number;
   bodyWeightLbs?: number | null;
+  /** Stamp missing set units before persistence so kg logs are not stored as lbs. */
+  defaultWeightUnit?: WeightUnit;
+}
+
+function stampExerciseWeightUnitsForSave(
+  exercises: ActiveExercisePreview[],
+  defaultWeightUnit: WeightUnit = "lb",
+): ActiveExercisePreview[] {
+  return exercises.map((exercise) => ({
+    ...exercise,
+    sets: exercise.sets.map((set) => {
+      if (!String(set.loggedWeight).trim()) {
+        return set;
+      }
+      return {
+        ...set,
+        weightUnit: set.weightUnit ?? defaultWeightUnit,
+      };
+    }),
+  }));
 }
 
 export function createOptimisticCompletedWorkoutRecord(
@@ -1888,6 +1910,8 @@ export function buildCompletedWorkoutRequest(
         })
       : null;
 
+  const defaultWeightUnit = options?.defaultWeightUnit ?? "lb";
+
   return {
     workout_id: session.sourceWorkoutId ?? null,
     job_id: session.sourceJobId ?? null,
@@ -1897,7 +1921,10 @@ export function buildCompletedWorkoutRequest(
     summary: energy
       ? `${energy.activeCaloriesKcal} active cal · +${energy.afterburnCaloriesKcal} gym effect`
       : null,
-    exercises: session.exercises,
+    exercises: stampExerciseWeightUnitsForSave(
+      session.exercises,
+      defaultWeightUnit,
+    ),
     workout_plan: session.workoutPlan ?? null,
     calories: energy?.activeCaloriesKcal ?? null,
     difficulty: selfGrade ?? null,

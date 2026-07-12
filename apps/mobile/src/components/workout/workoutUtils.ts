@@ -1,5 +1,10 @@
 import { titleCase } from "../../lib/fitfo";
 import { suggestRestSecondsForExercise } from "../../lib/exerciseRest";
+import {
+  buildStackFromWorkoutOrder,
+  findCursorInWorkoutOrder,
+  findPreviousSetCursorInWorkoutOrder,
+} from "../../lib/supersetUtils";
 import { isUnilateralExerciseName, sideLabel } from "../../lib/unilateral";
 import type {
   ActiveExercisePreview,
@@ -19,14 +24,7 @@ export type StackEntry = {
 export type Progress = { done: number; skipped: number; total: number };
 
 export function findCursor(exercises: ActiveExercisePreview[]): Cursor | null {
-  for (let ei = 0; ei < exercises.length; ei++) {
-    const ex = exercises[ei];
-    for (let si = 0; si < ex.sets.length; si++) {
-      const s = ex.sets[si];
-      if (!s.completed && !s.skipped) return { exerciseIndex: ei, setIndex: si };
-    }
-  }
-  return null;
+  return findCursorInWorkoutOrder(exercises);
 }
 
 export function findPreviousFinishedCursor(
@@ -56,27 +54,11 @@ export function findPreviousFinishedCursor(
   return null;
 }
 
-/** Previous set in workout order — used for Back navigation even before anything is logged. */
 export function findPreviousSetCursor(
   exercises: ActiveExercisePreview[],
   cursor: Cursor | null,
 ): Cursor | null {
-  if (!cursor) return null;
-
-  if (cursor.setIndex > 0) {
-    return { exerciseIndex: cursor.exerciseIndex, setIndex: cursor.setIndex - 1 };
-  }
-
-  if (cursor.exerciseIndex > 0) {
-    const previousExercise = exercises[cursor.exerciseIndex - 1];
-    if (!previousExercise || previousExercise.sets.length === 0) return null;
-    return {
-      exerciseIndex: cursor.exerciseIndex - 1,
-      setIndex: previousExercise.sets.length - 1,
-    };
-  }
-
-  return null;
+  return findPreviousSetCursorInWorkoutOrder(exercises, cursor);
 }
 
 /** Jump target when tapping an earlier exercise chip in the strip. */
@@ -163,26 +145,7 @@ export function buildStack(
   exercises: ActiveExercisePreview[],
   cursor: Cursor | null,
 ): StackEntry[] {
-  if (!cursor) return [];
-  const cards: StackEntry[] = [];
-  let ei = cursor.exerciseIndex;
-  let si = cursor.setIndex;
-  while (cards.length < 2 && ei < exercises.length) {
-    const ex = exercises[ei];
-    if (si >= ex.sets.length) {
-      ei++;
-      si = 0;
-      continue;
-    }
-    const s = ex.sets[si];
-    if (s.completed || s.skipped) {
-      si++;
-      continue;
-    }
-    cards.push({ exercise: ex, exerciseIndex: ei, set: s, setIndex: si });
-    si++;
-  }
-  return cards;
+  return buildStackFromWorkoutOrder(exercises, cursor);
 }
 
 export function countProgress(exercises: ActiveExercisePreview[]): Progress {
@@ -348,5 +311,6 @@ export function createActiveExercisePreviewFromWorkoutExercise(
     isCustom: exercise.is_custom ? true : undefined,
     customMuscleGroup: exercise.custom_muscle_group ?? null,
     isUnilateral: unilateral,
+    supersetId: exercise.superset_id ?? null,
   };
 }

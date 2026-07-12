@@ -6284,6 +6284,7 @@ export default function App() {
       const workoutRequestOptions = {
         activeDurationSeconds,
         bodyWeightLbs,
+        defaultWeightUnit: weightUnitForSystem(unitSystem),
       };
       const energySummary = buildWorkoutEnergySummary({
         activeDurationSeconds,

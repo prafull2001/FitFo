@@ -84,7 +84,7 @@ import WorkoutRestOverlay from "../components/workout/WorkoutRestOverlay";
 import {
   computeRestElapsedSeconds,
   computeRestEndAtMs,
-  resolveActiveRestSeconds,
+  resolveRestSecondsAfterLoggedSet,
   resolveRestTimerNowMs,
 } from "../components/workout/workoutRestTimer";
 import WorkoutEditSheet from "../components/workout/WorkoutEditSheet";
@@ -96,7 +96,10 @@ import {
   addDislikedExercise,
   loadDislikedExercises,
 } from "../lib/dislikedExercisesStorage";
-import { reportDislikedExercise } from "../lib/api";
+import {
+  getContiguousSupersetGroup,
+  getSupersetId,
+} from "../lib/supersetUtils";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -545,8 +548,10 @@ export function ActiveWorkoutScreen({
         return;
       }
 
-      const exerciseRestSeconds = resolveActiveRestSeconds(
-        nextExercises[loggedCursor.exerciseIndex],
+      const exerciseRestSeconds = resolveRestSecondsAfterLoggedSet(
+        nextExercises,
+        loggedCursor,
+        nextCursor,
         globalRestSeconds,
         DEFAULT_REST_BETWEEN_SETS_SEC,
       );
@@ -937,8 +942,12 @@ export function ActiveWorkoutScreen({
   const restExerciseName = activeRestCursor
     ? exercises[activeRestCursor.exerciseIndex]?.name ?? "Next exercise"
     : "";
+  const restIsSuperset =
+    activeRestCursor != null &&
+    getSupersetId(exercises[activeRestCursor.exerciseIndex]) != null &&
+    getContiguousSupersetGroup(exercises, activeRestCursor.exerciseIndex).length > 1;
   const restNextSetLabel = activeRestCursor
-    ? `Set ${activeRestCursor.setIndex + 1} of ${exercises[activeRestCursor.exerciseIndex]?.sets.length ?? 0}`
+    ? `${restIsSuperset ? "Superset · " : ""}Set ${activeRestCursor.setIndex + 1} of ${exercises[activeRestCursor.exerciseIndex]?.sets.length ?? 0}`
     : "";
   const restNextExerciseId = activeRestCursor
     ? exercises[activeRestCursor.exerciseIndex]?.id ?? null
@@ -1484,18 +1493,30 @@ function EmptyWorkoutStartHero({
 }) {
   const C = darkColors;
   return (
-    <View style={heroStyles.container}>
-      <View style={[heroStyles.circle, heroStyles.emptyCircle]}>
-        <Ionicons color={C.primary} name="barbell-outline" size={34} />
-      </View>
-      <Text style={heroStyles.heading} translate={false}>
-        Add your first exercise
+    <View style={emptyHeroStyles.container}>
+      <Ionicons
+        color={C.primary}
+        name="barbell-outline"
+        size={26}
+        style={emptyHeroStyles.icon}
+      />
+      <Text style={emptyHeroStyles.eyebrow} translate={false}>
+        Quick start
       </Text>
-      <Text style={heroStyles.subtitle} translate={false}>
-        Pick from the catalog and log sets as you go. No setup required.
+      <Text style={emptyHeroStyles.title} translate={false}>
+        Add an exercise
       </Text>
-      <Pressable onPress={onAddExercise} style={heroStyles.button}>
-        <Text style={heroStyles.buttonText} translate={false}>
+      <Text style={emptyHeroStyles.body} translate={false}>
+        Pick an exercise and start logging.
+      </Text>
+      <Pressable
+        onPress={onAddExercise}
+        style={({ pressed }) => [
+          emptyHeroStyles.button,
+          pressed && emptyHeroStyles.buttonPressed,
+        ]}
+      >
+        <Text style={emptyHeroStyles.buttonText} translate={false}>
           Add exercise
         </Text>
       </Pressable>
@@ -1545,6 +1566,58 @@ function FinishedHero({
 
 const C = darkColors;
 
+const emptyHeroStyles = StyleSheet.create({
+  container: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 32,
+    paddingBottom: 20,
+    gap: 6,
+  },
+  icon: {
+    marginBottom: 6,
+    opacity: 0.92,
+  },
+  eyebrow: {
+    fontFamily: F.bold,
+    fontSize: 11,
+    letterSpacing: 1.1,
+    textTransform: "uppercase",
+    color: C.primary,
+  },
+  title: {
+    fontFamily: F.black,
+    fontSize: 22,
+    letterSpacing: -0.4,
+    color: C.textPrimary,
+    textAlign: "center",
+  },
+  body: {
+    fontFamily: F.regular,
+    fontSize: 14,
+    lineHeight: 20,
+    color: C.textMuted,
+    textAlign: "center",
+    maxWidth: 260,
+    marginBottom: 10,
+  },
+  button: {
+    paddingHorizontal: 22,
+    paddingVertical: 12,
+    borderRadius: 999,
+    backgroundColor: C.primary,
+  },
+  buttonPressed: {
+    opacity: 0.9,
+  },
+  buttonText: {
+    fontFamily: F.bold,
+    fontSize: 15,
+    color: "#fff",
+  },
+});
+
 const heroStyles = StyleSheet.create({
   container: {
     flex: 1,
@@ -1565,13 +1638,6 @@ const heroStyles = StyleSheet.create({
     shadowOpacity: 0.45,
     shadowRadius: 20,
     elevation: 8,
-  },
-  emptyCircle: {
-    backgroundColor: C.surfaceMuted,
-    borderWidth: 1,
-    borderColor: C.borderSoft,
-    shadowOpacity: 0,
-    elevation: 0,
   },
   checkmark: {
     fontSize: 36,
