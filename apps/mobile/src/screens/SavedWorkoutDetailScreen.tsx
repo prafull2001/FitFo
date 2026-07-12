@@ -49,6 +49,12 @@ import {
 import { useScreenTopInset } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
 import { estimateWorkoutMinutes } from "../lib/workoutDuration";
+import {
+  isInSuperset,
+  isLinkedWithNext,
+  linkExerciseWithNext,
+  unlinkExercisePairFromSuperset,
+} from "../lib/supersetPlan";
 import type {
   MuscleGroup,
   SavedRoutinePreview,
@@ -1092,11 +1098,42 @@ export function SavedWorkoutDetailScreen({
                           );
                         };
 
+                        const handleToggleSuperset = () => {
+                          const nextExercises = isLinkedWithNext(
+                            exercises,
+                            exerciseIndex,
+                          )
+                            ? unlinkExercisePairFromSuperset(
+                                exercises,
+                                exerciseIndex,
+                              )
+                            : linkExerciseWithNext(exercises, exerciseIndex);
+                          onUpdate?.({
+                            workoutPlan: reorderExercisesInBlock(
+                              plan,
+                              blockIndex,
+                              nextExercises,
+                            ),
+                          });
+                        };
+
+                        const showSupersetLink =
+                          canEdit && exerciseIndex < exercises.length - 1;
+                        const supersetLinked = isLinkedWithNext(
+                          exercises,
+                          exerciseIndex,
+                        );
+                        const supersetMember = isInSuperset(
+                          exercises,
+                          exerciseIndex,
+                        );
+
                         return (
                           <View
                             style={[
                               styles.exerciseCard,
                               isActive && styles.exerciseCardDragging,
+                              supersetMember && styles.exerciseCardSuperset,
                             ]}
                           >
                             <View style={styles.exerciseHeader}>
@@ -1136,6 +1173,32 @@ export function SavedWorkoutDetailScreen({
                                 </View>
                               </Pressable>
                               <View style={styles.exerciseHeaderActions}>
+                                {showSupersetLink ? (
+                                  <Pressable
+                                    onPress={handleToggleSuperset}
+                                    style={[
+                                      styles.exerciseSupersetButton,
+                                      supersetLinked &&
+                                        styles.exerciseSupersetButtonActive,
+                                    ]}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={
+                                      supersetLinked
+                                        ? `Unlink ${exercise.name} superset`
+                                        : `Superset ${exercise.name} with next exercise`
+                                    }
+                                  >
+                                    <Text
+                                      style={[
+                                        styles.exerciseSupersetButtonText,
+                                        supersetLinked &&
+                                          styles.exerciseSupersetButtonTextActive,
+                                      ]}
+                                    >
+                                      {supersetLinked ? "SS" : "SS+"}
+                                    </Text>
+                                  </Pressable>
+                                ) : null}
                                 <Pressable
                                   onLongPress={drag}
                                   onPressIn={drag}
@@ -1996,6 +2059,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       shadowOffset: { width: 0, height: 6 },
       elevation: 6,
     },
+    exerciseCardSuperset: {
+      borderColor: theme.colors.primary,
+    },
     exerciseHeader: {
       flexDirection: "row",
       alignItems: "flex-start",
@@ -2044,6 +2110,36 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
         theme.mode === "dark"
           ? "rgba(255, 105, 60, 0.24)"
           : "rgba(255, 105, 60, 0.18)",
+    },
+    exerciseSupersetButton: {
+      minWidth: 34,
+      height: 34,
+      borderRadius: 999,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: 8,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.06)"
+          : theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+    },
+    exerciseSupersetButtonActive: {
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 122, 69, 0.18)"
+          : theme.colors.primarySoft,
+      borderColor: theme.colors.primary,
+    },
+    exerciseSupersetButtonText: {
+      color: theme.colors.textMuted,
+      fontSize: 11,
+      fontFamily: "Inter_600SemiBold",
+      letterSpacing: 0.4,
+    },
+    exerciseSupersetButtonTextActive: {
+      color: theme.colors.primary,
     },
     exerciseCopy: {
       flex: 1,

@@ -14,6 +14,8 @@ _LOG = logging.getLogger(__name__)
 
 DEFAULT_SCHEDULE_TIME_MINUTES = 7 * 60
 _WEEKDAY_SLUGS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+COACHING_BADGE_LABEL = "Coaching"
+_WEEK_META_RE = re.compile(r"\s*Week\s+(\d+)")
 
 
 def _parse_int(value: Any, default: int = 3) -> int:
@@ -100,6 +102,75 @@ def _next_dates(start: date, count: int) -> List[date]:
     return dates[:count]
 
 
+def _workout_weekday(workout: Mapping[str, Any]) -> Optional[int]:
+    """Return a workout's intended weekday index (0=Mon..6=Sun) if present."""
+    value = workout.get("weekday")
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        idx = int(value)
+        return idx if 0 <= idx <= 6 else None
+    return None
+
+
+def _program_week_dates(
+    workouts: List[Mapping[str, Any]], anchor: date
+) -> List[date]:
+    """Place each training workout on its intended weekday so the program's
+    rest-day spacing is preserved (e.g. Mon/Wed/Fri leaves Tue/Thu as rest),
+    instead of packing every session onto back-to-back days.
+
+    The first training day is anchored to ``anchor`` and later sessions keep
+    their relative weekday gaps, so nothing is ever scheduled before the
+    program's start date regardless of which weekday it begins on. Falls back to
+    the legacy consecutive Mon–Fri packing when weekday metadata is missing.
+    """
+    weekdays = [_workout_weekday(w) for w in workouts]
+    if not weekdays or any(wd is None for wd in weekdays):
+        return _next_dates(anchor, len(workouts))
+    base = min(wd for wd in weekdays if wd is not None)
+    return [anchor + timedelta(days=(wd - base)) for wd in weekdays]  # type: ignore[operator]
+
+
+def _row_week_number(meta_right: Any) -> Optional[int]:
+    if not meta_right:
+        return None
+    match = _WEEK_META_RE.match(str(meta_right))
+    return int(match.group(1)) if match else None
+
+
+def _cancel_existing_week_rows(
+    profile_id: str, week_number: int, *, floor_iso: str
+) -> None:
+    """Cancel any still-scheduled coaching rows for this program week so a
+    re-sync replaces them instead of stacking duplicates on the same dates.
+
+    Scoped to the specific week (matched via the ``Week N`` meta tag) so
+    regenerating a later week never wipes earlier weeks already on the calendar.
+    """
+    try:
+        rows = supabase_db.list_scheduled_workouts(profile_id, start_date=floor_iso)
+    except Exception:  # noqa: BLE001 - cancellation is best-effort
+        _LOG.exception("coaching sync: could not list rows for profile %s", profile_id)
+        return
+    for row in rows:
+        if row.get("badge_label") != COACHING_BADGE_LABEL:
+            continue
+        if row.get("status") != "scheduled":
+            continue
+        if _row_week_number(row.get("meta_right")) != week_number:
+            continue
+        row_id = row.get("id")
+        if not row_id:
+            continue
+        try:
+            supabase_db.update_scheduled_workout(
+                str(row_id), user_id=profile_id, fields={"status": "cancelled"}
+            )
+        except Exception:  # noqa: BLE001 - one stale row shouldn't block the sync
+            _LOG.exception("coaching sync: could not cancel row %s", row_id)
+
+
 def schedule_program_week(
     *,
     profile_id: str,
@@ -130,10 +201,15 @@ def schedule_program_week(
     elif week_number > 1:
         anchor = anchor + timedelta(days=7 * (week_number - 1))
 
-    dates = _next_dates(anchor, len(workouts))
+    dates = _program_week_dates(workouts, anchor)
     program_name = str(program.get("name") or "Coaching program")
-    program_id = str(program.get("id") or "")
     created: List[Dict[str, Any]] = []
+
+    # Idempotency: clear this week's existing scheduled rows before writing new
+    # ones so repeated syncs (assign, program edit, manual schedule, weekly
+    # generation) never stack duplicate workouts onto the same calendar dates.
+    floor_iso = min(dates).isoformat() if dates else anchor.isoformat()
+    _cancel_existing_week_rows(profile_id, week_number, floor_iso=floor_iso)
 
     for workout, scheduled_for in zip(workouts, dates):
         plan = coaching_workout_to_plan(
@@ -153,10 +229,12 @@ def schedule_program_week(
             ),
             meta_left=f"{len(plan['blocks'][0]['exercises'])} exercises",
             meta_right=meta_right,
-            badge_label="Coaching",
+            badge_label=COACHING_BADGE_LABEL,
             workout_plan=plan,
         )
         created.append(row)
+
+    return created
 
 
 def _coach_display_name(coach_id: Optional[str]) -> Optional[str]:

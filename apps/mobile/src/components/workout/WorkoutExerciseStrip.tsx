@@ -12,6 +12,7 @@ import type { FlatList } from "react-native-gesture-handler";
 import type { ActiveExercisePreview } from "../../types";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
+import { getSupersetId } from "../../lib/supersetUtils";
 
 const C = darkColors;
 const TEXT_DIM = "#5b524b";
@@ -63,6 +64,7 @@ export default function WorkoutExerciseStrip({
       const done = ex.sets.filter((s) => s.completed).length;
       const total = ex.sets.length;
       const allDone = done === total;
+      const inSuperset = getSupersetId(ex) != null;
 
       return (
         <Pressable
@@ -90,6 +92,7 @@ export default function WorkoutExerciseStrip({
         >
           <View style={styles.chipTopRow}>
             <Text style={styles.chipIndex}>{String(idx + 1).padStart(2, "0")}</Text>
+            {inSuperset ? <Text style={styles.chipSuperset}>SS</Text> : null}
             {allDone ? <Text style={styles.checkmark}>✓</Text> : null}
           </View>
           <Text style={styles.chipName} numberOfLines={1}>
@@ -218,6 +221,12 @@ const styles = StyleSheet.create({
     fontSize: 9,
     letterSpacing: 1,
     color: C.textMuted,
+  },
+  chipSuperset: {
+    fontFamily: F.bold,
+    fontSize: 8,
+    letterSpacing: 0.6,
+    color: C.primary,
   },
   checkmark: {
     fontSize: 10,

@@ -60,3 +60,94 @@ class NutritionDocumentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ShoppingListTests(unittest.TestCase):
+    def test_normalize_shopping_list_rows(self):
+        doc = nd.normalize_document(
+            {
+                "shopping_list": [
+                    {"item": "chicken breast", "quantity": 3, "unit": "lb"},
+                    {"item": "eggs", "quantity": 24, "unit": "each"},
+                    {"item": "olive oil"},
+                    {"item": "", "quantity": 1},
+                    "spinach",
+                    {"item": "bad qty", "quantity": "x"},
+                ]
+            }
+        )
+        items = {row["item"]: row for row in doc["shopping_list"]}
+        self.assertEqual(items["chicken breast"]["quantity"], 3)
+        self.assertEqual(items["chicken breast"]["unit"], "lb")
+        self.assertIsNone(items["olive oil"]["quantity"])
+        self.assertIn("spinach", items)
+        self.assertIsNone(items["bad qty"]["quantity"])
+        self.assertNotIn("", items)
+
+    def test_markdown_renders_shopping_list_and_instacart_link(self):
+        doc = nd.normalize_document(
+            {
+                "shopping_list": [{"item": "jasmine rice", "quantity": 2, "unit": "lb"}],
+                "shopping_list_url": "https://customers.instacart.com/list/abc",
+            }
+        )
+        self.assertEqual(doc["shopping_list_url"], "https://customers.instacart.com/list/abc")
+        markdown = nd.render_markdown(doc)
+        self.assertIn("## Weekly Shopping List", markdown)
+        self.assertIn("- jasmine rice — 2 lb", markdown)
+        self.assertIn("(https://customers.instacart.com/list/abc)", markdown)
+
+    def test_non_http_shopping_url_dropped(self):
+        doc = nd.normalize_document({"shopping_list_url": "javascript:alert(1)"})
+        self.assertNotIn("shopping_list_url", doc)
+
+
+class DietaryProfileTests(unittest.TestCase):
+    def test_profile_from_intake(self):
+        from app.services.coaching_plan_delivery import _dietary_profile
+
+        snapshot = {
+            "intake": {
+                "food_restrictions": ["Vegetarian", "no pork"],
+                "extra": {
+                    "dietary_restrictions": ["vegetarian"],
+                    "allergy_notes": "peanuts",
+                    "foods_avoid": "mushrooms",
+                },
+            }
+        }
+        profile = _dietary_profile(snapshot)
+        self.assertEqual(profile["dietary_pattern"], ["vegetarian"])
+        self.assertIn("Vegetarian", profile["food_restrictions"])
+        self.assertEqual(profile["allergy_notes"], "peanuts")
+        self.assertEqual(profile["foods_to_avoid"], "mushrooms")
+
+    def test_profile_defaults_to_eats_everything(self):
+        from app.services.coaching_plan_delivery import _dietary_profile
+
+        profile = _dietary_profile({"intake": {}})
+        self.assertEqual(profile["dietary_pattern"], ["no restrictions — eats everything"])
+
+
+class InstacartServiceTests(unittest.TestCase):
+    def test_unconfigured_returns_none(self):
+        import asyncio
+        import os
+        from unittest import mock
+
+        from app.services import instacart
+
+        with mock.patch.dict(os.environ, {"INSTACART_API_KEY": ""}):
+            result = asyncio.run(
+                instacart.create_shopping_list_link(title="t", items=[{"item": "rice"}])
+            )
+        self.assertIsNone(result)
+
+    def test_line_item_unit_mapping(self):
+        from app.services import instacart
+
+        row = instacart._line_item({"item": "chicken breast", "quantity": 3, "unit": "lbs"})
+        self.assertEqual(row["measurements"], [{"quantity": 3.0, "unit": "pound"}])
+        fallback = instacart._line_item({"item": "eggs"})
+        self.assertEqual(fallback["measurements"], [{"quantity": 1.0, "unit": "each"}])
+        self.assertIsNone(instacart._line_item({"quantity": 2}))

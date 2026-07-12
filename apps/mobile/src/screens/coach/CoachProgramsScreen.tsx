@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -681,9 +681,6 @@ function PlanReviewSection({
             </View>
           )}
         </View>
-        <Text style={styles.sectionSub}>
-          AI-generated plans for your clients. Review and edit each one before sending.
-        </Text>
       </View>
       {loading && reviews.length === 0 ? (
         <View style={[styles.card, styles.emptyCard]}>
@@ -731,16 +728,17 @@ function ProgramLibrarySection({
 }) {
   const styles = createStyles(theme);
   const community = library?.community ?? [];
-  const clientSections = library?.clients ?? [];
-  const hasPrograms = community.length > 0 || clientSections.some((s) => s.programs.length > 0);
+  const clientSections = (library?.clients ?? []).filter((s) => s.programs.length > 0);
+  const hasPrograms = community.length > 0 || clientSections.length > 0;
+  const [openGroupId, setOpenGroupId] = useState<string | null>(null);
+  const [openClientId, setOpenClientId] = useState<string | null>(null);
+  const toggleGroup = (id: string) =>
+    setOpenGroupId((prev) => (prev === id ? null : id));
 
   return (
     <View style={[styles.sectionBlock, styles.libraryBlock]}>
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>Your programs</Text>
-        <Text style={styles.sectionSub}>
-          Programs you have created for your community and individual clients.
-        </Text>
       </View>
       {loading && !library ? (
         <View style={[styles.card, styles.emptyCard]}>
@@ -760,46 +758,99 @@ function ProgramLibrarySection({
         </View>
       ) : (
         <>
-          <LibraryColumn
-            emptyLabel="No community programs yet."
-            programs={community}
+          <LibraryGroup
+            subtitle={`${community.length} program${community.length === 1 ? "" : "s"}`}
+            open={openGroupId === "community"}
+            onToggle={() => toggleGroup("community")}
             theme={theme}
             title="By community"
             variant="community"
-          />
-          {clientSections.map((section) =>
-            section.programs.length > 0 ? (
-              <View key={section.client_id} style={styles.card}>
-                <Text style={styles.cardTitle}>{section.client_name}</Text>
-                {section.programs.map((p) => (
-                  <ProgramRow key={p.id} program={p} theme={theme} variant="client" />
-                ))}
-              </View>
-            ) : null,
-          )}
+          >
+            {community.length === 0 ? (
+              <Text style={styles.mutedText}>No community programs yet.</Text>
+            ) : (
+              community.map((p) => (
+                <ProgramRow key={p.id} program={p} theme={theme} variant="community" />
+              ))
+            )}
+          </LibraryGroup>
+          <LibraryGroup
+            subtitle={`${clientSections.length} client${clientSections.length === 1 ? "" : "s"}`}
+            open={openGroupId === "clients"}
+            onToggle={() => toggleGroup("clients")}
+            theme={theme}
+            title="Clients"
+            variant="client"
+          >
+            {clientSections.length === 0 ? (
+              <Text style={styles.mutedText}>No client programs yet.</Text>
+            ) : (
+              clientSections.map((section) => {
+                const clientOpen = openClientId === section.client_id;
+                return (
+                  <View key={section.client_id}>
+                    <Pressable
+                      onPress={() =>
+                        setOpenClientId((prev) =>
+                          prev === section.client_id ? null : section.client_id,
+                        )
+                      }
+                      style={({ pressed }) => [
+                        styles.clientToggle,
+                        pressed ? styles.libraryTogglePressed : null,
+                      ]}
+                    >
+                      <Text numberOfLines={1} style={styles.clientToggleName}>
+                        {section.client_name}
+                      </Text>
+                      <Text style={styles.mutedText}>{section.programs.length}</Text>
+                      <Ionicons
+                        color={theme.colors.textMuted}
+                        name={clientOpen ? "chevron-up" : "chevron-down"}
+                        size={15}
+                      />
+                    </Pressable>
+                    {clientOpen
+                      ? section.programs.map((p) => (
+                          <ProgramRow key={p.id} program={p} theme={theme} variant="client" />
+                        ))
+                      : null}
+                  </View>
+                );
+              })
+            )}
+          </LibraryGroup>
         </>
       )}
     </View>
   );
 }
 
-function LibraryColumn({
+/** Collapsed-by-default dropdown card for one program group (community or all clients). */
+function LibraryGroup({
   title,
-  programs,
-  emptyLabel,
+  subtitle,
   variant,
+  open,
+  onToggle,
+  children,
   theme,
 }: {
   title: string;
-  programs: CoachProgram[];
-  emptyLabel: string;
+  subtitle: string;
   variant: "community" | "client";
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
   theme: Theme;
 }) {
   const styles = createStyles(theme);
   return (
     <View style={styles.card}>
-      <View style={styles.libraryHeader}>
+      <Pressable
+        onPress={onToggle}
+        style={({ pressed }) => [styles.libraryToggle, pressed ? styles.libraryTogglePressed : null]}
+      >
         <View style={[styles.libraryIcon, variant === "community" ? styles.libraryIconCommunity : null]}>
           <Ionicons
             color={variant === "community" ? theme.colors.primary : theme.colors.textSecondary}
@@ -807,18 +858,17 @@ function LibraryColumn({
             size={17}
           />
         </View>
-        <View>
+        <View style={styles.libraryToggleCopy}>
           <Text style={styles.cardTitle}>{title}</Text>
-          <Text style={styles.mutedText}>
-            {programs.length} program{programs.length === 1 ? "" : "s"}
-          </Text>
+          <Text style={styles.mutedText}>{subtitle}</Text>
         </View>
-      </View>
-      {programs.length === 0 ? (
-        <Text style={styles.mutedText}>{emptyLabel}</Text>
-      ) : (
-        programs.map((p) => <ProgramRow key={p.id} program={p} theme={theme} variant={variant} />)
-      )}
+        <Ionicons
+          color={theme.colors.textMuted}
+          name={open ? "chevron-up" : "chevron-down"}
+          size={17}
+        />
+      </Pressable>
+      {open ? children : null}
     </View>
   );
 }
@@ -1708,12 +1758,6 @@ function createStyles(theme: Theme) {
       letterSpacing: -0.35,
       lineHeight: 26,
     },
-    sectionSub: {
-      color: colors.textSecondary,
-      fontFamily: F.regular,
-      fontSize: 15,
-      lineHeight: 22,
-    },
     heroTitle: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 22, letterSpacing: -0.35 },
     heroSub: { color: colors.textSecondary, fontFamily: F.regular, fontSize: 14, lineHeight: 20 },
     wizardShell: { flex: 1, position: "relative" },
@@ -1920,7 +1964,23 @@ function createStyles(theme: Theme) {
     btnDisabled: { opacity: 0.5 },
     pressed: { opacity: 0.88 },
     rowActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-    libraryHeader: { alignItems: "center", flexDirection: "row", gap: 10, marginBottom: 8 },
+    libraryToggle: { alignItems: "center", flexDirection: "row", gap: 10 },
+    libraryTogglePressed: { opacity: 0.85 },
+    libraryToggleCopy: { flex: 1, minWidth: 0 },
+    clientToggle: {
+      alignItems: "center",
+      borderTopColor: colors.borderSoft,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      flexDirection: "row",
+      gap: 8,
+      paddingVertical: 11,
+    },
+    clientToggleName: {
+      color: colors.textPrimary,
+      flex: 1,
+      fontFamily: F.semiBold,
+      fontSize: 14,
+    },
     libraryIcon: {
       alignItems: "center",
       backgroundColor: colors.surfaceMuted,

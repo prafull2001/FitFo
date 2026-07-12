@@ -1928,19 +1928,22 @@ export function AuthLandingScreen({
                   onUsernameSignup ||
                   onUsernameLogin) ? (
                   <View style={styles.credentialAltSection}>
-                    <View style={styles.credentialAltLine} />
-                    <Text style={styles.credentialAltLabel}>
-                      {authMode === "login"
-                        ? "Other ways to sign in"
-                        : "Other ways to sign up"}
-                    </Text>
+                    <View style={styles.credentialAltHeader}>
+                      <View style={styles.orLine} />
+                      <Text style={styles.credentialAltLabel}>
+                        {authMode === "login"
+                          ? "Other ways to sign in"
+                          : "Other ways to sign up"}
+                      </Text>
+                      <View style={styles.orLine} />
+                    </View>
                     <View style={styles.credentialSwitchRow}>
                     {(
                       [
                         credentialMethod !== "phone"
                           ? ({
                               key: "phone",
-                              label: "Use phone number",
+                              label: "Phone",
                               icon: "call-outline",
                             } as const)
                           : null,
@@ -1982,7 +1985,9 @@ export function AuthLandingScreen({
                         ]}
                       >
                         <Ionicons color={colors.accent} name={option.icon} size={16} />
-                        <Text style={styles.credentialSwitchBtnText}>{option.label}</Text>
+                        <Text numberOfLines={1} style={styles.credentialSwitchBtnText}>
+                          {option.label}
+                        </Text>
                       </Pressable>
                     ))}
                     </View>
@@ -5690,23 +5695,27 @@ function createAuthStyles(colors: AuthColors) {
   },
   credentialSwitchRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 8,
   },
   credentialAltSection: {
     gap: 12,
-    marginTop: 4,
+    marginTop: 14,
+    paddingTop: 2,
     width: "100%",
   },
-  credentialAltLine: {
-    backgroundColor: colors.border,
-    height: 1,
-    width: "100%",
+  credentialAltHeader: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 12,
   },
   credentialAltLabel: {
     color: colors.textMuted,
+    flexShrink: 0,
     fontFamily: F.medium,
-    fontSize: 12,
-    textAlign: "center",
+    fontSize: 11,
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
   },
   credentialSwitchBtn: {
     alignItems: "center",
@@ -5714,17 +5723,21 @@ function createAuthStyles(colors: AuthColors) {
     borderColor: colors.accentBorder,
     borderRadius: 4,
     borderWidth: 1,
-    flex: 1,
     flexDirection: "row",
+    flexGrow: 1,
+    flexShrink: 1,
     gap: 6,
     justifyContent: "center",
     minHeight: 44,
-    paddingHorizontal: 12,
+    minWidth: "46%",
+    paddingHorizontal: 10,
+    paddingVertical: 10,
   },
   credentialSwitchBtnText: {
     color: colors.accent,
+    flexShrink: 1,
     fontFamily: F.bold,
-    fontSize: 14,
+    fontSize: 13,
     letterSpacing: 0.2,
   },
   legal: {

@@ -1,5 +1,7 @@
 "use client";
 
+import { ShoppingCart } from "lucide-react";
+
 import type { NutritionDocument, NutritionBlock, NutritionMeal } from "@/lib/nutritionDocument";
 
 function BlockView({ block }: { block: NutritionBlock }) {
@@ -86,6 +88,49 @@ export function NutritionPlanDocumentView({ document }: { document: NutritionDoc
               <MealCard key={meal.name} meal={meal} />
             ))}
           </div>
+        </section>
+      ) : null}
+
+      {document.shopping_list.length ? (
+        <section className="space-y-3 rounded-[16px] border border-primary/25 bg-primary/5 px-4 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-primary">
+                <ShoppingCart size={13} />
+                Weekly shopping list
+              </p>
+              <p className="mt-1 text-[13px] text-text-secondary">
+                Everything for one week of these meals.
+              </p>
+            </div>
+            {document.shopping_list_url ? (
+              <a
+                href={document.shopping_list_url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-[13px] font-semibold text-black transition hover:opacity-90"
+              >
+                <ShoppingCart size={14} />
+                Order on Instacart
+              </a>
+            ) : null}
+          </div>
+          <ul className="grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
+            {document.shopping_list.map((row) => (
+              <li
+                key={`${row.item}-${row.quantity ?? ""}`}
+                className="flex items-baseline justify-between gap-3 text-[13px] leading-snug"
+              >
+                <span className="text-text-primary">{row.item}</span>
+                {row.quantity ? (
+                  <span className="shrink-0 text-text-muted">
+                    {row.quantity % 1 === 0 ? row.quantity : row.quantity.toFixed(1)}
+                    {row.unit ? ` ${row.unit}` : ""}
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
         </section>
       ) : null}
 

@@ -53,6 +53,8 @@ export interface WorkoutExercise {
   is_custom?: boolean;
   /** Picker muscle group chosen when the user created a local custom exercise. */
   custom_muscle_group?: string | null;
+  /** Shared id for exercises performed back-to-back as a superset. */
+  superset_id?: string | null;
 }
 
 export interface WorkoutBlock {
@@ -868,6 +870,8 @@ export interface ActiveExercisePreview {
    * and add/remove-set behavior (sets are added/removed as left+right pairs).
    */
   isUnilateral?: boolean;
+  /** Shared id for exercises performed back-to-back as a superset. */
+  supersetId?: string | null;
 }
 
 export interface ActiveSessionPreview {

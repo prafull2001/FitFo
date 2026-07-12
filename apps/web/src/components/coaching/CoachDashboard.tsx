@@ -61,6 +61,9 @@ import {
   getCoachToken,
   syncCoachSessionCookie,
   deleteCoachLiveChat,
+  fetchCoachLiveChatMutes,
+  muteCoachLiveChatParticipant,
+  unmuteCoachLiveChatParticipant,
   endCoachLive,
   joinCoachLiveAsHost,
   markCoachNotificationsRead,
@@ -75,6 +78,7 @@ import {
   uploadCoachVsl,
   clearCoachVsl,
   type CoachLiveChatMessage,
+  type CoachLiveMuteDuration,
   type CoachLiveJoin,
   type CoachLiveSession,
   type ClientDeepDive,
@@ -2542,7 +2546,9 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [errorInfo, setErrorInfo] = useState<CoachLiveSetupErrorInfo | null>(null);
   const [hdMode, setHdMode] = useState(false);
+  const [hasCoHostVideo, setHasCoHostVideo] = useState(false);
   const videoRef = useRef<HTMLDivElement | null>(null);
+  const coHostVideoRef = useRef<HTMLDivElement | null>(null);
   const clientRef = useRef<AgoraClient | null>(null);
   const tracksRef = useRef<AgoraLocalTrack[]>([]);
 
@@ -2629,6 +2635,8 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
       }
     }
     if (videoRef.current) videoRef.current.innerHTML = "";
+    if (coHostVideoRef.current) coHostVideoRef.current.innerHTML = "";
+    setHasCoHostVideo(false);
     setHasPreview(false);
     setStartingStep(null);
   };
@@ -2662,25 +2670,56 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
       }
     };
 
-    const subscribeCoHostAudio = async (user: AgoraRemoteUser) => {
-      if (!user.hasAudio) return;
-      await client.subscribe(user, "audio");
-      playCoHostAudio(user);
+    const playCoHostVideo = (user: AgoraRemoteUser) => {
+      if (!user.videoTrack || !coHostVideoRef.current) return;
+      try {
+        coHostVideoRef.current.innerHTML = "";
+        user.videoTrack.play(coHostVideoRef.current);
+        setHasCoHostVideo(true);
+      } catch {
+        /* rendering failure degrades to audio-only — never break the broadcast */
+      }
+    };
+
+    const subscribeCoHost = async (user: AgoraRemoteUser) => {
+      if (user.hasAudio) {
+        await client.subscribe(user, "audio");
+        playCoHostAudio(user);
+      }
+      if (user.hasVideo) {
+        await client.subscribe(user, "video");
+        playCoHostVideo(user);
+      }
     };
 
     client.on("user-published", async (user, mediaType) => {
-      if (mediaType !== "audio") return;
       try {
-        await subscribeCoHostAudio(user);
+        if (mediaType === "audio") {
+          await client.subscribe(user, "audio");
+          playCoHostAudio(user);
+        } else if (mediaType === "video") {
+          await client.subscribe(user, "video");
+          playCoHostVideo(user);
+        }
       } catch (err) {
-        logCoachLiveSetup("warn", "cohost_audio_subscribe_failed", {
+        logCoachLiveSetup("warn", "cohost_subscribe_failed", {
           coachId,
           sessionId: payload.session_id,
           uid: user.uid,
+          mediaType,
           error: err instanceof Error ? err.message : String(err),
         });
       }
     });
+
+    const clearCoHostVideo = () => {
+      if (coHostVideoRef.current) coHostVideoRef.current.innerHTML = "";
+      setHasCoHostVideo(false);
+    };
+    client.on("user-unpublished", (_user, mediaType) => {
+      if (mediaType === "video") clearCoHostVideo();
+    });
+    client.on("user-left", clearCoHostVideo);
 
     await client.setClientRole("host");
     try {
@@ -2688,9 +2727,9 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
       await client.publish(tracks);
       for (const user of client.remoteUsers) {
         try {
-          await subscribeCoHostAudio(user);
+          await subscribeCoHost(user);
         } catch (err) {
-          logCoachLiveSetup("warn", "cohost_audio_subscribe_failed", {
+          logCoachLiveSetup("warn", "cohost_subscribe_failed", {
             coachId,
             sessionId: payload.session_id,
             uid: user.uid,
@@ -3005,6 +3044,16 @@ function CoachLiveControl({ coachId }: { coachId: string }) {
         <div className="w-full lg:w-72">
           <div className="relative aspect-[9/12] overflow-hidden rounded-xl border border-border-soft bg-black">
             <div ref={videoRef} className="absolute inset-0 h-full w-full" />
+            <div
+              className={`absolute right-3 bottom-3 z-10 aspect-[3/4] w-24 overflow-hidden rounded-lg border border-white/40 bg-black shadow-lg ${
+                hasCoHostVideo ? "" : "hidden"
+              }`}
+            >
+              <div ref={coHostVideoRef} className="h-full w-full" />
+              <span className="absolute bottom-1 left-1 rounded-full bg-black/60 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                Co-host
+              </span>
+            </div>
             {isLive && hdMode ? (
               <span className="absolute right-3 top-3 z-10 rounded-full bg-black/60 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white">
                 HD
@@ -3303,6 +3352,8 @@ function CoachLiveChatPanel({
   live: boolean;
 }) {
   const [messages, setMessages] = useState<CoachLiveChatMessage[]>([]);
+  const [mutedUserIds, setMutedUserIds] = useState<Set<string>>(new Set());
+  const [muteMenuFor, setMuteMenuFor] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -3321,11 +3372,54 @@ function CoachLiveChatPanel({
     }
   }, [sessionId]);
 
+  const loadMutes = useCallback(async () => {
+    try {
+      const payload = await fetchCoachLiveChatMutes(sessionId);
+      setMutedUserIds(new Set((payload.mutes ?? []).map((m) => m.user_id)));
+    } catch {
+      // Non-fatal: moderation state simply won't reflect until next poll.
+    }
+  }, [sessionId]);
+
   useEffect(() => {
     void load(false);
-    const id = window.setInterval(() => void load(true), 3000);
+    void loadMutes();
+    const id = window.setInterval(() => {
+      void load(true);
+      void loadMutes();
+    }, 3000);
     return () => window.clearInterval(id);
-  }, [load]);
+  }, [load, loadMutes]);
+
+  const MUTE_OPTIONS: { label: string; duration: CoachLiveMuteDuration }[] = [
+    { label: "1 hour", duration: "1h" },
+    { label: "24 hours", duration: "24h" },
+    { label: "7 days", duration: "7d" },
+    { label: "Forever", duration: "forever" },
+  ];
+
+  const mute = async (userId: string, duration: CoachLiveMuteDuration) => {
+    setMuteMenuFor(null);
+    try {
+      await muteCoachLiveChatParticipant(sessionId, userId, duration);
+      setMutedUserIds((prev) => new Set(prev).add(userId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not mute participant.");
+    }
+  };
+
+  const unmute = async (userId: string) => {
+    try {
+      await unmuteCoachLiveChatParticipant(sessionId, userId);
+      setMutedUserIds((prev) => {
+        const next = new Set(prev);
+        next.delete(userId);
+        return next;
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not unmute participant.");
+    }
+  };
 
   const send = async (text: string, kind: "message" | "reaction" = "message") => {
     const body = text.trim();
@@ -3372,6 +3466,9 @@ function CoachLiveChatPanel({
         ) : (
           messages.map((item) => {
             const isCoach = item.sender_role === "coach";
+            const userId = item.user_id;
+            const isMuted = Boolean(userId && mutedUserIds.has(userId));
+            const menuOpen = muteMenuFor === item.id;
             return (
               <div
                 key={item.id}
@@ -3383,13 +3480,55 @@ function CoachLiveChatPanel({
                   <span className={`text-xs font-bold ${isCoach ? "text-primary" : "text-text-muted"}`}>
                     {liveChatAuthorLabel(item)}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => void remove(item.id)}
-                    className="ml-auto text-[11px] font-medium text-text-muted hover:text-red-300"
-                  >
-                    Delete
-                  </button>
+                  {isMuted ? (
+                    <span className="rounded-full bg-surface-muted px-1.5 py-0.5 text-[10px] font-semibold text-text-muted">
+                      Muted
+                    </span>
+                  ) : null}
+                  <div className="ml-auto flex items-center gap-2">
+                    {!isCoach && userId ? (
+                      isMuted ? (
+                        <button
+                          type="button"
+                          onClick={() => void unmute(userId)}
+                          className="text-[11px] font-medium text-text-muted hover:text-text-primary"
+                        >
+                          Unmute
+                        </button>
+                      ) : (
+                        <div className="relative">
+                          <button
+                            type="button"
+                            onClick={() => setMuteMenuFor(menuOpen ? null : item.id)}
+                            className="text-[11px] font-medium text-text-muted hover:text-text-primary"
+                          >
+                            Mute
+                          </button>
+                          {menuOpen ? (
+                            <div className="absolute right-0 z-10 mt-1 w-32 overflow-hidden rounded-lg border border-border-soft bg-surface shadow-lg">
+                              {MUTE_OPTIONS.map((option) => (
+                                <button
+                                  key={option.duration}
+                                  type="button"
+                                  onClick={() => void mute(userId, option.duration)}
+                                  className="block w-full px-3 py-1.5 text-left text-[11px] text-text-secondary hover:bg-surface-muted hover:text-text-primary"
+                                >
+                                  {option.label}
+                                </button>
+                              ))}
+                            </div>
+                          ) : null}
+                        </div>
+                      )
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => void remove(item.id)}
+                      className="text-[11px] font-medium text-text-muted hover:text-red-300"
+                    >
+                      Delete
+                    </button>
+                  </div>
                 </div>
                 <p className="mt-1 text-sm text-text-primary">{item.message}</p>
               </div>

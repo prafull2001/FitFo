@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Camera, ExternalLink, Loader2, UserRound } from "lucide-react";
 
 import {
@@ -13,7 +13,15 @@ import {
 import {
   buildDirectMessageProfileSummary,
   buildDmNutritionTargets,
+  calculateTargetMacros,
+  CALORIE_MODE_HEADINGS,
+  CALORIE_MODE_LABELS,
+  CALORIE_MODE_ORDER,
+  calorieModeDifferenceLabel,
   deriveClientPlanStatus,
+  deriveDefaultCalorieMode,
+  isCalorieTargetMode,
+  type CalorieTargetMode,
   type NutritionTargets,
 } from "@/lib/directMessageClientContext";
 
@@ -49,32 +57,86 @@ function MacroRow({
   kind,
   grams,
   kcal,
-  maintenance,
+  total,
 }: {
   kind: keyof typeof MACRO_STYLES;
   grams: number;
   kcal: number;
-  maintenance: number;
+  /** Denominator for the proportion bar — the current target calories. */
+  total: number;
 }) {
   const style = MACRO_STYLES[kind];
-  const pct = maintenance > 0 ? Math.min(100, Math.round((kcal / maintenance) * 100)) : 0;
+  const pct = total > 0 ? Math.min(100, Math.round((kcal / total) * 100)) : 0;
   return (
     <div>
       <div className="flex items-baseline justify-between">
         <span className="text-[12px] font-semibold text-text-secondary">{style.label}</span>
-        <span className="text-[13px] font-bold tabular-nums text-text-primary">
+        <span className="text-[13px] font-bold tabular-nums text-text-primary transition-all duration-300">
           {grams}
           <span className="ml-0.5 text-[11px] font-medium text-text-muted">g</span>
         </span>
       </div>
       <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-muted">
-        <div className={`h-full rounded-full ${style.bar}`} style={{ width: `${pct}%` }} />
+        <div
+          className={`h-full rounded-full ${style.bar} transition-[width] duration-300 ease-out`}
+          style={{ width: `${pct}%` }}
+        />
       </div>
     </div>
   );
 }
 
-function NutritionCard({ targets }: { targets: NutritionTargets | null }) {
+function CalorieModeControl({
+  mode,
+  onChange,
+}: {
+  mode: CalorieTargetMode;
+  onChange: (mode: CalorieTargetMode) => void;
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label="Calorie target mode"
+      className="flex gap-1 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
+      {CALORIE_MODE_ORDER.map((option) => {
+        const active = option === mode;
+        return (
+          <button
+            key={option}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            onClick={() => onChange(option)}
+            className={`flex min-h-[34px] min-w-[52px] flex-1 items-center justify-center rounded-lg border px-1 py-1 text-center text-[9.5px] font-bold uppercase leading-[1.15] tracking-tight transition-colors ${
+              active
+                ? "border-primary bg-primary/15 text-primary"
+                : "border-border-soft bg-surface-muted/40 text-text-muted hover:border-primary/30 hover:text-text-secondary"
+            }`}
+          >
+            <span className="block">
+              {CALORIE_MODE_LABELS[option].split(" ").map((word) => (
+                <span key={word} className="block">
+                  {word}
+                </span>
+              ))}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function NutritionCard({
+  targets,
+  mode,
+  onModeChange,
+}: {
+  targets: NutritionTargets | null;
+  mode: CalorieTargetMode;
+  onModeChange: (mode: CalorieTargetMode) => void;
+}) {
   if (!targets) {
     return (
       <section className="rounded-xl border border-dashed border-border-soft bg-surface-muted/30 px-3.5 py-4 text-center">
@@ -95,38 +157,78 @@ function NutritionCard({ targets }: { targets: NutritionTargets | null }) {
     .filter(Boolean)
     .join(" · ");
 
+  const macros = calculateTargetMacros({
+    maintenanceCalories: targets.maintenance,
+    weightLb: targets.weightLbs,
+    mode,
+  });
+  const proteinKcal = macros.proteinGrams * 4;
+  const carbsKcal = macros.carbGrams * 4;
+  const fatKcal = macros.fatGrams * 9;
+
   return (
     <section className="overflow-hidden rounded-xl border border-primary/25 bg-primary/[0.06]">
-      <div className="px-3.5 pt-3.5 pb-3 text-center">
-        <p className="text-[10px] font-bold uppercase tracking-wide text-primary">Maintenance</p>
-        <p className="mt-0.5 text-[26px] font-extrabold leading-none tabular-nums text-text-primary">
-          {targets.maintenance.toLocaleString()}
-          <span className="ml-1 text-[12px] font-semibold text-text-muted">kcal / day</span>
-        </p>
-        <p className="mt-1 text-[11px] text-text-muted">{basis}</p>
+      <div className="px-3.5 pt-3.5 pb-3">
+        <CalorieModeControl mode={mode} onChange={onModeChange} />
+        <div className="mt-3 text-center">
+          <p className="text-[10px] font-bold uppercase tracking-wide text-primary">
+            {CALORIE_MODE_HEADINGS[mode]}
+          </p>
+          <p className="mt-0.5 text-[26px] font-extrabold leading-none tabular-nums text-text-primary transition-all duration-300">
+            {macros.targetCalories.toLocaleString()}
+            <span className="ml-1 text-[12px] font-semibold text-text-muted">kcal / day</span>
+          </p>
+          <p className="mt-1 text-[11px] font-semibold text-text-secondary transition-colors duration-300">
+            {calorieModeDifferenceLabel(mode)}
+          </p>
+          <p className="mt-0.5 text-[11px] text-text-muted">{basis}</p>
+        </div>
       </div>
       <div className="space-y-2.5 border-t border-primary/15 bg-surface/40 px-3.5 py-3">
         <MacroRow
           kind="protein"
-          grams={targets.protein}
-          kcal={targets.proteinKcal}
-          maintenance={targets.maintenance}
+          grams={macros.proteinGrams}
+          kcal={proteinKcal}
+          total={macros.targetCalories}
         />
         <MacroRow
           kind="carbs"
-          grams={targets.carbs}
-          kcal={targets.carbsKcal}
-          maintenance={targets.maintenance}
+          grams={macros.carbGrams}
+          kcal={carbsKcal}
+          total={macros.targetCalories}
         />
         <MacroRow
           kind="fat"
-          grams={targets.fat}
-          kcal={targets.fatKcal}
-          maintenance={targets.maintenance}
+          grams={macros.fatGrams}
+          kcal={fatKcal}
+          total={macros.targetCalories}
         />
       </div>
     </section>
   );
+}
+
+// Per-client persistence of the coach's chosen calorie mode (survives refresh /
+// reopening the client). Scoped to the coach's browser — no backend write.
+const CALORIE_MODE_STORAGE_PREFIX = "fitfo:dm-calorie-mode:";
+
+function readStoredCalorieMode(clientId: string): CalorieTargetMode | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(`${CALORIE_MODE_STORAGE_PREFIX}${clientId}`);
+    return isCalorieTargetMode(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredCalorieMode(clientId: string, mode: CalorieTargetMode): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(`${CALORIE_MODE_STORAGE_PREFIX}${clientId}`, mode);
+  } catch {
+    // Ignore quota / privacy-mode failures — the mode just won't persist.
+  }
 }
 
 function StatusPill({
@@ -171,6 +273,29 @@ export function DirectMessageClientContext({
   const [deep, setDeep] = useState<ClientDeepDive | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [calorieMode, setCalorieMode] = useState<CalorieTargetMode | null>(() =>
+    readStoredCalorieMode(clientId),
+  );
+
+  // Reload the stored mode when the coach switches to a different client.
+  useEffect(() => {
+    setCalorieMode(readStoredCalorieMode(clientId));
+  }, [clientId]);
+
+  // Once the client's data loads, default from their intake goal — unless a
+  // stored or manually-chosen mode already exists for this client.
+  useEffect(() => {
+    if (!deep) return;
+    setCalorieMode((prev) => prev ?? deriveDefaultCalorieMode(deep));
+  }, [deep]);
+
+  const handleModeChange = useCallback(
+    (next: CalorieTargetMode) => {
+      setCalorieMode(next);
+      writeStoredCalorieMode(clientId, next);
+    },
+    [clientId],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -256,7 +381,11 @@ export function DirectMessageClientContext({
               <StatTile label="Weight" value={profile.weight} />
             </div>
 
-            <NutritionCard targets={targets} />
+            <NutritionCard
+              targets={targets}
+              mode={calorieMode ?? "maintain"}
+              onModeChange={handleModeChange}
+            />
 
             <div className="grid gap-2">
               {onOpenCheckIns ? (
