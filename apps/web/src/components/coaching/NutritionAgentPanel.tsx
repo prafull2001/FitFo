@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Loader2, Mic, RotateCcw, Sparkles, X } from "lucide-react";
 
 import {
@@ -82,6 +82,7 @@ type NutritionAgentPanelProps = {
   nutritionSkeleton: NutritionSkeleton;
   mealPlan: NutritionMealPlan;
   mealPlanDirty: boolean;
+  mealPlanFingerprint?: string | null;
   onStateChange: (next: NutritionAgentStateChange) => void;
   /** When set, Apply updates Hub live targets immediately. */
   mode?: "planReview" | "clientDiet";
@@ -99,6 +100,7 @@ export function NutritionAgentPanel({
   nutritionSkeleton,
   mealPlan,
   mealPlanDirty,
+  mealPlanFingerprint,
   onStateChange,
   mode: modeProp,
   footerHint,
@@ -121,6 +123,93 @@ export function NutritionAgentPanel({
   const days = mealPlan?.days?.length ? mealPlan.days : nutritionSkeleton?.days ?? [];
   const activeDay = days.find((d) => d.day === selectedDay) ?? days[0] ?? null;
   const recipeReady = Boolean(mealPlan?.days?.length) && !mealPlanDirty;
+
+  const needsAutoGenerate = useMemo(() => {
+    if (loading) return false;
+    if (mealPlanDirty) return true;
+    const skeletonDayCount = nutritionSkeleton?.days?.length ?? 0;
+    const planDayCount = mealPlan?.days?.length ?? 0;
+    if (skeletonDayCount > 0 && planDayCount === 0) return true;
+    return (mealPlan?.days ?? []).some((day) =>
+      (day.meals ?? []).some((meal) => {
+        const recipeName =
+          "recipe" in meal && meal.recipe && typeof meal.recipe === "object"
+            ? (meal.recipe as { name?: string }).name
+            : null;
+        return !recipeName?.trim();
+      }),
+    );
+  }, [loading, mealPlan, mealPlanDirty, nutritionSkeleton]);
+
+  const generateRecipes = async () => {
+    if (generating) return;
+    setGenerating(true);
+    setError(null);
+    try {
+      if (mode === "clientDiet" && clientId) {
+        const result = await generateClientMealPlan(clientId);
+        if (result.status === "queued") {
+          setError("Meal plan is generating in the background — refresh in a moment.");
+          return;
+        }
+        const plan = result.plan;
+        onStateChange({
+          nutritionMarkdown: plan?.nutrition_markdown ?? nutritionMarkdown,
+          nutritionPlan: plan?.nutrition_plan ?? nutritionPlan,
+          nutritionSkeleton: result.nutrition_skeleton ?? plan?.nutrition_skeleton ?? nutritionSkeleton,
+          mealPlan: result.meal_plan ?? plan?.meal_plan ?? null,
+          mealPlanDirty: false,
+          mealPlanFingerprint: result.meal_plan_fingerprint ?? plan?.meal_plan_fingerprint,
+        });
+      } else {
+        const result = await generatePlanReviewMealPlan(jobId!);
+        const review = result.review;
+        onStateChange({
+          nutritionMarkdown: review?.nutrition_markdown ?? nutritionMarkdown,
+          nutritionPlan: review?.nutrition_plan ?? nutritionPlan,
+          nutritionSkeleton: review?.nutrition_skeleton ?? nutritionSkeleton,
+          mealPlan: result.meal_plan ?? review?.meal_plan ?? null,
+          mealPlanDirty: false,
+          mealPlanFingerprint: result.meal_plan_fingerprint ?? review?.meal_plan_fingerprint,
+        });
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't generate meal plan.");
+      autoGenerateKeyRef.current = null;
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const autoGenerateKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!needsAutoGenerate || generating) return;
+    if (mode === "planReview" && !jobId) return;
+    if (mode === "clientDiet" && !clientId) return;
+
+    const attemptKey = [
+      mode,
+      jobId ?? clientId ?? "",
+      mealPlanFingerprint ?? "none",
+      mealPlanDirty ? "dirty" : "clean",
+      mealPlan?.days?.length ?? 0,
+      nutritionSkeleton?.days?.length ?? 0,
+    ].join(":");
+    if (autoGenerateKeyRef.current === attemptKey) return;
+    autoGenerateKeyRef.current = attemptKey;
+    void generateRecipes();
+  }, [
+    clientId,
+    generating,
+    jobId,
+    mealPlan?.days?.length,
+    mealPlanDirty,
+    mealPlanFingerprint,
+    mode,
+    needsAutoGenerate,
+    nutritionSkeleton?.days?.length,
+  ]);
 
   const toggleMic = () => {
     if (listening) {
@@ -223,6 +312,7 @@ export function NutritionAgentPanel({
         });
       }
       setPreview(null);
+      autoGenerateKeyRef.current = null;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't apply those changes.");
     } finally {
@@ -230,58 +320,22 @@ export function NutritionAgentPanel({
     }
   };
 
-  const generateRecipes = async () => {
-    if (generating) return;
-    setGenerating(true);
-    setError(null);
-    try {
-      if (mode === "clientDiet" && clientId) {
-        const result = await generateClientMealPlan(clientId);
-        if (result.status === "queued") {
-          setError("Meal plan is generating in the background — refresh in a moment.");
-          return;
-        }
-        const plan = result.plan;
-        onStateChange({
-          nutritionMarkdown: plan?.nutrition_markdown ?? nutritionMarkdown,
-          nutritionPlan: plan?.nutrition_plan ?? nutritionPlan,
-          nutritionSkeleton: result.nutrition_skeleton ?? plan?.nutrition_skeleton ?? nutritionSkeleton,
-          mealPlan: result.meal_plan ?? plan?.meal_plan ?? null,
-          mealPlanDirty: false,
-          mealPlanFingerprint: result.meal_plan_fingerprint ?? plan?.meal_plan_fingerprint,
-        });
-      } else {
-        const result = await generatePlanReviewMealPlan(jobId!);
-        const review = result.review;
-        onStateChange({
-          nutritionMarkdown: review?.nutrition_markdown ?? nutritionMarkdown,
-          nutritionPlan: review?.nutrition_plan ?? nutritionPlan,
-          nutritionSkeleton: review?.nutrition_skeleton ?? nutritionSkeleton,
-          mealPlan: result.meal_plan ?? review?.meal_plan ?? null,
-          mealPlanDirty: false,
-          mealPlanFingerprint: result.meal_plan_fingerprint ?? review?.meal_plan_fingerprint,
-        });
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't generate meal plan.");
-    } finally {
-      setGenerating(false);
-    }
-  };
-
   const subtitle =
     mode === "clientDiet"
-      ? "Talk to FitFo to update live macros and meal slots. Generate recipes to refresh Hub."
-      : "Talk to FitFo to change macros and meal slots. Generate recipes before you send.";
+      ? "Talk to FitFo to update live macros and meal slots. Recipes refresh automatically."
+      : "Talk to FitFo to change macros and meal slots. Recipes refresh automatically before you send.";
 
-  const defaultFooter =
-    mode === "clientDiet"
-      ? recipeReady
-        ? "Recipes match current macros — live on the client Hub after Generate."
-        : "Generate recipes so the client Hub gets an updated meal plan."
-      : recipeReady
-        ? "Recipes match current macros — ready to send with Week 1."
-        : "Generate recipes so the client Hub gets a real meal plan on Send.";
+  const defaultFooter = generating
+    ? "Generating meal plan…"
+    : recipeReady
+      ? mode === "clientDiet"
+        ? "Recipes match current macros and are live on the client Hub."
+        : "Recipes match current macros — ready to send with Week 1."
+      : needsAutoGenerate
+        ? "Updating recipes to match current macros…"
+        : mode === "clientDiet"
+          ? "Meal slots will fill in once macros are set."
+          : "Meal slots will fill in once macros are set.";
 
   return (
     <div className="space-y-4">
@@ -326,10 +380,12 @@ export function NutritionAgentPanel({
                   : "bg-primary/15 text-primary-bright"
             }`}
           >
-            {recipeReady
+            {generating
+              ? "Generating recipes"
+              : recipeReady
               ? "Recipes ready"
               : mealPlanDirty && mealPlan?.days?.length
-                ? "Stale — regenerate"
+                ? "Updating recipes"
                 : "Guidance ready"}
           </span>
         </div>
@@ -551,17 +607,24 @@ export function NutritionAgentPanel({
             />
           ) : null}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-soft/60 pt-4">
-            <p className="text-[12px] text-text-muted">{footerHint ?? defaultFooter}</p>
-            <button
-              type="button"
-              onClick={() => void generateRecipes()}
-              disabled={generating}
-              className="inline-flex items-center gap-1.5 rounded-[12px] bg-primary px-4 py-2.5 text-[13.5px] font-semibold text-black disabled:opacity-60"
-            >
-              {generating ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
-              {mealPlan?.days?.length && mealPlanDirty ? "Regenerate meal plan" : "Generate meal plan"}
-            </button>
+          <div className="flex flex-wrap items-center gap-3 border-t border-border-soft/60 pt-4">
+            <p className="inline-flex items-center gap-2 text-[12px] text-text-muted">
+              {generating ? <Loader2 size={14} className="animate-spin text-primary" /> : null}
+              {footerHint ?? defaultFooter}
+            </p>
+            {error ? (
+              <button
+                type="button"
+                onClick={() => {
+                  autoGenerateKeyRef.current = null;
+                  void generateRecipes();
+                }}
+                disabled={generating}
+                className="text-[12px] font-semibold text-primary-bright hover:text-primary disabled:opacity-50"
+              >
+                Retry generation
+              </button>
+            ) : null}
           </div>
         </div>
       </div>

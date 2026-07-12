@@ -1106,6 +1106,7 @@ export function ProgramsPanel({
           nutritionSkeleton={nutritionSkeleton}
           mealPlan={mealPlan}
           mealPlanDirty={mealPlanDirty}
+          mealPlanFingerprint={mealPlanFingerprint}
           nutritionClientName={
             reviewClientName ||
             (selectedClient ? clientDisplayName(selectedClient) : "Client")
@@ -2796,6 +2797,7 @@ function NutritionEditorStep({
               nutritionSkeleton={plan?.nutrition_skeleton ?? null}
               mealPlan={plan?.meal_plan ?? null}
               mealPlanDirty={Boolean(plan?.meal_plan_dirty ?? true)}
+              mealPlanFingerprint={plan?.meal_plan_fingerprint ?? null}
               onStateChange={(next) => {
                 setMarkdown(next.nutritionMarkdown);
                 setPlan((current) =>
@@ -2821,7 +2823,7 @@ function NutritionEditorStep({
           <div className="rounded-[14px] border border-primary/25 bg-primary/10 px-4 py-2.5 text-[13.5px] text-text-secondary">
             {enriching
               ? "FitFo drafted a starting plan from intake and is refining it in the background. You can review and edit now — Apply on the agent writes live to Hub."
-              : "Ongoing diet agent writes live to this client's Hub. Use Preview → Apply, generate recipes, then Send to notify them."}
+              : "Ongoing diet agent writes live to this client's Hub. Apply changes and recipes refresh automatically."}
           </div>
 
           {enriching ? (
@@ -2936,6 +2938,7 @@ function BuildStep(props: {
   nutritionSkeleton?: PlanReviewDetail["nutrition_skeleton"];
   mealPlan?: PlanReviewDetail["meal_plan"];
   mealPlanDirty?: boolean;
+  mealPlanFingerprint?: string | null;
   nutritionClientName: string;
   onNutritionStateChange?: (next: NutritionAgentStateChange) => void;
   onNutritionMarkdownChange: (value: string) => void;
@@ -2972,6 +2975,7 @@ function BuildStep(props: {
     nutritionSkeleton,
     mealPlan,
     mealPlanDirty = true,
+    mealPlanFingerprint = null,
     nutritionClientName,
     onNutritionStateChange,
     onNutritionMarkdownChange,
@@ -3028,6 +3032,7 @@ function BuildStep(props: {
               nutritionSkeleton={nutritionSkeleton ?? null}
               mealPlan={mealPlan ?? null}
               mealPlanDirty={mealPlanDirty}
+              mealPlanFingerprint={mealPlanFingerprint}
               onStateChange={onNutritionStateChange}
             />
           ) : (
@@ -3041,7 +3046,7 @@ function BuildStep(props: {
           )}
           <div className="rounded-[14px] border border-border-soft bg-surface-muted/30 px-4 py-2.5 text-[13.5px] text-text-secondary">
             {isPlanReview
-              ? "Talk to FitFo, generate recipes, then send Week 1 and the meal plan together."
+              ? "Talk to FitFo, then send Week 1 and the meal plan together."
               : "Review the plan from intake. Use Edit raw only if you need to change the underlying text."}
           </div>
         </>
