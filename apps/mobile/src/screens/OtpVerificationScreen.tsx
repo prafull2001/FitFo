@@ -23,8 +23,11 @@ import type { OtpIntent } from "../types";
 const RESEND_COOLDOWN_SECONDS = 60;
 
 interface OtpVerificationScreenProps {
+  /** SMS: the phone number. Email: the address the code was sent to. */
   phone: string;
   intent: OtpIntent;
+  /** Transport that carried the code; defaults to "sms" (legacy behavior). */
+  channel?: "sms" | "email";
   error?: string | null;
   notice?: string | null;
   isSubmitting?: boolean;
@@ -39,6 +42,7 @@ interface OtpVerificationScreenProps {
 export function OtpVerificationScreen({
   phone,
   intent,
+  channel = "sms",
   error,
   isSubmitting = false,
   isResending = false,
@@ -86,7 +90,12 @@ export function OtpVerificationScreen({
   }, [sentAt]);
 
   const trimmedCode = code.replace(/\D/g, "").slice(0, 6);
-  const title = intent === "signup" ? "Verify Your Number" : "Enter Your Code";
+  const title =
+    intent === "signup"
+      ? channel === "email"
+        ? "Verify Your Email"
+        : "Verify Your Number"
+      : "Enter Your Code";
   const canSubmit = trimmedCode.length === 6 && !isSubmitting;
 
   return (
@@ -176,7 +185,13 @@ export function OtpVerificationScreen({
 
             <TextInput
               ref={inputRef}
-              autoComplete={Platform.OS === "android" ? "sms-otp" : "one-time-code"}
+              autoComplete={
+                Platform.OS === "android"
+                  ? channel === "email"
+                    ? "off"
+                    : "sms-otp"
+                  : "one-time-code"
+              }
               autoFocus
               keyboardType="number-pad"
               maxLength={6}

@@ -216,6 +216,7 @@ import {
   saveOnboarding,
   saveUsername,
   saveWorkoutForLater,
+  sendEmailOtp,
   sendOtp,
   startFreeAccess,
   submitCoachingIntake,
@@ -227,6 +228,7 @@ import {
   updateScheduledWorkout,
   upsertBodyProgressGoal,
   uploadProfileAvatar,
+  verifyEmailOtp,
   verifyOtp,
 } from "./src/lib/api";
 import type { CoachingChatKind } from "./src/lib/api";
@@ -7202,7 +7204,9 @@ export default function App() {
       setAuthNotice(null);
       setAuthPrefillFullName(fullName);
 
-      try {
+      // Legacy immediate signup (no email verification). Kept as the fallback
+      // so turning EMAIL_OTP_ENABLED off server-side can never brick signup.
+      const legacyDirectSignup = async () => {
         const response = await emailSignup({
           full_name: fullName,
           email,
@@ -7222,6 +7226,34 @@ export default function App() {
         });
         posthog.capture("email_sign_up_completed", { user_id: profile.id });
         void applySignupAttributionToPostHog(profile.id);
+      };
+
+      try {
+        try {
+          const response = await sendEmailOtp({
+            email,
+            intent: "signup",
+            full_name: fullName,
+          });
+          setPendingOtpChallenge({
+            intent: "signup",
+            phone: response.email,
+            countryCode: null,
+            fullName: fullName.trim() || null,
+            sentAt: Date.now(),
+            channel: "email",
+            password,
+          });
+          setAuthMode("otp");
+          setAuthNotice(response.message);
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 404) {
+            // Email OTP is disabled server-side — sign up without verification.
+            await legacyDirectSignup();
+            return;
+          }
+          throw error;
+        }
       } catch (error) {
         reportAuthError(
           error,
@@ -7488,18 +7520,32 @@ export default function App() {
       setAuthSubmittingMode("otp");
       setAuthError(null);
 
+      const isEmailChallenge = pendingOtpChallenge.channel === "email";
+
       try {
-        const response = await verifyOtp({
-          phone: pendingOtpChallenge.phone,
-          code,
-          intent: pendingOtpChallenge.intent,
-          ...(pendingOtpChallenge.countryCode
-            ? { country_code: pendingOtpChallenge.countryCode }
-            : {}),
-          ...(pendingOtpChallenge.fullName
-            ? { full_name: pendingOtpChallenge.fullName }
-            : {}),
-        });
+        const response = isEmailChallenge
+          ? await verifyEmailOtp({
+              email: pendingOtpChallenge.phone,
+              code,
+              intent: pendingOtpChallenge.intent,
+              ...(pendingOtpChallenge.fullName
+                ? { full_name: pendingOtpChallenge.fullName }
+                : {}),
+              ...(pendingOtpChallenge.password
+                ? { password: pendingOtpChallenge.password }
+                : {}),
+            })
+          : await verifyOtp({
+              phone: pendingOtpChallenge.phone,
+              code,
+              intent: pendingOtpChallenge.intent,
+              ...(pendingOtpChallenge.countryCode
+                ? { country_code: pendingOtpChallenge.countryCode }
+                : {}),
+              ...(pendingOtpChallenge.fullName
+                ? { full_name: pendingOtpChallenge.fullName }
+                : {}),
+            });
 
         const profile = await finalizeAuthSession(
           response.profile,
@@ -7528,14 +7574,21 @@ export default function App() {
         }
 
         posthog.identify(profile.id, {
-          $set: { name: profile.full_name, phone: profile.phone },
+          $set: isEmailChallenge
+            ? { name: profile.full_name, email: profile.email }
+            : { name: profile.full_name, phone: profile.phone },
           $set_once: {
             first_sign_in_date: new Date().toISOString(),
             signed_up_at: profile.created_at ?? new Date().toISOString(),
           },
         });
         if (pendingOtpChallenge.intent === "signup") {
-          trackAccountCreated({ user_id: profile.id });
+          if (isEmailChallenge) {
+            // Match the historical email-signup event so funnels stay intact.
+            posthog.capture("email_sign_up_completed", { user_id: profile.id });
+          } else {
+            trackAccountCreated({ user_id: profile.id });
+          }
           void applySignupAttributionToPostHog(profile.id, {
             referralCode: pendingReferralCode,
           });
@@ -7565,12 +7618,27 @@ export default function App() {
     setAuthError(null);
 
     try {
-      await beginOtpChallenge({
-        intent: pendingOtpChallenge.intent,
-        phone: pendingOtpChallenge.phone,
-        fullName: pendingOtpChallenge.fullName,
-        countryCode: pendingOtpChallenge.countryCode,
-      });
+      if (pendingOtpChallenge.channel === "email") {
+        const response = await sendEmailOtp({
+          email: pendingOtpChallenge.phone,
+          intent: pendingOtpChallenge.intent,
+          ...(pendingOtpChallenge.fullName
+            ? { full_name: pendingOtpChallenge.fullName }
+            : {}),
+        });
+        setPendingOtpChallenge({
+          ...pendingOtpChallenge,
+          sentAt: Date.now(),
+        });
+        setAuthNotice(response.message);
+      } else {
+        await beginOtpChallenge({
+          intent: pendingOtpChallenge.intent,
+          phone: pendingOtpChallenge.phone,
+          fullName: pendingOtpChallenge.fullName,
+          countryCode: pendingOtpChallenge.countryCode,
+        });
+      }
     } catch (error) {
       reportAuthError(
         error,
@@ -7593,7 +7661,11 @@ export default function App() {
     setAuthLandingIndex(AUTH_LANDING_AUTH_INDEX);
     setAuthError(null);
     setAuthNotice(null);
-    setAuthPrefillPhone(pendingOtpChallenge.phone);
+    if (pendingOtpChallenge.channel !== "email") {
+      // Email challenges store the address in `phone` — never prefill the
+      // phone field with it.
+      setAuthPrefillPhone(pendingOtpChallenge.phone);
+    }
     setAuthPrefillFullName(pendingOtpChallenge.fullName || "");
     setPendingOtpChallenge(null);
 
@@ -9640,6 +9712,7 @@ export default function App() {
               onBack={handleBackFromOtp}
               onResend={handleResendOtp}
               onVerify={handleVerifyOtp}
+              channel={pendingOtpChallenge.channel ?? "sms"}
               phone={pendingOtpChallenge.phone}
               sentAt={pendingOtpChallenge.sentAt}
               themeMode={themeMode}
@@ -9997,6 +10070,7 @@ export default function App() {
             onBack={handleBackFromOtp}
             onResend={handleResendOtp}
             onVerify={handleVerifyOtp}
+            channel={pendingOtpChallenge.channel ?? "sms"}
             phone={pendingOtpChallenge.phone}
             sentAt={pendingOtpChallenge.sentAt}
             themeMode={themeMode}

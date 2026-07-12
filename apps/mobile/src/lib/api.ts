@@ -67,9 +67,13 @@ import type {
   ScheduledWorkoutCreateRequest,
   ScheduledWorkoutRecord,
   ScheduledWorkoutUpdateRequest,
+  SendEmailOtpRequest,
+  SendEmailOtpResponse,
   SendOtpRequest,
   SendOtpResponse,
   UsernameCheckResponse,
+  VerifyEmailOtpRequest,
+  VerifyEmailOtpResponse,
   VerifyOtpRequest,
   VerifyOtpResponse,
   WorkoutPlan,
@@ -866,6 +870,63 @@ export async function verifyOtp(
   body: VerifyOtpRequest,
 ): Promise<VerifyOtpResponse> {
   return request<VerifyOtpResponse>("/auth/verify-otp", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+const emailLogHint = (email: string): string => {
+  const clean = (email || "").trim().toLowerCase();
+  const at = clean.indexOf("@");
+  if (at <= 0) return "***";
+  return `${clean[0]}***@${clean.slice(at + 1)}`;
+};
+
+export async function sendEmailOtp(
+  body: SendEmailOtpRequest,
+): Promise<SendEmailOtpResponse> {
+  // Metro / Xcode / adb logcat — use when debugging "send code" failures.
+  console.log("[Fitfo OTP] POST /auth/send-email-otp →", {
+    intent: body.intent,
+    emailHint: emailLogHint(body.email),
+    signupHasFullName:
+      body.intent === "signup"
+        ? Boolean((body.full_name ?? "").trim())
+        : undefined,
+    apiUrl: getApiBaseUrl(),
+  });
+
+  try {
+    const response = await request<SendEmailOtpResponse>(
+      "/auth/send-email-otp",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+    );
+    console.log("[Fitfo OTP] send-email-otp OK:", {
+      status: response.status,
+      emailHint: emailLogHint(response.email),
+      messagePreview: response.message?.slice(0, 80),
+    });
+    return response;
+  } catch (error) {
+    if (error instanceof ApiError) {
+      console.log("[Fitfo OTP] send-email-otp FAILED:", {
+        status: error.status,
+        message: error.message,
+      });
+    } else {
+      console.log("[Fitfo OTP] send-email-otp FAILED:", error);
+    }
+    throw error;
+  }
+}
+
+export async function verifyEmailOtp(
+  body: VerifyEmailOtpRequest,
+): Promise<VerifyEmailOtpResponse> {
+  return request<VerifyEmailOtpResponse>("/auth/verify-email-otp", {
     method: "POST",
     body: JSON.stringify(body),
   });

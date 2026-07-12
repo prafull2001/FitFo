@@ -708,7 +708,11 @@ def send_email_otp(body: SendEmailOtpRequest, request: Request) -> SendEmailOtpR
             body.intent,
             email_hint,
         )
-        raise HTTPException(status_code=500, detail=f"Failed to send code: {exc}") from exc
+        # Full detail is in the log line above; never echo internals to clients.
+        raise HTTPException(
+            status_code=500,
+            detail="Something went wrong sending your code. Please try again.",
+        ) from exc
 
 
 @router.post("/verify-email-otp", response_model=VerifyEmailOtpResponse)
@@ -742,10 +746,19 @@ def verify_email_otp(body: VerifyEmailOtpRequest) -> VerifyEmailOtpResponse:
                     status_code=400,
                     detail="You already have an account. Please log in.",
                 )
-            profile = supabase_db.create_profile_with_email(
-                full_name=_clean_signup_name(body.full_name),
-                email=clean_email,
-            )
+            if body.password:
+                # Signup collected a password — create the account with it so
+                # email+password login keeps working alongside email OTP.
+                profile = supabase_db.create_profile_with_email_password(
+                    full_name=_clean_signup_name(body.full_name),
+                    email=clean_email,
+                    password=_clean_password(body.password),
+                )
+            else:
+                profile = supabase_db.create_profile_with_email(
+                    full_name=_clean_signup_name(body.full_name),
+                    email=clean_email,
+                )
             message = "Account created."
             _maybe_send_signup_confirmation_email(profile)
 
@@ -787,7 +800,11 @@ def verify_email_otp(body: VerifyEmailOtpRequest) -> VerifyEmailOtpResponse:
             body.intent,
             email_hint,
         )
-        raise HTTPException(status_code=500, detail=f"Failed to verify code: {exc}") from exc
+        # Full detail is in the log line above; never echo internals to clients.
+        raise HTTPException(
+            status_code=500,
+            detail="Something went wrong verifying your code. Please try again.",
+        ) from exc
 
 
 @router.post("/apple", response_model=AppleSignInResponse)

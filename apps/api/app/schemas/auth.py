@@ -130,6 +130,9 @@ class VerifyEmailOtpRequest(BaseModel):
     code: str = Field(..., min_length=6, max_length=6, pattern=r"^\d{6}$")
     intent: AuthIntent
     full_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    #: Signup only: when the client collected a password, the account is created
+    #: with it so the user can also log in via email+password later.
+    password: Optional[str] = Field(default=None, min_length=8, max_length=128)
 
 
 class VerifyEmailOtpResponse(BaseModel):

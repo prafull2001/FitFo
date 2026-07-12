@@ -524,6 +524,36 @@ export interface VerifyOtpResponse {
   message: string;
 }
 
+export interface SendEmailOtpRequest {
+  email: string;
+  intent: OtpIntent;
+  full_name?: string;
+}
+
+export interface SendEmailOtpResponse {
+  ok: boolean;
+  status: string;
+  email: string;
+  message: string;
+}
+
+export interface VerifyEmailOtpRequest {
+  email: string;
+  code: string;
+  intent: OtpIntent;
+  full_name?: string;
+  password?: string;
+}
+
+export interface VerifyEmailOtpResponse {
+  ok: boolean;
+  verified: boolean;
+  access_token: string;
+  token_type: "bearer";
+  profile: UserProfile;
+  message: string;
+}
+
 export interface AppleSignInRequest {
   identity_token: string;
   raw_nonce?: string;
@@ -781,10 +811,15 @@ export interface UserCustomExerciseCreateRequest {
 
 export interface PendingOtpChallenge {
   intent: OtpIntent;
+  /** SMS: the E.164 number. Email: the address (display + verify target). */
   phone: string;
   countryCode: string | null;
   fullName: string | null;
   sentAt: number;
+  /** Which transport carried the code; omitted means "sms" (legacy). */
+  channel?: "sms" | "email";
+  /** Email signup only: password collected on the form, applied at verify. */
+  password?: string | null;
 }
 
 export interface StoredAuthSession {
