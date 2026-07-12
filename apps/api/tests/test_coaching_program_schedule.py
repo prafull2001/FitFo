@@ -1,0 +1,149 @@
+"""Tests for coaching program calendar sync (idempotency + rest-day placement).
+
+Regression coverage for the reported bug where rescheduling a coaching workout
+surfaced a duplicate muscle group on the "rest" day: coaching calendar sync was
+non-idempotent (it appended a fresh set of scheduled_workouts rows on every
+re-sync, stacking duplicates on the same dates) and it packed every training
+session onto consecutive Mon-Fri dates, discarding the program's intended
+rest-day spacing.
+"""
+
+from __future__ import annotations
+
+import unittest
+from unittest import mock
+
+from app.services import coaching_program_schedule as sched
+
+
+def _exercise(name: str = "Back Squat") -> dict:
+    return {"name": name, "sets": 3, "reps": 8, "notes": None}
+
+
+def _program(*, start_date: str = "2026-07-13") -> dict:
+    """Single-week program: Legs (Mon), Arms & Shoulders (Wed), Chest (Fri)."""
+    return {
+        "id": "prog-1",
+        "name": "Test Program",
+        "start_date": start_date,
+        "weeks": [
+            {
+                "week": 1,
+                "workouts": [
+                    {"day": 1, "weekday": 0, "name": "Legs", "exercises": [_exercise("Back Squat")]},
+                    {"day": 2, "weekday": 2, "name": "Arms & Shoulders", "exercises": [_exercise("Overhead Press")]},
+                    {"day": 3, "weekday": 4, "name": "Chest", "exercises": [_exercise("Bench Press")]},
+                ],
+            }
+        ],
+    }
+
+
+class _FakeCalendar:
+    """In-memory stand-in for the scheduled_workouts table."""
+
+    def __init__(self) -> None:
+        self.rows: list[dict] = []
+        self._next_id = 0
+
+    def create_scheduled_workout(self, user_id, **kwargs):
+        self._next_id += 1
+        row = {
+            "id": f"row-{self._next_id}",
+            "user_id": user_id,
+            "status": "scheduled",
+            **kwargs,
+        }
+        self.rows.append(row)
+        return row
+
+    def list_scheduled_workouts(self, user_id, *, start_date=None, end_date=None):
+        out = []
+        for row in self.rows:
+            if row["user_id"] != user_id:
+                continue
+            if start_date is not None and row["scheduled_for"] < start_date:
+                continue
+            if end_date is not None and row["scheduled_for"] > end_date:
+                continue
+            out.append(dict(row))
+        return out
+
+    def update_scheduled_workout(self, scheduled_workout_id, *, user_id, fields):
+        for row in self.rows:
+            if row["id"] == scheduled_workout_id and row["user_id"] == user_id:
+                row.update(fields)
+                return dict(row)
+        raise RuntimeError("Scheduled workout not found")
+
+    def scheduled_rows(self):
+        return [r for r in self.rows if r["status"] == "scheduled"]
+
+    def patch(self):
+        return mock.patch.multiple(
+            sched.supabase_db,
+            create_scheduled_workout=self.create_scheduled_workout,
+            list_scheduled_workouts=self.list_scheduled_workouts,
+            update_scheduled_workout=self.update_scheduled_workout,
+        )
+
+
+class RestDayPlacementTests(unittest.TestCase):
+    def test_workouts_land_on_their_intended_weekdays(self):
+        cal = _FakeCalendar()
+        with cal.patch():
+            sched.schedule_program_week(profile_id="p1", program=_program(), week_number=1)
+
+        by_title = {r["title"]: r["scheduled_for"] for r in cal.scheduled_rows()}
+        # start_date 2026-07-13 is a Monday; Wed = 07-15, Fri = 07-17.
+        self.assertEqual(by_title.get("Legs"), "2026-07-13")
+        self.assertEqual(by_title.get("Arms & Shoulders"), "2026-07-15")
+        self.assertEqual(by_title.get("Chest"), "2026-07-17")
+
+    def test_rest_days_are_gaps_not_consecutive_packing(self):
+        cal = _FakeCalendar()
+        with cal.patch():
+            sched.schedule_program_week(profile_id="p1", program=_program(), week_number=1)
+
+        dates = sorted(r["scheduled_for"] for r in cal.scheduled_rows())
+        # Must NOT be packed onto consecutive Mon/Tue/Wed.
+        self.assertNotEqual(dates, ["2026-07-13", "2026-07-14", "2026-07-15"])
+        self.assertEqual(dates, ["2026-07-13", "2026-07-15", "2026-07-17"])
+
+
+class IdempotencyTests(unittest.TestCase):
+    def test_resync_replaces_rows_instead_of_stacking(self):
+        cal = _FakeCalendar()
+        with cal.patch():
+            sched.schedule_program_week(profile_id="p1", program=_program(), week_number=1)
+            sched.schedule_program_week(profile_id="p1", program=_program(), week_number=1)
+
+        scheduled = cal.scheduled_rows()
+        # Exactly one scheduled workout per training day, never two on the same date.
+        self.assertEqual(len(scheduled), 3)
+        dates = [r["scheduled_for"] for r in scheduled]
+        self.assertEqual(len(dates), len(set(dates)))
+
+    def test_resync_only_touches_its_own_week(self):
+        cal = _FakeCalendar()
+        # Pre-existing week 2 row that must survive a week 1 re-sync.
+        cal.rows.append(
+            {
+                "id": "wk2",
+                "user_id": "p1",
+                "status": "scheduled",
+                "scheduled_for": "2026-07-20",
+                "title": "Week 2 Legs",
+                "badge_label": "Coaching",
+                "meta_right": "Week 2 · Day 1",
+            }
+        )
+        with cal.patch():
+            sched.schedule_program_week(profile_id="p1", program=_program(), week_number=1)
+
+        titles = {r["title"] for r in cal.scheduled_rows()}
+        self.assertIn("Week 2 Legs", titles)
+
+
+if __name__ == "__main__":
+    unittest.main()

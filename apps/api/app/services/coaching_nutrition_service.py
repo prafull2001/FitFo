@@ -136,7 +136,9 @@ def _compute_targets(client_id: str, client: Mapping[str, Any]) -> Optional[Dict
     meals_per_day = _meals_per_day_from_intake(intake_row)
 
     # Local math is the safe default and also feeds the goals body for planner.
-    fallback_targets, _ = coaching_plan_delivery._nutrition_fallback(snapshot)
+    # _nutrition_fallback returns (targets, markdown, document); only targets is
+    # needed here.
+    fallback_targets = coaching_plan_delivery._nutrition_fallback(snapshot)[0]
 
     targets = dict(fallback_targets)
     if fitfo_planner.is_configured():
