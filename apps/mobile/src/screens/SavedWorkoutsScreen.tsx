@@ -861,6 +861,7 @@ function StatTile({
 type HubQuickLink = {
   hasNotif?: boolean;
   iconName: keyof typeof Ionicons.glyphMap;
+  id?: string;
   label: string;
   onPress: () => void;
   subtitle: string;
@@ -869,14 +870,75 @@ type HubQuickLink = {
 function HubQuickLinksList({
   fillAvailable = false,
   links,
+  onSpotlightLinkMeasured,
+  spotlightLinkId,
   theme,
+  tourSpotlightsLink = false,
 }: {
   fillAvailable?: boolean;
   links: HubQuickLink[];
+  onSpotlightLinkMeasured?: (
+    rect: { x: number; y: number; width: number; height: number } | null,
+  ) => void;
+  spotlightLinkId?: string;
   theme: ReturnType<typeof getTheme>;
+  tourSpotlightsLink?: boolean;
 }) {
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
+  const spotlightRef = useRef<View | null>(null);
+
+  const reportSpotlightMeasure = useCallback(() => {
+    if (!onSpotlightLinkMeasured) {
+      return;
+    }
+    spotlightRef.current?.measureInWindow?.((x, y, width, height) => {
+      if (
+        !Number.isFinite(x) ||
+        !Number.isFinite(y) ||
+        !Number.isFinite(width) ||
+        !Number.isFinite(height)
+      ) {
+        onSpotlightLinkMeasured(null);
+        return;
+      }
+      onSpotlightLinkMeasured({ x, y, width, height });
+    });
+  }, [onSpotlightLinkMeasured]);
+
+  useLayoutEffect(() => {
+    if (!tourSpotlightsLink || !onSpotlightLinkMeasured || !spotlightLinkId) {
+      return;
+    }
+    let cancelled = false;
+    const timers: Array<ReturnType<typeof setTimeout>> = [];
+    const frames: number[] = [];
+
+    const measureAfterFrame = (delay: number) => {
+      const timer = setTimeout(() => {
+        if (cancelled) {
+          return;
+        }
+        const frame = requestAnimationFrame(() => {
+          if (!cancelled) {
+            reportSpotlightMeasure();
+          }
+        });
+        frames.push(frame);
+      }, delay);
+      timers.push(timer);
+    };
+
+    measureAfterFrame(0);
+    measureAfterFrame(80);
+    measureAfterFrame(220);
+
+    return () => {
+      cancelled = true;
+      timers.forEach(clearTimeout);
+      frames.forEach(cancelAnimationFrame);
+    };
+  }, [onSpotlightLinkMeasured, reportSpotlightMeasure, spotlightLinkId, tourSpotlightsLink]);
 
   if (links.length === 0) {
     return null;
@@ -889,18 +951,35 @@ function HubQuickLinksList({
         fillAvailable ? styles.hubLinksListFill : null,
       ]}
     >
-      {links.map((link, index) => (
-        <View key={link.label}>
-          {index > 0 ? <View style={styles.listRowDivider} /> : null}
-          <Pressable
-            accessibilityLabel={link.label}
-            accessibilityRole="button"
-            onPress={link.onPress}
-            style={({ pressed }) => [
-              styles.hubQuickLinkRow,
-              pressed ? styles.bentoPressed : null,
-            ]}
-          >
+      {links.map((link, index) => {
+        const isSpotlightLink = Boolean(spotlightLinkId && link.id === spotlightLinkId);
+        return (
+          <View key={link.id ?? link.label}>
+            {index > 0 ? <View style={styles.listRowDivider} /> : null}
+            <Pressable
+              accessibilityLabel={link.label}
+              accessibilityRole="button"
+              collapsable={isSpotlightLink ? false : undefined}
+              onLayout={
+                isSpotlightLink
+                  ? () => {
+                      reportSpotlightMeasure();
+                    }
+                  : undefined
+              }
+              onPress={link.onPress}
+              ref={
+                isSpotlightLink
+                  ? (node) => {
+                      spotlightRef.current = node;
+                    }
+                  : undefined
+              }
+              style={({ pressed }) => [
+                styles.hubQuickLinkRow,
+                pressed ? styles.bentoPressed : null,
+              ]}
+            >
             <View
               style={[
                 styles.hubQuickLinkIcon,
@@ -922,7 +1001,8 @@ function HubQuickLinksList({
             <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
           </Pressable>
         </View>
-      ))}
+        );
+      })}
     </View>
   );
 }
@@ -1180,8 +1260,10 @@ export function SavedWorkoutsScreen({
   onQuickStartWorkout,
   onUnschedule,
   onWorkoutCardViewed,
+  onSavedWorkoutsCardMeasured,
   scheduledError,
   scheduledWorkouts,
+  tourSpotlightsSavedWorkoutsCard = false,
   themeMode = "light",
   assignedByCoachName = null,
   accessToken = null,
@@ -1392,7 +1474,9 @@ export function SavedWorkoutsScreen({
   ]);
 
   const showTodaySuggestionCard =
-    showTodaySecondaryActions && !hubSuggestionDismissed;
+    showTodaySecondaryActions &&
+    !hubSuggestionDismissed &&
+    completedWorkouts.length > 0;
 
   const todaySuggestionTitle = useMemo(() => {
     if (suggestedSavedOverride) {
@@ -1613,6 +1697,14 @@ export function SavedWorkoutsScreen({
 
   const hubQuickLinks = useMemo(() => {
     const links: HubQuickLink[] = [];
+    links.push({
+      hasNotif: savedHasNotif,
+      iconName: "folder-open-outline",
+      id: "saved_workouts",
+      label: "Saved Workouts",
+      onPress: onOpenSavedList,
+      subtitle: "Manage & schedule plans",
+    });
     if (onOpenProgress) {
       links.push({
         hasNotif: progressHasNotif,
@@ -1642,8 +1734,10 @@ export function SavedWorkoutsScreen({
     onBuildCustomProgram,
     onOpenProgress,
     onOpenRecovery,
+    onOpenSavedList,
     progressHasNotif,
     recoveryHasNotif,
+    savedHasNotif,
   ]);
 
   const showAssignedByCoach =
@@ -1920,7 +2014,10 @@ export function SavedWorkoutsScreen({
             <HubQuickLinksList
               fillAvailable={!hubBottomHasExtraContent}
               links={hubQuickLinks}
+              onSpotlightLinkMeasured={onSavedWorkoutsCardMeasured}
+              spotlightLinkId="saved_workouts"
               theme={theme}
+              tourSpotlightsLink={tourSpotlightsSavedWorkoutsCard}
             />
 
             {!isViewingToday && showSelectedDayEmptyCard ? (
