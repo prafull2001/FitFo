@@ -2154,13 +2154,11 @@ def fetch_friends_streak_leaderboard(
     return visible
 
 
-def fetch_community_streak_leaderboard(
+def _rank_community_streak_leaderboard(
     user_id: str,
     community_id: str,
-    *,
-    limit: int = 50,
 ) -> List[Dict[str, Any]]:
-    """Streak ranks among active members of a coaching community."""
+    """Full streak ranking for active members of a coaching community."""
     from app.services.coaching_entitlements import list_community_member_profile_ids
 
     member_ids = set(list_community_member_profile_ids(community_id))
@@ -2189,13 +2187,27 @@ def fetch_community_streak_leaderboard(
                 "is_current_user": str(row.get("user_id") or "") == user_id,
             }
         )
+    return ranked
+
+
+def fetch_community_streak_leaderboard(
+    user_id: str,
+    community_id: str,
+    *,
+    limit: int = 50,
+    include_viewer_outside_top: bool = True,
+) -> List[Dict[str, Any]]:
+    """Streak ranks among active members of a coaching community."""
+    ranked = _rank_community_streak_leaderboard(user_id, community_id)
     if not ranked:
         return []
+    total = len(ranked)
     visible = ranked[: max(limit, 1)]
-    current_row = next((row for row in ranked if row.get("is_current_user")), None)
-    if current_row and current_row not in visible:
-        visible.append(current_row)
-    return visible
+    if include_viewer_outside_top:
+        current_row = next((row for row in ranked if row.get("is_current_user")), None)
+        if current_row and current_row not in visible:
+            visible = [*visible, current_row]
+    return [{**row, "total_participants": total} for row in visible]
 
 
 def upsert_active_workout_presence(

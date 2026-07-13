@@ -3,22 +3,37 @@ import { useCallback, useEffect, useState } from "react";
 import { ApiError, fetchCommunityStreakLeaderboard } from "../lib/api";
 import type { LeaderboardResponse } from "../types";
 
+const DEFAULT_COMMUNITY_LEADERBOARD_LIMIT = 5;
+
+function capLeaderboardEntries(
+  response: LeaderboardResponse,
+  limit: number,
+): LeaderboardResponse {
+  return {
+    ...response,
+    entries: response.entries.slice(0, limit),
+  };
+}
+
 export function useCommunityLeaderboard(
   accessToken: string | null | undefined,
   communityId: string | null | undefined,
   options?: { limit?: number; initialData?: LeaderboardResponse | null },
 ) {
   const initialData = options?.initialData ?? null;
-  const [data, setData] = useState<LeaderboardResponse | null>(initialData);
+  const limit = options?.limit ?? DEFAULT_COMMUNITY_LEADERBOARD_LIMIT;
+  const [data, setData] = useState<LeaderboardResponse | null>(
+    initialData ? capLeaderboardEntries(initialData, limit) : null,
+  );
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [unsupported, setUnsupported] = useState(false);
 
   useEffect(() => {
-    setData(initialData);
+    setData(initialData ? capLeaderboardEntries(initialData, limit) : null);
     setUnsupported(false);
     setError(null);
-  }, [communityId, initialData]);
+  }, [communityId, initialData, limit]);
 
   const refresh = useCallback(async () => {
     const token = accessToken?.trim();
@@ -32,7 +47,7 @@ export function useCommunityLeaderboard(
     }
 
     if (initialData) {
-      setData(initialData);
+      setData(capLeaderboardEntries(initialData, limit));
       setError(null);
       setUnsupported(false);
       setIsLoading(false);
@@ -44,9 +59,9 @@ export function useCommunityLeaderboard(
     setUnsupported(false);
     try {
       const response = await fetchCommunityStreakLeaderboard(token, community, {
-        limit: options?.limit,
+        limit,
       });
-      setData(response);
+      setData(capLeaderboardEntries(response, limit));
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
         setData(null);
@@ -59,7 +74,7 @@ export function useCommunityLeaderboard(
     } finally {
       setIsLoading(false);
     }
-  }, [accessToken, communityId, initialData, options?.limit]);
+  }, [accessToken, communityId, initialData, limit]);
 
   useEffect(() => {
     void refresh();

@@ -6,6 +6,10 @@ import { Text } from "../LocalizedText";
 import { ProfileAvatarCircle } from "../ProfileAvatarCircle";
 import { useCommunityLeaderboard } from "../../hooks/useCommunityLeaderboard";
 import { resolvePublicAvatarUrl } from "../../lib/avatarUrl";
+import {
+  formatCoachingCommunityName,
+  isJacobNunoDuoIdentity,
+} from "../../lib/coachingCommunityDisplay";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import type { LeaderboardEntry, LeaderboardResponse } from "../../types";
@@ -78,11 +82,15 @@ export function HubCommunityLeaderboard({
     return null;
   }
 
-  const title = communityName?.trim()
-    ? `${communityName.trim()} leaderboard`
-    : "Community leaderboard";
+  const communityLabel = formatCoachingCommunityName({ communityName });
+  const isJacobNuno = isJacobNunoDuoIdentity({ communityName });
+  const title = isJacobNuno
+    ? `${communityLabel} · Top 5`
+    : communityName?.trim()
+      ? `${communityName.trim()} · Top 5`
+      : "Community · Top 5";
 
-  const entries = data?.entries ?? [];
+  const entries = (data?.entries ?? []).slice(0, PREVIEW_LIMIT);
   const totalMembers = data?.total_participants ?? entries.length;
   const viewerEntry =
     entries.find((entry) => entry.is_current_user) ??
@@ -99,8 +107,8 @@ export function HubCommunityLeaderboard({
           <Text style={s.title}>{title}</Text>
           <Text style={s.subtitle} translate={false}>
             {totalMembers > 0
-              ? `${totalMembers} member${totalMembers === 1 ? "" : "s"} · streak rankings`
-              : "Streak rankings for your community"}
+              ? `Top 5 streak rankings · ${totalMembers} member${totalMembers === 1 ? "" : "s"}`
+              : "Top 5 streak rankings"}
           </Text>
         </View>
       </View>
@@ -179,9 +187,9 @@ export function HubCommunityLeaderboard({
         </View>
       )}
 
-      {!isLoading && !error && viewerEntry && !entries.some((entry) => entry.is_current_user) ? (
+      {!isLoading && !error && viewerEntry && viewerEntry.rank > PREVIEW_LIMIT ? (
         <Text style={s.footerNote} translate={false}>
-          You&apos;re #{viewerEntry.rank} in {communityName?.trim() || "your community"}.
+          You&apos;re #{viewerEntry.rank} in {communityLabel}.
         </Text>
       ) : null}
     </View>

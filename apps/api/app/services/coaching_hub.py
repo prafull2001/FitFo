@@ -98,24 +98,26 @@ def _community_leaderboard_preview(
     if not coaching_entitlements.can_view_community_leaderboard(profile_id, community_id):
         return None
     try:
-        rows = supabase_db.fetch_community_streak_leaderboard(
-            profile_id,
-            community_id,
-            limit=limit,
-        )
+        ranked = supabase_db._rank_community_streak_leaderboard(profile_id, community_id)
     except Exception:
         return None
+    if not ranked:
+        return None
 
-    entries = [_leaderboard_entry_payload(row) for row in rows[: max(limit, 1)]]
-    current_user_entry = next(
-        (_leaderboard_entry_payload(row) for row in rows if row.get("is_current_user")),
-        None,
+    top_rows = ranked[: max(limit, 1)]
+    entries = [_leaderboard_entry_payload(row) for row in top_rows]
+    viewer_row = next((row for row in ranked if row.get("is_current_user")), None)
+    viewer_rank = int(viewer_row.get("rank") or 0) if viewer_row else 0
+    current_user_entry = (
+        _leaderboard_entry_payload(viewer_row)
+        if viewer_row and viewer_rank > limit
+        else None
     )
     return {
         "entries": entries,
         "current_user_entry": current_user_entry,
-        "total_participants": len(rows),
-        "total_users": len(rows),
+        "total_participants": len(ranked),
+        "total_users": len(ranked),
     }
 
 
