@@ -12,7 +12,7 @@ import os
 import re
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Any, Literal, Optional
+from typing import Any, Literal, Mapping, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -22,7 +22,7 @@ from app.services import admin_user_search
 from app.services.cancellation_feedback import dedupe_cancellation_rows
 from app.services import jwt_auth, revenuecat_api
 from app.services import supabase_db
-from app.services.supabase_db import get_supabase
+from app.services.supabase_db import get_supabase, is_placeholder_profile_email
 
 logger = logging.getLogger(__name__)
 
@@ -196,18 +196,64 @@ def _apply_has_instagram(query: Any, has_instagram: Optional[bool]) -> Any:
 _ACTIVITY_SORT_FIELDS = frozenset({"workouts", "imports", "last_active"})
 
 
+def _profile_has_real_email(profile: Mapping[str, Any]) -> bool:
+    email = str(profile.get("email") or "").strip().lower()
+    return bool(email and "@" in email and not is_placeholder_profile_email(email))
+
+
+def _profile_has_phone(profile: Mapping[str, Any]) -> bool:
+    digits = re.sub(r"\D", "", str(profile.get("phone") or ""))
+    return len(digits) >= 10
+
+
+def _user_has_onboarding(user: Mapping[str, Any]) -> bool:
+    onboarding = user.get("onboarding") or {}
+    return bool(onboarding.get("completed_at"))
+
+
+def _uses_post_hydration_filters(
+    *,
+    subscription_status: str,
+    has_instagram: Optional[bool],
+    has_workouts: Optional[bool],
+    has_imports: Optional[bool],
+    has_email: Optional[bool],
+    has_phone: Optional[bool],
+    has_onboarding: Optional[bool],
+) -> bool:
+    return bool(
+        subscription_status.strip()
+        or has_workouts is not None
+        or has_imports is not None
+        or has_email is not None
+        or has_phone is not None
+        or has_onboarding is not None
+        or has_instagram is False
+    )
+
+
 def _can_paginate_in_db(
     *,
     sort: SortField,
     subscription_status: str,
     has_instagram: Optional[bool],
     has_workouts: Optional[bool],
+    has_imports: Optional[bool],
+    has_email: Optional[bool],
+    has_phone: Optional[bool],
+    has_onboarding: Optional[bool],
 ) -> bool:
     return (
         sort in _PROFILE_SORT_COLUMNS
-        and not subscription_status.strip()
-        and has_workouts is None
-        and has_instagram is not False
+        and not _uses_post_hydration_filters(
+            subscription_status=subscription_status,
+            has_instagram=has_instagram,
+            has_workouts=has_workouts,
+            has_imports=has_imports,
+            has_email=has_email,
+            has_phone=has_phone,
+            has_onboarding=has_onboarding,
+        )
     )
 
 
@@ -217,12 +263,22 @@ def _can_paginate_activity_in_db(
     subscription_status: str,
     has_instagram: Optional[bool],
     has_workouts: Optional[bool],
+    has_imports: Optional[bool],
+    has_email: Optional[bool],
+    has_phone: Optional[bool],
+    has_onboarding: Optional[bool],
 ) -> bool:
     return (
         sort in _ACTIVITY_SORT_FIELDS
-        and not subscription_status.strip()
-        and has_workouts is None
-        and has_instagram is not False
+        and not _uses_post_hydration_filters(
+            subscription_status=subscription_status,
+            has_instagram=has_instagram,
+            has_workouts=has_workouts,
+            has_imports=has_imports,
+            has_email=has_email,
+            has_phone=has_phone,
+            has_onboarding=has_onboarding,
+        )
     )
 
 
@@ -702,6 +758,10 @@ def _apply_filters(
     subscription_status: str,
     has_instagram: Optional[bool],
     has_workouts: Optional[bool],
+    has_imports: Optional[bool] = None,
+    has_email: Optional[bool] = None,
+    has_phone: Optional[bool] = None,
+    has_onboarding: Optional[bool] = None,
 ) -> list[dict[str, Any]]:
     statuses = {
         part.strip().lower()
@@ -729,6 +789,30 @@ def _apply_filters(
             for user in filtered
             if bool(user["activity"].get("workout_count")) is has_workouts
         ]
+    if has_imports is not None:
+        filtered = [
+            user
+            for user in filtered
+            if bool(user["activity"].get("import_count")) is has_imports
+        ]
+    if has_email is not None:
+        filtered = [
+            user
+            for user in filtered
+            if _profile_has_real_email(user["profile"]) is has_email
+        ]
+    if has_phone is not None:
+        filtered = [
+            user
+            for user in filtered
+            if _profile_has_phone(user["profile"]) is has_phone
+        ]
+    if has_onboarding is not None:
+        filtered = [
+            user
+            for user in filtered
+            if _user_has_onboarding(user) is has_onboarding
+        ]
     return filtered
 
 
@@ -742,6 +826,10 @@ def list_users(
     subscription_status: str = Query("", max_length=200),
     has_instagram: Optional[bool] = Query(default=None),
     has_workouts: Optional[bool] = Query(default=None),
+    has_imports: Optional[bool] = Query(default=None),
+    has_email: Optional[bool] = Query(default=None),
+    has_phone: Optional[bool] = Query(default=None),
+    has_onboarding: Optional[bool] = Query(default=None),
 ) -> dict[str, Any]:
     supa = get_supabase()
 
@@ -769,6 +857,10 @@ def list_users(
                 subscription_status=subscription_status,
                 has_instagram=has_instagram,
                 has_workouts=has_workouts,
+                has_imports=has_imports,
+                has_email=has_email,
+                has_phone=has_phone,
+                has_onboarding=has_onboarding,
             )
             total = len(users)
             page_users = users[offset : offset + limit]
@@ -788,6 +880,10 @@ def list_users(
         subscription_status=subscription_status,
         has_instagram=has_instagram,
         has_workouts=has_workouts,
+        has_imports=has_imports,
+        has_email=has_email,
+        has_phone=has_phone,
+        has_onboarding=has_onboarding,
     ):
         rpc_page = _fetch_activity_page_via_rpc(
             supa,
@@ -813,6 +909,10 @@ def list_users(
         subscription_status=subscription_status,
         has_instagram=has_instagram,
         has_workouts=has_workouts,
+        has_imports=has_imports,
+        has_email=has_email,
+        has_phone=has_phone,
+        has_onboarding=has_onboarding,
     ):
         sort_column = _PROFILE_SORT_COLUMNS[sort]
         try:
@@ -862,6 +962,10 @@ def list_users(
         subscription_status=subscription_status,
         has_instagram=has_instagram,
         has_workouts=has_workouts,
+        has_imports=has_imports,
+        has_email=has_email,
+        has_phone=has_phone,
+        has_onboarding=has_onboarding,
     )
     users.sort(
         key=lambda user: _sort_value(user, sort),

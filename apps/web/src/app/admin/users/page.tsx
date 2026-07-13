@@ -440,6 +440,86 @@ async function readApiError(res: Response): Promise<string> {
   return typeof body.detail === "string" ? body.detail : `HTTP ${res.status}`;
 }
 
+type SubscriptionStatusFilter =
+  | "active"
+  | "trialing"
+  | "cancelled"
+  | "expired"
+  | "creator_pass"
+  | "free_access"
+  | "unknown";
+
+type TriFilter = "any" | "yes" | "no";
+
+interface ListFilters {
+  subscriptions: SubscriptionStatusFilter[];
+  instagram: TriFilter;
+  workouts: TriFilter;
+  imports: TriFilter;
+  email: TriFilter;
+  phone: TriFilter;
+  onboarding: TriFilter;
+}
+
+const DEFAULT_LIST_FILTERS: ListFilters = {
+  subscriptions: [],
+  instagram: "any",
+  workouts: "any",
+  imports: "any",
+  email: "any",
+  phone: "any",
+  onboarding: "any",
+};
+
+const SUBSCRIPTION_FILTER_OPTIONS: { id: SubscriptionStatusFilter; label: string }[] = [
+  { id: "active", label: "Active" },
+  { id: "trialing", label: "Trialing" },
+  { id: "cancelled", label: "Cancelled" },
+  { id: "expired", label: "Expired" },
+  { id: "creator_pass", label: "Creator pass" },
+  { id: "free_access", label: "Free access" },
+  { id: "unknown", label: "Unknown" },
+];
+
+const TRI_FILTER_OPTIONS: { key: keyof Omit<ListFilters, "subscriptions">; label: string }[] = [
+  { key: "instagram", label: "Instagram" },
+  { key: "workouts", label: "Workouts" },
+  { key: "imports", label: "Imports" },
+  { key: "email", label: "Email" },
+  { key: "phone", label: "Phone" },
+  { key: "onboarding", label: "Onboarded" },
+];
+
+function triFilterToParam(value: TriFilter): boolean | undefined {
+  if (value === "yes") return true;
+  if (value === "no") return false;
+  return undefined;
+}
+
+function appendTriFilter(params: URLSearchParams, key: string, value: TriFilter) {
+  const parsed = triFilterToParam(value);
+  if (parsed !== undefined) params.set(key, String(parsed));
+}
+
+function appendListFilters(params: URLSearchParams, filters: ListFilters) {
+  if (filters.subscriptions.length > 0) {
+    params.set("subscription_status", filters.subscriptions.join(","));
+  }
+  appendTriFilter(params, "has_instagram", filters.instagram);
+  appendTriFilter(params, "has_workouts", filters.workouts);
+  appendTriFilter(params, "has_imports", filters.imports);
+  appendTriFilter(params, "has_email", filters.email);
+  appendTriFilter(params, "has_phone", filters.phone);
+  appendTriFilter(params, "has_onboarding", filters.onboarding);
+}
+
+function listFiltersActive(filters: ListFilters): boolean {
+  return (
+    filters.subscriptions.length > 0 ||
+    TRI_FILTER_OPTIONS.some(({ key }) => filters[key] !== "any")
+  );
+}
+
 // ── Page ─────────────────────────────────────────────────────────────────
 
 type UserFilter = "all" | "top";
@@ -450,6 +530,7 @@ export default function AdminUsersPage() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [filter, setFilter] = useState<UserFilter>("all");
+  const [listFilters, setListFilters] = useState<ListFilters>(DEFAULT_LIST_FILTERS);
   const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(true);
   const [needsLogin, setNeedsLogin] = useState(false);
@@ -481,6 +562,7 @@ export default function AdminUsersPage() {
         direction,
       });
       if (debouncedSearch) params.set("search", debouncedSearch);
+      appendListFilters(params, listFilters);
 
       const res = await fetch(`${ADMIN_USERS_API}?${params}`, {
         cache: "no-store",
@@ -505,7 +587,7 @@ export default function AdminUsersPage() {
     } finally {
       setLoading(false);
     }
-  }, [debouncedSearch, direction, page, sort]);
+  }, [debouncedSearch, direction, listFilters, page, sort]);
 
   useEffect(() => {
     void fetchUsers();
@@ -513,7 +595,7 @@ export default function AdminUsersPage() {
 
   useEffect(() => {
     setPage(0);
-  }, [debouncedSearch, filter]);
+  }, [debouncedSearch, filter, listFilters]);
 
   const fetchDetail = useCallback(async (userId: string, options?: { silent?: boolean }) => {
     const silent = options?.silent ?? false;
@@ -628,17 +710,78 @@ export default function AdminUsersPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <FilterChip
             active={filter === "all"}
             onClick={() => setFilter("all")}
-            label="All users"
+            label="Recent signups"
           />
           <FilterChip
             active={filter === "top"}
             onClick={() => setFilter("top")}
-            label="Top users"
+            label="Top by workouts"
           />
+          {listFiltersActive(listFilters) ? (
+            <button
+              type="button"
+              onClick={() => setListFilters(DEFAULT_LIST_FILTERS)}
+              className="rounded-full border border-border-soft px-3 py-1.5 text-sm text-text-muted transition hover:text-text-primary"
+            >
+              Clear filters
+            </button>
+          ) : null}
+        </div>
+
+        <div className="space-y-3 rounded-lg border border-border-soft bg-surface-muted/40 p-4">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-text-muted">
+              Subscription
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {SUBSCRIPTION_FILTER_OPTIONS.map((option) => {
+                const active = listFilters.subscriptions.includes(option.id);
+                return (
+                  <FilterChip
+                    key={option.id}
+                    active={active}
+                    onClick={() =>
+                      setListFilters((current) => ({
+                        ...current,
+                        subscriptions: active
+                          ? current.subscriptions.filter((status) => status !== option.id)
+                          : [...current.subscriptions, option.id],
+                      }))
+                    }
+                    label={option.label}
+                  />
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-text-muted">
+              Has
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {TRI_FILTER_OPTIONS.map((option) => (
+                <TriFilterChip
+                  key={option.key}
+                  label={option.label}
+                  value={listFilters[option.key]}
+                  onChange={(value) =>
+                    setListFilters((current) => ({
+                      ...current,
+                      [option.key]: value,
+                    }))
+                  }
+                />
+              ))}
+            </div>
+            <p className="mt-2 text-xs text-text-muted">
+              Click a field chip to cycle: any → yes → no. Filters work together with search.
+            </p>
+          </div>
         </div>
       </div>
 
@@ -842,6 +985,36 @@ function FilterChip({
       }`}
     >
       {label}
+    </button>
+  );
+}
+
+function TriFilterChip({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: TriFilter;
+  onChange: (value: TriFilter) => void;
+}) {
+  const next: Record<TriFilter, TriFilter> = { any: "yes", yes: "no", no: "any" };
+  const suffix = value === "yes" ? " ✓" : value === "no" ? " ✗" : "";
+  const activeClass =
+    value === "yes"
+      ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+      : value === "no"
+        ? "border-red-500/40 bg-red-500/15 text-red-300"
+        : "border-border-soft bg-surface-muted text-text-secondary hover:text-text-primary";
+
+  return (
+    <button
+      type="button"
+      onClick={() => onChange(next[value])}
+      className={`rounded-full border px-4 py-1.5 text-sm font-semibold transition ${activeClass}`}
+    >
+      {label}
+      {suffix}
     </button>
   );
 }

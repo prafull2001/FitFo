@@ -486,3 +486,83 @@ def test_get_user_detail_engagement_intel_flags_one_and_done(monkeypatch: Any) -
     assert intel["counts"]["failed_imports"] == 1
     assert intel["counts"]["scheduled_workouts"] == 1
     assert any("failed" in line.lower() for line in intel["why_not_using"])
+
+
+def test_list_users_search_combined_with_subscription_filter(monkeypatch: Any) -> None:
+    _enable_admin(monkeypatch)
+    client = TestClient(app)
+
+    response = client.get(
+        "/admin/users?search=alice&subscription_status=active",
+        headers={"X-Admin-Token": "test-admin-token"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 1
+    assert body["users"][0]["profile"]["id"] == "user-a"
+
+
+def test_list_users_has_imports_and_onboarding_filters(monkeypatch: Any) -> None:
+    _enable_admin(monkeypatch)
+    client = TestClient(app)
+
+    imports = client.get(
+        "/admin/users?has_imports=true",
+        headers={"X-Admin-Token": "test-admin-token"},
+    )
+    assert imports.status_code == 200
+    assert imports.json()["total"] == 2
+    assert {item["profile"]["id"] for item in imports.json()["users"]} == {
+        "user-a",
+        "user-c",
+    }
+
+    onboarded = client.get(
+        "/admin/users?has_onboarding=true",
+        headers={"X-Admin-Token": "test-admin-token"},
+    )
+    assert onboarded.status_code == 200
+    assert onboarded.json()["total"] == 1
+    assert onboarded.json()["users"][0]["profile"]["id"] == "user-a"
+
+
+def test_apply_filters_helpers() -> None:
+    users = [
+        {
+            "profile": {
+                "id": "1",
+                "email": "alice@example.com",
+                "phone": "+15555550100",
+                "instagram_handle": "alice",
+            },
+            "subscription": {"status": "active"},
+            "revenuecat": None,
+            "onboarding": {"completed_at": "2026-01-01T00:00:00Z"},
+            "activity": {"workout_count": 2, "import_count": 1},
+        },
+        {
+            "profile": {
+                "id": "2",
+                "email": "",
+                "phone": "",
+                "instagram_handle": None,
+            },
+            "subscription": None,
+            "revenuecat": {"subscription_status": "unknown"},
+            "onboarding": None,
+            "activity": {"workout_count": 0, "import_count": 0},
+        },
+    ]
+
+    filtered = admin_users._apply_filters(
+        users,
+        subscription_status="active",
+        has_instagram=True,
+        has_workouts=True,
+        has_imports=True,
+        has_email=True,
+        has_phone=True,
+        has_onboarding=True,
+    )
+    assert [user["profile"]["id"] for user in filtered] == ["1"]
