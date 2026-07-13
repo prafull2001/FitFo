@@ -17,8 +17,10 @@ import {
 import {
   createCoachingReferralLink,
   fetchCoachingReferralDashboard,
+  fetchPublicCoaches,
   type CoachingReferralDashboard,
   type CoachingReferralLink,
+  type PublicCoachListItem,
 } from "@/lib/coachingApi";
 import {
   ReferralArrDonut,
@@ -93,7 +95,13 @@ function StatCard({
   );
 }
 
-function LinkRow({ link }: { link: CoachingReferralLink }) {
+function LinkRow({
+  link,
+  cutLabel = "Your 70%",
+}: {
+  link: CoachingReferralLink;
+  cutLabel?: string;
+}) {
   const [copied, setCopied] = useState(false);
   const stats = link.stats;
 
@@ -157,7 +165,7 @@ function LinkRow({ link }: { link: CoachingReferralLink }) {
             </p>
           </div>
           <div className="rounded-xl border border-primary/25 bg-primary/10 px-3 py-2.5 text-center">
-            <p className="text-[10px] font-medium uppercase tracking-wide text-primary/80">Your 70%</p>
+            <p className="text-[10px] font-medium uppercase tracking-wide text-primary/80">{cutLabel}</p>
             <p className="mt-1 text-lg font-bold tabular-nums text-primary">
               {formatMoney(stats?.your_cut_cents ?? 0)}
             </p>
@@ -165,6 +173,130 @@ function LinkRow({ link }: { link: CoachingReferralLink }) {
         </div>
       </div>
     </article>
+  );
+}
+function PartnerLinkRow({ link }: { link: CoachingReferralLink }) {
+  const [copied, setCopied] = useState(false);
+  const stats = link.stats;
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(link.url);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      window.prompt("Copy link:", link.url);
+    }
+  };
+
+  return (
+    <article className="rounded-2xl border border-border-soft bg-surface p-5">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-text-primary">
+            <Users size={16} className="shrink-0 text-primary" />
+            <span className="truncate">{link.creator_name}</span>
+            <span className="rounded-full border border-border-soft bg-surface-muted px-2 py-0.5 text-[11px] font-medium text-text-muted">
+              Creator
+            </span>
+          </div>
+          <p className="mt-1 text-sm text-text-muted">
+            {link.label} · <span className="font-mono text-text-secondary">{link.code}</span>
+          </p>
+          {link.creator_email ? (
+            <p className="mt-1 text-xs text-text-muted">{link.creator_email}</p>
+          ) : null}
+          <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="min-w-0 flex-1 truncate rounded-xl border border-border-soft bg-surface-muted px-3 py-2 text-sm text-text-secondary">
+              {link.url}
+            </div>
+            <button
+              type="button"
+              onClick={copy}
+              className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-border-soft px-4 text-sm font-semibold text-text-primary transition hover:border-primary/40 hover:text-primary"
+            >
+              {copied ? <Check size={15} /> : <Copy size={15} />}
+              {copied ? "Copied" : "Copy link"}
+            </button>
+          </div>
+        </div>
+
+        <div className="grid shrink-0 grid-cols-2 gap-3 sm:grid-cols-3 lg:w-[420px] lg:grid-cols-5">
+          <div className="rounded-xl bg-surface-muted px-3 py-2.5 text-center">
+            <p className="text-[10px] font-medium uppercase tracking-wide text-text-muted">Clicks</p>
+            <p className="mt-1 text-lg font-semibold tabular-nums">{stats?.clicks ?? 0}</p>
+          </div>
+          <div className="rounded-xl bg-surface-muted px-3 py-2.5 text-center">
+            <p className="text-[10px] font-medium uppercase tracking-wide text-text-muted">Signups</p>
+            <p className="mt-1 text-lg font-semibold tabular-nums">{stats?.signups ?? 0}</p>
+          </div>
+          <div className="rounded-xl bg-surface-muted px-3 py-2.5 text-center">
+            <p className="text-[10px] font-medium uppercase tracking-wide text-text-muted">Payments</p>
+            <p className="mt-1 text-lg font-semibold tabular-nums">{stats?.payments ?? 0}</p>
+          </div>
+          <div className="rounded-xl bg-surface-muted px-3 py-2.5 text-center">
+            <p className="text-[10px] font-medium uppercase tracking-wide text-text-muted">ARR</p>
+            <p className="mt-1 text-lg font-semibold tabular-nums">
+              {formatMoney(stats?.arr_cents ?? 0)}
+            </p>
+          </div>
+          <div className="rounded-xl bg-surface-muted px-3 py-2.5 text-center">
+            <p className="text-[10px] font-medium uppercase tracking-wide text-text-muted">Creator 70%</p>
+            <p className="mt-1 text-lg font-semibold tabular-nums">
+              {formatMoney(stats?.your_cut_cents ?? 0)}
+            </p>
+          </div>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function TotalsGrid({
+  totals,
+  accentCut = true,
+  showCut = true,
+}: {
+  totals: CoachingReferralDashboard["totals"];
+  accentCut?: boolean;
+  showCut?: boolean;
+}) {
+  return (
+    <div className={`mb-8 grid gap-4 sm:grid-cols-2 ${showCut ? "lg:grid-cols-3 xl:grid-cols-6" : "lg:grid-cols-2 xl:grid-cols-5"}`}>
+      <StatCard
+        label="Link clicks"
+        value={String(totals.clicks)}
+        sub="Storefront visits with ?ref="
+      />
+      <StatCard
+        label="Payments"
+        value={String(totals.payments)}
+        sub={formatMoney(totals.payment_volume_cents) + " collected"}
+      />
+      {showCut ? (
+        <StatCard
+          label={accentCut ? "Your annual cut (70%)" : "Creator earnings (70%)"}
+          value={formatMoney(totals.your_cut_cents)}
+          sub={accentCut ? "What these posts pay you per year" : "Paid to the link creator"}
+          accent={accentCut}
+        />
+      ) : null}
+      <StatCard
+        label="Total ARR driven"
+        value={formatMoney(totals.arr_cents)}
+        sub="Annual recurring revenue from these links"
+      />
+      <StatCard
+        label="Active subscribers"
+        value={String(totals.active_subscribers)}
+        sub={`${totals.signups} signups · ${totals.link_count} links`}
+      />
+      <StatCard
+        label="Monthly recurring"
+        value={formatMoney(totals.mrr_cents)}
+        sub="MRR from attributed subscribers"
+      />
+    </div>
   );
 }
 
@@ -191,8 +323,10 @@ export function ReferralDashboard({
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [createdLink, setCreatedLink] = useState<CoachingReferralLink | null>(null);
+  const [coaches, setCoaches] = useState<PublicCoachListItem[]>([]);
+  const [coachesLoading, setCoachesLoading] = useState(false);
 
-  const loadDashboard = useCallback(async (creatorEmail: string) => {
+  const loadCreatorDashboard = useCallback(async (creatorEmail: string) => {
     const trimmed = creatorEmail.trim().toLowerCase();
     if (!trimmed || !trimmed.includes("@")) {
       setError("Enter your email to see your links and earnings.");
@@ -201,7 +335,7 @@ export function ReferralDashboard({
     setLoading(true);
     setError(null);
     try {
-      const data = await fetchCoachingReferralDashboard(trimmed);
+      const data = await fetchCoachingReferralDashboard({ creatorEmail: trimmed });
       setDashboard(data);
       try {
         window.localStorage.setItem("fitfo.coaching_referral_email", trimmed);
@@ -216,14 +350,59 @@ export function ReferralDashboard({
     }
   }, []);
 
+  const loadCoachDashboard = useCallback(async (handle: string, viewerEmail: string) => {
+    const trimmedHandle = handle.trim().toLowerCase();
+    const trimmedEmail = viewerEmail.trim().toLowerCase();
+    if (!trimmedHandle) {
+      setError("Coach page not found.");
+      return;
+    }
+    if (!trimmedEmail || !trimmedEmail.includes("@")) {
+      setError("Sign in to view referral stats for your coaching page.");
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await fetchCoachingReferralDashboard({
+        coachHandle: trimmedHandle,
+        viewerEmail: trimmedEmail,
+      });
+      setDashboard(data);
+    } catch (e) {
+      setDashboard(null);
+      setError(e instanceof Error ? e.message : "Could not load dashboard.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setCoachesLoading(true);
+    void fetchPublicCoaches()
+      .then((rows) => {
+        if (!cancelled) setCoaches(rows.filter((c) => c.handle));
+      })
+      .catch(() => {
+        if (!cancelled) setCoaches([]);
+      })
+      .finally(() => {
+        if (!cancelled) setCoachesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   useEffect(() => {
     if (embedded) {
       setCoachHandle(defaultCoachHandle);
       setCreatorName(defaultCreatorName);
-      if (defaultCreatorEmail) {
+      if (defaultCreatorEmail && defaultCoachHandle) {
         setEmail(defaultCreatorEmail);
         setCreateEmail(defaultCreatorEmail);
-        void loadDashboard(defaultCreatorEmail);
+        void loadCoachDashboard(defaultCoachHandle, defaultCreatorEmail);
       }
       return;
     }
@@ -232,7 +411,7 @@ export function ReferralDashboard({
       if (saved) {
         setEmail(saved);
         setCreateEmail(saved);
-        void loadDashboard(saved);
+        void loadCreatorDashboard(saved);
       }
     } catch {
       /* ignore */
@@ -242,8 +421,24 @@ export function ReferralDashboard({
     defaultCoachHandle,
     defaultCreatorName,
     defaultCreatorEmail,
-    loadDashboard,
+    loadCoachDashboard,
+    loadCreatorDashboard,
   ]);
+
+  const coachOptions = useMemo(() => {
+    return [...coaches].sort((a, b) => {
+      const left = (a.brand_name || a.name || a.handle || "").toLowerCase();
+      const right = (b.brand_name || b.name || b.handle || "").toLowerCase();
+      return left.localeCompare(right);
+    });
+  }, [coaches]);
+
+  const selectedCoachLabel = useMemo(() => {
+    const match = coachOptions.find((c) => c.handle === coachHandle);
+    if (!match) return coachHandle ? `@${coachHandle}` : "Select a coach page";
+    const name = match.brand_name || match.name || match.handle;
+    return `${name} (@${match.handle})`;
+  }, [coachHandle, coachOptions]);
 
   const exampleEarnings = useMemo(() => {
     const subs = 15;
@@ -270,8 +465,10 @@ export function ReferralDashboard({
       setCreatedLink(link);
       setLabel("");
       const lookupEmail = (createEmail || email).trim().toLowerCase();
-      if (lookupEmail) {
-        await loadDashboard(lookupEmail);
+      if (embedded && defaultCoachHandle && lookupEmail) {
+        await loadCoachDashboard(defaultCoachHandle, lookupEmail);
+      } else if (lookupEmail) {
+        await loadCreatorDashboard(lookupEmail);
       }
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : "Could not create link.");
@@ -281,6 +478,10 @@ export function ReferralDashboard({
   };
 
   const totals = dashboard?.totals;
+  const ownTotals = dashboard?.own_totals;
+  const partnerTotals = dashboard?.partner_totals;
+  const isCoachView = dashboard?.view === "coach";
+  const coachHandleLocked = embedded && Boolean(defaultCoachHandle);
 
   return (
     <div className={embedded ? "w-full" : "mx-auto w-full max-w-5xl px-4 py-10 sm:px-6"}>
@@ -298,20 +499,25 @@ export function ReferralDashboard({
               : "mt-4 text-3xl font-bold tracking-tight text-text-primary sm:text-4xl"
           }
         >
-          Track what each post earns you
+          {embedded ? "Referral performance for your page" : "Track what each post earns you"}
         </h1>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-text-muted">
-          Create a link for every video or story you post. When someone joins through it,
-          you see the ARR it brought in — and{" "}
-          <span className="font-semibold text-text-primary">your 70% cut</span> in real time.
-          {!embedded ? (
+          {embedded ? (
             <>
-              {" "}
+              See links you created and referrals from other creators promoting{" "}
+              <span className="font-semibold text-text-primary">@{defaultCoachHandle || coachHandle}</span>.
+              Your own links earn you 70%; creator links show what they drove to your coaching page.
+            </>
+          ) : (
+            <>
+              Create a link for every video or story you post. When someone joins through it,
+              you see the ARR it brought in — and{" "}
+              <span className="font-semibold text-text-primary">your 70% cut</span> in real time.
               Fifteen signups at $100/mo is{" "}
               <span className="font-semibold text-primary">{formatMoney(exampleEarnings.cut)}/yr</span>{" "}
               in your pocket.
             </>
-          ) : null}
+          )}
         </p>
       </header>
 
@@ -346,17 +552,31 @@ export function ReferralDashboard({
             />
           </label>
           <label className="block">
-            <span className="text-xs font-medium text-text-muted">Coach page handle</span>
-            <input
+            <span className="text-xs font-medium text-text-muted">Coach page</span>
+            <select
               value={coachHandle}
               onChange={(e) => setCoachHandle(e.target.value)}
-              placeholder="jacob"
               required
-              readOnly={embedded && Boolean(defaultCoachHandle)}
-              className={`mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-sm text-text-primary outline-none focus:border-primary/50 ${
-                embedded && defaultCoachHandle ? "opacity-80" : ""
+              disabled={coachHandleLocked || coachesLoading || coachOptions.length === 0}
+              className={`mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-sm text-text-primary outline-none focus:border-primary/50 disabled:opacity-70 ${
+                coachHandleLocked ? "cursor-default" : ""
               }`}
-            />
+            >
+              {!coachHandle ? (
+                <option value="">
+                  {coachesLoading ? "Loading coaches…" : "Select a coach page"}
+                </option>
+              ) : null}
+              {coachHandle &&
+              !coachOptions.some((c) => c.handle === coachHandle) ? (
+                <option value={coachHandle}>{selectedCoachLabel}</option>
+              ) : null}
+              {coachOptions.map((coach) => (
+                <option key={coach.id} value={coach.handle ?? ""}>
+                  {(coach.brand_name || coach.name || coach.handle) ?? "Coach"} (@{coach.handle})
+                </option>
+              ))}
+            </select>
           </label>
           <label className="block sm:col-span-2">
             <span className="text-xs font-medium text-text-muted">Your email (to view stats later)</span>
@@ -408,7 +628,7 @@ export function ReferralDashboard({
             </label>
             <button
               type="button"
-              onClick={() => void loadDashboard(email)}
+              onClick={() => void loadCreatorDashboard(email)}
               disabled={loading}
               className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-border-soft px-5 text-sm font-semibold text-text-primary transition hover:border-primary/40 hover:text-primary disabled:opacity-60"
             >
@@ -426,42 +646,9 @@ export function ReferralDashboard({
         <>
           <div className="mb-4 flex items-center gap-2 text-sm font-semibold text-text-primary">
             <DollarSign size={16} className="text-primary" />
-            Performance overview
+            {isCoachView ? "All referrals to your page" : "Performance overview"}
           </div>
-          <div className="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-            <StatCard
-              label="Link clicks"
-              value={String(totals.clicks)}
-              sub="Storefront visits with your ?ref="
-              accent={false}
-            />
-            <StatCard
-              label="Payments"
-              value={String(totals.payments)}
-              sub={formatMoney(totals.payment_volume_cents) + " collected"}
-            />
-            <StatCard
-              label="Your annual cut (70%)"
-              value={formatMoney(totals.your_cut_cents)}
-              sub="What these posts pay you per year"
-              accent
-            />
-            <StatCard
-              label="Total ARR driven"
-              value={formatMoney(totals.arr_cents)}
-              sub="Annual recurring revenue from your links"
-            />
-            <StatCard
-              label="Active subscribers"
-              value={String(totals.active_subscribers)}
-              sub={`${totals.signups} signups · ${totals.link_count} links`}
-            />
-            <StatCard
-              label="Monthly recurring"
-              value={formatMoney(totals.mrr_cents)}
-              sub="MRR from attributed subscribers"
-            />
-          </div>
+          <TotalsGrid totals={totals} accentCut={!isCoachView} showCut={!isCoachView} />
 
           {dashboard?.funnel && dashboard.timeseries ? (
             <div className="mb-8 grid gap-4 xl:grid-cols-2">
@@ -476,26 +663,83 @@ export function ReferralDashboard({
             </div>
           ) : null}
 
-          {dashboard?.links.length ? (
-            <div className="mb-8 grid gap-4 xl:grid-cols-2">
-              <ReferralLinkPerformanceChart links={dashboard.links} />
-              <ReferralArrDonut links={dashboard.links} />
-            </div>
-          ) : null}
+          {isCoachView ? (
+            <>
+              <section className="mb-10 rounded-2xl border border-primary/20 bg-primary/5 p-6">
+                <div className="mb-4 flex items-center gap-2 text-sm font-semibold text-text-primary">
+                  <Video size={16} className="text-primary" />
+                  Your referral links
+                </div>
+                <p className="mb-5 text-sm text-text-muted">
+                  Links you created to promote your coaching page. You keep 70% of the ARR they drive.
+                </p>
+                {ownTotals ? <TotalsGrid totals={ownTotals} accentCut /> : null}
 
-          <div className="mb-4 flex items-center gap-2 text-sm font-semibold text-text-primary">
-            <Users size={16} className="text-primary" />
-            Per-post breakdown
-          </div>
-          <div className="space-y-4">
-            {dashboard?.links.length ? (
-              dashboard.links.map((link) => <LinkRow key={link.id} link={link} />)
-            ) : (
-              <p className="rounded-2xl border border-dashed border-border-soft p-8 text-center text-sm text-text-muted">
-                No links yet for this email. Create one above and share it in your next post.
-              </p>
-            )}
-          </div>
+                {dashboard.links.length ? (
+                  <div className="mb-6 grid gap-4 xl:grid-cols-2">
+                    <ReferralLinkPerformanceChart links={dashboard.links} />
+                    <ReferralArrDonut links={dashboard.links} />
+                  </div>
+                ) : null}
+
+                <div className="space-y-4">
+                  {dashboard.links.length ? (
+                    dashboard.links.map((link) => <LinkRow key={link.id} link={link} />)
+                  ) : (
+                    <p className="rounded-2xl border border-dashed border-border-soft bg-surface p-8 text-center text-sm text-text-muted">
+                      You haven&apos;t created any referral links yet. Make one above to track your own posts.
+                    </p>
+                  )}
+                </div>
+              </section>
+
+              <section className="mb-4 rounded-2xl border border-border-soft bg-surface p-6">
+                <div className="mb-4 flex items-center gap-2 text-sm font-semibold text-text-primary">
+                  <Users size={16} className="text-primary" />
+                  Other creators promoting your page
+                </div>
+                <p className="mb-5 text-sm text-text-muted">
+                  Referral links other people made pointing to your coaching storefront. Earnings go to them — you see the traffic and revenue they drove.
+                </p>
+                {partnerTotals ? <TotalsGrid totals={partnerTotals} accentCut={false} /> : null}
+
+                <div className="space-y-4">
+                  {dashboard.partner_links?.length ? (
+                    dashboard.partner_links.map((link) => (
+                      <PartnerLinkRow key={link.id} link={link} />
+                    ))
+                  ) : (
+                    <p className="rounded-2xl border border-dashed border-border-soft bg-surface-muted p-8 text-center text-sm text-text-muted">
+                      No creator referrals to your page yet. When partners share links to @{dashboard.coach_handle}, they&apos;ll show up here.
+                    </p>
+                  )}
+                </div>
+              </section>
+            </>
+          ) : (
+            <>
+              {dashboard?.links.length ? (
+                <div className="mb-8 grid gap-4 xl:grid-cols-2">
+                  <ReferralLinkPerformanceChart links={dashboard.links} />
+                  <ReferralArrDonut links={dashboard.links} />
+                </div>
+              ) : null}
+
+              <div className="mb-4 flex items-center gap-2 text-sm font-semibold text-text-primary">
+                <Users size={16} className="text-primary" />
+                Per-post breakdown
+              </div>
+              <div className="space-y-4">
+                {dashboard?.links.length ? (
+                  dashboard.links.map((link) => <LinkRow key={link.id} link={link} />)
+                ) : (
+                  <p className="rounded-2xl border border-dashed border-border-soft p-8 text-center text-sm text-text-muted">
+                    No links yet for this email. Create one above and share it in your next post.
+                  </p>
+                )}
+              </div>
+            </>
+          )}
         </>
       ) : null}
     </div>

@@ -223,3 +223,64 @@ def test_stats_include_clicks_and_payments(mock_supa, _price) -> None:
     assert stats["clicks"] == 2
     assert stats["payments"] == 1
     assert stats["payment_volume_cents"] == 12_000
+
+
+@patch("app.services.coaching_referral.default_coaching_price_cents", return_value=10_000)
+@patch("app.services.coaching_referral.get_coaching_supabase")
+def test_coach_dashboard_splits_own_and_partner_links(mock_supa, _price) -> None:
+    mock_supa.return_value = _mock_supa(
+        links=[
+            {
+                "id": "link-own",
+                "code": "OWN12345",
+                "label": "My reel",
+                "creator_name": "Coach",
+                "creator_email": "coach@fitfo.app",
+                "coach_id": "coach-1",
+                "coach_handle": "coach",
+                "created_at": "2026-01-01T00:00:00Z",
+            },
+            {
+                "id": "link-partner",
+                "code": "PRT12345",
+                "label": "Partner reel",
+                "creator_name": "Partner",
+                "creator_email": "partner@fitfo.app",
+                "coach_id": "coach-1",
+                "coach_handle": "coach",
+                "created_at": "2026-01-02T00:00:00Z",
+            },
+        ],
+        entitlements=[
+            {
+                "id": "ent-1",
+                "referral_link_id": "link-own",
+                "status": "active",
+                "offer_id": None,
+                "coach_id": "coach-1",
+            },
+            {
+                "id": "ent-2",
+                "referral_link_id": "link-partner",
+                "status": "active",
+                "offer_id": None,
+                "coach_id": "coach-1",
+            },
+        ],
+    )
+
+    dashboard = coaching_referral.get_coach_referral_dashboard(
+        coach_handle="coach",
+        viewer_email="coach@fitfo.app",
+    )
+
+    assert dashboard["view"] == "coach"
+    assert dashboard["coach_handle"] == "coach"
+    assert len(dashboard["links"]) == 1
+    assert dashboard["links"][0]["code"] == "OWN12345"
+    assert len(dashboard["partner_links"]) == 1
+    assert dashboard["partner_links"][0]["code"] == "PRT12345"
+    assert dashboard["own_totals"]["link_count"] == 1
+    assert dashboard["partner_totals"]["link_count"] == 1
+    assert dashboard["totals"]["link_count"] == 2
+    assert dashboard["totals"]["active_subscribers"] == 2

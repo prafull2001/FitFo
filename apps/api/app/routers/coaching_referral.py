@@ -40,13 +40,22 @@ class ReferralClickRequest(BaseModel):
 
 
 class ReferralDashboardResponse(BaseModel):
-    creator_email: str
+    view: str = "creator"
+    creator_email: Optional[str] = None
+    coach_handle: Optional[str] = None
+    viewer_email: Optional[str] = None
     share_bps: int
     share_percent: float
     totals: Dict[str, Any]
+    own_totals: Optional[Dict[str, Any]] = None
+    partner_totals: Optional[Dict[str, Any]] = None
     funnel: Dict[str, Any]
+    own_funnel: Optional[Dict[str, Any]] = None
+    partner_funnel: Optional[Dict[str, Any]] = None
     timeseries: Dict[str, Any]
+    own_timeseries: Optional[Dict[str, Any]] = None
     links: List[Dict[str, Any]]
+    partner_links: Optional[List[Dict[str, Any]]] = None
 
 
 def _referral_http_error(exc: coaching_referral.ReferralLinkError) -> HTTPException:
@@ -112,10 +121,21 @@ def record_referral_click(body: ReferralClickRequest) -> Dict[str, Any]:
 
 @router.get("/referrals/dashboard", response_model=ReferralDashboardResponse)
 def referral_dashboard(
-    creator_email: str = Query(..., min_length=3, max_length=320),
+    creator_email: Optional[str] = Query(default=None, min_length=3, max_length=320),
+    coach_handle: Optional[str] = Query(default=None, min_length=1, max_length=64),
+    viewer_email: Optional[str] = Query(default=None, min_length=3, max_length=320),
 ) -> Dict[str, Any]:
-    """Dashboard summary: total ARR, your 70% cut, and per-link breakdown."""
+    """Dashboard summary: creator earnings or coach storefront referral breakdown."""
     try:
+        if coach_handle:
+            if not viewer_email:
+                raise coaching_referral.ReferralLinkError("creator_email_required")
+            return coaching_referral.get_coach_referral_dashboard(
+                coach_handle=coach_handle,
+                viewer_email=viewer_email,
+            )
+        if not creator_email:
+            raise coaching_referral.ReferralLinkError("creator_email_required")
         return coaching_referral.get_referral_dashboard(creator_email=creator_email)
     except coaching_referral.ReferralLinkError as exc:
         raise _referral_http_error(exc) from exc

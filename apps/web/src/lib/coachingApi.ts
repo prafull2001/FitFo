@@ -720,13 +720,22 @@ export interface CoachingReferralLink {
 }
 
 export interface CoachingReferralDashboard {
-  creator_email: string;
+  view: "creator" | "coach";
+  creator_email?: string | null;
+  coach_handle?: string | null;
+  viewer_email?: string | null;
   share_bps: number;
   share_percent: number;
   totals: CoachingReferralStats & { link_count: number };
+  own_totals?: (CoachingReferralStats & { link_count: number }) | null;
+  partner_totals?: (CoachingReferralStats & { link_count: number }) | null;
   funnel: CoachingReferralFunnel;
+  own_funnel?: CoachingReferralFunnel | null;
+  partner_funnel?: CoachingReferralFunnel | null;
   timeseries: CoachingReferralTimeseries;
+  own_timeseries?: CoachingReferralTimeseries | null;
   links: CoachingReferralLink[];
+  partner_links?: CoachingReferralLink[] | null;
 }
 
 export async function createCoachingReferralLink(input: {
@@ -742,9 +751,17 @@ export async function createCoachingReferralLink(input: {
 }
 
 export async function fetchCoachingReferralDashboard(
-  creatorEmail: string,
+  input:
+    | { creatorEmail: string }
+    | { coachHandle: string; viewerEmail: string },
 ): Promise<CoachingReferralDashboard> {
-  const q = new URLSearchParams({ creator_email: creatorEmail.trim().toLowerCase() });
+  const q = new URLSearchParams();
+  if ("creatorEmail" in input) {
+    q.set("creator_email", input.creatorEmail.trim().toLowerCase());
+  } else {
+    q.set("coach_handle", input.coachHandle.trim().toLowerCase());
+    q.set("viewer_email", input.viewerEmail.trim().toLowerCase());
+  }
   return request<CoachingReferralDashboard>(`/referrals/dashboard?${q.toString()}`);
 }
 

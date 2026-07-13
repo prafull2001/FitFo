@@ -489,6 +489,7 @@ def _stats_for_links(links: List[Mapping[str, Any]]) -> Dict[str, Dict[str, Any]
 def list_referral_links(
     *,
     creator_email: Optional[str] = None,
+    coach_handle: Optional[str] = None,
     code: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     supa = get_coaching_supabase()
@@ -499,6 +500,11 @@ def list_referral_links(
         q = q.eq("code", _normalize_code(code))
     elif creator_email:
         q = q.eq("creator_email", creator_email.strip().lower())
+    elif coach_handle:
+        clean_handle = coach_handle.strip().lower().lstrip("@")
+        if not clean_handle:
+            return []
+        q = q.eq("coach_handle", clean_handle)
     else:
         return []
 
@@ -507,17 +513,7 @@ def list_referral_links(
     return [_link_payload(row, stats=stats.get(str(row["id"]))) for row in rows]
 
 
-def get_referral_dashboard(
-    *,
-    creator_email: Optional[str] = None,
-) -> Dict[str, Any]:
-    """Aggregate dashboard for a creator's referral links."""
-    email = (creator_email or "").strip().lower()
-    if not email:
-        raise ReferralLinkError("creator_email_required")
-
-    links = list_referral_links(creator_email=email)
-    link_ids = [str(link["id"]) for link in links]
+def _sum_link_totals(links: List[Dict[str, Any]]) -> Dict[str, Any]:
     totals = {
         **_empty_link_stats(),
         "link_count": len(links),
@@ -532,30 +528,96 @@ def get_referral_dashboard(
         totals["mrr_cents"] += int(stats.get("mrr_cents") or 0)
         totals["arr_cents"] += int(stats.get("arr_cents") or 0)
         totals["your_cut_cents"] += int(stats.get("your_cut_cents") or 0)
+    return totals
 
-    timeseries = _timeseries_for_links(link_ids)
-    funnel = {
-        "clicks": totals["clicks"],
-        "signups": totals["signups"],
-        "payments": totals["payments"],
-        "click_to_signup_pct": round(
-            (totals["signups"] / totals["clicks"] * 100) if totals["clicks"] else 0.0,
-            1,
-        ),
-        "signup_to_payment_pct": round(
-            (totals["payments"] / totals["signups"] * 100) if totals["signups"] else 0.0,
-            1,
-        ),
+
+def _funnel_from_totals(totals: Mapping[str, Any]) -> Dict[str, Any]:
+    clicks = int(totals.get("clicks") or 0)
+    signups = int(totals.get("signups") or 0)
+    payments = int(totals.get("payments") or 0)
+    return {
+        "clicks": clicks,
+        "signups": signups,
+        "payments": payments,
+        "click_to_signup_pct": round((signups / clicks * 100) if clicks else 0.0, 1),
+        "signup_to_payment_pct": round((payments / signups * 100) if signups else 0.0, 1),
     }
 
+
+def get_referral_dashboard(
+    *,
+    creator_email: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Aggregate dashboard for a creator's referral links."""
+    email = (creator_email or "").strip().lower()
+    if not email:
+        raise ReferralLinkError("creator_email_required")
+
+    links = list_referral_links(creator_email=email)
+    link_ids = [str(link["id"]) for link in links]
+    totals = _sum_link_totals(links)
+    timeseries = _timeseries_for_links(link_ids)
+
     return {
+        "view": "creator",
         "creator_email": email,
         "share_bps": COACH_REFERRAL_SHARE_BPS,
         "share_percent": COACH_REFERRAL_SHARE_BPS / 100,
         "totals": totals,
-        "funnel": funnel,
+        "funnel": _funnel_from_totals(totals),
         "timeseries": timeseries,
         "links": links,
+    }
+
+
+def get_coach_referral_dashboard(
+    *,
+    coach_handle: str,
+    viewer_email: str,
+) -> Dict[str, Any]:
+    """Coach storefront view: own promo links vs other creators' links to this page."""
+    clean_handle = coach_handle.strip().lower().lstrip("@")
+    email = viewer_email.strip().lower()
+    if not clean_handle:
+        raise ReferralLinkError("coach_handle_required")
+    if not email:
+        raise ReferralLinkError("creator_email_required")
+
+    all_links = list_referral_links(coach_handle=clean_handle)
+    own_links = [
+        link
+        for link in all_links
+        if (link.get("creator_email") or "").strip().lower() == email
+    ]
+    partner_links = [
+        link
+        for link in all_links
+        if (link.get("creator_email") or "").strip().lower() != email
+    ]
+
+    own_totals = _sum_link_totals(own_links)
+    partner_totals = _sum_link_totals(partner_links)
+    combined_totals = _sum_link_totals(all_links)
+
+    own_link_ids = [str(link["id"]) for link in own_links]
+    all_link_ids = [str(link["id"]) for link in all_links]
+
+    return {
+        "view": "coach",
+        "coach_handle": clean_handle,
+        "viewer_email": email,
+        "share_bps": COACH_REFERRAL_SHARE_BPS,
+        "share_percent": COACH_REFERRAL_SHARE_BPS / 100,
+        "totals": combined_totals,
+        "own_totals": own_totals,
+        "partner_totals": partner_totals,
+        "funnel": _funnel_from_totals(combined_totals),
+        "own_funnel": _funnel_from_totals(own_totals),
+        "partner_funnel": _funnel_from_totals(partner_totals),
+        "timeseries": _timeseries_for_links(all_link_ids),
+        "own_timeseries": _timeseries_for_links(own_link_ids),
+        "links": own_links,
+        "partner_links": partner_links,
     }
 
 
