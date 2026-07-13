@@ -34,7 +34,7 @@ export default {
         CFBundleShortVersionString: "3.0.3",
         ITSAppUsesNonExemptEncryption: false,
         NSCameraUsageDescription:
-          "Fitfo uses the camera for profile photos and coach livestreaming.",
+          "Fitfo uses the camera for food barcode scanning, profile photos, and coach livestreaming.",
         NSMicrophoneUsageDescription:
           "Fitfo uses the microphone for voice workouts and coach livestreaming.",
         NSCalendarsFullAccessUsageDescription:
@@ -162,7 +162,16 @@ export default {
           photosPermission:
             "Fitfo lets you choose a profile photo from your library.",
           cameraPermission:
-            "Fitfo uses the camera for profile photos and coach livestreaming.",
+            "Fitfo uses the camera for food barcode scanning, profile photos, and coach livestreaming.",
+        },
+      ],
+      [
+        "expo-camera",
+        {
+          cameraPermission:
+            "Fitfo uses the camera to scan food barcodes and pull nutrition from our database.",
+          microphonePermission: false,
+          recordAudioAndroid: false,
         },
       ],
       [

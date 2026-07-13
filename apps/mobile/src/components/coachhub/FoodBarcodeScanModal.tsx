@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Linking, Modal, Pressable, StyleSheet, View } from "react-native";
+import {
+  InteractionManager,
+  Linking,
+  Modal,
+  Pressable,
+  StyleSheet,
+  View,
+} from "react-native";
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from "expo-camera";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -15,6 +22,8 @@ interface FoodBarcodeScanModalProps {
   onClose: () => void;
   onScanned: (value: string) => void;
   themeMode?: ThemeMode;
+  /** Render inside an existing modal instead of opening another RN Modal. */
+  embedded?: boolean;
 }
 
 export function FoodBarcodeScanModal({
@@ -22,27 +31,31 @@ export function FoodBarcodeScanModal({
   onClose,
   onScanned,
   themeMode = "dark",
+  embedded = false,
 }: FoodBarcodeScanModalProps) {
   const theme = getTheme(themeMode);
   const c = theme.colors;
   const s = useMemo(() => createStyles(themeMode), [themeMode]);
   const [permission, requestPermission] = useCameraPermissions();
   const [scannedValue, setScannedValue] = useState<string | null>(null);
+  const [mountError, setMountError] = useState<string | null>(null);
   const lastScanRef = useRef<{ value: string; at: number } | null>(null);
+  const closingRef = useRef(false);
 
   useEffect(() => {
     if (!visible) {
       setScannedValue(null);
+      setMountError(null);
       lastScanRef.current = null;
+      closingRef.current = false;
       return;
     }
-    if (!permission?.granted) {
-      void requestPermission();
-    }
-  }, [permission?.granted, requestPermission, visible]);
+    void requestPermission();
+  }, [requestPermission, visible]);
 
   const handleBarcode = useCallback(
     (result: BarcodeScanningResult) => {
+      if (closingRef.current) return;
       const value = result.data?.trim();
       if (!value) return;
 
@@ -52,8 +65,11 @@ export function FoodBarcodeScanModal({
         return;
       }
       lastScanRef.current = { value, at: now };
+      closingRef.current = true;
       setScannedValue(value);
-      onScanned(value);
+      InteractionManager.runAfterInteractions(() => {
+        onScanned(value);
+      });
     },
     [onScanned],
   );
@@ -62,52 +78,74 @@ export function FoodBarcodeScanModal({
     void Linking.openSettings();
   };
 
-  return (
-    <Modal animationType="slide" onRequestClose={onClose} presentationStyle="fullScreen" visible={visible}>
-      <View style={s.root}>
-        {permission?.granted ? (
-          <CameraView
-            barcodeScannerSettings={{ barcodeTypes: [...FOOD_BARCODE_TYPES] }}
-            facing="back"
-            onBarcodeScanned={scannedValue ? undefined : handleBarcode}
-            style={StyleSheet.absoluteFill}
-          />
-        ) : (
-          <View style={s.permissionCard}>
-            <Ionicons color={c.primary} name="barcode-outline" size={34} />
-            <Text style={s.permissionTitle}>Camera access needed</Text>
-            <Text style={s.permissionBody}>
-              FitFo uses your camera to scan food barcodes and pull nutrition from our database.
-            </Text>
-            {permission?.canAskAgain ? (
-              <Pressable onPress={() => void requestPermission()} style={s.primaryBtn}>
-                <Text style={s.primaryBtnText}>Allow camera</Text>
-              </Pressable>
-            ) : (
-              <Pressable onPress={openSettings} style={s.primaryBtn}>
-                <Text style={s.primaryBtnText}>Open Settings</Text>
-              </Pressable>
-            )}
-          </View>
-        )}
+  if (!visible) {
+    return null;
+  }
 
-        <View style={s.topBar}>
-          <Pressable accessibilityLabel="Close barcode scanner" hitSlop={10} onPress={onClose} style={s.closeBtn}>
-            <Ionicons color={c.textPrimary} name="close" size={22} />
-          </Pressable>
+  const content = (
+    <View style={[s.root, embedded ? s.embeddedRoot : null]}>
+      {permission?.granted && !mountError ? (
+        <CameraView
+          barcodeScannerSettings={{ barcodeTypes: [...FOOD_BARCODE_TYPES] }}
+          facing="back"
+          onBarcodeScanned={scannedValue ? undefined : handleBarcode}
+          onMountError={({ message }) => {
+            setMountError(message || "Couldn't start the camera.");
+          }}
+          style={StyleSheet.absoluteFill}
+        />
+      ) : (
+        <View style={s.permissionCard}>
+          <Ionicons color={c.primary} name="barcode-outline" size={34} />
+          <Text style={s.permissionTitle}>
+            {mountError ? "Camera unavailable" : "Camera access needed"}
+          </Text>
+          <Text style={s.permissionBody}>
+            {mountError ??
+              "FitFo uses your camera to scan food barcodes and pull nutrition from our database."}
+          </Text>
+          {mountError ? (
+            <Pressable onPress={onClose} style={s.primaryBtn}>
+              <Text style={s.primaryBtnText}>Close</Text>
+            </Pressable>
+          ) : permission?.canAskAgain ? (
+            <Pressable onPress={() => void requestPermission()} style={s.primaryBtn}>
+              <Text style={s.primaryBtnText}>Allow camera</Text>
+            </Pressable>
+          ) : (
+            <Pressable onPress={openSettings} style={s.primaryBtn}>
+              <Text style={s.primaryBtnText}>Open Settings</Text>
+            </Pressable>
+          )}
         </View>
+      )}
 
-        {permission?.granted ? (
-          <View style={s.overlay} pointerEvents="none">
-            <Text style={s.eyebrow}>Scan barcode</Text>
-            <Text style={s.hint}>Line up the barcode inside the frame</Text>
-            <View style={s.frame} />
-            {scannedValue ? (
-              <Text style={s.foundText}>Found {scannedValue.replace(/\D/g, "") || scannedValue}</Text>
-            ) : null}
-          </View>
-        ) : null}
+      <View style={s.topBar}>
+        <Pressable accessibilityLabel="Close barcode scanner" hitSlop={10} onPress={onClose} style={s.closeBtn}>
+          <Ionicons color={c.textPrimary} name="close" size={22} />
+        </Pressable>
       </View>
+
+      {permission?.granted && !mountError ? (
+        <View style={s.overlay} pointerEvents="none">
+          <Text style={s.eyebrow}>Scan barcode</Text>
+          <Text style={s.hint}>Line up the barcode inside the frame</Text>
+          <View style={s.frame} />
+          {scannedValue ? (
+            <Text style={s.foundText}>Found {scannedValue.replace(/\D/g, "") || scannedValue}</Text>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+
+  if (embedded) {
+    return content;
+  }
+
+  return (
+    <Modal animationType="slide" onRequestClose={onClose} presentationStyle="fullScreen" visible>
+      {content}
     </Modal>
   );
 }
@@ -119,6 +157,10 @@ const createStyles = (mode: ThemeMode) => {
     root: {
       flex: 1,
       backgroundColor: "#000",
+    },
+    embeddedRoot: {
+      ...StyleSheet.absoluteFillObject,
+      zIndex: 30,
     },
     topBar: {
       position: "absolute",

@@ -25,7 +25,6 @@ import {
 } from "../lib/creatorWorkouts";
 import { resolveHubEntitlements } from "../lib/coachHub";
 import { formatCoachDisplayName, formatCoachingCommunityName } from "../lib/coachingCommunityDisplay";
-import { isWaitingForCoachDelivery } from "../lib/coachingWaitState";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
   CoachingClientMe,
@@ -346,12 +345,6 @@ export function CoachingTabScreen({
     );
   };
 
-  const waitingForCoach = isWaitingForCoachDelivery({
-    intakeCompleted: Boolean(me.client?.intake_completed_at),
-    program: me.program ?? null,
-    planDelivery,
-  });
-
   const renderNutrition = () => {
     return (
       <HubNutritionScreen
@@ -359,8 +352,6 @@ export function CoachingTabScreen({
         themeMode={themeMode}
         embedded
         active={tabActive && section === "nutrition"}
-        waitingForCoach={waitingForCoach}
-        coachName={coachName}
         clientId={me.client?.id ?? null}
         planDelivery={planDelivery}
       />

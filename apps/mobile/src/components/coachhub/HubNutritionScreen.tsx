@@ -42,7 +42,6 @@ import type {
   NutritionMealPlanDay,
   NutritionTargets,
 } from "../../types";
-import { CoachPlanWaitingGate } from "../coaching/CoachPlanWaitingGate";
 import { COACHING_PAGE } from "../coaching/coachingTabStyles";
 import { NutritionGoalsSheet } from "./NutritionGoalsSheet";
 import type { CoachingPlanDelivery } from "../../types";
@@ -53,8 +52,6 @@ interface HubNutritionScreenProps {
   themeMode?: ThemeMode;
   embedded?: boolean;
   active?: boolean;
-  waitingForCoach?: boolean;
-  coachName?: string;
   clientId?: string | null;
   planDelivery?: CoachingPlanDelivery | null;
 }
@@ -212,8 +209,6 @@ export function HubNutritionScreen({
   themeMode = "dark",
   embedded = false,
   active = true,
-  waitingForCoach = false,
-  coachName = "Your coach",
   clientId = null,
   planDelivery = null,
 }: HubNutritionScreenProps) {
@@ -444,9 +439,7 @@ export function HubNutritionScreen({
   const dayForStrip: NutritionMealPlanDay | null =
     planDays.find((d) => d.day === selectedDay) ?? planDays[0] ?? null;
   const stickyLogBarHeight = 56;
-  const coachNoticeHeight = waitingForCoach ? 76 : 0;
-  const scrollBottomPad =
-    coachFooterInset + stickyLogBarHeight + coachNoticeHeight + 16;
+  const scrollBottomPad = coachFooterInset + stickyLogBarHeight + 16;
 
   if (loading) {
     return (
@@ -537,7 +530,7 @@ export function HubNutritionScreen({
           </View>
         ) : null}
 
-        {showNutritionTracking && targetsAreEstimated && !waitingForCoach ? (
+        {showNutritionTracking && targetsAreEstimated ? (
           <View style={s.estimatedTargetsBanner}>
             <Ionicons color={c.primary} name="information-circle-outline" size={16} />
             <Text style={s.estimatedTargetsText}>
@@ -643,25 +636,6 @@ export function HubNutritionScreen({
           </View>
         ) : null}
       </ScrollView>
-
-      {waitingForCoach ? (
-        <View
-          style={[
-            s.pinnedCoachNotice,
-            { bottom: coachFooterInset + stickyLogBarHeight + 10 },
-          ]}
-        >
-          <CoachPlanWaitingGate
-            clientId={clientId}
-            coachName={coachName}
-            placement="footer"
-            planDelivery={planDelivery}
-            themeMode={themeMode}
-            variant="nutrition"
-            waiting
-          />
-        </View>
-      ) : null}
 
       {undoLog ? (
         <View style={[s.undoBar, { bottom: coachFooterInset + 56 }]}>
@@ -1063,11 +1037,6 @@ const createStyles = (mode: ThemeMode) => {
       borderWidth: 1,
       borderColor: c.borderSoft,
       backgroundColor: c.surface,
-    },
-    pinnedCoachNotice: {
-      position: "absolute",
-      left: COACHING_PAGE.padH,
-      right: COACHING_PAGE.padH,
     },
     emptyHeader: {
       flexDirection: "row",

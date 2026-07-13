@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -62,6 +62,7 @@ import {
 } from "../../lib/nutritionMealLogging";
 import { getTheme, type ThemeMode } from "../../theme";
 import { barcodeLookupQueries } from "../../lib/normalizeFoodBarcode";
+import { FoodBarcodeScanModal } from "./FoodBarcodeScanModal";
 import type {
   NutritionFoodDetails,
   NutritionFoodItem,
@@ -75,7 +76,8 @@ const SPEECH_RECORDING_OPTIONS = {
   ...RecordingPresets.HIGH_QUALITY,
   sampleRate: 16000,
   numberOfChannels: 1,
-  bitRate: 64000,
+  bitRate: 32000,
+  isMeteringEnabled: true,
 };
 
 const MEAL_EXAMPLES = [
@@ -91,13 +93,6 @@ const MACRO_COLORS = {
 } as const;
 
 type PhotoAsset = { uri: string; mimeType?: string; fileName?: string };
-
-type FoodBarcodeScanModalComponent = ComponentType<{
-  visible: boolean;
-  onClose: () => void;
-  onScanned: (value: string) => void;
-  themeMode?: ThemeMode;
-}>;
 
 interface FoodLoggingModalProps {
   accessToken: string;
@@ -162,17 +157,11 @@ export function FoodLoggingModal({
   const [portionFood, setPortionFood] = useState<NutritionFoodDetails | null>(null);
   const [portionBusyId, setPortionBusyId] = useState<string | null>(null);
   const [photoAsset, setPhotoAsset] = useState<PhotoAsset | null>(null);
-  const [isRecording, setIsRecording] = useState(false);
-  const [isTranscribing, setIsTranscribing] = useState(false);
   const [barcodeScanVisible, setBarcodeScanVisible] = useState(false);
-  const [BarcodeScanModal, setBarcodeScanModal] =
-    useState<FoodBarcodeScanModalComponent | null>(null);
   const [barcodeBusy, setBarcodeBusy] = useState(false);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchReqId = useRef(0);
   const appliedInitialKey = useRef<string | null>(null);
-  const recorder = useAudioRecorder(SPEECH_RECORDING_OPTIONS);
-  const recorderState = useAudioRecorderState(recorder, 120);
 
   const refreshRecentMeals = useCallback(async () => {
     setRecentMeals(await loadRecentParsedMeals(clientId));
@@ -195,19 +184,6 @@ export function FoodLoggingModal({
       appliedInitialKey.current = null;
     }
   }, [refreshRecentMeals, refreshSavedMeals, visible]);
-
-  useEffect(() => {
-    if (!barcodeScanVisible || BarcodeScanModal) return;
-    void import("./FoodBarcodeScanModal")
-      .then((mod) => setBarcodeScanModal(() => mod.FoodBarcodeScanModal))
-      .catch(() => {
-        setBarcodeScanVisible(false);
-        Alert.alert(
-          "Barcode scanner unavailable",
-          "Camera scanning isn't available in this build yet. Try search or photo instead.",
-        );
-      });
-  }, [BarcodeScanModal, barcodeScanVisible]);
 
   useEffect(() => {
     if (!visible || !initialMeal) return;
@@ -278,10 +254,6 @@ export function FoodLoggingModal({
   };
 
   const close = () => {
-    if (recorderState.isRecording) {
-      void recorder.stop().catch(() => undefined);
-    }
-    setIsRecording(false);
     resetModal();
     onClose();
   };
@@ -334,78 +306,6 @@ export function FoodLoggingModal({
     },
     [accessToken],
   );
-
-  const startRecording = useCallback(async () => {
-    if (isRecording || isTranscribing || analyzing) return;
-    setParseError(null);
-    try {
-      let permission = await getRecordingPermissionsAsync();
-      if (!permission.granted && permission.canAskAgain) {
-        permission = await requestRecordingPermissionsAsync();
-      }
-      if (!permission.granted) {
-        Alert.alert(
-          "Microphone access needed",
-          "FitFo needs microphone access to log meals by voice. Turn it on for FitFo in Settings.",
-          [
-            { text: "Not now", style: "cancel" },
-            { text: "Open Settings", onPress: () => void Linking.openSettings() },
-          ],
-        );
-        return;
-      }
-      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-      await recorder.prepareToRecordAsync();
-      recorder.record();
-      setIsRecording(true);
-    } catch {
-      setParseError("Couldn't start recording. Please try again.");
-      setIsRecording(false);
-    }
-  }, [analyzing, isRecording, isTranscribing, recorder]);
-
-  const stopRecordingAndParse = useCallback(async () => {
-    if (isTranscribing) return;
-    try {
-      if (recorderState.isRecording) {
-        await recorder.stop();
-      }
-    } catch {
-      setParseError("Couldn't save that recording. Please try again.");
-      setIsRecording(false);
-      return;
-    }
-    const uri = recorder.uri;
-    setIsRecording(false);
-    if (!uri) {
-      setParseError("That recording was empty. Please try again.");
-      return;
-    }
-    setIsTranscribing(true);
-    try {
-      const { text } = await transcribeNutritionSpeech(accessToken, uri);
-      const trimmed = text.trim();
-      if (!trimmed) {
-        setParseError("We didn't catch that. Try again or type it.");
-        return;
-      }
-      setMealText(trimmed);
-      await runParse(trimmed, "describe");
-    } catch (error) {
-      setParseError(error instanceof Error ? error.message : "Couldn't transcribe that clip.");
-    } finally {
-      setIsTranscribing(false);
-    }
-  }, [accessToken, isTranscribing, recorder, recorderState.isRecording, runParse]);
-
-  const handleVoicePress = useCallback(() => {
-    if (isTranscribing) return;
-    if (isRecording || recorderState.isRecording) {
-      void stopRecordingAndParse();
-      return;
-    }
-    void startRecording();
-  }, [isRecording, isTranscribing, recorderState.isRecording, startRecording, stopRecordingAndParse]);
 
   // ── Photo scan ───────────────────────────────────────────────────────────
   const pickPhoto = async (source: "camera" | "library") => {
@@ -510,7 +410,6 @@ export function FoodLoggingModal({
   };
 
   const lookupBarcode = async (raw: string) => {
-    setBarcodeScanVisible(false);
     setMode("review");
     setMeal(null);
     setAnalyzing(true);
@@ -720,20 +619,21 @@ export function FoodLoggingModal({
                 themeMode={themeMode}
               />
             ) : mode === "describe" ? (
-              <DescribeScreen
-                value={mealText}
+              <DescribeScreenWithVoice
+                accessToken={accessToken}
+                analyzing={analyzing}
+                error={parseError}
+                inputHeight={describeInputHeight}
                 onChange={(v) => {
                   setMealText(v);
                   setParseError(null);
                 }}
+                onError={setParseError}
                 onSubmit={() => void runParse(mealText, "describe")}
-                onVoice={handleVoicePress}
-                isRecording={isRecording || recorderState.isRecording}
-                isTranscribing={isTranscribing}
-                inputHeight={describeInputHeight}
-                error={parseError}
+                runParse={runParse}
                 styles={s}
                 themeMode={themeMode}
+                value={mealText}
               />
             ) : mode === "search" ? (
               <SearchScreen
@@ -784,17 +684,21 @@ export function FoodLoggingModal({
                 themeMode={themeMode}
               />
             ) : null}
+            {barcodeScanVisible ? (
+              <FoodBarcodeScanModal
+                embedded
+                onClose={() => setBarcodeScanVisible(false)}
+                onScanned={(value) => {
+                  setBarcodeScanVisible(false);
+                  void lookupBarcode(value);
+                }}
+                themeMode={themeMode}
+                visible={barcodeScanVisible}
+              />
+            ) : null}
           </SafeAreaView>
         </KeyboardAvoidingView>
       </Modal>
-      {BarcodeScanModal ? (
-        <BarcodeScanModal
-          onClose={() => setBarcodeScanVisible(false)}
-          onScanned={(value) => void lookupBarcode(value)}
-          themeMode={themeMode}
-          visible={barcodeScanVisible}
-        />
-      ) : null}
     </>
   );
 }
@@ -913,6 +817,143 @@ function ScanScreen({
         </Pressable>
       </View>
     </View>
+  );
+}
+
+// ── Describe (voice recorder mounts only on this screen) ───────────────────
+function DescribeScreenWithVoice({
+  accessToken,
+  value,
+  onChange,
+  onSubmit,
+  runParse,
+  analyzing,
+  onError,
+  inputHeight,
+  error,
+  styles,
+  themeMode,
+}: {
+  accessToken: string;
+  value: string;
+  onChange: (v: string) => void;
+  onSubmit: () => void;
+  runParse: (text: string, returnMode: LogMode) => Promise<void>;
+  analyzing: boolean;
+  onError: (message: string | null) => void;
+  inputHeight: number;
+  error?: string | null;
+  styles: ReturnType<typeof createStyles>;
+  themeMode: ThemeMode;
+}) {
+  const recorder = useAudioRecorder(SPEECH_RECORDING_OPTIONS);
+  const recorderState = useAudioRecorderState(recorder, 120);
+  const [isRecording, setIsRecording] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (recorder.getStatus().isRecording) {
+        void recorder.stop().catch(() => undefined);
+      }
+    };
+  }, [recorder]);
+
+  const startRecording = useCallback(async () => {
+    if (isRecording || isTranscribing || analyzing) return;
+    onError(null);
+    try {
+      let permission = await getRecordingPermissionsAsync();
+      if (!permission.granted && permission.canAskAgain) {
+        permission = await requestRecordingPermissionsAsync();
+      }
+      if (!permission.granted) {
+        Alert.alert(
+          "Microphone access needed",
+          "FitFo needs microphone access to log meals by voice. Turn it on for FitFo in Settings.",
+          [
+            { text: "Not now", style: "cancel" },
+            { text: "Open Settings", onPress: () => void Linking.openSettings() },
+          ],
+        );
+        return;
+      }
+
+      await setAudioModeAsync({
+        allowsRecording: true,
+        playsInSilentMode: true,
+        interruptionMode: "doNotMix",
+      });
+
+      if (recorderState.isRecording) {
+        await recorder.stop();
+      }
+
+      await recorder.prepareToRecordAsync();
+      recorder.record();
+      setIsRecording(true);
+    } catch {
+      onError("Couldn't start recording. Please try again.");
+      setIsRecording(false);
+    }
+  }, [analyzing, isRecording, isTranscribing, onError, recorder, recorderState.isRecording]);
+
+  const stopRecordingAndParse = useCallback(async () => {
+    if (isTranscribing) return;
+    try {
+      if (recorderState.isRecording) {
+        await recorder.stop();
+      }
+    } catch {
+      onError("Couldn't save that recording. Please try again.");
+      setIsRecording(false);
+      return;
+    }
+    const uri = recorder.uri;
+    setIsRecording(false);
+    if (!uri) {
+      onError("That recording was empty. Please try again.");
+      return;
+    }
+    setIsTranscribing(true);
+    try {
+      const { text } = await transcribeNutritionSpeech(accessToken, uri);
+      const trimmed = text.trim();
+      if (!trimmed) {
+        onError("We didn't catch that. Try again or type it.");
+        return;
+      }
+      onChange(trimmed);
+      await runParse(trimmed, "describe");
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Couldn't transcribe that clip.");
+    } finally {
+      setIsTranscribing(false);
+    }
+  }, [accessToken, isTranscribing, onChange, onError, recorder, recorderState.isRecording, runParse]);
+
+  const handleVoicePress = useCallback(() => {
+    if (isTranscribing) return;
+    if (isRecording || recorderState.isRecording) {
+      void stopRecordingAndParse();
+      return;
+    }
+    void startRecording();
+  }, [isRecording, isTranscribing, recorderState.isRecording, startRecording, stopRecordingAndParse]);
+
+  return (
+    <DescribeScreen
+      error={error}
+      inputHeight={inputHeight}
+      isRecording={isRecording || recorderState.isRecording}
+      isTranscribing={isTranscribing}
+      onChange={onChange}
+      onSubmit={onSubmit}
+      onVoice={handleVoicePress}
+      styles={styles}
+      themeMode={themeMode}
+      value={value}
+    />
   );
 }
 
@@ -1391,7 +1432,7 @@ const createStyles = (mode: ThemeMode) => {
   const isDark = mode === "dark";
   const primaryTint = isDark ? "rgba(255,111,34,0.12)" : "rgba(71,88,240,0.08)";
   return StyleSheet.create({
-    modalRoot: { flex: 1, backgroundColor: c.background },
+    modalRoot: { flex: 1, backgroundColor: c.background, overflow: "hidden" },
     topBar: {
       flexDirection: "row",
       alignItems: "center",

@@ -120,12 +120,25 @@ export function NutritionAgentPanel({
   const baseTextRef = useRef("");
   const speechSupported = useMemo(() => getSpeechRecognition() !== null, []);
 
-  const days = mealPlan?.days?.length ? mealPlan.days : nutritionSkeleton?.days ?? [];
+  const displayPlan = preview?.nutrition_plan ?? nutritionPlan;
+  const isPreviewDisplay = Boolean(preview);
+
+  const days = useMemo(() => {
+    if (preview?.nutrition_skeleton?.days?.length) {
+      return preview.nutrition_skeleton.days;
+    }
+    if (mealPlan?.days?.length) {
+      return mealPlan.days;
+    }
+    return nutritionSkeleton?.days ?? [];
+  }, [preview, mealPlan, nutritionSkeleton]);
+
   const activeDay = days.find((d) => d.day === selectedDay) ?? days[0] ?? null;
-  const recipeReady = Boolean(mealPlan?.days?.length) && !mealPlanDirty;
+  const recipeReady = Boolean(mealPlan?.days?.length) && !mealPlanDirty && !preview;
 
   const needsAutoGenerate = useMemo(() => {
     if (loading) return false;
+    if (preview) return false;
     if (mealPlanDirty) return true;
     const skeletonDayCount = nutritionSkeleton?.days?.length ?? 0;
     const planDayCount = mealPlan?.days?.length ?? 0;
@@ -139,7 +152,7 @@ export function NutritionAgentPanel({
         return !recipeName?.trim();
       }),
     );
-  }, [loading, mealPlan, mealPlanDirty, nutritionSkeleton]);
+  }, [loading, mealPlan, mealPlanDirty, nutritionSkeleton, preview]);
 
   const generateRecipes = async () => {
     if (generating) return;
@@ -328,22 +341,28 @@ export function NutritionAgentPanel({
 
   const showFooter = generating || needsAutoGenerate || Boolean(error) || Boolean(footerHint);
 
-  const statusLabel = generating
-    ? "Generating recipes"
-    : recipeReady
-      ? "Recipes ready"
-      : mealPlanDirty && mealPlan?.days?.length
-        ? "Updating recipes"
-        : "Guidance ready";
+  const statusLabel = preview
+    ? "Preview pending"
+    : generating
+      ? "Generating recipes"
+      : recipeReady
+        ? "Recipes ready"
+        : mealPlanDirty && mealPlan?.days?.length
+          ? "Updating recipes"
+          : "Guidance ready";
 
   return (
     <div className="w-full space-y-6">
-      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border-soft bg-border-soft sm:grid-cols-4">
+      <div
+        className={`grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border-soft sm:grid-cols-4 ${
+          isPreviewDisplay ? "border-amber-400/50" : "border-border-soft"
+        }`}
+      >
         {[
-          { label: "Calories", value: macroValue(nutritionPlan, "calories"), suffix: "kcal" },
-          { label: "Protein", value: macroValue(nutritionPlan, "protein_g"), suffix: "g" },
-          { label: "Carbs", value: macroValue(nutritionPlan, "carbs_g"), suffix: "g" },
-          { label: "Fat", value: macroValue(nutritionPlan, "fat_g"), suffix: "g" },
+          { label: "Calories", value: macroValue(displayPlan, "calories"), suffix: "kcal" },
+          { label: "Protein", value: macroValue(displayPlan, "protein_g"), suffix: "g" },
+          { label: "Carbs", value: macroValue(displayPlan, "carbs_g"), suffix: "g" },
+          { label: "Fat", value: macroValue(displayPlan, "fat_g"), suffix: "g" },
         ].map((item) => (
           <div key={item.label} className="bg-surface px-4 py-3">
             <p className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">
@@ -371,11 +390,13 @@ export function NutritionAgentPanel({
           </div>
           <span
             className={`shrink-0 text-[11px] font-semibold ${
-              recipeReady
-                ? "text-emerald-300"
-                : mealPlanDirty && mealPlan?.days?.length
-                  ? "text-amber-200"
-                  : "text-text-muted"
+              preview
+                ? "text-amber-200"
+                : recipeReady
+                  ? "text-emerald-300"
+                  : mealPlanDirty && mealPlan?.days?.length
+                    ? "text-amber-200"
+                    : "text-text-muted"
             }`}
           >
             {statusLabel}
@@ -491,9 +512,16 @@ export function NutritionAgentPanel({
 
           <div>
             <div className="mb-3 flex items-center justify-between gap-2">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
-                Weekly meal plan
-              </p>
+              <div className="flex items-center gap-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                  Weekly meal plan
+                </p>
+                {isPreviewDisplay ? (
+                  <span className="rounded-md bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-200">
+                    Preview
+                  </span>
+                ) : null}
+              </div>
               <button
                 type="button"
                 onClick={() => setShowRaw((v) => !v)}
@@ -525,16 +553,27 @@ export function NutritionAgentPanel({
                     );
                   })}
                 </div>
-                <div className="divide-y divide-border-soft border border-border-soft">
+                <div
+                  className={`divide-y divide-border-soft border ${
+                    isPreviewDisplay ? "border-amber-400/40" : "border-border-soft"
+                  }`}
+                >
                   {(activeDay?.meals ?? []).map((meal, idx) => {
                     const recipeName =
                       "recipe" in meal && meal.recipe && typeof meal.recipe === "object"
                         ? (meal.recipe as { name?: string }).name
                         : null;
+                    const focus =
+                      "focus" in meal && typeof meal.focus === "string" ? meal.focus.trim() : "";
                     const nutrition =
                       "nutrition" in meal && meal.nutrition && typeof meal.nutrition === "object"
                         ? (meal.nutrition as { calories?: number })
                         : null;
+                    const mealTitle = recipeName
+                      || focus
+                      || (isPreviewDisplay
+                        ? "Recipes generate after you apply"
+                        : "Slot ready — generate recipes");
                     return (
                       <div
                         key={`${meal.slot}-${idx}`}
@@ -545,7 +584,7 @@ export function NutritionAgentPanel({
                             {SLOT_LABELS[meal.slot] ?? meal.slot}
                           </p>
                           <p className="mt-0.5 text-[15px] font-medium text-text-primary">
-                            {recipeName || "Slot ready — generate recipes"}
+                            {mealTitle}
                           </p>
                         </div>
                         {nutrition?.calories != null ? (
