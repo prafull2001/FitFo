@@ -11,6 +11,8 @@ import {
   trackCardHoldPaymentCompleted,
   trackCheckoutStarted,
 } from "@/lib/analytics";
+import { readReferralCode } from "@/lib/referralTracking";
+import { trackReferralFormStep } from "@/lib/referralSessionTracking";
 
 /**
  * Stripe Embedded Checkout for coaching sales.
@@ -52,6 +54,7 @@ export function CoachingCheckoutForm({
       coach_id: coachId,
       flow: cardHold ? "card_hold" : "paid",
     });
+    trackReferralFormStep(readReferralCode(), "stripe_embedded");
   }, [handle, coachId, cardHold]);
 
   const options = useMemo(
@@ -59,6 +62,7 @@ export function CoachingCheckoutForm({
       clientSecret,
       onComplete: () => {
         const ctx = completeRef.current;
+        trackReferralFormStep(readReferralCode(), "payment_complete");
         if (ctx.cardHold) {
           trackCardHoldPaymentCompleted({
             handle: ctx.handle,

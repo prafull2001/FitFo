@@ -5,6 +5,8 @@ import { Loader2 } from "lucide-react";
 
 import { joinPresale, startCoachingCheckout } from "@/lib/coachingApi";
 import { trackCheckoutStarted } from "@/lib/analytics";
+import { readReferralCode } from "@/lib/referralTracking";
+import { trackReferralFormStep } from "@/lib/referralSessionTracking";
 import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
 import type { PresaleQuizQuestionId } from "@/lib/presaleAudienceQuiz";
 
@@ -67,6 +69,7 @@ export function PresaleReserveCheckout({
     }
     setStarting(true);
     setError(null);
+    trackReferralFormStep(readReferralCode(), "checkout_start");
     try {
       // Record the lead before card entry. Webhook also stamps after save;
       // Embedded Checkout has no confirm hook, so we can't wait until pay.
@@ -187,6 +190,7 @@ export function PresaleReserveCheckout({
           setName(e.target.value);
           if (error) setError(null);
         }}
+        onFocus={() => trackReferralFormStep(readReferralCode(), "name_field")}
         placeholder="Your name"
         autoComplete="name"
         required
@@ -204,6 +208,7 @@ export function PresaleReserveCheckout({
           setPhone(e.target.value);
           if (error) setError(null);
         }}
+        onFocus={() => trackReferralFormStep(readReferralCode(), "phone_field")}
         inputMode="tel"
         autoComplete="tel"
         placeholder="Phone number"
@@ -221,6 +226,7 @@ export function PresaleReserveCheckout({
           setEmail(e.target.value);
           if (error) setError(null);
         }}
+        onFocus={() => trackReferralFormStep(readReferralCode(), "email_field")}
         type="email"
         inputMode="email"
         autoComplete="email"

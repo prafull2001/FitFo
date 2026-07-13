@@ -6,6 +6,7 @@ import {
   Check,
   Copy,
   DollarSign,
+  Download,
   Link2,
   Loader2,
   Plus,
@@ -17,7 +18,10 @@ import {
 import {
   createCoachingReferralLink,
   fetchCoachingReferralDashboard,
-  fetchPublicCoaches,
+  fetchReferralCoachOptions,
+  PUBLIC_REFERRAL_PAYOUT_CENTS,
+  referralMasterCsvUrl,
+  referralPayoutCsvUrl,
   type CoachingReferralDashboard,
   type CoachingReferralLink,
   type PublicCoachListItem,
@@ -28,6 +32,7 @@ import {
   ReferralLinkPerformanceChart,
   ReferralTimelineChart,
 } from "./ReferralAnalyticsCharts";
+import { ReferralBehaviorCharts } from "./ReferralBehaviorCharts";
 
 const LOCAL_LINKS_KEY = "fitfo.coaching_referral_link_codes";
 
@@ -92,6 +97,78 @@ function StatCard({
       </p>
       {sub ? <p className="mt-1.5 text-sm text-text-muted">{sub}</p> : null}
     </div>
+  );
+}
+
+function formatFlatPayout(count: number): string {
+  return formatMoney(count * PUBLIC_REFERRAL_PAYOUT_CENTS);
+}
+
+function formatStepDate(value?: string | null): string {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+function PublicLinkRow({ link }: { link: CoachingReferralLink }) {
+  const [copied, setCopied] = useState(false);
+  const stats = link.stats;
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(link.url);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      window.prompt("Copy your link:", link.url);
+    }
+  };
+
+  return (
+    <article className="rounded-2xl border border-border-soft bg-surface p-5">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 text-sm font-semibold text-text-primary">
+            <Video size={16} className="shrink-0 text-primary" />
+            <span className="truncate">{link.label}</span>
+          </div>
+          <p className="mt-1 text-sm text-text-muted">
+            @{link.coach_handle} · <span className="font-mono text-text-secondary">{link.code}</span>
+          </p>
+          <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="min-w-0 flex-1 truncate rounded-xl border border-border-soft bg-surface-muted px-3 py-2 text-sm text-text-secondary">
+              {link.url}
+            </div>
+            <button
+              type="button"
+              onClick={copy}
+              className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-black transition hover:bg-primary-bright"
+            >
+              {copied ? <Check size={15} /> : <Copy size={15} />}
+              {copied ? "Copied" : "Copy link"}
+            </button>
+          </div>
+        </div>
+
+        <div className="grid shrink-0 grid-cols-2 gap-3 sm:grid-cols-4 lg:w-[360px]">
+          <div className="rounded-xl bg-surface-muted px-3 py-2.5 text-center">
+            <p className="text-[10px] font-medium uppercase tracking-wide text-text-muted">Clicks</p>
+            <p className="mt-1 text-lg font-semibold tabular-nums">{stats?.clicks ?? 0}</p>
+          </div>
+          <div className="rounded-xl bg-surface-muted px-3 py-2.5 text-center">
+            <p className="text-[10px] font-medium uppercase tracking-wide text-text-muted">Conversions</p>
+            <p className="mt-1 text-lg font-semibold tabular-nums">{stats?.payments ?? 0}</p>
+          </div>
+          <div className="rounded-xl border border-primary/25 bg-primary/10 px-3 py-2.5 text-center sm:col-span-2">
+            <p className="text-[10px] font-medium uppercase tracking-wide text-primary/80">Earned @ $20</p>
+            <p className="mt-1 text-lg font-bold tabular-nums text-primary">
+              {formatFlatPayout(stats?.payments ?? 0)}
+            </p>
+          </div>
+        </div>
+      </div>
+    </article>
   );
 }
 
@@ -175,6 +252,7 @@ function LinkRow({
     </article>
   );
 }
+
 function PartnerLinkRow({ link }: { link: CoachingReferralLink }) {
   const [copied, setCopied] = useState(false);
   const stats = link.stats;
@@ -380,7 +458,7 @@ export function ReferralDashboard({
   useEffect(() => {
     let cancelled = false;
     setCoachesLoading(true);
-    void fetchPublicCoaches()
+    void fetchReferralCoachOptions()
       .then((rows) => {
         if (!cancelled) setCoaches(rows.filter((c) => c.handle));
       })
@@ -440,14 +518,6 @@ export function ReferralDashboard({
     return `${name} (@${match.handle})`;
   }, [coachHandle, coachOptions]);
 
-  const exampleEarnings = useMemo(() => {
-    const subs = 15;
-    const mrr = 10_000;
-    const arr = subs * mrr * 12;
-    const cut = Math.floor((arr * 7000) / 10_000);
-    return { subs, arr, cut };
-  }, []);
-
   const onCreate = async (e: FormEvent) => {
     e.preventDefault();
     if (creating) return;
@@ -481,7 +551,11 @@ export function ReferralDashboard({
   const ownTotals = dashboard?.own_totals;
   const partnerTotals = dashboard?.partner_totals;
   const isCoachView = dashboard?.view === "coach";
+  const isPublicView = !embedded && !isCoachView;
   const coachHandleLocked = embedded && Boolean(defaultCoachHandle);
+  const converters = dashboard?.converters ?? [];
+  const conversionCount = converters.length || totals?.payments || 0;
+  const exportEmail = (email || dashboard?.creator_email || "").trim().toLowerCase();
 
   return (
     <div className={embedded ? "w-full" : "mx-auto w-full max-w-5xl px-4 py-10 sm:px-6"}>
@@ -489,7 +563,7 @@ export function ReferralDashboard({
         {!embedded ? (
           <div className="inline-flex items-center gap-2 rounded-full border border-primary/25 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-primary">
             <TrendingUp size={14} />
-            Coaching referrals
+            Coaching referrals · Beta
           </div>
         ) : null}
         <h1
@@ -499,26 +573,37 @@ export function ReferralDashboard({
               : "mt-4 text-3xl font-bold tracking-tight text-text-primary sm:text-4xl"
           }
         >
-          {embedded ? "Referral performance for your page" : "Track what each post earns you"}
+          {embedded
+            ? "Referral performance for your page"
+            : "Track what each post earns you"}
         </h1>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-text-muted">
           {embedded ? (
             <>
-              See links you created and referrals from other creators promoting{" "}
-              <span className="font-semibold text-text-primary">@{defaultCoachHandle || coachHandle}</span>.
-              Your own links earn you 70%; creator links show what they drove to your coaching page.
+              Links you create keep ~70% of ARR they drive (after an approximate 0–5% processing
+              fee for admin and card costs — talk to the team for your exact rate). Other
+              creators&apos; links to{" "}
+              <span className="font-semibold text-text-primary">@{defaultCoachHandle || coachHandle}</span>{" "}
+              are tracked separately below.
             </>
           ) : (
             <>
-              Create a link for every video or story you post. When someone joins through it,
-              you see the ARR it brought in — and{" "}
-              <span className="font-semibold text-text-primary">your 70% cut</span> in real time.
-              Fifteen signups at $100/mo is{" "}
-              <span className="font-semibold text-primary">{formatMoney(exampleEarnings.cut)}/yr</span>{" "}
-              in your pocket.
+              Create a link for every video or story you post. Each paid conversion through your
+              link earns <span className="font-semibold text-primary">$20</span> during the beta
+              program. Export your CSV to get paid.
             </>
           )}
         </p>
+        {isPublicView ? (
+          <div className="mt-4 max-w-2xl rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-text-secondary">
+            <span className="font-semibold text-text-primary">Beta program.</span> Referral payouts
+            are tracked here but not sent automatically yet. Email{" "}
+            <a href="mailto:support@fitfo.app" className="font-medium text-primary hover:underline">
+              support@fitfo.app
+            </a>{" "}
+            to enroll and start earning. A payout CSV export is required to receive payment from FitFo.
+          </div>
+        ) : null}
       </header>
 
       <section className="mb-10 rounded-2xl border border-border-soft bg-surface p-6">
@@ -644,11 +729,67 @@ export function ReferralDashboard({
 
       {totals ? (
         <>
-          <div className="mb-4 flex items-center gap-2 text-sm font-semibold text-text-primary">
-            <DollarSign size={16} className="text-primary" />
-            {isCoachView ? "All referrals to your page" : "Performance overview"}
+          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2 text-sm font-semibold text-text-primary">
+              <DollarSign size={16} className="text-primary" />
+              {isCoachView
+                ? "All referrals to your page"
+                : isPublicView
+                  ? "Your referral earnings"
+                  : "Performance overview"}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {isPublicView && exportEmail ? (
+                <a
+                  href={referralPayoutCsvUrl(exportEmail)}
+                  className="inline-flex h-10 items-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-4 text-sm font-semibold text-primary transition hover:bg-primary/15"
+                >
+                  <Download size={15} />
+                  Export payout CSV
+                </a>
+              ) : null}
+              {(isPublicView && exportEmail) || (isCoachView && defaultCoachHandle && exportEmail) ? (
+                <a
+                  href={
+                    isCoachView
+                      ? referralMasterCsvUrl({
+                          coachHandle: defaultCoachHandle || coachHandle,
+                          viewerEmail: exportEmail,
+                        })
+                      : referralMasterCsvUrl({ creatorEmail: exportEmail })
+                  }
+                  className="inline-flex h-10 items-center gap-2 rounded-xl border border-border-soft px-4 text-sm font-semibold text-text-primary transition hover:border-primary/40 hover:text-primary"
+                >
+                  <Download size={15} />
+                  Master CSV
+                </a>
+              ) : null}
+            </div>
           </div>
-          <TotalsGrid totals={totals} accentCut={!isCoachView} showCut={!isCoachView} />
+
+          {isPublicView ? (
+            <div className="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <StatCard
+                label="Paid conversions"
+                value={String(conversionCount)}
+                sub="$20 each during beta"
+                accent
+              />
+              <StatCard
+                label="Total owed"
+                value={formatFlatPayout(conversionCount)}
+                sub="Submit CSV to get paid"
+              />
+              <StatCard label="Link clicks" value={String(totals.clicks)} sub="Storefront visits" />
+              <StatCard
+                label="Links tracked"
+                value={String(totals.link_count)}
+                sub={`${totals.signups} signups started`}
+              />
+            </div>
+          ) : (
+            <TotalsGrid totals={totals} accentCut={isCoachView ? false : !isPublicView} showCut={!isCoachView && !isPublicView} />
+          )}
 
           {dashboard?.funnel && dashboard.timeseries ? (
             <div className="mb-8 grid gap-4 xl:grid-cols-2">
@@ -663,6 +804,55 @@ export function ReferralDashboard({
             </div>
           ) : null}
 
+          {dashboard?.analytics ? (
+            <ReferralBehaviorCharts analytics={dashboard.analytics} />
+          ) : null}
+
+          {isPublicView ? (
+            <section className="mb-8 rounded-2xl border border-border-soft bg-surface p-6">
+              <div className="mb-4 flex items-center gap-2 text-sm font-semibold text-text-primary">
+                <Users size={16} className="text-primary" />
+                People who converted through your links
+              </div>
+              <p className="mb-5 text-sm text-text-muted">
+                Each name below is a paid conversion — $20 per person. Include this list in your
+                payout CSV export.
+              </p>
+              {converters.length ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[640px] text-left text-sm">
+                    <thead>
+                      <tr className="border-b border-border-soft text-xs uppercase tracking-wide text-text-muted">
+                        <th className="px-3 py-2 font-medium">Name</th>
+                        <th className="px-3 py-2 font-medium">Email</th>
+                        <th className="px-3 py-2 font-medium">Post / link</th>
+                        <th className="px-3 py-2 font-medium">Coach</th>
+                        <th className="px-3 py-2 font-medium">Date</th>
+                        <th className="px-3 py-2 font-medium text-right">Payout</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {converters.map((row) => (
+                        <tr key={row.entitlement_id} className="border-b border-border-soft/60">
+                          <td className="px-3 py-3 font-medium text-text-primary">{row.name}</td>
+                          <td className="px-3 py-3 text-text-secondary">{row.email || "—"}</td>
+                          <td className="px-3 py-3 text-text-secondary">{row.link_label || row.link_code}</td>
+                          <td className="px-3 py-3 text-text-secondary">@{row.coach_handle}</td>
+                          <td className="px-3 py-3 text-text-muted">{formatStepDate(row.converted_at)}</td>
+                          <td className="px-3 py-3 text-right font-semibold text-primary">$20</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="rounded-2xl border border-dashed border-border-soft p-8 text-center text-sm text-text-muted">
+                  No paid conversions yet. Share your link and check back when someone joins.
+                </p>
+              )}
+            </section>
+          ) : null}
+
           {isCoachView ? (
             <>
               <section className="mb-10 rounded-2xl border border-primary/20 bg-primary/5 p-6">
@@ -671,9 +861,27 @@ export function ReferralDashboard({
                   Your referral links
                 </div>
                 <p className="mb-5 text-sm text-text-muted">
-                  Links you created to promote your coaching page. You keep 70% of the ARR they drive.
+                  Links you created to promote your coaching page. You keep ~70% of ARR after an
+                  approximate 0–5% processing fee (admin + card costs). Contact the FitFo team for
+                  your exact rate.
                 </p>
-                {ownTotals ? <TotalsGrid totals={ownTotals} accentCut /> : null}
+                {ownTotals ? (
+                  <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <StatCard
+                      label="Gross annual cut (70%)"
+                      value={formatMoney(ownTotals.your_cut_cents ?? 0)}
+                      sub="Before processing fees"
+                      accent
+                    />
+                    <StatCard
+                      label="Est. net (after fees)"
+                      value={`${formatMoney(ownTotals.net_cut_high_cents ?? ownTotals.your_cut_cents ?? 0)} – ${formatMoney(ownTotals.net_cut_low_cents ?? ownTotals.your_cut_cents ?? 0)}`}
+                      sub="Approx. 0–5% withheld — ask the team"
+                    />
+                    <StatCard label="ARR driven" value={formatMoney(ownTotals.arr_cents ?? 0)} />
+                    <StatCard label="Conversions" value={String(ownTotals.payments ?? 0)} />
+                  </div>
+                ) : null}
 
                 {dashboard.links.length ? (
                   <div className="mb-6 grid gap-4 xl:grid-cols-2">
@@ -718,7 +926,7 @@ export function ReferralDashboard({
             </>
           ) : (
             <>
-              {dashboard?.links.length ? (
+              {!isPublicView && dashboard?.links.length ? (
                 <div className="mb-8 grid gap-4 xl:grid-cols-2">
                   <ReferralLinkPerformanceChart links={dashboard.links} />
                   <ReferralArrDonut links={dashboard.links} />
@@ -731,7 +939,13 @@ export function ReferralDashboard({
               </div>
               <div className="space-y-4">
                 {dashboard?.links.length ? (
-                  dashboard.links.map((link) => <LinkRow key={link.id} link={link} />)
+                  dashboard.links.map((link) =>
+                    isPublicView ? (
+                      <PublicLinkRow key={link.id} link={link} />
+                    ) : (
+                      <LinkRow key={link.id} link={link} />
+                    ),
+                  )
                 ) : (
                   <p className="rounded-2xl border border-dashed border-border-soft p-8 text-center text-sm text-text-muted">
                     No links yet for this email. Create one above and share it in your next post.

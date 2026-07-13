@@ -5,7 +5,7 @@ import { ReferralDashboard } from "@/components/coaching/ReferralDashboard";
 export const metadata: Metadata = {
   title: "Referral earnings · FitFo Coaching",
   description:
-    "Create trackable coaching referral links and see how much ARR each post drives — plus your 70% cut.",
+    "Create trackable coaching referral links. Earn $20 per paid conversion during beta — export CSV to get paid.",
   robots: { index: false, follow: false },
 };
 

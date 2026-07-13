@@ -1,10 +1,11 @@
-"""Public coaching referral link dashboard — create links and view ARR earnings."""
+"""Public coaching referral link dashboard — create links and view earnings."""
 
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
 from app.services import coaching_referral
@@ -37,6 +38,24 @@ class ReferralClickRequest(BaseModel):
     code: str = Field(..., min_length=4, max_length=24)
     coach_handle: Optional[str] = Field(default=None, max_length=64)
     referrer: Optional[str] = Field(default=None, max_length=500)
+    session_id: Optional[str] = Field(default=None, max_length=64)
+    device_type: Optional[str] = Field(default=None, max_length=32)
+    country_code: Optional[str] = Field(default=None, max_length=8)
+    region: Optional[str] = Field(default=None, max_length=64)
+    timezone: Optional[str] = Field(default=None, max_length=64)
+    duration_seconds: Optional[int] = Field(default=None, ge=0, le=86_400)
+
+
+class ReferralEventRequest(BaseModel):
+    code: str = Field(..., min_length=4, max_length=24)
+    session_id: str = Field(..., min_length=8, max_length=64)
+    event_type: str = Field(..., min_length=1, max_length=40)
+    step: Optional[str] = Field(default=None, max_length=64)
+    duration_seconds: Optional[int] = Field(default=None, ge=0, le=86_400)
+    device_type: Optional[str] = Field(default=None, max_length=32)
+    country_code: Optional[str] = Field(default=None, max_length=8)
+    region: Optional[str] = Field(default=None, max_length=64)
+    timezone: Optional[str] = Field(default=None, max_length=64)
 
 
 class ReferralDashboardResponse(BaseModel):
@@ -44,6 +63,10 @@ class ReferralDashboardResponse(BaseModel):
     creator_email: Optional[str] = None
     coach_handle: Optional[str] = None
     viewer_email: Optional[str] = None
+    payout_model: Optional[str] = None
+    payout_per_conversion_cents: Optional[int] = None
+    total_payout_cents: Optional[int] = None
+    processing_fee_bps_max: Optional[int] = None
     share_bps: int
     share_percent: float
     totals: Dict[str, Any]
@@ -56,6 +79,8 @@ class ReferralDashboardResponse(BaseModel):
     own_timeseries: Optional[Dict[str, Any]] = None
     links: List[Dict[str, Any]]
     partner_links: Optional[List[Dict[str, Any]]] = None
+    converters: Optional[List[Dict[str, Any]]] = None
+    analytics: Optional[Dict[str, Any]] = None
 
 
 def _referral_http_error(exc: coaching_referral.ReferralLinkError) -> HTTPException:
@@ -70,6 +95,16 @@ def _referral_http_error(exc: coaching_referral.ReferralLinkError) -> HTTPExcept
         status_code=status_by_code.get(exc.code, 400),
         detail=exc.code,
     )
+
+
+@router.get("/referrals/coaches")
+def list_referral_coaches() -> Dict[str, List[Dict[str, Any]]]:
+    """All coach storefronts for the referral link picker (no duo dedup)."""
+    try:
+        coaches = coaching_referral.list_referral_coach_options()
+    except SupabaseNotConfiguredError:
+        coaches = []
+    return {"coaches": coaches}
 
 
 @router.post("/referrals/links", response_model=ReferralLinkResponse)
@@ -113,6 +148,32 @@ def record_referral_click(body: ReferralClickRequest) -> Dict[str, Any]:
             code=body.code,
             coach_handle=body.coach_handle,
             referrer=body.referrer,
+            session_id=body.session_id,
+            device_type=body.device_type,
+            country_code=body.country_code,
+            region=body.region,
+            timezone=body.timezone,
+            duration_seconds=body.duration_seconds,
+        )
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"ok": recorded}
+
+
+@router.post("/referrals/events")
+def record_referral_event(body: ReferralEventRequest) -> Dict[str, Any]:
+    """Record funnel telemetry for a referral session."""
+    try:
+        recorded = coaching_referral.record_referral_event(
+            code=body.code,
+            session_id=body.session_id,
+            event_type=body.event_type,
+            step=body.step,
+            duration_seconds=body.duration_seconds,
+            device_type=body.device_type,
+            country_code=body.country_code,
+            region=body.region,
+            timezone=body.timezone,
         )
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -125,7 +186,7 @@ def referral_dashboard(
     coach_handle: Optional[str] = Query(default=None, min_length=1, max_length=64),
     viewer_email: Optional[str] = Query(default=None, min_length=3, max_length=320),
 ) -> Dict[str, Any]:
-    """Dashboard summary: creator earnings or coach storefront referral breakdown."""
+    """Dashboard summary: creator flat payouts or coach ARR share breakdown."""
     try:
         if coach_handle:
             if not viewer_email:
@@ -141,3 +202,50 @@ def referral_dashboard(
         raise _referral_http_error(exc) from exc
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.get("/referrals/export/payout")
+def export_payout_csv(
+    creator_email: str = Query(..., min_length=3, max_length=320),
+) -> PlainTextResponse:
+    """CSV of paid conversions — required to receive public referral payouts."""
+    try:
+        csv_text = coaching_referral.export_creator_payout_csv(creator_email=creator_email)
+    except coaching_referral.ReferralLinkError as exc:
+        raise _referral_http_error(exc) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return PlainTextResponse(
+        csv_text,
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": f'attachment; filename="fitfo-referral-payout-{creator_email.strip().lower()}.csv"'
+        },
+    )
+
+
+@router.get("/referrals/export/master")
+def export_master_csv(
+    creator_email: Optional[str] = Query(default=None, min_length=3, max_length=320),
+    coach_handle: Optional[str] = Query(default=None, min_length=1, max_length=64),
+    viewer_email: Optional[str] = Query(default=None, min_length=3, max_length=320),
+) -> PlainTextResponse:
+    """Full click/event/conversion export for analysis."""
+    try:
+        csv_text = coaching_referral.export_dashboard_master_csv(
+            creator_email=creator_email,
+            coach_handle=coach_handle,
+            viewer_email=viewer_email,
+        )
+    except coaching_referral.ReferralLinkError as exc:
+        raise _referral_http_error(exc) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    slug = (creator_email or coach_handle or "export").strip().lower()
+    return PlainTextResponse(
+        csv_text,
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": f'attachment; filename="fitfo-referral-master-{slug}.csv"'
+        },
+    )

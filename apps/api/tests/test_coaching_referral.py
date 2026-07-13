@@ -30,9 +30,18 @@ def _mock_supa(*, links=None, coaches=None, entitlements=None, offers=None, txns
             t.gte.return_value = t
             t.insert.return_value = t
             t.execute.return_value.data = clicks or []
+        elif name == "coaching_referral_events":
+            t.select.return_value = t
+            t.in_.return_value = t
+            t.order.return_value = t
+            t.insert.return_value = t
+            t.execute.return_value.data = []
         elif name == "coaching_coaches":
             t.select.return_value = t
             t.eq.return_value = t
+            t.not_.is_.return_value = t
+            t.neq.return_value = t
+            t.order.return_value = t
             t.limit.return_value = t
             t.execute.return_value.data = coaches or []
         elif name == "coaching_entitlements":
@@ -284,3 +293,30 @@ def test_coach_dashboard_splits_own_and_partner_links(mock_supa, _price) -> None
     assert dashboard["partner_totals"]["link_count"] == 1
     assert dashboard["totals"]["link_count"] == 2
     assert dashboard["totals"]["active_subscribers"] == 2
+
+
+@patch("app.services.coaching_referral.get_coaching_supabase")
+def test_list_referral_coach_options_includes_all_storefronts(mock_supa) -> None:
+    mock_supa.return_value = _mock_supa(
+        coaches=[
+            {
+                "id": "coach-jacob",
+                "name": "Jacob",
+                "handle": "jacob",
+                "brand_name": None,
+                "photo_url": None,
+            },
+            {
+                "id": "coach-nuno",
+                "name": "Nuno",
+                "handle": "nuno",
+                "brand_name": None,
+                "photo_url": None,
+            },
+        ]
+    )
+
+    coaches = coaching_referral.list_referral_coach_options()
+    handles = {c["handle"] for c in coaches}
+
+    assert handles == {"jacob", "nuno"}

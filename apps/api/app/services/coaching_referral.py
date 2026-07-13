@@ -10,8 +10,22 @@ from typing import Any, Dict, List, Mapping, Optional
 from app.services.coaching_db import SupabaseNotConfiguredError, get_coaching_supabase
 from app.services.stripe_billing import default_coaching_price_cents
 
-# Coaches/creators promoting coaching keep 70% of attributed ARR.
+# Coaches/creators promoting coaching keep 70% of attributed ARR (coach dashboard).
 COACH_REFERRAL_SHARE_BPS = 7000
+# Public creator referrals: flat payout per paid conversion (beta program).
+PUBLIC_REFERRAL_PAYOUT_CENTS = 2000
+# Processing / card fees withheld from coach ARR share — actual rate is 0–5%.
+COACH_PROCESSING_FEE_BPS_MAX = 500
+
+_FORM_STEPS_ORDER = (
+    "storefront_land",
+    "email_field",
+    "name_field",
+    "phone_field",
+    "checkout_start",
+    "stripe_embedded",
+    "payment_complete",
+)
 
 # Entitlement statuses that count toward ARR (paying or card-on-file presale).
 _ARR_STATUSES = frozenset({"active", "past_due", "reserved"})
@@ -78,6 +92,51 @@ def _resolve_coach(supa: Any, handle: str) -> Dict[str, Any]:
     if not coach:
         raise ReferralLinkError("coach_not_found")
     return coach
+
+
+def list_referral_coach_options() -> List[Dict[str, Any]]:
+    """Every active coach with a public handle — one row per coach.
+
+    Unlike list_public_coaches (Discover feed), this does not collapse duo
+    communities or hide partner coaches. Referral links target a specific
+    storefront URL (fitfo.app/<handle>), so Jacob and Nuno must both appear.
+    """
+    try:
+        supa = get_coaching_supabase()
+    except SupabaseNotConfiguredError:
+        return []
+
+    try:
+        rows = (
+            supa.table("coaching_coaches")
+            .select("id, name, handle, brand_name, photo_url")
+            .eq("active", True)
+            .not_.is_("handle", "null")
+            .neq("handle", "demo")
+            .neq("handle", "coach")
+            .order("name")
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        return []
+
+    out: List[Dict[str, Any]] = []
+    for row in rows:
+        handle = str(row.get("handle") or "").strip()
+        if not handle:
+            continue
+        out.append(
+            {
+                "id": str(row["id"]),
+                "handle": handle,
+                "name": row.get("name") or handle,
+                "brand_name": row.get("brand_name"),
+                "avatar_url": row.get("photo_url"),
+            }
+        )
+    return out
 
 
 def find_link_by_code(code: str) -> Optional[Dict[str, Any]]:
@@ -175,6 +234,12 @@ def record_referral_click(
     code: str,
     coach_handle: Optional[str] = None,
     referrer: Optional[str] = None,
+    session_id: Optional[str] = None,
+    device_type: Optional[str] = None,
+    country_code: Optional[str] = None,
+    region: Optional[str] = None,
+    timezone: Optional[str] = None,
+    duration_seconds: Optional[int] = None,
 ) -> bool:
     """Record a storefront visit with ?ref=<code>. Returns True when stored."""
     link = find_link_by_code(code)
@@ -183,20 +248,504 @@ def record_referral_click(
 
     clean_handle = (coach_handle or "").strip().lower().lstrip("@") or None
     clean_referrer = (referrer or "").strip()[:500] or None
+    clean_session = (session_id or "").strip()[:64] or None
+    clean_device = (device_type or "").strip()[:32] or None
+    clean_country = (country_code or "").strip().upper()[:8] or None
+    clean_region = (region or "").strip()[:64] or None
+    clean_tz = (timezone or "").strip()[:64] or None
+    dwell = int(duration_seconds) if duration_seconds is not None and duration_seconds >= 0 else None
 
     try:
         supa = get_coaching_supabase()
-        supa.table("coaching_referral_clicks").insert(
+        row: Dict[str, Any] = {
+            "referral_link_id": link["id"],
+            "code": link["code"],
+            "coach_handle": clean_handle,
+            "referrer": clean_referrer,
+        }
+        if clean_session:
+            row["session_id"] = clean_session
+        if clean_device:
+            row["device_type"] = clean_device
+        if clean_country:
+            row["country_code"] = clean_country
+        if clean_region:
+            row["region"] = clean_region
+        if clean_tz:
+            row["timezone"] = clean_tz
+        if dwell is not None:
+            row["duration_seconds"] = dwell
+        supa.table("coaching_referral_clicks").insert(row).execute()
+        if clean_session:
+            record_referral_event(
+                code=code,
+                session_id=clean_session,
+                event_type="click",
+                step="storefront_land",
+                device_type=clean_device,
+                country_code=clean_country,
+                region=clean_region,
+                timezone=clean_tz,
+                duration_seconds=dwell,
+            )
+        return True
+    except Exception:
+        return False
+
+
+def record_referral_event(
+    *,
+    code: str,
+    session_id: str,
+    event_type: str,
+    step: Optional[str] = None,
+    duration_seconds: Optional[int] = None,
+    device_type: Optional[str] = None,
+    country_code: Optional[str] = None,
+    region: Optional[str] = None,
+    timezone: Optional[str] = None,
+    metadata: Optional[Mapping[str, Any]] = None,
+) -> bool:
+    """Record a funnel event for a referral session."""
+    link = find_link_by_code(code)
+    if not link:
+        return False
+
+    clean_session = session_id.strip()[:64]
+    if not clean_session:
+        return False
+
+    clean_type = (event_type or "").strip()[:40] or "event"
+    clean_step = (step or "").strip()[:64] or None
+    dwell = int(duration_seconds) if duration_seconds is not None and duration_seconds >= 0 else None
+
+    try:
+        supa = get_coaching_supabase()
+        supa.table("coaching_referral_events").insert(
             {
+                "session_id": clean_session,
                 "referral_link_id": link["id"],
                 "code": link["code"],
-                "coach_handle": clean_handle,
-                "referrer": clean_referrer,
+                "event_type": clean_type,
+                "step": clean_step,
+                "duration_seconds": dwell,
+                "device_type": (device_type or "").strip()[:32] or None,
+                "country_code": (country_code or "").strip().upper()[:8] or None,
+                "region": (region or "").strip()[:64] or None,
+                "timezone": (timezone or "").strip()[:64] or None,
+                "metadata": dict(metadata) if isinstance(metadata, Mapping) else {},
             }
         ).execute()
         return True
     except Exception:
         return False
+
+
+def _converters_for_links(
+    links: List[Mapping[str, Any]],
+    *,
+    payout_cents: int = PUBLIC_REFERRAL_PAYOUT_CENTS,
+) -> List[Dict[str, Any]]:
+    """Paid conversions attributed to referral links, with buyer names."""
+    if not links:
+        return []
+
+    link_by_id = {str(link["id"]): link for link in links if link.get("id")}
+    link_ids = list(link_by_id.keys())
+    supa = get_coaching_supabase()
+
+    entitlements: List[Dict[str, Any]] = []
+    try:
+        entitlements = (
+            supa.table("coaching_entitlements")
+            .select("id, referral_link_id, client_id, email, status, created_at, granted_at")
+            .in_("referral_link_id", link_ids)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        return []
+
+    ent_ids = [str(e["id"]) for e in entitlements if e.get("id")]
+    if not ent_ids:
+        return []
+
+    paid_ent_ids: set[str] = set()
+    paid_at_by_ent: Dict[str, str] = {}
+    try:
+        txn_rows = (
+            supa.table("coaching_transactions")
+            .select("entitlement_id, status, created_at")
+            .in_("entitlement_id", ent_ids)
+            .execute()
+            .data
+            or []
+        )
+        for row in txn_rows:
+            if str(row.get("status") or "") not in _PAID_TXN_STATUSES:
+                continue
+            eid = str(row.get("entitlement_id") or "")
+            if not eid:
+                continue
+            paid_ent_ids.add(eid)
+            ts = str(row.get("created_at") or "")
+            if ts and (eid not in paid_at_by_ent or ts < paid_at_by_ent[eid]):
+                paid_at_by_ent[eid] = ts
+    except Exception:
+        pass
+
+    client_ids = list(
+        {str(e["client_id"]) for e in entitlements if e.get("client_id") and str(e["id"]) in paid_ent_ids}
+    )
+    clients_by_id: Dict[str, Dict[str, Any]] = {}
+    if client_ids:
+        try:
+            client_rows = (
+                supa.table("coaching_clients")
+                .select("id, name, preferred_name, email")
+                .in_("id", client_ids)
+                .execute()
+                .data
+                or []
+            )
+            clients_by_id = {str(r["id"]): r for r in client_rows if r.get("id")}
+        except Exception:
+            clients_by_id = {}
+
+    out: List[Dict[str, Any]] = []
+    for ent in entitlements:
+        eid = str(ent.get("id") or "")
+        lid = str(ent.get("referral_link_id") or "")
+        if eid not in paid_ent_ids or lid not in link_by_id:
+            continue
+        link = link_by_id[lid]
+        client = clients_by_id.get(str(ent.get("client_id") or ""), {})
+        name = (
+            (client.get("preferred_name") or client.get("name") or "").strip()
+            or (ent.get("email") or "").split("@")[0]
+            or "Customer"
+        )
+        converted_at = paid_at_by_ent.get(eid) or ent.get("granted_at") or ent.get("created_at")
+        out.append(
+            {
+                "entitlement_id": eid,
+                "name": name,
+                "email": ent.get("email"),
+                "link_id": lid,
+                "link_label": link.get("label"),
+                "link_code": link.get("code"),
+                "coach_handle": link.get("coach_handle"),
+                "converted_at": converted_at,
+                "payout_cents": payout_cents,
+            }
+        )
+
+    out.sort(key=lambda row: str(row.get("converted_at") or ""), reverse=True)
+    return out
+
+
+def _behavior_analytics_for_links(link_ids: List[str]) -> Dict[str, Any]:
+    """Aggregate funnel telemetry for charts."""
+    empty_steps = [
+        {"step": step, "sessions": 0, "drop_pct": 0.0}
+        for step in _FORM_STEPS_ORDER
+    ]
+    if not link_ids:
+        return {
+            "sessions": 0,
+            "avg_dwell_seconds": 0.0,
+            "devices": [],
+            "countries": [],
+            "form_steps": empty_steps,
+            "hangups": [],
+        }
+
+    supa = get_coaching_supabase()
+    events: List[Dict[str, Any]] = []
+    clicks: List[Dict[str, Any]] = []
+    try:
+        events = (
+            supa.table("coaching_referral_events")
+            .select(
+                "session_id, event_type, step, duration_seconds, device_type, country_code, region"
+            )
+            .in_("referral_link_id", link_ids)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        events = []
+    try:
+        clicks = (
+            supa.table("coaching_referral_clicks")
+            .select("session_id, duration_seconds, device_type, country_code, region")
+            .in_("referral_link_id", link_ids)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        clicks = []
+
+    sessions = {
+        str(row.get("session_id"))
+        for row in events + clicks
+        if row.get("session_id")
+    }
+
+    dwell_values: List[int] = []
+    for row in events + clicks:
+        dwell = row.get("duration_seconds")
+        if isinstance(dwell, int) and dwell > 0:
+            dwell_values.append(dwell)
+        elif isinstance(dwell, float) and dwell > 0:
+            dwell_values.append(int(dwell))
+
+    device_counts: Dict[str, int] = {}
+    country_counts: Dict[str, int] = {}
+    for row in events + clicks:
+        device = str(row.get("device_type") or "unknown").strip().lower() or "unknown"
+        device_counts[device] = device_counts.get(device, 0) + 1
+        country = str(row.get("country_code") or "unknown").strip().upper() or "unknown"
+        country_counts[country] = country_counts.get(country, 0) + 1
+
+    step_sessions: Dict[str, set[str]] = {step: set() for step in _FORM_STEPS_ORDER}
+    for row in events:
+        step = str(row.get("step") or "").strip()
+        sid = str(row.get("session_id") or "")
+        if step in step_sessions and sid:
+            step_sessions[step].add(sid)
+    # Clicks without events still count as storefront land.
+    for row in clicks:
+        sid = str(row.get("session_id") or "")
+        if sid:
+            step_sessions["storefront_land"].add(sid)
+
+    form_steps: List[Dict[str, Any]] = []
+    prev_count = 0
+    for step in _FORM_STEPS_ORDER:
+        count = len(step_sessions[step])
+        drop_pct = 0.0
+        if prev_count > 0:
+            drop_pct = round(max(0.0, (prev_count - count) / prev_count * 100), 1)
+        form_steps.append({"step": step, "sessions": count, "drop_pct": drop_pct})
+        if count > 0:
+            prev_count = count
+
+    hangups = sorted(
+        [s for s in form_steps if s["drop_pct"] >= 15 and s["sessions"] > 0],
+        key=lambda item: item["drop_pct"],
+        reverse=True,
+    )[:3]
+
+    return {
+        "sessions": len(sessions),
+        "avg_dwell_seconds": round(sum(dwell_values) / len(dwell_values), 1) if dwell_values else 0.0,
+        "devices": [
+            {"label": label, "count": count}
+            for label, count in sorted(device_counts.items(), key=lambda x: x[1], reverse=True)
+        ],
+        "countries": [
+            {"label": label, "count": count}
+            for label, count in sorted(country_counts.items(), key=lambda x: x[1], reverse=True)
+        ],
+        "form_steps": form_steps,
+        "hangups": hangups,
+    }
+
+
+def _coach_payout_estimate(gross_cut_cents: int) -> Dict[str, Any]:
+    return {
+        "gross_cut_cents": gross_cut_cents,
+        "net_cut_low_cents": gross_cut_cents,
+        "net_cut_high_cents": (gross_cut_cents * (10_000 - COACH_PROCESSING_FEE_BPS_MAX)) // 10_000,
+        "processing_fee_bps_max": COACH_PROCESSING_FEE_BPS_MAX,
+    }
+
+
+def _apply_coach_payout_estimates(totals: Dict[str, Any]) -> Dict[str, Any]:
+    gross = int(totals.get("your_cut_cents") or 0)
+    totals = {**totals, **_coach_payout_estimate(gross)}
+    return totals
+
+
+def build_payout_csv(converters: List[Mapping[str, Any]], *, creator_email: str) -> str:
+    import csv
+    import io
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "creator_email",
+            "referral_code",
+            "link_label",
+            "coach_handle",
+            "converter_name",
+            "converter_email",
+            "converted_at",
+            "payout_usd",
+        ]
+    )
+    for row in converters:
+        writer.writerow(
+            [
+                creator_email,
+                row.get("link_code"),
+                row.get("link_label"),
+                row.get("coach_handle"),
+                row.get("name"),
+                row.get("email"),
+                row.get("converted_at"),
+                f"{int(row.get('payout_cents') or PUBLIC_REFERRAL_PAYOUT_CENTS) / 100:.2f}",
+            ]
+        )
+    return buf.getvalue()
+
+
+def build_master_csv(
+    *,
+    links: List[Mapping[str, Any]],
+    converters: List[Mapping[str, Any]],
+    link_ids: List[str],
+    owner_label: str,
+) -> str:
+    import csv
+    import io
+
+    supa = get_coaching_supabase()
+    events: List[Dict[str, Any]] = []
+    clicks: List[Dict[str, Any]] = []
+    if link_ids:
+        try:
+            events = (
+                supa.table("coaching_referral_events")
+                .select(
+                    "session_id, code, event_type, step, duration_seconds, device_type, "
+                    "country_code, region, timezone, created_at"
+                )
+                .in_("referral_link_id", link_ids)
+                .order("created_at", desc=False)
+                .execute()
+                .data
+                or []
+            )
+        except Exception:
+            events = []
+        try:
+            clicks = (
+                supa.table("coaching_referral_clicks")
+                .select(
+                    "session_id, code, device_type, country_code, region, timezone, "
+                    "duration_seconds, referrer, clicked_at"
+                )
+                .in_("referral_link_id", link_ids)
+                .order("clicked_at", desc=False)
+                .execute()
+                .data
+                or []
+            )
+        except Exception:
+            clicks = []
+
+    link_labels = {str(l["id"]): l.get("label") for l in links if l.get("id")}
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "row_type",
+            "owner",
+            "link_label",
+            "code",
+            "session_id",
+            "event_type",
+            "step",
+            "duration_seconds",
+            "device_type",
+            "country_code",
+            "region",
+            "timezone",
+            "referrer",
+            "converter_name",
+            "converter_email",
+            "converted_at",
+            "payout_usd",
+            "timestamp",
+        ]
+    )
+    for row in clicks:
+        writer.writerow(
+            [
+                "click",
+                owner_label,
+                "",
+                row.get("code"),
+                row.get("session_id"),
+                "click",
+                "storefront_land",
+                row.get("duration_seconds"),
+                row.get("device_type"),
+                row.get("country_code"),
+                row.get("region"),
+                row.get("timezone"),
+                row.get("referrer"),
+                "",
+                "",
+                "",
+                "",
+                row.get("clicked_at"),
+            ]
+        )
+    for row in events:
+        writer.writerow(
+            [
+                "event",
+                owner_label,
+                "",
+                row.get("code"),
+                row.get("session_id"),
+                row.get("event_type"),
+                row.get("step"),
+                row.get("duration_seconds"),
+                row.get("device_type"),
+                row.get("country_code"),
+                row.get("region"),
+                row.get("timezone"),
+                "",
+                "",
+                "",
+                "",
+                "",
+                row.get("created_at"),
+            ]
+        )
+    for row in converters:
+        writer.writerow(
+            [
+                "conversion",
+                owner_label,
+                row.get("link_label"),
+                row.get("link_code"),
+                "",
+                "conversion",
+                "payment_complete",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                row.get("name"),
+                row.get("email"),
+                row.get("converted_at"),
+                f"{int(row.get('payout_cents') or PUBLIC_REFERRAL_PAYOUT_CENTS) / 100:.2f}",
+                row.get("converted_at"),
+            ]
+        )
+    return buf.getvalue()
 
 
 def _day_key(value: Any) -> Optional[str]:
@@ -557,10 +1106,17 @@ def get_referral_dashboard(
     link_ids = [str(link["id"]) for link in links]
     totals = _sum_link_totals(links)
     timeseries = _timeseries_for_links(link_ids)
+    converters = _converters_for_links(links)
+    analytics = _behavior_analytics_for_links(link_ids)
 
     return {
         "view": "creator",
         "creator_email": email,
+        "payout_model": "flat_per_conversion",
+        "payout_per_conversion_cents": PUBLIC_REFERRAL_PAYOUT_CENTS,
+        "total_payout_cents": len(converters) * PUBLIC_REFERRAL_PAYOUT_CENTS,
+        "converters": converters,
+        "analytics": analytics,
         "share_bps": COACH_REFERRAL_SHARE_BPS,
         "share_percent": COACH_REFERRAL_SHARE_BPS / 100,
         "totals": totals,
@@ -601,21 +1157,25 @@ def get_coach_referral_dashboard(
 
     own_link_ids = [str(link["id"]) for link in own_links]
     all_link_ids = [str(link["id"]) for link in all_links]
+    analytics = _behavior_analytics_for_links(all_link_ids)
 
     return {
         "view": "coach",
         "coach_handle": clean_handle,
         "viewer_email": email,
+        "payout_model": "arr_share",
+        "processing_fee_bps_max": COACH_PROCESSING_FEE_BPS_MAX,
         "share_bps": COACH_REFERRAL_SHARE_BPS,
         "share_percent": COACH_REFERRAL_SHARE_BPS / 100,
         "totals": combined_totals,
-        "own_totals": own_totals,
+        "own_totals": _apply_coach_payout_estimates(own_totals),
         "partner_totals": partner_totals,
         "funnel": _funnel_from_totals(combined_totals),
         "own_funnel": _funnel_from_totals(own_totals),
         "partner_funnel": _funnel_from_totals(partner_totals),
         "timeseries": _timeseries_for_links(all_link_ids),
         "own_timeseries": _timeseries_for_links(own_link_ids),
+        "analytics": analytics,
         "links": own_links,
         "partner_links": partner_links,
     }
@@ -644,3 +1204,42 @@ def stamp_entitlement_referral(
         ).eq("id", entitlement_id).execute()
     except Exception:
         pass
+
+
+def export_creator_payout_csv(*, creator_email: str) -> str:
+    email = creator_email.strip().lower()
+    links = list_referral_links(creator_email=email)
+    converters = _converters_for_links(links)
+    return build_payout_csv(converters, creator_email=email)
+
+
+def export_dashboard_master_csv(
+    *,
+    creator_email: Optional[str] = None,
+    coach_handle: Optional[str] = None,
+    viewer_email: Optional[str] = None,
+) -> str:
+    if coach_handle and viewer_email:
+        dashboard = get_coach_referral_dashboard(
+            coach_handle=coach_handle,
+            viewer_email=viewer_email,
+        )
+        all_links = (dashboard.get("links") or []) + (dashboard.get("partner_links") or [])
+        link_ids = [str(link["id"]) for link in all_links if link.get("id")]
+        owner = f"coach:{dashboard.get('coach_handle')}"
+        converters = _converters_for_links(all_links)
+    elif creator_email:
+        dashboard = get_referral_dashboard(creator_email=creator_email)
+        all_links = dashboard.get("links") or []
+        link_ids = [str(link["id"]) for link in all_links if link.get("id")]
+        owner = dashboard.get("creator_email") or creator_email
+        converters = dashboard.get("converters") or []
+    else:
+        raise ReferralLinkError("creator_email_required")
+
+    return build_master_csv(
+        links=all_links,
+        converters=converters,
+        link_ids=link_ids,
+        owner_label=str(owner),
+    )

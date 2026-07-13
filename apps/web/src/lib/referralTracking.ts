@@ -3,6 +3,12 @@
  * conversions even if the buyer navigates away before paying.
  */
 
+import {
+  getReferralSessionId,
+  recordReferralClickRich,
+  startReferralDwellTracking,
+} from "@/lib/referralSessionTracking";
+
 const STORAGE_KEY = "fitfo.coaching_referral_code";
 
 export function normalizeReferralCode(raw: string | null | undefined): string | null {
@@ -49,13 +55,7 @@ export function recordReferralClick(code: string): void {
   if (typeof window === "undefined") return;
   const segments = window.location.pathname.split("/").filter(Boolean);
   const coachHandle = segments[0] || undefined;
-  void fetch("/api/coaching/gateway/referrals/click", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      code,
-      coach_handle: coachHandle,
-      referrer: document.referrer || undefined,
-    }),
-  }).catch(() => undefined);
+  recordReferralClickRich(code, coachHandle);
+  startReferralDwellTracking(code);
+  void getReferralSessionId();
 }

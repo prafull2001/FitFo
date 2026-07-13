@@ -706,6 +706,33 @@ export interface CoachingReferralTimeseries {
   revenue_cents: number[];
 }
 
+export interface CoachingReferralConverter {
+  entitlement_id: string;
+  name: string;
+  email?: string | null;
+  link_id: string;
+  link_label?: string | null;
+  link_code?: string | null;
+  coach_handle?: string | null;
+  converted_at?: string | null;
+  payout_cents: number;
+}
+
+export interface CoachingReferralFormStep {
+  step: string;
+  sessions: number;
+  drop_pct: number;
+}
+
+export interface CoachingReferralAnalytics {
+  sessions: number;
+  avg_dwell_seconds: number;
+  devices: { label: string; count: number }[];
+  countries: { label: string; count: number }[];
+  form_steps: CoachingReferralFormStep[];
+  hangups: CoachingReferralFormStep[];
+}
+
 export interface CoachingReferralLink {
   id: string;
   code: string;
@@ -724,10 +751,20 @@ export interface CoachingReferralDashboard {
   creator_email?: string | null;
   coach_handle?: string | null;
   viewer_email?: string | null;
+  payout_model?: "flat_per_conversion" | "arr_share" | null;
+  payout_per_conversion_cents?: number | null;
+  total_payout_cents?: number | null;
+  processing_fee_bps_max?: number | null;
   share_bps: number;
   share_percent: number;
   totals: CoachingReferralStats & { link_count: number };
-  own_totals?: (CoachingReferralStats & { link_count: number }) | null;
+  own_totals?: (CoachingReferralStats & {
+    link_count: number;
+    gross_cut_cents?: number;
+    net_cut_low_cents?: number;
+    net_cut_high_cents?: number;
+    processing_fee_bps_max?: number;
+  }) | null;
   partner_totals?: (CoachingReferralStats & { link_count: number }) | null;
   funnel: CoachingReferralFunnel;
   own_funnel?: CoachingReferralFunnel | null;
@@ -736,6 +773,35 @@ export interface CoachingReferralDashboard {
   own_timeseries?: CoachingReferralTimeseries | null;
   links: CoachingReferralLink[];
   partner_links?: CoachingReferralLink[] | null;
+  converters?: CoachingReferralConverter[] | null;
+  analytics?: CoachingReferralAnalytics | null;
+}
+
+export const PUBLIC_REFERRAL_PAYOUT_CENTS = 2000;
+
+export function referralPayoutCsvUrl(creatorEmail: string): string {
+  const q = new URLSearchParams({ creator_email: creatorEmail.trim().toLowerCase() });
+  return `/api/coaching/gateway/referrals/export/payout?${q.toString()}`;
+}
+
+export function referralMasterCsvUrl(
+  input:
+    | { creatorEmail: string }
+    | { coachHandle: string; viewerEmail: string },
+): string {
+  const q = new URLSearchParams();
+  if ("creatorEmail" in input) {
+    q.set("creator_email", input.creatorEmail.trim().toLowerCase());
+  } else {
+    q.set("coach_handle", input.coachHandle.trim().toLowerCase());
+    q.set("viewer_email", input.viewerEmail.trim().toLowerCase());
+  }
+  return `/api/coaching/gateway/referrals/export/master?${q.toString()}`;
+}
+
+export async function fetchReferralCoachOptions(): Promise<PublicCoachListItem[]> {
+  const res = await request<{ coaches: PublicCoachListItem[] }>("/referrals/coaches");
+  return res.coaches ?? [];
 }
 
 export async function createCoachingReferralLink(input: {

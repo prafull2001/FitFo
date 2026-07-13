@@ -8,6 +8,7 @@ import { trackCheckoutStarted } from "@/lib/analytics";
 import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
 import { CaptureReferralParam } from "@/components/coaching/CaptureReferralParam";
 import { readReferralCode } from "@/lib/referralTracking";
+import { trackReferralFormStep } from "@/lib/referralSessionTracking";
 
 function isValidEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
@@ -46,6 +47,7 @@ export function EmbeddedCoachingCheckout({
     }
     setStarting(true);
     setError(null);
+    trackReferralFormStep(readReferralCode(), "checkout_start");
     try {
       const res = await startCoachingCheckout(handle, {
         email: trimmed,
@@ -118,6 +120,7 @@ export function EmbeddedCoachingCheckout({
               setEmail(e.target.value);
               if (error) setError(null);
             }}
+            onFocus={() => trackReferralFormStep(readReferralCode(), "email_field")}
             placeholder="you@email.com"
             aria-invalid={Boolean(error)}
             aria-describedby={error ? "checkout-intro-email-error" : undefined}
