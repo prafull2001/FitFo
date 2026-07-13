@@ -24,7 +24,7 @@ mobile_app_root = File.expand_path('../apps/mobile', __dir__)
 autolinking_config = File.expand_path('../scripts/root-ios-autolinking-config.js', __dir__)
 
 target 'Fitfo' do
-  use_expo_modules!
+  use_expo_modules!(projectRoot: mobile_app_root)
 
   # Google Sign-In: AppCheckCore needs modular headers on these deps (Expo static pods).
   pod 'AppCheckCore', '11.2.0', :modular_headers => true
