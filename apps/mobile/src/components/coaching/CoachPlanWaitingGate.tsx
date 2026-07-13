@@ -104,13 +104,10 @@ export function CoachPlanWaitingGate({
         </Modal>
 
         <View style={s.footerBanner}>
-          <Ionicons color={theme.colors.primary} name="hourglass-outline" size={18} />
-          <View style={s.footerCopy}>
-            <Text style={s.footerTitle}>{waitingTitle}</Text>
-            <Text style={s.footerBody}>
-              Keep logging meals now — we&apos;ll notify you when your coach&apos;s plan is ready.
-            </Text>
-          </View>
+          <Ionicons color={theme.colors.primary} name="hourglass-outline" size={16} />
+          <Text style={s.footerBody} numberOfLines={2}>
+            {waitingTitle}. Keep logging — we&apos;ll notify you when your plan is ready.
+          </Text>
         </View>
       </>
     );
@@ -294,14 +291,14 @@ function createStyles(mode: ThemeMode) {
     },
     footerBanner: {
       flexDirection: "row",
-      alignItems: "flex-start",
-      gap: 10,
-      borderRadius: 14,
+      alignItems: "center",
+      gap: 8,
+      borderRadius: 12,
       borderWidth: 1,
       borderColor: "rgba(255,111,34,0.28)",
       backgroundColor: mode === "dark" ? "rgba(255,111,34,0.10)" : "rgba(255,111,34,0.08)",
-      paddingHorizontal: 14,
-      paddingVertical: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
     },
     footerCopy: {
       flex: 1,
@@ -309,14 +306,15 @@ function createStyles(mode: ThemeMode) {
     },
     footerTitle: {
       fontFamily: F.bold,
-      fontSize: 14,
-      lineHeight: 19,
+      fontSize: 13,
+      lineHeight: 18,
       color: c.textPrimary,
     },
     footerBody: {
+      flex: 1,
       fontFamily: F.medium,
       fontSize: 12,
-      lineHeight: 17,
+      lineHeight: 16,
       color: c.textSecondary,
     },
   });

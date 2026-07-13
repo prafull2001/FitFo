@@ -464,6 +464,10 @@ export function HubNutritionScreen({
 
   const dayForStrip: NutritionMealPlanDay | null =
     planDays.find((d) => d.day === selectedDay) ?? planDays[0] ?? null;
+  const stickyLogBarHeight = 56;
+  const coachNoticeHeight = waitingForCoach ? 76 : 0;
+  const scrollBottomPad =
+    coachFooterInset + stickyLogBarHeight + coachNoticeHeight + 16;
 
   if (loading) {
     return (
@@ -487,7 +491,7 @@ export function HubNutritionScreen({
         contentContainerStyle={[
           s.content,
           embedded ? s.contentEmbedded : null,
-          { flexGrow: 1, paddingBottom: coachFooterInset + 76 },
+          { paddingBottom: scrollBottomPad },
         ]}
         refreshControl={
           <RefreshControl
@@ -517,13 +521,11 @@ export function HubNutritionScreen({
           </View>
         ) : null}
 
-        {showNutritionTracking && targetsAreEstimated ? (
+        {showNutritionTracking && targetsAreEstimated && !waitingForCoach ? (
           <View style={s.estimatedTargetsBanner}>
             <Ionicons color={c.primary} name="information-circle-outline" size={16} />
             <Text style={s.estimatedTargetsText}>
-              {waitingForCoach
-                ? "Estimated targets from your intake — start logging now. Your coach may refine these when your plan is ready."
-                : "Estimated targets from your intake — your coach may refine these."}
+              Estimated targets from your intake — your coach may refine these.
             </Text>
           </View>
         ) : null}
@@ -572,9 +574,9 @@ export function HubNutritionScreen({
         ) : null}
 
         {showNutritionTracking && isViewingToday && logs.length === 0 ? (
-          <View style={[s.emptyRow, { flex: 1, marginBottom: -(coachFooterInset + 76) }]}>
+          <View style={s.todayLogCard}>
             <View style={s.emptyHeader}>
-              <Text style={s.emptyTitle}>Today's log</Text>
+              <Text style={s.emptyTitle}>Today&apos;s log</Text>
               <Pressable
                 accessibilityLabel="Copy yesterday meals"
                 accessibilityRole="button"
@@ -586,9 +588,7 @@ export function HubNutritionScreen({
                 <Text style={s.copyBtnText}>{copyBusy ? "Copying…" : "Copy yesterday"}</Text>
               </Pressable>
             </View>
-            <View style={s.emptyPlaceholder}>
-              <Text style={s.emptyText}>No food logged yet.</Text>
-            </View>
+            <Text style={s.emptyText}>No food logged yet.</Text>
           </View>
         ) : null}
 
@@ -638,8 +638,15 @@ export function HubNutritionScreen({
             ))}
           </View>
         ) : null}
+      </ScrollView>
 
-        {waitingForCoach ? (
+      {waitingForCoach ? (
+        <View
+          style={[
+            s.pinnedCoachNotice,
+            { bottom: coachFooterInset + stickyLogBarHeight + 10 },
+          ]}
+        >
           <CoachPlanWaitingGate
             clientId={clientId}
             coachName={coachName}
@@ -649,8 +656,8 @@ export function HubNutritionScreen({
             variant="nutrition"
             waiting
           />
-        ) : null}
-      </ScrollView>
+        </View>
+      ) : null}
 
       {undoLog ? (
         <View style={[s.undoBar, { bottom: coachFooterInset + 56 }]}>
@@ -1045,17 +1052,18 @@ const createStyles = (mode: ThemeMode) => {
     },
     macroRingValue: { fontFamily: F.semiBold, fontSize: 12, color: c.textPrimary },
     macroRingTarget: { fontFamily: F.medium, fontSize: 11, color: c.textMuted },
-    emptyRow: {
-      flexDirection: "column",
-      marginHorizontal: -COACHING_PAGE.padH,
-      marginBottom: -(COACHING_PAGE.gap ?? 0),
-      paddingHorizontal: COACHING_PAGE.padH,
-      paddingVertical: 16,
-      backgroundColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.05)",
-      borderTopLeftRadius: 18,
-      borderTopRightRadius: 18,
-      borderBottomLeftRadius: 0,
-      borderBottomRightRadius: 0,
+    todayLogCard: {
+      borderRadius: COACHING_PAGE.cardRadius,
+      padding: COACHING_PAGE.cardPad,
+      gap: 12,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      backgroundColor: c.surface,
+    },
+    pinnedCoachNotice: {
+      position: "absolute",
+      left: COACHING_PAGE.padH,
+      right: COACHING_PAGE.padH,
     },
     emptyHeader: {
       flexDirection: "row",
@@ -1067,11 +1075,13 @@ const createStyles = (mode: ThemeMode) => {
       fontSize: 15,
       color: c.textPrimary,
     },
-    emptyPlaceholder: {
-      alignItems: "center",
-      marginTop: 20,
+    emptyText: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      color: c.textMuted,
+      textAlign: "center",
+      paddingVertical: 8,
     },
-    emptyText: { fontFamily: F.medium, fontSize: 12, color: c.textMuted },
     copyBtn: {
       flexDirection: "row",
       alignItems: "center",

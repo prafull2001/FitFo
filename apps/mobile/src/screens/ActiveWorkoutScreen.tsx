@@ -94,6 +94,7 @@ import { WorkoutGroupPanel } from "../components/workout/WorkoutGroupPanel";
 import { useWorkoutGroup } from "../hooks/useWorkoutGroup";
 import WorkoutExerciseStrip from "../components/workout/WorkoutExerciseStrip";
 import WorkoutSetCard from "../components/workout/WorkoutSetCard";
+import WorkoutTopBar from "../components/workout/WorkoutTopBar";
 import { ExerciseMachineScanModal } from "../components/ExerciseMachineScanModal";
 import { ExerciseFormGuide } from "../components/workout/ExerciseFormGuide";
 import WorkoutRestOverlay from "../components/workout/WorkoutRestOverlay";
