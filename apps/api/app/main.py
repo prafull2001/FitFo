@@ -61,6 +61,7 @@ from app.routers import (
     voice_workouts,
     webhooks,
     whop_webhooks,
+    workout_groups,
     workout_posts,
 )
 from app.services import notification_scheduler
@@ -151,6 +152,7 @@ app.include_router(lift_history.router)
 app.include_router(leaderboard.router)
 app.include_router(friends.router)
 app.include_router(friend_challenges.router)
+app.include_router(workout_groups.router)
 app.include_router(challenges.router)
 app.include_router(referrals.router)
 app.include_router(body_weight.router)

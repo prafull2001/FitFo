@@ -1608,6 +1608,110 @@ def is_user_friend(user_id: str, friend_user_id: str) -> bool:
     return bool(result.data)
 
 
+def count_user_friends(user_id: str) -> int:
+    supa = get_supabase()
+    result = (
+        supa.table("user_friends")
+        .select("friend_user_id", count="exact")
+        .eq("user_id", user_id)
+        .execute()
+    )
+    return int(result.count or 0)
+
+
+def _exercise_count_from_plan(plan: Any) -> int:
+    if not isinstance(plan, dict):
+        return 0
+    blocks = plan.get("blocks")
+    if not isinstance(blocks, list):
+        return 0
+    total = 0
+    for block in blocks:
+        if isinstance(block, dict):
+            exercises = block.get("exercises")
+            if isinstance(exercises, list):
+                total += len(exercises)
+    return total
+
+
+def _fitfo_score_from_tags(tags: Any) -> Optional[int]:
+    if not isinstance(tags, list):
+        return None
+    for tag in tags:
+        if not isinstance(tag, str) or not tag.startswith("fitfo_score:"):
+            continue
+        try:
+            value = int(tag.split(":", 1)[1])
+        except (IndexError, ValueError):
+            continue
+        if 0 <= value <= 100:
+            return value
+    return None
+
+
+def list_public_saved_workout_summaries(
+    user_id: str,
+    *,
+    limit: int = 50,
+) -> List[Dict[str, Any]]:
+    """Public library previews for member profiles."""
+    supa = get_supabase()
+    result = (
+        supa.table("saved_workouts")
+        .select("id, title, saved_at, source_url, workout_plan")
+        .eq("user_id", user_id)
+        .order("saved_at", desc=True)
+        .limit(limit)
+        .execute()
+    )
+    summaries: List[Dict[str, Any]] = []
+    for row in result.data or []:
+        if not isinstance(row, dict) or not row.get("id"):
+            continue
+        summaries.append(
+            {
+                "id": str(row["id"]),
+                "title": str(row.get("title") or "Workout"),
+                "saved_at": row.get("saved_at"),
+                "source_url": row.get("source_url"),
+                "exercise_count": _exercise_count_from_plan(row.get("workout_plan")),
+            }
+        )
+    return summaries
+
+
+def get_member_saved_workout(owner_user_id: str, saved_workout_id: str) -> Dict[str, Any]:
+    supa = get_supabase()
+    result = (
+        supa.table("saved_workouts")
+        .select("*")
+        .eq("id", saved_workout_id)
+        .eq("user_id", owner_user_id)
+        .limit(1)
+        .execute()
+    )
+    rows = result.data or []
+    if not rows:
+        raise RuntimeError("Saved workout not found")
+    return rows[0]
+
+
+def get_member_completed_workout(owner_user_id: str, completed_workout_id: str) -> Dict[str, Any]:
+    supa = get_supabase()
+    result = (
+        supa.table("completed_workouts")
+        .select("*")
+        .eq("id", completed_workout_id)
+        .eq("user_id", owner_user_id)
+        .limit(1)
+        .execute()
+    )
+    rows = result.data or []
+    if not rows:
+        raise RuntimeError("Completed workout not found")
+    return rows[0]
+
+
 def list_completed_workout_summaries(
     user_id: str,
     *,
@@ -1617,7 +1721,7 @@ def list_completed_workout_summaries(
     supa = get_supabase()
     result = (
         supa.table("completed_workouts")
-        .select("id, title, completed_at, exercises")
+        .select("id, title, completed_at, exercises, tags")
         .eq("user_id", user_id)
         .not_.is_("completed_at", "null")
         .order("completed_at", desc=True)
@@ -1635,6 +1739,7 @@ def list_completed_workout_summaries(
                 "title": str(row.get("title") or "Workout"),
                 "completed_at": row.get("completed_at"),
                 "exercise_count": len(exercises) if isinstance(exercises, list) else 0,
+                "fitfo_score": _fitfo_score_from_tags(row.get("tags")),
             }
         )
     return summaries
@@ -2049,6 +2154,50 @@ def fetch_friends_streak_leaderboard(
     return visible
 
 
+def fetch_community_streak_leaderboard(
+    user_id: str,
+    community_id: str,
+    *,
+    limit: int = 50,
+) -> List[Dict[str, Any]]:
+    """Streak ranks among active members of a coaching community."""
+    from app.services.coaching_entitlements import list_community_member_profile_ids
+
+    member_ids = set(list_community_member_profile_ids(community_id))
+    if not member_ids:
+        return []
+    rows = fetch_streak_leaderboard(user_id, limit=1000)
+    filtered = [
+        row
+        for row in rows
+        if str(row.get("user_id") or "") in member_ids
+    ]
+    filtered.sort(
+        key=lambda row: (
+            int(row.get("current_streak_days") or 0),
+            int(row.get("longest_streak_days") or 0),
+            int(row.get("total_workouts") or 0),
+        ),
+        reverse=True,
+    )
+    ranked: List[Dict[str, Any]] = []
+    for index, row in enumerate(filtered, start=1):
+        ranked.append(
+            {
+                **row,
+                "rank": index,
+                "is_current_user": str(row.get("user_id") or "") == user_id,
+            }
+        )
+    if not ranked:
+        return []
+    visible = ranked[: max(limit, 1)]
+    current_row = next((row for row in ranked if row.get("is_current_user")), None)
+    if current_row and current_row not in visible:
+        visible.append(current_row)
+    return visible
+
+
 def upsert_active_workout_presence(
     user_id: str,
     *,
@@ -2058,6 +2207,9 @@ def upsert_active_workout_presence(
     exercise_count: int,
     completed_set_count: int,
     total_set_count: int,
+    current_exercise_name: Optional[str] = None,
+    current_set_number: Optional[int] = None,
+    paused_seconds: int = 0,
 ) -> Dict[str, Any]:
     supa = get_supabase()
     now = datetime.now(timezone.utc).isoformat()
@@ -2069,6 +2221,9 @@ def upsert_active_workout_presence(
         "exercise_count": exercise_count,
         "completed_set_count": completed_set_count,
         "total_set_count": total_set_count,
+        "current_exercise_name": current_exercise_name,
+        "current_set_number": current_set_number,
+        "paused_seconds": paused_seconds,
         "last_seen_at": now,
         "updated_at": now,
     }
@@ -2086,6 +2241,216 @@ def upsert_active_workout_presence(
 def clear_active_workout_presence(user_id: str) -> None:
     supa = get_supabase()
     supa.table("active_workout_sessions").delete().eq("user_id", user_id).execute()
+
+
+def create_workout_group_session(
+    *,
+    host_user_id: str,
+    title: str,
+    workout_plan: Optional[Dict[str, Any]],
+    saved_workout_id: Optional[str],
+    max_participants: int = 20,
+) -> Dict[str, Any]:
+    supa = get_supabase()
+    payload: Dict[str, Any] = {
+        "host_user_id": host_user_id,
+        "title": title,
+        "workout_plan": workout_plan,
+        "saved_workout_id": saved_workout_id,
+        "max_participants": max_participants,
+        "status": "active",
+    }
+    result = supa.table("workout_group_sessions").insert(payload).execute()
+    rows = result.data or []
+    if not rows:
+        raise RuntimeError("workout_group_sessions insert returned no data")
+    return rows[0]
+
+
+def get_workout_group_session(group_id: str) -> Optional[Dict[str, Any]]:
+    supa = get_supabase()
+    result = (
+        supa.table("workout_group_sessions")
+        .select("*")
+        .eq("id", group_id)
+        .limit(1)
+        .execute()
+    )
+    rows = result.data or []
+    return rows[0] if rows and isinstance(rows[0], dict) else None
+
+
+def end_workout_group_session(group_id: str) -> None:
+    supa = get_supabase()
+    now = datetime.now(timezone.utc).isoformat()
+    supa.table("workout_group_sessions").update(
+        {"status": "ended", "ended_at": now}
+    ).eq("id", group_id).execute()
+
+
+def add_workout_group_participant(group_id: str, user_id: str) -> Dict[str, Any]:
+    supa = get_supabase()
+    now = datetime.now(timezone.utc).isoformat()
+    existing = (
+        supa.table("workout_group_participants")
+        .select("*")
+        .eq("group_id", group_id)
+        .eq("user_id", user_id)
+        .limit(1)
+        .execute()
+    )
+    rows = existing.data or []
+    if rows and isinstance(rows[0], dict):
+        row = rows[0]
+        if row.get("left_at") is not None:
+            result = (
+                supa.table("workout_group_participants")
+                .update({"left_at": None, "joined_at": now, "last_seen_at": now})
+                .eq("id", row["id"])
+                .execute()
+            )
+            updated = result.data or []
+            if updated:
+                return updated[0]
+        return row
+
+    payload = {
+        "group_id": group_id,
+        "user_id": user_id,
+        "joined_at": now,
+        "last_seen_at": now,
+    }
+    result = supa.table("workout_group_participants").insert(payload).execute()
+    inserted = result.data or []
+    if not inserted:
+        raise RuntimeError("workout_group_participants insert returned no data")
+    return inserted[0]
+
+
+def leave_workout_group_participant(group_id: str, user_id: str) -> None:
+    supa = get_supabase()
+    now = datetime.now(timezone.utc).isoformat()
+    supa.table("workout_group_participants").update({"left_at": now}).eq(
+        "group_id", group_id
+    ).eq("user_id", user_id).is_("left_at", "null").execute()
+
+
+def is_workout_group_participant(group_id: str, user_id: str) -> bool:
+    supa = get_supabase()
+    result = (
+        supa.table("workout_group_participants")
+        .select("id")
+        .eq("group_id", group_id)
+        .eq("user_id", user_id)
+        .is_("left_at", "null")
+        .limit(1)
+        .execute()
+    )
+    return bool(result.data)
+
+
+def count_workout_group_participants(group_id: str) -> int:
+    supa = get_supabase()
+    result = (
+        supa.table("workout_group_participants")
+        .select("id", count="exact")
+        .eq("group_id", group_id)
+        .is_("left_at", "null")
+        .execute()
+    )
+    return int(result.count or 0)
+
+
+def list_workout_group_participants(group_id: str) -> List[Dict[str, Any]]:
+    supa = get_supabase()
+    result = (
+        supa.table("workout_group_participants")
+        .select("*")
+        .eq("group_id", group_id)
+        .is_("left_at", "null")
+        .order("joined_at", desc=False)
+        .execute()
+    )
+    return [row for row in (result.data or []) if isinstance(row, dict)]
+
+
+def update_workout_group_participant_presence(
+    group_id: str,
+    user_id: str,
+    *,
+    current_exercise_name: Optional[str],
+    current_set_number: Optional[int],
+    completed_set_count: int,
+    total_set_count: int,
+    is_paused: bool,
+) -> None:
+    supa = get_supabase()
+    now = datetime.now(timezone.utc).isoformat()
+    supa.table("workout_group_participants").update(
+        {
+            "current_exercise_name": current_exercise_name,
+            "current_set_number": current_set_number,
+            "completed_set_count": completed_set_count,
+            "total_set_count": total_set_count,
+            "is_paused": is_paused,
+            "last_seen_at": now,
+        }
+    ).eq("group_id", group_id).eq("user_id", user_id).is_("left_at", "null").execute()
+
+
+def create_workout_group_message(
+    group_id: str,
+    user_id: str,
+    *,
+    body: str,
+) -> Dict[str, Any]:
+    supa = get_supabase()
+    payload = {"group_id": group_id, "user_id": user_id, "body": body}
+    result = supa.table("workout_group_messages").insert(payload).execute()
+    rows = result.data or []
+    if not rows:
+        raise RuntimeError("workout_group_messages insert returned no data")
+    return rows[0]
+
+
+def list_workout_group_messages(
+    group_id: str,
+    *,
+    limit: int = 50,
+) -> List[Dict[str, Any]]:
+    supa = get_supabase()
+    result = (
+        supa.table("workout_group_messages")
+        .select("*")
+        .eq("group_id", group_id)
+        .order("created_at", desc=True)
+        .limit(max(limit, 1))
+        .execute()
+    )
+    return [row for row in (result.data or []) if isinstance(row, dict)]
+
+
+def fetch_active_workout_group_for_user(user_id: str) -> Optional[str]:
+    supa = get_supabase()
+    result = (
+        supa.table("workout_group_participants")
+        .select("group_id")
+        .eq("user_id", user_id)
+        .is_("left_at", "null")
+        .order("joined_at", desc=True)
+        .limit(5)
+        .execute()
+    )
+    for row in result.data or []:
+        if not isinstance(row, dict):
+            continue
+        group_id = str(row.get("group_id") or "")
+        if not group_id:
+            continue
+        group = get_workout_group_session(group_id)
+        if group and str(group.get("status") or "") == "active":
+            return group_id
+    return None
 
 
 def create_completed_workout(

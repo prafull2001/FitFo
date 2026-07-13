@@ -90,7 +90,8 @@ import {
   resolveSuggestedNextSetForWorkoutSet,
   type SuggestedNextSet,
 } from "../lib/suggestedNextSet";
-import WorkoutTopBar from "../components/workout/WorkoutTopBar";
+import { WorkoutGroupPanel } from "../components/workout/WorkoutGroupPanel";
+import { useWorkoutGroup } from "../hooks/useWorkoutGroup";
 import WorkoutExerciseStrip from "../components/workout/WorkoutExerciseStrip";
 import WorkoutSetCard from "../components/workout/WorkoutSetCard";
 import { ExerciseMachineScanModal } from "../components/ExerciseMachineScanModal";
@@ -195,6 +196,7 @@ interface ActiveWorkoutScreenProps {
   onFinishOpened?: () => void;
   /** Opens the invite-friends sheet for a shared workout session. */
   onInviteFriends?: () => void;
+  workoutGroupId?: string | null;
 }
 
 // ─── Helper functions ─────────────────────────────────────────────────────────
@@ -294,6 +296,7 @@ export function ActiveWorkoutScreen({
   openFinishOnMount = false,
   onFinishOpened,
   onInviteFriends,
+  workoutGroupId = null,
 }: ActiveWorkoutScreenProps) {
   const insets = useSafeAreaInsets();
   const { isPro, promptUpgrade } = useEntitlements();
@@ -387,6 +390,18 @@ export function ActiveWorkoutScreen({
   const cursor = viewCursor ?? naturalCursor;
   const stack = useMemo(() => buildStack(exercises, cursor), [exercises, cursor]);
   const progress = useMemo(() => countProgress(exercises), [exercises]);
+  const { group, sendMessage, isSending: isGroupChatSending } = useWorkoutGroup({
+    accessToken,
+    groupId: workoutGroupId,
+    session: {
+      ...session,
+      exercises,
+      workoutPausedAtWallMs: pausedAtWallMs,
+      workoutPausedAccumulatorMs: pausedAccumulatorMs,
+    },
+    userId,
+    enabled: Boolean(workoutGroupId),
+  });
 
   // ── Refs ────────────────────────────────────────────────────────────────────
   const coachRecRequestIdRef = useRef(0);
@@ -1272,7 +1287,16 @@ export function ActiveWorkoutScreen({
         onOpenSource={handleOpenSource}
         onCoach={() => setCoachOpen(true)}
         onOverview={() => setShowOverview(true)}
+        onTrainWithFriends={onInviteFriends}
         onFinish={() => setShowFinish(true)}
+      />
+
+      <WorkoutGroupPanel
+        bottomInset={androidBottomInset}
+        group={group}
+        isSending={isGroupChatSending}
+        onSendMessage={sendMessage}
+        viewerUserId={userId}
       />
 
       {/* Exercise strip */}

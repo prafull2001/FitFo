@@ -933,6 +933,8 @@ export interface ActiveSessionPreview {
   sourceJobId?: string | null;
   sourceUrl?: string | null;
   workoutPlan?: WorkoutPlan | null;
+  /** Shared Pro workout session with friends (live progress + chat). */
+  workoutGroupId?: string | null;
   /** When set, finishing the session also writes back to the coach dashboard. */
   coachingContext?: {
     programId: string;
@@ -1209,6 +1211,8 @@ export interface LiveWorkoutLeaderboardEntry {
   completed_set_count?: number;
   total_set_count?: number;
   elapsed_seconds?: number;
+  current_exercise_name?: string | null;
+  current_set_number?: number | null;
   is_current_user?: boolean;
 }
 
@@ -1232,6 +1236,73 @@ export interface ActiveWorkoutPresencePayload {
   exercise_count: number;
   completed_set_count: number;
   total_set_count: number;
+  current_exercise_name?: string | null;
+  current_set_number?: number | null;
+  paused_seconds?: number;
+}
+
+export interface LiveHopInResponse {
+  user_id: string;
+  workout_title: string;
+  saved_workout_id?: string | null;
+  completed_workout_id?: string | null;
+  workout_plan?: WorkoutPlan | null;
+  can_hop_in: boolean;
+  is_friend?: boolean;
+  host_group_id?: string | null;
+}
+
+export interface WorkoutGroupParticipant {
+  user_id: string;
+  username?: string | null;
+  full_name?: string | null;
+  avatar_url?: string | null;
+  joined_at?: string | null;
+  current_exercise_name?: string | null;
+  current_set_number?: number | null;
+  completed_set_count?: number;
+  total_set_count?: number;
+  is_paused?: boolean;
+  last_seen_at?: string | null;
+  is_host?: boolean;
+}
+
+export interface WorkoutGroupMessage {
+  id: string;
+  user_id: string;
+  username?: string | null;
+  full_name?: string | null;
+  avatar_url?: string | null;
+  body: string;
+  created_at: string;
+}
+
+export interface WorkoutGroupResponse {
+  id: string;
+  host_user_id: string;
+  title: string;
+  status: string;
+  max_participants?: number;
+  created_at?: string | null;
+  workout_plan?: WorkoutPlan | null;
+  saved_workout_id?: string | null;
+  participants: WorkoutGroupParticipant[];
+  messages: WorkoutGroupMessage[];
+}
+
+export interface WorkoutGroupCreateRequest {
+  title: string;
+  workout_plan?: WorkoutPlan | null;
+  saved_workout_id?: string | null;
+  friend_user_ids: string[];
+}
+
+export interface WorkoutGroupPresenceRequest {
+  current_exercise_name?: string | null;
+  current_set_number?: number | null;
+  completed_set_count: number;
+  total_set_count: number;
+  is_paused: boolean;
 }
 
 export interface LeaderboardResponse {
@@ -1276,6 +1347,15 @@ export interface FriendWorkoutSummary {
   title: string;
   completed_at?: string | null;
   exercise_count?: number;
+  fitfo_score?: number | null;
+}
+
+export interface FriendSavedWorkoutSummary {
+  id: string;
+  title: string;
+  saved_at?: string | null;
+  exercise_count?: number;
+  source_url?: string | null;
 }
 
 export interface FriendProfileResponse {
@@ -1291,6 +1371,9 @@ export interface FriendProfileResponse {
   is_friend?: boolean;
   friend_status?: FriendRelationshipStatus;
   recent_workouts: FriendWorkoutSummary[];
+  saved_workouts?: FriendSavedWorkoutSummary[];
+  avg_session_fitfo_score?: number | null;
+  fitfo_score_all_time?: number;
   /** completed_at timestamps for the contribution graph (recent first). */
   workout_dates: string[];
 }

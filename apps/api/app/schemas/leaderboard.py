@@ -41,6 +41,8 @@ class LiveWorkoutLeaderboardEntry(BaseModel):
     completed_set_count: int = 0
     total_set_count: int = 0
     elapsed_seconds: int = 0
+    current_exercise_name: Optional[str] = None
+    current_set_number: Optional[int] = None
     is_current_user: bool = False
 
 
@@ -65,3 +67,17 @@ class ActiveWorkoutPresenceRequest(BaseModel):
     exercise_count: int = Field(default=0, ge=0)
     completed_set_count: int = Field(default=0, ge=0)
     total_set_count: int = Field(default=0, ge=0)
+    current_exercise_name: Optional[str] = Field(default=None, max_length=200)
+    current_set_number: Optional[int] = Field(default=None, ge=1, le=99)
+    paused_seconds: int = Field(default=0, ge=0)
+
+
+class LiveHopInResponse(BaseModel):
+    user_id: str
+    workout_title: str
+    saved_workout_id: Optional[str] = None
+    completed_workout_id: Optional[str] = None
+    workout_plan: Optional[dict] = None
+    can_hop_in: bool = False
+    is_friend: bool = False
+    host_group_id: Optional[str] = None

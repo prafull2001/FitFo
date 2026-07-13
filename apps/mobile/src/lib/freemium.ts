@@ -35,6 +35,9 @@ export const FREE_WORKOUT_EXERCISES = 15;
 /** How many workouts a free user can keep in the saved library. Pro is unlimited. */
 export const FREE_SAVED_WORKOUTS = 5;
 
+/** How many friends a free user can have. Pro is unlimited. */
+export const FREE_FRIENDS = 20;
+
 /** `null` means no cap (Pro). */
 export function getWorkoutExerciseLimit(isPro: boolean): number | null {
   return isPro ? null : FREE_WORKOUT_EXERCISES;
@@ -59,6 +62,28 @@ export function canSaveMoreWorkouts(
 ): boolean {
   const limit = getSavedWorkoutLimit(isPro);
   return limit == null || currentCount < limit;
+}
+
+export function getFriendLimit(isPro: boolean): number | null {
+  return isPro ? null : FREE_FRIENDS;
+}
+
+export function canAddFriend(options: {
+  friendCount: number;
+  isPro: boolean;
+}): boolean {
+  const limit = getFriendLimit(options.isPro);
+  return limit == null || options.friendCount < limit;
+}
+
+export function remainingFriendSlots(options: {
+  friendCount: number;
+  isPro: boolean;
+}): number | null {
+  if (options.isPro) {
+    return null;
+  }
+  return Math.max(0, FREE_FRIENDS - options.friendCount);
 }
 
 export type FreeUsage = Record<FreeFeature, number>;

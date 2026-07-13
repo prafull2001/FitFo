@@ -46,6 +46,7 @@ import type {
   FriendsListResponse,
   WorkoutTogetherInviteRequest,
   LeaderboardResponse,
+  LiveHopInResponse,
   LiveWorkoutLeaderboardResponse,
   LiftLatestSetSnapshot,
   IngestRequest,
@@ -77,6 +78,9 @@ import type {
   VerifyOtpRequest,
   VerifyOtpResponse,
   WorkoutPlan,
+  WorkoutGroupCreateRequest,
+  WorkoutGroupPresenceRequest,
+  WorkoutGroupResponse,
   WorkoutPost,
   WorkoutPostCreateRequest,
   WorkoutRow,
@@ -2386,6 +2390,21 @@ export async function fetchFriendsStreakLeaderboard(
   });
 }
 
+export async function fetchCommunityStreakLeaderboard(
+  accessToken: string,
+  communityId: string,
+  options?: { limit?: number },
+): Promise<LeaderboardResponse> {
+  const params = new URLSearchParams({ community_id: communityId });
+  if (options?.limit) {
+    params.set("limit", String(options.limit));
+  }
+  return request<LeaderboardResponse>(`/leaderboard/community?${params.toString()}`, {
+    method: "GET",
+    accessToken,
+  });
+}
+
 export async function fetchLiveWorkoutLeaderboard(
   accessToken: string,
   options?: { limit?: number },
@@ -2411,6 +2430,87 @@ export async function upsertActiveWorkoutPresence(
 export async function clearActiveWorkoutPresence(accessToken: string): Promise<void> {
   await request<void>("/leaderboard/presence", {
     method: "DELETE",
+    accessToken,
+  });
+}
+
+export async function fetchLiveHopInPreview(
+  accessToken: string,
+  userId: string,
+): Promise<LiveHopInResponse> {
+  return request<LiveHopInResponse>(`/leaderboard/live/${encodeURIComponent(userId)}/hop-in`, {
+    method: "GET",
+    accessToken,
+  });
+}
+
+export async function createWorkoutGroup(
+  accessToken: string,
+  body: WorkoutGroupCreateRequest,
+): Promise<WorkoutGroupResponse> {
+  return request<WorkoutGroupResponse>("/workout-groups", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify(body),
+  });
+}
+
+export async function fetchWorkoutGroup(
+  accessToken: string,
+  groupId: string,
+): Promise<WorkoutGroupResponse> {
+  return request<WorkoutGroupResponse>(
+    `/workout-groups/${encodeURIComponent(groupId)}`,
+    {
+      method: "GET",
+      accessToken,
+    },
+  );
+}
+
+export async function joinWorkoutGroup(
+  accessToken: string,
+  groupId: string,
+): Promise<WorkoutGroupResponse> {
+  return request<WorkoutGroupResponse>(
+    `/workout-groups/${encodeURIComponent(groupId)}/join`,
+    {
+      method: "POST",
+      accessToken,
+    },
+  );
+}
+
+export async function updateWorkoutGroupPresence(
+  accessToken: string,
+  groupId: string,
+  body: WorkoutGroupPresenceRequest,
+): Promise<void> {
+  await request<void>(`/workout-groups/${encodeURIComponent(groupId)}/presence`, {
+    method: "PUT",
+    accessToken,
+    body: JSON.stringify(body),
+  });
+}
+
+export async function postWorkoutGroupMessage(
+  accessToken: string,
+  groupId: string,
+  body: string,
+): Promise<void> {
+  await request<void>(`/workout-groups/${encodeURIComponent(groupId)}/messages`, {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify({ body }),
+  });
+}
+
+export async function leaveWorkoutGroup(
+  accessToken: string,
+  groupId: string,
+): Promise<void> {
+  await request<void>(`/workout-groups/${encodeURIComponent(groupId)}/leave`, {
+    method: "POST",
     accessToken,
   });
 }
@@ -2444,6 +2544,34 @@ export async function fetchFriendProfile(
     `/friends/${encodeURIComponent(friendUserId)}/profile`,
     {
       method: "GET",
+      accessToken,
+    },
+  );
+}
+
+export async function takeMemberSavedWorkout(
+  accessToken: string,
+  memberUserId: string,
+  savedWorkoutId: string,
+): Promise<SavedWorkoutRecord> {
+  return request<SavedWorkoutRecord>(
+    `/friends/${encodeURIComponent(memberUserId)}/saved-workouts/${encodeURIComponent(savedWorkoutId)}/take`,
+    {
+      method: "POST",
+      accessToken,
+    },
+  );
+}
+
+export async function takeMemberCompletedWorkout(
+  accessToken: string,
+  memberUserId: string,
+  completedWorkoutId: string,
+): Promise<SavedWorkoutRecord> {
+  return request<SavedWorkoutRecord>(
+    `/friends/${encodeURIComponent(memberUserId)}/completed-workouts/${encodeURIComponent(completedWorkoutId)}/take`,
+    {
+      method: "POST",
       accessToken,
     },
   );

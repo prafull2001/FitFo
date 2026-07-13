@@ -202,7 +202,9 @@ import {
   fetchLiftLatestSnapshot,
   getCompletedWorkout,
   getCurrentUser,
-  inviteFriendsWorkoutTogether,
+  createWorkoutGroup,
+  joinWorkoutGroup,
+  leaveWorkoutGroup,
   listBodyProgressGoals,
   listBodyWaistEntries,
   listBodyWeightEntries,
@@ -543,6 +545,7 @@ import type {
   CoachingClientMe,
   CoachingIntakeSubmission,
   LeaderboardResponse,
+  LiveHopInResponse,
 } from "./src/types";
 
 // Fabric: skipped inside `fonts.ts`; Paper legacy may patch Text/TextInput.
@@ -1357,6 +1360,8 @@ export default function App() {
     isCheckinPrompt: boolean;
   }>({ visible: false, isCheckinPrompt: false });
   const [workoutTogetherVisible, setWorkoutTogetherVisible] = useState(false);
+  const [workoutTogetherRoutine, setWorkoutTogetherRoutine] =
+    useState<SavedRoutinePreview | null>(null);
   const [isWorkoutTogetherSubmitting, setIsWorkoutTogetherSubmitting] =
     useState(false);
   const pendingBodyMeasurementCheckinRef = useRef<number | null>(null);
@@ -2310,7 +2315,7 @@ export default function App() {
     };
 
     syncPresence();
-    const intervalId = setInterval(syncPresence, 45_000);
+    const intervalId = setInterval(syncPresence, 12_000);
     const appStateSub = AppState.addEventListener("change", (state) => {
       if (state === "active") {
         syncPresence();
@@ -6226,6 +6231,10 @@ export default function App() {
         void clearStoredActiveSession(currentUser.id);
       }
 
+      if (accessToken && session?.workoutGroupId) {
+        void leaveWorkoutGroup(accessToken, session.workoutGroupId);
+      }
+
       setActiveSession(null);
       setIsActiveWorkoutVisible(false);
       setActiveTab("saved");
@@ -7906,6 +7915,11 @@ export default function App() {
       return;
     }
 
+    const groupId = activeSession.workoutGroupId;
+    if (accessToken && groupId) {
+      void leaveWorkoutGroup(accessToken, groupId);
+    }
+
     const discardedCoachKey = String(activeSession.startedAt);
     const userId = currentUser?.id;
     activeSessionRef.current = null;
@@ -7923,7 +7937,7 @@ export default function App() {
       const { [discardedCoachKey]: _removed, ...rest } = prev;
       return rest;
     });
-  }, [activeSession, currentUser?.id]);
+  }, [accessToken, activeSession, currentUser?.id]);
 
   const replaceActiveWorkoutWithRoutine = useCallback(
     (routine: SavedRoutinePreview, source: WorkoutAnalyticsSource) => {
@@ -8308,21 +8322,100 @@ export default function App() {
       if (!accessToken) {
         throw new Error("Sign in to invite friends.");
       }
+      if (!isPro) {
+        openUpgradePrompt("workout_together");
+        throw new Error("Workout Together requires Pro.");
+      }
       setIsWorkoutTogetherSubmitting(true);
       try {
-        await inviteFriendsWorkoutTogether(accessToken, {
+        const routine = workoutTogetherRoutine;
+        const title =
+          routine?.title?.trim() ||
+          activeSession?.title?.trim() ||
+          "Workout";
+        const workoutPlan =
+          routine?.workoutPlan ?? activeSession?.workoutPlan ?? null;
+        const group = await createWorkoutGroup(accessToken, {
+          title,
+          workout_plan: workoutPlan,
+          saved_workout_id: routine?.savedWorkoutId ?? undefined,
           friend_user_ids: friendUserIds,
-          workout_title: activeSession?.title ?? null,
         });
-        posthog.capture("workout_together_invite_sent", {
+        if (routine && !activeSession) {
+          handleStartSession(routine);
+        }
+        setActiveSession((current) =>
+          current ? { ...current, workoutGroupId: group.id } : current,
+        );
+        setWorkoutTogetherRoutine(null);
+        posthog.capture("workout_together_group_created", {
           friend_count: friendUserIds.length,
+          group_id: group.id,
         });
-        void refreshFriendChallengeCap();
       } finally {
         setIsWorkoutTogetherSubmitting(false);
       }
     },
-    [accessToken, activeSession?.title, refreshFriendChallengeCap],
+    [
+      accessToken,
+      activeSession,
+      handleStartSession,
+      isPro,
+      openUpgradePrompt,
+      workoutTogetherRoutine,
+    ],
+  );
+
+  const handleHopInFromLive = useCallback(
+    async (preview: LiveHopInResponse) => {
+      if (!accessToken || !preview.workout_plan) {
+        throw new Error("Unable to hop in to this workout.");
+      }
+      if (activeSession) {
+        throw new Error("Finish or leave your current workout first.");
+      }
+      const routine: SavedRoutinePreview = {
+        id: `hop-in-${preview.user_id}-${Date.now()}`,
+        title: preview.workout_title,
+        description: "",
+        metaLeft: "",
+        metaRight: "",
+        workoutPlan: preview.workout_plan,
+        workoutId: preview.saved_workout_id ?? null,
+        savedWorkoutId: preview.saved_workout_id ?? null,
+        jobId: null,
+        sourceUrl: null,
+      };
+      handleStartSession(routine, "hub_detail");
+      if (preview.host_group_id && preview.is_friend && isPro) {
+        try {
+          const group = await joinWorkoutGroup(accessToken, preview.host_group_id);
+          setActiveSession((current) =>
+            current ? { ...current, workoutGroupId: group.id } : current,
+          );
+        } catch {
+          // Hop-in still works solo if the group is full or unavailable.
+        }
+      }
+      setHubSubpage(null);
+      posthog.capture("live_hop_in_started", {
+        host_user_id: preview.user_id,
+        joined_group: Boolean(preview.host_group_id && preview.is_friend && isPro),
+      });
+    },
+    [accessToken, activeSession, handleStartSession, isPro],
+  );
+
+  const openWorkoutTogetherSheet = useCallback(
+    (routine?: SavedRoutinePreview | null) => {
+      if (!isPro) {
+        openUpgradePrompt("workout_together");
+        return;
+      }
+      setWorkoutTogetherRoutine(routine ?? workoutPreviewRoutine ?? null);
+      setWorkoutTogetherVisible(true);
+    },
+    [isPro, openUpgradePrompt, workoutPreviewRoutine],
   );
 
   const handleRemoveSavedWorkout = useCallback(
@@ -8497,7 +8590,8 @@ export default function App() {
           onExercisePickerOpened={() => setOpenManualExercisePicker(false)}
           openFinishOnMount={openFinishOnActiveWorkout}
           onFinishOpened={() => setOpenFinishOnActiveWorkout(false)}
-          onInviteFriends={() => setWorkoutTogetherVisible(true)}
+          onInviteFriends={() => openWorkoutTogetherSheet(null)}
+          workoutGroupId={activeSession.workoutGroupId ?? null}
         />
       );
     }
@@ -8519,6 +8613,7 @@ export default function App() {
               setHubTourCoachRect(null);
             }
           }}
+          onTrainWithFriends={() => openWorkoutTogetherSheet(routine)}
           onBegin={(nextRoutine) => {
             setWorkoutPreviewRoutine(null);
             setWorkoutPreviewReplayRecord(null);
@@ -10490,6 +10585,7 @@ export default function App() {
           accessToken={accessToken}
           completedWorkouts={completedWorkouts}
           onClose={() => setHubSubpage(null)}
+          onHopInWorkout={handleHopInFromLive}
           onShowOnLiveLeaderboardChange={handleLiveLeaderboardVisibilityChange}
           showOnLiveLeaderboard={currentUser?.show_on_live_leaderboard !== false}
           themeMode={themeMode}
@@ -10585,15 +10681,20 @@ export default function App() {
 
       {currentUser ? (
         <WorkoutTogetherInviteSheet
-          canSendMore={canSendMoreFriendChallenges}
           friends={friends}
           isSubmitting={isWorkoutTogetherSubmitting}
-          onDismiss={() => setWorkoutTogetherVisible(false)}
+          onDismiss={() => {
+            setWorkoutTogetherVisible(false);
+            setWorkoutTogetherRoutine(null);
+          }}
           onInvite={handleInviteFriendsWorkoutTogether}
-          sentCount={friendChallengeSentCount}
           themeMode={themeMode}
           visible={workoutTogetherVisible}
-          workoutTitle={activeSession?.title ?? null}
+          workoutTitle={
+            workoutTogetherRoutine?.title ??
+            activeSession?.title ??
+            null
+          }
         />
       ) : null}
 

@@ -8,12 +8,14 @@ from app.schemas.leaderboard import (
     ActiveWorkoutPresenceRequest,
     LeaderboardEntry,
     LeaderboardResponse,
+    LiveHopInResponse,
     LiveLeaderboardVisibilityRequest,
     LiveLeaderboardVisibilityResponse,
     LiveWorkoutLeaderboardEntry,
     LiveWorkoutLeaderboardResponse,
 )
-from app.services import friend_notifications, leaderboard_showcase, supabase_db
+from app.services import friend_notifications, leaderboard_showcase, live_hop_in, supabase_db
+from app.services.coaching_entitlements import is_active_community_member
 
 router = APIRouter(prefix="/leaderboard", tags=["leaderboard"])
 
@@ -138,6 +140,42 @@ def get_friends_streak_leaderboard(
         ) from exc
 
 
+@router.get("/community", response_model=LeaderboardResponse)
+def get_community_streak_leaderboard(
+    community_id: str = Query(..., min_length=1),
+    limit: int = Query(default=50, ge=1, le=1000),
+    profile_id: str = Depends(require_profile_id),
+) -> LeaderboardResponse:
+    if not is_active_community_member(profile_id, community_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not a member of this community",
+        )
+    try:
+        rows = supabase_db.fetch_community_streak_leaderboard(
+            profile_id,
+            community_id,
+            limit=limit,
+        )
+        entries, current_user_entry, _total_participants = _split_leaderboard_rows(
+            rows,
+            limit=limit,
+            entry_model=LeaderboardEntry,
+        )
+        return LeaderboardResponse(
+            entries=entries,
+            current_user_entry=current_user_entry,
+            total_participants=len(rows),
+            total_users=len(rows),
+        )
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to load community leaderboard: {exc}"
+        ) from exc
+
+
 @router.get("/live", response_model=LiveWorkoutLeaderboardResponse)
 def get_live_workout_leaderboard(
     limit: int = Query(default=50, ge=1, le=1000),
@@ -158,6 +196,31 @@ def get_live_workout_leaderboard(
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Failed to load live workout board: {exc}"
+        ) from exc
+
+
+@router.get("/live/{target_user_id}/hop-in", response_model=LiveHopInResponse)
+def get_live_hop_in_preview(
+    target_user_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> LiveHopInResponse:
+    target_id = target_user_id.strip()
+    if not target_id:
+        raise HTTPException(status_code=404, detail="User not found.")
+    if target_id == profile_id:
+        raise HTTPException(status_code=400, detail="You are already training.")
+    try:
+        payload = live_hop_in.resolve_live_hop_in(
+            target_id,
+            viewer_user_id=profile_id,
+        )
+        return LiveHopInResponse(**payload)
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to resolve hop-in workout: {exc}",
         ) from exc
 
 
@@ -206,6 +269,9 @@ def upsert_active_workout_presence(
             exercise_count=body.exercise_count,
             completed_set_count=body.completed_set_count,
             total_set_count=body.total_set_count,
+            current_exercise_name=body.current_exercise_name,
+            current_set_number=body.current_set_number,
+            paused_seconds=body.paused_seconds,
         )
         if went_live:
             background_tasks.add_task(

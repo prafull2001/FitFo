@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 import { Pressable, ScrollView } from "react-native-gesture-handler";
 import { Ionicons } from "@expo/vector-icons";
@@ -37,6 +37,7 @@ import { ManageSubscriptionScreen } from "./ManageSubscriptionScreen";
 import { AddTestimonialScreen } from "./AddTestimonialScreen";
 import { HubQuickAccessModal } from "../HubQuickAccessModal";
 import { HubCoachHeader } from "./HubCoachHeader";
+import { HubCommunityLeaderboard } from "./HubCommunityLeaderboard";
 import { HubGridCard } from "./HubGridCard";
 import { COACHING_PAGE } from "../coaching/coachingTabStyles";
 
@@ -197,6 +198,17 @@ export function CoachHub({
   }, [pendingChat, chatEnabled, entitlements, onPendingChatHandled, accessToken, userId]);
 
   const active = entitlements[Math.min(selected, entitlements.length - 1)] ?? entitlements[0];
+  const activeCommunity = useMemo(() => {
+    if (!communities.length || !active?.coach.id) {
+      return null;
+    }
+    return (
+      communities.find((community) => community.coachId === active.coach.id) ??
+      communities[0] ??
+      null
+    );
+  }, [active?.coach.id, communities]);
+
   if (!active) {
     return (
       <View style={[s.container, s.emptyState]}>
@@ -395,6 +407,16 @@ export function CoachHub({
             />
           ))}
         </View>
+
+        {activeCommunity ? (
+          <HubCommunityLeaderboard
+            accessToken={accessToken}
+            communityId={activeCommunity.id}
+            communityName={activeCommunity.name}
+            themeMode={themeMode}
+            userId={userId}
+          />
+        ) : null}
 
         <Pressable
           accessibilityRole="button"

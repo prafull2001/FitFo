@@ -257,6 +257,7 @@ def notify_friends_workout_together_invite(
     inviter_user_id: str,
     friend_user_ids: List[str],
     workout_title: str | None,
+    group_id: str | None = None,
 ) -> None:
     try:
         recipients = _filter_awake_recipients(friend_user_ids)
@@ -273,6 +274,7 @@ def notify_friends_workout_together_invite(
                 "kind": FRIEND_WORKOUT_TOGETHER_KIND,
                 "friendUserId": inviter_user_id,
                 "workoutTitle": clean_title,
+                **({"groupId": group_id} if group_id else {}),
                 "dedupeKey": f"{FRIEND_WORKOUT_TOGETHER_KIND}-{inviter_user_id}-{dedupe_key}",
             },
             log_label=f"friend-workout-together:inviter={inviter_user_id}",

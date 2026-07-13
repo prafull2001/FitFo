@@ -51,6 +51,7 @@ const SECONDARY_MUSCLE_COLOR = "#F97316";
 interface WorkoutPreviewScreenProps {
   onBack: () => void;
   onBegin: (routine: SavedRoutinePreview) => void;
+  onTrainWithFriends?: () => void;
   onBeginMeasured?: (rect: {
     x: number;
     y: number;
@@ -155,6 +156,7 @@ function shouldShowDescription(description: string): boolean {
 export function WorkoutPreviewScreen({
   onBack,
   onBegin,
+  onTrainWithFriends,
   onBeginMeasured,
   routine: initialRoutine,
   coachName = null,
@@ -454,6 +456,32 @@ export function WorkoutPreviewScreen({
       />
 
       <View style={[styles.footer, { paddingBottom: footerBottomInset }]}>
+        {onTrainWithFriends ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Work out with friends"
+            onPress={() => {
+              if (!isPro) {
+                promptUpgrade("workout_together");
+                return;
+              }
+              onTrainWithFriends();
+            }}
+            style={({ pressed }) => [
+              styles.friendsButton,
+              pressed ? styles.pressed : null,
+            ]}
+          >
+            <Ionicons
+              color={isPro ? accent : theme.colors.textMuted}
+              name={isPro ? "people-outline" : "lock-closed-outline"}
+              size={16}
+            />
+            <Text style={styles.friendsButtonText}>
+              {isPro ? "Work out with friends" : "Work out with friends · Pro"}
+            </Text>
+          </Pressable>
+        ) : null}
         <View style={styles.footerRow}>
           <Pressable
             accessibilityRole="button"
@@ -903,6 +931,24 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: theme.colors.borderSoft,
       backgroundColor: theme.colors.background,
+    },
+    friendsButton: {
+      marginBottom: 10,
+      minHeight: 44,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      backgroundColor: theme.colors.surface,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+    },
+    friendsButtonText: {
+      color: theme.colors.textPrimary,
+      fontSize: 14,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
     },
     footerRow: {
       flexDirection: "row",

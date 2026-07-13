@@ -8,16 +8,47 @@ from app.schemas.friends import (
     FriendProfileResponse,
     FriendRequestEntry,
     FriendRequestsResponse,
+    FriendSavedWorkoutSummary,
     FriendWorkoutSummary,
     FriendsListResponse,
 )
-from app.services import friend_notifications, schema_migrations, supabase_db
+from app.schemas.workout_persistence import SavedWorkoutResponse
+from app.services import (
+    fitfo_score as fitfo_score_service,
+    friend_notifications,
+    freemium_limits,
+    member_workout_clone,
+    schema_migrations,
+    supabase_db,
+)
 
 router = APIRouter(prefix="/friends", tags=["friends"])
 
 # Covers the 16-week contribution graph with a week of slack.
 _PROFILE_HISTORY_DAYS = 120
 _PROFILE_RECENT_WORKOUTS = 20
+_PROFILE_SAVED_WORKOUTS = 50
+
+
+def _member_attribution(profile: dict) -> str:
+    username = str(profile.get("username") or "").strip().lstrip("@")
+    if username:
+        return f"@{username}"
+    full_name = str(profile.get("full_name") or "").strip()
+    if full_name:
+        return full_name
+    return "Member"
+
+
+def _avg_session_fitfo_score(recent: list[dict]) -> int | None:
+    scores = [
+        int(row["fitfo_score"])
+        for row in recent
+        if row.get("fitfo_score") is not None
+    ]
+    if not scores:
+        return None
+    return round(sum(scores) / len(scores))
 
 
 @router.get("", response_model=FriendsListResponse)
@@ -97,10 +128,18 @@ def get_friend_profile(
         recent = supabase_db.list_completed_workout_summaries(
             friend_id, limit=_PROFILE_RECENT_WORKOUTS
         )
+        saved = supabase_db.list_public_saved_workout_summaries(
+            friend_id, limit=_PROFILE_SAVED_WORKOUTS
+        )
         workout_dates = supabase_db.list_completed_workout_dates(
             friend_id, since_iso=since_iso
         )
         friend_status = supabase_db.get_friend_relationship_status(profile_id, friend_id)
+        fitfo_all_time = 0
+        try:
+            fitfo_all_time = int(fitfo_score_service.compute_fitfo_score(friend_id).get("score") or 0)
+        except Exception:
+            fitfo_all_time = 0
 
         return FriendProfileResponse(
             user_id=friend_id,
@@ -115,6 +154,9 @@ def get_friend_profile(
             is_friend=friend_status == "friends",
             friend_status=friend_status,
             recent_workouts=[FriendWorkoutSummary(**row) for row in recent],
+            saved_workouts=[FriendSavedWorkoutSummary(**row) for row in saved],
+            avg_session_fitfo_score=_avg_session_fitfo_score(recent),
+            fitfo_score_all_time=fitfo_all_time,
             workout_dates=workout_dates,
         )
     except HTTPException:
@@ -141,6 +183,7 @@ def send_friend_request(
     try:
         if supabase_db.get_profile_by_id(friend_id) is None:
             raise HTTPException(status_code=404, detail="Member not found.")
+        freemium_limits.assert_can_add_friend(profile_id)
         result = supabase_db.create_friend_request(profile_id, friend_id)
         if result.get("status") == "pending":
             background_tasks.add_task(
@@ -175,6 +218,8 @@ def accept_friend_request(
     if not sender_id:
         raise HTTPException(status_code=400, detail="Invalid friend request.")
     try:
+        freemium_limits.assert_can_add_friend(profile_id)
+        freemium_limits.assert_can_add_friend(sender_id)
         supabase_db.accept_friend_request(
             to_user_id=profile_id,
             from_user_id=sender_id,
@@ -228,6 +273,84 @@ def cancel_friend_request(
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Failed to cancel friend request: {exc}"
+        ) from exc
+
+
+@router.post(
+    "/{friend_user_id}/saved-workouts/{saved_workout_id}/take",
+    response_model=SavedWorkoutResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def take_member_saved_workout(
+    friend_user_id: str,
+    saved_workout_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> SavedWorkoutResponse:
+    owner_id = friend_user_id.strip()
+    saved_id = saved_workout_id.strip()
+    if not owner_id or not saved_id:
+        raise HTTPException(status_code=404, detail="Workout not found.")
+    if owner_id == profile_id:
+        raise HTTPException(status_code=400, detail="This is already your workout.")
+    try:
+        if supabase_db.get_profile_by_id(owner_id) is None:
+            raise HTTPException(status_code=404, detail="Member not found.")
+        owner = supabase_db.get_profile_by_id(owner_id) or {}
+        row = member_workout_clone.clone_saved_workout_for_user(
+            owner_user_id=owner_id,
+            saved_workout_id=saved_id,
+            target_user_id=profile_id,
+            attribution=_member_attribution(owner),
+        )
+        return SavedWorkoutResponse(**row)
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to save workout: {exc}"
+        ) from exc
+
+
+@router.post(
+    "/{friend_user_id}/completed-workouts/{completed_workout_id}/take",
+    response_model=SavedWorkoutResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def take_member_completed_workout(
+    friend_user_id: str,
+    completed_workout_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> SavedWorkoutResponse:
+    owner_id = friend_user_id.strip()
+    workout_id = completed_workout_id.strip()
+    if not owner_id or not workout_id:
+        raise HTTPException(status_code=404, detail="Workout not found.")
+    if owner_id == profile_id:
+        raise HTTPException(status_code=400, detail="This is already your workout.")
+    try:
+        owner = supabase_db.get_profile_by_id(owner_id)
+        if owner is None:
+            raise HTTPException(status_code=404, detail="Member not found.")
+        row = member_workout_clone.clone_completed_workout_for_user(
+            owner_user_id=owner_id,
+            completed_workout_id=workout_id,
+            target_user_id=profile_id,
+            attribution=_member_attribution(owner),
+        )
+        return SavedWorkoutResponse(**row)
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to save workout: {exc}"
         ) from exc
 
 

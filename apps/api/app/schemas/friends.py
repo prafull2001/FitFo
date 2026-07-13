@@ -40,6 +40,15 @@ class FriendWorkoutSummary(BaseModel):
     title: str
     completed_at: Optional[str] = None
     exercise_count: int = 0
+    fitfo_score: Optional[int] = None
+
+
+class FriendSavedWorkoutSummary(BaseModel):
+    id: str
+    title: str
+    saved_at: Optional[str] = None
+    exercise_count: int = 0
+    source_url: Optional[str] = None
 
 
 class FriendProfileResponse(BaseModel):
@@ -55,5 +64,8 @@ class FriendProfileResponse(BaseModel):
     is_friend: bool = False
     friend_status: str = "none"
     recent_workouts: List[FriendWorkoutSummary] = []
+    saved_workouts: List[FriendSavedWorkoutSummary] = []
+    avg_session_fitfo_score: Optional[int] = None
+    fitfo_score_all_time: int = 0
     # completed_at timestamps for the contribution graph (recent first).
     workout_dates: List[str] = []

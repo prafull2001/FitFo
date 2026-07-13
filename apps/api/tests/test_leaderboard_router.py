@@ -55,6 +55,42 @@ class LeaderboardRouterTests(unittest.TestCase):
         self.assertEqual(payload["total_users"], 20_431)
         self.assertEqual(payload["total_participants"], 42)
 
+    @patch("app.routers.leaderboard.is_active_community_member", return_value=False)
+    def test_community_leaderboard_forbidden_for_non_member(self, _is_member) -> None:
+        resp = self.client.get("/leaderboard/community?community_id=comm-1")
+        self.assertEqual(resp.status_code, 403)
+
+    @patch("app.routers.leaderboard.is_active_community_member", return_value=True)
+    @patch("app.routers.leaderboard.supabase_db.fetch_community_streak_leaderboard")
+    def test_community_leaderboard_returns_member_ranks(
+        self,
+        fetch_rows,
+        _is_member,
+    ) -> None:
+        fetch_rows.return_value = [
+            {
+                "rank": 1,
+                "user_id": "viewer-id",
+                "username": "vivaan",
+                "full_name": "Vivaan",
+                "avatar_url": None,
+                "current_streak_days": 6,
+                "longest_streak_days": 10,
+                "total_workouts": 20,
+                "is_current_user": True,
+                "last_workout_id": None,
+                "last_workout_title": "Back Builder",
+                "last_workout_completed_at": None,
+                "last_workout_exercise_count": None,
+            }
+        ]
+        resp = self.client.get("/leaderboard/community?community_id=comm-1&limit=10")
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.json()
+        self.assertEqual(len(payload["entries"]), 1)
+        self.assertEqual(payload["entries"][0]["username"], "vivaan")
+        fetch_rows.assert_called_once_with("viewer-id", "comm-1", limit=10)
+
 
 if __name__ == "__main__":
     unittest.main()

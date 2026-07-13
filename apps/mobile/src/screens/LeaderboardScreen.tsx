@@ -29,7 +29,8 @@ import { useChallenges } from "../hooks/useChallenges";
 import { useFriendRequests } from "../hooks/useFriendRequests";
 import { useLeaderboard, refreshStreakLeaderboard } from "../hooks/useLeaderboard";
 import { fetchFriendsStreakLeaderboard, fetchReferralSummary, type ReferralSummary } from "../lib/api";
-import { formatElapsedDuration } from "../lib/activeWorkoutPresence";
+import { formatElapsedDuration, formatLiveExerciseDetail, interpolateLiveElapsedSeconds } from "../lib/activeWorkoutPresence";
+import { fetchLiveHopInPreview } from "../lib/api";
 import { resolvePublicAvatarUrl } from "../lib/avatarUrl";
 import { useFriends } from "../hooks/useFriends";
 import { F } from "../lib/fonts";
@@ -43,6 +44,7 @@ import type {
   LeaderboardScope,
   LiveWorkoutLeaderboardEntry,
   LiveWorkoutLeaderboardResponse,
+  LiveHopInResponse,
 } from "../types";
 
 interface LeaderboardScreenProps {
@@ -53,6 +55,7 @@ interface LeaderboardScreenProps {
   themeMode?: ThemeMode;
   showOnLiveLeaderboard?: boolean;
   onShowOnLiveLeaderboardChange?: (visible: boolean) => void | Promise<void>;
+  onHopInWorkout?: (payload: LiveHopInResponse) => void | Promise<void>;
 }
 
 const MEDAL_COLORS = ["#E8B923", "#B8BFC8", "#C4884A"] as const;
@@ -63,6 +66,7 @@ const LEADERBOARD_TOP_TIER_SIZE = 1_000;
 const LEADERBOARD_DISPLAY_LIMIT = 10;
 const LEADERBOARD_COMMUNITY_SIZE = 20_000;
 const TOTAL_USERS_POLL_MS = 15_000;
+const LIVE_BOARD_POLL_MS = 5_000;
 
 function LiveUserCountBadge({
   accessibilityLabel,
@@ -1040,19 +1044,22 @@ function LeaderboardRow({
   );
 }
 
-function liveDetailLine(entry: LiveWorkoutLeaderboardEntry): string {
-  const elapsed = formatElapsedDuration(entry.elapsed_seconds ?? 0);
-  const sets =
-    entry.total_set_count && entry.total_set_count > 0
-      ? `${entry.completed_set_count ?? 0}/${entry.total_set_count} sets`
-      : null;
+function liveDetailLine(
+  entry: LiveWorkoutLeaderboardEntry,
+  elapsedSeconds?: number,
+): string {
+  const elapsed = formatElapsedDuration(elapsedSeconds ?? entry.elapsed_seconds ?? 0);
+  const exerciseDetail = formatLiveExerciseDetail(entry);
   const title = entry.workout_title?.trim();
   const genericTitle =
     !title || title.toLowerCase() === "workout" || title.toLowerCase() === "training";
-  if (genericTitle) {
-    return [elapsed, sets].filter(Boolean).join(" · ");
+  if (exerciseDetail) {
+    return [exerciseDetail, elapsed].filter(Boolean).join(" · ");
   }
-  return [title, elapsed, sets].filter(Boolean).join(" · ");
+  if (genericTitle) {
+    return elapsed;
+  }
+  return [title, elapsed].filter(Boolean).join(" · ");
 }
 
 function LiveLeaderboardRow({
@@ -1060,6 +1067,7 @@ function LiveLeaderboardRow({
   onPress,
   showDivider,
   variant = "default",
+  elapsedSeconds,
   theme,
   styles,
 }: {
@@ -1067,9 +1075,14 @@ function LiveLeaderboardRow({
   onPress: (entry: LiveWorkoutLeaderboardEntry) => void;
   showDivider: boolean;
   variant?: "default" | "friend";
+  elapsedSeconds?: number;
   theme: ReturnType<typeof getTheme>;
   styles: ReturnType<typeof createStyles>;
 }) {
+  const totalSets = entry.total_set_count ?? 0;
+  const doneSets = entry.completed_set_count ?? 0;
+  const progress = totalSets > 0 ? doneSets / totalSets : 0;
+
   return (
     <Pressable
       accessibilityHint="View live workout details"
@@ -1102,8 +1115,18 @@ function LiveLeaderboardRow({
           {entry.is_current_user ? " · You" : ""}
         </Text>
         <Text numberOfLines={1} style={styles.rowDetail} translate={false}>
-          {liveDetailLine(entry)}
+          {liveDetailLine(entry, elapsedSeconds)}
         </Text>
+        {totalSets > 0 ? (
+          <View style={styles.liveProgressTrack}>
+            <View
+              style={[
+                styles.liveProgressFill,
+                { width: `${Math.max(0, Math.min(progress, 1)) * 100}%` },
+              ]}
+            />
+          </View>
+        ) : null}
       </View>
       <LiveBadge paused={entry.is_paused} />
       <Ionicons
@@ -1292,6 +1315,8 @@ function LiveUserSheet({
   onFriendMutated,
   onOpenProfile,
   onChallengePress,
+  onHopInWorkout,
+  elapsedSeconds,
 }: {
   entry: LiveWorkoutLeaderboardEntry | null;
   onClose: () => void;
@@ -1302,10 +1327,38 @@ function LiveUserSheet({
   onFriendMutated?: () => void;
   onOpenProfile?: (entry: LiveWorkoutLeaderboardEntry) => void;
   onChallengePress?: (entry: LiveWorkoutLeaderboardEntry) => void;
+  onHopInWorkout?: (payload: LiveHopInResponse) => void | Promise<void>;
+  elapsedSeconds?: number;
 }) {
   const styles = createStyles(theme);
   const visible = entry != null;
   const showFriendActions = Boolean(entry && !entry.is_current_user && accessToken);
+  const [hopInBusy, setHopInBusy] = useState(false);
+  const [hopInError, setHopInError] = useState<string | null>(null);
+  const exerciseDetail = entry ? formatLiveExerciseDetail(entry) : null;
+
+  const handleHopIn = async () => {
+    if (!entry || !accessToken || !onHopInWorkout) {
+      return;
+    }
+    setHopInBusy(true);
+    setHopInError(null);
+    try {
+      const preview = await fetchLiveHopInPreview(accessToken, entry.user_id);
+      if (!preview.can_hop_in || !preview.workout_plan) {
+        setHopInError("We couldn't match their workout yet. Try again in a moment.");
+        return;
+      }
+      await onHopInWorkout(preview);
+      onClose();
+    } catch (error) {
+      setHopInError(
+        error instanceof Error ? error.message : "Unable to hop in right now.",
+      );
+    } finally {
+      setHopInBusy(false);
+    }
+  };
 
   return (
     <Modal
@@ -1345,7 +1398,7 @@ function LiveUserSheet({
                   </View>
                   <Text style={styles.sheetRank} translate={false}>
                     Rank #{entry.rank} ·{" "}
-                    {formatElapsedDuration(entry.elapsed_seconds ?? 0)} in session
+                    {formatElapsedDuration(elapsedSeconds ?? entry.elapsed_seconds ?? 0)} in session
                     {onOpenProfile ? " · View profile" : ""}
                   </Text>
                 </View>
@@ -1416,8 +1469,39 @@ function LiveUserSheet({
                       {entry.exercise_count === 1 ? "" : "s"}
                     </Text>
                   ) : null}
+                  {exerciseDetail ? (
+                    <Text style={styles.lastWorkoutMeta} translate={false}>
+                      Now: {exerciseDetail}
+                    </Text>
+                  ) : null}
                 </View>
               </View>
+              {!entry.is_current_user && accessToken && onHopInWorkout ? (
+                <>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={hopInBusy}
+                    onPress={() => void handleHopIn()}
+                    style={({ pressed }) => [
+                      styles.hopInButton,
+                      pressed ? styles.pressed : null,
+                      hopInBusy ? styles.pressed : null,
+                    ]}
+                  >
+                    <Ionicons color="#FFFFFF" name="flash-outline" size={16} />
+                    <Text style={styles.hopInButtonText}>
+                      {hopInBusy ? "Loading workout..." : "Hop in"}
+                    </Text>
+                  </Pressable>
+                  {hopInError ? (
+                    <Text style={styles.hopInMeta}>{hopInError}</Text>
+                  ) : (
+                    <Text style={styles.hopInMeta}>
+                      Start the same workout they're doing right now.
+                    </Text>
+                  )}
+                </>
+              ) : null}
             </View>
           </View>
         ) : null}
@@ -1434,6 +1518,7 @@ export function LeaderboardScreen({
   themeMode = "dark",
   showOnLiveLeaderboard = true,
   onShowOnLiveLeaderboardChange,
+  onHopInWorkout,
 }: LeaderboardScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -1454,6 +1539,8 @@ export function LeaderboardScreen({
   const [selectedEntry, setSelectedEntry] = useState<LeaderboardEntry | null>(null);
   const [selectedLiveEntry, setSelectedLiveEntry] =
     useState<LiveWorkoutLeaderboardEntry | null>(null);
+  const [liveFetchedAtMs, setLiveFetchedAtMs] = useState(() => Date.now());
+  const [, setLiveTick] = useState(0);
   const { friendIds, friends, removeFriendEntry, refresh: refreshFriends } =
     useFriends(accessToken);
   const {
@@ -1703,6 +1790,29 @@ export function LeaderboardScreen({
   }, [isSharingInvite, referralSummary]);
 
   useEffect(() => {
+    if (mode !== "live") {
+      return;
+    }
+    setLiveFetchedAtMs(Date.now());
+  }, [data, mode]);
+
+  useEffect(() => {
+    if (mode !== "live") {
+      return;
+    }
+    const intervalId = setInterval(() => {
+      setLiveTick((value) => value + 1);
+    }, 1_000);
+    return () => clearInterval(intervalId);
+  }, [mode]);
+
+  const resolveLiveElapsed = useCallback(
+    (entry: LiveWorkoutLeaderboardEntry) =>
+      interpolateLiveElapsedSeconds(entry, liveFetchedAtMs),
+    [liveFetchedAtMs],
+  );
+
+  useEffect(() => {
     const intervalId = setInterval(() => {
       refreshStreakLeaderboard(accessToken);
     }, TOTAL_USERS_POLL_MS);
@@ -1715,7 +1825,7 @@ export function LeaderboardScreen({
     }
     const intervalId = setInterval(() => {
       refresh();
-    }, TOTAL_USERS_POLL_MS);
+    }, LIVE_BOARD_POLL_MS);
     return () => clearInterval(intervalId);
   }, [mode, refresh]);
 
@@ -2086,6 +2196,7 @@ export function LeaderboardScreen({
                       <LiveLeaderboardRow
                         key={`friend-${entry.user_id}`}
                         entry={entry}
+                        elapsedSeconds={resolveLiveElapsed(entry)}
                         onPress={setSelectedLiveEntry}
                         showDivider={index > 0}
                         styles={styles}
@@ -2109,6 +2220,7 @@ export function LeaderboardScreen({
                       <LiveLeaderboardRow
                         key={entry.user_id}
                         entry={entry}
+                        elapsedSeconds={resolveLiveElapsed(entry)}
                         onPress={setSelectedLiveEntry}
                         showDivider={index > 0}
                         styles={styles}
@@ -2125,6 +2237,7 @@ export function LeaderboardScreen({
                   <View style={styles.listCard}>
                     <LiveLeaderboardRow
                       entry={pinnedLiveUser}
+                      elapsedSeconds={resolveLiveElapsed(pinnedLiveUser)}
                       onPress={setSelectedLiveEntry}
                       showDivider={false}
                       styles={styles}
@@ -2226,8 +2339,12 @@ export function LeaderboardScreen({
         accent={accent}
         accessToken={accessToken}
         entry={selectedLiveEntry}
+        elapsedSeconds={
+          selectedLiveEntry ? resolveLiveElapsed(selectedLiveEntry) : undefined
+        }
         onChallengePress={accessToken ? (entry) => openChallengeForFriend(entry.user_id) : undefined}
         onFriendMutated={handleFriendMutated}
+        onHopInWorkout={onHopInWorkout}
         onClose={() => setSelectedLiveEntry(null)}
         onOpenProfile={
           accessToken
@@ -2677,6 +2794,39 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontFamily: F.regular,
       fontSize: 12,
       marginTop: 2,
+    },
+    liveProgressTrack: {
+      height: 3,
+      borderRadius: 999,
+      backgroundColor: theme.colors.surfaceMuted,
+      overflow: "hidden",
+      marginTop: 6,
+    },
+    liveProgressFill: {
+      height: 3,
+      borderRadius: 999,
+      backgroundColor: theme.colors.primary,
+    },
+    hopInButton: {
+      marginTop: 12,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      borderRadius: 14,
+      paddingVertical: 13,
+      backgroundColor: theme.colors.primary,
+    },
+    hopInButtonText: {
+      color: "#FFFFFF",
+      fontFamily: F.bold,
+      fontSize: 15,
+    },
+    hopInMeta: {
+      color: theme.colors.textSecondary,
+      fontFamily: F.medium,
+      fontSize: 13,
+      marginTop: 8,
     },
     pinnedSection: {
       marginTop: 16,

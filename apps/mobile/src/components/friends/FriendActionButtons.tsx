@@ -5,7 +5,9 @@ import { Ionicons } from "@expo/vector-icons";
 import { Text } from "../LocalizedText";
 import { useFriendRequests } from "../../hooks/useFriendRequests";
 import { useFriends } from "../../hooks/useFriends";
+import { useEntitlements } from "../../context/EntitlementsContext";
 import { ApiError } from "../../lib/api";
+import { canAddFriend } from "../../lib/freemium";
 import type { getTheme } from "../../theme";
 import type { FriendRelationshipStatus } from "../../types";
 
@@ -35,7 +37,8 @@ export function FriendActionButtons({
   const accent = accentColor ?? theme.colors.primary;
   const styles = useMemo(() => createStyles(theme), [theme]);
   const [busy, setBusy] = useState(false);
-  const { friendIds, removeFriendEntry, refresh: refreshFriends } =
+  const { isPro, promptUpgrade } = useEntitlements();
+  const { friendIds, friends, removeFriendEntry, refresh: refreshFriends } =
     useFriends(accessToken);
   const {
     incoming,
@@ -67,6 +70,10 @@ export function FriendActionButtons({
     if (busy || requestSent) {
       return;
     }
+    if (!isFriend && !canAddFriend({ friendCount: friends.length, isPro })) {
+      promptUpgrade("friend_limit");
+      return;
+    }
     setBusy(true);
     try {
       if (isFriend) {
@@ -91,15 +98,22 @@ export function FriendActionButtons({
     busy,
     isFriend,
     onMutated,
+    promptUpgrade,
     refreshRequests,
     removeFriendEntry,
     requestSent,
     sendRequest,
+    friends.length,
+    isPro,
     userId,
   ]);
 
   const handleAcceptFriendRequest = useCallback(async () => {
     if (busy) {
+      return;
+    }
+    if (!canAddFriend({ friendCount: friends.length, isPro })) {
+      promptUpgrade("friend_limit");
       return;
     }
     setBusy(true);
@@ -117,7 +131,7 @@ export function FriendActionButtons({
     } finally {
       setBusy(false);
     }
-  }, [acceptRequest, busy, onMutated, refreshFriends, refreshRequests, userId]);
+  }, [acceptRequest, busy, friends.length, isPro, onMutated, promptUpgrade, refreshFriends, refreshRequests, userId]);
 
   if (isSelf || !accessToken) {
     return null;

@@ -11,7 +11,6 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
 import { useEntitlements } from "../../context/EntitlementsContext";
-import { remainingFriendChallengeSends } from "../../lib/freemium";
 import { getTheme, type ThemeMode } from "../../theme";
 import type { FriendEntry } from "../../types";
 
@@ -21,8 +20,6 @@ interface WorkoutTogetherInviteSheetProps {
   friends: FriendEntry[];
   workoutTitle?: string | null;
   isSubmitting?: boolean;
-  sentCount: number;
-  canSendMore: boolean;
   onInvite: (friendUserIds: string[]) => Promise<void>;
   themeMode?: ThemeMode;
 }
@@ -33,8 +30,6 @@ export function WorkoutTogetherInviteSheet({
   friends,
   workoutTitle = null,
   isSubmitting = false,
-  sentCount,
-  canSendMore,
   onInvite,
   themeMode = "light",
 }: WorkoutTogetherInviteSheetProps) {
@@ -44,8 +39,6 @@ export function WorkoutTogetherInviteSheet({
   const { isPro, promptUpgrade } = useEntitlements();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
-
-  const remainingSends = remainingFriendChallengeSends({ sentCount, isPro });
 
   useEffect(() => {
     if (visible) {
@@ -58,13 +51,15 @@ export function WorkoutTogetherInviteSheet({
     setSelectedIds((current) =>
       current.includes(userId)
         ? current.filter((id) => id !== userId)
-        : [...current, userId],
+        : current.length >= 19
+          ? current
+          : [...current, userId],
     );
   };
 
   const handleInvite = async () => {
-    if (!canSendMore) {
-      promptUpgrade("friend_challenges");
+    if (!isPro) {
+      promptUpgrade("workout_together");
       return;
     }
     if (selectedIds.length === 0) {
@@ -92,16 +87,14 @@ export function WorkoutTogetherInviteSheet({
           <View style={styles.handle} />
           <ScrollView contentContainerStyle={styles.content}>
             <Text style={styles.eyebrow}>WORK OUT TOGETHER</Text>
-            <Text style={styles.title}>Invite friends to train</Text>
+            <Text style={styles.title}>Train live with friends</Text>
             <Text style={styles.body}>
               {workoutTitle
-                ? `Tell friends you're starting ${workoutTitle}. They can jump in and log their own session.`
-                : "Invite friends to start a session at the same time."}
+                ? `Invite up to 19 friends to ${workoutTitle}. Everyone sees live progress and can chat during the session.`
+                : "Invite friends to train together with live progress and chat."}
             </Text>
             <Text style={styles.body}>
-              {remainingSends == null
-                ? "Pro members can send unlimited invites."
-                : `${remainingSends} free send${remainingSends === 1 ? "" : "s"} left (shared with friend challenges).`}
+              Pro feature · up to 20 people in one session.
             </Text>
 
             <View style={styles.friendList}>
@@ -140,15 +133,15 @@ export function WorkoutTogetherInviteSheet({
               style={({ pressed }) => [
                 styles.primaryButton,
                 pressed ? styles.primaryButtonPressed : null,
-                !canSendMore ? styles.primaryButtonLocked : null,
+                !isPro ? styles.primaryButtonLocked : null,
               ]}
             >
-              <Ionicons color="#FFFFFF" name={canSendMore ? "flash-outline" : "lock-closed"} size={16} />
+              <Ionicons color="#FFFFFF" name={isPro ? "people-outline" : "lock-closed"} size={16} />
               <Text style={styles.primaryButtonText}>
                 {isSubmitting
-                  ? "Sending..."
-                  : canSendMore
-                    ? "Send invite"
+                  ? "Creating session..."
+                  : isPro
+                    ? "Start group workout"
                     : "Unlock with Pro"}
               </Text>
             </Pressable>

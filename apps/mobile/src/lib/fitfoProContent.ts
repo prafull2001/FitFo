@@ -24,7 +24,9 @@ export type UpgradePromptKey =
   | "plate_calculator"
   | "workout_score"
   | "body_progress"
-  | "friend_challenges";
+  | "friend_challenges"
+  | "friend_limit"
+  | "workout_together";
 
 export type ProFeatureId =
   | "imports"
@@ -321,6 +323,24 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
     highlightTitle: "Compete and train with friends",
     highlightBody:
       "Race to goals, team up on shared lift or volume targets, and verify attempts with group-voted video proof.",
+    spotlightIds: ["progress", "structure"],
+  },
+  friend_limit: {
+    title: "Unlimited friends with Pro",
+    subtitle:
+      "Free includes up to 20 friends. Pro removes the cap so you can build your whole training crew.",
+    highlightTitle: "Grow your crew",
+    highlightBody:
+      "Add everyone you train with, compare streaks, and take each other's workouts.",
+    spotlightIds: ["progress", "structure"],
+  },
+  workout_together: {
+    title: "Train live with friends",
+    subtitle:
+      "Workout Together is Pro-only. Up to 20 people can share live progress and chat during the same session.",
+    highlightTitle: "Same workout, same time",
+    highlightBody:
+      "See exactly what set everyone is on, follow their pace, and keep a group chat open while you lift.",
     spotlightIds: ["progress", "structure"],
   },
 };

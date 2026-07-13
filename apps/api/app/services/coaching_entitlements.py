@@ -131,6 +131,107 @@ def is_community_member_for_coach(profile_id: str, coach_id: str) -> bool:
         return False
 
 
+def is_active_community_member(profile_id: str, community_id: str) -> bool:
+    """True when the profile is an active member of the given community."""
+    pid = str(profile_id or "").strip()
+    comm_id = str(community_id or "").strip()
+    if not pid or not comm_id:
+        return False
+    supa = get_coaching_supabase()
+    try:
+        members = (
+            supa.table("coaching_community_members")
+            .select("id")
+            .eq("community_id", comm_id)
+            .eq("profile_id", pid)
+            .eq("status", "active")
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if members:
+            return True
+        # Coach/client rows may omit profile_id — resolve via linked records.
+        return pid in set(list_community_member_profile_ids(comm_id))
+    except Exception:
+        return False
+
+
+def list_community_member_profile_ids(community_id: str) -> List[str]:
+    """FitFo profile ids for active members of a coaching community."""
+    comm_id = str(community_id or "").strip()
+    if not comm_id:
+        return []
+    supa = get_coaching_supabase()
+    try:
+        rows = (
+            supa.table("coaching_community_members")
+            .select("profile_id, client_id, coach_id")
+            .eq("community_id", comm_id)
+            .eq("status", "active")
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        return []
+
+    profile_ids: set[str] = set()
+    client_ids: List[str] = []
+    coach_ids: List[str] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        direct = str(row.get("profile_id") or "").strip()
+        if direct:
+            profile_ids.add(direct)
+            continue
+        client_id = str(row.get("client_id") or "").strip()
+        if client_id:
+            client_ids.append(client_id)
+            continue
+        coach_id = str(row.get("coach_id") or "").strip()
+        if coach_id:
+            coach_ids.append(coach_id)
+
+    if client_ids:
+        try:
+            clients = (
+                supa.table("coaching_clients")
+                .select("profile_id")
+                .in_("id", client_ids)
+                .execute()
+                .data
+                or []
+            )
+            for client in clients:
+                pid = str(client.get("profile_id") or "").strip()
+                if pid:
+                    profile_ids.add(pid)
+        except Exception:
+            pass
+
+    if coach_ids:
+        try:
+            coaches = (
+                supa.table("coaching_coaches")
+                .select("profile_id")
+                .in_("id", coach_ids)
+                .execute()
+                .data
+                or []
+            )
+            for coach in coaches:
+                pid = str(coach.get("profile_id") or "").strip()
+                if pid:
+                    profile_ids.add(pid)
+        except Exception:
+            pass
+
+    return sorted(profile_ids)
+
+
 def community_coach_ids_for_profile(profile_id: str) -> List[str]:
     """Coach ids for communities this profile actively belongs to."""
     pid = str(profile_id or "").strip()

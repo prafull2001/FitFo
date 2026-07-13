@@ -33,6 +33,8 @@ interface WorkoutTopBarProps {
   onOpenSource?: () => void;
   onCoach: () => void;
   onOverview: () => void;
+  /** Opens the Pro workout-together invite flow. */
+  onTrainWithFriends?: () => void;
   /** Opens the finish-workout flow. */
   onFinish?: () => void;
   coachButtonRef?: RefObject<View | null>;
@@ -50,6 +52,7 @@ export default function WorkoutTopBar({
   onOpenSource,
   onCoach,
   onOverview,
+  onTrainWithFriends,
   onFinish,
   coachButtonRef,
 }: WorkoutTopBarProps) {
@@ -103,6 +106,18 @@ export default function WorkoutTopBar({
           >
             <Ionicons color={C.textPrimary} name="create-outline" size={17} />
           </Pressable>
+
+          {onTrainWithFriends ? (
+            <Pressable
+              onPress={onTrainWithFriends}
+              style={styles.iconBtn}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Work out with friends"
+            >
+              <Ionicons color={C.textPrimary} name="people-outline" size={17} />
+            </Pressable>
+          ) : null}
 
           {showSourceButton ? (
             <Pressable
