@@ -31,7 +31,10 @@ _LOG = logging.getLogger(__name__)
 # nutrition_support values that mean "build me recipes", not just macro targets.
 _MEAL_PLAN_OPT_INS = frozenset({"nutrition_plan"})
 _DEFAULT_MEALS_PER_DAY = 3
-_DEFAULT_STEPS = 8000
+# Everyone is assigned the same hydration + activity baseline: 1 gallon of water
+# (128 oz) and 10k steps per day.
+_DEFAULT_STEPS = 10000
+_DEFAULT_WATER_OZ = 128
 _OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions"
 _NUTRITION_LLM_SOURCES = frozenset({"llm", "coach", "manual"})
 _ENRICHMENT_ELIGIBLE_SOURCES = frozenset(
@@ -174,7 +177,7 @@ def _compute_targets(client_id: str, client: Mapping[str, Any]) -> Optional[Dict
         "protein_g": _as_int(targets.get("protein_g")),
         "carbs_g": _as_int(targets.get("carbs_g")),
         "fat_g": _as_int(targets.get("fat_g")),
-        "water_oz": _as_int(targets.get("water_oz")) or 64,
+        "water_oz": _DEFAULT_WATER_OZ,
         "steps": _DEFAULT_STEPS,
         "meals_per_day": meals_per_day,
         "bmr": _as_int(targets.get("bmr")),
@@ -571,8 +574,8 @@ def _recommended_targets_for_row(
     return nutrition_math.recommended_tier_targets(
         maintenance_calories=maintenance,
         protein_g=protein,
-        water_oz=_as_int(targets.get("water_oz")) or 64,
-        steps=_as_int(targets.get("steps")) or _DEFAULT_STEPS,
+        water_oz=_DEFAULT_WATER_OZ,
+        steps=_DEFAULT_STEPS,
         weight_lbs=_weight_lbs_for_client(client_id) or 170.0,
         bmr=_as_int(targets.get("bmr")),
     )
