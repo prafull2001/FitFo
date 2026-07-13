@@ -59,6 +59,33 @@ interface TempAccess {
   login_handles?: string[];
 }
 
+function tempAccessStorageKey(userId: string) {
+  return `fitfo-admin-recovery-temp:${userId}`;
+}
+
+function readStoredTempAccess(userId: string): TempAccess | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(tempAccessStorageKey(userId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as TempAccess;
+    if (!parsed?.alias || !parsed?.password) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function storeTempAccess(userId: string, kit: TempAccess) {
+  if (typeof window === "undefined") return;
+  sessionStorage.setItem(tempAccessStorageKey(userId), JSON.stringify(kit));
+}
+
+function clearStoredTempAccess(userId: string) {
+  if (typeof window === "undefined") return;
+  sessionStorage.removeItem(tempAccessStorageKey(userId));
+}
+
 async function recoveryApi<T>(
   path: string,
   userId: string,
@@ -130,6 +157,14 @@ export function AccountRecoveryPanel({
     setUsername(profile.username ?? "");
   }, [profile.email, profile.phone, profile.username, profile.id]);
 
+  useEffect(() => {
+    const stored = readStoredTempAccess(userId);
+    if (!stored) return;
+    setTempAccess(stored);
+    setIssuedPassword(stored.password);
+    setLoginHint(stored.login_hint ?? null);
+  }, [userId]);
+
   const run = async (key: string, fn: () => Promise<void>) => {
     setBusy(key);
     setError(null);
@@ -157,6 +192,7 @@ export function AccountRecoveryPanel({
       });
       setIssuedPassword(pc);
       setTempAccess(null);
+      clearStoredTempAccess(userId);
       setNewPassword("");
       setLoginHint(res.login_hint ?? null);
       setSuccess("Password set. Share the credentials below with the user.");
@@ -177,6 +213,7 @@ export function AccountRecoveryPanel({
       setTempAccess(kit);
       setIssuedPassword(kit.password);
       setLoginHint(kit.login_hint ?? res.login_hint ?? null);
+      storeTempAccess(userId, kit);
       setSuccess(
         "One-time recovery credentials generated. Share them once — they expire after first login.",
       );
@@ -326,6 +363,20 @@ export function AccountRecoveryPanel({
             ) : null}
           </dl>
           {loginHint ? <p className="mt-3 text-xs text-text-muted">{loginHint}</p> : null}
+          {tempAccess ? (
+            <button
+              type="button"
+              onClick={() => {
+                setTempAccess(null);
+                setIssuedPassword(null);
+                setLoginHint(null);
+                clearStoredTempAccess(userId);
+              }}
+              className="mt-3 text-xs font-medium text-text-muted underline-offset-2 hover:text-text-primary hover:underline"
+            >
+              Dismiss credentials
+            </button>
+          ) : null}
         </div>
       ) : null}
 

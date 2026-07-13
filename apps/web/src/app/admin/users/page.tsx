@@ -515,8 +515,11 @@ export default function AdminUsersPage() {
     setPage(0);
   }, [debouncedSearch, filter]);
 
-  const fetchDetail = useCallback(async (userId: string) => {
-    setDetailLoading(true);
+  const fetchDetail = useCallback(async (userId: string, options?: { silent?: boolean }) => {
+    const silent = options?.silent ?? false;
+    if (!silent) {
+      setDetailLoading(true);
+    }
     try {
       const res = await fetch(`${ADMIN_USERS_API}/${userId}`, {
         cache: "no-store",
@@ -549,7 +552,9 @@ export default function AdminUsersPage() {
       console.error("[admin/users] detail fetch error", { userId, error });
       setDetail(null);
     } finally {
-      setDetailLoading(false);
+      if (!silent) {
+        setDetailLoading(false);
+      }
     }
   }, []);
 
@@ -695,7 +700,7 @@ export default function AdminUsersPage() {
                   detailLoading={isExpanded && detailLoading}
                   onClick={() => handleRowClick(u.profile.id)}
                   onInstagramDmClick={handleInstagramDmClick}
-                  onRecoveryUpdated={() => void fetchDetail(u.profile.id)}
+                  onRecoveryUpdated={() => void fetchDetail(u.profile.id, { silent: true })}
                 />
               );
             })

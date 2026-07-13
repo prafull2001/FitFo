@@ -311,13 +311,18 @@ def generate_temp_recovery_access(profile_id: str) -> Dict[str, Any]:
     email = _normalize_email(str(profile.get("email") or ""))
     credential = None
     if email and "@" in email and count_active_login_credentials(profile_id) < MAX_LOGIN_CREDENTIALS_PER_PROFILE:
-        credential = add_login_credential(
-            profile_id,
-            email=email,
-            password=password,
-            one_time=True,
-            created_by_admin=True,
-        )
+        try:
+            credential = add_login_credential(
+                profile_id,
+                email=email,
+                password=password,
+                one_time=True,
+                created_by_admin=True,
+            )
+        except Exception:
+            # Alias + profile password are enough for recovery; extra email
+            # credential is optional (table may not exist yet in some envs).
+            credential = None
 
     return {
         "alias": alias_row["alias"],
