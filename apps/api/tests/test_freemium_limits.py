@@ -3,13 +3,16 @@ from unittest.mock import patch
 
 from fastapi import HTTPException
 
-from app.routers import saved_workouts, scheduled_workouts
+from app.routers import saved_workouts, scheduled_workouts, user_custom_exercises
 from app.schemas.scheduled_workouts import (
     ScheduledWorkoutCreateRequest,
     ScheduledWorkoutUpdateRequest,
 )
-from app.schemas.workout_persistence import SavedWorkoutUpsertRequest
-from app.services import fitfo_pro_access
+from app.schemas.workout_persistence import (
+    SavedWorkoutUpsertRequest,
+    UserCustomExerciseCreateRequest,
+)
+from app.services import fitfo_pro_access, freemium_limits
 
 
 def _scheduled_request(**overrides):
@@ -215,6 +218,57 @@ class FitfoProAccessTests(unittest.TestCase):
     )
     def test_subscription_state_failure_falls_back_to_free(self, _user_has_active_pro) -> None:
         self.assertFalse(fitfo_pro_access.profile_has_fitfo_pro_access({"id": "user-1"}))
+
+
+class CustomExerciseLimitTests(unittest.TestCase):
+    @patch(
+        "app.services.freemium_limits.fitfo_pro_access.profile_has_fitfo_pro_access",
+        return_value=False,
+    )
+    @patch(
+        "app.services.freemium_limits.supabase_db.get_profile_by_id",
+        return_value=_free_profile(),
+    )
+    @patch(
+        "app.services.freemium_limits.supabase_db.count_user_custom_exercises",
+        return_value=4,
+    )
+    def test_assert_blocks_fifth_custom_exercise(self, _count, _profile, _pro) -> None:
+        with self.assertRaises(HTTPException) as ctx:
+            freemium_limits.assert_can_create_custom_exercise("user-1")
+        self.assertEqual(ctx.exception.status_code, 402)
+
+    @patch("app.routers.user_custom_exercises.supabase_db.create_user_custom_exercise")
+    @patch("app.routers.user_custom_exercises.supabase_db.list_user_custom_exercises")
+    @patch(
+        "app.routers.user_custom_exercises.freemium_limits.assert_can_create_custom_exercise",
+    )
+    def test_create_skips_limit_for_existing_name(
+        self,
+        assert_limit,
+        list_custom,
+        create_custom,
+    ) -> None:
+        list_custom.return_value = [
+            {
+                "id": "custom-1",
+                "user_id": "user-1",
+                "name": "Landmine Twist",
+                "muscle_group": "core",
+                "created_at": None,
+                "updated_at": None,
+            }
+        ]
+        create_custom.return_value = list_custom.return_value[0]
+
+        response = user_custom_exercises.create_user_custom_exercise(
+            UserCustomExerciseCreateRequest(name="Landmine Twist", muscle_group="core"),
+            profile_id="user-1",
+        )
+
+        self.assertEqual(response.name, "Landmine Twist")
+        assert_limit.assert_not_called()
+        create_custom.assert_called_once()
 
 
 if __name__ == "__main__":

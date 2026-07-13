@@ -38,6 +38,9 @@ export const FREE_SAVED_WORKOUTS = 5;
 /** How many friends a free user can have. Pro is unlimited. */
 export const FREE_FRIENDS = 20;
 
+/** How many custom exercises a free user can save. Pro is unlimited. */
+export const FREE_CUSTOM_EXERCISES = 4;
+
 /** `null` means no cap (Pro). */
 export function getWorkoutExerciseLimit(isPro: boolean): number | null {
   return isPro ? null : FREE_WORKOUT_EXERCISES;
@@ -174,4 +177,27 @@ export function remainingFriendChallengeSends(options: {
     return null;
   }
   return Math.max(0, FREE_FRIEND_CHALLENGES_SENT - options.sentCount);
+}
+
+/** `null` means no cap (Pro). */
+export function getCustomExerciseLimit(isPro: boolean): number | null {
+  return isPro ? null : FREE_CUSTOM_EXERCISES;
+}
+
+export function canCreateCustomExercise(
+  currentCount: number,
+  isPro: boolean,
+): boolean {
+  const limit = getCustomExerciseLimit(isPro);
+  return limit == null || currentCount < limit;
+}
+
+export function remainingCustomExerciseSlots(options: {
+  count: number;
+  isPro: boolean;
+}): number | null {
+  if (options.isPro) {
+    return null;
+  }
+  return Math.max(0, FREE_CUSTOM_EXERCISES - options.count);
 }

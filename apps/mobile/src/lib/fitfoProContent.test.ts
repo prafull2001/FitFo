@@ -22,6 +22,7 @@ describe("fitfoProContent", () => {
   it("returns contextual pitch for custom exercises", () => {
     const pitch = getProPitch("custom_exercise");
     expect(pitch.title.toLowerCase()).toContain("custom");
+    expect(pitch.subtitle).toContain("4");
     expect(pitch.spotlightIds).toContain("library");
   });
 

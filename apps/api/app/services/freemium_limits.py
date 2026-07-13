@@ -14,6 +14,7 @@ FREE_FRIEND_CHALLENGES_SENT = 3
 # gate is quantity only. Pro removes both caps.
 FREE_CHALLENGE_CREATES = 3
 FREE_CHALLENGE_JOINS = 5
+FREE_CUSTOM_EXERCISES = 4
 
 
 def assert_can_save_new_workout(profile_id: str, *, workout_id: str | None) -> None:
@@ -123,3 +124,18 @@ def assert_workout_together_access(profile_id: str) -> None:
         status_code=status.HTTP_402_PAYMENT_REQUIRED,
         detail="Workout Together is a Pro feature. Upgrade to train live with friends.",
     )
+
+
+def assert_can_create_custom_exercise(profile_id: str) -> None:
+    """Raise HTTP 402 when a free user would exceed the custom-exercise cap."""
+    if _is_pro(profile_id):
+        return
+    count = supabase_db.count_user_custom_exercises(profile_id)
+    if count >= FREE_CUSTOM_EXERCISES:
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail=(
+                f"Free tier allows up to {FREE_CUSTOM_EXERCISES} custom exercises. "
+                "Upgrade to Pro for unlimited."
+            ),
+        )

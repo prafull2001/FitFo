@@ -5,7 +5,7 @@ from app.schemas.workout_persistence import (
     UserCustomExerciseCreateRequest,
     UserCustomExerciseResponse,
 )
-from app.services import supabase_db
+from app.services import freemium_limits, supabase_db
 
 router = APIRouter(prefix="/user-custom-exercises", tags=["user-custom-exercises"])
 
@@ -32,6 +32,15 @@ def create_user_custom_exercise(
     profile_id: str = Depends(require_profile_id),
 ) -> UserCustomExerciseResponse:
     try:
+        cleaned_name = " ".join(body.name.strip().split())
+        existing_rows = supabase_db.list_user_custom_exercises(profile_id)
+        already_saved = any(
+            str(row.get("name", "")).strip().lower() == cleaned_name.lower()
+            for row in existing_rows
+        )
+        if not already_saved:
+            freemium_limits.assert_can_create_custom_exercise(profile_id)
+
         row = supabase_db.create_user_custom_exercise(
             profile_id,
             name=body.name,

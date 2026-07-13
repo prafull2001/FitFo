@@ -4031,6 +4031,17 @@ def list_user_custom_exercises(user_id: str) -> List[Dict[str, Any]]:
     return list(result.data or [])
 
 
+def count_user_custom_exercises(user_id: str) -> int:
+    supa = get_supabase()
+    result = (
+        supa.table("user_custom_exercises")
+        .select("id", count="exact")
+        .eq("user_id", user_id)
+        .execute()
+    )
+    return int(result.count or 0)
+
+
 def create_user_custom_exercise(
     user_id: str,
     *,

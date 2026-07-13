@@ -110,6 +110,7 @@ export const FREE_VS_PRO_ROWS: readonly FreeVsProRow[] = [
   { label: "Calendar sync", free: "—", pro: "Phone calendar" },
   { label: "Saved library", free: "5 workouts", pro: "Unlimited" },
   { label: "Exercises per workout", free: "15", pro: "Unlimited" },
+  { label: "Custom exercises", free: "4", pro: "Unlimited" },
 ] as const;
 
 const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
@@ -245,9 +246,9 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
     spotlightIds: ["structure", "library"],
   },
   custom_exercise: {
-    title: "Create custom exercises with Pro",
+    title: "Unlock unlimited custom exercises",
     subtitle:
-      "Add your own movements with target muscles so they show up in your workouts and library.",
+      "Free Fitfo includes 4 custom exercises. Pro removes the cap so you can save every gym-specific movement.",
     highlightTitle: "Your exercises, your way",
     highlightBody:
       "Name any movement, tag the muscles it hits, and reuse it across workouts — built for lifters whose gym doesn't match our catalog.",

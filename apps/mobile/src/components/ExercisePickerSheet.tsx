@@ -49,6 +49,10 @@ import {
   type LocalCustomExerciseRecord,
 } from "../lib/localCustomExercises";
 import { createCustomWorkoutExercise } from "../lib/customExercise";
+import {
+  canCreateCustomExercise,
+  remainingCustomExerciseSlots,
+} from "../lib/freemium";
 import { useEntitlements } from "../context/EntitlementsContext";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
@@ -131,6 +135,18 @@ export function ExercisePickerSheet({
   const trimmedCustomName = customName.trim();
   const canSaveCustom =
     trimmedCustomName.length > 0 && customMuscleGroup != null && !isSavingCustom;
+  const canCreateMoreCustom = canCreateCustomExercise(customExercises.length, isPro);
+  const remainingCustomSlots = remainingCustomExerciseSlots({
+    count: customExercises.length,
+    isPro,
+  });
+  const customCreateHint = isPro
+    ? "Create your own movement"
+    : canCreateMoreCustom
+      ? `${remainingCustomSlots} free custom ${
+          remainingCustomSlots === 1 ? "exercise" : "exercises"
+        } left`
+      : "Upgrade for unlimited custom exercises";
 
   useEffect(() => {
     if (visible) {
@@ -325,7 +341,7 @@ export function ExercisePickerSheet({
   };
 
   const handleOpenCustomCreate = () => {
-    if (!isPro) {
+    if (!canCreateMoreCustom) {
       promptUpgrade("custom_exercise");
       return;
     }
@@ -338,6 +354,16 @@ export function ExercisePickerSheet({
 
   const handleAddCustom = () => {
     if (!canSaveCustom || !customMuscleGroup) {
+      return;
+    }
+
+    const isExistingCustom = customExercises.some(
+      (row) =>
+        row.name.toLowerCase() === trimmedCustomName.toLowerCase() &&
+        (row.muscle_group ?? "") === (customMuscleGroup ?? ""),
+    );
+    if (!isExistingCustom && !canCreateMoreCustom) {
+      promptUpgrade("custom_exercise");
       return;
     }
 
@@ -822,13 +848,9 @@ export function ExercisePickerSheet({
                     <Ionicons color={theme.colors.primary} name="add-circle-outline" size={20} />
                     <View style={styles.optionCopy}>
                       <Text style={styles.addCustomFooterTitle}>Add custom exercise</Text>
-                      <Text style={styles.addCustomFooterHint}>
-                        {isPro
-                          ? "Create your own movement"
-                          : "Fitfo Pro feature"}
-                      </Text>
+                      <Text style={styles.addCustomFooterHint}>{customCreateHint}</Text>
                     </View>
-                    {!isPro ? (
+                    {!isPro && !canCreateMoreCustom ? (
                       <Ionicons color={theme.colors.primary} name="lock-closed" size={14} />
                     ) : (
                       <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
