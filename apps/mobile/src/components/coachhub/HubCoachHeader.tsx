@@ -2,6 +2,7 @@ import { StyleSheet, View } from "react-native";
 import { Image } from "expo-image";
 import { Pressable } from "react-native-gesture-handler";
 import { LinearGradient } from "expo-linear-gradient";
+import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
@@ -21,6 +22,8 @@ interface HubCoachHeaderProps {
   statusLabel?: string;
   communityName?: string | null;
   onPress?: () => void;
+  /** When set, shows a message-coach icon button in place of the status pill. */
+  onMessagePress?: () => void;
 }
 
 function coachInitials(name: string | null | undefined): string {
@@ -96,6 +99,7 @@ export function HubCoachHeader({
   statusLabel = "Active",
   communityName = null,
   onPress,
+  onMessagePress,
 }: HubCoachHeaderProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
@@ -122,10 +126,22 @@ export function HubCoachHeader({
       </View>
 
       <View style={s.trailing}>
-        <View style={s.statusPill}>
-          <View style={[s.statusDot, { backgroundColor: theme.colors.success }]} />
-          <Text style={[s.statusText, { color: theme.colors.success }]}>{statusLabel}</Text>
-        </View>
+        {onMessagePress ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Message coach"
+            onPress={onMessagePress}
+            hitSlop={8}
+            style={({ pressed }) => [s.messageBtn, pressed ? s.pressed : null]}
+          >
+            <Ionicons name="chatbubble" size={20} color={theme.colors.primary} />
+          </Pressable>
+        ) : (
+          <View style={s.statusPill}>
+            <View style={[s.statusDot, { backgroundColor: theme.colors.success }]} />
+            <Text style={[s.statusText, { color: theme.colors.success }]}>{statusLabel}</Text>
+          </View>
+        )}
       </View>
     </>
   );
@@ -267,6 +283,14 @@ function createStyles(mode: ThemeMode) {
     statusText: {
       fontFamily: F.bold,
       fontSize: 12,
+    },
+    messageBtn: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: "#FFFFFF",
     },
     pressed: { opacity: 0.92 },
   });

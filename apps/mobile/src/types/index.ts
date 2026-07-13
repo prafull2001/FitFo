@@ -1290,6 +1290,8 @@ export interface FriendProfileResponse {
   total_workouts: number;
   is_friend?: boolean;
   friend_status?: FriendRelationshipStatus;
+  /** All-time FitFo Score (plan adherence). Null when unavailable. */
+  fitfo_score?: number | null;
   recent_workouts: FriendWorkoutSummary[];
   /** completed_at timestamps for the contribution graph (recent first). */
   workout_dates: string[];

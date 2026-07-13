@@ -243,6 +243,27 @@ export function CoachHub({
   const checkInSubmitted = checkIn.submittedThisWeek;
   const checkInInterval = checkIn.intervalDays ?? 7;
 
+  // Up to 3 distinct workouts pulled from the client's program, each with its
+  // top few lifts, offered as favorite-workout picks on the check-in.
+  const checkInWorkouts = (() => {
+    const seen = new Set<string>();
+    const out: { name: string; lifts: string[] }[] = [];
+    for (const week of program?.weeks ?? []) {
+      for (const workout of week.workouts ?? []) {
+        const name = workout.name?.trim();
+        if (!name || seen.has(name)) continue;
+        const lifts = (workout.exercises ?? [])
+          .map((exercise) => exercise.name?.trim())
+          .filter((n): n is string => Boolean(n));
+        if (lifts.length === 0) continue;
+        seen.add(name);
+        out.push({ name, lifts: lifts.slice(0, 3) });
+        if (out.length >= 3) return out;
+      }
+    }
+    return out;
+  })();
+
   const planState =
     selected === 0 ? planCardState(planDelivery, program, currentWeek, recentSessions) : { kind: "none" as const };
   const planProgress =
@@ -287,6 +308,7 @@ export function CoachHub({
           onPress={
             onViewCoachProfile ? () => onViewCoachProfile(active.coach) : undefined
           }
+          onMessagePress={() => openChat("direct")}
         />
 
         {multiple ? (
@@ -374,14 +396,6 @@ export function CoachHub({
               onPress: () => openChat("ask"),
               comingSoon: false,
             },
-            {
-              key: "message",
-              icon: "chatbubble-outline" as const,
-              title: "Message coach",
-              kind: "direct" as const,
-              onPress: () => openChat("direct"),
-              comingSoon: false,
-            },
           ].map((row, index, rows) => (
             <HubLinkRow
               key={row.key}
@@ -417,6 +431,7 @@ export function CoachHub({
           coachId={coachId}
           coachName={coachName}
           themeMode={themeMode}
+          workouts={checkInWorkouts}
           onBack={goHub}
           onSubmitted={onRefresh}
         />

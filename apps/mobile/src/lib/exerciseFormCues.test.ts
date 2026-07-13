@@ -158,4 +158,13 @@ describe("exerciseFormCues", () => {
     expect(lines.length).toBeGreaterThan(0);
     expect(lines[0]!.length).toBeLessThanOrEqual(96);
   });
+
+  it("never surfaces a rep-target line, keeping only the form cue (em dash)", () => {
+    const lines = resolveActiveSetCueLines({
+      exerciseName: "Incline Dumbbell Press",
+      exerciseNotes: "Target 8—12 controlled reps for each working set",
+    });
+    expect(lines.every((line) => !/reps?/i.test(line))).toBe(true);
+    expect(lines).toEqual(["Retract shoulders, press up and in"]);
+  });
 });

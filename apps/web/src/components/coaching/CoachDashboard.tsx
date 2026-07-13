@@ -1553,6 +1553,21 @@ function ClientProfileScreen({
     };
   }, [client.id]);
 
+  if (selectedWorkout) {
+    return (
+      <div>
+        <button
+          type="button"
+          onClick={() => setSelectedWorkoutId(null)}
+          className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-text-secondary transition hover:text-text-primary"
+        >
+          ← Back
+        </button>
+        <ClientWorkoutLogDetail detail={selectedWorkout} />
+      </div>
+    );
+  }
+
   return (
     <div>
       <button
@@ -1620,10 +1635,8 @@ function ClientProfileScreen({
               <RecentWorkoutsPanel
                 data={data}
                 selectedWorkoutId={selectedWorkoutId}
-                selectedWorkout={selectedWorkout}
                 onViewAll={() => setTab("logs")}
                 onSelectWorkout={toggleWorkoutSelection}
-                onCloseWorkout={() => setSelectedWorkoutId(null)}
               />
             </div>
             {tab === "intake" ? (
@@ -1644,9 +1657,7 @@ function ClientProfileScreen({
               <LogsTab
                 data={data}
                 selectedWorkoutId={selectedWorkoutId}
-                selectedWorkout={selectedWorkout}
                 onSelectWorkout={toggleWorkoutSelection}
-                onCloseWorkout={() => setSelectedWorkoutId(null)}
               />
             ) : (
               <CheckinsTab
@@ -1683,17 +1694,13 @@ function EmptyNote({ children }: { children: ReactNode }) {
 function RecentWorkoutsPanel({
   data,
   selectedWorkoutId,
-  selectedWorkout,
   onViewAll,
   onSelectWorkout,
-  onCloseWorkout,
 }: {
   data: ClientDeepDive;
   selectedWorkoutId?: string | null;
-  selectedWorkout?: ReturnType<typeof resolveClientWorkoutDetail>;
   onViewAll: () => void;
   onSelectWorkout?: (workoutId: string) => void;
-  onCloseWorkout?: () => void;
 }) {
   const activities = useMemo(
     () =>
@@ -1738,11 +1745,6 @@ function RecentWorkoutsPanel({
               />
             ))}
           </div>
-          {selectedWorkout ? (
-            <div className="mt-3">
-              <ClientWorkoutLogDetail detail={selectedWorkout} onClose={onCloseWorkout} />
-            </div>
-          ) : null}
           <button
             type="button"
             onClick={onViewAll}
@@ -1980,15 +1982,11 @@ function ProgramTab({
 function LogsTab({
   data,
   selectedWorkoutId,
-  selectedWorkout,
   onSelectWorkout,
-  onCloseWorkout,
 }: {
   data: ClientDeepDive;
   selectedWorkoutId?: string | null;
-  selectedWorkout?: ReturnType<typeof resolveClientWorkoutDetail>;
   onSelectWorkout?: (workoutId: string) => void;
-  onCloseWorkout?: () => void;
 }) {
   const activities = useMemo(
     () =>
@@ -2006,14 +2004,6 @@ function LogsTab({
       <ProfileCard>
         <EmptyNote>No workout sessions logged yet.</EmptyNote>
       </ProfileCard>
-    );
-  }
-
-  if (selectedWorkout) {
-    return (
-      <div className="space-y-3">
-        <ClientWorkoutLogDetail detail={selectedWorkout} onClose={onCloseWorkout} />
-      </div>
     );
   }
 

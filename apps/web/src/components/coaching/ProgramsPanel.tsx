@@ -2450,9 +2450,9 @@ function LogicBox({
 }) {
   const a = LOGIC_ACCENT[accent];
   return (
-    <div className={`rounded-[12px] border border-border-soft border-l-[3px] ${a.bar} bg-bg px-3.5 py-3`}>
+    <div className={`rounded-[12px] border border-border-soft border-l-[3px] ${a.bar} bg-bg px-4 py-3.5`}>
       <p className={`text-[11px] font-semibold uppercase tracking-wide ${a.title}`}>{title}</p>
-      <div className="mt-2 space-y-1.5">{children}</div>
+      <div className="mt-2.5 space-y-2">{children}</div>
     </div>
   );
 }
@@ -2494,7 +2494,7 @@ function ProgramLogicPanel({ logic }: { logic: NonNullable<PlanReviewDetail["pro
   const warnings = dedupeStrings(logic.warnings ?? []);
 
   return (
-    <section className={`${panelCard} space-y-3`}>
+    <section className={`${panelCard} space-y-3.5 p-4 sm:p-5`}>
       <h3 className="text-[15px] font-semibold text-text-primary">Program logic</h3>
 
       {splitRows.length || whySplit ? (
@@ -2554,7 +2554,7 @@ function ProgramLogicPanel({ logic }: { logic: NonNullable<PlanReviewDetail["pro
       ) : null}
 
       {warnings.length ? (
-        <div className="rounded-[10px] border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-200/90">
+        <div className="space-y-1 rounded-[10px] border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-[12.5px] leading-snug text-amber-200/90">
           {warnings.map((w, i) => (
             <p key={`w-${i}`}>{w}</p>
           ))}

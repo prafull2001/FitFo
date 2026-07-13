@@ -25,6 +25,11 @@ _LOG = logging.getLogger(__name__)
 
 _TABLE = "coaching_creator_brain"
 _MAX_CAPTIONS = 100
+# Scrape a small batch per pass instead of the whole profile at once. The
+# background sync keeps ingesting newer posts over time ("a bit at a time").
+_INITIAL_SCRAPE_LIMIT = 24
+_INCREMENTAL_SCRAPE_LIMIT = 30
+_MAX_SCRAPED_SAMPLES = 12
 _CAPTION_CHARS = 220
 _TRANSCRIPT_CHARS = 4000
 _STALE_RUNNING_MINUTES = 25
@@ -432,6 +437,20 @@ def _transcribe_target(*, initial: bool) -> int:
         return 3
 
 
+def _scrape_limit(*, initial: bool) -> int:
+    """How many recent posts to pull in a single scrape pass."""
+    env = (
+        "CREATOR_BRAIN_INITIAL_SCRAPE_LIMIT"
+        if initial
+        else "CREATOR_BRAIN_INCREMENTAL_SCRAPE_LIMIT"
+    )
+    default = _INITIAL_SCRAPE_LIMIT if initial else _INCREMENTAL_SCRAPE_LIMIT
+    try:
+        return max(4, int(os.environ.get(env) or default))
+    except ValueError:
+        return default
+
+
 def _play_count(item: Mapping[str, Any]) -> int:
     for key in ("playCount", "play_count", "plays", "viewCount"):
         try:
@@ -566,7 +585,10 @@ async def _gather_new_material(
             _persist_corpus_stats(coach_id, corpus)
             return corpus
 
-    videos = await apify_tiktok_profile.fetch_profile_videos(handle)
+    scrape_limit = _scrape_limit(initial=initial)
+    videos = await apify_tiktok_profile.fetch_profile_videos(
+        handle, results_per_page=scrape_limit
+    )
     if not videos:
         if initial:
             raise CreatorBrainError("no_videos_found")
@@ -579,9 +601,11 @@ async def _gather_new_material(
         }
 
     if initial:
-        pool = list(videos)
+        pool = list(videos)[:scrape_limit]
     else:
-        pool = [item for item in videos if (_video_key(item) or "") not in ingested]
+        pool = [item for item in videos if (_video_key(item) or "") not in ingested][
+            :scrape_limit
+        ]
 
     if not initial and not pool:
         return {
@@ -618,6 +642,7 @@ async def _gather_new_material(
             "videos_found": len(videos),
             "new_items": len(pool),
             "captions": len(captions),
+            "scraped_samples": captions[:_MAX_SCRAPED_SAMPLES],
             "transcribe_target": target,
             "transcribed": 0,
             "recent_snippets": [],

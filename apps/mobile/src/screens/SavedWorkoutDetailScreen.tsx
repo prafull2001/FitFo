@@ -459,13 +459,33 @@ export function SavedWorkoutDetailScreen({
   };
 
   const handleExercisePicked = (exercise: WorkoutExercise) => {
-    if (!canAddWorkoutExercise(totalExercises, isPro)) {
+    handleExercisesPicked([exercise]);
+  };
+
+  const handleExercisesPicked = (incoming: WorkoutExercise[]) => {
+    if (!incoming.length) {
+      return;
+    }
+    const wasEmpty = totalExercises === 0;
+    let count = totalExercises;
+    let nextPlan = plan ?? createDefaultWorkoutPlan(routine.title);
+    let added = 0;
+    for (const exercise of incoming) {
+      if (!canAddWorkoutExercise(count, isPro)) {
+        break;
+      }
+      nextPlan = appendExerciseToPlan(nextPlan, exercise);
+      count += 1;
+      added += 1;
+    }
+    if (added === 0) {
       promptUpgrade("exercise_limit");
       return;
     }
-    const basePlan = plan ?? createDefaultWorkoutPlan(routine.title);
-    const wasEmpty = totalExercises === 0;
-    onUpdate?.({ workoutPlan: appendExerciseToPlan(basePlan, exercise) });
+    onUpdate?.({ workoutPlan: nextPlan });
+    if (added < incoming.length) {
+      promptUpgrade("exercise_limit");
+    }
     if (wasEmpty && isDraftTitle) {
       setIsExercisePickerVisible(false);
     }
@@ -1355,6 +1375,7 @@ export function SavedWorkoutDetailScreen({
         visible={isExercisePickerVisible}
         onClose={() => setIsExercisePickerVisible(false)}
         onSelect={handleExercisePicked}
+        onSelectMany={handleExercisesPicked}
         excludeNames={existingExerciseNames}
         themeMode={themeMode}
         userId={userId}

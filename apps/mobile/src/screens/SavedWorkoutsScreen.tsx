@@ -1151,15 +1151,18 @@ function HubPrimaryActions({
                 ) : null}
               </View>
             </View>
-            <Ionicons
-              color="rgba(255, 255, 255, 0.88)"
-              name="chevron-forward"
-              size={20}
+            <View
               style={[
                 styles.hubPrimaryChevron,
                 isFirstWorkoutActivation ? styles.hubPrimaryChevronCompact : null,
               ]}
-            />
+            >
+              <Ionicons
+                color="rgba(255, 255, 255, 0.88)"
+                name="chevron-forward"
+                size={20}
+              />
+            </View>
           </LinearGradient>
         </Pressable>
         {onOpenOptions ? (
@@ -1950,25 +1953,15 @@ export function SavedWorkoutsScreen({
         </View>
       </View>
 
-      {onOpenLeaderboard || messageCoach ? (
+      {onOpenLeaderboard ? (
         <View style={styles.hubRankBannerBridge}>
-          {onOpenLeaderboard ? (
-            <LeaderboardRankBanner
-              accessToken={accessToken}
-              completedWorkouts={completedWorkouts}
-              onPress={onOpenLeaderboard}
-              themeMode={themeMode}
-              userId={userId}
-            />
-          ) : null}
-          {messageCoach ? (
-            <HubMessageCoachBanner
-              coachName={messageCoach.coachName}
-              onPress={messageCoach.onPress}
-              themeMode={themeMode}
-              style={onOpenLeaderboard ? styles.hubMessageCoachBelowRank : null}
-            />
-          ) : null}
+          <LeaderboardRankBanner
+            accessToken={accessToken}
+            completedWorkouts={completedWorkouts}
+            onPress={onOpenLeaderboard}
+            themeMode={themeMode}
+            userId={userId}
+          />
         </View>
       ) : null}
 
@@ -2541,10 +2534,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     hubPrimaryChevron: {
       position: "absolute",
       right: 16,
-      bottom: 16,
+      // Span the full card height and center the caret within it.
+      top: 0,
+      bottom: 0,
+      alignItems: "center",
+      justifyContent: "center",
     },
     hubPrimaryChevronCompact: {
-      bottom: 20,
       right: 18,
     },
     hubPrimaryIconWrap: {
@@ -2567,7 +2563,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 2,
     },
     hubPrimaryCopyCompact: {
-      gap: 6,
+      gap: 2,
     },
     hubPrimaryEyebrow: {
       color: "rgba(255, 255, 255, 0.82)",
@@ -2905,28 +2901,28 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingRight: 6,
     },
     dateHeaderNumber: {
-      fontSize: 80,
-      lineHeight: 80,
+      fontSize: 60,
+      lineHeight: 60,
       fontFamily: "Satoshi-Bold",
       fontWeight: "900",
-      letterSpacing: -3,
+      letterSpacing: -2.4,
     },
     dateHeaderInfo: {
       flex: 1,
       gap: 2,
-      paddingTop: 8,
+      paddingTop: 6,
     },
     dateHeaderWeekday: {
       color: theme.colors.textPrimary,
-      fontSize: 26,
-      lineHeight: 30,
+      fontSize: 20,
+      lineHeight: 24,
       fontFamily: "Satoshi-Medium",
       fontWeight: "800",
-      letterSpacing: -0.6,
+      letterSpacing: -0.5,
     },
     dateHeaderStatus: {
       color: theme.colors.textMuted,
-      fontSize: 13,
+      fontSize: 12,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
     },

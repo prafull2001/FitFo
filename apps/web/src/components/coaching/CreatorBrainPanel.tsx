@@ -331,6 +331,7 @@ function SyncProgressCard({ brain }: { brain: CreatorBrain | null }) {
   const steps = buildSteps(brain);
   const snippets = brain?.source_stats?.recent_snippets ?? [];
   const captions = brain?.source_stats?.captions ?? 0;
+  const scraped = brain?.source_stats?.scraped_samples ?? [];
 
   return (
     <div className="space-y-3 rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3">
@@ -339,7 +340,7 @@ function SyncProgressCard({ brain }: { brain: CreatorBrain | null }) {
         <div className="min-w-0 flex-1">
           <p className="text-[14px] font-semibold text-text-primary">{stageLabel(brain)}</p>
           <p className="mt-0.5 text-[12px] text-text-secondary">
-            Updates appear below as each step finishes — no need to wait on this screen.
+            We learn in small batches — newer posts keep getting picked up in the background.
           </p>
         </div>
       </div>
@@ -368,7 +369,32 @@ function SyncProgressCard({ brain }: { brain: CreatorBrain | null }) {
         ))}
       </ol>
 
-      {captions || snippets.length ? (
+      {scraped.length ? (
+        <div className="rounded-xl border border-border-soft/80 bg-surface/50 px-3.5 py-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[10px] font-bold uppercase tracking-wide text-text-muted">
+              What we&apos;re scraping
+            </p>
+            <p className="text-[10px] font-semibold text-text-muted">
+              {captions} caption{captions === 1 ? "" : "s"}
+              {brain?.source_stats?.transcribed
+                ? ` · ${brain.source_stats.transcribed} transcribed`
+                : ""}
+            </p>
+          </div>
+          <ul className="mt-2 max-h-44 space-y-1.5 overflow-y-auto">
+            {scraped.map((caption, index) => (
+              <li
+                key={`${index}-${caption.slice(0, 24)}`}
+                className="flex gap-2 text-[12px] leading-relaxed text-text-secondary"
+              >
+                <span className="mt-0.5 h-1.5 w-1.5 shrink-0 rounded-full bg-primary/60" />
+                <span className="line-clamp-2">{caption}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : captions || snippets.length ? (
         <div className="rounded-xl border border-border-soft/80 bg-surface/50 px-3.5 py-3">
           <p className="text-[10px] font-bold uppercase tracking-wide text-text-muted">
             Latest from TikTok

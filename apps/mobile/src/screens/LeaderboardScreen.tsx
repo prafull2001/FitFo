@@ -1306,6 +1306,7 @@ function LiveUserSheet({
   const styles = createStyles(theme);
   const visible = entry != null;
   const showFriendActions = Boolean(entry && !entry.is_current_user && accessToken);
+  const canOpenProfile = Boolean(entry && !entry.is_current_user && onOpenProfile);
 
   return (
     <Modal
@@ -1327,11 +1328,11 @@ function LiveUserSheet({
               <Pressable
                 accessibilityLabel="View full profile"
                 accessibilityRole="button"
-                disabled={!onOpenProfile}
-                onPress={() => entry && onOpenProfile?.(entry)}
+                disabled={!canOpenProfile}
+                onPress={() => onOpenProfile?.(entry)}
                 style={({ pressed }) => [
                   styles.sheetHeaderMain,
-                  pressed && onOpenProfile ? styles.pressed : null,
+                  pressed && canOpenProfile ? styles.pressed : null,
                 ]}
               >
                 <Avatar entry={entry} size={56} theme={theme} />
@@ -1343,13 +1344,12 @@ function LiveUserSheet({
                     </Text>
                     <LiveBadge paused={entry.is_paused} />
                   </View>
-                  <Text style={styles.sheetRank} translate={false}>
+                  <Text numberOfLines={1} style={styles.sheetRank} translate={false}>
                     Rank #{entry.rank} ·{" "}
                     {formatElapsedDuration(entry.elapsed_seconds ?? 0)} in session
-                    {onOpenProfile ? " · View profile" : ""}
                   </Text>
                 </View>
-                {onOpenProfile ? (
+                {canOpenProfile ? (
                   <Ionicons
                     color={theme.colors.textMuted}
                     name="chevron-forward"

@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   Image,
   Pressable,
   ScrollView,
@@ -32,12 +34,25 @@ interface WeeklyCheckInScreenProps {
   themeMode: ThemeMode;
   onBack: () => void;
   onSubmitted: () => void;
+  /** A few workouts from the client's program, shown as favorite-workout options. */
+  workouts?: { name: string; lifts: string[] }[];
 }
 
 interface PickedPhoto {
   uri: string;
   mimeType?: string | null;
   remote?: boolean;
+}
+
+interface CheckInRecap {
+  completionLabel: string;
+  energy: number;
+  fatigue: number;
+  soreness: number;
+  favoriteWorkout: string | null;
+  nextWeekFocus: string;
+  loggedWeight: boolean;
+  photoCount: number;
 }
 
 type ScreenMode = "summary" | "form";
@@ -109,8 +124,8 @@ const STEP_META: Record<StepId, { title: string; subtitle?: string }> = {
     subtitle: "Optional — travel, missed days, or gym access.",
   },
   exercise: {
-    title: "Exercise feedback",
-    subtitle: "Optional — lifts that felt great, awkward, or painful.",
+    title: "Favorite workout",
+    subtitle: "Optional. Which workout did you enjoy most this week?",
   },
   focus: {
     title: "Focus for next week",
@@ -121,6 +136,21 @@ const STEP_META: Record<StepId, { title: string; subtitle?: string }> = {
     subtitle: "Optional — notes or questions.",
   },
 };
+
+const NOTE_SUGGESTIONS: { label: string; text: string }[] = [
+  {
+    label: "Great week",
+    text: "Felt strong and consistent this week — training and nutrition are clicking.",
+  },
+  {
+    label: "Need recovery",
+    text: "Feeling pretty run down this week and could use a lighter or deload block.",
+  },
+  {
+    label: "Have a question",
+    text: "I've got a question about my plan — ",
+  },
+];
 
 function RatingRow({
   label,
@@ -190,6 +220,7 @@ export function WeeklyCheckInScreen({
   themeMode,
   onBack,
   onSubmitted,
+  workouts = [],
 }: WeeklyCheckInScreenProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
@@ -211,10 +242,12 @@ export function WeeklyCheckInScreen({
   const [energyLevel, setEnergyLevel] = useState(3);
   const [scheduleChanges, setScheduleChanges] = useState("");
   const [exerciseFeedback, setExerciseFeedback] = useState("");
+  const [favoriteWorkout, setFavoriteWorkout] = useState<string | null>(null);
   const [nextWeekFocus, setNextWeekFocus] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [stepIndex, setStepIndex] = useState(0);
+  const [recap, setRecap] = useState<CheckInRecap | null>(null);
 
   const refreshStatus = useCallback(async () => {
     const data = await getWeeklyCheckInStatus(accessToken, coachId);
@@ -257,6 +290,7 @@ export function WeeklyCheckInScreen({
     setEnergyLevel(3);
     setScheduleChanges("");
     setExerciseFeedback("");
+    setFavoriteWorkout(null);
     setNextWeekFocus("");
     setEditingId(null);
     setError(null);
@@ -270,9 +304,11 @@ export function WeeklyCheckInScreen({
     soreness_level: sorenessLevel,
     energy_level: energyLevel,
     schedule_changes: scheduleChanges.trim() || undefined,
-    exercise_feedback: exerciseFeedback.trim()
-      ? [{ exercise: "General", feedback: exerciseFeedback.trim() }]
-      : undefined,
+    exercise_feedback: favoriteWorkout
+      ? [{ exercise: favoriteWorkout, feedback: "Favorite workout" }]
+      : exerciseFeedback.trim()
+        ? [{ exercise: "General", feedback: exerciseFeedback.trim() }]
+        : undefined,
     next_week_focus: nextWeekFocus.trim() || undefined,
   });
 
@@ -352,6 +388,18 @@ export function WeeklyCheckInScreen({
           photos: photos.filter((photo) => !photo.remote),
         });
       }
+      setRecap({
+        completionLabel:
+          WORKOUT_COMPLETION_OPTIONS.find((o) => o.id === workoutCompletion)?.label ??
+          "Logged your training",
+        energy: energyLevel,
+        fatigue: fatigueLevel,
+        soreness: sorenessLevel,
+        favoriteWorkout,
+        nextWeekFocus: nextWeekFocus.trim(),
+        loggedWeight: Boolean(weight.trim()),
+        photoCount: photos.length,
+      });
       onSubmitted();
       await refreshStatus();
       resetForm();
@@ -483,17 +531,50 @@ export function WeeklyCheckInScreen({
           />
         );
       case "exercise":
+        if (workouts.length === 0) {
+          return (
+            <TextInput
+              value={exerciseFeedback}
+              onChangeText={setExerciseFeedback}
+              placeholder="Lifts that felt great, awkward, or painful…"
+              placeholderTextColor={theme.colors.textMuted}
+              multiline
+              style={[s.input, s.notesInput]}
+              editable={!submitting}
+              autoFocus
+            />
+          );
+        }
         return (
-          <TextInput
-            value={exerciseFeedback}
-            onChangeText={setExerciseFeedback}
-            placeholder="Lifts that felt great, awkward, or painful…"
-            placeholderTextColor={theme.colors.textMuted}
-            multiline
-            style={[s.input, s.notesInput]}
-            editable={!submitting}
-            autoFocus
-          />
+          <View style={s.optionList}>
+            {workouts.map((workout) => {
+              const selected = favoriteWorkout === workout.name;
+              return (
+                <Pressable
+                  key={workout.name}
+                  disabled={submitting}
+                  onPress={() =>
+                    setFavoriteWorkout((prev) => (prev === workout.name ? null : workout.name))
+                  }
+                  style={[s.workoutCard, selected ? s.workoutCardActive : null]}
+                >
+                  <View style={s.workoutCardText}>
+                    <Text style={[s.workoutName, selected ? s.workoutNameActive : null]}>
+                      {workout.name}
+                    </Text>
+                    {workout.lifts.length ? (
+                      <Text numberOfLines={1} style={s.workoutLifts}>
+                        {workout.lifts.join(" · ")}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <View style={[s.optionRadio, selected ? s.optionRadioActive : null]}>
+                    {selected ? <View style={s.optionRadioDot} /> : null}
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
         );
       case "focus":
         return (
@@ -509,16 +590,34 @@ export function WeeklyCheckInScreen({
         );
       case "notes":
         return (
-          <TextInput
-            value={notes}
-            onChangeText={setNotes}
-            placeholder="How did the week go? Anything for your coach?"
-            placeholderTextColor={theme.colors.textMuted}
-            multiline
-            style={[s.input, s.notesInput]}
-            editable={!submitting}
-            autoFocus
-          />
+          <View style={{ gap: 12 }}>
+            <View style={s.suggestRow}>
+              {NOTE_SUGGESTIONS.map((sugg) => {
+                const active = notes.trim() === sugg.text;
+                return (
+                  <Pressable
+                    key={sugg.label}
+                    disabled={submitting}
+                    onPress={() => setNotes(active ? "" : sugg.text)}
+                    style={[s.suggestChip, active ? s.suggestChipActive : null]}
+                  >
+                    <Text style={[s.suggestChipText, active ? s.suggestChipTextActive : null]}>
+                      {sugg.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <TextInput
+              value={notes}
+              onChangeText={setNotes}
+              placeholder="How did the week go? Anything for your coach?"
+              placeholderTextColor={theme.colors.textMuted}
+              multiline
+              style={[s.input, s.notesInput]}
+              editable={!submitting}
+            />
+          </View>
         );
       default:
         return null;
@@ -546,6 +645,7 @@ export function WeeklyCheckInScreen({
           <SubmittedView
             coachName={coachName}
             themeMode={themeMode}
+            recap={recap}
             onDone={onBack}
           />
         </ScrollView>
@@ -601,29 +701,125 @@ export function WeeklyCheckInScreen({
 function SubmittedView({
   coachName,
   themeMode,
+  recap,
   onDone,
 }: {
   coachName: string;
   themeMode: ThemeMode;
+  recap: CheckInRecap | null;
   onDone: () => void;
 }) {
   const s = createStyles(themeMode);
+  const theme = getTheme(themeMode);
   const isDuo = /&/.test(coachName);
   const who = coachName.trim() || (isDuo ? "Your coaches" : "Your coach");
 
-  return (
-    <View style={s.submittedCard}>
-      <View style={s.submittedIcon}>
-        <Ionicons name="checkmark" size={28} color="#fff" />
-      </View>
-      <Text style={s.submittedTitle}>Check-in complete</Text>
-      <Text style={s.submittedBody}>
-        {isDuo ? `${who} have your update.` : `${who} has your update.`}
-      </Text>
+  const badge = useRef(new Animated.Value(0)).current;
+  const rise = useRef(new Animated.Value(0)).current;
 
-      <Pressable onPress={onDone} style={s.doneBtn}>
-        <Text style={s.doneBtnText}>Done</Text>
-      </Pressable>
+  useEffect(() => {
+    Animated.sequence([
+      Animated.spring(badge, {
+        toValue: 1,
+        friction: 5,
+        tension: 90,
+        useNativeDriver: true,
+      }),
+      Animated.timing(rise, {
+        toValue: 1,
+        duration: 320,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [badge, rise]);
+
+  const stats = recap
+    ? [
+        { icon: "battery-charging-outline" as const, label: "Energy", value: `${recap.energy}/5` },
+        { icon: "flame-outline" as const, label: "Fatigue", value: `${recap.fatigue}/5` },
+        { icon: "barbell-outline" as const, label: "Soreness", value: `${recap.soreness}/5` },
+      ]
+    : [];
+
+  const riseStyle = {
+    opacity: rise,
+    transform: [
+      {
+        translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }),
+      },
+    ],
+  };
+
+  return (
+    <View style={s.submittedWrap}>
+      <Animated.View
+        style={[
+          s.submittedIcon,
+          {
+            opacity: badge,
+            transform: [
+              { scale: badge.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }) },
+            ],
+          },
+        ]}
+      >
+        <Ionicons name="checkmark" size={40} color="#fff" />
+      </Animated.View>
+
+      <Animated.View style={[s.submittedHero, riseStyle]}>
+        <Text style={s.submittedKicker}>THAT'S A WRAP</Text>
+        <Text style={s.submittedTitle}>You showed up this week.</Text>
+        <Text style={s.submittedBody}>
+          The hard part is done. {isDuo ? `${who} have` : `${who} has`} your check-in and will
+          adjust from here.
+        </Text>
+      </Animated.View>
+
+      {recap ? (
+        <Animated.View style={[s.recapCard, riseStyle]}>
+          <Text style={s.recapHeading}>This week</Text>
+          <View style={s.recapCompletionRow}>
+            <View style={s.recapCompletionDot}>
+              <Ionicons name="checkmark" size={13} color={theme.colors.primary} />
+            </View>
+            <Text style={s.recapCompletionText}>{recap.completionLabel}</Text>
+          </View>
+          <View style={s.statRow}>
+            {stats.map((stat) => (
+              <View key={stat.label} style={s.statPill}>
+                <Ionicons name={stat.icon} size={16} color={theme.colors.textSecondary} />
+                <Text style={s.statValue}>{stat.value}</Text>
+                <Text style={s.statLabel}>{stat.label}</Text>
+              </View>
+            ))}
+          </View>
+          {recap.favoriteWorkout ? (
+            <View style={s.recapLine}>
+              <Ionicons name="heart" size={14} color={theme.colors.primary} />
+              <Text style={s.recapLineText}>
+                Favorite workout: <Text style={s.recapLineStrong}>{recap.favoriteWorkout}</Text>
+              </Text>
+            </View>
+          ) : null}
+        </Animated.View>
+      ) : null}
+
+      {recap?.nextWeekFocus ? (
+        <Animated.View style={[s.goalCard, riseStyle]}>
+          <View style={s.goalHead}>
+            <Ionicons name="flag" size={15} color={theme.colors.primary} />
+            <Text style={s.goalHeading}>Next week's goal</Text>
+          </View>
+          <Text style={s.goalText}>{recap.nextWeekFocus}</Text>
+        </Animated.View>
+      ) : null}
+
+      <Animated.View style={riseStyle}>
+        <Pressable onPress={onDone} style={s.doneBtn}>
+          <Text style={s.doneBtnText}>Let's go</Text>
+        </Pressable>
+      </Animated.View>
     </View>
   );
 }
@@ -782,25 +978,31 @@ function createStyles(mode: ThemeMode) {
     },
     submitBtnDisabled: { opacity: 0.5 },
     submitText: { fontFamily: F.bold, fontSize: 16, color: mode === "dark" ? "#1a1208" : "#fff" },
-    submittedCard: {
-      alignItems: "center",
-      gap: 10,
-      paddingVertical: 28,
-      paddingHorizontal: 20,
-      borderRadius: theme.radii.large,
-      backgroundColor: c.surface,
-      borderWidth: 1,
-      borderColor: c.borderSoft,
-    },
+    submittedWrap: { gap: 16, paddingTop: 16 },
     submittedIcon: {
-      width: 56,
-      height: 56,
+      alignSelf: "center",
+      width: 76,
+      height: 76,
       borderRadius: 999,
       backgroundColor: c.primary,
       alignItems: "center",
       justifyContent: "center",
+      ...theme.shadows.primary,
     },
-    submittedTitle: { fontFamily: F.display, fontSize: 22, color: c.textPrimary },
+    submittedHero: { alignItems: "center", gap: 8, paddingHorizontal: 8 },
+    submittedKicker: {
+      fontFamily: F.bold,
+      fontSize: 12,
+      letterSpacing: 2,
+      color: c.primary,
+    },
+    submittedTitle: {
+      fontFamily: F.display,
+      fontSize: 26,
+      lineHeight: 30,
+      color: c.textPrimary,
+      textAlign: "center",
+    },
     submittedBody: {
       fontFamily: F.regular,
       fontSize: 15,
@@ -808,8 +1010,72 @@ function createStyles(mode: ThemeMode) {
       color: c.textSecondary,
       textAlign: "center",
     },
+    recapCard: {
+      gap: 14,
+      padding: 18,
+      borderRadius: theme.radii.large,
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+    },
+    recapHeading: {
+      fontFamily: F.bold,
+      fontSize: 11,
+      letterSpacing: 1.5,
+      textTransform: "uppercase",
+      color: c.textMuted,
+    },
+    recapCompletionRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+    recapCompletionDot: {
+      width: 22,
+      height: 22,
+      borderRadius: 999,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: mode === "dark" ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.08)",
+    },
+    recapCompletionText: {
+      flex: 1,
+      fontFamily: F.semiBold,
+      fontSize: 14,
+      color: c.textPrimary,
+    },
+    statRow: { flexDirection: "row", gap: 8 },
+    statPill: {
+      flex: 1,
+      alignItems: "center",
+      gap: 3,
+      paddingVertical: 12,
+      borderRadius: theme.radii.medium,
+      backgroundColor: c.surfaceMuted,
+    },
+    statValue: { fontFamily: F.bold, fontSize: 16, color: c.textPrimary },
+    statLabel: { fontFamily: F.medium, fontSize: 11, color: c.textMuted },
+    recapLine: { flexDirection: "row", alignItems: "center", gap: 8 },
+    recapLineText: { flex: 1, fontFamily: F.regular, fontSize: 13, color: c.textSecondary },
+    recapLineStrong: { fontFamily: F.semiBold, color: c.textPrimary },
+    goalCard: {
+      gap: 8,
+      padding: 18,
+      borderRadius: theme.radii.large,
+      borderWidth: 1,
+      borderColor: mode === "dark" ? "rgba(255,111,34,0.32)" : "rgba(71,88,240,0.24)",
+      backgroundColor: mode === "dark" ? "rgba(255,111,34,0.08)" : "rgba(71,88,240,0.05)",
+    },
+    goalHead: { flexDirection: "row", alignItems: "center", gap: 8 },
+    goalHeading: {
+      fontFamily: F.bold,
+      fontSize: 13,
+      color: c.textPrimary,
+    },
+    goalText: {
+      fontFamily: F.regular,
+      fontSize: 15,
+      lineHeight: 22,
+      color: c.textSecondary,
+    },
     doneBtn: {
-      marginTop: 20,
+      marginTop: 4,
       width: "100%",
       backgroundColor: c.primary,
       borderRadius: 999,
@@ -850,7 +1116,54 @@ function createStyles(mode: ThemeMode) {
       textAlign: "center",
     },
     chipTextActive: { color: c.primary, fontFamily: F.bold },
+    suggestRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    suggestChip: {
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      backgroundColor: c.surfaceMuted,
+      paddingHorizontal: 14,
+      paddingVertical: 9,
+    },
+    suggestChipActive: {
+      borderColor: c.primary,
+      backgroundColor: mode === "dark" ? "rgba(255,111,34,0.12)" : "rgba(71,88,240,0.06)",
+    },
+    suggestChipText: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      color: c.textSecondary,
+    },
+    suggestChipTextActive: { color: c.primary, fontFamily: F.semiBold },
     optionList: { gap: 8 },
+    workoutCard: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      borderRadius: theme.radii.medium,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      backgroundColor: c.surfaceMuted,
+      paddingHorizontal: 14,
+      paddingVertical: 13,
+    },
+    workoutCardActive: {
+      borderColor: c.primary,
+      backgroundColor: mode === "dark" ? "rgba(255,111,34,0.12)" : "rgba(71,88,240,0.06)",
+    },
+    workoutCardText: { flex: 1, gap: 3 },
+    workoutName: {
+      fontFamily: F.semiBold,
+      fontSize: 15,
+      color: c.textSecondary,
+    },
+    workoutNameActive: { color: c.textPrimary },
+    workoutLifts: {
+      fontFamily: F.regular,
+      fontSize: 12,
+      lineHeight: 16,
+      color: c.textMuted,
+    },
     optionRow: {
       flexDirection: "row",
       alignItems: "center",

@@ -78,12 +78,24 @@ const FORM_CUE_RULES: FormCueRule[] = [
 ];
 
 const GENERIC_PROGRAMMING_LINE =
-  /^(?:target|aim(?:\s+for)?)\s+\d+(?:\s*[-–]\s*\d+)?\s+reps?(?:\s+for\s+(?:each\s+)?(?:working\s+)?set[s]?)?\.?$/i;
+  /^(?:target|aim(?:\s+for)?)\s+\d+(?:\s*[-–—]\s*\d+)?\s+(?:controlled\s+)?reps?(?:\s+for\s+(?:each\s+)?(?:working\s+)?set[s]?)?\.?$/i;
 
 const GENERIC_REP_RANGE_FRAGMENT =
-  /\b(?:target|aim(?:\s+for)?)\s+\d+\s*[-–]\s*\d+\s+reps?(?:\s+for\s+(?:each\s+)?(?:working\s+)?set[s]?)?\.?/gi;
+  /\b(?:target|aim(?:\s+for)?)\s+\d+\s*[-–—]\s*\d+\s+(?:controlled\s+)?reps?(?:\s+for\s+(?:each\s+)?(?:working\s+)?set[s]?)?\.?/gi;
 
-const REP_RANGE_FRAGMENT = /\b\d+\s*[-–]\s*\d+\s+reps?\b/gi;
+const REP_RANGE_FRAGMENT = /\b\d+\s*[-–—]\s*\d+\s+reps?\b/gi;
+
+/** Lines that are set/rep prescription, not mechanical form cues. */
+const PROGRAMMING_LINE_PATTERNS = [
+  /^(?:target|aim)\b/i,
+  /\d+\s*[-–—]\s*\d+\s+(?:controlled\s+)?reps?/i,
+  /\breps?\b[^.]*\bset/i,
+];
+
+function isProgrammingLine(segment: string): boolean {
+  const trimmed = segment.trim();
+  return PROGRAMMING_LINE_PATTERNS.some((pattern) => pattern.test(trimmed));
+}
 
 function normalizeExerciseName(name: string): string {
   return name.trim().toLowerCase().replace(/\s+/g, " ");
@@ -453,7 +465,7 @@ export function resolveActiveSetCueLines({
       .filter(Boolean),
   );
   const preferredSegments = rawSegments
-    .filter((segment) => !isActiveSetSkip(segment))
+    .filter((segment) => !isActiveSetSkip(segment) && !isProgrammingLine(segment))
     .sort((a, b) => activeSetPriority(a) - activeSetPriority(b));
   // If every coach note matched a plan-level skip pattern, still surface the
   // shortest usable line so coached workouts aren't left with an empty cue.
@@ -462,7 +474,12 @@ export function resolveActiveSetCueLines({
       ? preferredSegments
       : rawSegments
           .map((segment) => segment.trim())
-          .filter((segment) => segment.length > 0 && segment.length <= 96)
+          .filter(
+            (segment) =>
+              segment.length > 0 &&
+              segment.length <= 96 &&
+              !isProgrammingLine(segment),
+          )
           .sort((a, b) => a.length - b.length)
           .slice(0, 2);
 

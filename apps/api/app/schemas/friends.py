@@ -54,6 +54,8 @@ class FriendProfileResponse(BaseModel):
     total_workouts: int = 0
     is_friend: bool = False
     friend_status: str = "none"
+    # All-time FitFo Score (plan adherence). None when it can't be computed.
+    fitfo_score: Optional[int] = None
     recent_workouts: List[FriendWorkoutSummary] = []
     # completed_at timestamps for the contribution graph (recent first).
     workout_dates: List[str] = []

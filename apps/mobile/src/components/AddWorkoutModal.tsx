@@ -76,6 +76,13 @@ interface AddWorkoutModalProps {
   /** Opens the join-a-community / creator discovery flow. Pushes coaches at the top of the sheet. */
   onJoinCommunity?: () => void;
   onStartGeneratedToday?: (workout: GeneratedQuickStartWorkout) => void;
+  /**
+   * When true, every add method saves the workout to the library instead of
+   * starting a live session (used when the modal is opened from the Library).
+   */
+  saveToLibrary?: boolean;
+  /** Save-mode variant of `onStartGeneratedToday` — persists to library, no timer. */
+  onSaveGeneratedForLater?: (workout: GeneratedQuickStartWorkout) => void;
   completedWorkouts?: readonly CompletedWorkoutRecord[];
   userId?: string | null;
   onSaveImported: () => void;
@@ -192,6 +199,8 @@ export function AddWorkoutModal({
   onBuildForLater,
   onJoinCommunity,
   onStartGeneratedToday,
+  saveToLibrary = false,
+  onSaveGeneratedForLater,
   completedWorkouts = [],
   userId = null,
   onSaveImported,
@@ -512,7 +521,9 @@ export function AddWorkoutModal({
             >
               <Ionicons color={theme.colors.textPrimary} name="close" size={20} />
             </Pressable>
-            <Text style={styles.headerTitle}>Create workout</Text>
+            <Text style={styles.headerTitle}>
+              {saveToLibrary ? "Add to library" : "Create workout"}
+            </Text>
             <View style={styles.headerSpacer} />
           </View>
 
@@ -645,7 +656,12 @@ export function AddWorkoutModal({
                     <GenerateTodayWorkoutSection
                       completedWorkouts={completedWorkouts}
                       layout="hero"
-                      onStartWorkout={onStartGeneratedToday}
+                      onStartWorkout={
+                        saveToLibrary && onSaveGeneratedForLater
+                          ? onSaveGeneratedForLater
+                          : onStartGeneratedToday
+                      }
+                      ctaLabel={saveToLibrary ? "Save to library" : undefined}
                       resetKey={visible}
                       themeMode={themeMode}
                       userId={userId}
@@ -653,7 +669,7 @@ export function AddWorkoutModal({
 
                     <View style={styles.createWorkoutAltActions}>
                       <View style={styles.importBentoShell}>
-                        {onBuildForLater ? (
+                        {onBuildForLater && !saveToLibrary ? (
                           <>
                             <Pressable
                               accessibilityLabel="Build a workout for later"
@@ -726,9 +742,13 @@ export function AddWorkoutModal({
                             </>
                           ) : null}
                           <Pressable
-                            accessibilityLabel="Log manually"
+                            accessibilityLabel={saveToLibrary ? "Build manually and save" : "Log manually"}
                             accessibilityRole="button"
-                            onPress={onCreateManual}
+                            onPress={
+                              saveToLibrary && onBuildForLater
+                                ? onBuildForLater
+                                : onCreateManual
+                            }
                             style={({ pressed }) => [
                               styles.importBentoSplitCell,
                               !(showVoiceOption && onVoiceWorkoutDraft)
@@ -745,7 +765,9 @@ export function AddWorkoutModal({
                             />
                             <View style={styles.importBentoSplitCopy}>
                               <Text style={styles.importBentoTitle}>Manual</Text>
-                              <Text style={styles.importBentoSub}>Log live</Text>
+                              <Text style={styles.importBentoSub}>
+                                {saveToLibrary ? "Build & save" : "Log live"}
+                              </Text>
                             </View>
                           </Pressable>
                         </View>
@@ -912,9 +934,13 @@ export function AddWorkoutModal({
                       ) : null}
 
                       <Pressable
-                        accessibilityLabel="Start a manual workout"
+                        accessibilityLabel={saveToLibrary ? "Build manually and save" : "Start a manual workout"}
                         accessibilityRole="button"
-                        onPress={onCreateManual}
+                        onPress={
+                          saveToLibrary && onBuildForLater
+                            ? onBuildForLater
+                            : onCreateManual
+                        }
                         style={({ pressed }) => [
                           styles.optionRowCard,
                           styles.optionRowPressable,
@@ -922,11 +948,17 @@ export function AddWorkoutModal({
                         ]}
                       >
                         <View style={styles.optionIconCircle}>
-                          <Ionicons color={accent} name="play-outline" size={22} />
+                          <Ionicons
+                            color={accent}
+                            name={saveToLibrary ? "create-outline" : "play-outline"}
+                            size={22}
+                          />
                         </View>
                         <View style={styles.optionRowCopy}>
                           <Text style={styles.optionTitle}>Manual</Text>
-                          <Text style={styles.optionSubtitle}>Log live</Text>
+                          <Text style={styles.optionSubtitle}>
+                            {saveToLibrary ? "Build & save" : "Log live"}
+                          </Text>
                         </View>
                         <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
                       </Pressable>
@@ -1004,16 +1036,46 @@ export function AddWorkoutModal({
                 <View style={styles.previewActionColumn}>
                   {!isPickingDate ? (
                     <>
-                      <Pressable
-                        disabled={isScheduling || isSaving}
-                        onPress={onStartImported}
-                        style={[
-                          styles.secondaryAction,
-                          isScheduling || isSaving ? styles.actionDisabled : null,
-                        ]}
-                      >
-                        <Text style={styles.secondaryActionText}>Start Workout</Text>
-                      </Pressable>
+                      {saveToLibrary ? (
+                        <Pressable
+                          disabled={isScheduling || isSaving}
+                          onPress={onSaveImported}
+                          style={[
+                            styles.secondaryAction,
+                            isScheduling || isSaving ? styles.actionDisabled : null,
+                          ]}
+                        >
+                          {isSaving ? (
+                            <>
+                              <ActivityIndicator
+                                color={theme.colors.surface}
+                                size="small"
+                              />
+                              <Text style={styles.secondaryActionText}>Saving...</Text>
+                            </>
+                          ) : (
+                            <>
+                              <Ionicons
+                                color={theme.colors.surface}
+                                name="bookmark"
+                                size={16}
+                              />
+                              <Text style={styles.secondaryActionText}>Save to library</Text>
+                            </>
+                          )}
+                        </Pressable>
+                      ) : (
+                        <Pressable
+                          disabled={isScheduling || isSaving}
+                          onPress={onStartImported}
+                          style={[
+                            styles.secondaryAction,
+                            isScheduling || isSaving ? styles.actionDisabled : null,
+                          ]}
+                        >
+                          <Text style={styles.secondaryActionText}>Start Workout</Text>
+                        </Pressable>
+                      )}
 
                       <Pressable
                         disabled={isScheduling || isSaving}
@@ -1033,33 +1095,35 @@ export function AddWorkoutModal({
                         </View>
                       </Pressable>
 
-                      <Pressable
-                        disabled={isScheduling || isSaving}
-                        onPress={onSaveImported}
-                        style={[
-                          styles.tertiaryAction,
-                          isScheduling || isSaving ? styles.actionDisabled : null,
-                        ]}
-                      >
-                        {isSaving ? (
-                          <View style={styles.buttonRow}>
-                            <ActivityIndicator
-                              color={theme.colors.primary}
-                              size="small"
-                            />
-                            <Text style={styles.tertiaryActionText}>Saving...</Text>
-                          </View>
-                        ) : (
-                          <View style={styles.buttonRow}>
-                            <Ionicons
-                              color={theme.colors.primary}
-                              name="bookmark-outline"
-                              size={16}
-                            />
-                            <Text style={styles.tertiaryActionText}>Save for Later</Text>
-                          </View>
-                        )}
-                      </Pressable>
+                      {!saveToLibrary ? (
+                        <Pressable
+                          disabled={isScheduling || isSaving}
+                          onPress={onSaveImported}
+                          style={[
+                            styles.tertiaryAction,
+                            isScheduling || isSaving ? styles.actionDisabled : null,
+                          ]}
+                        >
+                          {isSaving ? (
+                            <View style={styles.buttonRow}>
+                              <ActivityIndicator
+                                color={theme.colors.primary}
+                                size="small"
+                              />
+                              <Text style={styles.tertiaryActionText}>Saving...</Text>
+                            </View>
+                          ) : (
+                            <View style={styles.buttonRow}>
+                              <Ionicons
+                                color={theme.colors.primary}
+                                name="bookmark-outline"
+                                size={16}
+                              />
+                              <Text style={styles.tertiaryActionText}>Save for Later</Text>
+                            </View>
+                          )}
+                        </Pressable>
+                      ) : null}
                     </>
                   ) : (
                     <View style={styles.schedulerBlock}>

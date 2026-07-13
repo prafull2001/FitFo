@@ -137,8 +137,7 @@ export function WorkoutOptionsSheet({
   const [previewWorkout, setPreviewWorkout] = useState<GeneratedQuickStartWorkout | null>(
     null,
   );
-  const [quickStartHistoryReady, setQuickStartHistoryReady] = useState(false);
-  const [quickStartHistory, setQuickStartHistory] = useState<
+  const quickStartHistoryRef = useRef<
     Awaited<ReturnType<typeof readGeneratedWorkoutHistory>>
   >([]);
   const previewSignaturesRef = useRef(new Set<string>());
@@ -155,12 +154,12 @@ export function WorkoutOptionsSheet({
     if (!visible || step !== "swap" || !onPickSwapQuickStart) {
       return;
     }
-    setSelectedQuickStartFocus(defaultQuickStartFocus);
     previewSignaturesRef.current.clear();
-    setPreviewWorkout(null);
-    setQuickStartHistoryReady(false);
+    setSelectedQuickStartFocus(defaultQuickStartFocus);
   }, [defaultQuickStartFocus, onPickSwapQuickStart, step, visible]);
 
+  // Load accepted-workout history in the background. It only improves later
+  // re-rolls / focus switches, so we never block the first preview on it.
   useEffect(() => {
     if (!visible || !onPickSwapQuickStart) {
       return;
@@ -170,35 +169,32 @@ export function WorkoutOptionsSheet({
       if (!alive) {
         return;
       }
-      setQuickStartHistory(entries);
-      setQuickStartHistoryReady(true);
+      quickStartHistoryRef.current = entries;
     });
     return () => {
       alive = false;
     };
   }, [onPickSwapQuickStart, userId, visible]);
 
-  const replacePreviewWorkout = useCallback(
-    (focus: QuickStartWorkoutType) => {
-      const next = generateQuickStartWorkout({
-        workoutType: focus,
-        acceptedHistory: quickStartHistory,
-        excludedSignatures: previewSignaturesRef.current,
-      });
-      previewSignaturesRef.current.add(next.signature);
-      setPreviewWorkout(next);
-    },
-    [quickStartHistory],
-  );
+  const replacePreviewWorkout = useCallback((focus: QuickStartWorkoutType) => {
+    const next = generateQuickStartWorkout({
+      workoutType: focus,
+      acceptedHistory: quickStartHistoryRef.current,
+      excludedSignatures: previewSignaturesRef.current,
+    });
+    previewSignaturesRef.current.add(next.signature);
+    setPreviewWorkout(next);
+  }, []);
 
+  // Generate synchronously the moment the swap step opens or the focus changes —
+  // no waiting on async history, so the workout shows up instantly.
   useEffect(() => {
-    if (!visible || step !== "swap" || !onPickSwapQuickStart || !quickStartHistoryReady) {
+    if (!visible || step !== "swap" || !onPickSwapQuickStart) {
       return;
     }
     replacePreviewWorkout(selectedQuickStartFocus);
   }, [
     onPickSwapQuickStart,
-    quickStartHistoryReady,
     replacePreviewWorkout,
     selectedQuickStartFocus,
     step,
@@ -404,7 +400,7 @@ export function WorkoutOptionsSheet({
             </ScrollView>
 
             <View style={styles.quickPreviewCard}>
-              {!quickStartHistoryReady || !previewWorkout || !previewSummary ? (
+              {!previewWorkout || !previewSummary ? (
                 <View style={styles.quickPreviewLoading}>
                   <ActivityIndicator color={theme.colors.primary} size="small" />
                   <Text style={styles.quickPreviewLoadingText}>Building workout…</Text>
