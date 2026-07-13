@@ -972,6 +972,8 @@ export default function App() {
   const [v2MigrationTimedOut, setV2MigrationTimedOut] = useState(false);
   const [isAuthReady, setIsAuthReady] = useState(false);
   const [isMinSplashDone, setIsMinSplashDone] = useState(false);
+  const [fontsTimedOut, setFontsTimedOut] = useState(false);
+  const canRenderApp = fontsReady || fontsTimedOut;
   const appVersionGate = useAppVersionGate();
   useEffect(() => {
     // Keep the launch loading animation on screen for at least 2s so the
@@ -979,6 +981,15 @@ export default function App() {
     const timeout = setTimeout(() => setIsMinSplashDone(true), 2000);
     return () => clearTimeout(timeout);
   }, []);
+
+  useEffect(() => {
+    if (fontsReady) {
+      setFontsTimedOut(false);
+      return;
+    }
+    const timeout = setTimeout(() => setFontsTimedOut(true), 10_000);
+    return () => clearTimeout(timeout);
+  }, [fontsReady]);
 
   useEffect(() => {
     let alive = true;
@@ -9858,7 +9869,7 @@ export default function App() {
       debug={false}
     >
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-    <GestureHandlerRootView style={styles.flexRoot}>
+    <GestureHandlerRootView style={[styles.flexRoot, styles.flexRootBg]}>
     <EntitlementsProvider
       isPro={isPro}
       isProLoading={isProEntitlementLoading}
@@ -9885,7 +9896,7 @@ export default function App() {
           <UpdateRequiredScreen themeMode={themeMode} />
         ) : appVersionGate === "checking" ||
         !isAuthReady ||
-        !fontsReady ||
+        !canRenderApp ||
         !isMinSplashDone ||
         (userPastOnboarding &&
           v2MigrationState === "unknown" &&
@@ -10941,6 +10952,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     flexRoot: {
       flex: 1,
     },
+    flexRootBg: {
+      backgroundColor: theme.colors.background,
+    },
     safeArea: {
       flex: 1,
       backgroundColor: theme.colors.background,
@@ -10972,6 +10986,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       justifyContent: "center",
       gap: 12,
       paddingHorizontal: 24,
+      backgroundColor: theme.colors.background,
     },
     billingCheckActions: {
       alignItems: "center",
