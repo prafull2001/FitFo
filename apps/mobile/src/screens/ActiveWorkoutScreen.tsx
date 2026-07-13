@@ -106,6 +106,7 @@ import {
   resolveRestTimerNowMs,
 } from "../components/workout/workoutRestTimer";
 import WorkoutEditSheet from "../components/workout/WorkoutEditSheet";
+import ExerciseOptionsSheet from "../components/workout/ExerciseOptionsSheet";
 import WorkoutOverviewSheet from "../components/workout/WorkoutOverviewSheet";
 import WorkoutSwapSheet from "../components/workout/WorkoutSwapSheet";
 import WorkoutFinishModal from "../components/workout/WorkoutFinishModal";
@@ -355,6 +356,7 @@ export function ActiveWorkoutScreen({
     DEFAULT_REST_BETWEEN_SETS_SEC,
   );
   const [editingExerciseId, setEditingExerciseId] = useState<string | null>(null);
+  const [exerciseMenuExerciseId, setExerciseMenuExerciseId] = useState<string | null>(null);
   const [warmUpExerciseId, setWarmUpExerciseId] = useState<string | null>(null);
   const [swappingExerciseId, setSwappingExerciseId] = useState<string | null>(null);
   const [showOverview, setShowOverview] = useState(false);
@@ -367,7 +369,6 @@ export function ActiveWorkoutScreen({
   const [coachOpen, setCoachOpen] = useState(false);
   const [weightScanVisible, setWeightScanVisible] = useState(false);
   const [plateCalculatorVisible, setPlateCalculatorVisible] = useState(false);
-  const [isWeightScanning, setIsWeightScanning] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [isPaused, setIsPaused] = useState(
     () => session.workoutPausedAtWallMs != null,
@@ -759,7 +760,6 @@ export function ActiveWorkoutScreen({
       }
 
       setWeightScanVisible(false);
-      setIsWeightScanning(true);
 
       try {
         const picked =
@@ -795,8 +795,6 @@ export function ActiveWorkoutScreen({
             ? error.message
             : "Try the stack label, screen, or plates.",
         );
-      } finally {
-        setIsWeightScanning(false);
       }
     },
     [accessToken, cursor, exercises, preferredWeightUnit, updateCurrentSet],
@@ -1076,6 +1074,23 @@ export function ActiveWorkoutScreen({
     [exercises, editingExerciseId],
   );
 
+  const exerciseMenuExercise = useMemo(
+    () => exercises.find((e) => e.id === exerciseMenuExerciseId) ?? null,
+    [exercises, exerciseMenuExerciseId],
+  );
+
+  const canSnapWeightFromMenu = useMemo(() => {
+    if (!accessToken || cursor == null || exerciseMenuExerciseId == null) {
+      return false;
+    }
+    const exercise = exercises[cursor.exerciseIndex];
+    if (!exercise || exercise.id !== exerciseMenuExerciseId) {
+      return false;
+    }
+    const set = exercise.sets[cursor.setIndex];
+    return set?.targetDurationSec == null;
+  }, [accessToken, cursor, exerciseMenuExerciseId, exercises]);
+
   const warmUpExercise = useMemo(
     () => exercises.find((e) => e.id === warmUpExerciseId) ?? null,
     [exercises, warmUpExerciseId],
@@ -1083,6 +1098,7 @@ export function ActiveWorkoutScreen({
 
   const openWarmUpCalculator = useCallback((exerciseId: string) => {
     setEditingExerciseId(null);
+    setExerciseMenuExerciseId(null);
     requestAnimationFrame(() => {
       setWarmUpExerciseId(exerciseId);
     });
@@ -1125,6 +1141,7 @@ export function ActiveWorkoutScreen({
 
   const openSwapSheet = useCallback((exerciseId: string) => {
     setEditingExerciseId(null);
+    setExerciseMenuExerciseId(null);
     setSwappingExerciseId(exerciseId);
   }, []);
 
@@ -1424,20 +1441,13 @@ export function ActiveWorkoutScreen({
                     onRemoveSet={isTop ? removeLastSet : () => {}}
                     onEditExercise={
                       isTop
-                        ? () => setEditingExerciseId(item.exercise.id)
+                        ? () => setExerciseMenuExerciseId(item.exercise.id)
                         : () => {}
                     }
                     onOpenFormGuide={
                       isTop
                         ? () => setFormGuideExercise(item.exercise.name)
                         : () => {}
-                    }
-                    onScanWeight={
-                      isTop &&
-                      accessToken &&
-                      item.set.targetDurationSec == null
-                        ? () => setWeightScanVisible(true)
-                        : undefined
                     }
                     onToggleWeightUnit={
                       isTop && item.set.targetDurationSec == null
@@ -1450,7 +1460,6 @@ export function ActiveWorkoutScreen({
                         : undefined
                     }
                     isPro={isPro}
-                    isScanningWeight={isTop && isWeightScanning}
                     lastLiftLabel={
                       resolveLastLiftLabel
                         ? resolveLastLiftLabel(item.exercise.name, item.setIndex + 1)
@@ -1510,6 +1519,54 @@ export function ActiveWorkoutScreen({
         body="Photograph the stack pin, digital readout, or loaded bar and we'll fill in the weight."
         primaryLabel="Take photo"
         secondaryLabel="Choose from library"
+      />
+
+      <ExerciseOptionsSheet
+        exerciseName={exerciseMenuExercise?.name ?? null}
+        visible={exerciseMenuExerciseId != null}
+        onClose={() => setExerciseMenuExerciseId(null)}
+        onEdit={() => {
+          const exerciseId = exerciseMenuExerciseId;
+          if (!exerciseId) return;
+          setExerciseMenuExerciseId(null);
+          setEditingExerciseId(exerciseId);
+        }}
+        onSnapWeight={
+          canSnapWeightFromMenu
+            ? () => setWeightScanVisible(true)
+            : undefined
+        }
+        onSubstitute={
+          exerciseMenuExerciseId
+            ? () => openSwapSheet(exerciseMenuExerciseId)
+            : undefined
+        }
+        onDislike={
+          exerciseMenuExerciseId
+            ? () => handleDislikeExercise(exerciseMenuExerciseId)
+            : undefined
+        }
+        onRemove={() => {
+          const exerciseId = exerciseMenuExerciseId;
+          if (!exerciseId) return;
+          const exercise = exercises.find((item) => item.id === exerciseId);
+          if (!exercise) return;
+          Alert.alert(
+            "Remove exercise?",
+            `Remove "${exercise.name}" from this workout?`,
+            [
+              { text: "Cancel", style: "cancel" },
+              {
+                text: "Remove",
+                style: "destructive",
+                onPress: () => {
+                  setExercises((prev) => prev.filter((e) => e.id !== exerciseId));
+                  setExerciseMenuExerciseId(null);
+                },
+              },
+            ],
+          );
+        }}
       />
 
       {/* Edit sheet */}

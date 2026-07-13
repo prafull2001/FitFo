@@ -17,6 +17,7 @@ export interface ExerciseOptionsSheetProps {
   visible: boolean;
   onClose: () => void;
   onEdit: () => void;
+  onSnapWeight?: () => void;
   onSubstitute?: () => void;
   onDislike?: () => void;
   onRemove: () => void;
@@ -70,6 +71,7 @@ export default function ExerciseOptionsSheet({
   visible,
   onClose,
   onEdit,
+  onSnapWeight,
   onSubstitute,
   onDislike,
   onRemove,
@@ -112,6 +114,14 @@ export default function ExerciseOptionsSheet({
       onPress: () => runAndClose(onEdit),
     },
   ];
+  if (onSnapWeight) {
+    options.push({
+      key: "snap-weight",
+      icon: "camera-outline",
+      label: "Snap weight",
+      onPress: () => runAndClose(onSnapWeight),
+    });
+  }
   if (onSubstitute) {
     options.push({
       key: "substitute",

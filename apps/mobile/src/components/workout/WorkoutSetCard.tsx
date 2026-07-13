@@ -53,8 +53,6 @@ interface WorkoutSetCardProps {
   onRemoveSet: () => void;
   onEditExercise: () => void;
   onOpenFormGuide: () => void;
-  onScanWeight?: () => void;
-  isScanningWeight?: boolean;
   lastLiftLabel?: string | null;
   lastSessionLabel?: string | null;
   previousWeightText?: string | null;
@@ -93,8 +91,6 @@ export default function WorkoutSetCard({
   onRemoveSet,
   onEditExercise,
   onOpenFormGuide,
-  onScanWeight,
-  isScanningWeight = false,
   lastLiftLabel,
   lastSessionLabel,
   previousWeightText,
@@ -293,7 +289,7 @@ export default function WorkoutSetCard({
                     </GHPressable>
                     <GHPressable
                       accessibilityRole="button"
-                      accessibilityLabel={`Edit ${exercise.name}`}
+                      accessibilityLabel={`Exercise options for ${exercise.name}`}
                       onPress={onEditExercise}
                       style={styles.headerIconBtn}
                       hitSlop={8}
@@ -426,13 +422,8 @@ export default function WorkoutSetCard({
                       previousText={showInlinePrevious ? previousWeightText : undefined}
                       onChangeText={(v) => onWeightChange(v.replace(/[^0-9.]/g, ""))}
                       flex={1}
-                      onAccessoryPress={onScanWeight}
-                      accessoryAccessibilityLabel="Scan weight from photo"
-                      accessoryIcon={isScanningWeight ? "hourglass-outline" : "camera-outline"}
-                      accessoryDisabled={isScanningWeight || !onScanWeight}
                       onUnitPress={onToggleWeightUnit}
                     />
-                    <View style={{ width: 8 }} />
                     <BigInput
                       inputRef={repsInputRef}
                       label="REPS"
@@ -1021,8 +1012,8 @@ const styles = StyleSheet.create({
   inputsArea: {
     flex: 1,
     minHeight: 0,
-    marginTop: 12,
-    gap: 10,
+    marginTop: 14,
+    gap: 8,
   },
   inputsSpacer: {
     flex: 1,
@@ -1030,6 +1021,7 @@ const styles = StyleSheet.create({
   },
   inputBlock: {
     gap: 6,
+    marginTop: 4,
   },
   plateCalcAnchor: {
     alignSelf: "flex-start",
@@ -1044,18 +1036,19 @@ const styles = StyleSheet.create({
   inputRow: {
     flexDirection: "row",
     alignItems: "stretch",
+    gap: 16,
   },
   bigInput: {
     flex: 1,
     flexDirection: "column",
-    paddingHorizontal: 16,
+    paddingHorizontal: 18,
     paddingTop: 12,
-    paddingBottom: 14,
-    borderRadius: 18,
+    paddingBottom: 12,
+    borderRadius: 16,
     backgroundColor: C.surface,
     borderWidth: 1.5,
     borderColor: C.borderSoft,
-    minHeight: 96,
+    minHeight: 80,
   },
   bigInputFocused: {
     backgroundColor: "rgba(255,111,34,0.06)",
@@ -1084,7 +1077,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     marginBottom: 4,
-    minHeight: 28,
+    minHeight: 18,
   },
   bigInputAccessory: {
     width: 28,
@@ -1103,28 +1096,27 @@ const styles = StyleSheet.create({
     opacity: 0.45,
   },
   bigInputValueRow: {
-    flex: 1,
     flexDirection: "row",
     alignItems: "flex-end",
-    minHeight: 48,
+    minHeight: 40,
     gap: 4,
   },
   bigInputValue: {
     flex: 1,
     fontFamily: F.black,
-    fontSize: 40,
-    letterSpacing: -1.2,
+    fontSize: 36,
+    letterSpacing: -1,
     color: C.textPrimary,
     padding: 0,
-    lineHeight: 48,
-    minHeight: 48,
+    lineHeight: 40,
+    minHeight: 40,
   },
   bigInputUnitSlot: {
     width: 34,
-    minHeight: 48,
+    minHeight: 40,
     alignItems: "flex-end",
     justifyContent: "flex-end",
-    paddingBottom: 6,
+    paddingBottom: 2,
   },
   bigInputUnit: {
     fontFamily: F.medium,
