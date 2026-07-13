@@ -47,6 +47,20 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>FitFo adds your scheduled workouts to your calendar so they show up alongside your other plans.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>FitFo adds your scheduled workouts to your calendar so they show up alongside your other plans.</string>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>FitFo adds your scheduled workouts to your calendar so they show up alongside your other plans.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>FitFo uses the camera for profile photos and coach livestreaming.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>FitFo uses the microphone for voice workouts and coach livestreaming.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>FitFo needs calendar access on your device to add scheduled workouts to your calendar.</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>FitFo needs calendar access on your device to add scheduled workouts to your calendar.</string>
 	<key>RCTNewArchEnabled</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>

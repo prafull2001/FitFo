@@ -20,7 +20,14 @@
       "icon": "./apps/mobile/assets/vector-no-bg.png",
       "usesAppleSignIn": true,
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSCalendarsFullAccessUsageDescription": "FitFo adds your scheduled workouts to your calendar so they show up alongside your other plans.",
+        "NSCalendarsUsageDescription": "FitFo adds your scheduled workouts to your calendar so they show up alongside your other plans.",
+        "NSCalendarsWriteOnlyAccessUsageDescription": "FitFo adds your scheduled workouts to your calendar so they show up alongside your other plans.",
+        "NSRemindersFullAccessUsageDescription": "FitFo needs calendar access on your device to add scheduled workouts to your calendar.",
+        "NSRemindersUsageDescription": "FitFo needs calendar access on your device to add scheduled workouts to your calendar.",
+        "NSCameraUsageDescription": "FitFo uses the camera for profile photos and coach livestreaming.",
+        "NSMicrophoneUsageDescription": "FitFo uses the microphone for voice workouts and coach livestreaming."
       }
     },
     "android": {
