@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  adjustRestEndAtMs,
   computeRestElapsedSeconds,
   computeRestEndAtMs,
   computeRestRemainingSeconds,
+  computeRestTotalSeconds,
   resolveActiveRestSeconds,
   resolveRestTimerNowMs,
 } from "./workoutRestTimer";
@@ -71,5 +73,23 @@ describe("workoutRestTimer", () => {
     expect(
       computeRestElapsedSeconds(initialTarget + 15, endAtMs, nowMs),
     ).toBe(30);
+  });
+
+  it("extends the rest end time by the requested delta", () => {
+    const endAtMs = 100_000;
+    const nowMs = 50_000;
+    expect(adjustRestEndAtMs(endAtMs, nowMs, 15)).toBe(115_000);
+    expect(adjustRestEndAtMs(endAtMs, nowMs, -15)).toBe(85_000);
+  });
+
+  it("never shortens rest below the minimum remaining window", () => {
+    const endAtMs = 60_000;
+    const nowMs = 58_000;
+    expect(adjustRestEndAtMs(endAtMs, nowMs, -30)).toBe(63_000);
+  });
+
+  it("derives total rest seconds from start and end timestamps", () => {
+    expect(computeRestTotalSeconds(1_000, 91_000)).toBe(90);
+    expect(computeRestTotalSeconds(1_000, 1_500)).toBe(1);
   });
 });

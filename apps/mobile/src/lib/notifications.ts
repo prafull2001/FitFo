@@ -9,6 +9,10 @@ import {
   pickRecoveryNotificationTip,
   recoveryTipNotificationTitle,
 } from "./workoutRecoveryTips";
+import {
+  buildRestCompleteNotificationCopy,
+  resolveRestNotificationFireAtMs,
+} from "./restNotificationCopy";
 import type { CompletedWorkoutRecord, ScheduledWorkoutRecord } from "../types";
 
 // One storage key maps scheduled_workout_id -> expo notification ids so we can
@@ -1006,25 +1010,8 @@ Notifications.setNotificationHandler({
 export const REST_TIMER_NOTIFICATION_IDENTIFIER = "fitfo-rest-timer-complete";
 
 let restTimerScheduleChain: Promise<void> = Promise.resolve();
-
-function buildRestCompleteNotificationCopy(args: {
-  nextExerciseName?: string | null;
-  nextSetLabel?: string | null;
-}): { title: string; body: string } | null {
-  const name = args.nextExerciseName?.trim();
-  const setLabel = args.nextSetLabel?.trim();
-  if (!name || !setLabel) {
-    return null;
-  }
-  if (/^workout complete$/i.test(name)) {
-    return null;
-  }
-
-  return {
-    title: "Rest's up",
-    body: `Up next: ${name}, ${setLabel}.`,
-  };
-}
+/** Bumped on cancel so in-flight schedule ops become no-ops after skip/finish. */
+let restTimerScheduleGeneration = 0;
 
 async function cancelAllRestTimerNotifications(): Promise<void> {
   try {
@@ -1052,20 +1039,34 @@ async function cancelAllRestTimerNotifications(): Promise<void> {
 }
 
 /**
- * Schedule (or re-schedule) the "rest is over" ping for `secondsRemaining`
- * from now. Never prompts for permission mid-workout — if the user hasn't
- * already granted alerts we silently skip (the overlay still buzzes in-app).
+ * Schedule (or re-schedule) the "rest is over" ping for an absolute wall time.
+ * Never prompts for permission mid-workout — if the user hasn't already granted
+ * alerts we silently skip (the overlay still buzzes in-app).
  */
 export async function scheduleRestCompleteCue(args: {
-  secondsRemaining: number;
+  /** Wall-clock ms when rest ends. Preferred over `secondsRemaining`. */
+  fireAtMs?: number;
+  /** Legacy relative scheduling — ignored when `fireAtMs` is set. */
+  secondsRemaining?: number;
   nextExerciseName?: string | null;
   nextSetLabel?: string | null;
 }): Promise<void> {
   const run = async () => {
     await cancelAllRestTimerNotifications();
+    const generationAtRun = restTimerScheduleGeneration;
 
-    const seconds = Math.round(args.secondsRemaining);
-    if (!Number.isFinite(seconds) || seconds <= 0) {
+    const nowMs = Date.now();
+    const fireAtMs =
+      args.fireAtMs != null && Number.isFinite(args.fireAtMs)
+        ? resolveRestNotificationFireAtMs(args.fireAtMs, nowMs)
+        : resolveRestNotificationFireAtMs(
+            nowMs + Math.round(args.secondsRemaining ?? 0) * 1000,
+            nowMs,
+          );
+    if (fireAtMs == null) {
+      return;
+    }
+    if (generationAtRun !== restTimerScheduleGeneration) {
       return;
     }
 
@@ -1083,6 +1084,10 @@ export async function scheduleRestCompleteCue(args: {
       return;
     }
 
+    if (generationAtRun !== restTimerScheduleGeneration) {
+      return;
+    }
+
     await ensureReminderNotificationChannel();
 
     try {
@@ -1095,8 +1100,8 @@ export async function scheduleRestCompleteCue(args: {
           data: { kind: REST_TIMER_NOTIFICATION_KIND },
         },
         trigger: {
-          type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
-          seconds,
+          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          date: new Date(fireAtMs),
         },
       });
     } catch {
@@ -1114,8 +1119,13 @@ export async function scheduleRestCompleteCue(args: {
 
 /** Drop any pending rest-timer ping (rest skipped, adjusted, or finished). */
 export async function cancelRestCompleteCue(): Promise<void> {
+  restTimerScheduleGeneration += 1;
+  const generationAtRun = restTimerScheduleGeneration;
   const run = async () => {
     await cancelAllRestTimerNotifications();
+    if (generationAtRun !== restTimerScheduleGeneration) {
+      return;
+    }
   };
   const next = restTimerScheduleChain.then(run, run);
   restTimerScheduleChain = next.then(

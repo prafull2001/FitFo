@@ -53,16 +53,18 @@ interface WorkoutSetCardProps {
   onRemoveSet: () => void;
   onEditExercise: () => void;
   onOpenFormGuide: () => void;
+  onScanWeight?: () => void;
+  isScanningWeight?: boolean;
   lastLiftLabel?: string | null;
   lastSessionLabel?: string | null;
   previousWeightText?: string | null;
   previousRepsText?: string | null;
   personalRecordLabel?: string | null;
   suggestedNextSet?: SuggestedNextSet | null;
+  /** Tap the weight unit label to flip lb ↔ kg for this set only. */
+  onToggleWeightUnit?: () => void;
   /**
-   * Unit shown next to the weight input. Defaults to whatever the set was
-   * already logged in (`set.weightUnit`), falling back to the athlete's
-   * current onboarding preference.
+   * Fallback unit when the set has no explicit `weightUnit` (user settings).
    */
   weightUnit?: "lb" | "kg";
 }
@@ -88,12 +90,15 @@ export default function WorkoutSetCard({
   onRemoveSet,
   onEditExercise,
   onOpenFormGuide,
+  onScanWeight,
+  isScanningWeight = false,
   lastLiftLabel,
   lastSessionLabel,
   previousWeightText,
   previousRepsText,
   personalRecordLabel,
   suggestedNextSet,
+  onToggleWeightUnit,
   weightUnit = "lb",
 }: WorkoutSetCardProps) {
   const displayWeightUnit: "lb" | "kg" = set.weightUnit ?? weightUnit;
@@ -424,6 +429,11 @@ export default function WorkoutSetCard({
                       previousText={previousWeightText}
                       onChangeText={(v) => onWeightChange(v.replace(/[^0-9.]/g, ""))}
                       flex={1.2}
+                      onAccessoryPress={onScanWeight}
+                      accessoryAccessibilityLabel="Scan weight from photo"
+                      accessoryIcon={isScanningWeight ? "hourglass-outline" : "camera-outline"}
+                      accessoryDisabled={isScanningWeight || !onScanWeight}
+                      onUnitPress={onToggleWeightUnit}
                     />
                     <View style={{ width: 8 }} />
                     <BigInput
@@ -517,6 +527,11 @@ function BigInput({
   previousText,
   onChangeText,
   flex,
+  onAccessoryPress,
+  accessoryAccessibilityLabel,
+  accessoryIcon,
+  accessoryDisabled = false,
+  onUnitPress,
 }: {
   inputRef?: React.RefObject<TextInput | null>;
   keyboardType?: KeyboardTypeOptions;
@@ -527,6 +542,11 @@ function BigInput({
   previousText?: string | null;
   onChangeText: (v: string) => void;
   flex?: number;
+  onAccessoryPress?: () => void;
+  accessoryAccessibilityLabel?: string;
+  accessoryIcon?: keyof typeof Ionicons.glyphMap;
+  accessoryDisabled?: boolean;
+  onUnitPress?: () => void;
 }) {
   const [focused, setFocused] = useState(false);
   const fallbackInputRef = useRef<TextInput | null>(null);
@@ -551,7 +571,32 @@ function BigInput({
           flex != null ? { flex } : {},
         ]}
       >
-        <Text style={styles.bigInputLabel}>{label}</Text>
+        <View style={styles.bigInputLabelRow}>
+          <Text style={styles.bigInputLabel}>{label}</Text>
+          {onAccessoryPress && accessoryIcon ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={accessoryAccessibilityLabel ?? label}
+              disabled={accessoryDisabled}
+              hitSlop={8}
+              onPress={(event) => {
+                event.stopPropagation();
+                onAccessoryPress();
+              }}
+              style={({ pressed }) => [
+                styles.bigInputAccessory,
+                accessoryDisabled ? styles.bigInputAccessoryDisabled : null,
+                pressed && !accessoryDisabled ? styles.bigInputAccessoryPressed : null,
+              ]}
+            >
+              <Ionicons
+                color={accessoryDisabled ? C.textMuted : C.primary}
+                name={accessoryIcon}
+                size={16}
+              />
+            </Pressable>
+          ) : null}
+        </View>
         <View style={styles.bigInputValueRow}>
           <TextInput
             ref={resolvedInputRef}
@@ -573,7 +618,27 @@ function BigInput({
             rejectResponderTermination={false}
             selectTextOnFocus
           />
-          {unit ? <Text style={styles.bigInputUnit}>{unit}</Text> : null}
+          {unit ? (
+            onUnitPress ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Switch to ${unit === "kg" ? "pounds" : "kilograms"}`}
+                hitSlop={8}
+                onPress={(event) => {
+                  event.stopPropagation();
+                  onUnitPress();
+                }}
+                style={({ pressed }) => [
+                  styles.bigInputUnitButton,
+                  pressed ? styles.bigInputUnitButtonPressed : null,
+                ]}
+              >
+                <Text style={styles.bigInputUnitTappable}>{unit}</Text>
+              </Pressable>
+            ) : (
+              <Text style={styles.bigInputUnit}>{unit}</Text>
+            )
+          ) : null}
         </View>
         {previousText ? (
           <Text style={styles.bigInputPrevious} numberOfLines={1}>
@@ -991,7 +1056,28 @@ const styles = StyleSheet.create({
     fontSize: 10,
     letterSpacing: 1.4,
     color: C.textMuted,
+  },
+  bigInputLabelRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     marginBottom: 4,
+  },
+  bigInputAccessory: {
+    width: 28,
+    height: 28,
+    borderRadius: 999,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(255,111,34,0.12)",
+    borderWidth: 1,
+    borderColor: "rgba(255,111,34,0.28)",
+  },
+  bigInputAccessoryPressed: {
+    opacity: 0.85,
+  },
+  bigInputAccessoryDisabled: {
+    opacity: 0.45,
   },
   bigInputValueRow: {
     flexDirection: "row",
@@ -1011,6 +1097,23 @@ const styles = StyleSheet.create({
     fontFamily: F.medium,
     fontSize: 13,
     color: C.textMuted,
+  },
+  bigInputUnitButton: {
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: "rgba(255,111,34,0.12)",
+    borderWidth: 1,
+    borderColor: "rgba(255,111,34,0.28)",
+  },
+  bigInputUnitButtonPressed: {
+    opacity: 0.85,
+  },
+  bigInputUnitTappable: {
+    fontFamily: F.bold,
+    fontSize: 13,
+    color: C.primary,
+    letterSpacing: 0.2,
   },
   rirCard: {
     borderRadius: 14,

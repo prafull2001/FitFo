@@ -31,6 +31,20 @@ import { F } from "../lib/fonts";
 import { DEFAULT_REST_BETWEEN_SETS_SEC, formatWeightForLiftHint } from "../lib/fitfo";
 import { countLoggedSetsInSession } from "../lib/activeSessionStorage";
 import { LiveWorkoutActivity } from "../lib/liveWorkoutActivity";
+import { hapticSelection, hapticSetLogged } from "../lib/haptics";
+import {
+  pickExerciseMachinePhotoFromCamera,
+  pickExerciseMachinePhotoFromLibrary,
+  type ExerciseMachinePhotoSource,
+} from "../lib/pickExerciseMachinePhoto";
+import {
+  formatScannedWeightForDisplay,
+  scanWeightFromPhoto,
+} from "../lib/weightPhotoScan";
+import {
+  cancelRestCompleteCue,
+  scheduleRestCompleteCue,
+} from "../lib/notifications";
 import { darkColors, type ThemeMode } from "../theme";
 import type {
   ActiveExercisePreview,
@@ -79,11 +93,13 @@ import {
 import WorkoutTopBar from "../components/workout/WorkoutTopBar";
 import WorkoutExerciseStrip from "../components/workout/WorkoutExerciseStrip";
 import WorkoutSetCard from "../components/workout/WorkoutSetCard";
+import { ExerciseMachineScanModal } from "../components/ExerciseMachineScanModal";
 import { ExerciseFormGuide } from "../components/workout/ExerciseFormGuide";
 import WorkoutRestOverlay from "../components/workout/WorkoutRestOverlay";
 import {
-  computeRestElapsedSeconds,
+  adjustRestEndAtMs,
   computeRestEndAtMs,
+  computeRestTotalSeconds,
   resolveRestSecondsAfterLoggedSet,
   resolveRestTimerNowMs,
 } from "../components/workout/workoutRestTimer";
@@ -92,6 +108,8 @@ import WorkoutOverviewSheet from "../components/workout/WorkoutOverviewSheet";
 import WorkoutSwapSheet from "../components/workout/WorkoutSwapSheet";
 import WorkoutFinishModal from "../components/workout/WorkoutFinishModal";
 import { WarmUpCalculatorSheet } from "../components/workout/WarmUpCalculatorSheet";
+import { PlateCalculatorFloatingButton } from "../components/workout/PlateCalculatorFloatingButton";
+import { PlateCalculatorSheet } from "../components/workout/PlateCalculatorSheet";
 import {
   addDislikedExercise,
   loadDislikedExercises,
@@ -115,6 +133,8 @@ interface LiveActivityProgress {
 interface RestState {
   targetSeconds: number;
   startedAt: number;
+  /** Wall-clock ms when this rest period ends (source of truth for countdown). */
+  endAtMs: number;
   /** Monotonic id so each rest period remounts the overlay cleanly. */
   id: number;
   /** Next set/exercise pinned when rest starts so the overlay stays stable. */
@@ -181,8 +201,7 @@ interface ActiveWorkoutScreenProps {
 
 function deriveLiveActivityProgress(
   exercises: ActiveExercisePreview[],
-  restTargetSeconds: number | null,
-  restElapsedSeconds: number,
+  restEndAtMs: number | null,
   isPaused: boolean,
   pausedAtWallMs: number | null,
 ): LiveActivityProgress | null {
@@ -206,15 +225,11 @@ function deriveLiveActivityProgress(
   const nextSetCandidate = currentSetIndex + 1;
   const nextSet = nextSetCandidate < totalSets ? nextSetCandidate + 1 : null;
 
-  const isResting =
-    restTargetSeconds != null &&
-    restTargetSeconds > 0 &&
-    restElapsedSeconds < restTargetSeconds;
-
-  const remainingRestSec = Math.max(0, restTargetSeconds! - restElapsedSeconds);
   const referenceNow =
     isPaused && pausedAtWallMs != null ? pausedAtWallMs : Date.now();
-  const restEndAt = isResting ? referenceNow + remainingRestSec * 1000 : null;
+  const isResting =
+    restEndAtMs != null && restEndAtMs > referenceNow;
+  const restEndAt = isResting ? restEndAtMs : null;
 
   return {
     exerciseName: active.name,
@@ -347,8 +362,10 @@ export function ActiveWorkoutScreen({
   const [dislikedExercises, setDislikedExercises] = useState<string[]>([]);
   const didAutoOpenExercisePickerRef = useRef(false);
   const [coachOpen, setCoachOpen] = useState(false);
+  const [weightScanVisible, setWeightScanVisible] = useState(false);
+  const [plateCalculatorVisible, setPlateCalculatorVisible] = useState(false);
+  const [isWeightScanning, setIsWeightScanning] = useState(false);
   const [elapsed, setElapsed] = useState(0);
-  const [restElapsed, setRestElapsed] = useState(0);
   const [isPaused, setIsPaused] = useState(
     () => session.workoutPausedAtWallMs != null,
   );
@@ -462,42 +479,6 @@ export function ActiveWorkoutScreen({
     };
   }, [session.startedAt, pausedAtWallMs, pausedAccumulatorMs]);
 
-  // ── Rest elapsed timer (for Live Activity) ──────────────────────────────────
-  useEffect(() => {
-    if (!restState) {
-      setRestElapsed(0);
-      return;
-    }
-    const endAtMs = computeRestEndAtMs(
-      restState.startedAt,
-      restState.targetSeconds,
-    );
-    const update = () => {
-      const restPaused = isPaused && pausedAtWallMs != null;
-      const nowMs = resolveRestTimerNowMs(Date.now(), {
-        isPaused: restPaused,
-        pausedAtWallMs,
-      });
-      setRestElapsed(
-        computeRestElapsedSeconds(restState.targetSeconds, endAtMs, nowMs),
-      );
-    };
-    update();
-    if (isPaused && pausedAtWallMs != null) {
-      return;
-    }
-    const id = setInterval(update, 250);
-    const appStateSub = AppState.addEventListener("change", (nextState) => {
-      if (nextState === "active") {
-        update();
-      }
-    });
-    return () => {
-      clearInterval(id);
-      appStateSub.remove();
-    };
-  }, [isPaused, pausedAtWallMs, restState]);
-
   // ── Pause toggle ───────────────────────────────────────────────────────────
   // Capturing pausedAtWallMs lets us add the pause duration to
   // pausedAccumulatorMs on resume so the elapsed clock looks continuous.
@@ -509,7 +490,11 @@ export function ActiveWorkoutScreen({
         setPausedAccumulatorMs((accum) => accum + delta);
         setRestState((current) =>
           current
-            ? { ...current, startedAt: current.startedAt + delta }
+            ? {
+                ...current,
+                startedAt: current.startedAt + delta,
+                endAtMs: current.endAtMs + delta,
+              }
             : current,
         );
       }
@@ -518,6 +503,7 @@ export function ActiveWorkoutScreen({
   }, []);
 
   const handleRestDone = useCallback(() => {
+    void cancelRestCompleteCue();
     setRestState(null);
     // Rest is over — resume the workout clock if the athlete had paused mid-rest.
     if (pausedAtWallMs != null) {
@@ -530,12 +516,23 @@ export function ActiveWorkoutScreen({
       if (!current) {
         return current;
       }
+      const restPaused = isPaused && pausedAtWallMs != null;
+      const nowMs = resolveRestTimerNowMs(Date.now(), {
+        isPaused: restPaused,
+        pausedAtWallMs,
+      });
+      const nextEndAtMs = adjustRestEndAtMs(
+        current.endAtMs,
+        nowMs,
+        deltaSeconds,
+      );
       return {
         ...current,
-        targetSeconds: Math.max(5, current.targetSeconds + deltaSeconds),
+        endAtMs: nextEndAtMs,
+        targetSeconds: computeRestTotalSeconds(current.startedAt, nextEndAtMs),
       };
     });
-  }, []);
+  }, [isPaused, pausedAtWallMs]);
 
   const startRestAfterLoggedSet = useCallback(
     (
@@ -564,9 +561,11 @@ export function ActiveWorkoutScreen({
         resumeWorkoutClock();
       }
       restPeriodIdRef.current += 1;
+      const startedAt = Date.now();
       setRestState({
         targetSeconds: exerciseRestSeconds,
-        startedAt: Date.now(),
+        startedAt,
+        endAtMs: computeRestEndAtMs(startedAt, exerciseRestSeconds),
         id: restPeriodIdRef.current,
         nextCursor,
       });
@@ -587,7 +586,11 @@ export function ActiveWorkoutScreen({
             setPausedAccumulatorMs((accum) => accum + delta);
             setRestState((current) =>
               current
-                ? { ...current, startedAt: current.startedAt + delta }
+                ? {
+                    ...current,
+                    startedAt: current.startedAt + delta,
+                    endAtMs: current.endAtMs + delta,
+                  }
                 : current,
             );
           }
@@ -626,12 +629,11 @@ export function ActiveWorkoutScreen({
     () =>
       deriveLiveActivityProgress(
         exercises,
-        restState?.targetSeconds ?? null,
-        restElapsed,
+        restState?.endAtMs ?? null,
         isPaused,
         pausedAtWallMs,
       ),
-    [exercises, isPaused, pausedAtWallMs, restElapsed, restState],
+    [exercises, isPaused, pausedAtWallMs, restState?.endAtMs],
   );
 
   useEffect(() => {
@@ -693,6 +695,26 @@ export function ActiveWorkoutScreen({
     [cursor],
   );
 
+  const handleToggleCurrentSetWeightUnit = useCallback(() => {
+    if (!cursor) return;
+    hapticSelection();
+    setExercises((prev) => {
+      const next = deepCloneExercises(prev);
+      const set = next[cursor.exerciseIndex].sets[cursor.setIndex];
+      const fromUnit = set.weightUnit ?? preferredWeightUnit;
+      const toUnit = fromUnit === "kg" ? "lb" : "kg";
+      if (String(set.loggedWeight).trim()) {
+        set.loggedWeight = convertLoggedWeightString(
+          set.loggedWeight,
+          fromUnit,
+          toUnit,
+        );
+      }
+      set.weightUnit = toUnit;
+      return next;
+    });
+  }, [cursor, preferredWeightUnit]);
+
   const resolveSetSuggestion = useCallback(
     (
       exercise: ActiveExercisePreview,
@@ -714,9 +736,61 @@ export function ActiveWorkoutScreen({
     ],
   );
 
+  const handleWeightScanSource = useCallback(
+    async (source: ExerciseMachinePhotoSource) => {
+      if (!accessToken) {
+        Alert.alert("Sign in required", "Sign in to scan weights from photos.");
+        return;
+      }
+
+      setWeightScanVisible(false);
+      setIsWeightScanning(true);
+
+      try {
+        const picked =
+          source === "camera"
+            ? await pickExerciseMachinePhotoFromCamera()
+            : await pickExerciseMachinePhotoFromLibrary();
+        if (!picked) {
+          return;
+        }
+
+        const result = await scanWeightFromPhoto(accessToken, {
+          fileUri: picked.fileUri,
+          mimeType: picked.mimeType,
+        });
+        const currentSetUnit =
+          cursor != null
+            ? (exercises[cursor.exerciseIndex]?.sets[cursor.setIndex]
+                ?.weightUnit ?? preferredWeightUnit)
+            : preferredWeightUnit;
+        const formatted = formatScannedWeightForDisplay(
+          result.weight,
+          result.unit,
+          currentSetUnit,
+        );
+        updateCurrentSet({
+          loggedWeight: formatted,
+          weightUnit: currentSetUnit,
+        });
+      } catch (error) {
+        Alert.alert(
+          "Couldn't read weight",
+          error instanceof Error
+            ? error.message
+            : "Try the stack label, screen, or plates.",
+        );
+      } finally {
+        setIsWeightScanning(false);
+      }
+    },
+    [accessToken, cursor, exercises, preferredWeightUnit, updateCurrentSet],
+  );
+
   const logCurrentSet = useCallback(() => {
     if (!cursor) return;
 
+    hapticSetLogged();
     setViewCursor(null);
 
     let loggedSetLabel = "";
@@ -953,6 +1027,34 @@ export function ActiveWorkoutScreen({
     ? exercises[activeRestCursor.exerciseIndex]?.id ?? null
     : null;
 
+  // ── Rest completion notification (background / locked phone) ───────────────
+  useEffect(() => {
+    if (!restState) {
+      void cancelRestCompleteCue();
+      return undefined;
+    }
+
+    const restPaused = isPaused && pausedAtWallMs != null;
+    if (restPaused) {
+      void cancelRestCompleteCue();
+      return undefined;
+    }
+
+    void scheduleRestCompleteCue({
+      fireAtMs: restState.endAtMs,
+      nextExerciseName: restExerciseName,
+    });
+
+    return () => {
+      void cancelRestCompleteCue();
+    };
+  }, [
+    isPaused,
+    pausedAtWallMs,
+    restExerciseName,
+    restState,
+  ]);
+
   // ── Editing exercise ────────────────────────────────────────────────────────
   const editingExercise = useMemo(
     () => exercises.find((e) => e.id === editingExerciseId) ?? null,
@@ -1120,6 +1222,34 @@ export function ActiveWorkoutScreen({
     [exercises],
   );
 
+  const plateCalculatorUnit = useMemo((): "lb" | "kg" => {
+    if (!cursor) {
+      return preferredWeightUnit;
+    }
+    const set = exercises[cursor.exerciseIndex]?.sets[cursor.setIndex];
+    return set?.weightUnit ?? preferredWeightUnit;
+  }, [cursor, exercises, preferredWeightUnit]);
+
+  const suggestedPlateTotalWeight = useMemo(() => {
+    if (!cursor) {
+      return null;
+    }
+    const set = exercises[cursor.exerciseIndex]?.sets[cursor.setIndex];
+    if (!set || set.targetDurationSec != null) {
+      return null;
+    }
+    const weight = String(set.loggedWeight ?? "").trim();
+    return weight || null;
+  }, [cursor, exercises]);
+
+  const handleOpenPlateCalculator = useCallback(() => {
+    if (!isPro) {
+      promptUpgrade("plate_calculator");
+      return;
+    }
+    setPlateCalculatorVisible(true);
+  }, [isPro, promptUpgrade]);
+
 
   const C = darkColors;
 
@@ -1215,14 +1345,11 @@ export function ActiveWorkoutScreen({
                     onWeightChange={
                       isTop
                         ? (v) => {
-                            // Stamp the user's current preferred unit on every
-                            // edit so the value's meaning is unambiguous when
-                            // it lands in completed_workouts JSON. Existing
-                            // sets without a unit are read as `lb` (legacy
-                            // default) so historical data stays correct.
+                            const currentUnit =
+                              item.set.weightUnit ?? preferredWeightUnit;
                             updateCurrentSet({
                               loggedWeight: v,
-                              weightUnit: preferredWeightUnit,
+                              weightUnit: currentUnit,
                             });
                           }
                         : () => {}
@@ -1259,6 +1386,19 @@ export function ActiveWorkoutScreen({
                         ? () => setFormGuideExercise(item.exercise.name)
                         : () => {}
                     }
+                    onScanWeight={
+                      isTop &&
+                      accessToken &&
+                      item.set.targetDurationSec == null
+                        ? () => setWeightScanVisible(true)
+                        : undefined
+                    }
+                    onToggleWeightUnit={
+                      isTop && item.set.targetDurationSec == null
+                        ? handleToggleCurrentSetWeightUnit
+                        : undefined
+                    }
+                    isScanningWeight={isTop && isWeightScanning}
                     lastLiftLabel={
                       resolveLastLiftLabel
                         ? resolveLastLiftLabel(item.exercise.name, item.setIndex + 1)
@@ -1273,6 +1413,13 @@ export function ActiveWorkoutScreen({
                   />
                 );
               })}
+            {stack.length > 0 && !restState ? (
+              <PlateCalculatorFloatingButton
+                bottomInset={androidBottomInset}
+                isPro={isPro}
+                onPress={handleOpenPlateCalculator}
+              />
+            ) : null}
           </View>
         ) : exercises.length === 0 ? (
           <EmptyWorkoutStartHero onAddExercise={handleBrowseExercises} />
@@ -1290,6 +1437,7 @@ export function ActiveWorkoutScreen({
         <WorkoutRestOverlay
           key={restState.id}
           startedAtMs={restState.startedAt}
+          endAtMs={restState.endAtMs}
           targetSeconds={restState.targetSeconds}
           exerciseName={restExerciseName}
           nextSetLabel={restNextSetLabel}
@@ -1306,6 +1454,18 @@ export function ActiveWorkoutScreen({
           }
         />
       ) : null}
+
+      <ExerciseMachineScanModal
+        visible={weightScanVisible}
+        onClose={() => setWeightScanVisible(false)}
+        onSelectSource={handleWeightScanSource}
+        themeMode={themeMode}
+        eyebrow="WEIGHT SCAN"
+        title="Snap the weight"
+        body="Photograph the stack pin, digital readout, or loaded bar and we'll fill in the weight."
+        primaryLabel="Take photo"
+        secondaryLabel="Choose from library"
+      />
 
       {/* Edit sheet */}
       {editingExercise ? (
@@ -1479,6 +1639,14 @@ export function ActiveWorkoutScreen({
         userId={userId}
         visible={warmUpExerciseId != null}
         weightUnit={preferredWeightUnit}
+      />
+
+      <PlateCalculatorSheet
+        onClose={() => setPlateCalculatorVisible(false)}
+        suggestedTotalWeight={suggestedPlateTotalWeight}
+        unit={plateCalculatorUnit}
+        userId={userId}
+        visible={plateCalculatorVisible}
       />
     </View>
   );

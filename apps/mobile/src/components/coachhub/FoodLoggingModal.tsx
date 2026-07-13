@@ -11,11 +11,11 @@ import {
   ScrollView,
   StyleSheet,
   TextInput,
-  Vibration,
   View,
   useWindowDimensions,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { hapticLightTap } from "../../lib/haptics";
 import * as ImagePicker from "expo-image-picker";
 import {
   RecordingPresets,
@@ -112,11 +112,7 @@ interface FoodLoggingModalProps {
 }
 
 function lightTap() {
-  try {
-    Vibration.vibrate(12);
-  } catch {
-    // ignore
-  }
+  hapticLightTap();
 }
 
 function numeric(value: string | number | undefined): number {

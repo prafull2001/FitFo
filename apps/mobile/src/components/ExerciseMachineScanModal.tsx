@@ -13,6 +13,11 @@ interface ExerciseMachineScanModalProps {
   themeMode?: ThemeMode;
   /** Render inside an existing modal instead of opening another RN Modal. */
   embedded?: boolean;
+  eyebrow?: string;
+  title?: string;
+  body?: string;
+  primaryLabel?: string;
+  secondaryLabel?: string;
 }
 
 export function ExerciseMachineScanModal({
@@ -21,6 +26,11 @@ export function ExerciseMachineScanModal({
   onSelectSource,
   themeMode = "dark",
   embedded = false,
+  eyebrow = "MACHINE SCAN",
+  title = "Snap the equipment",
+  body = "Take a picture of the gym machine and we'll choose the exercise for you.",
+  primaryLabel = "Take photo",
+  secondaryLabel = "Choose from library",
 }: ExerciseMachineScanModalProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -37,11 +47,9 @@ export function ExerciseMachineScanModal({
         <Ionicons color={theme.colors.primary} name="camera-outline" size={28} />
       </View>
 
-      <Text style={styles.eyebrow}>MACHINE SCAN</Text>
-      <Text style={styles.title}>Snap the equipment</Text>
-      <Text style={styles.body}>
-        Take a picture of the gym machine and we'll choose the exercise for you.
-      </Text>
+      <Text style={styles.eyebrow}>{eyebrow}</Text>
+      <Text style={styles.title}>{title}</Text>
+      <Text style={styles.body}>{body}</Text>
 
       <View style={styles.actions}>
         <Pressable
@@ -53,7 +61,7 @@ export function ExerciseMachineScanModal({
           ]}
         >
           <Ionicons color={theme.colors.surface} name="camera" size={18} />
-          <Text style={styles.primaryButtonText}>Take photo</Text>
+          <Text style={styles.primaryButtonText}>{primaryLabel}</Text>
         </Pressable>
 
         <Pressable
@@ -65,7 +73,7 @@ export function ExerciseMachineScanModal({
           ]}
         >
           <Ionicons color={theme.colors.textPrimary} name="images-outline" size={18} />
-          <Text style={styles.secondaryButtonText}>Choose from library</Text>
+          <Text style={styles.secondaryButtonText}>{secondaryLabel}</Text>
         </Pressable>
 
         <Pressable

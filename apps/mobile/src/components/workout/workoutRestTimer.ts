@@ -39,6 +39,26 @@ export function computeRestEndAtMs(
   return startedAtMs + targetSeconds * 1000;
 }
 
+/** Total rest duration from start → end timestamps (minimum 1s for ring math). */
+export function computeRestTotalSeconds(
+  startedAtMs: number,
+  endAtMs: number,
+): number {
+  return Math.max(1, Math.ceil((endAtMs - startedAtMs) / 1000));
+}
+
+/** Shift the rest end time by ±seconds, keeping at least `minRemainingSeconds` left. */
+export function adjustRestEndAtMs(
+  endAtMs: number,
+  nowMs: number,
+  deltaSeconds: number,
+  minRemainingSeconds = 5,
+): number {
+  const nextEndAtMs = endAtMs + deltaSeconds * 1000;
+  const minEndAtMs = nowMs + minRemainingSeconds * 1000;
+  return Math.max(minEndAtMs, nextEndAtMs);
+}
+
 /** Whole seconds left on the rest clock (wall-clock based, never negative). */
 export function computeRestRemainingSeconds(
   endAtMs: number,

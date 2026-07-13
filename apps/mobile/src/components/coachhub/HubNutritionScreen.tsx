@@ -7,10 +7,10 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Vibration,
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { hapticLightTap } from "../../lib/haptics";
 import Svg, { Circle } from "react-native-svg";
 
 import { Text } from "../LocalizedText";
@@ -146,11 +146,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 function lightTap() {
-  try {
-    Vibration.vibrate(12);
-  } catch {
-    // ignore
-  }
+  hapticLightTap();
 }
 
 function recomputeTotals(logs: NutritionLogEntry[]) {

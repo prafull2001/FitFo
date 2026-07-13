@@ -5,41 +5,35 @@ import {
   Pressable,
   StyleSheet,
   Image,
-  Vibration,
 } from "react-native";
 import { Text } from "../LocalizedText";
 import { useDeviceInsets } from "../../lib/appInsets";
+import { hapticRestComplete } from "../../lib/haptics";
 import Svg, { Circle } from "react-native-svg";
 import { Ionicons } from "@expo/vector-icons";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
-import {
-  cancelRestCompleteCue,
-  scheduleRestCompleteCue,
-} from "../../lib/notifications";
 import { formatClock } from "./workoutUtils";
 import {
   computeRestElapsedSeconds,
-  computeRestEndAtMs,
   computeRestRemainingSeconds,
   resolveRestTimerNowMs,
 } from "./workoutRestTimer";
 
 const C = darkColors;
-// Short double-buzz when rest ends — the in-app cue that pairs with the
-// (suppressed-while-foreground) local notification.
-const REST_DONE_VIBRATION_PATTERN = [0, 240, 140, 240];
 const COACH_LOGO = require("../../../assets/coach.png");
 const RING = 110;
 const STROKE = 8;
 const R = RING - STROKE;
 const CIRCUMFERENCE = 2 * Math.PI * R;
-const TICK_MS = 100;
+const TICK_MS = 250;
 
 interface WorkoutRestOverlayProps {
   targetSeconds: number;
   /** Wall-clock ms when this rest period started (from the session). */
   startedAtMs: number;
+  /** Wall-clock ms when this rest period ends. */
+  endAtMs: number;
   exerciseName: string;
   nextSetLabel: string;
   isWorkoutPaused?: boolean;
@@ -49,13 +43,21 @@ interface WorkoutRestOverlayProps {
   onCoach?: () => void;
   /** Opens swap/substitute flow for the upcoming exercise. */
   onSwitchExercise?: () => void;
-  /** Shifts the rest duration (±15s) — must update parent targetSeconds. */
+  /** Shifts the rest duration (±15s) — must update parent endAtMs. */
   onAdjustRest?: (deltaSeconds: number) => void;
 }
 
+type TimerSnapshot = {
+  endAtMs: number;
+  targetSeconds: number;
+  isWorkoutPaused: boolean;
+  pausedAtWallMs: number | null;
+};
+
 export default function WorkoutRestOverlay({
   targetSeconds,
-  startedAtMs,
+  startedAtMs: _startedAtMs,
+  endAtMs,
   exerciseName,
   nextSetLabel,
   isWorkoutPaused = false,
@@ -68,39 +70,48 @@ export default function WorkoutRestOverlay({
 }: WorkoutRestOverlayProps) {
   const insets = useDeviceInsets();
   const onDoneRef = useRef(onDone);
-  const pauseRef = useRef({ isWorkoutPaused, pausedAtWallMs });
+  const timerRef = useRef<TimerSnapshot>({
+    endAtMs,
+    targetSeconds,
+    isWorkoutPaused,
+    pausedAtWallMs,
+  });
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const hasAutoEndedRef = useRef(false);
+  const prevEndAtRef = useRef(endAtMs);
   const [remaining, setRemaining] = useState(0);
   const [elapsed, setElapsed] = useState(0);
 
   onDoneRef.current = onDone;
-  pauseRef.current = { isWorkoutPaused, pausedAtWallMs };
+  timerRef.current = {
+    endAtMs,
+    targetSeconds,
+    isWorkoutPaused,
+    pausedAtWallMs,
+  };
 
   const isRestTimerPaused = isWorkoutPaused && pausedAtWallMs != null;
 
   const readTimer = useCallback(() => {
-    const endAtMs = computeRestEndAtMs(startedAtMs, targetSeconds);
-    const pause = pauseRef.current;
-    const restPaused =
-      pause.isWorkoutPaused && pause.pausedAtWallMs != null;
+    const {
+      endAtMs: activeEndAtMs,
+      targetSeconds: activeTargetSeconds,
+      isWorkoutPaused: workoutPaused,
+      pausedAtWallMs: pauseWallMs,
+    } = timerRef.current;
+    const restPaused = workoutPaused && pauseWallMs != null;
     const nowMs = resolveRestTimerNowMs(Date.now(), {
       isPaused: restPaused,
-      pausedAtWallMs: pause.pausedAtWallMs,
+      pausedAtWallMs: pauseWallMs,
     });
-    const nextRemaining = computeRestRemainingSeconds(endAtMs, nowMs);
+    const nextRemaining = computeRestRemainingSeconds(activeEndAtMs, nowMs);
     const nextElapsed = computeRestElapsedSeconds(
-      targetSeconds,
-      endAtMs,
+      activeTargetSeconds,
+      activeEndAtMs,
       nowMs,
     );
     return { remaining: nextRemaining, elapsed: nextElapsed };
-  }, [startedAtMs, targetSeconds]);
-
-  const remainingSecondsNow = useCallback(
-    () => readTimer().remaining,
-    [readTimer],
-  );
+  }, []);
 
   const stopInterval = useCallback(() => {
     if (intervalRef.current) {
@@ -117,8 +128,7 @@ export default function WorkoutRestOverlay({
     if (nextRemaining <= 0 && !hasAutoEndedRef.current) {
       hasAutoEndedRef.current = true;
       stopInterval();
-      Vibration.vibrate(REST_DONE_VIBRATION_PATTERN);
-      void cancelRestCompleteCue();
+      hapticRestComplete();
       onDoneRef.current();
     }
   }, [readTimer, stopInterval]);
@@ -129,16 +139,26 @@ export default function WorkoutRestOverlay({
     intervalRef.current = setInterval(tick, TICK_MS);
   }, [stopInterval, tick]);
 
+  // Sync countdown when rest is extended; only reopen auto-end if time was added back.
   useEffect(() => {
-    hasAutoEndedRef.current = false;
-    tick();
+    const extended = endAtMs > prevEndAtRef.current;
+    prevEndAtRef.current = endAtMs;
 
+    const { remaining } = readTimer();
+    if (remaining > 0 || extended) {
+      hasAutoEndedRef.current = false;
+    }
+    tick();
+  }, [endAtMs, targetSeconds, tick, readTimer]);
+
+  useEffect(() => {
     const handleAppStateChange = (nextState: string) => {
       if (nextState !== "active") {
         return;
       }
       tick();
-      if (!pauseRef.current.isWorkoutPaused || pauseRef.current.pausedAtWallMs == null) {
+      const pause = timerRef.current;
+      if (!pause.isWorkoutPaused || pause.pausedAtWallMs == null) {
         startInterval();
       }
     };
@@ -159,34 +179,7 @@ export default function WorkoutRestOverlay({
       stopInterval();
       appStateSub.remove();
     };
-  }, [
-    isRestTimerPaused,
-    startInterval,
-    startedAtMs,
-    stopInterval,
-    targetSeconds,
-    tick,
-  ]);
-
-  // Schedule a local notification for when rest ends so a backgrounded / locked
-  // phone still gets pinged. Cancel on unmount (skip, continue, swap, finish).
-  useEffect(() => {
-    void scheduleRestCompleteCue({
-      secondsRemaining: remainingSecondsNow(),
-      nextExerciseName: exerciseName,
-      nextSetLabel,
-    });
-    return () => {
-      void cancelRestCompleteCue();
-    };
-  }, [
-    exerciseName,
-    isRestTimerPaused,
-    nextSetLabel,
-    pausedAtWallMs,
-    startedAtMs,
-    targetSeconds,
-  ]);
+  }, [isRestTimerPaused, startInterval, stopInterval, tick]);
 
   const pct = Math.min(1, elapsed / Math.max(1, targetSeconds));
   const dashOffset = CIRCUMFERENCE * (1 - pct);
@@ -196,7 +189,6 @@ export default function WorkoutRestOverlay({
     if (!onAdjustRest) {
       return;
     }
-    hasAutoEndedRef.current = false;
     onAdjustRest(deltaSeconds);
   };
 

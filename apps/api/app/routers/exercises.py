@@ -10,12 +10,14 @@ from app.schemas.exercises import (
     ExerciseIdentifyCandidateResponse,
     ExerciseIdentifyFromPhotoResponse,
     ExerciseResponse,
+    ReadWeightFromPhotoResponse,
 )
 from app.services import exercise_catalog_db, fitfo_pro_access, supabase_db
 from app.services.exercise_photo_identify import (
     ExercisePhotoIdentifyError,
     identify_exercise_from_photo,
 )
+from app.services.weight_photo_read import read_weight_from_photo
 from app.services.exercise_resolver import get_resolver
 from app.services.rate_limit import voice_draft_limiter
 
@@ -195,6 +197,49 @@ async def identify_exercise_from_photo_route(
         ],
         equipment_label=result.equipment_label,
         vision_confidence=result.vision_confidence,
+    )
+
+
+@router.post("/read-weight-from-photo", response_model=ReadWeightFromPhotoResponse)
+async def read_weight_from_photo_route(
+    photo: UploadFile = File(...),
+    profile_id: str = Depends(require_profile_id),
+) -> ReadWeightFromPhotoResponse:
+    if not voice_draft_limiter.check(
+        f"weight-scan:{profile_id}",
+        limit=_SCAN_RATE_LIMIT,
+        window_seconds=_SCAN_RATE_WINDOW_SECONDS,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="You're scanning too quickly. Please wait a moment.",
+        )
+
+    raw = await photo.read()
+    if not raw:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Photo was empty.",
+        )
+    if len(raw) > _MAX_PHOTO_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Photo must be under 8 MB.",
+        )
+
+    try:
+        result = await read_weight_from_photo(raw, photo.content_type or "")
+    except ExercisePhotoIdentifyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc) or "Couldn't read a weight from that photo.",
+        ) from exc
+
+    return ReadWeightFromPhotoResponse(
+        weight=result.weight,
+        unit=result.unit,
+        confidence=result.confidence,
+        label=result.label,
     )
 
 

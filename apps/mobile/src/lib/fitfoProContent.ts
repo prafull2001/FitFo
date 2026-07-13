@@ -21,6 +21,7 @@ export type UpgradePromptKey =
   | "calendar_sync"
   | "workout_share"
   | "warmup_calculator"
+  | "plate_calculator"
   | "workout_score"
   | "body_progress"
   | "friend_challenges";
@@ -284,6 +285,15 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
     highlightTitle: "Warm-up calculator",
     highlightBody:
       "Customize your ramp formula, get plate-friendly weights, and add warm-up sets to any lift.",
+    spotlightIds: ["structure", "progress"],
+  },
+  plate_calculator: {
+    title: "Load the bar faster",
+    subtitle:
+      "Pro shows plate math per side from your target total — or builds the total from what's on the bar.",
+    highlightTitle: "Plate calculator",
+    highlightBody:
+      "Enter a working weight and get clean loading options. Swap between lb and kg with your settings.",
     spotlightIds: ["structure", "progress"],
   },
   workout_score: {

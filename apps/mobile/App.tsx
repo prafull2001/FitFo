@@ -382,6 +382,8 @@ import {
   cancelGymScheduleNudge,
   cancelWorkoutReminder,
   getAutoNotifyImportsPreference,
+  cancelPostWorkoutRecoveryReminders,
+  cancelRestCompleteCue,
   INGESTION_READY_NOTIFICATION_KIND,
   notifyWorkoutReady,
   reconcileScheduledNotifications,
@@ -6224,6 +6226,7 @@ export default function App() {
       setActiveTab("saved");
       setIsSavedLibraryVisible(false);
       setHubSubpage(null);
+      void cancelRestCompleteCue();
       void LiveWorkoutActivity.end();
 
       if (finishedCoachKey) {
@@ -7903,6 +7906,7 @@ export default function App() {
     activeSessionRef.current = null;
     setActiveSession(null);
     setIsActiveWorkoutVisible(false);
+    void cancelRestCompleteCue();
     void LiveWorkoutActivity.end();
     if (userId) {
       void clearStoredActiveSession(userId);
@@ -9604,6 +9608,8 @@ export default function App() {
     activeTab !== "logs" &&
     !(activeSession && isActiveWorkoutVisible) &&
     !workoutPreviewRoutine &&
+    !selectedSavedRoutine &&
+    !selectedCompletedWorkout &&
     !workoutCelebration &&
     !coachingHubImmersive &&
     !showPublicLives &&
@@ -9631,6 +9637,8 @@ export default function App() {
     ) &&
     !(activeSession && isActiveWorkoutVisible) &&
     !workoutPreviewRoutine &&
+    !selectedSavedRoutine &&
+    !selectedCompletedWorkout &&
     !isCoachHubVisible &&
     !showPublicLives;
 
