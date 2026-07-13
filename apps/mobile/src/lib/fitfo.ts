@@ -19,10 +19,11 @@ import { isUnilateralExerciseName, sideLabel } from "./unilateral";
 import { getMuscleGroupsForPlan } from "./muscleGroups";
 import { buildWorkoutEnergySummary } from "./workoutEnergyEstimate";
 import {
-  formatMetricNumber,
-  lbsToKg,
-  type WeightUnit,
-} from "./measurementUnits";
+  encodeFitFoScoreBreakdownTag,
+  encodeFitFoScoreTag,
+  FITFO_SCORE_AI_TAG,
+} from "./workoutGrades";
+import type { FitFoWorkoutScore } from "./fitfoWorkoutScore";
 
 const LEGACY_IMPORT_DESCRIPTORS = [
   "Killer",
@@ -1859,7 +1860,7 @@ export function createOptimisticCompletedWorkoutRecord(
   session: ActiveSessionPreview,
   userId: string,
   selfGrade?: string | null,
-  fitfoScore?: number | null,
+  fitfoScore?: number | FitFoWorkoutScore | null,
   options?: BuildCompletedWorkoutRequestOptions,
 ): CompletedWorkoutRecord {
   const request = buildCompletedWorkoutRequest(session, selfGrade, fitfoScore, options);
@@ -1889,7 +1890,7 @@ export function createOptimisticCompletedWorkoutRecord(
 export function buildCompletedWorkoutRequest(
   session: ActiveSessionPreview,
   selfGrade?: string | null,
-  fitfoScore?: number | null,
+  fitfoScore?: number | FitFoWorkoutScore | null,
   options?: BuildCompletedWorkoutRequestOptions,
 ): CompletedWorkoutCreateRequest {
   const tags = [
@@ -1897,8 +1898,19 @@ export function buildCompletedWorkoutRequest(
     ...(session.workoutPlan?.equipment || []),
   ].filter((value): value is string => Boolean(value));
 
-  if (fitfoScore != null && Number.isFinite(fitfoScore)) {
-    tags.push(`fitfo_score:${Math.round(clampFitFoScore(fitfoScore))}`);
+  const resolvedScore =
+    fitfoScore != null && typeof fitfoScore === "object"
+      ? fitfoScore.score
+      : fitfoScore;
+
+  if (resolvedScore != null && Number.isFinite(resolvedScore)) {
+    tags.push(encodeFitFoScoreTag(resolvedScore));
+  }
+  if (fitfoScore != null && typeof fitfoScore === "object" && fitfoScore.breakdown.length) {
+    tags.push(encodeFitFoScoreBreakdownTag(fitfoScore.breakdown));
+    if (fitfoScore.aiPowered) {
+      tags.push(FITFO_SCORE_AI_TAG);
+    }
   }
 
   const energy =
@@ -1933,10 +1945,6 @@ export function buildCompletedWorkoutRequest(
     completed_at: new Date().toISOString(),
     tags,
   };
-}
-
-function clampFitFoScore(score: number): number {
-  return Math.min(100, Math.max(0, Math.round(score)));
 }
 
 export function getCompletedWorkoutMeta(record: CompletedWorkoutRecord): {

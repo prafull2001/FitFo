@@ -143,10 +143,10 @@ def _build_ingestion_body(
 ) -> tuple[str, str]:
     clean_title = (workout_title or "").strip() or "Your workout"
     if creator_handle:
-        body = f"{creator_handle}'s {clean_title} is built. Tap to schedule or save it."
+        body = f"{creator_handle}'s {clean_title} is ready to save."
     else:
-        body = f"{clean_title} is built. Tap to schedule or save it."
-    return "Your workout's ready.", body
+        body = f"{clean_title} is ready to save."
+    return "Your workout's ready", body
 
 
 def send_ingestion_ready_to_tokens(

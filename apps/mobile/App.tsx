@@ -308,7 +308,8 @@ import {
   type GeneratedQuickStartWorkout,
   type QuickStartWorkoutType,
 } from "./src/lib/quickStart/workoutGenerator";
-import { computeFitFoWorkoutScore } from "./src/lib/fitfoWorkoutScore";
+import { buildAthleteScoreContextFromProfile } from "./src/lib/fitfoWorkoutScore";
+import { resolveFitFoWorkoutScore } from "./src/lib/fitfoWorkoutScoreApi";
 import {
   resolveAthleteHeightInches,
   resolveAthleteWeightLbs,
@@ -404,6 +405,7 @@ import {
   POST_WORKOUT_RECOVERY_NOTIFICATION_KIND,
   type EngagementNotificationScreen,
 } from "./src/lib/notifications";
+import { buildWorkoutReadyNotificationCopy } from "./src/lib/workoutReadyNotificationCopy";
 import { ActiveWorkoutScreen } from "./src/screens/ActiveWorkoutScreen";
 import { AuthLandingScreen } from "./src/screens/AuthLandingScreen";
 import { CoachAuthScreen } from "./src/screens/CoachAuthScreen";
@@ -2377,14 +2379,14 @@ export default function App() {
           latestImportedRoutine.sourceUrl ?? null,
           latestImportedRoutine.title,
         );
-        const cleanTitle = latestImportedRoutine.title.trim() || "Your workout";
-        const body = creatorHandle
-          ? `${creatorHandle}'s ${cleanTitle} is built. Tap to schedule or save it.`
-          : `${cleanTitle} is built. Tap to schedule or save it.`;
+        const copy = buildWorkoutReadyNotificationCopy({
+          title: latestImportedRoutine.title,
+          creatorHandle,
+        });
         void recordInboxNotificationRef.current(
           inboxItemFromWorkoutReady({
-            title: "Your workout is ready",
-            body,
+            title: copy.title,
+            body: copy.body,
             jobId,
           }),
         );
@@ -6186,8 +6188,9 @@ export default function App() {
       const durationSec = session
         ? Math.round((Date.now() - session.startedAt) / 1000)
         : 0;
-      const fitfoScore = session
-        ? computeFitFoWorkoutScore({
+      const fitfoScoreResult = session
+        ? await resolveFitFoWorkoutScore({
+            accessToken,
             exercises: session.exercises,
             durationSec,
             priorWorkouts: completedWorkouts,
@@ -6196,8 +6199,10 @@ export default function App() {
             workoutId: session.sourceWorkoutId ?? null,
             jobId: session.sourceJobId ?? null,
             workoutPlan: session.workoutPlan ?? null,
-          }).score
+            athlete: buildAthleteScoreContextFromProfile(currentUser),
+          })
         : null;
+      const fitfoScore = fitfoScoreResult?.score ?? null;
       const scheduledWorkoutIdToComplete = session?.scheduledWorkoutId ?? null;
       const finishedCoachKey = session ? String(session.startedAt) : null;
       const shouldCompleteHubTour = hubTourStepRef.current === "finish_workout";
@@ -6303,7 +6308,7 @@ export default function App() {
           session,
           currentUser.id,
           selfGrade,
-          fitfoScore,
+          fitfoScoreResult,
           workoutRequestOptions,
         );
         setCompletedWorkouts((current) =>
@@ -6322,7 +6327,7 @@ export default function App() {
             buildCompletedWorkoutRequest(
               session,
               selfGrade,
-              fitfoScore,
+              fitfoScoreResult,
               workoutRequestOptions,
             ),
           ),

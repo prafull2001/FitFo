@@ -25,7 +25,7 @@ import {
   getCreatorDisplayLabel,
   getRoutineDisplayTitle,
 } from "../lib/fitfo";
-import { recomputeFitFoWorkoutScoreForRecord } from "../lib/fitfoWorkoutScore";
+import { resolveFitFoWorkoutScoreFromRecord } from "../lib/fitfoWorkoutScore";
 import { buildPostWorkoutRecoveryPlan, buildPersonalizedRecoveryPlan } from "../lib/workoutRecoveryTips";
 import { energySummaryFromStoredCalories } from "../lib/workoutEnergyEstimate";
 import { formatStoredWorkoutGrade } from "../lib/workoutGrades";
@@ -146,13 +146,14 @@ export function WorkoutSummaryScreen({
   ].filter((value): value is string => Boolean(value));
   const fitfoScore = useMemo(
     () =>
-      recomputeFitFoWorkoutScoreForRecord(
+      resolveFitFoWorkoutScoreFromRecord(
         workout,
         priorWorkouts,
         liftSnapshots,
         getCompletedWorkoutDurationSeconds(workout) ?? undefined,
+        profile,
       ),
-    [liftSnapshots, priorWorkouts, workout],
+    [liftSnapshots, priorWorkouts, profile, workout],
   );
   const recoveryPlan = useMemo(() => {
     const durationSec = getCompletedWorkoutDurationSeconds(workout) ?? 45 * 60;

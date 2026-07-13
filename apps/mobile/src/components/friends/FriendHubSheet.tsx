@@ -145,10 +145,13 @@ export function FriendHubSheet({
                 <Text style={styles.sectionTitle}>Sent requests</Text>
                 {outgoing.map((request) => (
                   <View key={request.to_user_id} style={styles.requestRow}>
-                    <View style={styles.requestCopy}>
+                    <Pressable
+                      onPress={() => onOpenProfile(request.to_user_id)}
+                      style={styles.requestCopy}
+                    >
                       <Text style={styles.requestName}>{displayName(request)}</Text>
                       <Text style={styles.requestHint}>Invite pending</Text>
-                    </View>
+                    </Pressable>
                     <Pressable
                       disabled={isMutating}
                       onPress={() => onCancelOutgoing(request.to_user_id)}

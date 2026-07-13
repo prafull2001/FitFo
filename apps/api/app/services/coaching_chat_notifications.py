@@ -18,8 +18,37 @@ def _preview(content: str, *, has_attachments: bool = False) -> str:
     if text:
         return text[:160]
     if has_attachments:
-        return "Sent an attachment"
-    return "New message"
+        return "Sent a photo"
+    return "Sent a message"
+
+
+def _first_name(label: str) -> str:
+    cleaned = (label or "").strip()
+    if not cleaned:
+        return "Someone"
+    return cleaned.split()[0]
+
+
+def _push_title_and_body(
+    *,
+    author_name: str,
+    coach_label: str,
+    chat_kind: str,
+    content: str,
+    sender_is_coach: bool,
+    has_attachments: bool = False,
+) -> tuple[str, str]:
+    """iMessage-style: person as title, message text as body — no alert CTAs."""
+    preview = _preview(content, has_attachments=has_attachments)
+    author = (author_name or "").strip() or coach_label
+
+    if chat_kind == "direct":
+        return _first_name(author), preview
+
+    if sender_is_coach:
+        return _first_name(coach_label), preview
+
+    return _first_name(author), preview
 
 
 def _room_title(kind: str, coach_name: str) -> str:
@@ -148,8 +177,14 @@ def notify_new_chat_message(
         return
 
     coach_label = _coach_name(coach_id)
-    title = _room_title(kind, coach_label)
-    body = f"{author_name}: {_preview(content, has_attachments=has_attachments)}"
+    title, body = _push_title_and_body(
+        author_name=author_name,
+        coach_label=coach_label,
+        chat_kind=kind,
+        content=content,
+        sender_is_coach=sender_is_coach,
+        has_attachments=has_attachments,
+    )
 
     if kind == "direct":
         if sender_is_coach and client_id:

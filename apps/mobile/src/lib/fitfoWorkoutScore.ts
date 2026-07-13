@@ -4,17 +4,18 @@ import {
   getComparisonDayLabel,
   sessionHasNewRepRecord,
 } from "./workoutProgressInsights";
+import { getCompletedWorkoutVolume } from "./fitfo";
+import { sessionPersonalRecordCount } from "./workoutShareStats";
 import {
-  getCompletedWorkoutVolume,
-} from "./fitfo";
-import {
-  sessionPersonalRecordCount,
-} from "./workoutShareStats";
-import { scoreToLetterGrade } from "./workoutGrades";
+  readFitFoScoreBreakdownFromTags,
+  readFitFoScoreFromTags,
+  scoreToLetterGrade,
+} from "./workoutGrades";
 import type {
   ActiveExercisePreview,
   CompletedWorkoutRecord,
   LiftLatestSetSnapshot,
+  UserProfile,
 } from "../types";
 
 export interface FitFoScoreBreakdownItem {
@@ -30,18 +31,32 @@ export interface FitFoWorkoutScore {
   letterGrade: ReturnType<typeof scoreToLetterGrade>;
   breakdown: FitFoScoreBreakdownItem[];
   disclaimer: string;
+  aiPowered?: boolean;
+}
+
+export interface AthleteScoreContext {
+  goals?: string[];
+  weightLbs?: number | null;
+  heightInches?: number | null;
+  experienceLevel?: string | null;
+  daysPerWeek?: number | null;
+  age?: number | null;
+  sex?: string | null;
+}
+
+export interface SessionQualityMetrics {
+  qualityIndex: number;
+  atrocious: boolean;
+  prCount: number;
+  profileAlignmentBonus: number;
+  completionRate: number;
 }
 
 export const FITFO_SCORE_DISCLAIMER =
-  "FitFo Score is an estimate based on your logged sets, effort, and recent training history. It is not medical advice and may not reflect how the session actually felt.";
+  "FitFo Score uses AI to personalize your session rating based on your goals, body profile, and training history. It is an estimate, not medical advice and may not reflect how the session actually felt.";
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
-}
-
-function parseLoggedNumber(value: string): number | null {
-  const parsed = Number.parseFloat(String(value ?? "").trim());
-  return Number.isFinite(parsed) ? parsed : null;
 }
 
 function parseRir(value: string | null | undefined): number | null {
@@ -55,7 +70,7 @@ function parseRir(value: string | null | undefined): number | null {
 function countSetStats(exercises: readonly ActiveExercisePreview[]) {
   let completed = 0;
   let skipped = 0;
-  let rirValues: number[] = [];
+  const rirValues: number[] = [];
 
   for (const exercise of exercises) {
     for (const set of exercise.sets) {
@@ -88,6 +103,171 @@ function averageRecentVolume(
     return null;
   }
   return volumes.reduce((sum, volume) => sum + volume, 0) / volumes.length;
+}
+
+export function buildAthleteScoreContextFromProfile(
+  profile?: UserProfile | null,
+): AthleteScoreContext | undefined {
+  const onboarding = profile?.onboarding;
+  if (!onboarding) {
+    return undefined;
+  }
+  return {
+    goals: onboarding.goals ?? [],
+    weightLbs: onboarding.weight_lbs ?? null,
+    heightInches: onboarding.height_inches ?? null,
+    experienceLevel: onboarding.experience_level ?? null,
+    daysPerWeek: onboarding.days_per_week ?? null,
+    age: onboarding.age ?? null,
+    sex: onboarding.sex ?? null,
+  };
+}
+
+function computeProfileAlignmentBonus(input: {
+  athlete?: AthleteScoreContext;
+  completionRate: number;
+  durationMin: number;
+  volumeDeltaPct: number | null;
+}): number {
+  const goals = new Set((input.athlete?.goals ?? []).map((goal) => goal.toLowerCase()));
+  let bonus = 0;
+
+  if (input.completionRate >= 0.85) {
+    bonus += 1;
+  }
+  if (input.durationMin >= 25) {
+    bonus += 0.5;
+  }
+  if (goals.has("build_muscle") || goals.has("get_stronger")) {
+    if (input.volumeDeltaPct != null && input.volumeDeltaPct >= 0) {
+      bonus += 1.5;
+    } else if (input.completionRate >= 0.9) {
+      bonus += 0.5;
+    }
+  }
+  if (goals.has("lose_fat") && input.durationMin >= 30) {
+    bonus += 1;
+  }
+  if (goals.has("improve_cardio") && input.durationMin >= 20) {
+    bonus += 0.5;
+  }
+  if (input.athlete?.experienceLevel === "beginner" && input.completionRate >= 0.75) {
+    bonus += 1;
+  }
+
+  return clamp(bonus, -1, 3);
+}
+
+export function buildSessionQualityMetrics(input: {
+  exercises: readonly ActiveExercisePreview[];
+  durationSec: number;
+  priorWorkouts?: readonly CompletedWorkoutRecord[];
+  workout?: CompletedWorkoutRecord;
+  prCount?: number;
+  athlete?: AthleteScoreContext;
+}): SessionQualityMetrics {
+  const { completed, skipped, rirValues } = countSetStats(input.exercises);
+  const total = completed + skipped;
+  const completionRate = total > 0 ? completed / total : 0;
+  const durationMin = Math.max(0, input.durationSec / 60);
+  const exerciseCount = input.exercises.length;
+  const setCount = countLoggedSets(input.exercises);
+  const prCount = input.prCount ?? 0;
+
+  const atrocious =
+    completed === 0 ||
+    (completionRate < 0.35 && skipped >= 2) ||
+    (durationMin < 6 && completed <= 2 && total > 0);
+
+  const workout =
+    input.workout ??
+    buildTemporaryCompletedWorkout({
+      exercises: [...input.exercises],
+      title: "Workout",
+    });
+  const currentVolume = getCompletedWorkoutVolume(workout.exercises);
+  const prior = findPriorComparableWorkout(workout, input.priorWorkouts ?? []);
+  const priorVolume = prior ? getCompletedWorkoutVolume(prior.exercises) : null;
+  const volumeDeltaPct =
+    priorVolume != null && priorVolume > 0 && currentVolume > 0
+      ? ((currentVolume - priorVolume) / priorVolume) * 100
+      : null;
+
+  let qualityIndex = 0;
+  qualityIndex += completionRate * 0.34;
+  qualityIndex += clamp(completed / 24, 0, 1) * 0.18;
+  qualityIndex += clamp(durationMin / 55, 0, 1) * 0.14;
+  qualityIndex += clamp(exerciseCount / 6, 0, 1) * 0.1;
+  if (volumeDeltaPct != null) {
+    if (volumeDeltaPct >= 8) {
+      qualityIndex += 0.12;
+    } else if (volumeDeltaPct >= 0) {
+      qualityIndex += 0.08;
+    } else if (volumeDeltaPct >= -12) {
+      qualityIndex += 0.04;
+    }
+  }
+  if (prCount > 0) {
+    qualityIndex += Math.min(0.12, prCount * 0.05);
+  }
+  if (rirValues.length > 0) {
+    const avgRir = rirValues.reduce((sum, value) => sum + value, 0) / rirValues.length;
+    qualityIndex += clamp(1 - Math.abs(avgRir - 2) / 3, 0, 1) * 0.08;
+  }
+
+  return {
+    qualityIndex: clamp(qualityIndex, 0, 1),
+    atrocious,
+    prCount,
+    profileAlignmentBonus: computeProfileAlignmentBonus({
+      athlete: input.athlete,
+      completionRate,
+      durationMin,
+      volumeDeltaPct,
+    }),
+    completionRate,
+  };
+}
+
+export function calibrateFitFoScore(
+  rawScore: number,
+  metrics: SessionQualityMetrics,
+  aiAdjustment = 0,
+): number {
+  if (metrics.atrocious) {
+    const score = 20 + metrics.qualityIndex * 16 + rawScore * 0.05 + aiAdjustment;
+    return Math.round(clamp(score, 15, 39));
+  }
+
+  const sweetSpot = 75 + metrics.qualityIndex * 14;
+  const rawNudge = (rawScore - 55) * 0.06;
+  const prBonus = Math.min(3, metrics.prCount);
+  const total =
+    sweetSpot + rawNudge + prBonus + metrics.profileAlignmentBonus + aiAdjustment;
+  return Math.round(clamp(total, 40, 97));
+}
+
+function scaleBreakdownToScore(
+  breakdown: FitFoScoreBreakdownItem[],
+  targetTotal: number,
+): FitFoScoreBreakdownItem[] {
+  const rawTotal = breakdown.reduce((sum, item) => sum + item.points, 0);
+  if (rawTotal <= 0) {
+    return breakdown;
+  }
+  const scale = targetTotal / rawTotal;
+  let running = 0;
+  return breakdown.map((item, index) => {
+    if (index === breakdown.length - 1) {
+      return {
+        ...item,
+        points: Math.max(0, Math.min(item.maxPoints, targetTotal - running)),
+      };
+    }
+    const nextPoints = Math.max(0, Math.min(item.maxPoints, Math.round(item.points * scale)));
+    running += nextPoints;
+    return { ...item, points: nextPoints };
+  });
 }
 
 function scoreCompletion(completed: number, skipped: number): FitFoScoreBreakdownItem {
@@ -133,7 +313,7 @@ function scoreVolumeProgress(
       label: "Volume progress",
       description:
         priorWorkouts.length === 0
-          ? "Need more workout history."
+          ? "Building your comparison baseline."
           : "No prior session to compare.",
       points: 12,
       maxPoints,
@@ -198,13 +378,13 @@ function scorePersonalRecords(
     return {
       id: "records",
       label: "Personal records",
-      description: "No new PRs.",
-      points: 6,
+      description: "No new PRs logged.",
+      points: 8,
       maxPoints,
     };
   }
 
-  const points = clamp(8 + prCount * 6 + (hasRepPr ? 4 : 0), 8, maxPoints);
+  const points = clamp(8 + prCount * 5 + (hasRepPr ? 4 : 0), 8, maxPoints);
   return {
     id: "records",
     label: "Personal records",
@@ -224,7 +404,7 @@ function scoreTrainingIntensity(rirValues: number[], completed: number): FitFoSc
     return {
       id: "intensity",
       label: "Training intensity",
-      description: "No RIR logged.",
+      description: "Effort inferred from completed work.",
       points: 10,
       maxPoints,
     };
@@ -232,8 +412,7 @@ function scoreTrainingIntensity(rirValues: number[], completed: number): FitFoSc
 
   const avgRir = rirValues.reduce((sum, value) => sum + value, 0) / rirValues.length;
   const loggingCoverage = rirValues.length / completed;
-  const targetRir = 2;
-  const effortFit = 20 - Math.abs(avgRir - targetRir) * 3.5;
+  const effortFit = 20 - Math.abs(avgRir - 2) * 3.5;
   const coverageBonus = loggingCoverage >= 0.5 ? 2 : 0;
   const points = clamp(Math.round(effortFit + coverageBonus), 6, maxPoints);
 
@@ -302,6 +481,26 @@ function scoreConsistency(
   };
 }
 
+function scorePersonalization(
+  athlete: AthleteScoreContext | undefined,
+  metrics: SessionQualityMetrics,
+  note?: string,
+): FitFoScoreBreakdownItem {
+  const maxPoints = 8;
+  const goalLabel = athlete?.goals?.[0]?.replace(/_/g, " ") ?? "your goals";
+  const description =
+    note?.trim() ||
+    `Adjusted for ${goalLabel}, training history, and session context.`;
+
+  return {
+    id: "personalization",
+    label: "AI personalization",
+    description,
+    points: clamp(Math.round(4 + metrics.profileAlignmentBonus), 0, maxPoints),
+    maxPoints,
+  };
+}
+
 export function buildTemporaryCompletedWorkout(input: {
   exercises: ActiveExercisePreview[];
   title: string;
@@ -343,6 +542,10 @@ export function computeFitFoWorkoutScore(input: {
   jobId?: string | null;
   workoutPlan?: CompletedWorkoutRecord["workout_plan"];
   completedAt?: string;
+  athlete?: AthleteScoreContext;
+  aiAdjustment?: number;
+  personalizationNote?: string;
+  aiPowered?: boolean;
 }): FitFoWorkoutScore {
   const priorWorkouts = input.priorWorkouts ?? [];
   const liftSnapshots = input.liftSnapshots ?? [];
@@ -356,22 +559,39 @@ export function computeFitFoWorkoutScore(input: {
   });
 
   const { completed, skipped, rirValues } = countSetStats(input.exercises);
+  const prCount = sessionPersonalRecordCount(input.exercises, liftSnapshots);
+  const metrics = buildSessionQualityMetrics({
+    exercises: input.exercises,
+    durationSec: input.durationSec,
+    priorWorkouts,
+    workout,
+    prCount,
+    athlete: input.athlete,
+  });
+
   const breakdown = [
     scoreCompletion(completed, skipped),
     scoreVolumeProgress(workout, priorWorkouts),
     scorePersonalRecords(input.exercises, priorWorkouts, liftSnapshots),
     scoreTrainingIntensity(rirValues, completed),
     scoreConsistency(workout, input.durationSec, priorWorkouts),
+    scorePersonalization(input.athlete, metrics, input.personalizationNote),
   ];
 
   const rawScore = breakdown.reduce((sum, item) => sum + item.points, 0);
-  const score = clamp(Math.round(rawScore), 0, 100);
+  const calibrated = calibrateFitFoScore(
+    rawScore,
+    metrics,
+    input.aiAdjustment ?? 0,
+  );
+  const scaledBreakdown = scaleBreakdownToScore(breakdown, calibrated);
 
   return {
-    score,
-    letterGrade: scoreToLetterGrade(score),
-    breakdown,
+    score: calibrated,
+    letterGrade: scoreToLetterGrade(calibrated),
+    breakdown: scaledBreakdown,
     disclaimer: FITFO_SCORE_DISCLAIMER,
+    aiPowered: input.aiPowered ?? false,
   };
 }
 
@@ -380,7 +600,20 @@ export function recomputeFitFoWorkoutScoreForRecord(
   priorWorkouts: readonly CompletedWorkoutRecord[],
   liftSnapshots: readonly LiftLatestSetSnapshot[] = [],
   durationSec?: number,
+  athlete?: AthleteScoreContext,
 ): FitFoWorkoutScore {
+  const storedScore = readFitFoScoreFromTags(workout.tags);
+  const storedBreakdown = readFitFoScoreBreakdownFromTags(workout.tags);
+  if (storedScore != null && storedBreakdown?.length) {
+    return {
+      score: storedScore,
+      letterGrade: scoreToLetterGrade(storedScore),
+      breakdown: storedBreakdown,
+      disclaimer: FITFO_SCORE_DISCLAIMER,
+      aiPowered: workout.tags?.includes("fitfo_score_ai") ?? false,
+    };
+  }
+
   const duration =
     durationSec ??
     (workout.started_at
@@ -404,5 +637,22 @@ export function recomputeFitFoWorkoutScoreForRecord(
     jobId: workout.job_id,
     workoutPlan: workout.workout_plan,
     completedAt: workout.completed_at,
+    athlete,
   });
+}
+
+export function resolveFitFoWorkoutScoreFromRecord(
+  workout: CompletedWorkoutRecord,
+  priorWorkouts: readonly CompletedWorkoutRecord[],
+  liftSnapshots: readonly LiftLatestSetSnapshot[] = [],
+  durationSec?: number,
+  profile?: UserProfile | null,
+): FitFoWorkoutScore {
+  return recomputeFitFoWorkoutScoreForRecord(
+    workout,
+    priorWorkouts,
+    liftSnapshots,
+    durationSec,
+    buildAthleteScoreContextFromProfile(profile),
+  );
 }

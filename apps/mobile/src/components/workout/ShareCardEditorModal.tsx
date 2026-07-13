@@ -47,6 +47,8 @@ interface ShareCardEditorModalProps {
   exercises: readonly ActiveExercisePreview[];
   username?: string | null;
   backgroundColor: string;
+  backgroundImageUri?: string | null;
+  overlayImageUri?: string | null;
   visibleFields: ShareFieldId[];
   customization: ShareCardCustomization;
   onClose: () => void;
@@ -60,6 +62,8 @@ export function ShareCardEditorModal({
   exercises,
   username = null,
   backgroundColor,
+  backgroundImageUri = null,
+  overlayImageUri = null,
   visibleFields,
   customization,
   onClose,
@@ -206,12 +210,14 @@ export function ShareCardEditorModal({
           <View style={styles.cardStage}>
             <WorkoutShareCard
               backgroundColor={backgroundColor}
+              backgroundImageUri={backgroundImageUri}
               customization={draft}
               editorMode
               exercises={exercises}
               onCustomElementMove={updateCustomElementPosition}
               onOffsetChange={updateOffset}
               onSelectElement={setSelectedElementId}
+              overlayImageUri={overlayImageUri}
               selectedElementId={selectedElementId}
               stats={stats}
               templateId={templateId}

@@ -41,7 +41,7 @@ def _pick_saved_copy(ctx: EngagementContext, kind: str) -> Optional[EngagementMe
         return EngagementMessage(
             kind=kind,
             title="You're set up. Time to lift.",
-            body=f"You've got {ctx.saved_count} saved {noun} on the calendar. Open Fitfo when you're ready.",
+            body=f"You've got {ctx.saved_count} saved {noun} ready to go.",
             deep_link=DEEP_LINK_WORKOUTS,
             screen="workouts",
         )
@@ -116,7 +116,7 @@ def build_day_2_message(ctx: EngagementContext) -> EngagementMessage:
     return EngagementMessage(
         kind="engagement-day-2",
         title="Plan your next lift.",
-        body="Even one scheduled workout makes it way easier to show up. Open Fitfo and pick a day.",
+        body="Even one scheduled workout makes it way easier to show up. Pick a day for your next lift.",
         deep_link=DEEP_LINK_WORKOUTS,
         screen="workouts",
     )
@@ -218,7 +218,7 @@ def build_day_21_message(_ctx: EngagementContext) -> EngagementMessage:
     return EngagementMessage(
         kind="engagement-day-21",
         title="Three weeks in.",
-        body="Habits stick when the plan is clear. Open Fitfo and line up your next session.",
+        body="Habits stick when the plan is clear. Line up your next session.",
         deep_link=DEEP_LINK_WORKOUTS,
         screen="workouts",
     )
@@ -256,7 +256,7 @@ def build_idle_7d_message(_ctx: EngagementContext) -> EngagementMessage:
     return EngagementMessage(
         kind="engagement-idle-7d",
         title="We miss you at the gym.",
-        body="Open Fitfo, pick a saved workout, and put your next session on the calendar.",
+        body="Pick a saved workout and put your next session on the calendar.",
         deep_link=DEEP_LINK_LIBRARY,
         screen="library",
     )

@@ -41,6 +41,8 @@ export interface WorkoutShareCardProps {
   username?: string | null;
   highlightedSetId?: string | null;
   backgroundColor?: string;
+  backgroundImageUri?: string | null;
+  overlayImageUri?: string | null;
   customization?: ShareCardCustomization;
   editorMode?: boolean;
   selectedElementId?: ShareElementKey | null;
@@ -59,6 +61,8 @@ const WorkoutShareCard = forwardRef<View, WorkoutShareCardProps>(
       username = null,
       highlightedSetId = null,
       backgroundColor = CARD_BG,
+      backgroundImageUri = null,
+      overlayImageUri = null,
       customization,
       editorMode = false,
       selectedElementId = null,
@@ -90,8 +94,23 @@ const WorkoutShareCard = forwardRef<View, WorkoutShareCardProps>(
       <View
         ref={ref}
         collapsable={false}
-        style={[styles.card, { backgroundColor }]}
+        style={[
+          styles.card,
+          !backgroundImageUri ? { backgroundColor } : null,
+        ]}
       >
+        {backgroundImageUri ? (
+          <>
+            <Image
+              resizeMode="cover"
+              source={{ uri: backgroundImageUri }}
+              style={StyleSheet.absoluteFillObject}
+            />
+            <View style={styles.backgroundScrim} />
+          </>
+        ) : null}
+
+        <View style={styles.cardContent}>
         <View style={styles.topAccent} />
 
         {show("title") ? (
@@ -155,6 +174,17 @@ const WorkoutShareCard = forwardRef<View, WorkoutShareCardProps>(
           ) : null}
         </View>
 
+        {overlayImageUri ? (
+          <View style={styles.overlayPhotoWrap}>
+            <Image
+              resizeMode="cover"
+              source={{ uri: overlayImageUri }}
+              style={styles.overlayPhoto}
+            />
+            <View style={styles.overlayPhotoBorder} />
+          </View>
+        ) : null}
+
         {show("prBadge") && stats.hasPersonalRecord ? (
           <ShareElementFrame {...frameProps("prBadge")}>
             <View style={styles.prBadge}>
@@ -192,6 +222,7 @@ const WorkoutShareCard = forwardRef<View, WorkoutShareCardProps>(
           onSelect={(id) => onSelectElement?.(`custom:${id}`)}
           selectedElementId={selectedElementId}
         />
+        </View>
       </View>
     );
   },
@@ -634,9 +665,35 @@ const styles = StyleSheet.create({
     height: WORKOUT_SHARE_CARD_HEIGHT,
     borderRadius: 22,
     overflow: "hidden",
+  },
+  cardContent: {
+    flex: 1,
     paddingHorizontal: 18,
     paddingTop: 16,
     paddingBottom: 14,
+  },
+  backgroundScrim: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(0, 0, 0, 0.52)",
+  },
+  overlayPhotoWrap: {
+    alignSelf: "center",
+    width: "72%",
+    aspectRatio: 4 / 5,
+    maxHeight: 118,
+    marginBottom: 8,
+    borderRadius: 14,
+    overflow: "hidden",
+  },
+  overlayPhoto: {
+    width: "100%",
+    height: "100%",
+  },
+  overlayPhotoBorder: {
+    ...StyleSheet.absoluteFillObject,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: "rgba(255, 248, 245, 0.28)",
   },
   topAccent: {
     position: "absolute",

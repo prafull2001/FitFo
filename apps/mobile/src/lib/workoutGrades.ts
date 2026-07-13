@@ -104,3 +104,66 @@ export function readFitFoScoreFromTags(tags: readonly string[] | null | undefine
   }
   return null;
 }
+
+export const FITFO_SCORE_BD_PREFIX = "fitfo_score_bd:";
+export const FITFO_SCORE_AI_TAG = "fitfo_score_ai";
+
+type StoredBreakdownRow = [string, string, string, number, number];
+
+export function encodeFitFoScoreBreakdownTag(
+  items: Array<{
+    id: string;
+    label: string;
+    description: string;
+    points: number;
+    maxPoints: number;
+  }>,
+): string {
+  const compact: StoredBreakdownRow[] = items.map((item) => [
+    item.id,
+    item.label,
+    item.description,
+    item.points,
+    item.maxPoints,
+  ]);
+  return `${FITFO_SCORE_BD_PREFIX}${encodeURIComponent(JSON.stringify(compact))}`;
+}
+
+export function readFitFoScoreBreakdownFromTags(
+  tags: readonly string[] | null | undefined,
+): Array<{
+  id: string;
+  label: string;
+  description: string;
+  points: number;
+  maxPoints: number;
+}> | null {
+  if (!tags?.length) {
+    return null;
+  }
+  for (const tag of tags) {
+    if (!tag.startsWith(FITFO_SCORE_BD_PREFIX)) {
+      continue;
+    }
+    try {
+      const parsed = JSON.parse(
+        decodeURIComponent(tag.slice(FITFO_SCORE_BD_PREFIX.length)),
+      ) as StoredBreakdownRow[];
+      if (!Array.isArray(parsed)) {
+        continue;
+      }
+      return parsed
+        .filter((row) => Array.isArray(row) && row.length >= 5)
+        .map(([id, label, description, points, maxPoints]) => ({
+          id: String(id),
+          label: String(label),
+          description: String(description),
+          points: Number(points),
+          maxPoints: Number(maxPoints),
+        }));
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}

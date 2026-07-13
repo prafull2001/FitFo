@@ -146,8 +146,8 @@ def notify_friends_workout_started(
         clean_title = (workout_title or "").strip() or "a workout"
         _send_to_recipients(
             recipients,
-            title=f"🔴 {name} is working out right now",
-            body=f"They just started {clean_title}. Tap to watch the live board.",
+            title=f"{name} started {clean_title}",
+            body="They're on the live board now.",
             data={
                 "kind": FRIEND_LIVE_KIND,
                 "friendUserId": user_id,
@@ -189,15 +189,12 @@ def notify_friends_streak_passed(user_id: str) -> None:
             return
         name = _friend_display_name(user_id)
         if actor_streak > 0:
-            body = (
-                f"They're on a {actor_streak}-day streak and moved ahead of you "
-                "on the leaderboard. Get one in today."
-            )
+            body = f"They're on a {actor_streak}-day streak now. Your turn."
         else:
-            body = "They moved ahead of you on the leaderboard. Get one in today."
+            body = "They moved ahead of you on the streak board."
         _send_to_recipients(
             recipients,
-            title=f"🔥 {name} just passed you",
+            title=f"{name} passed you",
             body=body,
             data={
                 "kind": FRIEND_PASSED_KIND,
@@ -234,10 +231,11 @@ def notify_friend_challenge_received(
         if not recipients:
             return
         name = _friend_display_name(challenger_user_id)
+        challenge_label = _challenge_title(challenge_type)
         _send_to_recipients(
             recipients,
-            title=f"🏁 {name} challenged you",
-            body="Tap to accept and compete.",
+            title=name,
+            body=f"Challenged you to {challenge_label.lower()}.",
             data={
                 "kind": FRIEND_CHALLENGE_KIND,
                 "friendUserId": challenger_user_id,
@@ -269,8 +267,8 @@ def notify_friends_workout_together_invite(
         dedupe_key = datetime.now(timezone.utc).replace(second=0, microsecond=0).isoformat()
         _send_to_recipients(
             recipients,
-            title=f"💪 {name} invited you to train",
-            body=f"Join them for {clean_title}.",
+            title=name,
+            body=f"Wants to hit {clean_title} with you.",
             data={
                 "kind": FRIEND_WORKOUT_TOGETHER_KIND,
                 "friendUserId": inviter_user_id,
@@ -299,8 +297,8 @@ def notify_friend_request_received(
         name = _friend_display_name(from_user_id)
         _send_to_recipients(
             recipients,
-            title=f"👋 {name} sent a friend request",
-            body="Open the leaderboard to accept and compete together.",
+            title=name,
+            body="Sent you a friend request.",
             data={
                 "kind": FRIEND_REQUEST_KIND,
                 "friendUserId": from_user_id,

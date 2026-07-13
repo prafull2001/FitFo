@@ -10,8 +10,8 @@ import type { InboxNotification } from "./notificationInbox";
 describe("notificationInbox helpers", () => {
   it("maps import-ready push payloads to workout inbox items", () => {
     const item = inboxItemFromPushPayload({
-      title: "Your workout's ready.",
-      body: "Upper is built. Tap to schedule or save it.",
+      title: "Your workout's ready",
+      body: "Upper is ready to save.",
       data: { kind: "ingestion-ready", jobId: "job-1" },
     });
 
@@ -25,7 +25,7 @@ describe("notificationInbox helpers", () => {
   it("builds workout-ready inbox items with stable dedupe keys", () => {
     const item = inboxItemFromWorkoutReady({
       title: "Your workout is ready",
-      body: "Upper is built.",
+      body: "Upper is ready to save.",
       jobId: "job-2",
     });
 

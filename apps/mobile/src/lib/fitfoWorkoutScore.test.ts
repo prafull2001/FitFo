@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { computeFitFoWorkoutScore } from "./fitfoWorkoutScore";
 import {
+  buildSessionQualityMetrics,
+  calibrateFitFoScore,
+  computeFitFoWorkoutScore,
+} from "./fitfoWorkoutScore";
+import {
+  encodeFitFoScoreBreakdownTag,
   encodeFitFoScoreTag,
+  readFitFoScoreBreakdownFromTags,
   readFitFoScoreFromTags,
   scoreToLetterGrade,
 } from "./workoutGrades";
@@ -66,17 +72,39 @@ function makeCompletedWorkout(
 }
 
 describe("computeFitFoWorkoutScore", () => {
-  it("returns a bounded score with five breakdown categories", () => {
+  it("returns a bounded score with six breakdown categories", () => {
     const result = computeFitFoWorkoutScore({
       exercises: [makeExercise()],
       durationSec: 45 * 60,
       priorWorkouts: [],
+      athlete: { goals: ["build_muscle"], experienceLevel: "intermediate" },
     });
 
-    expect(result.score).toBeGreaterThanOrEqual(0);
+    expect(result.score).toBeGreaterThanOrEqual(40);
     expect(result.score).toBeLessThanOrEqual(100);
-    expect(result.breakdown).toHaveLength(5);
+    expect(result.breakdown).toHaveLength(6);
     expect(result.breakdown.every((item) => item.points <= item.maxPoints)).toBe(true);
+  });
+
+  it("keeps typical completed sessions in the high seventies to nineties", () => {
+    const result = computeFitFoWorkoutScore({
+      exercises: [
+        makeExercise({
+          sets: [
+            makeSet({ loggedWeight: "185", loggedReps: "5", rir: "2" }),
+            makeSet({ id: "set-2", loggedWeight: "185", loggedReps: "5", rir: "1" }),
+            makeSet({ id: "set-3", loggedWeight: "185", loggedReps: "5", rir: "2" }),
+            makeSet({ id: "set-4", loggedWeight: "185", loggedReps: "5", rir: "2" }),
+          ],
+        }),
+      ],
+      durationSec: 50 * 60,
+      priorWorkouts: [],
+      athlete: { goals: ["build_muscle"], experienceLevel: "intermediate" },
+    });
+
+    expect(result.score).toBeGreaterThanOrEqual(75);
+    expect(result.score).toBeLessThanOrEqual(92);
   });
 
   it("rewards stronger sessions with higher scores than empty sessions", () => {
@@ -105,6 +133,17 @@ describe("computeFitFoWorkoutScore", () => {
     });
 
     expect(strong.score).toBeGreaterThan(weak.score);
+    expect(weak.score).toBeLessThan(40);
+  });
+});
+
+describe("calibrateFitFoScore", () => {
+  it("never drops below forty unless the session is atrocious", () => {
+    const metrics = buildSessionQualityMetrics({
+      exercises: [makeExercise()],
+      durationSec: 20 * 60,
+    });
+    expect(calibrateFitFoScore(20, metrics)).toBeGreaterThanOrEqual(40);
   });
 });
 
@@ -118,6 +157,20 @@ describe("workoutGrades helpers", () => {
   it("round-trips fitfo score tags", () => {
     const tag = encodeFitFoScoreTag(87);
     expect(readFitFoScoreFromTags([tag, "push"])).toBe(87);
+  });
+
+  it("round-trips fitfo score breakdown tags", () => {
+    const breakdown = [
+      {
+        id: "completion",
+        label: "Set completion",
+        description: "12 sets logged.",
+        points: 18,
+        maxPoints: 20,
+      },
+    ];
+    const tag = encodeFitFoScoreBreakdownTag(breakdown);
+    expect(readFitFoScoreBreakdownFromTags([tag])).toEqual(breakdown);
   });
 });
 

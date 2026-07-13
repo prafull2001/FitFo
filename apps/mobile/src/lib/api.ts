@@ -1592,6 +1592,50 @@ export async function createCompletedWorkout(
   return normalizeCompletedWorkoutRecord(row);
 }
 
+export interface FitFoWorkoutScoreApiResponse {
+  score: number;
+  letter_grade: string;
+  breakdown: Array<{
+    id: string;
+    label: string;
+    description: string;
+    points: number;
+    maxPoints: number;
+  }>;
+  disclaimer: string;
+  ai_powered: boolean;
+}
+
+export interface FitFoWorkoutScoreApiRequest {
+  title: string;
+  exercises: CompletedWorkoutRecord["exercises"];
+  duration_sec: number;
+  workout_type?: string | null;
+  prior_workout_count?: number;
+  prior_tonnage?: number | null;
+  pr_count?: number;
+  athlete?: {
+    goals?: string[];
+    weight_lbs?: number | null;
+    height_inches?: number | null;
+    experience_level?: string | null;
+    days_per_week?: number | null;
+    age?: number | null;
+    sex?: string | null;
+  };
+}
+
+export async function fetchFitFoWorkoutScore(
+  accessToken: string,
+  body: FitFoWorkoutScoreApiRequest,
+): Promise<FitFoWorkoutScoreApiResponse> {
+  return request<FitFoWorkoutScoreApiResponse>("/completed-workouts/fitfo-score", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify(body),
+  });
+}
+
 export async function updateCompletedWorkout(
   accessToken: string,
   completedWorkoutId: string,

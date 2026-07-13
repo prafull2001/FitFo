@@ -23,11 +23,12 @@ import { CreateChallengeSheet } from "../components/challenges/CreateChallengeSh
 import { ChallengesPanel } from "../components/challenges/ChallengesPanel";
 import { ChallengeDashboardModal } from "../components/challenges/ChallengeDashboardModal";
 import { FriendHubSheet } from "../components/friends/FriendHubSheet";
+import { FriendActionButtons } from "../components/friends/FriendActionButtons";
 import { getBrandAccent } from "../components/WorkoutCard";
 import { useChallenges } from "../hooks/useChallenges";
 import { useFriendRequests } from "../hooks/useFriendRequests";
 import { useLeaderboard, refreshStreakLeaderboard } from "../hooks/useLeaderboard";
-import { ApiError, fetchFriendsStreakLeaderboard, fetchReferralSummary, type ReferralSummary } from "../lib/api";
+import { fetchFriendsStreakLeaderboard, fetchReferralSummary, type ReferralSummary } from "../lib/api";
 import { formatElapsedDuration } from "../lib/activeWorkoutPresence";
 import { resolvePublicAvatarUrl } from "../lib/avatarUrl";
 import { useFriends } from "../hooks/useFriends";
@@ -1120,34 +1121,28 @@ function LeaderboardUserSheet({
   theme,
   accent,
   ownStreakDays,
-  isFriend = false,
-  requestSent = false,
-  requestReceived = false,
-  friendBusy = false,
-  onToggleFriend,
-  onAcceptFriendRequest,
+  accessToken,
+  viewerUserId = null,
+  onFriendMutated,
   onOpenProfile,
+  onChallengePress,
 }: {
   entry: LeaderboardEntry | null;
   onClose: () => void;
   theme: ReturnType<typeof getTheme>;
   accent: string;
   ownStreakDays: number;
-  isFriend?: boolean;
-  requestSent?: boolean;
-  requestReceived?: boolean;
-  friendBusy?: boolean;
-  onToggleFriend?: (entry: LeaderboardEntry) => void;
-  onAcceptFriendRequest?: (entry: LeaderboardEntry) => void;
+  accessToken?: string | null;
+  viewerUserId?: string | null;
+  onFriendMutated?: () => void;
   onOpenProfile?: (entry: LeaderboardEntry) => void;
+  onChallengePress?: (entry: LeaderboardEntry) => void;
 }) {
   const styles = createStyles(theme);
   const visible = entry != null;
   const lastTitle = entry?.last_workout_title?.trim();
   const exerciseCount = entry?.last_workout_exercise_count ?? 0;
-  const showFriendButton = Boolean(
-    entry && !entry.is_current_user && onToggleFriend,
-  );
+  const showFriendActions = Boolean(entry && !entry.is_current_user && accessToken);
 
   return (
     <Modal
@@ -1213,57 +1208,18 @@ function LeaderboardUserSheet({
               </Pressable>
             </View>
 
-            {showFriendButton ? (
-              requestReceived ? (
-                <Pressable
-                  accessibilityLabel="Accept friend request"
-                  accessibilityRole="button"
-                  disabled={friendBusy}
-                  onPress={() => onAcceptFriendRequest?.(entry)}
-                  style={({ pressed }) => [
-                    styles.friendButton,
-                    { backgroundColor: accent },
-                    pressed || friendBusy ? styles.pressed : null,
-                  ]}
-                >
-                  <Ionicons color="#FFFFFF" name="person-add" size={16} />
-                  <Text style={styles.friendButtonText}>Accept request</Text>
-                </Pressable>
-              ) : (
-                <Pressable
-                  accessibilityLabel={
-                    isFriend
-                      ? "Remove friend"
-                      : requestSent
-                        ? "Friend request pending"
-                        : "Send friend request"
-                  }
-                  accessibilityRole="button"
-                  disabled={friendBusy || requestSent}
-                  onPress={() => onToggleFriend?.(entry)}
-                  style={({ pressed }) => [
-                    styles.friendButton,
-                    isFriend || requestSent
-                      ? styles.friendButtonAdded
-                      : { backgroundColor: accent },
-                    pressed || friendBusy ? styles.pressed : null,
-                  ]}
-                >
-                  <Ionicons
-                    color={isFriend || requestSent ? theme.colors.textSecondary : "#FFFFFF"}
-                    name={isFriend ? "checkmark" : requestSent ? "time-outline" : "person-add"}
-                    size={16}
-                  />
-                  <Text
-                    style={[
-                      styles.friendButtonText,
-                      isFriend || requestSent ? styles.friendButtonTextAdded : null,
-                    ]}
-                  >
-                    {isFriend ? "Friends" : requestSent ? "Request sent" : "Add friend"}
-                  </Text>
-                </Pressable>
-              )
+            {showFriendActions && entry ? (
+              <FriendActionButtons
+                accessToken={accessToken ?? null}
+                accentColor={accent}
+                onChallengePress={
+                  onChallengePress ? () => onChallengePress(entry) : undefined
+                }
+                onMutated={onFriendMutated}
+                theme={theme}
+                userId={entry.user_id}
+                viewerUserId={viewerUserId}
+              />
             ) : null}
 
             <View style={styles.sheetStatsRow}>
@@ -1331,14 +1287,25 @@ function LiveUserSheet({
   onClose,
   theme,
   accent,
+  accessToken,
+  viewerUserId = null,
+  onFriendMutated,
+  onOpenProfile,
+  onChallengePress,
 }: {
   entry: LiveWorkoutLeaderboardEntry | null;
   onClose: () => void;
   theme: ReturnType<typeof getTheme>;
   accent: string;
+  accessToken?: string | null;
+  viewerUserId?: string | null;
+  onFriendMutated?: () => void;
+  onOpenProfile?: (entry: LiveWorkoutLeaderboardEntry) => void;
+  onChallengePress?: (entry: LiveWorkoutLeaderboardEntry) => void;
 }) {
   const styles = createStyles(theme);
   const visible = entry != null;
+  const showFriendActions = Boolean(entry && !entry.is_current_user && accessToken);
 
   return (
     <Modal
@@ -1357,20 +1324,39 @@ function LiveUserSheet({
           <View style={styles.sheetCard}>
             <View style={styles.sheetHandle} />
             <View style={styles.sheetHeader}>
-              <Avatar entry={entry} size={56} theme={theme} />
-              <View style={styles.sheetHeaderInfo}>
-                <View style={styles.rowTitleLine}>
-                  <Text numberOfLines={1} style={styles.sheetName} translate={false}>
-                    {displayName(entry)}
-                    {entry.is_current_user ? " · You" : ""}
+              <Pressable
+                accessibilityLabel="View full profile"
+                accessibilityRole="button"
+                disabled={!onOpenProfile}
+                onPress={() => entry && onOpenProfile?.(entry)}
+                style={({ pressed }) => [
+                  styles.sheetHeaderMain,
+                  pressed && onOpenProfile ? styles.pressed : null,
+                ]}
+              >
+                <Avatar entry={entry} size={56} theme={theme} />
+                <View style={styles.sheetHeaderInfo}>
+                  <View style={styles.rowTitleLine}>
+                    <Text numberOfLines={1} style={styles.sheetName} translate={false}>
+                      {displayName(entry)}
+                      {entry.is_current_user ? " · You" : ""}
+                    </Text>
+                    <LiveBadge paused={entry.is_paused} />
+                  </View>
+                  <Text style={styles.sheetRank} translate={false}>
+                    Rank #{entry.rank} ·{" "}
+                    {formatElapsedDuration(entry.elapsed_seconds ?? 0)} in session
+                    {onOpenProfile ? " · View profile" : ""}
                   </Text>
-                  <LiveBadge paused={entry.is_paused} />
                 </View>
-                <Text style={styles.sheetRank} translate={false}>
-                  Rank #{entry.rank} ·{" "}
-                  {formatElapsedDuration(entry.elapsed_seconds ?? 0)} in session
-                </Text>
-              </View>
+                {onOpenProfile ? (
+                  <Ionicons
+                    color={theme.colors.textMuted}
+                    name="chevron-forward"
+                    size={16}
+                  />
+                ) : null}
+              </Pressable>
               <Pressable
                 accessibilityLabel="Close"
                 accessibilityRole="button"
@@ -1388,6 +1374,22 @@ function LiveUserSheet({
                 />
               </Pressable>
             </View>
+
+            {showFriendActions ? (
+              <FriendActionButtons
+                accessToken={accessToken ?? null}
+                accentColor={accent}
+                onChallengePress={
+                  onChallengePress && entry
+                    ? () => onChallengePress(entry)
+                    : undefined
+                }
+                onMutated={onFriendMutated}
+                theme={theme}
+                userId={entry.user_id}
+                viewerUserId={viewerUserId}
+              />
+            ) : null}
 
             <View style={styles.sheetSection}>
               <Text style={styles.sheetSectionTitle}>Workout in progress</Text>
@@ -1459,20 +1461,11 @@ export function LeaderboardScreen({
     outgoing,
     pendingCount,
     isLoading: requestsLoading,
-    sendRequest,
     acceptRequest,
     declineRequest,
     cancelRequest,
     refresh: refreshRequests,
   } = useFriendRequests(accessToken);
-  const outgoingIds = useMemo(
-    () => new Set(outgoing.map((request) => request.to_user_id)),
-    [outgoing],
-  );
-  const incomingIds = useMemo(
-    () => new Set(incoming.map((request) => request.from_user_id)),
-    [incoming],
-  );
   const {
     challenges: socialChallenges,
     hostedCount: challengeHostedCount,
@@ -1489,7 +1482,6 @@ export function LeaderboardScreen({
   const [dashboardChallengeId, setDashboardChallengeId] = useState<string | null>(
     null,
   );
-  const [friendBusy, setFriendBusy] = useState(false);
   const [createChallengeVisible, setCreateChallengeVisible] = useState(false);
   const [challengeFriendId, setChallengeFriendId] = useState<string | null>(null);
   const [profileUserId, setProfileUserId] = useState<string | null>(null);
@@ -1656,70 +1648,21 @@ export function LeaderboardScreen({
       .finally(() => setFriendsBoardLoading(false));
   }, [accessToken, scope]);
 
-  const handleToggleFriend = useCallback(
-    async (entry: LeaderboardEntry) => {
-      if (friendBusy) {
-        return;
-      }
-      setFriendBusy(true);
-      try {
-        if (friendIds.has(entry.user_id)) {
-          await removeFriendEntry(entry.user_id);
-          refreshFriendsBoard();
-        } else if (outgoingIds.has(entry.user_id)) {
-          return;
-        } else {
-          await sendRequest(entry.user_id);
-        }
-      } catch (error) {
-        const message =
-          error instanceof ApiError
-            ? error.message
-            : error instanceof Error
-              ? error.message
-              : "Couldn't update friends. Try again.";
-        Alert.alert("Friends", message);
-      } finally {
-        setFriendBusy(false);
-      }
-    },
-    [
-      friendBusy,
-      friendIds,
-      outgoingIds,
-      refreshFriendsBoard,
-      removeFriendEntry,
-      sendRequest,
-    ],
-  );
+  const handleFriendMutated = useCallback(() => {
+    refreshFriends();
+    refreshRequests();
+    if (scope === "friends") {
+      refreshFriendsBoard();
+    }
+  }, [refreshFriends, refreshFriendsBoard, refreshRequests, scope]);
 
-  const handleAcceptFriendRequest = useCallback(
-    async (entry: LeaderboardEntry) => {
-      if (friendBusy) {
-        return;
-      }
-      setFriendBusy(true);
-      try {
-        await acceptRequest(entry.user_id);
-        refreshFriends();
-        refreshRequests();
-        refreshFriendsBoard();
-      } catch (error) {
-        const message =
-          error instanceof Error ? error.message : "Couldn't accept friend request.";
-        Alert.alert("Friends", message);
-      } finally {
-        setFriendBusy(false);
-      }
-    },
-    [
-      acceptRequest,
-      friendBusy,
-      refreshFriends,
-      refreshFriendsBoard,
-      refreshRequests,
-    ],
-  );
+  const openChallengeForFriend = useCallback((friendUserId: string) => {
+    setChallengeFriendId(friendUserId);
+    setCreateChallengeVisible(true);
+    setSelectedEntry(null);
+    setSelectedLiveEntry(null);
+    setProfileUserId(null);
+  }, []);
 
   const handleLiveVisibilityChange = useCallback(
     (visible: boolean) => {
@@ -2262,10 +2205,10 @@ export function LeaderboardScreen({
 
       <LeaderboardUserSheet
         accent={accent}
+        accessToken={accessToken}
         entry={selectedEntry}
-        friendBusy={friendBusy}
-        isFriend={selectedEntry ? friendIds.has(selectedEntry.user_id) : false}
-        onAcceptFriendRequest={accessToken ? handleAcceptFriendRequest : undefined}
+        onChallengePress={accessToken ? (entry) => openChallengeForFriend(entry.user_id) : undefined}
+        onFriendMutated={handleFriendMutated}
         ownStreakDays={ownStreakDays}
         onClose={() => setSelectedEntry(null)}
         onOpenProfile={
@@ -2276,28 +2219,32 @@ export function LeaderboardScreen({
               }
             : undefined
         }
-        onToggleFriend={accessToken ? handleToggleFriend : undefined}
-        requestReceived={
-          selectedEntry ? incomingIds.has(selectedEntry.user_id) : false
-        }
-        requestSent={selectedEntry ? outgoingIds.has(selectedEntry.user_id) : false}
         theme={theme}
+        viewerUserId={userId}
       />
       <LiveUserSheet
         accent={accent}
+        accessToken={accessToken}
         entry={selectedLiveEntry}
+        onChallengePress={accessToken ? (entry) => openChallengeForFriend(entry.user_id) : undefined}
+        onFriendMutated={handleFriendMutated}
         onClose={() => setSelectedLiveEntry(null)}
+        onOpenProfile={
+          accessToken
+            ? (entry) => {
+                setSelectedLiveEntry(null);
+                setProfileUserId(entry.user_id);
+              }
+            : undefined
+        }
         theme={theme}
+        viewerUserId={userId}
       />
       <UserProfileSheet
         accessToken={accessToken}
         onChallengePress={
           profileUserId
-            ? () => {
-                setChallengeFriendId(profileUserId);
-                setCreateChallengeVisible(true);
-                setProfileUserId(null);
-              }
+            ? () => openChallengeForFriend(profileUserId)
             : undefined
         }
         onClose={() => setProfileUserId(null)}
@@ -2825,28 +2772,6 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       height: 32,
       justifyContent: "center",
       width: 32,
-    },
-    friendButton: {
-      alignItems: "center",
-      borderRadius: theme.radii.large,
-      flexDirection: "row",
-      gap: 7,
-      justifyContent: "center",
-      marginBottom: 18,
-      paddingVertical: 11,
-    },
-    friendButtonAdded: {
-      backgroundColor: theme.colors.surface,
-      borderColor: theme.colors.borderSoft,
-      borderWidth: 1,
-    },
-    friendButtonText: {
-      color: "#FFFFFF",
-      fontFamily: F.bold,
-      fontSize: 14,
-    },
-    friendButtonTextAdded: {
-      color: theme.colors.textSecondary,
     },
     sheetStatsRow: {
       flexDirection: "row",

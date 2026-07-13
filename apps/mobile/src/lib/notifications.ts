@@ -3,6 +3,9 @@ import { Alert, AppState } from "react-native";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 
+import {
+  buildWorkoutReadyNotificationCopy,
+} from "./workoutReadyNotificationCopy";
 import { registerExpoPushToken as registerExpoPushTokenApi } from "./api";
 import { getCreatorDisplayLabel } from "./fitfo";
 import {
@@ -562,11 +565,11 @@ function cleanNudgeWorkoutTitle(title: string | null | undefined): string {
 const CALENDAR_EMPTY_NUDGES: ReadonlyArray<{ title: string; body: string }> = [
   {
     title: "Day 1 energy. Plan your lift.",
-    body: "Nothing on the calendar yet. Open Fitfo and schedule your next session.",
+    body: "Nothing on the calendar yet. Pick a workout and schedule your next session.",
   },
   {
     title: "Time to go to the gym",
-    body: "You don't have a workout scheduled. Open Fitfo and plan your next session.",
+    body: "You don't have a workout scheduled. Plan your next session when you're ready.",
   },
   {
     title: "Your next session is unplanned.",
@@ -574,11 +577,11 @@ const CALENDAR_EMPTY_NUDGES: ReadonlyArray<{ title: string; body: string }> = [
   },
   {
     title: "Ready when you are 💪",
-    body: "No workouts scheduled. Import from TikTok or Instagram, or build one in Fitfo.",
+    body: "No workouts scheduled. Import from TikTok or Instagram, or build one from scratch.",
   },
   {
     title: "Let's get a workout on the books.",
-    body: "Open Fitfo, choose a saved workout, and schedule it for this week.",
+    body: "Choose a saved workout and schedule it for this week.",
   },
 ];
 
@@ -1184,16 +1187,16 @@ export async function notifyWorkoutReady(
     return null;
   }
 
-  const cleanTitle = args.title.trim() || "Your workout";
-  const body = args.creatorHandle
-    ? `${args.creatorHandle}'s ${cleanTitle} is built. Tap to schedule or save it.`
-    : `${cleanTitle} is built. Tap to schedule or save it.`;
+  const copy = buildWorkoutReadyNotificationCopy({
+    title: args.title,
+    creatorHandle: args.creatorHandle,
+  });
 
   try {
     return await Notifications.scheduleNotificationAsync({
       content: {
-        title: "Your workout's ready.",
-        body,
+        title: copy.title,
+        body: copy.body,
         sound: "default",
         data: { kind: INGESTION_READY_NOTIFICATION_KIND, jobId: args.jobId },
       },

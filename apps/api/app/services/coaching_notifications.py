@@ -153,8 +153,8 @@ def notify_live_started(
                 list_user_ids_with_push_tokens,
             )
 
-            push_title = f"🔴 {coach_label} is live now"
-            push_body = f"{session_title} — tap to join, it's free."
+            push_title = f"{coach_label} is live"
+            push_body = session_title
             user_ids = list_user_ids_with_push_tokens()
             token_map = list_expo_push_tokens_for_users(user_ids)
             tokens = [tok for toks in token_map.values() for tok in toks]
@@ -162,8 +162,8 @@ def notify_live_started(
         else:
             from app.services.supabase_db import list_expo_push_tokens_for_users
 
-            push_title = f"🔴 {coach_label} is live"
-            push_body = f"{session_title} — tap to join the call."
+            push_title = f"{coach_label} is live"
+            push_body = session_title
             profile_ids = _active_client_profile_ids(coach_id)
             token_map = list_expo_push_tokens_for_users(profile_ids)
             tokens = [tok for toks in token_map.values() for tok in toks]
@@ -335,8 +335,8 @@ def notify_coach_plan_needs_review(
 
 def notify_client_nutrition_ready(*, profile_id: str, client_id: str) -> None:
     """Let a client know their coach published a nutrition / meal plan."""
-    title = "Your nutrition plan is ready"
-    body = "Your coach sent your nutrition plan — open FitFo to view macros and meals."
+    title = "Your coach sent your nutrition plan"
+    body = "Macros and meals are ready when you are."
     create_notification(
         client_id=client_id,
         kind="nutrition_ready",
@@ -354,8 +354,8 @@ def notify_client_nutrition_ready(*, profile_id: str, client_id: str) -> None:
 
 def notify_client_plan_ready(*, profile_id: str, client_id: str) -> None:
     """Let a client know their scheduled program and nutrition plan are ready."""
-    title = "Your coaching plan is ready"
-    body = "Your workouts are on your FitFo calendar and your nutrition plan is ready to view."
+    title = "Your program is ready"
+    body = "Workouts are on your calendar and nutrition is set up."
     create_notification(
         client_id=client_id,
         kind="plan_ready",

@@ -5,11 +5,14 @@ from app.schemas.workout_persistence import (
     CompletedWorkoutCreateRequest,
     CompletedWorkoutResponse,
     CompletedWorkoutUpdateRequest,
+    FitFoWorkoutScoreRequest,
+    FitFoWorkoutScoreResponse,
 )
 from app.services import (
     challenge_engine,
     friend_challenge_engine,
     friend_notifications,
+    fitfo_workout_score_ai,
     supabase_db,
 )
 
@@ -28,6 +31,31 @@ def list_completed_workouts(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to load workout history: {exc}") from exc
+
+
+@router.post("/fitfo-score", response_model=FitFoWorkoutScoreResponse)
+async def compute_fitfo_workout_score(
+    body: FitFoWorkoutScoreRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> FitFoWorkoutScoreResponse:
+    del profile_id
+    try:
+        result = await fitfo_workout_score_ai.score_workout_session(
+            exercises=body.exercises,
+            duration_sec=body.duration_sec,
+            title=body.title,
+            workout_type=body.workout_type,
+            prior_workout_count=body.prior_workout_count,
+            prior_tonnage=body.prior_tonnage,
+            pr_count=body.pr_count,
+            athlete=body.athlete.model_dump(),
+        )
+        return FitFoWorkoutScoreResponse(**result)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to compute FitFo Score: {exc}",
+        ) from exc
 
 
 @router.get("/{completed_workout_id}", response_model=CompletedWorkoutResponse)

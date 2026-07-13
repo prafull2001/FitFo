@@ -205,8 +205,8 @@ export function inboxItemFromPushPayload(args: {
       id: jobId ? `import-${jobId}` : `import-${Date.now()}`,
       dedupeKey: jobId ? `import-${jobId}` : undefined,
       category: "workout",
-      title: title || "Your workout is ready",
-      body: body || "Tap to review, schedule, or save it.",
+      title: title || "Your workout's ready",
+      body: body || "Your workout is ready to save.",
       action: { type: "import", jobId: jobId || null },
     };
   }
@@ -236,7 +236,7 @@ export function inboxItemFromPushPayload(args: {
       dedupeKey: kind,
       category: "system",
       title: title || "New in Fitfo",
-      body: body || "Tap to see what's new.",
+      body: body || "New in Fitfo — check it out.",
       action: { type: "tab", tab: "saved" },
     };
   }
@@ -322,8 +322,8 @@ export function inboxItemFromPushPayload(args: {
       id: messageId ? `chat-${coachId}-${chatKind}-${messageId}` : `chat-${coachId}-${Date.now()}`,
       dedupeKey: messageId ? `chat-${coachId}-${chatKind}-${messageId}` : undefined,
       category: "coach",
-      title: title || "New message",
-      body,
+      title: title || "Coach",
+      body: body || "Sent a message",
       action: { type: "coaching_chat", coachId, chatKind },
     };
   }

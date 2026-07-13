@@ -39,6 +39,7 @@ import {
   type ShareTemplateId,
 } from "../../lib/workoutShareTemplates";
 import { useDeviceInsets } from "../../lib/appInsets";
+import { pickShareCardPhoto } from "../../lib/pickShareCardPhoto";
 import type { ActiveExercisePreview } from "../../types";
 import {
   createEmptyShareCustomization,
@@ -59,6 +60,8 @@ export interface ShareCustomizerSelection {
   visibleFields: ShareFieldId[];
   highlightedSetId: string | null;
   backgroundColor: string;
+  backgroundImageUri: string | null;
+  overlayImageUri: string | null;
   customization: ShareCardCustomization;
 }
 
@@ -101,6 +104,8 @@ export function ShareCustomizerModal({
 
   const [activeIndex, setActiveIndex] = useState(0);
   const [backgroundIndex, setBackgroundIndex] = useState(0);
+  const [backgroundImageUri, setBackgroundImageUri] = useState<string | null>(null);
+  const [overlayImageUri, setOverlayImageUri] = useState<string | null>(null);
   const [highlightedSetId, setHighlightedSetId] = useState<string | null>(null);
   const [fieldConfigByTemplate, setFieldConfigByTemplate] = useState<
     Partial<Record<ShareTemplateId, ShareFieldId[]>>
@@ -143,6 +148,8 @@ export function ShareCustomizerModal({
     setHighlightedSetId(defaultHighlightSetId);
     setActiveIndex(0);
     setBackgroundIndex(0);
+    setBackgroundImageUri(null);
+    setOverlayImageUri(null);
     setEditorVisible(false);
     setLocalSharing(false);
     carouselRef.current?.scrollToOffset({ animated: false, offset: 0 });
@@ -154,10 +161,56 @@ export function ShareCustomizerModal({
       visibleFields: fieldConfigByTemplate[templateId] ?? getDefaultVisibleFields(templateId),
       highlightedSetId,
       backgroundColor,
+      backgroundImageUri,
+      overlayImageUri,
       customization: customizationByTemplate[templateId] ?? createEmptyShareCustomization(),
     }),
-    [backgroundColor, customizationByTemplate, fieldConfigByTemplate, highlightedSetId],
+    [
+      backgroundColor,
+      backgroundImageUri,
+      customizationByTemplate,
+      fieldConfigByTemplate,
+      highlightedSetId,
+      overlayImageUri,
+    ],
   );
+
+  const hasPhoto = Boolean(backgroundImageUri || overlayImageUri);
+
+  const handlePickPhoto = async (options?: {
+    preferredTarget?: "background" | "overlay";
+    preferredSource?: "camera" | "library";
+  }) => {
+    if (isLocked) {
+      runLockedAction();
+      return;
+    }
+
+    const result = await pickShareCardPhoto({
+      hasPhoto,
+      preferredTarget: options?.preferredTarget,
+      preferredSource: options?.preferredSource,
+    });
+    if (!result) {
+      return;
+    }
+    if (result.action === "remove") {
+      setBackgroundImageUri(null);
+      setOverlayImageUri(null);
+      return;
+    }
+    if (result.action === "solid") {
+      setBackgroundImageUri(null);
+      setOverlayImageUri(null);
+      setBackgroundIndex((current) => (current + 1) % CARD_BACKGROUNDS.length);
+      return;
+    }
+    if (result.target === "background") {
+      setBackgroundImageUri(result.uri);
+      return;
+    }
+    setOverlayImageUri(result.uri);
+  };
 
   const getCaptureRef = (templateId: ShareTemplateId): RefObject<View | null> => ({
     get current() {
@@ -325,9 +378,11 @@ export function ShareCustomizerModal({
                     >
                       <WorkoutShareCard
                         backgroundColor={backgroundColor}
+                        backgroundImageUri={backgroundImageUri}
                         customization={templateCustomization}
                         exercises={exercises}
                         highlightedSetId={highlightedSetId}
+                        overlayImageUri={overlayImageUri}
                         stats={stats}
                         templateId={item.id}
                         username={username}
@@ -355,6 +410,36 @@ export function ShareCustomizerModal({
                     >
                       <Ionicons color="rgba(255,248,245,0.92)" name="pencil" size={14} />
                     </Pressable>
+
+                    {!hasPhoto && !locked ? (
+                      <Pressable
+                        accessibilityLabel="Add gym photo to share card"
+                        onPress={() => {
+                          void handlePickPhoto();
+                        }}
+                        style={styles.cardPhotoPrompt}
+                      >
+                        <Ionicons color={ORANGE} name="camera" size={18} />
+                        <Text style={styles.cardPhotoPromptTitle}>Add gym photo</Text>
+                        <Text style={styles.cardPhotoPromptBody}>
+                          Background or on the card
+                        </Text>
+                      </Pressable>
+                    ) : null}
+
+                    {hasPhoto && !locked ? (
+                      <Pressable
+                        accessibilityLabel="Change gym photo"
+                        hitSlop={8}
+                        onPress={() => {
+                          void handlePickPhoto();
+                        }}
+                        style={styles.cardPhotoBadge}
+                      >
+                        <Ionicons color="#fff" name="camera" size={12} />
+                        <Text style={styles.cardPhotoBadgeText}>Photo</Text>
+                      </Pressable>
+                    ) : null}
                   </View>
                 </View>
               );
@@ -377,6 +462,51 @@ export function ShareCustomizerModal({
           ))}
         </View>
 
+        <View style={styles.photoActionsRow}>
+          <Pressable
+            accessibilityLabel="Take photo for card background"
+            disabled={busy}
+            onPress={() => {
+              void handlePickPhoto({
+                preferredTarget: "background",
+                preferredSource: "camera",
+              });
+            }}
+            style={({ pressed }) => [
+              styles.photoActionPrimary,
+              pressed && !busy ? styles.photoActionPressed : null,
+              isLocked ? styles.photoActionLocked : null,
+            ]}
+          >
+            <Ionicons color="#fff" name="camera" size={18} />
+            <View style={styles.photoActionCopy}>
+              <Text style={styles.photoActionTitle}>Take photo</Text>
+              <Text style={styles.photoActionSubtitle}>Card background</Text>
+            </View>
+          </Pressable>
+          <Pressable
+            accessibilityLabel="Add photo on card"
+            disabled={busy}
+            onPress={() => {
+              void handlePickPhoto({
+                preferredTarget: "overlay",
+                preferredSource: "camera",
+              });
+            }}
+            style={({ pressed }) => [
+              styles.photoActionSecondary,
+              pressed && !busy ? styles.photoActionPressed : null,
+              isLocked ? styles.photoActionLocked : null,
+            ]}
+          >
+            <Ionicons color={ORANGE} name="image-outline" size={18} />
+            <View style={styles.photoActionCopy}>
+              <Text style={styles.photoActionTitleDark}>On card</Text>
+              <Text style={styles.photoActionSubtitleDark}>Pump pic inset</Text>
+            </View>
+          </Pressable>
+        </View>
+
         <Text style={styles.shareHint}>
           Share workout · Tag <Text style={styles.shareHintAccent}>@fitfo.app</Text>
         </Text>
@@ -385,12 +515,14 @@ export function ShareCustomizerModal({
           <ShareActionButton
             disabled={busy}
             icon="color-palette-outline"
-            label="Background"
+            label="Color"
             onPress={() => {
               if (isLocked) {
                 runLockedAction();
                 return;
               }
+              setBackgroundImageUri(null);
+              setOverlayImageUri(null);
               setBackgroundIndex((current) => (current + 1) % CARD_BACKGROUNDS.length);
             }}
           />
@@ -440,9 +572,11 @@ export function ShareCustomizerModal({
               captureRefs.current[activeTemplateId] = node;
             }}
             backgroundColor={backgroundColor}
+            backgroundImageUri={backgroundImageUri}
             customization={activeCustomization}
             exercises={exercises}
             highlightedSetId={highlightedSetId}
+            overlayImageUri={overlayImageUri}
             stats={stats}
             templateId={activeTemplateId}
             username={username}
@@ -453,10 +587,12 @@ export function ShareCustomizerModal({
 
       <ShareCardEditorModal
         backgroundColor={backgroundColor}
+        backgroundImageUri={backgroundImageUri}
         customization={activeCustomization}
         exercises={exercises}
         onClose={() => setEditorVisible(false)}
         onSave={handleSaveEditor}
+        overlayImageUri={overlayImageUri}
         stats={stats}
         templateId={activeTemplateId}
         username={username}
@@ -554,6 +690,111 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: "rgba(0,0,0,0.42)",
     zIndex: 4,
+  },
+  cardPhotoPrompt: {
+    position: "absolute",
+    left: 14,
+    right: 14,
+    bottom: 16,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: "rgba(255, 111, 34, 0.55)",
+    borderStyle: "dashed",
+    backgroundColor: "rgba(0, 0, 0, 0.58)",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 2,
+    zIndex: 3,
+  },
+  cardPhotoPromptTitle: {
+    fontFamily: F.bold,
+    fontSize: 14,
+    color: TEXT,
+    marginTop: 2,
+  },
+  cardPhotoPromptBody: {
+    fontFamily: F.medium,
+    fontSize: 11,
+    color: "rgba(255,248,245,0.78)",
+    textAlign: "center",
+  },
+  cardPhotoBadge: {
+    position: "absolute",
+    top: 10,
+    left: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: "rgba(255, 111, 34, 0.88)",
+    zIndex: 4,
+  },
+  cardPhotoBadgeText: {
+    fontFamily: F.bold,
+    fontSize: 11,
+    color: "#fff",
+  },
+  photoActionsRow: {
+    flexDirection: "row",
+    gap: 10,
+    paddingHorizontal: 18,
+    marginBottom: 10,
+  },
+  photoActionPrimary: {
+    flex: 1,
+    minHeight: 54,
+    borderRadius: 16,
+    backgroundColor: ORANGE,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 14,
+  },
+  photoActionSecondary: {
+    flex: 1,
+    minHeight: 54,
+    borderRadius: 16,
+    backgroundColor: "#fff",
+    borderWidth: 1.5,
+    borderColor: "rgba(255, 111, 34, 0.45)",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 14,
+  },
+  photoActionCopy: {
+    flex: 1,
+    gap: 1,
+  },
+  photoActionTitle: {
+    fontFamily: F.bold,
+    fontSize: 14,
+    color: "#fff",
+  },
+  photoActionSubtitle: {
+    fontFamily: F.medium,
+    fontSize: 11,
+    color: "rgba(255,255,255,0.86)",
+  },
+  photoActionTitleDark: {
+    fontFamily: F.bold,
+    fontSize: 14,
+    color: "#11151B",
+  },
+  photoActionSubtitleDark: {
+    fontFamily: F.medium,
+    fontSize: 11,
+    color: "#667085",
+  },
+  photoActionPressed: {
+    opacity: 0.88,
+  },
+  photoActionLocked: {
+    opacity: 0.55,
   },
   lockOverlay: {
     ...StyleSheet.absoluteFillObject,

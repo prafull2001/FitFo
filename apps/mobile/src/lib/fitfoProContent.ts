@@ -297,12 +297,12 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
     spotlightIds: ["structure", "progress"],
   },
   workout_score: {
-    title: "See your FitFo Score",
+    title: "See your AI FitFo Score",
     subtitle:
-      "Pro unlocks an algorithmic session score with a breakdown of overload, effort, PRs, and consistency.",
-    highlightTitle: "FitFo Score",
+      "Pro unlocks a personalized, AI-powered session score shaped by your goals, body profile, and training history.",
+    highlightTitle: "AI FitFo Score",
     highlightBody:
-      "Get a history-aware workout score plus a tap-to-explain breakdown after every session.",
+      "Most solid sessions land in the high 70s–80s. Get a tap-to-explain breakdown after every workout.",
     spotlightIds: ["progress", "structure"],
   },
   body_progress: {

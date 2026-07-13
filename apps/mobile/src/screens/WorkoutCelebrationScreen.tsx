@@ -41,7 +41,7 @@ import {
   type WorkoutShareStats,
 } from "../lib/workoutShareStats";
 import { F } from "../lib/fonts";
-import { recomputeFitFoWorkoutScoreForRecord } from "../lib/fitfoWorkoutScore";
+import { resolveFitFoWorkoutScoreFromRecord } from "../lib/fitfoWorkoutScore";
 import { type NextWorkoutOffer } from "../lib/firstWorkoutFlow";
 import { type NextSessionSummary } from "../lib/stats";
 import {
@@ -164,13 +164,14 @@ export function WorkoutCelebrationScreen({
 
   const fitfoScore = useMemo(
     () =>
-      recomputeFitFoWorkoutScoreForRecord(
+      resolveFitFoWorkoutScoreFromRecord(
         workout,
         priorWorkouts,
         liftSnapshots,
         durationSec,
+        profile,
       ),
-    [durationSec, liftSnapshots, priorWorkouts, workout],
+    [durationSec, liftSnapshots, priorWorkouts, profile, workout],
   );
 
   const recoveryPlan = useMemo(

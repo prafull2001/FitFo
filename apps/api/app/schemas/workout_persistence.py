@@ -103,6 +103,45 @@ class CompletedWorkoutResponse(BaseModel):
     updated_at: Optional[str] = None
 
 
+class FitFoWorkoutScoreAthleteContext(BaseModel):
+    goals: List[str] = Field(default_factory=list)
+    weight_lbs: Optional[float] = Field(default=None, gt=0, le=1000)
+    height_inches: Optional[float] = Field(default=None, gt=0, le=120)
+    experience_level: Optional[str] = Field(default=None, max_length=40)
+    days_per_week: Optional[int] = Field(default=None, ge=1, le=7)
+    age: Optional[int] = Field(default=None, ge=13, le=100)
+    sex: Optional[str] = Field(default=None, max_length=40)
+
+
+class FitFoWorkoutScoreRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    exercises: List[Dict[str, Any]] = Field(default_factory=list)
+    duration_sec: float = Field(..., ge=0, le=86_400)
+    workout_type: Optional[str] = Field(default=None, max_length=80)
+    prior_workout_count: int = Field(default=0, ge=0, le=5000)
+    prior_tonnage: Optional[float] = Field(default=None, ge=0)
+    pr_count: int = Field(default=0, ge=0, le=100)
+    athlete: FitFoWorkoutScoreAthleteContext = Field(
+        default_factory=FitFoWorkoutScoreAthleteContext
+    )
+
+
+class FitFoWorkoutScoreBreakdownItem(BaseModel):
+    id: str
+    label: str
+    description: str
+    points: int = Field(..., ge=0, le=100)
+    maxPoints: int = Field(..., ge=0, le=100)
+
+
+class FitFoWorkoutScoreResponse(BaseModel):
+    score: int = Field(..., ge=0, le=100)
+    letter_grade: str
+    breakdown: List[FitFoWorkoutScoreBreakdownItem]
+    disclaimer: str
+    ai_powered: bool = True
+
+
 class WorkoutPostCreateRequest(BaseModel):
     caption: Optional[str] = Field(default=None, max_length=500)
     photo_url: Optional[str] = Field(default=None, max_length=4096)
