@@ -2,19 +2,24 @@ import {
   useEffect,
   useMemo,
   useRef,
-  useState } from "react";
+  useState,
+  type ComponentProps,
+  type MutableRefObject,
+} from "react";
 import {
   Alert,
   Linking,
   Pressable,
   StyleSheet,
   View,
+  type ScrollViewProps,
 } from "react-native";
 import {
   NestableDraggableFlatList,
   NestableScrollContainer,
   type RenderItemParams,
 } from "react-native-draggable-flatlist";
+import { useNestableScrollContainerContext } from "../lib/nestableScrollContext";
 import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -75,6 +80,95 @@ export interface SavedRoutineUpdate {
   metaRight?: string;
   badgeLabel?: string | null;
   workoutPlan?: WorkoutPlan;
+}
+
+/** Re-enable parent scroll if a drag gesture aborts without firing onDragEnd. */
+function NestableOuterScrollRecovery({
+  recoverRef,
+}: {
+  recoverRef: MutableRefObject<(() => void) | null>;
+}) {
+  const context = useNestableScrollContainerContext();
+
+  useEffect(() => {
+    if (!context) {
+      recoverRef.current = null;
+      return;
+    }
+    recoverRef.current = () => {
+      context.setOuterScrollEnabled(true);
+    };
+    context.setOuterScrollEnabled(true);
+    return () => {
+      recoverRef.current = null;
+    };
+  }, [context, recoverRef]);
+
+  return null;
+}
+
+function SavedWorkoutNestableScrollContainer({
+  children,
+  onScrollBeginDrag,
+  onScrollEndDrag,
+  onMomentumScrollEnd,
+  ...props
+}: ScrollViewProps) {
+  const recoverOuterScrollRef = useRef<(() => void) | null>(null);
+
+  const recoverOuterScroll = () => {
+    recoverOuterScrollRef.current?.();
+  };
+
+  return (
+    <NestableScrollContainer
+      {...props}
+      onScrollBeginDrag={(event) => {
+        recoverOuterScroll();
+        dismissActiveInlineEditor();
+        onScrollBeginDrag?.(event);
+      }}
+      onScrollEndDrag={(event) => {
+        recoverOuterScroll();
+        onScrollEndDrag?.(event);
+      }}
+      onMomentumScrollEnd={(event) => {
+        recoverOuterScroll();
+        onMomentumScrollEnd?.(event);
+      }}
+      onTouchEnd={recoverOuterScroll}
+    >
+      <NestableOuterScrollRecovery recoverRef={recoverOuterScrollRef} />
+      {children}
+    </NestableScrollContainer>
+  );
+}
+
+function SavedWorkoutDraggableExerciseList({
+  onDragBegin,
+  onDragEnd,
+  ...props
+}: ComponentProps<typeof NestableDraggableFlatList<WorkoutExercise>>) {
+  const context = useNestableScrollContainerContext();
+
+  const recoverOuterScroll = () => {
+    context?.setOuterScrollEnabled(true);
+  };
+
+  return (
+    <NestableDraggableFlatList
+      {...props}
+      scrollEnabled={false}
+      simultaneousHandlers={context?.scrollableRef}
+      onDragBegin={(index) => {
+        onDragBegin?.(index);
+      }}
+      onDragEnd={(params) => {
+        recoverOuterScroll();
+        onDragEnd?.(params);
+      }}
+    />
+  );
 }
 
 interface SavedWorkoutDetailScreenProps {
@@ -571,13 +665,12 @@ export function SavedWorkoutDetailScreen({
 
   return (
     <>
-    <NestableScrollContainer
+    <SavedWorkoutNestableScrollContainer
       style={styles.container}
       contentContainerStyle={[styles.content, { paddingTop: topInset }]}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="interactive"
-      onScrollBeginDrag={dismissActiveInlineEditor}
     >
       <View style={styles.header}>
         <Pressable onPress={onBack} style={styles.backButton}>
@@ -949,8 +1042,8 @@ export function SavedWorkoutDetailScreen({
         </View>
 
         {plan && totalExercises > 0 ? (
-          <View style={styles.exerciseList}>
-            {(plan.blocks || []).map((block, blockIndex) => {
+          canEdit ? (
+            (plan.blocks || []).map((block, blockIndex) => {
               const exercises = block.exercises || [];
               if (exercises.length === 0) {
                 return null;
@@ -974,13 +1067,21 @@ export function SavedWorkoutDetailScreen({
                 });
               };
 
+              const isLastBlock = blockIndex === (plan.blocks?.length ?? 0) - 1;
+
               return (
-                <View
+                <SavedWorkoutDraggableExerciseList
                   key={`${block.name || "block"}-${blockIndex}`}
-                  style={styles.blockCard}
-                >
-                  {block.name ? (
-                    canEdit ? (
+                  data={exercises}
+                  containerStyle={
+                    isLastBlock ? undefined : styles.draggableBlockSpacing
+                  }
+                  keyExtractor={(item, index) =>
+                    `${blockIndex}-${index}-${item.name}`
+                  }
+                  contentContainerStyle={styles.draggableExerciseList}
+                  ListHeaderComponent={
+                    block.name ? (
                       <InlineEditableText
                         value={block.name}
                         onSave={handleSaveBlockName}
@@ -991,37 +1092,26 @@ export function SavedWorkoutDetailScreen({
                         commitOnUnmount
                         hideHint
                       />
-                    ) : (
-                      <Text style={styles.blockName}>{block.name}</Text>
-                    )
-                  ) : null}
-                  {canEdit ? (
-                    <NestableDraggableFlatList
-                      data={exercises}
-                      keyExtractor={(item, index) =>
-                        `${blockIndex}-${index}-${item.name}`
-                      }
-                      scrollEnabled={false}
-                      activationDistance={12}
-                      contentContainerStyle={styles.draggableExerciseList}
-                      onDragBegin={() => dismissActiveInlineEditor()}
-                      onDragEnd={({ data, from, to }) => {
-                        if (from !== to) {
-                          onUpdate?.({
-                            workoutPlan: reorderExercisesInBlock(
-                              plan,
-                              blockIndex,
-                              data,
-                            ),
-                          });
-                        }
-                      }}
-                      renderItem={({
-                        item: exercise,
-                        drag,
-                        getIndex,
-                        isActive,
-                      }: RenderItemParams<WorkoutExercise>) => {
+                    ) : null
+                  }
+                  onDragBegin={() => dismissActiveInlineEditor()}
+                  onDragEnd={({ data, from, to }) => {
+                    if (from !== to) {
+                      onUpdate?.({
+                        workoutPlan: reorderExercisesInBlock(
+                          plan,
+                          blockIndex,
+                          data,
+                        ),
+                      });
+                    }
+                  }}
+                  renderItem={({
+                    item: exercise,
+                    drag,
+                    getIndex,
+                    isActive,
+                  }: RenderItemParams<WorkoutExercise>) => {
                         const exerciseIndex = getIndex() ?? 0;
 
                         const saveExercise = (next: WorkoutExercise) => {
@@ -1160,12 +1250,7 @@ export function SavedWorkoutDetailScreen({
                             ]}
                           >
                             <View style={styles.exerciseHeader}>
-                              <Pressable
-                                onLongPress={drag}
-                                delayLongPress={160}
-                                disabled={isActive}
-                                style={styles.exerciseHeaderMain}
-                              >
+                              <View style={styles.exerciseHeaderMain}>
                                 <ExerciseThumb
                                   exerciseName={exercise.name}
                                   index={exercisesBeforeBlock + exerciseIndex}
@@ -1194,7 +1279,7 @@ export function SavedWorkoutDetailScreen({
                                     styles={styles}
                                   />
                                 </View>
-                              </Pressable>
+                              </View>
                               <View style={styles.exerciseHeaderActions}>
                                 {showSupersetLink ? (
                                   <Pressable
@@ -1224,8 +1309,7 @@ export function SavedWorkoutDetailScreen({
                                 ) : null}
                                 <Pressable
                                   onLongPress={drag}
-                                  onPressIn={drag}
-                                  delayLongPress={120}
+                                  delayLongPress={200}
                                   hitSlop={6}
                                   style={styles.exerciseDragHandle}
                                   accessibilityLabel="Drag to reorder"
@@ -1267,50 +1351,71 @@ export function SavedWorkoutDetailScreen({
                           </View>
                         );
                       }}
-                    />
-                  ) : (
-                    exercises.map((exercise, exerciseIndex) => {
-                      return (
-                        <View
-                          key={`${exercise.name}-${exerciseIndex}`}
-                          style={styles.exerciseCard}
-                        >
-                          <View style={styles.exerciseHeader}>
-                            <ExerciseThumb
-                              exerciseName={exercise.name}
-                              index={exercisesBeforeBlock + exerciseIndex}
-                              size="large"
-                              themeMode={themeMode}
-                            />
-                            <View style={styles.exerciseCopy}>
-                              <Text style={styles.exerciseName}>
-                                {titleCase(exercise.name) || exercise.name}
-                              </Text>
-                              <ExerciseTargetRow
-                                exercise={exercise}
-                                canEdit={canEdit}
-                                themeMode={themeMode}
-                                onSelectMetric={() => {}}
-                                onSaveField={() => () => {}}
-                                styles={styles}
-                              />
-                            </View>
-                          </View>
-                          <CoachNotesCard
+                />
+              );
+            })
+          ) : (
+            <View style={styles.exerciseList}>
+              {(plan.blocks || []).map((block, blockIndex) => {
+              const exercises = block.exercises || [];
+              if (exercises.length === 0) {
+                return null;
+              }
+
+              const exercisesBeforeBlock = (plan.blocks || [])
+                .slice(0, blockIndex)
+                .reduce((count, item) => count + (item.exercises?.length ?? 0), 0);
+
+              return (
+                <View
+                  key={`${block.name || "block"}-${blockIndex}`}
+                  style={styles.blockCard}
+                >
+                  {block.name ? (
+                    <Text style={styles.blockName}>{block.name}</Text>
+                  ) : null}
+                  {exercises.map((exercise, exerciseIndex) => {
+                    return (
+                      <View
+                        key={`${exercise.name}-${exerciseIndex}`}
+                        style={styles.exerciseCard}
+                      >
+                        <View style={styles.exerciseHeader}>
+                          <ExerciseThumb
                             exerciseName={exercise.name}
-                            exerciseNotes={exercise.notes}
-                            targetReps={exercise.reps}
-                            targetDurationSec={exercise.duration_sec}
+                            index={exercisesBeforeBlock + exerciseIndex}
+                            size="large"
                             themeMode={themeMode}
                           />
+                          <View style={styles.exerciseCopy}>
+                            <Text style={styles.exerciseName}>
+                              {titleCase(exercise.name) || exercise.name}
+                            </Text>
+                            <ExerciseTargetRow
+                              exercise={exercise}
+                              canEdit={canEdit}
+                              themeMode={themeMode}
+                              onSelectMetric={() => {}}
+                              onSaveField={() => () => {}}
+                              styles={styles}
+                            />
+                          </View>
                         </View>
-                      );
-                    })
-                  )}
+                        <CoachNotesCard
+                          exerciseName={exercise.name}
+                          exerciseNotes={exercise.notes}
+                          targetReps={exercise.reps}
+                          targetDurationSec={exercise.duration_sec}
+                          themeMode={themeMode}
+                        />
+                      </View>
+                    );
+                  })}
                 </View>
               );
             })}
-          </View>
+            </View>
+          )
         ) : isEmptyEditableDraft ? (
           <Text style={styles.emptyMinimal}>No exercises yet</Text>
         ) : (
@@ -1372,7 +1477,7 @@ export function SavedWorkoutDetailScreen({
         ) : null}
       </View>
 
-    </NestableScrollContainer>
+    </SavedWorkoutNestableScrollContainer>
 
       <ExercisePickerSheet
         visible={isExercisePickerVisible}
@@ -2053,6 +2158,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     draggableExerciseList: {
       gap: 10,
+    },
+    draggableBlockSpacing: {
+      marginBottom: 12,
     },
     blockCard: {
       gap: 10,
