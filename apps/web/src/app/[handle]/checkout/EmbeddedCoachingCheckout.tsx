@@ -6,6 +6,8 @@ import { KeyRound, Loader2 } from "lucide-react";
 import { startCoachingCheckout } from "@/lib/coachingApi";
 import { trackCheckoutStarted } from "@/lib/analytics";
 import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
+import { CaptureReferralParam } from "@/components/coaching/CaptureReferralParam";
+import { readReferralCode } from "@/lib/referralTracking";
 
 function isValidEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
@@ -45,7 +47,10 @@ export function EmbeddedCoachingCheckout({
     setStarting(true);
     setError(null);
     try {
-      const res = await startCoachingCheckout(handle, { email: trimmed });
+      const res = await startCoachingCheckout(handle, {
+        email: trimmed,
+        referralCode: readReferralCode() ?? undefined,
+      });
       setSession({
         clientSecret: res.client_secret,
         publishableKey: res.publishable_key,
@@ -70,6 +75,7 @@ export function EmbeddedCoachingCheckout({
 
   return (
     <div className="min-h-[420px]">
+      <CaptureReferralParam />
       <div className="flex items-start gap-3 rounded-2xl border border-white/8 bg-[#1c1613] p-4">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
           <KeyRound size={18} />

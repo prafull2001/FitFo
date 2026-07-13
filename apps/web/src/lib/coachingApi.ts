@@ -639,12 +639,17 @@ export async function fetchStorefront(handle: string): Promise<CoachStorefront |
 export async function startCheckout(
   offerId: string,
   email?: string,
+  referralCode?: string,
 ): Promise<{ session_id: string; client_secret: string; publishable_key: string }> {
   return request<{ session_id: string; client_secret: string; publishable_key: string }>(
     "/checkout",
     {
       method: "POST",
-      body: { offer_id: offerId, email },
+      body: {
+        offer_id: offerId,
+        email,
+        referral_code: referralCode,
+      },
     },
   );
 }
@@ -656,7 +661,7 @@ export async function startCheckout(
  */
 export async function startCoachingCheckout(
   handle: string,
-  opts?: { email?: string; fitfoUsername?: string },
+  opts?: { email?: string; fitfoUsername?: string; referralCode?: string },
 ): Promise<{ session_id: string; client_secret: string; publishable_key: string }> {
   return request<{ session_id: string; client_secret: string; publishable_key: string }>(
     "/checkout/coaching",
@@ -666,9 +671,61 @@ export async function startCoachingCheckout(
         handle,
         email: opts?.email,
         fitfo_username: opts?.fitfoUsername,
+        referral_code: opts?.referralCode,
       },
     },
   );
+}
+
+// ─── Coaching referral links (trackable promo URLs) ─────────────────────
+
+export interface CoachingReferralStats {
+  signups: number;
+  active_subscribers: number;
+  mrr_cents: number;
+  arr_cents: number;
+  your_cut_cents: number;
+  share_bps: number;
+}
+
+export interface CoachingReferralLink {
+  id: string;
+  code: string;
+  label: string;
+  creator_name: string;
+  creator_email?: string | null;
+  coach_id: string;
+  coach_handle: string;
+  url: string;
+  created_at?: string | null;
+  stats?: CoachingReferralStats;
+}
+
+export interface CoachingReferralDashboard {
+  creator_email: string;
+  share_bps: number;
+  share_percent: number;
+  totals: CoachingReferralStats & { link_count: number };
+  links: CoachingReferralLink[];
+}
+
+export async function createCoachingReferralLink(input: {
+  label: string;
+  creator_name: string;
+  coach_handle: string;
+  creator_email?: string;
+}): Promise<CoachingReferralLink> {
+  return request<CoachingReferralLink>("/referrals/links", {
+    method: "POST",
+    body: input,
+  });
+}
+
+export async function fetchCoachingReferralDashboard(
+  creatorEmail: string,
+): Promise<CoachingReferralDashboard> {
+  const q = new URLSearchParams({ creator_email: creatorEmail.trim().toLowerCase() });
+  return request<CoachingReferralDashboard>(`/referrals/dashboard?${q.toString()}`);
 }
 
 export interface FitfoAccountLookup {

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { fetchStorefront, type CoachStorefront } from "@/lib/coachingApi";
 import { TrackLandingPageOpened } from "@/components/analytics/TrackLandingPageOpened";
+import { CaptureReferralParam } from "@/components/coaching/CaptureReferralParam";
 import { CoachingStickyBuy } from "./CoachingStickyBuy";
 import { PresaleLanding } from "./PresaleLanding";
 import { StorefrontLanding } from "./StorefrontLanding";
@@ -134,6 +135,7 @@ export default async function CoachStorefrontPage({
   if (reserveReady) {
     return (
       <>
+        <CaptureReferralParam />
         <TrackLandingPageOpened
           page="creator_storefront"
           props={{ handle, coach_id: store.coach_id, card_reserve: true }}
@@ -190,6 +192,7 @@ export default async function CoachStorefrontPage({
   if (canBuy) {
     return (
       <>
+        <CaptureReferralParam />
         <TrackLandingPageOpened
           page="creator_storefront"
           props={{ handle, coach_id: store.coach_id, card_reserve: true }}

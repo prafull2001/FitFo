@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy, ExternalLink, Link2 } from "lucide-react";
+import { Check, Copy, ExternalLink, Link2, TrendingUp } from "lucide-react";
+import Link from "next/link";
 
 import { SITE_URL } from "@/lib/siteUrls";
 
@@ -83,6 +84,14 @@ export function CoachShareLink({ handle }: { handle: string }) {
           </a>
         </div>
       </div>
+
+      <Link
+        href="/coaching/referrals"
+        className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-primary transition hover:text-primary-bright"
+      >
+        <TrendingUp size={15} />
+        Create per-post links and track your 70% earnings
+      </Link>
     </section>
   );
 }

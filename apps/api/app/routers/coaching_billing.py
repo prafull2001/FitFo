@@ -29,6 +29,7 @@ router = APIRouter(prefix="/coaching", tags=["coaching-billing"])
 class CheckoutRequest(BaseModel):
     offer_id: str = Field(..., min_length=1)
     email: Optional[str] = Field(default=None, max_length=320)
+    referral_code: Optional[str] = Field(default=None, max_length=24)
 
 
 class CoachingCheckoutRequest(BaseModel):
@@ -44,6 +45,7 @@ class CoachingCheckoutRequest(BaseModel):
     coach_id: Optional[str] = Field(default=None, max_length=64)
     email: Optional[str] = Field(default=None, max_length=320)
     fitfo_username: Optional[str] = Field(default=None, max_length=40)
+    referral_code: Optional[str] = Field(default=None, max_length=24)
 
 
 def _first(result) -> Optional[Dict[str, Any]]:
@@ -268,6 +270,11 @@ def create_checkout(body: CheckoutRequest) -> Dict[str, str]:
                 "coach_id": str(offer["coach_id"]),
                 "offer_id": str(offer["id"]),
                 "offer_type": str(offer["offer_type"]),
+                **(
+                    {"referral_code": body.referral_code.strip().upper()}
+                    if body.referral_code and body.referral_code.strip()
+                    else {}
+                ),
             },
             embedded=True,
         )
@@ -341,6 +348,8 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
         "offer_type": "coaching",
         "buyer_email": cleaned_email,
     }
+    if body.referral_code and body.referral_code.strip():
+        metadata["referral_code"] = body.referral_code.strip().upper()
 
     # Presale "reserve now, charged at launch": when the coach is in presale and
     # has a future launch date, save the card now and let Stripe auto-charge on
