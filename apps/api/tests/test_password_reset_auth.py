@@ -21,7 +21,7 @@ PROFILE = {
 class RequestPasswordResetTests(unittest.TestCase):
     def test_always_returns_ok_for_unknown_email(self) -> None:
         with patch(
-            "app.services.supabase_db.get_profile_by_email",
+            "app.services.profile_login_credentials.resolve_profile_id_for_password_reset",
             return_value=None,
         ):
             res = email_request_password_reset(
@@ -33,7 +33,11 @@ class RequestPasswordResetTests(unittest.TestCase):
     def test_sends_reset_for_existing_account(self) -> None:
         with (
             patch(
-                "app.services.supabase_db.get_profile_by_email",
+                "app.services.profile_login_credentials.resolve_profile_id_for_password_reset",
+                return_value="prof-1",
+            ),
+            patch(
+                "app.services.supabase_db.get_profile_by_id",
                 return_value=PROFILE,
             ),
             patch("app.services.supabase_db.stamp_profile_password_reset") as stamp,

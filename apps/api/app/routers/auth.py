@@ -1049,11 +1049,14 @@ def email_request_password_reset(
         return RequestPasswordResetResponse(ok=True, message=message)
 
     try:
-        profile = supabase_db.get_profile_by_email(clean_email)
-        if profile is None:
+        from app.services import profile_login_credentials
+
+        profile_id = profile_login_credentials.resolve_profile_id_for_password_reset(
+            clean_email
+        )
+        if profile_id is None:
             return RequestPasswordResetResponse(ok=True, message=message)
 
-        profile_id = str(profile["id"])
         supabase_db.stamp_profile_password_reset(profile_id)
         reset_token = jwt_auth.create_password_reset_token(
             subject=profile_id,
@@ -1062,7 +1065,9 @@ def email_request_password_reset(
         athlete_emails.send_password_reset_email(
             to_email=clean_email,
             reset_token=reset_token,
-            full_name=str(profile.get("full_name") or ""),
+            full_name=str(
+                (supabase_db.get_profile_by_id(profile_id) or {}).get("full_name") or ""
+            ),
         )
         return RequestPasswordResetResponse(ok=True, message=message)
     except (

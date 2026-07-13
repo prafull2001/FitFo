@@ -45,6 +45,7 @@ import { isGoogleSignInAvailable } from "../lib/googleAuth";
 import { checkUsernameAvailability, fetchAppCommunityStats } from "../lib/api";
 import { isAppleSignInAvailable } from "../lib/appleAuth";
 import { F } from "../lib/fonts";
+import { FITFO_HELP_EMAILS, openHelpEmail } from "../lib/helpEmail";
 import { useHardwareBackHandler } from "../hooks/useHardwareBackHandler";
 import {
   isValidPhoneNumber,
@@ -719,6 +720,15 @@ export function AuthLandingScreen({
   const showEmailReset = credentialMethod === "email" && emailAuthStep === "reset";
   const hideStandardAuthChrome =
     !(isReviewMode && !isReviewAuthSlide) && (showEmailForgot || showEmailReset);
+
+  const openForgotPassword = useCallback(() => {
+    setCredentialMethod("email");
+    setEmailAuthStep("forgot");
+    setAuthPassword("");
+    setResetPassword("");
+    setResetPasswordConfirm("");
+    onClearPasswordResetToken?.();
+  }, [onClearPasswordResetToken]);
 
   useEffect(() => {
     if (!passwordResetToken) {
@@ -1798,7 +1808,7 @@ export function AuthLandingScreen({
                       onRequestPasswordReset ? (
                         <Pressable
                           accessibilityRole="button"
-                          onPress={() => setEmailAuthStep("forgot")}
+                          onPress={openForgotPassword}
                           style={({ pressed }) => [
                             styles.forgotPasswordBtn,
                             pressed && styles.pressed,
@@ -1834,16 +1844,42 @@ export function AuthLandingScreen({
                       translatePlaceholder={false}
                       value={authPassword}
                     />
+                    {authMode === "login" && onRequestPasswordReset ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={openForgotPassword}
+                        style={({ pressed }) => [
+                          styles.forgotPasswordBtn,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <Text style={styles.forgotPasswordText}>Forgot password?</Text>
+                      </Pressable>
+                    ) : null}
                   </>
                 ) : (
-                  <PhoneNumberField
-                    countryCode={phoneCountryCode}
-                    onChangeText={setPhoneNumber}
-                    onCountryCodeChange={setPhoneCountryCode}
-                    themeMode={themeMode}
-                    value={phoneNumber}
-                    variant="auth"
-                  />
+                  <>
+                    <PhoneNumberField
+                      countryCode={phoneCountryCode}
+                      onChangeText={setPhoneNumber}
+                      onCountryCodeChange={setPhoneCountryCode}
+                      themeMode={themeMode}
+                      value={phoneNumber}
+                      variant="auth"
+                    />
+                    {authMode === "login" && onRequestPasswordReset ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={openForgotPassword}
+                        style={({ pressed }) => [
+                          styles.forgotPasswordBtn,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <Text style={styles.forgotPasswordText}>Forgot password?</Text>
+                      </Pressable>
+                    ) : null}
+                  </>
                 )}
 
                 {notice ? (
@@ -1920,6 +1956,21 @@ export function AuthLandingScreen({
                     </>
                   )}
                 </Pressable>
+
+                {showEmailForgot ? (
+                  <View style={styles.forgotSupportFooter}>
+                    <Text style={styles.forgotSupportText}>Can&apos;t figure out your email?</Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => openHelpEmail()}
+                      style={({ pressed }) => [pressed && styles.pressed]}
+                    >
+                      <Text translate={false} style={styles.forgotSupportLink}>
+                        Contact support at {FITFO_HELP_EMAILS[0]}
+                      </Text>
+                    </Pressable>
+                  </View>
+                ) : null}
 
                 {!(isReviewMode && !isReviewAuthSlide) &&
                 !hideStandardAuthChrome &&
@@ -5568,6 +5619,27 @@ function createAuthStyles(colors: AuthColors) {
     color: colors.accent,
     fontFamily: F.semiBold,
     fontSize: 13,
+  },
+  forgotSupportFooter: {
+    alignItems: "center",
+    gap: 6,
+    marginTop: 8,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  forgotSupportText: {
+    color: colors.textMuted,
+    fontFamily: F.medium,
+    fontSize: 13,
+    textAlign: "center",
+  },
+  forgotSupportLink: {
+    color: colors.accent,
+    fontFamily: F.semiBold,
+    fontSize: 13,
+    textAlign: "center",
+    textDecorationLine: "underline",
   },
   backToSignInBtn: {
     alignItems: "center",
