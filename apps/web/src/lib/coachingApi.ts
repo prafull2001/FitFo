@@ -680,12 +680,30 @@ export async function startCoachingCheckout(
 // ─── Coaching referral links (trackable promo URLs) ─────────────────────
 
 export interface CoachingReferralStats {
+  clicks: number;
   signups: number;
+  payments: number;
+  payment_volume_cents: number;
   active_subscribers: number;
   mrr_cents: number;
   arr_cents: number;
   your_cut_cents: number;
   share_bps: number;
+}
+
+export interface CoachingReferralFunnel {
+  clicks: number;
+  signups: number;
+  payments: number;
+  click_to_signup_pct: number;
+  signup_to_payment_pct: number;
+}
+
+export interface CoachingReferralTimeseries {
+  days: string[];
+  clicks: number[];
+  payments: number[];
+  revenue_cents: number[];
 }
 
 export interface CoachingReferralLink {
@@ -706,6 +724,8 @@ export interface CoachingReferralDashboard {
   share_bps: number;
   share_percent: number;
   totals: CoachingReferralStats & { link_count: number };
+  funnel: CoachingReferralFunnel;
+  timeseries: CoachingReferralTimeseries;
   links: CoachingReferralLink[];
 }
 

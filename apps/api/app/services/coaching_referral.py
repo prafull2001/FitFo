@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import secrets
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional
 
 from app.services.coaching_db import SupabaseNotConfiguredError, get_coaching_supabase
@@ -14,6 +15,10 @@ COACH_REFERRAL_SHARE_BPS = 7000
 
 # Entitlement statuses that count toward ARR (paying or card-on-file presale).
 _ARR_STATUSES = frozenset({"active", "past_due", "reserved"})
+
+_PAID_TXN_STATUSES = frozenset({"paid", "partially_refunded"})
+
+_TIMESERIES_DAYS = 30
 
 # Human-friendly short codes (no 0/O/1/I).
 _CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -151,6 +156,156 @@ def _link_payload(link: Mapping[str, Any], *, stats: Optional[Dict[str, Any]] = 
     return out
 
 
+def _empty_link_stats() -> Dict[str, Any]:
+    return {
+        "clicks": 0,
+        "signups": 0,
+        "payments": 0,
+        "payment_volume_cents": 0,
+        "active_subscribers": 0,
+        "mrr_cents": 0,
+        "arr_cents": 0,
+        "your_cut_cents": 0,
+        "share_bps": COACH_REFERRAL_SHARE_BPS,
+    }
+
+
+def record_referral_click(
+    *,
+    code: str,
+    coach_handle: Optional[str] = None,
+    referrer: Optional[str] = None,
+) -> bool:
+    """Record a storefront visit with ?ref=<code>. Returns True when stored."""
+    link = find_link_by_code(code)
+    if not link:
+        return False
+
+    clean_handle = (coach_handle or "").strip().lower().lstrip("@") or None
+    clean_referrer = (referrer or "").strip()[:500] or None
+
+    try:
+        supa = get_coaching_supabase()
+        supa.table("coaching_referral_clicks").insert(
+            {
+                "referral_link_id": link["id"],
+                "code": link["code"],
+                "coach_handle": clean_handle,
+                "referrer": clean_referrer,
+            }
+        ).execute()
+        return True
+    except Exception:
+        return False
+
+
+def _day_key(value: Any) -> Optional[str]:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    if text.endswith("Z"):
+        text = f"{text[:-1]}+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return text[:10] if len(text) >= 10 else None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc).date().isoformat()
+
+
+def _timeseries_days(count: int = _TIMESERIES_DAYS) -> List[str]:
+    today = datetime.now(timezone.utc).date()
+    return [(today - timedelta(days=offset)).isoformat() for offset in range(count - 1, -1, -1)]
+
+
+def _timeseries_for_links(link_ids: List[str]) -> Dict[str, Any]:
+    """Daily clicks, payments, and revenue for the last 30 days."""
+    days = _timeseries_days()
+    if not link_ids:
+        return {
+            "days": days,
+            "clicks": [0] * len(days),
+            "payments": [0] * len(days),
+            "revenue_cents": [0] * len(days),
+        }
+
+    day_index = {day: idx for idx, day in enumerate(days)}
+    since = f"{days[0]}T00:00:00+00:00"
+    clicks = [0] * len(days)
+    payments = [0] * len(days)
+    revenue = [0] * len(days)
+
+    supa = get_coaching_supabase()
+
+    try:
+        click_rows = (
+            supa.table("coaching_referral_clicks")
+            .select("clicked_at")
+            .in_("referral_link_id", link_ids)
+            .gte("clicked_at", since)
+            .execute()
+            .data
+            or []
+        )
+        for row in click_rows:
+            key = _day_key(row.get("clicked_at"))
+            if key and key in day_index:
+                clicks[day_index[key]] += 1
+    except Exception:
+        pass
+
+    entitlements: List[Dict[str, Any]] = []
+    try:
+        entitlements = (
+            supa.table("coaching_entitlements")
+            .select("id, referral_link_id")
+            .in_("referral_link_id", link_ids)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        entitlements = []
+
+    ent_to_link = {
+        str(row["id"]): str(row["referral_link_id"])
+        for row in entitlements
+        if row.get("id") and row.get("referral_link_id")
+    }
+    ent_ids = list(ent_to_link.keys())
+
+    if ent_ids:
+        try:
+            txn_rows = (
+                supa.table("coaching_transactions")
+                .select("entitlement_id, gross_cents, status, created_at")
+                .in_("entitlement_id", ent_ids)
+                .gte("created_at", since)
+                .execute()
+                .data
+                or []
+            )
+            for row in txn_rows:
+                if str(row.get("status") or "") not in _PAID_TXN_STATUSES:
+                    continue
+                key = _day_key(row.get("created_at"))
+                if not key or key not in day_index:
+                    continue
+                idx = day_index[key]
+                payments[idx] += 1
+                revenue[idx] += int(row.get("gross_cents") or 0)
+        except Exception:
+            pass
+
+    return {
+        "days": days,
+        "clicks": clicks,
+        "payments": payments,
+        "revenue_cents": revenue,
+    }
+
+
 def _mrr_cents_for_entitlement(
     ent: Mapping[str, Any],
     *,
@@ -215,26 +370,57 @@ def _stats_for_links(links: List[Mapping[str, Any]]) -> Dict[str, Dict[str, Any]
             pass
 
     txn_prices: Dict[str, int] = {}
+    payment_counts: Dict[str, int] = {lid: 0 for lid in link_ids}
+    payment_volume: Dict[str, int] = {lid: 0 for lid in link_ids}
     if ent_ids:
         try:
             rows = (
                 supa.table("coaching_transactions")
-                .select("entitlement_id, gross_cents, kind")
+                .select("entitlement_id, gross_cents, kind, status")
                 .in_("entitlement_id", ent_ids)
-                .in_("kind", ["subscription_initial", "subscription_renewal"])
-                .order("created_at", desc=True)
                 .execute()
                 .data
                 or []
             )
+            ent_to_link = {
+                str(e["id"]): str(e.get("referral_link_id") or "")
+                for e in entitlements
+                if e.get("id")
+            }
             for row in rows:
                 eid = str(row.get("entitlement_id") or "")
-                if eid and eid not in txn_prices:
-                    gross = int(row.get("gross_cents") or 0)
-                    if gross > 0:
+                lid = ent_to_link.get(eid, "")
+                if not lid or lid not in payment_counts:
+                    continue
+                status = str(row.get("status") or "")
+                if status not in _PAID_TXN_STATUSES:
+                    continue
+                gross = int(row.get("gross_cents") or 0)
+                payment_counts[lid] += 1
+                payment_volume[lid] += gross
+                if eid and eid not in txn_prices and gross > 0:
+                    kind = str(row.get("kind") or "")
+                    if kind in {"subscription_initial", "subscription_renewal", "one_time"}:
                         txn_prices[eid] = gross
         except Exception:
             pass
+
+    click_counts: Dict[str, int] = {lid: 0 for lid in link_ids}
+    try:
+        click_rows = (
+            supa.table("coaching_referral_clicks")
+            .select("referral_link_id")
+            .in_("referral_link_id", link_ids)
+            .execute()
+            .data
+            or []
+        )
+        for row in click_rows:
+            lid = str(row.get("referral_link_id") or "")
+            if lid in click_counts:
+                click_counts[lid] += 1
+    except Exception:
+        pass
 
     coach_defaults: Dict[str, int] = {cid: default_coaching_price_cents() for cid in coach_ids}
     if coach_ids:
@@ -266,16 +452,13 @@ def _stats_for_links(links: List[Mapping[str, Any]]) -> Dict[str, Dict[str, Any]
             pass
 
     stats_by_link: Dict[str, Dict[str, Any]] = {
-        lid: {
-            "signups": 0,
-            "active_subscribers": 0,
-            "mrr_cents": 0,
-            "arr_cents": 0,
-            "your_cut_cents": 0,
-            "share_bps": COACH_REFERRAL_SHARE_BPS,
-        }
-        for lid in link_ids
+        lid: _empty_link_stats() for lid in link_ids
     }
+
+    for lid in link_ids:
+        stats_by_link[lid]["clicks"] = click_counts.get(lid, 0)
+        stats_by_link[lid]["payments"] = payment_counts.get(lid, 0)
+        stats_by_link[lid]["payment_volume_cents"] = payment_volume.get(lid, 0)
 
     for ent in entitlements:
         lid = str(ent.get("referral_link_id") or "")
@@ -334,28 +517,44 @@ def get_referral_dashboard(
         raise ReferralLinkError("creator_email_required")
 
     links = list_referral_links(creator_email=email)
+    link_ids = [str(link["id"]) for link in links]
     totals = {
-        "signups": 0,
-        "active_subscribers": 0,
-        "mrr_cents": 0,
-        "arr_cents": 0,
-        "your_cut_cents": 0,
-        "share_bps": COACH_REFERRAL_SHARE_BPS,
+        **_empty_link_stats(),
         "link_count": len(links),
     }
     for link in links:
         stats = link.get("stats") or {}
+        totals["clicks"] += int(stats.get("clicks") or 0)
         totals["signups"] += int(stats.get("signups") or 0)
+        totals["payments"] += int(stats.get("payments") or 0)
+        totals["payment_volume_cents"] += int(stats.get("payment_volume_cents") or 0)
         totals["active_subscribers"] += int(stats.get("active_subscribers") or 0)
         totals["mrr_cents"] += int(stats.get("mrr_cents") or 0)
         totals["arr_cents"] += int(stats.get("arr_cents") or 0)
         totals["your_cut_cents"] += int(stats.get("your_cut_cents") or 0)
+
+    timeseries = _timeseries_for_links(link_ids)
+    funnel = {
+        "clicks": totals["clicks"],
+        "signups": totals["signups"],
+        "payments": totals["payments"],
+        "click_to_signup_pct": round(
+            (totals["signups"] / totals["clicks"] * 100) if totals["clicks"] else 0.0,
+            1,
+        ),
+        "signup_to_payment_pct": round(
+            (totals["payments"] / totals["signups"] * 100) if totals["signups"] else 0.0,
+            1,
+        ),
+    }
 
     return {
         "creator_email": email,
         "share_bps": COACH_REFERRAL_SHARE_BPS,
         "share_percent": COACH_REFERRAL_SHARE_BPS / 100,
         "totals": totals,
+        "funnel": funnel,
+        "timeseries": timeseries,
         "links": links,
     }
 

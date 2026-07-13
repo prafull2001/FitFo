@@ -37,6 +37,25 @@ export function readReferralCode(): string | null {
 export function captureReferralFromSearch(search: string): string | null {
   const params = new URLSearchParams(search.startsWith("?") ? search : `?${search}`);
   const code = normalizeReferralCode(params.get("ref"));
-  if (code) saveReferralCode(code);
+  if (code) {
+    saveReferralCode(code);
+    recordReferralClick(code);
+  }
   return code;
+}
+
+/** Fire-and-forget click attribution when a buyer lands with ?ref=. */
+export function recordReferralClick(code: string): void {
+  if (typeof window === "undefined") return;
+  const segments = window.location.pathname.split("/").filter(Boolean);
+  const coachHandle = segments[0] || undefined;
+  void fetch("/api/coaching/gateway/referrals/click", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      code,
+      coach_handle: coachHandle,
+      referrer: document.referrer || undefined,
+    }),
+  }).catch(() => undefined);
 }

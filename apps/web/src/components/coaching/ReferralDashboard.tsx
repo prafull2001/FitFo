@@ -20,6 +20,12 @@ import {
   type CoachingReferralDashboard,
   type CoachingReferralLink,
 } from "@/lib/coachingApi";
+import {
+  ReferralArrDonut,
+  ReferralFunnelChart,
+  ReferralLinkPerformanceChart,
+  ReferralTimelineChart,
+} from "./ReferralAnalyticsCharts";
 
 const LOCAL_LINKS_KEY = "fitfo.coaching_referral_link_codes";
 
@@ -127,10 +133,18 @@ function LinkRow({ link }: { link: CoachingReferralLink }) {
           </div>
         </div>
 
-        <div className="grid shrink-0 grid-cols-2 gap-3 sm:grid-cols-4 lg:w-[420px]">
+        <div className="grid shrink-0 grid-cols-2 gap-3 sm:grid-cols-3 lg:w-[520px] lg:grid-cols-6">
+          <div className="rounded-xl bg-surface-muted px-3 py-2.5 text-center">
+            <p className="text-[10px] font-medium uppercase tracking-wide text-text-muted">Clicks</p>
+            <p className="mt-1 text-lg font-semibold tabular-nums">{stats?.clicks ?? 0}</p>
+          </div>
           <div className="rounded-xl bg-surface-muted px-3 py-2.5 text-center">
             <p className="text-[10px] font-medium uppercase tracking-wide text-text-muted">Signups</p>
             <p className="mt-1 text-lg font-semibold tabular-nums">{stats?.signups ?? 0}</p>
+          </div>
+          <div className="rounded-xl bg-surface-muted px-3 py-2.5 text-center">
+            <p className="text-[10px] font-medium uppercase tracking-wide text-text-muted">Payments</p>
+            <p className="mt-1 text-lg font-semibold tabular-nums">{stats?.payments ?? 0}</p>
           </div>
           <div className="rounded-xl bg-surface-muted px-3 py-2.5 text-center">
             <p className="text-[10px] font-medium uppercase tracking-wide text-text-muted">Active</p>
@@ -412,13 +426,24 @@ export function ReferralDashboard({
         <>
           <div className="mb-4 flex items-center gap-2 text-sm font-semibold text-text-primary">
             <DollarSign size={16} className="text-primary" />
-            Your earnings · 70% of ARR
+            Performance overview
           </div>
-          <div className="mb-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+            <StatCard
+              label="Link clicks"
+              value={String(totals.clicks)}
+              sub="Storefront visits with your ?ref="
+              accent={false}
+            />
+            <StatCard
+              label="Payments"
+              value={String(totals.payments)}
+              sub={formatMoney(totals.payment_volume_cents) + " collected"}
+            />
             <StatCard
               label="Your annual cut (70%)"
               value={formatMoney(totals.your_cut_cents)}
-              sub="What these posts are paying you per year"
+              sub="What these posts pay you per year"
               accent
             />
             <StatCard
@@ -429,7 +454,7 @@ export function ReferralDashboard({
             <StatCard
               label="Active subscribers"
               value={String(totals.active_subscribers)}
-              sub={`${totals.signups} total signups across ${totals.link_count} links`}
+              sub={`${totals.signups} signups · ${totals.link_count} links`}
             />
             <StatCard
               label="Monthly recurring"
@@ -437,6 +462,26 @@ export function ReferralDashboard({
               sub="MRR from attributed subscribers"
             />
           </div>
+
+          {dashboard?.funnel && dashboard.timeseries ? (
+            <div className="mb-8 grid gap-4 xl:grid-cols-2">
+              <ReferralFunnelChart
+                clicks={dashboard.funnel.clicks}
+                signups={dashboard.funnel.signups}
+                payments={dashboard.funnel.payments}
+                clickToSignupPct={dashboard.funnel.click_to_signup_pct}
+                signupToPaymentPct={dashboard.funnel.signup_to_payment_pct}
+              />
+              <ReferralTimelineChart series={dashboard.timeseries} />
+            </div>
+          ) : null}
+
+          {dashboard?.links.length ? (
+            <div className="mb-8 grid gap-4 xl:grid-cols-2">
+              <ReferralLinkPerformanceChart links={dashboard.links} />
+              <ReferralArrDonut links={dashboard.links} />
+            </div>
+          ) : null}
 
           <div className="mb-4 flex items-center gap-2 text-sm font-semibold text-text-primary">
             <Users size={16} className="text-primary" />

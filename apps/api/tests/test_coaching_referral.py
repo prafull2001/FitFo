@@ -9,7 +9,7 @@ import pytest
 from app.services import coaching_referral
 
 
-def _mock_supa(*, links=None, coaches=None, entitlements=None, offers=None, txns=None):
+def _mock_supa(*, links=None, coaches=None, entitlements=None, offers=None, txns=None, clicks=None):
     supa = MagicMock()
 
     def table(name):
@@ -20,8 +20,16 @@ def _mock_supa(*, links=None, coaches=None, entitlements=None, offers=None, txns
             t.limit.return_value = t
             t.order.return_value = t
             t.in_.return_value = t
-            t.insert.return_value.execute.return_value.data = links or []
+            t.gte.return_value = t
+            t.insert.return_value = t
+            t.insert.return_value.execute.return_value.data = [{"id": "link-1"}]
             t.execute.return_value.data = links or []
+        elif name == "coaching_referral_clicks":
+            t.select.return_value = t
+            t.in_.return_value = t
+            t.gte.return_value = t
+            t.insert.return_value = t
+            t.execute.return_value.data = clicks or []
         elif name == "coaching_coaches":
             t.select.return_value = t
             t.eq.return_value = t
@@ -43,6 +51,7 @@ def _mock_supa(*, links=None, coaches=None, entitlements=None, offers=None, txns
         elif name == "coaching_transactions":
             t.select.return_value = t
             t.in_.return_value = t
+            t.gte.return_value = t
             t.order.return_value = t
             t.execute.return_value.data = txns or []
         return t
@@ -125,15 +134,92 @@ def test_stats_compute_seventy_percent_arr_cut(mock_supa, _price) -> None:
             },
         ],
         txns=[
-            {"entitlement_id": "ent-1", "gross_cents": 10_000, "kind": "subscription_initial"},
-            {"entitlement_id": "ent-2", "gross_cents": 10_000, "kind": "subscription_initial"},
+            {
+                "entitlement_id": "ent-1",
+                "gross_cents": 10_000,
+                "kind": "subscription_initial",
+                "status": "paid",
+            },
+            {
+                "entitlement_id": "ent-2",
+                "gross_cents": 10_000,
+                "kind": "subscription_initial",
+                "status": "paid",
+            },
         ],
     )
 
     dashboard = coaching_referral.get_referral_dashboard(creator_email="nuno@fitfo.app")
 
-    # 2 subs × $100/mo × 12 = $24k ARR; 70% = $16,800
+    # 2 subs × $100/mo × 12 = $2,400 ARR; 70% = $1,680
     assert dashboard["totals"]["active_subscribers"] == 2
-    assert dashboard["totals"]["arr_cents"] == 2_400_000
-    assert dashboard["totals"]["your_cut_cents"] == 1_680_000
+    assert dashboard["totals"]["arr_cents"] == 240_000
+    assert dashboard["totals"]["your_cut_cents"] == 168_000
+    assert dashboard["totals"]["payments"] == 2
     assert dashboard["share_percent"] == 70.0
+    assert "funnel" in dashboard
+    assert "timeseries" in dashboard
+
+
+@patch("app.services.coaching_referral.get_coaching_supabase")
+def test_record_referral_click_stores_event(mock_supa) -> None:
+    mock_supa.return_value = _mock_supa(
+        links=[
+            {
+                "id": "link-1",
+                "code": "VID12345",
+                "label": "Reel",
+                "creator_name": "Nuno",
+                "creator_email": "nuno@fitfo.app",
+                "coach_id": "coach-1",
+                "coach_handle": "nuno",
+                "created_at": "2026-01-01T00:00:00Z",
+            }
+        ]
+    )
+
+    assert coaching_referral.record_referral_click(code="VID12345", coach_handle="nuno") is True
+
+
+@patch("app.services.coaching_referral.default_coaching_price_cents", return_value=10_000)
+@patch("app.services.coaching_referral.get_coaching_supabase")
+def test_stats_include_clicks_and_payments(mock_supa, _price) -> None:
+    mock_supa.return_value = _mock_supa(
+        links=[
+            {
+                "id": "link-1",
+                "code": "VID12345",
+                "label": "Reel",
+                "creator_name": "Nuno",
+                "creator_email": "nuno@fitfo.app",
+                "coach_id": "coach-1",
+                "coach_handle": "nuno",
+                "created_at": "2026-01-01T00:00:00Z",
+            }
+        ],
+        clicks=[{"referral_link_id": "link-1"}, {"referral_link_id": "link-1"}],
+        entitlements=[
+            {
+                "id": "ent-1",
+                "referral_link_id": "link-1",
+                "status": "active",
+                "offer_id": None,
+                "coach_id": "coach-1",
+            }
+        ],
+        txns=[
+            {
+                "entitlement_id": "ent-1",
+                "gross_cents": 12_000,
+                "kind": "subscription_initial",
+                "status": "paid",
+                "created_at": "2026-07-01T00:00:00Z",
+            }
+        ],
+    )
+
+    dashboard = coaching_referral.get_referral_dashboard(creator_email="nuno@fitfo.app")
+    stats = dashboard["links"][0]["stats"]
+    assert stats["clicks"] == 2
+    assert stats["payments"] == 1
+    assert stats["payment_volume_cents"] == 12_000

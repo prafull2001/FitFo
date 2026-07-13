@@ -33,11 +33,19 @@ class ReferralLinkResponse(BaseModel):
     stats: Optional[Dict[str, Any]] = None
 
 
+class ReferralClickRequest(BaseModel):
+    code: str = Field(..., min_length=4, max_length=24)
+    coach_handle: Optional[str] = Field(default=None, max_length=64)
+    referrer: Optional[str] = Field(default=None, max_length=500)
+
+
 class ReferralDashboardResponse(BaseModel):
     creator_email: str
     share_bps: int
     share_percent: float
     totals: Dict[str, Any]
+    funnel: Dict[str, Any]
+    timeseries: Dict[str, Any]
     links: List[Dict[str, Any]]
 
 
@@ -86,6 +94,20 @@ def list_referral_links(
         )
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/referrals/click")
+def record_referral_click(body: ReferralClickRequest) -> Dict[str, Any]:
+    """Record a storefront visit with ?ref=<code> (idempotent per page load)."""
+    try:
+        recorded = coaching_referral.record_referral_click(
+            code=body.code,
+            coach_handle=body.coach_handle,
+            referrer=body.referrer,
+        )
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"ok": recorded}
 
 
 @router.get("/referrals/dashboard", response_model=ReferralDashboardResponse)
