@@ -110,7 +110,6 @@ import WorkoutOverviewSheet from "../components/workout/WorkoutOverviewSheet";
 import WorkoutSwapSheet from "../components/workout/WorkoutSwapSheet";
 import WorkoutFinishModal from "../components/workout/WorkoutFinishModal";
 import { WarmUpCalculatorSheet } from "../components/workout/WarmUpCalculatorSheet";
-import { PlateCalculatorFloatingButton } from "../components/workout/PlateCalculatorFloatingButton";
 import { PlateCalculatorSheet } from "../components/workout/PlateCalculatorSheet";
 import {
   addDislikedExercise,
@@ -1445,6 +1444,12 @@ export function ActiveWorkoutScreen({
                         ? handleToggleCurrentSetWeightUnit
                         : undefined
                     }
+                    onOpenPlateCalculator={
+                      isTop && item.set.targetDurationSec == null
+                        ? handleOpenPlateCalculator
+                        : undefined
+                    }
+                    isPro={isPro}
                     isScanningWeight={isTop && isWeightScanning}
                     lastLiftLabel={
                       resolveLastLiftLabel
@@ -1460,13 +1465,6 @@ export function ActiveWorkoutScreen({
                   />
                 );
               })}
-            {stack.length > 0 && !restState ? (
-              <PlateCalculatorFloatingButton
-                bottomInset={androidBottomInset}
-                isPro={isPro}
-                onPress={handleOpenPlateCalculator}
-              />
-            ) : null}
           </View>
         ) : exercises.length === 0 ? (
           <EmptyWorkoutStartHero onAddExercise={handleBrowseExercises} />

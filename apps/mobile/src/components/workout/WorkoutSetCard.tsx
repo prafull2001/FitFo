@@ -12,7 +12,6 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   GestureDetector,
   Gesture,
-  ScrollView as GHScrollView,
   Pressable as GHPressable,
 } from "react-native-gesture-handler";
 import Animated, {
@@ -28,6 +27,7 @@ import { hasMeaningfulSuggestedNextSet } from "../../lib/suggestedNextSet";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
 import type { SuggestedNextSet } from "../../lib/suggestedNextSet";
+import { PlateCalculatorFloatingButton } from "./PlateCalculatorFloatingButton";
 const C = darkColors;
 const SWIPE_THRESHOLD = 110;
 const CARD_BG = "#1c1815";
@@ -63,6 +63,9 @@ interface WorkoutSetCardProps {
   suggestedNextSet?: SuggestedNextSet | null;
   /** Tap the weight unit label to flip lb ↔ kg for this set only. */
   onToggleWeightUnit?: () => void;
+  /** Opens the plate calculator sheet. */
+  onOpenPlateCalculator?: () => void;
+  isPro?: boolean;
   /**
    * Fallback unit when the set has no explicit `weightUnit` (user settings).
    */
@@ -99,6 +102,8 @@ export default function WorkoutSetCard({
   personalRecordLabel,
   suggestedNextSet,
   onToggleWeightUnit,
+  onOpenPlateCalculator,
+  isPro = false,
   weightUnit = "lb",
 }: WorkoutSetCardProps) {
   const displayWeightUnit: "lb" | "kg" = set.weightUnit ?? weightUnit;
@@ -133,14 +138,13 @@ export default function WorkoutSetCard({
   }, [canCommit]);
 
   const headerTapGesture = Gesture.Native();
-  const scrollGesture = Gesture.Native();
   const panGesture = Gesture.Pan()
     .enabled(isTopCard)
-    // Require a clear horizontal swipe before logging/skipping so vertical
-    // scroll (form cues) and header taps (form guide) aren't stolen.
+    // Require a clear horizontal swipe before logging/skipping so header taps
+    // (form guide) aren't stolen.
     .activeOffsetX([-18, 18])
     .failOffsetY([-14, 14])
-    .simultaneousWithExternalGesture(headerTapGesture, scrollGesture)
+    .simultaneousWithExternalGesture(headerTapGesture)
     .onStart(() => {
       runOnJS(dismissKeyboard)();
     })
@@ -206,6 +210,7 @@ export default function WorkoutSetCard({
   const hasRecommendedNextSet =
     hasMeaningfulSuggestedNextSet(suggestedNextSet) && hasNextSet;
   const prText = getPersonalRecordText(lastLiftLabel, personalRecordLabel);
+  const showInlinePrevious = !(lastLiftLabel || lastSessionLabel);
 
   // Unilateral sets are logged as left/right pairs (Set 1 L, Set 1 R, Set 2 L…).
   // Show the per-side round + a LEFT/RIGHT badge so each limb reads clearly.
@@ -264,15 +269,7 @@ export default function WorkoutSetCard({
             <Text style={styles.logHintText}>LOG</Text>
           </Animated.View>
 
-          <GestureDetector gesture={scrollGesture}>
-          <GHScrollView
-            style={styles.cardScroll}
-            contentContainerStyle={styles.cardScrollContent}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-            bounces={false}
-            nestedScrollEnabled
-          >
+          <View style={styles.cardBody}>
             {/* Header */}
             <View style={styles.header}>
               <View style={styles.headerTopRow}>
@@ -426,9 +423,9 @@ export default function WorkoutSetCard({
                       unit={displayWeightUnit}
                       value={set.loggedWeight}
                       placeholder={suggestedWeightPlaceholder}
-                      previousText={previousWeightText}
+                      previousText={showInlinePrevious ? previousWeightText : undefined}
                       onChangeText={(v) => onWeightChange(v.replace(/[^0-9.]/g, ""))}
-                      flex={1.2}
+                      flex={1}
                       onAccessoryPress={onScanWeight}
                       accessoryAccessibilityLabel="Scan weight from photo"
                       accessoryIcon={isScanningWeight ? "hourglass-outline" : "camera-outline"}
@@ -443,7 +440,7 @@ export default function WorkoutSetCard({
                       unit=""
                       value={set.loggedReps}
                       placeholder={suggestedRepsPlaceholder}
-                      previousText={previousRepsText}
+                      previousText={showInlinePrevious ? previousRepsText : undefined}
                       onChangeText={(v) => onRepsChange(v.replace(/\D/g, ""))}
                       flex={1}
                     />
@@ -454,25 +451,39 @@ export default function WorkoutSetCard({
                 value={set.rir ?? ""}
                 onChangeText={(v) => onRirChange(v.replace(/\D/g, "").slice(0, 2))}
               />
+              <View style={styles.inputsSpacer} />
+              {!isTimed && onOpenPlateCalculator ? (
+                <View style={styles.plateCalcAnchor}>
+                  <PlateCalculatorFloatingButton
+                    compact
+                    embedded
+                    isPro={isPro}
+                    onPress={onOpenPlateCalculator}
+                  />
+                </View>
+              ) : null}
               {formCueLines.length > 0 ? (
                 <FormCueRow lines={formCueLines} onPress={onOpenFormGuide} />
               ) : null}
             </View>
-          </GHScrollView>
-          </GestureDetector>
+          </View>
 
           {/* Bottom buttons */}
           <View style={styles.bottomRow}>
-            {showBackButton ? (
-              <Pressable
-                onPress={handleBackPress}
-                style={styles.backBtn}
+            <Pressable
+              onPress={handleBackPress}
+              disabled={!showBackButton}
+              style={[styles.backBtn, !showBackButton && styles.backBtnDisabled]}
+            >
+              <Text
+                style={[
+                  styles.backBtnText,
+                  !showBackButton && styles.backBtnTextDisabled,
+                ]}
               >
-                <Text style={styles.backBtnText}>
-                  ← Back
-                </Text>
-              </Pressable>
-            ) : null}
+                ← Back
+              </Text>
+            </Pressable>
             <Pressable
               onPress={handleLogPress}
               disabled={!canCommit}
@@ -618,27 +629,29 @@ function BigInput({
             rejectResponderTermination={false}
             selectTextOnFocus
           />
-          {unit ? (
-            onUnitPress ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Switch to ${unit === "kg" ? "pounds" : "kilograms"}`}
-                hitSlop={8}
-                onPress={(event) => {
-                  event.stopPropagation();
-                  onUnitPress();
-                }}
-                style={({ pressed }) => [
-                  styles.bigInputUnitButton,
-                  pressed ? styles.bigInputUnitButtonPressed : null,
-                ]}
-              >
-                <Text style={styles.bigInputUnitTappable}>{unit}</Text>
-              </Pressable>
-            ) : (
-              <Text style={styles.bigInputUnit}>{unit}</Text>
-            )
-          ) : null}
+          <View style={styles.bigInputUnitSlot}>
+            {unit ? (
+              onUnitPress ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Switch to ${unit === "kg" ? "pounds" : "kilograms"}`}
+                  hitSlop={8}
+                  onPress={(event) => {
+                    event.stopPropagation();
+                    onUnitPress();
+                  }}
+                  style={({ pressed }) => [
+                    styles.bigInputUnitTap,
+                    pressed ? styles.bigInputUnitTapPressed : null,
+                  ]}
+                >
+                  <Text style={styles.bigInputUnitTappable}>{unit}</Text>
+                </Pressable>
+              ) : (
+                <Text style={styles.bigInputUnit}>{unit}</Text>
+              )
+            ) : null}
+          </View>
         </View>
         {previousText ? (
           <Text style={styles.bigInputPrevious} numberOfLines={1}>
@@ -742,9 +755,10 @@ function FormCueRow({
   lines: string[];
   onPress?: () => void;
 }) {
+  const cueText = lines.join(" · ");
   return (
     <GHPressable
-      accessibilityLabel={`Form cue: ${lines.join(". ")}`}
+      accessibilityLabel={`Form cue: ${cueText}`}
       accessibilityRole={onPress ? "button" : "text"}
       onPress={onPress}
       style={styles.formCueCard}
@@ -779,15 +793,12 @@ const styles = StyleSheet.create({
     elevation: 10,
     overflow: "hidden",
   },
-  cardScroll: {
+  cardBody: {
     flex: 1,
-  },
-  cardScrollContent: {
-    flexGrow: 1,
+    minHeight: 0,
     paddingHorizontal: 20,
-    paddingTop: 22,
-    paddingBottom: 8,
-    gap: 0,
+    paddingTop: 18,
+    paddingBottom: 4,
   },
   cardBackplate: {
     backgroundColor: "#14110f",
@@ -832,7 +843,7 @@ const styles = StyleSheet.create({
     color: C.success,
   },
   header: {
-    gap: 8,
+    gap: 6,
   },
   headerTopRow: {
     flexDirection: "row",
@@ -878,8 +889,8 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
   setRow: {
-    gap: 10,
-    marginTop: 18,
+    gap: 8,
+    marginTop: 14,
   },
   setRowTop: {
     flexDirection: "row",
@@ -969,7 +980,7 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255,255,255,0.025)",
     borderWidth: 1,
     borderColor: C.borderSoft,
-    marginTop: 16,
+    marginTop: 12,
   },
   lastLiftLeft: {
     flex: 1,
@@ -1008,12 +1019,20 @@ const styles = StyleSheet.create({
     color: C.primaryBright,
   },
   inputsArea: {
-    marginTop: 16,
-    gap: 12,
-    paddingBottom: 4,
+    flex: 1,
+    minHeight: 0,
+    marginTop: 12,
+    gap: 10,
+  },
+  inputsSpacer: {
+    flex: 1,
+    minHeight: 4,
   },
   inputBlock: {
     gap: 6,
+  },
+  plateCalcAnchor: {
+    alignSelf: "flex-start",
   },
   recommendedLabel: {
     fontFamily: F.bold,
@@ -1024,16 +1043,19 @@ const styles = StyleSheet.create({
   },
   inputRow: {
     flexDirection: "row",
+    alignItems: "stretch",
   },
   bigInput: {
     flex: 1,
+    flexDirection: "column",
     paddingHorizontal: 16,
-    paddingTop: 14,
-    paddingBottom: 16,
+    paddingTop: 12,
+    paddingBottom: 14,
     borderRadius: 18,
     backgroundColor: C.surface,
     borderWidth: 1.5,
     borderColor: C.borderSoft,
+    minHeight: 96,
   },
   bigInputFocused: {
     backgroundColor: "rgba(255,111,34,0.06)",
@@ -1062,6 +1084,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     marginBottom: 4,
+    minHeight: 28,
   },
   bigInputAccessory: {
     width: 28,
@@ -1080,9 +1103,11 @@ const styles = StyleSheet.create({
     opacity: 0.45,
   },
   bigInputValueRow: {
+    flex: 1,
     flexDirection: "row",
-    alignItems: "baseline",
-    gap: 6,
+    alignItems: "flex-end",
+    minHeight: 48,
+    gap: 4,
   },
   bigInputValue: {
     flex: 1,
@@ -1092,26 +1117,30 @@ const styles = StyleSheet.create({
     color: C.textPrimary,
     padding: 0,
     lineHeight: 48,
+    minHeight: 48,
+  },
+  bigInputUnitSlot: {
+    width: 34,
+    minHeight: 48,
+    alignItems: "flex-end",
+    justifyContent: "flex-end",
+    paddingBottom: 6,
   },
   bigInputUnit: {
     fontFamily: F.medium,
     fontSize: 13,
     color: C.textMuted,
   },
-  bigInputUnitButton: {
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-    borderRadius: 8,
-    backgroundColor: "rgba(255,111,34,0.12)",
-    borderWidth: 1,
-    borderColor: "rgba(255,111,34,0.28)",
+  bigInputUnitTap: {
+    paddingVertical: 2,
+    paddingHorizontal: 2,
   },
-  bigInputUnitButtonPressed: {
-    opacity: 0.85,
+  bigInputUnitTapPressed: {
+    opacity: 0.75,
   },
   bigInputUnitTappable: {
-    fontFamily: F.bold,
-    fontSize: 13,
+    fontFamily: F.semiBold,
+    fontSize: 14,
     color: C.primary,
     letterSpacing: 0.2,
   },
@@ -1209,7 +1238,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "rgba(255, 130, 56, 0.28)",
     backgroundColor: "rgba(255, 111, 34, 0.08)",
-    marginTop: 2,
   },
   formCueIconWrap: {
     width: 24,
@@ -1254,12 +1282,13 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: 0,
     paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 28,
+    paddingTop: 10,
+    paddingBottom: 20,
     backgroundColor: CARD_BG,
   },
   backBtn: {
     paddingHorizontal: 16,
+    minWidth: 88,
     height: 50,
     borderRadius: 14,
     borderWidth: 1,
