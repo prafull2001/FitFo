@@ -1005,8 +1005,6 @@ function UserDetail({
       <AccountRecoveryPanel
         userId={p.id}
         profile={p}
-        auth={detail.auth}
-        usernameAliases={detail.username_aliases}
         onUpdated={onRecoveryUpdated}
       />
       {intel ? <EngagementIntelPanel intel={intel} /> : null}
