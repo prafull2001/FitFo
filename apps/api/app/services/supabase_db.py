@@ -2770,18 +2770,161 @@ def redeem_creator_code_trial(
 
 
 def get_profile_by_username(username: str) -> Optional[Dict[str, Any]]:
-    supa = get_supabase()
+    """Resolve a @handle to a profile via primary username or an admin alias."""
+    profile_id = resolve_profile_id_by_username_or_alias(username)
+    if not profile_id:
+        return None
+    return get_profile_by_id(profile_id)
+
+
+def resolve_profile_id_by_username_or_alias(username: str) -> Optional[str]:
     clean = username.strip().lower()
+    if not clean:
+        return None
+
+    supa = get_supabase()
     result = (
         supa.table("profiles")
-        .select(PROFILE_SELECT_FIELDS)
+        .select("id")
         .eq("username", clean)
         .limit(1)
         .execute()
     )
+    if result.data:
+        return str(result.data[0]["id"])
+
+    try:
+        alias_rows = (
+            supa.table("profile_username_aliases")
+            .select("profile_id")
+            .eq("alias", clean)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        alias_rows = []
+    if alias_rows:
+        return str(alias_rows[0]["profile_id"])
+    return None
+
+
+def username_handle_is_taken(
+    handle: str,
+    *,
+    exclude_profile_id: Optional[str] = None,
+) -> bool:
+    """True when a handle is already the primary username or an alias."""
+    clean = handle.strip().lower()
+    if not clean:
+        return False
+
+    supa = get_supabase()
+    rows = (
+        supa.table("profiles")
+        .select("id")
+        .eq("username", clean)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if rows:
+        owner = str(rows[0]["id"])
+        if exclude_profile_id is None or owner != exclude_profile_id:
+            return True
+
+    try:
+        alias_rows = (
+            supa.table("profile_username_aliases")
+            .select("profile_id")
+            .eq("alias", clean)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        return False
+    if not alias_rows:
+        return False
+    owner = str(alias_rows[0]["profile_id"])
+    return exclude_profile_id is None or owner != exclude_profile_id
+
+
+def list_profile_username_aliases(profile_id: str) -> List[Dict[str, Any]]:
+    supa = get_supabase()
+    try:
+        rows = (
+            supa.table("profile_username_aliases")
+            .select("id, alias, created_at")
+            .eq("profile_id", profile_id)
+            .order("created_at", desc=False)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        return []
+    return [
+        {
+            "id": str(row["id"]),
+            "alias": row.get("alias"),
+            "created_at": row.get("created_at"),
+        }
+        for row in rows
+    ]
+
+
+def add_profile_username_alias(profile_id: str, *, alias: str) -> Dict[str, Any]:
+    clean = alias.strip().lower()
+    if username_handle_is_taken(clean, exclude_profile_id=profile_id):
+        raise UsernameTakenError("Username is already taken")
+
+    supa = get_supabase()
+    result = (
+        supa.table("profile_username_aliases")
+        .insert({"profile_id": profile_id, "alias": clean})
+        .execute()
+    )
     if not result.data:
-        return None
-    return _attach_profile_onboarding(result.data[0])
+        raise RuntimeError("Failed to create username alias")
+    row = result.data[0]
+    return {
+        "id": str(row["id"]),
+        "alias": row.get("alias"),
+        "created_at": row.get("created_at"),
+    }
+
+
+def remove_profile_username_alias(profile_id: str, alias_id: str) -> None:
+    supa = get_supabase()
+    result = (
+        supa.table("profile_username_aliases")
+        .delete()
+        .eq("id", alias_id)
+        .eq("profile_id", profile_id)
+        .execute()
+    )
+    if not result.data:
+        raise ProfileNotFoundError("Username alias not found")
+
+
+def admin_update_profile_phone(profile_id: str, *, phone: str) -> Dict[str, Any]:
+    """Attach or replace a phone number (admin recovery)."""
+    normalized = normalize_phone_number(phone)
+    if not normalized:
+        raise ValueError("invalid_phone")
+
+    existing = get_profile_by_phone(normalized)
+    if existing is not None and str(existing.get("id")) != profile_id:
+        raise ValueError("phone_in_use")
+
+    updated = attach_phone(profile_id, phone=normalized)
+    if updated is None:
+        raise ProfileNotFoundError(f"Profile {profile_id} not found")
+    return updated
 
 
 def get_profile_onboarding(user_id: str) -> Optional[Dict[str, Any]]:
@@ -3105,7 +3248,7 @@ def create_profile_with_password(
     if not clean_name:
         raise ValueError("Full name is required")
     clean_username = (username or "").strip().lower()
-    if get_profile_by_username(clean_username) is not None:
+    if username_handle_is_taken(clean_username):
         raise UsernameTakenError("Username is already taken")
 
     now = datetime.now(timezone.utc).isoformat()
@@ -3224,11 +3367,15 @@ def authenticate_profile_by_username(
     if not clean_username or not clean_password:
         return None
 
+    profile_id = resolve_profile_id_by_username_or_alias(clean_username)
+    if not profile_id:
+        return None
+
     supa = get_supabase()
     result = (
         supa.table("profiles")
         .select(f"{PROFILE_SELECT_FIELDS}, password_hash")
-        .eq("username", clean_username)
+        .eq("id", profile_id)
         .limit(1)
         .execute()
     )
@@ -3353,8 +3500,7 @@ def update_profile_email(profile_id: str, *, email: str) -> Dict[str, Any]:
 
 def update_profile_username(profile_id: str, *, username: str) -> Dict[str, Any]:
     clean = username.strip().lower()
-    existing = get_profile_by_username(clean)
-    if existing is not None and str(existing.get("id")) != profile_id:
+    if username_handle_is_taken(clean, exclude_profile_id=profile_id):
         raise UsernameTakenError("Username is already taken")
 
     supa = get_supabase()

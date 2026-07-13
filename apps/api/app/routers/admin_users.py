@@ -18,8 +18,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.routers.admin_auth import require_admin_users_access
+from app.services import admin_user_search
 from app.services.cancellation_feedback import dedupe_cancellation_rows
-from app.services import revenuecat_api
+from app.services import jwt_auth, revenuecat_api
+from app.services import supabase_db
 from app.services.supabase_db import get_supabase
 
 logger = logging.getLogger(__name__)
@@ -28,10 +30,10 @@ router = APIRouter(prefix="/admin/users", tags=["admin-users"])
 
 PROFILE_SELECT = (
     "id, full_name, username, instagram_handle, phone, email, "
-    "apple_user_id, avatar_url, free_access_started_at, "
+    "apple_user_id, google_user_id, avatar_url, referral_code, "
     "creator_pass_code, creator_pass_redeemed_at, "
     "creator_code_trial_code, creator_code_trial_expires_at, "
-    "created_at, updated_at"
+    "free_access_started_at, created_at, updated_at"
 )
 
 SortField = Literal[
@@ -111,16 +113,41 @@ _RELATED_IN_CHUNK_SIZE = 200
 def _build_profiles_query(supa: Any, needle: str) -> Any:
     query = supa.table("profiles").select(PROFILE_SELECT)
     if needle:
-        query = query.or_(
-            f"full_name.ilike.%{needle}%,"
-            f"username.ilike.%{needle}%,"
-            f"phone.ilike.%{needle}%,"
-            f"email.ilike.%{needle}%,"
-            f"instagram_handle.ilike.%{needle}%"
-        )
-    # Deterministic order so pagination is stable and the newest accounts
-    # (most likely to have Instagram handles) are never dropped by the cap.
+        query = query.or_(admin_user_search.build_profile_search_or_clause(needle))
     return query.order("created_at", desc=True)
+
+
+def _fetch_search_profiles(supa: Any, needle: str) -> list[dict[str, Any]]:
+    """Fetch every profile related to the query, ranked by relevance."""
+    candidate_ids = admin_user_search.fetch_search_candidate_ids(
+        supa,
+        needle,
+        execute_rows=_execute_rows,
+    )
+    if not candidate_ids:
+        return []
+
+    profiles = _fetch_profiles_by_ids(supa, list(candidate_ids))
+    alias_map = admin_user_search.fetch_alias_map_for_profiles(
+        supa,
+        list(candidate_ids),
+        execute_rows=_execute_rows,
+    )
+    return admin_user_search.sort_profiles_by_relevance(
+        profiles,
+        needle=needle,
+        alias_map=alias_map,
+    )
+
+
+def _count_search_profiles(supa: Any, needle: str) -> int:
+    return len(
+        admin_user_search.fetch_search_candidate_ids(
+            supa,
+            needle,
+            execute_rows=_execute_rows,
+        )
+    )
 
 
 def _fetch_all_profiles(supa: Any, needle: str) -> list[dict[str, Any]]:
@@ -152,13 +179,7 @@ _PROFILE_SORT_COLUMNS: dict[str, str] = {
 
 def _apply_profile_search(query: Any, needle: str) -> Any:
     if needle:
-        query = query.or_(
-            f"full_name.ilike.%{needle}%,"
-            f"username.ilike.%{needle}%,"
-            f"phone.ilike.%{needle}%,"
-            f"email.ilike.%{needle}%,"
-            f"instagram_handle.ilike.%{needle}%"
-        )
+        query = query.or_(admin_user_search.build_profile_search_or_clause(needle))
     return query
 
 
@@ -724,7 +745,37 @@ def list_users(
 ) -> dict[str, Any]:
     supa = get_supabase()
 
-    needle = search.strip().lower()
+    needle = admin_user_search.normalize_admin_user_search(search)
+
+    # Search always uses the token-aware relevance path so multi-word queries
+    # (e.g. "Nathan Encinias") work and results rank best-match first.
+    if needle:
+        try:
+            profiles = _fetch_search_profiles(supa, needle)
+        except Exception as exc:
+            logger.exception("admin users search fetch failed: %s", exc)
+            raise HTTPException(
+                status_code=503,
+                detail="Admin users data source temporarily unavailable. Please retry.",
+            ) from exc
+        if not profiles:
+            return {"users": [], "total": 0, "limit": limit, "offset": offset}
+
+        users = _hydrate_users(supa, profiles)
+        users = _apply_filters(
+            users,
+            subscription_status=subscription_status,
+            has_instagram=has_instagram,
+            has_workouts=has_workouts,
+        )
+        total = len(users)
+        page_users = users[offset : offset + limit]
+        return {
+            "users": page_users,
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+        }
 
     # Fast path: when the request only sorts/filters on `profiles` columns we
     # page at the database level and hydrate just the rows we return. This keeps
@@ -1788,10 +1839,252 @@ def get_user_detail(user_id: str) -> dict[str, Any]:
 
     engagement_intel = _build_user_engagement_intel(supa, user_id, user)
 
+    raw_profile = dict(user.get("profile") or {})
+    username_aliases = supabase_db.list_profile_username_aliases(user_id)
+
     return {
         **user,
+        "profile": _admin_profile_view(raw_profile),
+        "auth": _admin_auth_summary(raw_profile),
+        "username_aliases": username_aliases,
         "recent_workouts": workouts,
         "saved_routines": saved,
         "recent_imports": imports,
         "engagement_intel": engagement_intel,
     }
+
+
+def _admin_profile_view(profile: dict[str, Any]) -> dict[str, Any]:
+    """Strip secrets from a raw profiles row for admin display."""
+    return {k: v for k, v in profile.items() if k != "password_hash"}
+
+
+def _admin_auth_summary(profile: dict[str, Any]) -> dict[str, Any]:
+    email = (profile.get("email") or "").strip()
+    return {
+        "has_password": bool(profile.get("password_hash")),
+        "password_set_at": profile.get("password_set_at"),
+        "password_reset_at": profile.get("password_reset_at"),
+        "has_apple": bool(profile.get("apple_user_id")),
+        "has_google": bool(profile.get("google_user_id")),
+        "has_phone": bool(profile.get("phone")),
+        "has_email": bool(email),
+        "login_methods": _admin_login_methods(profile),
+    }
+
+
+def _admin_login_methods(profile: dict[str, Any]) -> list[str]:
+    methods: list[str] = []
+    if profile.get("phone"):
+        methods.append("phone_otp")
+    if profile.get("apple_user_id"):
+        methods.append("apple")
+    if profile.get("google_user_id"):
+        methods.append("google")
+    if profile.get("password_hash"):
+        if profile.get("username"):
+            methods.append("username_password")
+        email = (profile.get("email") or "").strip()
+        if email and "@" in email:
+            methods.append("email_password")
+    return methods
+
+
+class AdminSetPasswordRequest(BaseModel):
+    password: str = Field(..., min_length=8, max_length=128)
+
+
+class AdminIdentityPatchRequest(BaseModel):
+    email: Optional[str] = Field(default=None, max_length=320)
+    phone: Optional[str] = Field(default=None, max_length=32)
+    username: Optional[str] = Field(default=None, max_length=40)
+
+
+class AdminUsernameAliasRequest(BaseModel):
+    alias: str = Field(..., min_length=3, max_length=20)
+
+
+_USERNAME_RE = re.compile(r"^[a-z0-9](?:[a-z0-9_]{1,18}[a-z0-9])$")
+
+
+def _load_profile_row(user_id: str) -> dict[str, Any]:
+    rows = _execute_rows(
+        get_supabase().table("profiles").select("*").eq("id", user_id).limit(1)
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="User not found")
+    return rows[0]
+
+
+def _admin_recovery_response(profile: dict[str, Any]) -> dict[str, Any]:
+    aliases = supabase_db.list_profile_username_aliases(str(profile["id"]))
+    login_handles = []
+    if profile.get("username"):
+        login_handles.append(str(profile["username"]))
+    login_handles.extend(str(a["alias"]) for a in aliases if a.get("alias"))
+    return {
+        "ok": True,
+        "profile": _admin_profile_view(profile),
+        "auth": _admin_auth_summary(profile),
+        "username_aliases": aliases,
+        "login_handles": login_handles,
+        "login_hint": _admin_login_hint(profile, aliases),
+    }
+
+
+def _admin_login_hint(
+    profile: dict[str, Any],
+    aliases: list[dict[str, Any]],
+) -> str:
+    if not profile.get("password_hash"):
+        return "Set a password first, then share a @username (or alias) + password."
+    handles = []
+    if profile.get("username"):
+        handles.append(f"@{profile['username']}")
+    for row in aliases:
+        if row.get("alias"):
+            handles.append(f"@{row['alias']}")
+    handle_text = " or ".join(handles) if handles else "their @username"
+    if profile.get("email") and "@" in str(profile.get("email")):
+        return f"Log in with {handle_text} + password, or email + password."
+    return f"Log in with {handle_text} + password."
+
+
+@router.post(
+    "/{user_id}/password",
+    dependencies=[Depends(require_admin_users_access)],
+)
+def admin_set_user_password(user_id: str, body: AdminSetPasswordRequest) -> dict[str, Any]:
+    """Set or override an athlete password so support can restore access."""
+    try:
+        supabase_db.set_profile_password(user_id, body.password)
+        profile = _load_profile_row(user_id)
+        return _admin_recovery_response(profile)
+    except supabase_db.ProfileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="User not found") from exc
+    except ValueError as exc:
+        if str(exc) == "password_too_short":
+            raise HTTPException(status_code=422, detail="password_too_short") from exc
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post(
+    "/{user_id}/send-password-reset",
+    dependencies=[Depends(require_admin_users_access)],
+)
+def admin_send_password_reset(user_id: str) -> dict[str, Any]:
+    """Email a password reset link to the athlete's inbox."""
+    from app.services import athlete_emails
+
+    profile = _load_profile_row(user_id)
+    email = (profile.get("email") or "").strip().lower()
+    if not email or "@" not in email or supabase_db.is_placeholder_profile_email(email):
+        raise HTTPException(status_code=422, detail="email_required")
+
+    try:
+        supabase_db.stamp_profile_password_reset(user_id)
+        reset_token = jwt_auth.create_password_reset_token(
+            subject=user_id,
+            email=email,
+        )
+        sent = athlete_emails.send_password_reset_email(
+            to_email=email,
+            reset_token=reset_token,
+            full_name=str(profile.get("full_name") or ""),
+        )
+        if not sent:
+            raise HTTPException(status_code=502, detail="reset_email_failed")
+        return {
+            "ok": True,
+            "email": email,
+            "message": f"Password reset link sent to {email}.",
+        }
+    except jwt_auth.JwtNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.patch(
+    "/{user_id}/identity",
+    dependencies=[Depends(require_admin_users_access)],
+)
+def admin_patch_user_identity(
+    user_id: str,
+    body: AdminIdentityPatchRequest,
+) -> dict[str, Any]:
+    """Update email, phone, or primary username for account recovery."""
+    if body.email is None and body.phone is None and body.username is None:
+        raise HTTPException(status_code=422, detail="no_fields")
+
+    profile = _load_profile_row(user_id)
+    try:
+        if body.email is not None:
+            profile = supabase_db.update_profile_email(user_id, email=body.email)
+        if body.phone is not None:
+            profile = supabase_db.admin_update_profile_phone(user_id, phone=body.phone)
+        if body.username is not None:
+            clean = body.username.strip().lower()
+            if not _USERNAME_RE.fullmatch(clean):
+                raise HTTPException(status_code=422, detail="invalid_username")
+            profile = supabase_db.update_profile_username(user_id, username=clean)
+    except supabase_db.EmailInUseError as exc:
+        raise HTTPException(status_code=409, detail="email_in_use") from exc
+    except supabase_db.UsernameTakenError as exc:
+        raise HTTPException(status_code=409, detail="username_taken") from exc
+    except supabase_db.ProfileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="User not found") from exc
+    except ValueError as exc:
+        code = str(exc)
+        if code in {"invalid_email", "invalid_phone", "phone_in_use"}:
+            raise HTTPException(status_code=422, detail=code) from exc
+        raise HTTPException(status_code=400, detail=code) from exc
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    refreshed = _load_profile_row(user_id)
+    return _admin_recovery_response(refreshed)
+
+
+@router.post(
+    "/{user_id}/username-aliases",
+    dependencies=[Depends(require_admin_users_access)],
+)
+def admin_add_username_alias(
+    user_id: str,
+    body: AdminUsernameAliasRequest,
+) -> dict[str, Any]:
+    """Add a backup @handle that logs into this account with password."""
+    clean = body.alias.strip().lower()
+    if not _USERNAME_RE.fullmatch(clean):
+        raise HTTPException(status_code=422, detail="invalid_username")
+    try:
+        alias = supabase_db.add_profile_username_alias(user_id, alias=clean)
+        profile = _load_profile_row(user_id)
+        return {
+            **_admin_recovery_response(profile),
+            "added_alias": alias,
+        }
+    except supabase_db.UsernameTakenError as exc:
+        raise HTTPException(status_code=409, detail="username_taken") from exc
+    except supabase_db.ProfileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="User not found") from exc
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.delete(
+    "/{user_id}/username-aliases/{alias_id}",
+    dependencies=[Depends(require_admin_users_access)],
+)
+def admin_remove_username_alias(user_id: str, alias_id: str) -> dict[str, Any]:
+    try:
+        supabase_db.remove_profile_username_alias(user_id, alias_id)
+        profile = _load_profile_row(user_id)
+        return _admin_recovery_response(profile)
+    except supabase_db.ProfileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="alias_not_found") from exc
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc

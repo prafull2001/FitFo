@@ -154,16 +154,26 @@ function LinkRow({ link }: { link: CoachingReferralLink }) {
   );
 }
 
-export function ReferralDashboard() {
-  const [email, setEmail] = useState("");
+export function ReferralDashboard({
+  embedded = false,
+  defaultCoachHandle = "",
+  defaultCreatorName = "",
+  defaultCreatorEmail = "",
+}: {
+  embedded?: boolean;
+  defaultCoachHandle?: string;
+  defaultCreatorName?: string;
+  defaultCreatorEmail?: string;
+} = {}) {
+  const [email, setEmail] = useState(defaultCreatorEmail);
   const [dashboard, setDashboard] = useState<CoachingReferralDashboard | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [label, setLabel] = useState("");
-  const [creatorName, setCreatorName] = useState("");
-  const [coachHandle, setCoachHandle] = useState("");
-  const [createEmail, setCreateEmail] = useState("");
+  const [creatorName, setCreatorName] = useState(defaultCreatorName);
+  const [coachHandle, setCoachHandle] = useState(defaultCoachHandle);
+  const [createEmail, setCreateEmail] = useState(defaultCreatorEmail);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [createdLink, setCreatedLink] = useState<CoachingReferralLink | null>(null);
@@ -193,6 +203,16 @@ export function ReferralDashboard() {
   }, []);
 
   useEffect(() => {
+    if (embedded) {
+      setCoachHandle(defaultCoachHandle);
+      setCreatorName(defaultCreatorName);
+      if (defaultCreatorEmail) {
+        setEmail(defaultCreatorEmail);
+        setCreateEmail(defaultCreatorEmail);
+        void loadDashboard(defaultCreatorEmail);
+      }
+      return;
+    }
     try {
       const saved = window.localStorage.getItem("fitfo.coaching_referral_email");
       if (saved) {
@@ -203,7 +223,13 @@ export function ReferralDashboard() {
     } catch {
       /* ignore */
     }
-  }, [loadDashboard]);
+  }, [
+    embedded,
+    defaultCoachHandle,
+    defaultCreatorName,
+    defaultCreatorEmail,
+    loadDashboard,
+  ]);
 
   const exampleEarnings = useMemo(() => {
     const subs = 15;
@@ -243,22 +269,35 @@ export function ReferralDashboard() {
   const totals = dashboard?.totals;
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-10 sm:px-6">
-      <header className="mb-10">
-        <div className="inline-flex items-center gap-2 rounded-full border border-primary/25 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-primary">
-          <TrendingUp size={14} />
-          Coaching referrals
-        </div>
-        <h1 className="mt-4 text-3xl font-bold tracking-tight text-text-primary sm:text-4xl">
+    <div className={embedded ? "w-full" : "mx-auto w-full max-w-5xl px-4 py-10 sm:px-6"}>
+      <header className={embedded ? "mb-6" : "mb-10"}>
+        {!embedded ? (
+          <div className="inline-flex items-center gap-2 rounded-full border border-primary/25 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-primary">
+            <TrendingUp size={14} />
+            Coaching referrals
+          </div>
+        ) : null}
+        <h1
+          className={
+            embedded
+              ? "text-xl font-bold tracking-tight text-text-primary"
+              : "mt-4 text-3xl font-bold tracking-tight text-text-primary sm:text-4xl"
+          }
+        >
           Track what each post earns you
         </h1>
-        <p className="mt-3 max-w-2xl text-base leading-relaxed text-text-muted">
+        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-text-muted">
           Create a link for every video or story you post. When someone joins through it,
           you see the ARR it brought in — and{" "}
           <span className="font-semibold text-text-primary">your 70% cut</span> in real time.
-          Fifteen signups at $100/mo is{" "}
-          <span className="font-semibold text-primary">{formatMoney(exampleEarnings.cut)}/yr</span>{" "}
-          in your pocket.
+          {!embedded ? (
+            <>
+              {" "}
+              Fifteen signups at $100/mo is{" "}
+              <span className="font-semibold text-primary">{formatMoney(exampleEarnings.cut)}/yr</span>{" "}
+              in your pocket.
+            </>
+          ) : null}
         </p>
       </header>
 
@@ -299,7 +338,10 @@ export function ReferralDashboard() {
               onChange={(e) => setCoachHandle(e.target.value)}
               placeholder="jacob"
               required
-              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-sm text-text-primary outline-none focus:border-primary/50"
+              readOnly={embedded && Boolean(defaultCoachHandle)}
+              className={`mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-sm text-text-primary outline-none focus:border-primary/50 ${
+                embedded && defaultCoachHandle ? "opacity-80" : ""
+              }`}
             />
           </label>
           <label className="block sm:col-span-2">
@@ -337,30 +379,34 @@ export function ReferralDashboard() {
         ) : null}
       </section>
 
-      <section className="mb-8 rounded-2xl border border-border-soft bg-surface p-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
-          <label className="block min-w-0 flex-1">
-            <span className="text-xs font-medium text-text-muted">View your dashboard</span>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@email.com"
-              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-sm text-text-primary outline-none focus:border-primary/50"
-            />
-          </label>
-          <button
-            type="button"
-            onClick={() => void loadDashboard(email)}
-            disabled={loading}
-            className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-border-soft px-5 text-sm font-semibold text-text-primary transition hover:border-primary/40 hover:text-primary disabled:opacity-60"
-          >
-            {loading ? <Loader2 size={16} className="animate-spin" /> : <ArrowRight size={16} />}
-            Load earnings
-          </button>
-        </div>
-        {error ? <p className="mt-3 text-sm text-red-400">{error}</p> : null}
-      </section>
+      {!embedded ? (
+        <section className="mb-8 rounded-2xl border border-border-soft bg-surface p-6">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
+            <label className="block min-w-0 flex-1">
+              <span className="text-xs font-medium text-text-muted">View your dashboard</span>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@email.com"
+                className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-sm text-text-primary outline-none focus:border-primary/50"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => void loadDashboard(email)}
+              disabled={loading}
+              className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-border-soft px-5 text-sm font-semibold text-text-primary transition hover:border-primary/40 hover:text-primary disabled:opacity-60"
+            >
+              {loading ? <Loader2 size={16} className="animate-spin" /> : <ArrowRight size={16} />}
+              Load earnings
+            </button>
+          </div>
+          {error ? <p className="mt-3 text-sm text-red-400">{error}</p> : null}
+        </section>
+      ) : error ? (
+        <p className="mb-6 text-sm text-red-400">{error}</p>
+      ) : null}
 
       {totals ? (
         <>

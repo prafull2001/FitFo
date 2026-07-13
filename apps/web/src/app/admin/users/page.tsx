@@ -4,6 +4,11 @@ import Image from "next/image";
 import Link from "next/link";
 
 import { AdminPageHeader, ADMIN_PAGE_MAIN_CLASS } from "@/components/admin/AdminPageHeader";
+import {
+  AccountRecoveryPanel,
+  type AuthSummary,
+  type UsernameAlias,
+} from "@/components/admin/AccountRecoveryPanel";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
@@ -28,6 +33,7 @@ interface Profile {
   phone: string | null;
   email: string | null;
   apple_user_id: string | null;
+  google_user_id?: string | null;
   avatar_url: string | null;
   free_access_started_at: string | null;
   creator_pass_code: string | null;
@@ -105,6 +111,8 @@ interface AdminUser {
 
 interface DetailUser extends AdminUser {
   profile: Profile & Record<string, unknown>;
+  auth?: AuthSummary;
+  username_aliases?: UsernameAlias[];
   subscription_fetch_error?: string | null;
   recent_workouts: {
     id: string;
@@ -601,7 +609,7 @@ export default function AdminUsersPage() {
             <span className="sr-only">Search users</span>
             <input
               type="text"
-              placeholder="Search name, phone, email, username, Instagram..."
+              placeholder="Search name, @username, email, phone, Instagram, user ID, referral code..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="h-11 w-full rounded-lg border border-border bg-surface-muted px-4 text-sm text-text-primary outline-none placeholder:text-text-muted focus:border-primary-bright"
@@ -687,6 +695,7 @@ export default function AdminUsersPage() {
                   detailLoading={isExpanded && detailLoading}
                   onClick={() => handleRowClick(u.profile.id)}
                   onInstagramDmClick={handleInstagramDmClick}
+                  onRecoveryUpdated={() => void fetchDetail(u.profile.id)}
                 />
               );
             })
@@ -842,6 +851,7 @@ function UserRow({
   detailLoading,
   onClick,
   onInstagramDmClick,
+  onRecoveryUpdated,
 }: {
   user: AdminUser;
   status: string;
@@ -854,6 +864,7 @@ function UserRow({
     href: string,
     options?: { stopPropagation?: boolean },
   ) => void;
+  onRecoveryUpdated: () => void;
 }) {
   const p = u.profile;
   const instagram = p.instagram_handle ? `@${p.instagram_handle}` : "-";
@@ -951,6 +962,7 @@ function UserRow({
               <UserDetail
                 detail={detail}
                 onInstagramDmClick={onInstagramDmClick}
+                onRecoveryUpdated={onRecoveryUpdated}
               />
             ) : (
               <p className="text-sm text-red-400">Failed to load user details.</p>
@@ -967,6 +979,7 @@ function UserRow({
 function UserDetail({
   detail,
   onInstagramDmClick,
+  onRecoveryUpdated,
 }: {
   detail: DetailUser;
   onInstagramDmClick: (
@@ -974,6 +987,7 @@ function UserDetail({
     href: string,
     options?: { stopPropagation?: boolean },
   ) => void;
+  onRecoveryUpdated: () => void;
 }) {
   const p = detail.profile;
   const sub = detail.subscription;
@@ -983,6 +997,13 @@ function UserDetail({
 
   return (
     <div className="space-y-3">
+      <AccountRecoveryPanel
+        userId={p.id}
+        profile={p}
+        auth={detail.auth}
+        usernameAliases={detail.username_aliases}
+        onUpdated={onRecoveryUpdated}
+      />
       {intel ? <EngagementIntelPanel intel={intel} /> : null}
       <div className="grid gap-5 lg:grid-cols-4">
       <section className="rounded-lg border border-border bg-surface p-5">
@@ -1000,6 +1021,7 @@ function UserDetail({
             value={p.instagram_handle ? `@${p.instagram_handle}` : null}
           />
           <Field label="Apple ID" value={p.apple_user_id} mono />
+          <Field label="Google ID" value={p.google_user_id ?? null} mono />
           <Field label="Created" value={formatDateTime(p.created_at)} />
           <Field label="Updated" value={formatDateTime(p.updated_at)} />
           {p.creator_pass_code ? (

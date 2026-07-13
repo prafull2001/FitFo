@@ -16,7 +16,13 @@ function prettyHost(): string {
  * storefront URL (fitfo.app/<handle>) with copy-to-clipboard + open, so coaches
  * can drop it straight into their link-in-bio.
  */
-export function CoachShareLink({ handle }: { handle: string }) {
+export function CoachShareLink({
+  handle,
+  onOpenReferrals,
+}: {
+  handle: string;
+  onOpenReferrals?: () => void;
+}) {
   const [copied, setCopied] = useState(false);
 
   const clean = handle.trim().replace(/^@/, "");
@@ -85,13 +91,24 @@ export function CoachShareLink({ handle }: { handle: string }) {
         </div>
       </div>
 
-      <Link
-        href="/coaching/referrals"
-        className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-primary transition hover:text-primary-bright"
-      >
-        <TrendingUp size={15} />
-        Create per-post links and track your 70% earnings
-      </Link>
+      {onOpenReferrals ? (
+        <button
+          type="button"
+          onClick={onOpenReferrals}
+          className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-primary transition hover:text-primary-bright"
+        >
+          <TrendingUp size={15} />
+          Open Referrals — track your 70% earnings per post
+        </button>
+      ) : (
+        <Link
+          href="/coaching/referrals"
+          className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-primary transition hover:text-primary-bright"
+        >
+          <TrendingUp size={15} />
+          Create per-post links and track your 70% earnings
+        </Link>
+      )}
     </section>
   );
 }

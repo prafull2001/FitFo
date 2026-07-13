@@ -26,6 +26,7 @@ import {
   UserRound,
   Users,
   Video,
+  TrendingUp,
   X,
 } from "lucide-react";
 
@@ -113,13 +114,14 @@ import { LaunchCalendarPanel } from "./LaunchCalendarPanel";
 import { CreatorBrainPanel } from "./CreatorBrainPanel";
 import { ProgramsPanel } from "./ProgramsPanel";
 import { CoachShareLink } from "./CoachShareLink";
+import { ReferralDashboard } from "./ReferralDashboard";
 import { AvatarCropper } from "./AvatarCropper";
 import { Field, TagInput, ToggleField, inputCls } from "./coachOnboardingUi";
 import { normalizeImageFile } from "@/lib/normalizeImageFile";
 import { liveChatAuthorLabel } from "@/lib/liveChatDisplay";
 import { LAUNCH_PIPELINE_META } from "@/lib/coaching2on1Launch";
 
-type View = "overview" | "clients" | "programs" | "messages" | "calls" | "brain" | "settings";
+type View = "overview" | "clients" | "programs" | "messages" | "calls" | "brain" | "referrals" | "settings";
 
 const CLIENTS_PAGE_SIZE = 25;
 
@@ -705,6 +707,7 @@ export function CoachDashboard() {
     ...(creatorBrainEnabled
       ? [{ key: "brain" as View, label: "Brain", icon: Brain }]
       : []),
+    { key: "referrals", label: "Referrals", icon: TrendingUp },
     { key: "settings", label: "Profile", icon: UserRound },
   ];
 
@@ -715,6 +718,7 @@ export function CoachDashboard() {
     messages: "Messages",
     calls: "Calls",
     brain: "Brain",
+    referrals: "Referrals",
     settings: "Profile",
   };
 
@@ -1032,10 +1036,18 @@ export function CoachDashboard() {
               <CoachCallsPanel coachId={overview.coach.id} />
             ) : view === "brain" ? (
               <CreatorBrainPanel />
+            ) : view === "referrals" ? (
+              <ReferralDashboard
+                embedded
+                defaultCoachHandle={coachField(coach?.handle)}
+                defaultCreatorName={coachName}
+                defaultCreatorEmail={typeof coach?.email === "string" ? coach.email : ""}
+              />
             ) : (
               <CoachSettingsPanel
                 coach={overview.coach}
                 creator={overview.creator}
+                onOpenReferrals={() => setView("referrals")}
                 onSaved={(updated) =>
                   setOverview((prev) =>
                     prev
@@ -3605,6 +3617,7 @@ type CoachSettingsPanelProps = {
   creator?: LinkedCreatorProfile | null;
   onSaved: (updated: CoachProfile) => void;
   communityCoach?: DuoPanelCoach | null;
+  onOpenReferrals?: () => void;
 };
 
 function applyCreatorFallbacks(
@@ -3636,6 +3649,7 @@ function CoachSettingsPanel({
   creator = null,
   onSaved,
   communityCoach = null,
+  onOpenReferrals,
 }: CoachSettingsPanelProps) {
   const fallbacks = applyCreatorFallbacks(coach, creator);
   const [name, setName] = useState(fallbacks.name);
@@ -3769,7 +3783,10 @@ function CoachSettingsPanel({
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px] xl:items-start">
       <div className="space-y-4">
-        <CoachShareLink handle={coachField(coach.handle)} />
+        <CoachShareLink
+          handle={coachField(coach.handle)}
+          onOpenReferrals={onOpenReferrals}
+        />
 
         {!editing ? (
           <>
