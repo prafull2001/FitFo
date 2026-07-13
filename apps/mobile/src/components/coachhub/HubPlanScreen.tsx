@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Animated, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
@@ -109,6 +109,12 @@ export function HubPlanScreen({
   const [busy, setBusy] = useState<Record<number, boolean>>({});
   const [done, setDone] = useState<Record<number, boolean>>({});
   const [schedulingWeek, setSchedulingWeek] = useState(false);
+  const [infoExercise, setInfoExercise] = useState<{
+    name: string;
+    sets?: string;
+    reps?: string;
+    notes?: string | null;
+  } | null>(null);
 
   const changePending = Boolean(planDelivery?.change_pending);
   const waitingForCoach = isWaitingForCoachDelivery({
@@ -277,22 +283,41 @@ export function HubPlanScreen({
                     </View>
                     {workout.exercises?.length ? (
                       <View style={s.exList}>
-                        {workout.exercises.map((ex, ei) => (
-                          <View key={ei} style={s.exRow}>
-                            <Text style={s.exName}>{ex.name}</Text>
-                            {ex.sets || ex.reps ? (
-                              <Text style={s.exPrescription}>
-                                {ex.sets || "?"} × {ex.reps || "?"}
-                              </Text>
-                            ) : null}
-                            <PlanExerciseNotes
-                              notes={ex.notes}
-                              sets={ex.sets}
-                              reps={ex.reps}
-                              themeMode={themeMode}
-                            />
-                          </View>
-                        ))}
+                        {workout.exercises.map((ex, ei) => {
+                          const hasInfo = Boolean(ex.notes?.trim());
+                          return (
+                            <View key={ei} style={s.exCard}>
+                              <View style={s.exCardText}>
+                                <Text style={s.exName} numberOfLines={1}>
+                                  {ex.name}
+                                </Text>
+                                {ex.sets || ex.reps ? (
+                                  <Text style={s.exPrescription}>
+                                    {ex.sets || "?"} × {ex.reps || "?"}
+                                  </Text>
+                                ) : null}
+                              </View>
+                              {hasInfo ? (
+                                <Pressable
+                                  accessibilityLabel={`How to do ${ex.name}`}
+                                  accessibilityRole="button"
+                                  hitSlop={8}
+                                  onPress={() =>
+                                    setInfoExercise({
+                                      name: ex.name,
+                                      sets: ex.sets,
+                                      reps: ex.reps,
+                                      notes: ex.notes,
+                                    })
+                                  }
+                                  style={s.exInfoBtn}
+                                >
+                                  <Ionicons name="information" size={16} color={c.primary} />
+                                </Pressable>
+                              ) : null}
+                            </View>
+                          );
+                        })}
                       </View>
                     ) : null}
                   </View>
@@ -347,7 +372,73 @@ export function HubPlanScreen({
           </View>
         ) : null}
       </ScrollView>
+
+      <ExerciseInfoModal
+        exercise={infoExercise}
+        onClose={() => setInfoExercise(null)}
+        themeMode={themeMode}
+        styles={s}
+      />
     </View>
+  );
+}
+
+function ExerciseInfoModal({
+  exercise,
+  onClose,
+  themeMode,
+  styles,
+}: {
+  exercise: { name: string; sets?: string; reps?: string; notes?: string | null } | null;
+  onClose: () => void;
+  themeMode: ThemeMode;
+  styles: ReturnType<typeof createStyles>;
+}) {
+  const c = getTheme(themeMode).colors;
+  const anim = useRef(new Animated.Value(0)).current;
+  const visible = Boolean(exercise);
+
+  useEffect(() => {
+    Animated.timing(anim, {
+      toValue: visible ? 1 : 0,
+      duration: visible ? 200 : 140,
+      useNativeDriver: true,
+    }).start();
+  }, [anim, visible]);
+
+  const translateY = anim.interpolate({ inputRange: [0, 1], outputRange: [24, 0] });
+
+  return (
+    <Modal animationType="none" onRequestClose={onClose} transparent visible={visible}>
+      <Pressable onPress={onClose} style={styles.infoBackdrop}>
+        <Animated.View style={{ opacity: anim, width: "100%" }}>
+          <Pressable onPress={(e) => e.stopPropagation()} style={{ width: "100%" }}>
+            <Animated.View style={[styles.infoSheet, { transform: [{ translateY }] }]}>
+              <View style={styles.infoHandle} />
+              <View style={styles.infoHead}>
+                <View style={styles.infoHeadText}>
+                  <Text style={styles.infoTitle}>{exercise?.name}</Text>
+                  {exercise?.sets || exercise?.reps ? (
+                    <Text style={styles.infoPrescription}>
+                      {exercise?.sets || "?"} × {exercise?.reps || "?"}
+                    </Text>
+                  ) : null}
+                </View>
+                <Pressable accessibilityRole="button" hitSlop={10} onPress={onClose} style={styles.infoClose}>
+                  <Ionicons name="close" size={18} color={c.textPrimary} />
+                </Pressable>
+              </View>
+              <PlanExerciseNotes
+                notes={exercise?.notes}
+                sets={exercise?.sets}
+                reps={exercise?.reps}
+                themeMode={themeMode}
+              />
+            </Animated.View>
+          </Pressable>
+        </Animated.View>
+      </Pressable>
+    </Modal>
   );
 }
 
@@ -412,11 +503,64 @@ function createStyles(mode: ThemeMode) {
       justifyContent: "center",
     },
     startBtnText: { fontFamily: F.bold, fontSize: 13, color: mode === "dark" ? "#1a1208" : "#fff" },
-    exList: { gap: 10 },
-    exRow: { gap: 2 },
-    exName: { fontFamily: F.bold, fontSize: 14, color: c.textPrimary },
-    exPrescription: { fontFamily: F.bold, fontSize: 13, color: c.textMuted },
-    exMeta: { fontFamily: F.regular, fontSize: 13, color: c.textMuted },
+    exList: { gap: 8 },
+    exCard: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 10,
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+    },
+    exCardText: { flex: 1, minWidth: 0, gap: 2 },
+    exName: { fontFamily: F.semiBold, fontSize: 14, color: c.textPrimary },
+    exPrescription: { fontFamily: F.medium, fontSize: 12, color: c.textMuted },
+    exInfoBtn: {
+      width: 30,
+      height: 30,
+      borderRadius: 15,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: mode === "dark" ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.10)",
+    },
+    infoBackdrop: {
+      flex: 1,
+      backgroundColor: "rgba(0,0,0,0.5)",
+      justifyContent: "flex-end",
+    },
+    infoSheet: {
+      backgroundColor: c.surface,
+      borderTopLeftRadius: 22,
+      borderTopRightRadius: 22,
+      paddingHorizontal: 20,
+      paddingTop: 10,
+      paddingBottom: 34,
+      gap: 12,
+    },
+    infoHandle: {
+      alignSelf: "center",
+      width: 40,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: c.borderSoft,
+      marginBottom: 4,
+    },
+    infoHead: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 10 },
+    infoHeadText: { flex: 1, minWidth: 0, gap: 2 },
+    infoTitle: { fontFamily: F.bold, fontSize: 18, color: c.textPrimary },
+    infoPrescription: { fontFamily: F.medium, fontSize: 13, color: c.textMuted },
+    infoClose: {
+      width: 32,
+      height: 32,
+      borderRadius: 16,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: c.surfaceMuted,
+    },
     pendingNote: {
       flexDirection: "row",
       alignItems: "center",

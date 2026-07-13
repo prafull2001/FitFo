@@ -128,7 +128,6 @@ function NotificationRow({
         </Text>
         <Text style={styles.time}>{formatRelativeTime(item.createdAt)}</Text>
       </View>
-      <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
     </Pressable>
   );
 }
@@ -307,35 +306,19 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       alignItems: "center",
       gap: 14,
-      borderRadius: theme.radii.medium,
-      backgroundColor: theme.colors.surface,
-      paddingHorizontal: 14,
-      paddingVertical: 14,
-      borderWidth: 1,
-      borderColor:
-        theme.mode === "dark" ? theme.colors.borderSoft : "transparent",
-      ...theme.shadows.softCard,
+      paddingHorizontal: 2,
+      paddingVertical: 12,
     },
-    rowUnread: {
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.07)"
-          : "rgba(255, 111, 34, 0.05)",
-      borderColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.22)"
-          : "rgba(255, 111, 34, 0.18)",
-    },
+    rowUnread: {},
     rowPressed: {
-      opacity: 0.78,
+      opacity: 0.6,
     },
     iconWrap: {
-      width: 42,
-      height: 42,
-      borderRadius: 13,
+      width: 38,
+      height: 38,
+      borderRadius: 19,
       alignItems: "center",
       justifyContent: "center",
-      borderWidth: 1,
       flexShrink: 0,
     },
     copy: {

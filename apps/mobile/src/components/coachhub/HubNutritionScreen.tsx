@@ -20,13 +20,10 @@ import { useCoachTabBarFooterInset } from "../../lib/tabBarLayout";
 import { useAppleHealth } from "../../hooks/useAppleHealth";
 import {
   deleteClientNutritionLog,
-  generateClientMealPlan,
   getClientNutrition,
   logClientNutrition,
   logClientNutritionBatch,
-  logNutritionWater,
   syncNutritionSteps,
-  updateClientNutritionTargets,
 } from "../../lib/api";
 import {
   buildMealFromLogEntry,
@@ -141,10 +138,6 @@ function hasCoachNutritionPlan(
   return (data?.meal_plan?.days?.length ?? 0) > 0;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 function lightTap() {
   hapticLightTap();
 }
@@ -226,9 +219,7 @@ export function HubNutritionScreen({
   const [error, setError] = useState<string | null>(null);
   const [selectedDay, setSelectedDay] = useState("mon");
   const [goalsOpen, setGoalsOpen] = useState(false);
-  const [generating, setGenerating] = useState(false);
   const [loggingOpen, setLoggingOpen] = useState(false);
-  const [waterBusy, setWaterBusy] = useState(false);
   const [viewDate, setViewDate] = useState(todayIso);
   const [recentMeals, setRecentMeals] = useState<ParsedMeal[]>([]);
   const [confirmMeal, setConfirmMeal] = useState<ParsedMeal | null>(null);
@@ -298,76 +289,12 @@ export function HubNutritionScreen({
   const totals = data?.today.totals ?? { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0 };
   const logs = data?.today.logs ?? [];
   const planDays = data?.meal_plan?.days ?? [];
-  const waterOz = num(data?.today.water_oz);
-  const waterTarget = num(targets?.water_oz);
-  const stepsToday =
-    num(data?.today.steps) || (isViewingToday ? num(appleHealth.todaySummary?.steps) : 0);
-  const stepsTarget = num(targets?.steps);
   const groupedLogs = useMemo(() => groupLogsByMeal(logs), [logs]);
 
   const onRefresh = async () => {
     setRefreshing(true);
     await load(viewDate);
     await refreshRecent();
-  };
-
-  const addWater = async (glasses: number) => {
-    setWaterBusy(true);
-    const prev = data;
-    setData((current) => {
-      if (!current) return current;
-      const nextGlasses = Math.max(0, num(current.today.water_glasses) + glasses);
-      return {
-        ...current,
-        today: {
-          ...current.today,
-          water_glasses: nextGlasses,
-          water_oz: nextGlasses * 8,
-        },
-      };
-    });
-    try {
-      const result = await logNutritionWater(accessToken, glasses, { date: viewDate });
-      lightTap();
-      setData((current) =>
-        current
-          ? {
-              ...current,
-              today: {
-                ...current.today,
-                water_glasses: result.water.glasses,
-                water_oz: result.water.oz,
-              },
-            }
-          : current,
-      );
-    } catch {
-      setData(prev);
-    } finally {
-      setWaterBusy(false);
-    }
-  };
-
-  const saveGoals = async (next: NutritionTargets) => {
-    const result = await updateClientNutritionTargets(accessToken, {
-      calories: next.calories ?? undefined,
-      protein_g: next.protein_g ?? undefined,
-      carbs_g: next.carbs_g ?? undefined,
-      fat_g: next.fat_g ?? undefined,
-      water_oz: next.water_oz ?? undefined,
-      steps: next.steps ?? undefined,
-      goal_tier: next.goal_tier ?? undefined,
-      maintenance_calories: next.maintenance_calories ?? undefined,
-    });
-    setData((current) =>
-      current
-        ? {
-            ...current,
-            targets: { ...(current.targets ?? {}), ...(result.targets ?? next) },
-            enabled: true,
-          }
-        : current,
-    );
   };
 
   const applyLoggedMeals = (incoming?: NutritionLogEntry | NutritionLogEntry[]) => {
@@ -499,36 +426,6 @@ export function HubNutritionScreen({
     }
   };
 
-  const generatePlan = async () => {
-    const prevGeneratedAt = data?.meal_plan?.generated_at;
-    setGenerating(true);
-    setError(null);
-    try {
-      const started = await generateClientMealPlan(accessToken);
-      if (started.status === "error") {
-        setError(started.reason || "Could not generate meal plan.");
-        return;
-      }
-      for (let attempt = 0; attempt < 12; attempt += 1) {
-        await sleep(2000);
-        const result = await getClientNutrition(accessToken);
-        setData(result);
-        const nextGeneratedAt = result.meal_plan?.generated_at;
-        if (nextGeneratedAt && nextGeneratedAt !== prevGeneratedAt) {
-          return;
-        }
-        if ((result.meal_plan?.days?.length ?? 0) > 0 && !prevGeneratedAt) {
-          return;
-        }
-      }
-      setError("Meal plan is still generating — pull to refresh in a moment.");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not generate meal plan.");
-    } finally {
-      setGenerating(false);
-    }
-  };
-
   const dayForStrip: NutritionMealPlanDay | null =
     planDays.find((d) => d.day === selectedDay) ?? planDays[0] ?? null;
   const hasNutritionPlan = hasCoachNutritionPlan(planDelivery, data);
@@ -556,7 +453,7 @@ export function HubNutritionScreen({
         contentContainerStyle={[
           s.content,
           embedded ? s.contentEmbedded : null,
-          { paddingBottom: coachFooterInset + 76 },
+          { flexGrow: 1, paddingBottom: coachFooterInset + 76 },
         ]}
         refreshControl={
           <RefreshControl
@@ -569,7 +466,7 @@ export function HubNutritionScreen({
         style={s.scroll}
       >
         <View style={s.pageHeader}>
-          <Text style={s.pageTitle}>Nutrition</Text>
+          <Text style={s.pageTitle}>FitFo Nutrition</Text>
         </View>
 
         {waitingForCoach ? (
@@ -608,6 +505,15 @@ export function HubNutritionScreen({
           </View>
         ) : null}
 
+        {showNutritionTracking && data?.wants_meal_plan && planDays.length === 0 ? (
+          <View style={s.mealPlanPending}>
+            <Ionicons name="restaurant-outline" size={16} color={c.primary} />
+            <Text style={s.mealPlanPendingText} numberOfLines={2}>
+              Your coach is building your meal plan. You'll be notified when it's ready.
+            </Text>
+          </View>
+        ) : null}
+
         {showNutritionTracking && targets ? (
           <NutritionSummaryCard
             caloriesLogged={num(totals.calories)}
@@ -616,27 +522,17 @@ export function HubNutritionScreen({
             carbsTarget={num(targets.carbs_g)}
             fatLogged={num(totals.fat_g)}
             fatTarget={num(targets.fat_g)}
-            healthConnected={appleHealth.status === "connected"}
-            isViewingToday={isViewingToday}
-            onAddWater16={() => void addWater(2)}
-            onAddWater8={() => void addWater(1)}
-            onConnectHealth={() => void appleHealth.connect()}
             onEditGoals={() => setGoalsOpen(true)}
             onNextDay={() => setViewDate((d) => shiftIsoDate(d, 1))}
             onPrevDay={() => setViewDate((d) => shiftIsoDate(d, -1))}
             onToday={() => setViewDate(today)}
             proteinLogged={num(totals.protein_g)}
             proteinTarget={num(targets.protein_g)}
-            stepsTarget={stepsTarget}
-            stepsToday={stepsToday}
             styles={s}
             themeMode={themeMode}
             today={today}
             viewDate={viewDate}
             viewDateLabel={formatViewDateLabel(viewDate, today)}
-            waterBusy={waterBusy}
-            waterLogged={waterOz}
-            waterTarget={waterTarget}
           />
         ) : null}
 
@@ -662,16 +558,23 @@ export function HubNutritionScreen({
         ) : null}
 
         {showNutritionTracking && isViewingToday && logs.length === 0 ? (
-          <View style={s.emptyRow}>
-            <Text style={s.emptyText}>No food logged yet.</Text>
-            <Pressable
-              accessibilityLabel="Copy yesterday meals"
-              accessibilityRole="button"
-              disabled={copyBusy}
-              onPress={() => void copyYesterdayMeals()}
-            >
-              <Text style={s.emptyLink}>{copyBusy ? "Copying…" : "Copy yesterday"}</Text>
-            </Pressable>
+          <View style={[s.emptyRow, { flex: 1, marginBottom: -(coachFooterInset + 76) }]}>
+            <View style={s.emptyHeader}>
+              <Text style={s.emptyTitle}>Today's log</Text>
+              <Pressable
+                accessibilityLabel="Copy yesterday meals"
+                accessibilityRole="button"
+                disabled={copyBusy}
+                onPress={() => void copyYesterdayMeals()}
+                style={({ pressed }) => [s.copyBtn, pressed ? s.copyBtnPressed : null, copyBusy ? s.btnDisabled : null]}
+              >
+                <Ionicons color={c.primary} name="copy-outline" size={14} />
+                <Text style={s.copyBtnText}>{copyBusy ? "Copying…" : "Copy yesterday"}</Text>
+              </Pressable>
+            </View>
+            <View style={s.emptyPlaceholder}>
+              <Text style={s.emptyText}>No food logged yet.</Text>
+            </View>
           </View>
         ) : null}
 
@@ -711,14 +614,6 @@ export function HubNutritionScreen({
               </Pressable>
             ))}
           </View>
-        ) : showNutritionTracking && data?.wants_meal_plan ? (
-          <View style={s.card}>
-            <Text style={s.sectionTitle}>Meal plan</Text>
-            <Text style={s.cardBody}>Generate a week of recipes built around your targets.</Text>
-            <Pressable disabled={generating} onPress={() => void generatePlan()} style={[s.primaryBtn, generating ? s.btnDisabled : null]}>
-              {generating ? <ActivityIndicator color={c.surface} size="small" /> : <Text style={s.primaryBtnText}>Generate meal plan</Text>}
-            </Pressable>
-          </View>
         ) : null}
       </ScrollView>
 
@@ -747,7 +642,6 @@ export function HubNutritionScreen({
 
       <NutritionGoalsSheet
         onClose={() => setGoalsOpen(false)}
-        onSave={saveGoals}
         recommendedTargets={data?.recommended_targets ?? null}
         targets={
           targets ?? {
@@ -885,8 +779,8 @@ function CalorieProgressRing({
   const theme = getTheme(themeMode);
   const progress = macroProgressRatio(caloriesLogged, caloriesTarget);
   const remaining = Math.max(0, caloriesTarget - caloriesLogged);
-  const size = 188;
-  const stroke = 14;
+  const size = 150;
+  const stroke = 9;
   const track = theme.mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.08)";
 
   return (
@@ -931,8 +825,8 @@ function MacroProgressRing({
 }) {
   const theme = getTheme(themeMode);
   const progress = macroProgressRatio(logged, target);
-  const size = 72;
-  const stroke = 7;
+  const size = 56;
+  const stroke = 6;
   const track = theme.mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.08)";
 
   return (
@@ -961,23 +855,13 @@ function NutritionSummaryCard({
   carbsTarget,
   fatLogged,
   fatTarget,
-  waterLogged,
-  waterTarget,
-  stepsToday,
-  stepsTarget,
   viewDate,
   viewDateLabel,
   today,
-  isViewingToday,
   onPrevDay,
   onNextDay,
   onToday,
   onEditGoals,
-  onAddWater8,
-  onAddWater16,
-  waterBusy,
-  onConnectHealth,
-  healthConnected,
   styles,
   themeMode,
 }: {
@@ -989,23 +873,13 @@ function NutritionSummaryCard({
   carbsTarget: number;
   fatLogged: number;
   fatTarget: number;
-  waterLogged: number;
-  waterTarget: number;
-  stepsToday: number;
-  stepsTarget: number;
   viewDate: string;
   viewDateLabel: string;
   today: string;
-  isViewingToday: boolean;
   onPrevDay: () => void;
   onNextDay: () => void;
   onToday: () => void;
   onEditGoals: () => void;
-  onAddWater8: () => void;
-  onAddWater16: () => void;
-  waterBusy: boolean;
-  onConnectHealth: () => void;
-  healthConnected: boolean;
   styles: ReturnType<typeof createStyles>;
   themeMode: ThemeMode;
 }) {
@@ -1023,8 +897,8 @@ function NutritionSummaryCard({
             <Ionicons color={getTheme(themeMode).colors.textMuted} name="chevron-forward" size={16} />
           </Pressable>
         </View>
-        <Pressable accessibilityLabel="Edit nutrition goals" accessibilityRole="button" onPress={onEditGoals} style={styles.editGoalsBtn}>
-          <Ionicons color={getTheme(themeMode).colors.primary} name="options-outline" size={15} />
+        <Pressable accessibilityLabel="View nutrition targets" accessibilityRole="button" onPress={onEditGoals} style={styles.editGoalsBtn}>
+          <Ionicons color={getTheme(themeMode).colors.primary} name="information-circle-outline" size={16} />
         </Pressable>
       </View>
 
@@ -1061,29 +935,6 @@ function NutritionSummaryCard({
           themeMode={themeMode}
         />
       </View>
-
-      {isViewingToday ? (
-        <View style={styles.utilityRow}>
-          <Pressable accessibilityLabel="Add 8 ounces of water" accessibilityRole="button" disabled={waterBusy} onPress={onAddWater8} style={styles.utilityChip}>
-            <Text style={styles.utilityChipText}>+8 oz water</Text>
-          </Pressable>
-          <Pressable accessibilityLabel="Add 16 ounces of water" accessibilityRole="button" disabled={waterBusy} onPress={onAddWater16} style={styles.utilityChip}>
-            <Text style={styles.utilityChipText}>+16 oz</Text>
-          </Pressable>
-          <Text style={styles.utilityMeta}>
-            {waterLogged}/{waterTarget || "—"} oz
-          </Text>
-          <Text style={styles.utilityMeta}>
-            {stepsToday.toLocaleString()}
-            {stepsTarget ? `/${stepsTarget.toLocaleString()}` : ""} steps
-          </Text>
-          {!healthConnected ? (
-            <Pressable accessibilityLabel="Connect Apple Health" accessibilityRole="button" onPress={onConnectHealth}>
-              <Text style={styles.utilityLink}>Health</Text>
-            </Pressable>
-          ) : null}
-        </View>
-      ) : null}
     </View>
   );
 }
@@ -1144,38 +995,68 @@ const createStyles = (mode: ThemeMode) => {
     card: { borderRadius: COACHING_PAGE.cardRadius, padding: COACHING_PAGE.cardPad + 2, gap: 12, borderWidth: 1, borderColor: isDark ? "rgba(255,111,34,0.22)" : "rgba(71,88,240,0.16)", backgroundColor: c.surface, ...theme.shadows.card },
     summaryCard: {
       borderRadius: COACHING_PAGE.cardRadius,
-      padding: COACHING_PAGE.cardPad + 2,
-      gap: 14,
+      padding: COACHING_PAGE.cardPad - 2,
+      gap: 10,
       borderWidth: 1,
       borderColor: c.borderSoft,
       backgroundColor: c.surface,
     },
     summaryTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
-    calorieRingWrap: { alignItems: "center", paddingVertical: 4 },
-    calorieRingBox: { width: 188, height: 188, alignItems: "center", justifyContent: "center" },
+    calorieRingWrap: { alignItems: "center", paddingVertical: 2 },
+    calorieRingBox: { width: 150, height: 150, alignItems: "center", justifyContent: "center" },
     calorieRingCenter: { position: "absolute", alignItems: "center" },
-    calorieRingValue: { fontFamily: F.black, fontSize: 34, lineHeight: 36, color: c.textPrimary, letterSpacing: -1 },
-    calorieRingLabel: { fontFamily: F.semiBold, fontSize: 12, color: c.textMuted, marginTop: 2 },
-    calorieRingMeta: { marginTop: 8, fontFamily: F.medium, fontSize: 13, color: c.textMuted },
-    macroRingRow: { flexDirection: "row", justifyContent: "space-around", paddingHorizontal: 8 },
-    macroRingCell: { alignItems: "center", gap: 6 },
-    macroRingWrap: { width: 72, height: 72, alignItems: "center", justifyContent: "center" },
+    calorieRingValue: { fontFamily: F.semiBold, fontSize: 28, lineHeight: 30, color: c.textPrimary, letterSpacing: -0.5 },
+    calorieRingLabel: { fontFamily: F.medium, fontSize: 11, color: c.textMuted, marginTop: 1 },
+    calorieRingMeta: { marginTop: 6, fontFamily: F.medium, fontSize: 12, color: c.textMuted },
+    macroRingRow: { flexDirection: "row", justifyContent: "space-around", paddingHorizontal: 4 },
+    macroRingCell: { alignItems: "center", gap: 4 },
+    macroRingWrap: { width: 56, height: 56, alignItems: "center", justifyContent: "center" },
     macroRingLetter: {
       position: "absolute",
-      fontFamily: F.bold,
-      fontSize: 13,
+      fontFamily: F.semiBold,
+      fontSize: 12,
       color: c.textSecondary,
     },
-    macroRingValue: { fontFamily: F.bold, fontSize: 13, color: c.textPrimary },
+    macroRingValue: { fontFamily: F.semiBold, fontSize: 12, color: c.textPrimary },
     macroRingTarget: { fontFamily: F.medium, fontSize: 11, color: c.textMuted },
-    utilityRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 2 },
-    utilityChip: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: isDark ? "rgba(96,165,250,0.14)" : "rgba(59,130,246,0.12)" },
-    utilityChipText: { fontFamily: F.bold, fontSize: 11, color: "#60A5FA" },
-    utilityMeta: { fontFamily: F.medium, fontSize: 11, color: c.textMuted },
-    utilityLink: { fontFamily: F.bold, fontSize: 11, color: c.primary },
-    emptyRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 2, paddingVertical: 4 },
-    emptyText: { fontFamily: F.medium, fontSize: 13, color: c.textMuted },
-    emptyLink: { fontFamily: F.bold, fontSize: 13, color: c.primary },
+    emptyRow: {
+      flexDirection: "column",
+      marginHorizontal: -COACHING_PAGE.padH,
+      marginBottom: -(COACHING_PAGE.gap ?? 0),
+      paddingHorizontal: COACHING_PAGE.padH,
+      paddingVertical: 16,
+      backgroundColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.05)",
+      borderTopLeftRadius: 18,
+      borderTopRightRadius: 18,
+      borderBottomLeftRadius: 0,
+      borderBottomRightRadius: 0,
+    },
+    emptyHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+    },
+    emptyTitle: {
+      fontFamily: F.semiBold,
+      fontSize: 15,
+      color: c.textPrimary,
+    },
+    emptyPlaceholder: {
+      alignItems: "center",
+      marginTop: 20,
+    },
+    emptyText: { fontFamily: F.medium, fontSize: 12, color: c.textMuted },
+    copyBtn: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      paddingHorizontal: 14,
+      paddingVertical: 9,
+      borderRadius: 999,
+      backgroundColor: isDark ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.10)",
+    },
+    copyBtnPressed: { opacity: 0.6 },
+    copyBtnText: { fontFamily: F.semiBold, fontSize: 13, color: c.primary },
     dateStrip: { flex: 1, flexDirection: "row", alignItems: "center", gap: 6 },
     dateChevron: {
       width: 32,
@@ -1192,7 +1073,7 @@ const createStyles = (mode: ThemeMode) => {
       borderRadius: 999,
       backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(15,23,42,0.05)",
     },
-    dateChipText: { fontFamily: F.bold, fontSize: 13, color: c.textMuted },
+    dateChipText: { fontFamily: F.semiBold, fontSize: 13, color: c.textMuted },
     dateChipTextActive: { color: c.primary },
     confirmBackdrop: {
       flex: 1,
@@ -1230,6 +1111,24 @@ const createStyles = (mode: ThemeMode) => {
     },
     cardTitle: { fontFamily: F.bold, fontSize: 18, color: c.textPrimary },
     cardBody: { fontFamily: F.medium, fontSize: 13, lineHeight: 18, color: c.textSecondary },
+    mealPlanPending: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: isDark ? "rgba(255,111,34,0.35)" : "rgba(71,88,240,0.25)",
+      backgroundColor: isDark ? "rgba(255,111,34,0.10)" : "rgba(71,88,240,0.07)",
+      paddingHorizontal: 14,
+      paddingVertical: 11,
+    },
+    mealPlanPendingText: {
+      flex: 1,
+      fontFamily: F.medium,
+      fontSize: 13,
+      lineHeight: 17,
+      color: c.textSecondary,
+    },
     errorText: { fontFamily: F.medium, fontSize: 13, color: c.error },
     logSection: { gap: 12, paddingHorizontal: 2 },
     mealGroup: { gap: 0 },

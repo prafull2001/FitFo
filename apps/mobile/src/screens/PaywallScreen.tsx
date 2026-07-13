@@ -53,6 +53,7 @@ import {
   proIntroTrialRenewalExplainer,
   proIntroTrialStickyExplainer,
   proIntroTrialTagline,
+  shouldPresentProIntroTrial,
 } from "../lib/proTrial";
 import { useFullScreenFooterLayout, useScreenTopInset } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
@@ -403,6 +404,11 @@ export function PaywallScreen({
   const annualHasIntroTrial = packageHasIntroTrial(annualPackage);
   const monthlyHasIntroTrial = packageHasIntroTrial(monthlyPackage);
   const anyPackageHasIntroTrial = annualHasIntroTrial || monthlyHasIntroTrial;
+  // Lead with the 3-day trial framing whenever we have a package to sell, even
+  // if the live store offering hasn't surfaced the free intro offer yet.
+  const showTrialFraming =
+    Boolean(selectedPackage) &&
+    shouldPresentProIntroTrial(packageHasIntroTrial(selectedPackage));
 
   const handlePurchase = async () => {
     if (busy) {
@@ -514,7 +520,7 @@ export function PaywallScreen({
       }
       return "Pricing unavailable";
     }
-    if (packageHasIntroTrial(selectedPackage)) {
+    if (showTrialFraming) {
       return proIntroTrialCtaLabel();
     }
     return "Subscribe now";
@@ -524,7 +530,7 @@ export function PaywallScreen({
     if (!selectedPackage) {
       return null;
     }
-    if (packageHasIntroTrial(selectedPackage)) {
+    if (showTrialFraming) {
       if (selectedPlan === "annual") {
         return proIntroTrialStickyExplainer(`${DISPLAY_ANNUAL_PRICE}/year`);
       }
@@ -941,14 +947,14 @@ export function PaywallScreen({
         {selectedPackage ? (
           <View style={styles.trialBlockCompact}>
             <Text style={styles.trialPrimary}>
-              {packageHasIntroTrial(selectedPackage)
+              {showTrialFraming
                 ? proIntroTrialCtaLabel()
                 : selectedPlan === "annual"
                   ? `${DISPLAY_ANNUAL_PRICE}/year`
                   : `${DISPLAY_MONTHLY_PRICE}/month`}
             </Text>
             <Text style={styles.trialSecondary}>
-              {packageHasIntroTrial(selectedPackage)
+              {showTrialFraming
                 ? ctaSubLabel ??
                   `Cancel anytime in ${MANAGE_SUBSCRIPTIONS_PATH} before the trial ends.`
                 : `Billed today through ${BILLED_THROUGH}. Cancel anytime in ${MANAGE_SUBSCRIPTIONS_PATH}.`}

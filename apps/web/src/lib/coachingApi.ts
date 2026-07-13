@@ -888,6 +888,8 @@ export interface CreatorBrain {
     sections_done?: number;
     sections_total?: number;
     recent_snippets?: string[];
+    /** Captions from the batch we're currently scraping (for live display). */
+    scraped_samples?: string[];
   } | null;
   ingestion?: {
     total_ingested?: number;

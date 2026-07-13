@@ -267,6 +267,7 @@ import {
   packageHasIntroTrial,
   REVENUECAT_PRODUCT_IDS,
 } from "./src/lib/revenueCat";
+import { shouldPresentProIntroTrial } from "./src/lib/proTrial";
 import { LiveWorkoutActivity } from "./src/lib/liveWorkoutActivity";
 import { getWorkoutHubFreezeReferenceMs } from "./src/lib/workoutTimer";
 import {
@@ -1165,6 +1166,9 @@ export default function App() {
   const activeSessionFirstSetLoggedRef = useRef(false);
   const activeSessionRef = useRef<ActiveSessionPreview | null>(null);
   const [isAddWorkoutVisible, setIsAddWorkoutVisible] = useState(false);
+  // When the create modal is opened from the Library, every add method saves
+  // the workout to the library instead of starting a live session.
+  const [addWorkoutSaveMode, setAddWorkoutSaveMode] = useState(false);
   const [openManualExercisePicker, setOpenManualExercisePicker] = useState(false);
   const [openFinishOnActiveWorkout, setOpenFinishOnActiveWorkout] = useState(false);
   const [openCalendarSettingsOnMount, setOpenCalendarSettingsOnMount] = useState(false);
@@ -1845,10 +1849,13 @@ export default function App() {
     void AsyncStorage.setItem(trialExplainerStorageKey, "1").catch(() => undefined);
   }, [trialExplainerStorageKey]);
 
-  // The explainer promises a free trial, so it must only appear when the store
-  // offering actually carries a free intro offer. Without one, users go straight
-  // to the paywall and never see trial copy.
-  const [introTrialAvailable, setIntroTrialAvailable] = useState(false);
+  // Lead with the 3-day trial: the explainer + trial-first paywall show whenever
+  // the store offering carries a free intro offer OR we're forcing trial framing
+  // (see FORCE_PRO_INTRO_TRIAL). The real free trial must still be configured as
+  // an introductory offer on the store products for Apple/Google to honor it.
+  const [introTrialAvailable, setIntroTrialAvailable] = useState(
+    shouldPresentProIntroTrial(false),
+  );
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -1856,13 +1863,15 @@ export default function App() {
         const { annualPackage, monthlyPackage } = await getPaywallPackages();
         if (!cancelled) {
           setIntroTrialAvailable(
-            packageHasIntroTrial(annualPackage) ||
-              packageHasIntroTrial(monthlyPackage),
+            shouldPresentProIntroTrial(
+              packageHasIntroTrial(annualPackage) ||
+                packageHasIntroTrial(monthlyPackage),
+            ),
           );
         }
       } catch {
         if (!cancelled) {
-          setIntroTrialAvailable(false);
+          setIntroTrialAvailable(shouldPresentProIntroTrial(false));
         }
       }
     })();
@@ -2469,6 +2478,7 @@ export default function App() {
   const handleCloseAddWorkout = useCallback(() => {
     cancelPendingAddWorkoutCleanup();
     setIsAddWorkoutVisible(false);
+    setAddWorkoutSaveMode(false);
     setSharedIngestUrl(null);
     setIsShareDrivenIngest(false);
     resetImportFlow();
@@ -2482,8 +2492,21 @@ export default function App() {
 
   const handleOpenAddWorkout = useCallback(() => {
     cancelPendingAddWorkoutCleanup();
+    setAddWorkoutSaveMode(false);
     // Dismiss hub quick-access sheets first — RN stacks Modals in tree order,
     // and the library sheet is rendered after AddWorkoutModal.
+    dismissHubQuickAccessSheets();
+    setIsAddWorkoutVisible(true);
+    setSharedIngestUrl(null);
+    setIsShareDrivenIngest(false);
+    resetImportFlow();
+  }, [cancelPendingAddWorkoutCleanup, dismissHubQuickAccessSheets, resetImportFlow]);
+
+  // Library entry point: opens the same create modal but in "save to library"
+  // mode so adding a workout stores it for later instead of starting it live.
+  const handleOpenAddWorkoutToLibrary = useCallback(() => {
+    cancelPendingAddWorkoutCleanup();
+    setAddWorkoutSaveMode(true);
     dismissHubQuickAccessSheets();
     setIsAddWorkoutVisible(true);
     setSharedIngestUrl(null);
@@ -5919,6 +5942,73 @@ export default function App() {
       handleStartSession(preview, "quick_start");
     },
     [currentUser?.id, handleStartSession, scheduleAddWorkoutCleanup],
+  );
+
+  // Library "save" flow variant of the generated-workout action: persists the
+  // generated plan to the library (no live timer), mirroring the voice-draft
+  // save path, then lands the user on the saved tab.
+  const handleSaveGeneratedForLater = useCallback(
+    (workout: GeneratedQuickStartWorkout) => {
+      if (!accessToken) {
+        return;
+      }
+      setSubmitError(null);
+      setIsAddWorkoutVisible(false);
+      scheduleAddWorkoutCleanup();
+
+      void (async () => {
+        try {
+          if (!canSaveMoreWorkouts(savedWorkouts.length, isPro)) {
+            openUpgradePrompt("save_limit");
+            return;
+          }
+
+          await waitForAddWorkoutModalDismissal();
+          const preview = createTodayWorkoutRoutinePreview(workout);
+          const plan = preview.workoutPlan;
+          const exerciseCount = plan
+            ? plan.blocks.reduce(
+                (total, block) => total + block.exercises.length,
+                0,
+              )
+            : 0;
+          const saved = await saveWorkoutForLater(accessToken, {
+            title: (preview.title && preview.title.trim()) || "Workout",
+            description: preview.description || null,
+            meta_left:
+              exerciseCount > 0
+                ? `${exerciseCount} ${exerciseCount === 1 ? "exercise" : "exercises"}`
+                : null,
+            meta_right: null,
+            badge_label: null,
+            workout_plan: plan,
+          });
+          const savedPreview = createSavedRoutinePreviewFromRecord(saved);
+          setSavedWorkouts((current) => {
+            const withoutDuplicate = current.filter(
+              (item) => item.id !== savedPreview.id,
+            );
+            return [savedPreview, ...withoutDuplicate];
+          });
+          setSelectedSavedRoutine(savedPreview);
+          setActiveTab("saved");
+          setIsSavedLibraryVisible(false);
+          setSavedWorkoutsError(null);
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 402) {
+            openUpgradePrompt("save_limit");
+            return;
+          }
+          const message =
+            error instanceof Error
+              ? error.message
+              : "Unable to save that workout right now.";
+          setSavedWorkoutsError(message);
+          Alert.alert("Couldn't save workout", message);
+        }
+      })();
+    },
+    [accessToken, isPro, openUpgradePrompt, savedWorkouts, scheduleAddWorkoutCleanup],
   );
 
   const handleStartQuickStartFromHub = useCallback(
@@ -10399,7 +10489,7 @@ export default function App() {
           historyError={completedWorkoutsError}
           historyIsLoading={completedWorkoutsLoading}
           importedWorkouts={savedWorkouts}
-          onAddWorkout={handleOpenAddWorkout}
+          onAddWorkout={handleOpenAddWorkoutToLibrary}
           onBack={() => {
             setIsSavedLibraryVisible(false);
             if (hubTourStep === "library_demo") {
@@ -10779,6 +10869,8 @@ export default function App() {
           setActiveTab("coaching");
         }}
         onStartGeneratedToday={handleStartGeneratedTodayWorkout}
+        saveToLibrary={addWorkoutSaveMode}
+        onSaveGeneratedForLater={handleSaveGeneratedForLater}
         completedWorkouts={completedWorkouts}
         userId={currentUser?.id ?? null}
         onSaveImported={handleSaveImportedWorkout}

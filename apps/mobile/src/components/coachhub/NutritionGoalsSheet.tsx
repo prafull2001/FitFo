@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { useMemo } from "react";
+import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
@@ -12,32 +12,18 @@ interface NutritionGoalsSheetProps {
   targets: NutritionTargets;
   recommendedTargets?: Partial<Record<"cut" | "maintain" | "bulk", NutritionTargets>> | null;
   onClose: () => void;
-  onSave: (next: NutritionTargets) => Promise<void>;
   themeMode?: ThemeMode;
 }
 
-type Draft = Record<"calories" | "protein_g" | "carbs_g" | "fat_g" | "water_oz" | "steps", string>;
-
-const TIER_ORDER = ["cut", "maintain", "bulk"] as const;
-const TIER_LABELS: Record<(typeof TIER_ORDER)[number], string> = {
+const TIER_LABELS: Record<"cut" | "maintain" | "bulk", string> = {
   cut: "Cut",
   maintain: "Maintain",
   bulk: "Bulk",
 };
 
-function toDraft(targets: NutritionTargets): Draft {
-  return {
-    calories: targets.calories != null ? String(targets.calories) : "",
-    protein_g: targets.protein_g != null ? String(targets.protein_g) : "",
-    carbs_g: targets.carbs_g != null ? String(targets.carbs_g) : "",
-    fat_g: targets.fat_g != null ? String(targets.fat_g) : "",
-    water_oz: targets.water_oz != null ? String(targets.water_oz) : "",
-    steps: targets.steps != null ? String(targets.steps) : "",
-  };
-}
-
-function applyTargetsToDraft(targets: NutritionTargets): Draft {
-  return toDraft(targets);
+function num(value: unknown): number {
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n) ? n : 0;
 }
 
 export function NutritionGoalsSheet({
@@ -45,68 +31,28 @@ export function NutritionGoalsSheet({
   targets,
   recommendedTargets = null,
   onClose,
-  onSave,
   themeMode = "dark",
 }: NutritionGoalsSheetProps) {
   const theme = getTheme(themeMode);
   const c = theme.colors;
   const isDark = theme.mode === "dark";
-  const [draft, setDraft] = useState<Draft>(toDraft(targets));
-  const [saving, setSaving] = useState(false);
-  const [selectedTier, setSelectedTier] = useState<(typeof TIER_ORDER)[number] | null>(
-    targets.goal_tier ?? null,
+
+  const maintenance = useMemo(
+    () => targets.maintenance_calories ?? recommendedTargets?.maintain?.maintenance_calories ?? null,
+    [recommendedTargets, targets.maintenance_calories],
   );
 
-  useEffect(() => {
-    if (visible) {
-      setDraft(toDraft(targets));
-      setSelectedTier(targets.goal_tier ?? null);
-    }
-  }, [targets, visible]);
-
-  const recommendationOptions = useMemo(
-    () =>
-      TIER_ORDER.flatMap((tier) => {
-        const option = recommendedTargets?.[tier];
-        return option?.calories ? [{ tier, targets: option }] : [];
-      }),
-    [recommendedTargets],
-  );
-
-  const maintenance = targets.maintenance_calories ?? recommendationOptions.find(
-    (option) => option.tier === "maintain",
-  )?.targets.maintenance_calories;
-
-  const handleSave = async () => {
-    setSaving(true);
-    try {
-      await onSave({
-        calories: Number(draft.calories) || undefined,
-        protein_g: Number(draft.protein_g) || undefined,
-        carbs_g: Number(draft.carbs_g) || undefined,
-        fat_g: Number(draft.fat_g) || undefined,
-        water_oz: Number(draft.water_oz) || undefined,
-        steps: Number(draft.steps) || undefined,
-        goal_tier: selectedTier ?? targets.goal_tier ?? undefined,
-        maintenance_calories: maintenance ?? targets.maintenance_calories ?? undefined,
-      });
-      onClose();
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const applyRecommendation = (tier: (typeof TIER_ORDER)[number], next: NutritionTargets) => {
-    setDraft(applyTargetsToDraft(next));
-    setSelectedTier(tier);
-  };
+  const tier = targets.goal_tier ?? null;
 
   return (
     <Modal animationType="slide" onRequestClose={onClose} transparent visible={visible}>
       <Pressable onPress={onClose} style={styles.backdrop}>
         <Pressable onPress={(e) => e.stopPropagation()} style={[styles.sheet, { backgroundColor: c.surface }]}>
           <View style={styles.header}>
-            <Text style={[styles.title, { color: c.textPrimary }]}>Your targets</Text>
+            <View style={styles.headerText}>
+              <Text style={[styles.title, { color: c.textPrimary }]}>Your targets</Text>
+              <Text style={[styles.subtitle, { color: c.textMuted }]}>Dialed in from your plan. We handle the math.</Text>
+            </View>
             <Pressable hitSlop={8} onPress={onClose}>
               <Ionicons color={c.textMuted} name="close" size={22} />
             </Pressable>
@@ -115,151 +61,82 @@ export function NutritionGoalsSheet({
           <ScrollView
             bounces={false}
             contentContainerStyle={styles.scrollContent}
-            keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            {recommendationOptions.length > 0 ? (
-              <View style={styles.section}>
-                <Text style={[styles.sectionTitle, { color: c.textMuted }]}>Recommended</Text>
-                {maintenance ? (
-                  <Text style={[styles.sectionHint, { color: c.textSecondary }]}>
-                    Based on your intake · maintenance ~{maintenance.toLocaleString()} cal
-                  </Text>
-                ) : (
-                  <Text style={[styles.sectionHint, { color: c.textSecondary }]}>
-                    Tap a phase to fill calories and macros from your profile.
-                  </Text>
-                )}
-                <View style={styles.recRow}>
-                  {recommendationOptions.map(({ tier, targets: option }) => {
-                    const active = selectedTier === tier;
-                    return (
-                      <Pressable
-                        key={tier}
-                        onPress={() => applyRecommendation(tier, option)}
-                        style={[
-                          styles.recChip,
-                          {
-                            backgroundColor: active
-                              ? isDark
-                                ? "rgba(255, 111, 34, 0.18)"
-                                : "rgba(71, 88, 240, 0.12)"
-                              : c.surfaceMuted,
-                            borderColor: active ? c.primary : c.borderSoft,
-                          },
-                        ]}
-                      >
-                        <Text style={[styles.recChipTitle, { color: c.textPrimary }]}>
-                          {TIER_LABELS[tier]}
-                        </Text>
-                        <Text style={[styles.recChipCal, { color: active ? c.primary : c.textMuted }]}>
-                          {num(option.calories).toLocaleString()} cal
-                        </Text>
-                        <Text style={[styles.recChipMacros, { color: c.textMuted }]}>
-                          {num(option.protein_g)}p · {num(option.carbs_g)}c · {num(option.fat_g)}f
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
+            <View
+              style={[
+                styles.calorieCard,
+                {
+                  backgroundColor: isDark ? "rgba(255, 111, 34, 0.10)" : "rgba(71, 88, 240, 0.07)",
+                  borderColor: c.primary,
+                },
+              ]}
+            >
+              <View style={styles.calorieTopRow}>
+                <Text style={[styles.calorieLabel, { color: c.textMuted }]}>Daily calories</Text>
+                {tier ? (
+                  <View style={[styles.tierBadge, { backgroundColor: c.primary }]}>
+                    <Text style={[styles.tierBadgeText, { color: isDark ? "#1A0A02" : c.surface }]}>
+                      {TIER_LABELS[tier]}
+                    </Text>
+                  </View>
+                ) : null}
               </View>
-            ) : null}
+              <Text style={[styles.calorieValue, { color: c.textPrimary }]}>
+                {num(targets.calories).toLocaleString()}
+                <Text style={[styles.calorieUnit, { color: c.textMuted }]}> cal</Text>
+              </Text>
+              {maintenance ? (
+                <Text style={[styles.calorieHint, { color: c.textSecondary }]}>
+                  Maintenance ~{num(maintenance).toLocaleString()} cal
+                </Text>
+              ) : null}
+            </View>
 
             <View style={styles.section}>
-              <Text style={[styles.sectionTitle, { color: c.textMuted }]}>Calories & macros</Text>
-              <GoalField
-                fullWidth
-                label="Calories"
-                onChange={(v) => setDraft((d) => ({ ...d, calories: v }))}
-                themeMode={themeMode}
-                value={draft.calories}
-              />
+              <Text style={[styles.sectionTitle, { color: c.textMuted }]}>Macros</Text>
               <View style={styles.grid}>
-                <GoalField
-                  label="Protein (g)"
-                  onChange={(v) => setDraft((d) => ({ ...d, protein_g: v }))}
-                  themeMode={themeMode}
-                  value={draft.protein_g}
-                />
-                <GoalField
-                  label="Carbs (g)"
-                  onChange={(v) => setDraft((d) => ({ ...d, carbs_g: v }))}
-                  themeMode={themeMode}
-                  value={draft.carbs_g}
-                />
-                <GoalField
-                  label="Fat (g)"
-                  onChange={(v) => setDraft((d) => ({ ...d, fat_g: v }))}
-                  themeMode={themeMode}
-                  value={draft.fat_g}
-                />
+                <StatTile label="Protein" themeMode={themeMode} unit="g" value={num(targets.protein_g)} />
+                <StatTile label="Carbs" themeMode={themeMode} unit="g" value={num(targets.carbs_g)} />
+                <StatTile label="Fat" themeMode={themeMode} unit="g" value={num(targets.fat_g)} />
               </View>
             </View>
 
             <View style={styles.section}>
               <Text style={[styles.sectionTitle, { color: c.textMuted }]}>Hydration & steps</Text>
               <View style={styles.grid}>
-                <GoalField
-                  label="Water (oz)"
-                  onChange={(v) => setDraft((d) => ({ ...d, water_oz: v }))}
-                  themeMode={themeMode}
-                  value={draft.water_oz}
-                />
-                <GoalField
-                  label="Steps"
-                  onChange={(v) => setDraft((d) => ({ ...d, steps: v }))}
-                  themeMode={themeMode}
-                  value={draft.steps}
-                />
+                <StatTile label="Water" themeMode={themeMode} unit="oz" value={num(targets.water_oz)} wide />
+                <StatTile label="Steps" themeMode={themeMode} value={num(targets.steps)} wide />
               </View>
             </View>
           </ScrollView>
-
-          <Pressable
-            disabled={saving}
-            onPress={() => void handleSave()}
-            style={[styles.saveBtn, { backgroundColor: c.primary, opacity: saving ? 0.6 : 1 }]}
-          >
-            <Text style={[styles.saveBtnText, { color: isDark ? "#1A0A02" : c.surface }]}>
-              {saving ? "Saving…" : "Save targets"}
-            </Text>
-          </Pressable>
         </Pressable>
       </Pressable>
     </Modal>
   );
 }
 
-function num(value: unknown): number {
-  const n = typeof value === "number" ? value : Number(value);
-  return Number.isFinite(n) ? n : 0;
-}
-
-function GoalField({
+function StatTile({
   label,
   value,
-  onChange,
+  unit,
   themeMode,
-  fullWidth = false,
+  wide = false,
 }: {
   label: string;
-  value: string;
-  onChange: (value: string) => void;
+  value: number;
+  unit?: string;
   themeMode: ThemeMode;
-  fullWidth?: boolean;
+  wide?: boolean;
 }) {
   const c = getTheme(themeMode).colors;
   return (
-    <View style={[styles.field, fullWidth ? styles.fieldFull : null]}>
-      <Text style={[styles.fieldLabel, { color: c.textMuted }]}>{label}</Text>
-      <TextInput
-        keyboardType="numeric"
-        onChangeText={onChange}
-        placeholder="0"
-        placeholderTextColor={c.textMuted}
-        style={[styles.fieldInput, { backgroundColor: c.surfaceMuted, color: c.textPrimary }]}
-        value={value}
-      />
+    <View style={[styles.statTile, wide ? styles.statTileWide : null, { backgroundColor: c.surfaceMuted }]}>
+      <Text style={[styles.statLabel, { color: c.textMuted }]}>{label}</Text>
+      <Text style={[styles.statValue, { color: c.textPrimary }]}>
+        {value.toLocaleString()}
+        {unit ? <Text style={[styles.statUnit, { color: c.textMuted }]}> {unit}</Text> : null}
+      </Text>
     </View>
   );
 }
@@ -277,21 +154,73 @@ const styles = StyleSheet.create({
     paddingTop: 18,
     paddingBottom: 28,
     maxHeight: "88%",
-    gap: 12,
+    gap: 16,
   },
   header: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     justifyContent: "space-between",
+    gap: 12,
+  },
+  headerText: {
+    flex: 1,
+    gap: 3,
   },
   title: {
     fontFamily: F.bold,
     fontSize: 20,
     letterSpacing: -0.4,
   },
+  subtitle: {
+    fontFamily: F.medium,
+    fontSize: 13,
+    lineHeight: 18,
+  },
   scrollContent: {
     gap: 18,
     paddingBottom: 8,
+  },
+  calorieCard: {
+    borderRadius: 18,
+    borderWidth: 1,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    gap: 6,
+  },
+  calorieTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  calorieLabel: {
+    fontFamily: F.bold,
+    fontSize: 10,
+    letterSpacing: 1.2,
+    textTransform: "uppercase",
+  },
+  tierBadge: {
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  tierBadgeText: {
+    fontFamily: F.bold,
+    fontSize: 11,
+    letterSpacing: 0.2,
+  },
+  calorieValue: {
+    fontFamily: F.bold,
+    fontSize: 34,
+    letterSpacing: -1,
+  },
+  calorieUnit: {
+    fontFamily: F.semiBold,
+    fontSize: 16,
+    letterSpacing: 0,
+  },
+  calorieHint: {
+    fontFamily: F.medium,
+    fontSize: 13,
   },
   section: {
     gap: 10,
@@ -302,73 +231,37 @@ const styles = StyleSheet.create({
     letterSpacing: 1.2,
     textTransform: "uppercase",
   },
-  sectionHint: {
-    fontFamily: F.medium,
-    fontSize: 13,
-    lineHeight: 18,
-    marginTop: -4,
-  },
-  recRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  recChip: {
-    flexGrow: 1,
-    flexBasis: "30%",
-    minWidth: 96,
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 10,
-    gap: 2,
-  },
-  recChipTitle: {
-    fontFamily: F.bold,
-    fontSize: 13,
-  },
-  recChipCal: {
-    fontFamily: F.bold,
-    fontSize: 15,
-    letterSpacing: -0.2,
-  },
-  recChipMacros: {
-    fontFamily: F.medium,
-    fontSize: 11,
-  },
   grid: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 10,
   },
-  field: {
-    width: "47%",
-    gap: 5,
+  statTile: {
+    flexGrow: 1,
+    flexBasis: "30%",
+    minWidth: 96,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 4,
   },
-  fieldFull: {
-    width: "100%",
+  statTileWide: {
+    flexBasis: "47%",
   },
-  fieldLabel: {
+  statLabel: {
     fontFamily: F.bold,
     fontSize: 10,
     letterSpacing: 1,
     textTransform: "uppercase",
   },
-  fieldInput: {
-    minHeight: 44,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    fontFamily: F.semiBold,
-    fontSize: 16,
-  },
-  saveBtn: {
-    minHeight: 48,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  saveBtnText: {
+  statValue: {
     fontFamily: F.bold,
-    fontSize: 15,
+    fontSize: 20,
+    letterSpacing: -0.4,
+  },
+  statUnit: {
+    fontFamily: F.semiBold,
+    fontSize: 13,
+    letterSpacing: 0,
   },
 });

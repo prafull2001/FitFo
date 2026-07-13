@@ -1213,15 +1213,30 @@ export function ActiveWorkoutScreen({
     onFinishOpened?.();
   }, [openFinishOnMount, onFinishOpened]);
 
-  const handleExercisePicked = useCallback((exercise: WorkoutExercise) => {
+  const handleExercisesPicked = useCallback((incoming: WorkoutExercise[]) => {
+    if (!incoming.length) {
+      return;
+    }
     if (!canAddWorkoutExercise(exercises.length, isPro)) {
       handleExerciseLimitReached();
       return;
     }
-    const newExercise = createActiveExercisePreviewFromWorkoutExercise(exercise);
+    let count = exercises.length;
+    const additions: ActiveExercisePreview[] = [];
+    for (const exercise of incoming) {
+      if (!canAddWorkoutExercise(count, isPro)) {
+        break;
+      }
+      additions.push(createActiveExercisePreviewFromWorkoutExercise(exercise));
+      count += 1;
+    }
+    if (!additions.length) {
+      handleExerciseLimitReached();
+      return;
+    }
     setExercises((prev) => {
-      const next = [...prev, newExercise];
-      const target = resolveExerciseJumpCursor(next, next.length - 1);
+      const next = [...prev, ...additions];
+      const target = resolveExerciseJumpCursor(next, prev.length);
       if (!target) {
         return next;
       }
@@ -1230,7 +1245,14 @@ export function ActiveWorkoutScreen({
     setIsExercisePickerVisible(false);
     setRestState(null);
     setShowFinish(false);
+    if (additions.length < incoming.length) {
+      handleExerciseLimitReached();
+    }
   }, [exercises.length, handleExerciseLimitReached, isPro]);
+
+  const handleExercisePicked = useCallback((exercise: WorkoutExercise) => {
+    handleExercisesPicked([exercise]);
+  }, [handleExercisesPicked]);
 
   const existingExerciseNames = useMemo(
     () => exercises.map((exercise) => exercise.name),
@@ -1607,6 +1629,7 @@ export function ActiveWorkoutScreen({
         visible={isExercisePickerVisible}
         onClose={() => setIsExercisePickerVisible(false)}
         onSelect={handleExercisePicked}
+        onSelectMany={handleExercisesPicked}
         excludeNames={existingExerciseNames}
         themeMode={themeMode}
         userId={userId}

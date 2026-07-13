@@ -2192,6 +2192,7 @@ export async function updateClientNutritionTargets(
 export async function searchNutritionFoods(
   accessToken: string,
   query: string,
+  options?: { signal?: AbortSignal },
 ): Promise<{ foods: NutritionFoodItem[] }> {
   const q = encodeURIComponent(query.trim());
   return request<{ foods: NutritionFoodItem[] }>(
@@ -2199,6 +2200,11 @@ export async function searchNutritionFoods(
     {
       method: "GET",
       accessToken,
+      // Fail fast so the search UI never hangs: one quick retry, then surface
+      // a retry state instead of spinning through the default long timeout.
+      timeoutMs: 8000,
+      retries: 1,
+      signal: options?.signal,
     },
   );
 }

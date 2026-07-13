@@ -33,6 +33,8 @@ interface GenerateTodayWorkoutSectionProps {
   embedded?: boolean;
   layout?: "default" | "embedded" | "hero";
   onStartWorkout: (workout: GeneratedQuickStartWorkout) => void;
+  /** Overrides the primary CTA label (e.g. "Save to library" in save flows). */
+  ctaLabel?: string;
   resetKey?: string | number | boolean;
   themeMode?: ThemeMode;
   userId?: string | null;
@@ -43,6 +45,7 @@ export function GenerateTodayWorkoutSection({
   embedded = false,
   layout: layoutProp,
   onStartWorkout,
+  ctaLabel,
   resetKey,
   themeMode = "dark",
   userId = null,
@@ -228,14 +231,16 @@ export function GenerateTodayWorkoutSection({
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Start today's workout"
+              accessibilityLabel={ctaLabel ?? "Start today's workout"}
               onPress={() => onStartWorkout(workout)}
               style={({ pressed }) => [
                 styles.startButton,
                 pressed ? styles.startButtonPressed : null,
               ]}
             >
-              <Text style={styles.startButtonText}>Start today&apos;s workout</Text>
+              <Text style={styles.startButtonText}>
+                {ctaLabel ?? "Start today's workout"}
+              </Text>
             </Pressable>
           </>
         ) : (

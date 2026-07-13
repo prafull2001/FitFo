@@ -283,16 +283,35 @@ export function WorkoutPreviewScreen({
   };
 
   const handleExercisePicked = (exercise: WorkoutExercise) => {
-    if (!canAddWorkoutExercise(exercises.length, isPro)) {
+    handleExercisesPicked([exercise]);
+  };
+
+  const handleExercisesPicked = (incoming: WorkoutExercise[]) => {
+    if (!incoming.length) {
+      return;
+    }
+    let count = exercises.length;
+    let nextPlan = plan ?? createDefaultWorkoutPlan(routine.title);
+    let added = 0;
+    for (const exercise of incoming) {
+      if (!canAddWorkoutExercise(count, isPro)) {
+        break;
+      }
+      nextPlan = appendExerciseToPlan(nextPlan, exercise);
+      count += 1;
+      added += 1;
+    }
+    if (added === 0) {
       promptUpgrade("exercise_limit");
       return;
     }
-    const basePlan = plan ?? createDefaultWorkoutPlan(routine.title);
-    const nextPlan = appendExerciseToPlan(basePlan, exercise);
     setRoutine((current) => ({
       ...current,
       workoutPlan: nextPlan,
     }));
+    if (added < incoming.length) {
+      promptUpgrade("exercise_limit");
+    }
     setIsExercisePickerVisible(false);
   };
 
@@ -441,6 +460,7 @@ export function WorkoutPreviewScreen({
         excludeNames={existingExerciseNames}
         onClose={() => setIsExercisePickerVisible(false)}
         onSelect={handleExercisePicked}
+        onSelectMany={handleExercisesPicked}
         themeMode={themeMode}
         visible={isExercisePickerVisible}
         userId={userId}

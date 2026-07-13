@@ -141,6 +141,16 @@ def get_friend_profile(
         except Exception:
             fitfo_all_time = 0
 
+        # Best-effort: a scoring hiccup should never break the profile view.
+        fitfo_score: int | None = None
+        try:
+            score_result = fitfo_score_service.compute_fitfo_score(friend_id)
+            raw_score = score_result.get("score")
+            if raw_score is not None:
+                fitfo_score = int(raw_score)
+        except Exception:
+            fitfo_score = None
+
         return FriendProfileResponse(
             user_id=friend_id,
             username=profile.get("username"),
@@ -153,6 +163,7 @@ def get_friend_profile(
             total_workouts=total_workouts,
             is_friend=friend_status == "friends",
             friend_status=friend_status,
+            fitfo_score=fitfo_score,
             recent_workouts=[FriendWorkoutSummary(**row) for row in recent],
             saved_workouts=[FriendSavedWorkoutSummary(**row) for row in saved],
             avg_session_fitfo_score=_avg_session_fitfo_score(recent),

@@ -58,6 +58,12 @@ interface ExercisePickerSheetProps {
   visible: boolean;
   onClose: () => void;
   onSelect: (exercise: WorkoutExercise) => void;
+  /**
+   * When provided, the browse list becomes multi-select: the user can tap
+   * several exercises and add them all at once. Falls back to the single
+   * per-exercise flow when omitted.
+   */
+  onSelectMany?: (exercises: WorkoutExercise[]) => void;
   excludeNames?: string[];
   themeMode?: ThemeMode;
   userId?: string | null;
@@ -83,11 +89,13 @@ export function ExercisePickerSheet({
   visible,
   onClose,
   onSelect,
+  onSelectMany,
   excludeNames = [],
   themeMode = "dark",
   userId = null,
   accessToken = null,
 }: ExercisePickerSheetProps) {
+  const multiSelect = typeof onSelectMany === "function";
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const insets = useDeviceInsets();
@@ -98,6 +106,7 @@ export function ExercisePickerSheet({
   const [muscleFilter, setMuscleFilter] = useState<PickerMuscleFilter>("all");
   const [query, setQuery] = useState("");
   const [selectedEntry, setSelectedEntry] = useState<CatalogExercise | null>(null);
+  const [selectedEntries, setSelectedEntries] = useState<CatalogExercise[]>([]);
   const [workingSets, setWorkingSets] = useState(3);
   const [targetReps, setTargetReps] = useState(10);
   const [customName, setCustomName] = useState("");
@@ -129,6 +138,7 @@ export function ExercisePickerSheet({
       setMuscleFilter("all");
       setQuery("");
       setSelectedEntry(null);
+      setSelectedEntries([]);
       setWorkingSets(3);
       setTargetReps(10);
       setCustomName("");
@@ -194,7 +204,39 @@ export function ExercisePickerSheet({
     [results],
   );
 
+  const selectedIds = useMemo(
+    () => new Set(selectedEntries.map((entry) => entry.id)),
+    [selectedEntries],
+  );
+
+  const toggleSelectEntry = (entry: CatalogExercise) => {
+    setSelectedEntries((current) =>
+      current.some((item) => item.id === entry.id)
+        ? current.filter((item) => item.id !== entry.id)
+        : [...current, entry],
+    );
+  };
+
+  const handleSaveSelected = () => {
+    if (!selectedEntries.length) {
+      return;
+    }
+    const exercises = selectedEntries.map((entry) => {
+      const defaults = getCatalogExerciseDefaults(entry);
+      return catalogExerciseToWorkoutExercise(entry, {
+        workingSets: defaults.sets,
+        workingReps: defaults.reps ?? 10,
+      });
+    });
+    onSelectMany?.(exercises);
+    onClose();
+  };
+
   const handleSelectEntry = (entry: CatalogExercise) => {
+    if (multiSelect) {
+      toggleSelectEntry(entry);
+      return;
+    }
     const defaults = getCatalogExerciseDefaults(entry);
     setSelectedEntry(entry);
     setWorkingSets(defaults.sets);
@@ -357,10 +399,15 @@ export function ExercisePickerSheet({
 
   const renderExerciseRow = (entry: CatalogExercise) => {
     const defaults = getCatalogExerciseDefaults(entry);
+    const isSelected = multiSelect && selectedIds.has(entry.id);
     const row = (
       <Pressable
         onPress={() => handleSelectEntry(entry)}
-        style={[styles.optionRow, entry.isCustom ? styles.customOptionRow : null]}
+        style={[
+          styles.optionRow,
+          entry.isCustom ? styles.customOptionRow : null,
+          isSelected ? styles.optionRowSelected : null,
+        ]}
       >
         <ExerciseThumb
           exerciseName={entry.name}
@@ -376,7 +423,13 @@ export function ExercisePickerSheet({
             {entry.movement}
           </Text>
         </View>
-        {!entry.isCustom ? (
+        {multiSelect ? (
+          <Ionicons
+            color={isSelected ? theme.colors.primary : theme.colors.textMuted}
+            name={isSelected ? "checkmark-circle" : "ellipse-outline"}
+            size={24}
+          />
+        ) : !entry.isCustom ? (
           <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
         ) : null}
       </Pressable>
@@ -655,7 +708,9 @@ export function ExercisePickerSheet({
                     <Text style={styles.sheetEyebrow}>EXERCISE LIBRARY</Text>
                     <Text style={styles.sheetTitle}>Browse by muscle group</Text>
                     <Text style={styles.sheetHint}>
-                      Pick from our list, your saved exercises, or add your own.
+                      {multiSelect
+                        ? "Tap as many as you want, then add them all."
+                        : "Pick from our list, your saved exercises, or add your own."}
                     </Text>
                   </View>
                   <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={8}>
@@ -801,6 +856,28 @@ export function ExercisePickerSheet({
                     </>
                   )}
                 </ScrollView>
+
+                {multiSelect ? (
+                  <Pressable
+                    disabled={selectedEntries.length === 0}
+                    onPress={handleSaveSelected}
+                    style={[
+                      styles.primaryButton,
+                      selectedEntries.length === 0 ? styles.primaryButtonDisabled : null,
+                    ]}
+                  >
+                    <Text style={styles.primaryButtonText}>
+                      {selectedEntries.length === 0
+                        ? "Select exercises"
+                        : `Add ${selectedEntries.length} exercise${
+                            selectedEntries.length === 1 ? "" : "s"
+                          }`}
+                    </Text>
+                    {selectedEntries.length > 0 ? (
+                      <Ionicons color={theme.colors.surface} name="arrow-forward" size={16} />
+                    ) : null}
+                  </Pressable>
+                ) : null}
               </>
             )}
           </Pressable>
@@ -1048,6 +1125,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: theme.colors.surfaceMuted,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
+    },
+    optionRowSelected: {
+      borderColor: theme.colors.primary,
+      backgroundColor: theme.colors.surfaceStrong,
     },
     customRowWrap: {
       position: "relative",

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType }
 import {
   ActivityIndicator,
   Alert,
+  Animated,
   KeyboardAvoidingView,
   Linking,
   Modal,
@@ -142,7 +143,7 @@ export function FoodLoggingModal({
   const c = theme.colors;
   const s = useMemo(() => createStyles(themeMode), [themeMode]);
   const { height: windowHeight } = useWindowDimensions();
-  const composeInputHeight = Math.max(128, Math.min(168, windowHeight * 0.2));
+  const composeInputHeight = Math.max(84, Math.min(120, windowHeight * 0.13));
 
   const [mode, setMode] = useState<LogMode>("input");
   const [mealText, setMealText] = useState("");
@@ -157,6 +158,8 @@ export function FoodLoggingModal({
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<NutritionFoodItem[]>([]);
   const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState(false);
+  const [searchNonce, setSearchNonce] = useState(0);
   const [portionFood, setPortionFood] = useState<NutritionFoodDetails | null>(null);
   const [portionBusyId, setPortionBusyId] = useState<string | null>(null);
   const [quickName, setQuickName] = useState("");
@@ -172,6 +175,7 @@ export function FoodLoggingModal({
     useState<FoodBarcodeScanModalComponent | null>(null);
   const [barcodeBusy, setBarcodeBusy] = useState(false);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchReqId = useRef(0);
   const appliedInitialKey = useRef<string | null>(null);
   const recorder = useAudioRecorder(SPEECH_RECORDING_OPTIONS);
   const recorderState = useAudioRecorderState(recorder, 120);
@@ -225,22 +229,40 @@ export function FoodLoggingModal({
   useEffect(() => {
     if (!visible || mode !== "search") return;
     if (searchTimer.current) clearTimeout(searchTimer.current);
+    const q = searchQuery.trim();
+    if (!q) {
+      setSearching(false);
+      setSearchError(false);
+      setSearchResults([]);
+      return;
+    }
+    const reqId = searchReqId.current + 1;
+    searchReqId.current = reqId;
+    const controller = new AbortController();
+    setSearching(true);
+    setSearchError(false);
     searchTimer.current = setTimeout(() => {
-      const q = searchQuery.trim();
-      if (!q) {
-        setSearchResults([]);
-        return;
-      }
-      setSearching(true);
-      void searchNutritionFoods(accessToken, q)
-        .then((res) => setSearchResults(res.foods))
-        .catch(() => setSearchResults(commonFoods))
-        .finally(() => setSearching(false));
+      void searchNutritionFoods(accessToken, q, { signal: controller.signal })
+        .then((res) => {
+          if (searchReqId.current !== reqId) return;
+          setSearchResults(res.foods);
+          setSearchError(false);
+        })
+        .catch(() => {
+          if (searchReqId.current !== reqId) return;
+          setSearchResults([]);
+          setSearchError(true);
+        })
+        .finally(() => {
+          if (searchReqId.current !== reqId) return;
+          setSearching(false);
+        });
     }, 220);
     return () => {
       if (searchTimer.current) clearTimeout(searchTimer.current);
+      controller.abort();
     };
-  }, [accessToken, commonFoods, mode, searchQuery, visible]);
+  }, [accessToken, mode, searchQuery, searchNonce, visible]);
 
   const resetModal = () => {
     setMode("input");
@@ -251,6 +273,8 @@ export function FoodLoggingModal({
     setSavedNotice(null);
     setSearchQuery("");
     setSearchResults([]);
+    setSearching(false);
+    setSearchError(false);
     setPortionFood(null);
     setPortionBusyId(null);
     setQuickName("");
@@ -639,7 +663,7 @@ export function FoodLoggingModal({
           <View style={s.header}>
             <View style={s.headerText}>
               <Text style={s.title}>Log food</Text>
-              <Text style={s.subtitle}>Describe your meal — FitFo handles the rest.</Text>
+              <Text style={s.subtitle}>Describe your meal. FitFo handles the rest.</Text>
             </View>
             <Pressable accessibilityRole="button" hitSlop={10} onPress={close} style={s.iconBtn}>
               <Ionicons color={c.textPrimary} name="close" size={20} />
@@ -655,15 +679,25 @@ export function FoodLoggingModal({
                 showsVerticalScrollIndicator={false}
                 style={s.inputBody}
               >
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setSearchQuery("");
+                    setSearchResults([]);
+                    setParseError(null);
+                    setMode("search");
+                  }}
+                  style={s.searchLauncher}
+                >
+                  <Ionicons color={c.textMuted} name="search" size={16} />
+                  <Text style={s.searchLauncherText}>Search foods</Text>
+                  <Ionicons color={c.textMuted} name="chevron-forward" size={16} />
+                </Pressable>
+
                 <View style={s.composeCard}>
                   <View style={s.composeHead}>
-                    <View style={s.composeBadge}>
-                      <Ionicons color={c.primary} name="sparkles" size={14} />
-                    </View>
-                    <View style={s.composeHeadText}>
-                      <Text style={s.composeEyebrow}>Whole meal</Text>
-                      <Text style={s.composeHint}>One sentence is enough</Text>
-                    </View>
+                    <Text style={s.composeEyebrow}>Whole meal</Text>
+                    <Text style={s.composeHint}>One sentence is enough</Text>
                   </View>
 
                   <TextInput
@@ -698,60 +732,6 @@ export function FoodLoggingModal({
                   ) : null}
                 </View>
 
-                <View style={s.methodSection}>
-                  <View style={s.methodGrid}>
-                    <MethodTile
-                      active={isRecording}
-                      busy={isTranscribing}
-                      icon={isRecording ? "stop-circle" : "mic"}
-                      label={isRecording ? "Stop" : "Voice"}
-                      onPress={handleVoicePress}
-                      styles={s}
-                      themeMode={themeMode}
-                    />
-                    <MethodTile
-                      busy={photoBusy}
-                      icon="camera"
-                      label="Photo"
-                      onPress={handlePhotoPress}
-                      styles={s}
-                      themeMode={themeMode}
-                    />
-                    <MethodTile
-                      busy={barcodeBusy}
-                      icon="barcode"
-                      label="Barcode"
-                      onPress={openBarcodeScanner}
-                      styles={s}
-                      themeMode={themeMode}
-                    />
-                  </View>
-                  <View style={s.methodGridPair}>
-                    <MethodTile
-                      icon="search"
-                      label="Search"
-                      onPress={() => {
-                        setSearchQuery("");
-                        setSearchResults([]);
-                        setParseError(null);
-                        setMode("search");
-                      }}
-                      styles={s}
-                      themeMode={themeMode}
-                    />
-                    <MethodTile
-                      icon="flash"
-                      label="Quick add"
-                      onPress={() => {
-                        setMode("quick");
-                        setParseError(null);
-                      }}
-                      styles={s}
-                      themeMode={themeMode}
-                    />
-                  </View>
-                </View>
-
                 <Notice error={parseError} styles={s} text={voiceNotice} themeMode={themeMode} />
 
                 {parsing || photoBusy || isTranscribing || barcodeBusy ? (
@@ -773,6 +753,22 @@ export function FoodLoggingModal({
                 <SavedMeals meals={savedMeals} onPick={reuseSavedMeal} styles={s} themeMode={themeMode} />
               </ScrollView>
 
+              <MethodFab
+                actions={[
+                  {
+                    icon: isRecording ? "stop-circle" : "mic",
+                    label: isRecording ? "Stop" : "Voice",
+                    onPress: handleVoicePress,
+                    active: isRecording,
+                    busy: isTranscribing,
+                  },
+                  { icon: "camera", label: "Photo", onPress: handlePhotoPress, busy: photoBusy },
+                  { icon: "barcode", label: "Barcode", onPress: openBarcodeScanner, busy: barcodeBusy },
+                ]}
+                styles={s}
+                themeMode={themeMode}
+              />
+
               <View style={s.footer}>
                 <Pressable
                   disabled={parsing || !mealText.trim()}
@@ -785,10 +781,7 @@ export function FoodLoggingModal({
                   {parsing ? (
                     <ActivityIndicator color={c.surface} size="small" />
                   ) : (
-                    <>
-                      <Ionicons color={c.surface} name="sparkles" size={18} />
-                      <Text style={s.footerPrimaryText}>Parse with AI</Text>
-                    </>
+                    <Text style={s.footerPrimaryText}>Log this meal</Text>
                   )}
                 </Pressable>
               </View>
@@ -815,27 +808,52 @@ export function FoodLoggingModal({
                     value={searchQuery}
                   />
                 </View>
-                {searching ? <ActivityIndicator color={c.primary} size="small" /> : null}
-                {displayedSearchResults.map((food) => (
-                  <Pressable
-                    disabled={portionBusyId === food.id}
-                    key={`food-${food.id}`}
-                    onPress={() => void pickSearchFood(food)}
-                    style={s.foodResult}
-                  >
-                    <View style={s.foodResultText}>
-                      <Text numberOfLines={1} style={s.foodName}>{food.name}</Text>
-                      <Text numberOfLines={1} style={s.foodMeta}>
-                        {[food.brand, food.serving_size_label].filter(Boolean).join(" · ") || "Common food"}
-                      </Text>
+                {searching ? (
+                  [0, 1, 2, 3, 4, 5].map((i) => (
+                    <View key={`sk-${i}`} style={s.foodSkeleton}>
+                      <View style={s.foodSkeletonLineWide} />
+                      <View style={s.foodSkeletonLineNarrow} />
                     </View>
-                    {portionBusyId === food.id ? (
-                      <ActivityIndicator color={c.primary} size="small" />
-                    ) : (
-                      <Text style={s.foodCals}>{roundMacro(food.kcal_per_serving)} cal</Text>
-                    )}
+                  ))
+                ) : searchError ? (
+                  <Pressable onPress={() => setSearchNonce((n) => n + 1)} style={s.searchStatus}>
+                    <Ionicons color={c.textMuted} name="cloud-offline-outline" size={22} />
+                    <Text style={s.searchStatusTitle}>Couldn't load foods</Text>
+                    <Text style={s.searchStatusHint}>Tap to try again</Text>
                   </Pressable>
-                ))}
+                ) : searchQuery.trim() && displayedSearchResults.length === 0 ? (
+                  <View style={s.searchStatus}>
+                    <Ionicons color={c.textMuted} name="search-outline" size={22} />
+                    <Text style={s.searchStatusTitle}>No matches for “{searchQuery.trim()}”</Text>
+                    <Text style={s.searchStatusHint}>Try a simpler name, or log it as a whole meal.</Text>
+                  </View>
+                ) : (
+                  <>
+                    {!searchQuery.trim() && displayedSearchResults.length ? (
+                      <Text style={s.searchRecLabel}>Recommended</Text>
+                    ) : null}
+                    {displayedSearchResults.map((food) => (
+                      <Pressable
+                        disabled={portionBusyId === food.id}
+                        key={`food-${food.id}`}
+                        onPress={() => void pickSearchFood(food)}
+                        style={s.foodResult}
+                      >
+                        <View style={s.foodResultText}>
+                          <Text numberOfLines={1} style={s.foodName}>{food.name}</Text>
+                          <Text numberOfLines={1} style={s.foodMeta}>
+                            {[food.brand, food.serving_size_label].filter(Boolean).join(" · ") || "Common food"}
+                          </Text>
+                        </View>
+                        {portionBusyId === food.id ? (
+                          <ActivityIndicator color={c.primary} size="small" />
+                        ) : (
+                          <Text style={s.foodCals}>{roundMacro(food.kcal_per_serving)} cal</Text>
+                        )}
+                      </Pressable>
+                    ))}
+                  </>
+                )}
               </ScrollView>
             </View>
           ) : (
@@ -973,40 +991,96 @@ export function FoodLoggingModal({
   );
 }
 
-function MethodTile({
-  active = false,
-  busy,
-  icon,
-  label,
-  onPress,
-  styles,
-  themeMode,
-}: {
-  active?: boolean;
-  busy?: boolean;
+type FabAction = {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
   onPress: () => void;
+  active?: boolean;
+  busy?: boolean;
+};
+
+function MethodFab({
+  actions,
+  styles,
+  themeMode,
+}: {
+  actions: FabAction[];
   styles: ReturnType<typeof createStyles>;
   themeMode: ThemeMode;
 }) {
-  const theme = getTheme(themeMode);
-  const c = theme.colors;
+  const c = getTheme(themeMode).colors;
+  const [open, setOpen] = useState(false);
+  const anim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.spring(anim, {
+      toValue: open ? 1 : 0,
+      useNativeDriver: true,
+      friction: 7,
+      tension: 90,
+    }).start();
+  }, [anim, open]);
+
+  const rotate = anim.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "135deg"] });
+
   return (
-    <Pressable
-      disabled={busy}
-      onPress={onPress}
-      style={[styles.methodTile, active ? styles.methodTileActive : null]}
-    >
-      <View style={[styles.methodIconWrap, active ? styles.methodIconWrapActive : null]}>
-        {busy ? (
-          <ActivityIndicator color={c.primary} size="small" />
-        ) : (
-          <Ionicons color={active ? c.surface : c.primary} name={icon} size={18} />
-        )}
+    <>
+      {open ? (
+        <Pressable
+          accessibilityLabel="Close more logging options"
+          onPress={() => setOpen(false)}
+          style={styles.fabBackdrop}
+        />
+      ) : null}
+      <View pointerEvents="box-none" style={styles.fabWrap}>
+        {actions.map((action, index) => {
+          const translateY = anim.interpolate({
+            inputRange: [0, 1],
+            outputRange: [0, -((index + 1) * 62)],
+          });
+          return (
+            <Animated.View
+              key={action.label}
+              pointerEvents={open ? "auto" : "none"}
+              style={[
+                styles.fabAction,
+                { opacity: anim, transform: [{ translateY }, { scale: anim }] },
+              ]}
+            >
+              <View style={styles.fabActionLabel}>
+                <Text style={styles.fabActionLabelText}>{action.label}</Text>
+              </View>
+              <Pressable
+                accessibilityLabel={action.label}
+                accessibilityRole="button"
+                disabled={action.busy}
+                onPress={() => {
+                  setOpen(false);
+                  action.onPress();
+                }}
+                style={[styles.fabActionBtn, action.active ? styles.fabActionBtnActive : null]}
+              >
+                {action.busy ? (
+                  <ActivityIndicator color={c.primary} size="small" />
+                ) : (
+                  <Ionicons color={action.active ? c.surface : c.primary} name={action.icon} size={20} />
+                )}
+              </Pressable>
+            </Animated.View>
+          );
+        })}
+        <Pressable
+          accessibilityLabel="More logging options"
+          accessibilityRole="button"
+          onPress={() => setOpen((v) => !v)}
+          style={styles.fabMain}
+        >
+          <Animated.View style={{ transform: [{ rotate }] }}>
+            <Ionicons color={c.surface} name="add" size={26} />
+          </Animated.View>
+        </Pressable>
       </View>
-      <Text style={[styles.methodLabel, active ? styles.methodLabelActive : null]}>{label}</Text>
-    </Pressable>
+    </>
   );
 }
 
@@ -1446,19 +1520,10 @@ const createStyles = (mode: ThemeMode) => {
       marginBottom: 10,
       backgroundColor: c.surface,
       borderWidth: 1,
-      borderColor: isDark ? "rgba(255,111,34,0.22)" : "rgba(71,88,240,0.16)",
+      borderColor: c.borderSoft,
       overflow: "hidden",
     },
-    composeHead: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 10 },
-    composeBadge: {
-      width: 34,
-      height: 34,
-      borderRadius: 17,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: isDark ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.1)",
-    },
-    composeHeadText: { flex: 1, gap: 1 },
+    composeHead: { gap: 1, marginBottom: 10 },
     composeEyebrow: { fontFamily: F.bold, fontSize: 14, color: c.textPrimary },
     composeHint: { fontFamily: F.medium, fontSize: 12, color: c.textMuted },
     nlInput: {
@@ -1483,46 +1548,60 @@ const createStyles = (mode: ThemeMode) => {
       borderColor: c.borderSoft,
     },
     exampleChipText: { fontFamily: F.medium, fontSize: 12, color: c.textSecondary },
-    methodSection: {
-      gap: 10,
-      marginBottom: 10,
+    fabBackdrop: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: "rgba(0,0,0,0.35)",
+      zIndex: 5,
     },
-    methodGrid: {
-      flexDirection: "row",
-      gap: 10,
+    fabWrap: {
+      position: "absolute",
+      right: 20,
+      bottom: 92,
+      alignItems: "flex-end",
+      zIndex: 6,
     },
-    methodGridPair: {
-      flexDirection: "row",
-      gap: 10,
-    },
-    methodTile: {
-      flex: 1,
+    fabMain: {
+      width: 56,
+      height: 56,
+      borderRadius: 28,
       alignItems: "center",
-      gap: 6,
-      borderRadius: 14,
-      paddingVertical: 10,
-      paddingHorizontal: 4,
+      justifyContent: "center",
+      backgroundColor: c.primary,
+      ...theme.shadows.primary,
+    },
+    fabAction: {
+      position: "absolute",
+      right: 4,
+      bottom: 4,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+    },
+    fabActionBtn: {
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: isDark ? "rgba(255,111,34,0.35)" : "rgba(71,88,240,0.25)",
+      ...theme.shadows.card,
+    },
+    fabActionBtnActive: {
+      backgroundColor: c.primary,
+      borderColor: c.primary,
+    },
+    fabActionLabel: {
+      borderRadius: 8,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
       backgroundColor: c.surface,
       borderWidth: 1,
       borderColor: c.borderSoft,
+      ...theme.shadows.card,
     },
-    methodTileActive: {
-      borderColor: c.primary,
-      backgroundColor: isDark ? "rgba(255,111,34,0.12)" : "rgba(71,88,240,0.08)",
-    },
-    methodIconWrap: {
-      width: 36,
-      height: 36,
-      borderRadius: 18,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: isDark ? "rgba(255,111,34,0.12)" : "rgba(71,88,240,0.08)",
-    },
-    methodIconWrapActive: {
-      backgroundColor: c.primary,
-    },
-    methodLabel: { fontFamily: F.bold, fontSize: 11, color: c.textSecondary, textAlign: "center" },
-    methodLabelActive: { color: c.primary },
+    fabActionLabelText: { fontFamily: F.bold, fontSize: 12, color: c.textPrimary },
     loadingCard: {
       flexDirection: "row",
       alignItems: "center",
@@ -1587,6 +1666,68 @@ const createStyles = (mode: ThemeMode) => {
       backgroundColor: c.surfaceMuted,
     },
     searchInput: { flex: 1, fontFamily: F.medium, fontSize: 14, color: c.textPrimary, paddingVertical: 8 },
+    searchLauncher: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      borderRadius: 14,
+      minHeight: 48,
+      paddingHorizontal: 14,
+      marginBottom: 12,
+      backgroundColor: c.surfaceMuted,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+    },
+    searchLauncherText: { flex: 1, fontFamily: F.medium, fontSize: 14, color: c.textMuted },
+    searchRecLabel: {
+      fontFamily: F.semiBold,
+      fontSize: 12,
+      letterSpacing: 0.4,
+      textTransform: "uppercase",
+      color: c.textMuted,
+      marginTop: 4,
+      marginBottom: 2,
+    },
+    foodSkeleton: {
+      borderRadius: 12,
+      padding: 12,
+      gap: 8,
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+    },
+    foodSkeletonLineWide: {
+      height: 12,
+      width: "62%",
+      borderRadius: 6,
+      backgroundColor: c.surfaceMuted,
+    },
+    foodSkeletonLineNarrow: {
+      height: 10,
+      width: "38%",
+      borderRadius: 5,
+      backgroundColor: c.surfaceMuted,
+    },
+    searchStatus: {
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
+      paddingVertical: 40,
+      paddingHorizontal: 20,
+    },
+    searchStatusTitle: {
+      fontFamily: F.semiBold,
+      fontSize: 15,
+      color: c.textPrimary,
+      textAlign: "center",
+    },
+    searchStatusHint: {
+      fontFamily: F.regular,
+      fontSize: 13,
+      lineHeight: 18,
+      color: c.textMuted,
+      textAlign: "center",
+    },
     foodResult: {
       flexDirection: "row",
       alignItems: "center",

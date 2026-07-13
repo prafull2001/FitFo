@@ -372,22 +372,26 @@ def search_foods(query: str, *, limit: int = 16) -> List[Dict[str, Any]]:
     if len(results) >= limit:
         return results[:limit]
 
-    try:
-        rows = (
-            get_coaching_supabase()
-            .rpc("food_search_tsv", {"p_query": cleaned, "p_limit": limit})
-            .execute()
-            .data
-            or []
-        )
-        existing_ids = {item["id"] for item in results}
-        results.extend(
-            serialized
-            for serialized in (_serialize_food(row) for row in rows)
-            if serialized["id"] not in existing_ids
-        )
-    except Exception as exc:  # noqa: BLE001
-        _LOG.debug("food_search_tsv failed: %s", exc)
+    # Only reach for the legacy tsv catalog when the FDC search came back empty.
+    # Firing it on every partial match doubled the round-trips and was the main
+    # cause of the "infinite spinner" on common terms.
+    if not results:
+        try:
+            rows = (
+                get_coaching_supabase()
+                .rpc("food_search_tsv", {"p_query": cleaned, "p_limit": limit})
+                .execute()
+                .data
+                or []
+            )
+            existing_ids = {item["id"] for item in results}
+            results.extend(
+                serialized
+                for serialized in (_serialize_food(row) for row in rows)
+                if serialized["id"] not in existing_ids
+            )
+        except Exception as exc:  # noqa: BLE001
+            _LOG.debug("food_search_tsv failed: %s", exc)
 
     if len(results) < 4:
         needle = cleaned.lower()
