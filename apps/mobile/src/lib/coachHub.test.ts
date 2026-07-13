@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { checkInBadgeLabel, liveBadgeLabel, planCardState, planProgressSummary, resolveHubEntitlements } from "./coachHub";
+import { checkInBadgeLabel, liveBadgeLabel, planCardState, planProgressSummary, resolveActiveCommunity, resolveHubEntitlements } from "./coachHub";
 import type { CoachingHubResponse } from "./api";
 import type { CoachingProgram } from "../types";
 
@@ -200,5 +200,63 @@ describe("resolveHubEntitlements", () => {
     expect(resolved).toHaveLength(1);
     expect(resolved[0]?.id).toBe("community:comm-1");
     expect(resolved[0]?.coach.id).toBe("coach-1");
+  });
+});
+
+describe("resolveActiveCommunity", () => {
+  it("matches synthetic community entitlements by id", () => {
+    const communities = [
+      {
+        id: "comm-1",
+        name: "Jacob & Nuno",
+        coachId: "coach-nuno",
+        coach: { id: "coach-nuno", name: "Nuno", handle: "nuno", avatarUrl: null },
+      },
+    ];
+    const active = {
+      id: "community:comm-1",
+      coach: { id: "coach-jacob", name: "Jacob", handle: "jacob", avatarUrl: null },
+      offer: null,
+      checkIn: {
+        submittedThisWeek: false,
+        dueAt: null,
+        nextOpensAt: null,
+        lastSubmittedAt: null,
+        daysLeft: null,
+      },
+      communityRoom: {},
+      directRoom: {},
+      live: { status: "none" as const },
+    };
+
+    expect(resolveActiveCommunity(active, communities)?.id).toBe("comm-1");
+  });
+
+  it("falls back to the sole community when coach ids differ", () => {
+    const communities = [
+      {
+        id: "comm-1",
+        name: "Jacob & Nuno",
+        coachId: "coach-nuno",
+        coach: { id: "coach-nuno", name: "Nuno", handle: "nuno", avatarUrl: null },
+      },
+    ];
+    const active = {
+      id: "ent-1",
+      coach: { id: "coach-jacob", name: "Jacob", handle: "jacob", avatarUrl: null },
+      offer: null,
+      checkIn: {
+        submittedThisWeek: false,
+        dueAt: null,
+        nextOpensAt: null,
+        lastSubmittedAt: null,
+        daysLeft: null,
+      },
+      communityRoom: {},
+      directRoom: {},
+      live: { status: "none" as const },
+    };
+
+    expect(resolveActiveCommunity(active, communities)?.id).toBe("comm-1");
   });
 });

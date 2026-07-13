@@ -13,6 +13,7 @@ import {
   formatLiveTime,
   planCardState,
   planProgressSummary,
+  resolveActiveCommunity,
 } from "../../lib/coachHub";
 import type { CoachingHubCoach, CoachingHubCommunity, CoachingHubEntitlement } from "../../lib/api";
 import { getClientChatConfig } from "../../lib/api";
@@ -198,16 +199,10 @@ export function CoachHub({
   }, [pendingChat, chatEnabled, entitlements, onPendingChatHandled, accessToken, userId]);
 
   const active = entitlements[Math.min(selected, entitlements.length - 1)] ?? entitlements[0];
-  const activeCommunity = useMemo(() => {
-    if (!communities.length || !active?.coach.id) {
-      return null;
-    }
-    return (
-      communities.find((community) => community.coachId === active.coach.id) ??
-      communities[0] ??
-      null
-    );
-  }, [active?.coach.id, communities]);
+  const activeCommunity = useMemo(
+    () => resolveActiveCommunity(active, communities),
+    [active, communities],
+  );
 
   if (!active) {
     return (
@@ -427,6 +422,7 @@ export function CoachHub({
             accessToken={accessToken}
             communityId={activeCommunity.id}
             communityName={activeCommunity.name}
+            initialData={activeCommunity.leaderboardPreview ?? undefined}
             themeMode={themeMode}
             userId={userId}
           />

@@ -34,6 +34,8 @@ interface CoachPlanWaitingGateProps {
   waiting: boolean;
   planDelivery?: CoachingPlanDelivery | null;
   variant: "plan" | "nutrition";
+  /** Full banner at top (plan tab) vs compact note at bottom (nutrition logging). */
+  placement?: "top" | "footer";
 }
 
 export function CoachPlanWaitingGate({
@@ -43,6 +45,7 @@ export function CoachPlanWaitingGate({
   waiting,
   planDelivery = null,
   variant,
+  placement = "top",
 }: CoachPlanWaitingGateProps) {
   const theme = getTheme(themeMode);
   const s = useMemo(() => createStyles(themeMode), [themeMode]);
@@ -70,6 +73,48 @@ export function CoachPlanWaitingGate({
   };
 
   if (!waiting) return null;
+
+  const waitingTitle =
+    variant === "plan"
+      ? `${coachName} is building your training plan`
+      : `${coachName} is building your nutrition plan`;
+
+  if (placement === "footer") {
+    return (
+      <>
+        <Modal animationType="fade" onRequestClose={dismissModal} transparent visible={modalVisible}>
+          <View style={s.overlay}>
+            <View style={s.sheet}>
+              <Pressable
+                accessibilityLabel="Close"
+                accessibilityRole="button"
+                hitSlop={10}
+                onPress={dismissModal}
+                style={s.closeBtn}
+              >
+                <Ionicons color={theme.colors.textMuted} name="close" size={22} />
+              </Pressable>
+              <View style={s.modalIcon}>
+                <Ionicons color={theme.colors.primary} name="hourglass-outline" size={28} />
+              </View>
+              <Text style={s.modalTitle}>{coachWaitModalTitle(planDelivery, coachName)}</Text>
+              <Text style={s.modalBody}>{coachWaitModalBody(planDelivery, coachName)}</Text>
+            </View>
+          </View>
+        </Modal>
+
+        <View style={s.footerBanner}>
+          <Ionicons color={theme.colors.primary} name="hourglass-outline" size={18} />
+          <View style={s.footerCopy}>
+            <Text style={s.footerTitle}>{waitingTitle}</Text>
+            <Text style={s.footerBody}>
+              Keep logging meals now — we&apos;ll notify you when your coach&apos;s plan is ready.
+            </Text>
+          </View>
+        </View>
+      </>
+    );
+  }
 
   return (
     <>
@@ -101,11 +146,7 @@ export function CoachPlanWaitingGate({
             COMING SOON
           </Text>
         </View>
-        <Text style={s.comingSoonTitle}>
-          {variant === "plan"
-            ? `${coachName} is building your training plan`
-            : `${coachName} is setting up your nutrition plan`}
-        </Text>
+        <Text style={s.comingSoonTitle}>{waitingTitle}</Text>
         <Text style={s.comingSoonBody}>{coachWaitModalBody(planDelivery, coachName)}</Text>
         <View style={s.comingSoonList}>
           {(variant === "plan" ? COMING_SOON_PLAN : COMING_SOON_NUTRITION).map((line) => (
@@ -250,6 +291,33 @@ function createStyles(mode: ThemeMode) {
       fontSize: 12,
       lineHeight: 17,
       color: c.primary,
+    },
+    footerBanner: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: 10,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: "rgba(255,111,34,0.28)",
+      backgroundColor: mode === "dark" ? "rgba(255,111,34,0.10)" : "rgba(255,111,34,0.08)",
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    footerCopy: {
+      flex: 1,
+      gap: 4,
+    },
+    footerTitle: {
+      fontFamily: F.bold,
+      fontSize: 14,
+      lineHeight: 19,
+      color: c.textPrimary,
+    },
+    footerBody: {
+      fontFamily: F.medium,
+      fontSize: 12,
+      lineHeight: 17,
+      color: c.textSecondary,
     },
   });
 }

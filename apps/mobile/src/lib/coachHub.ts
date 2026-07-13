@@ -66,6 +66,37 @@ export function resolveHubEntitlements(
   return synthetic;
 }
 
+const COMMUNITY_ENTITLEMENT_PREFIX = "community:";
+
+/** Match the hub entitlement tab to the member's community row. */
+export function resolveActiveCommunity(
+  active: CoachingHubEntitlement | null | undefined,
+  communities: CoachingHubCommunity[],
+): CoachingHubCommunity | null {
+  if (!active || communities.length === 0) {
+    return null;
+  }
+
+  const entitlementId = active.id?.trim();
+  if (entitlementId?.startsWith(COMMUNITY_ENTITLEMENT_PREFIX)) {
+    const communityId = entitlementId.slice(COMMUNITY_ENTITLEMENT_PREFIX.length);
+    const byEntitlement = communities.find((community) => community.id === communityId);
+    if (byEntitlement) {
+      return byEntitlement;
+    }
+  }
+
+  const coachId = active.coach?.id?.trim();
+  if (coachId) {
+    const byCoach = communities.find((community) => community.coachId === coachId);
+    if (byCoach) {
+      return byCoach;
+    }
+  }
+
+  return communities.length === 1 ? (communities[0] ?? null) : null;
+}
+
 export function checkInFrequencyLabel(intervalDays = 7): string {
   if (intervalDays === 7) return "Weekly";
   if (intervalDays === 1) return "Daily";

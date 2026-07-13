@@ -15,7 +15,7 @@ from app.schemas.leaderboard import (
     LiveWorkoutLeaderboardResponse,
 )
 from app.services import friend_notifications, leaderboard_showcase, live_hop_in, supabase_db
-from app.services.coaching_entitlements import is_active_community_member
+from app.services.coaching_entitlements import can_view_community_leaderboard
 
 router = APIRouter(prefix="/leaderboard", tags=["leaderboard"])
 
@@ -146,7 +146,7 @@ def get_community_streak_leaderboard(
     limit: int = Query(default=50, ge=1, le=1000),
     profile_id: str = Depends(require_profile_id),
 ) -> LeaderboardResponse:
-    if not is_active_community_member(profile_id, community_id):
+    if not can_view_community_leaderboard(profile_id, community_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not a member of this community",

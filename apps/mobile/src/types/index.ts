@@ -1378,6 +1378,7 @@ export interface FriendProfileResponse {
   fitfo_score_all_time?: number;
   /** completed_at timestamps for the contribution graph (recent first). */
   workout_dates: string[];
+  live_hop_in?: LiveHopInResponse | null;
 }
 
 export type FriendChallengeType =

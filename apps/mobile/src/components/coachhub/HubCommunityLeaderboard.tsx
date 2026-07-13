@@ -8,7 +8,7 @@ import { useCommunityLeaderboard } from "../../hooks/useCommunityLeaderboard";
 import { resolvePublicAvatarUrl } from "../../lib/avatarUrl";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
-import type { LeaderboardEntry } from "../../types";
+import type { LeaderboardEntry, LeaderboardResponse } from "../../types";
 import { COACHING_PAGE } from "../coaching/coachingTabStyles";
 
 const FLAME_COLOR = "#FF6F22";
@@ -18,6 +18,7 @@ interface HubCommunityLeaderboardProps {
   accessToken: string;
   communityId: string;
   communityName?: string | null;
+  initialData?: LeaderboardResponse | null;
   themeMode?: ThemeMode;
   userId?: string | null;
 }
@@ -58,14 +59,24 @@ export function HubCommunityLeaderboard({
   accessToken,
   communityId,
   communityName,
+  initialData,
   themeMode = "dark",
   userId = null,
 }: HubCommunityLeaderboardProps) {
   const theme = getTheme(themeMode);
   const s = useMemo(() => createStyles(themeMode), [themeMode]);
-  const { data, isLoading, error } = useCommunityLeaderboard(accessToken, communityId, {
-    limit: PREVIEW_LIMIT,
-  });
+  const { data, isLoading, error, unsupported } = useCommunityLeaderboard(
+    accessToken,
+    communityId,
+    {
+      limit: PREVIEW_LIMIT,
+      initialData,
+    },
+  );
+
+  if (unsupported && !initialData) {
+    return null;
+  }
 
   const title = communityName?.trim()
     ? `${communityName.trim()} leaderboard`

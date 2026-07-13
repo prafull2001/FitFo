@@ -131,6 +131,76 @@ def is_community_member_for_coach(profile_id: str, coach_id: str) -> bool:
         return False
 
 
+def _community_record(community_id: str) -> Optional[Dict[str, Any]]:
+    """Load a coaching community row by id."""
+    comm_id = str(community_id or "").strip()
+    if not comm_id:
+        return None
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_communities")
+            .select("id, name, coach_id")
+            .eq("id", comm_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        return rows[0] if rows else None
+    except Exception:
+        return None
+
+
+def can_view_community_leaderboard(profile_id: str, community_id: str) -> bool:
+    """Gate community streak boards for members and entitled coaching clients."""
+    pid = str(profile_id or "").strip()
+    comm_id = str(community_id or "").strip()
+    if not pid or not comm_id:
+        return False
+    if is_active_community_member(pid, comm_id):
+        return True
+
+    community = _community_record(comm_id)
+    if not community:
+        return False
+
+    coach_id = str(community.get("coach_id") or "").strip()
+    if coach_id and is_community_member_for_coach(pid, coach_id):
+        return True
+
+    try:
+        entitlements = get_active_entitlements(pid)
+    except Exception:
+        entitlements = []
+
+    if not entitlements:
+        return False
+
+    ent_coach_ids = {
+        str(ent.get("coach_id") or "").strip()
+        for ent in entitlements
+        if str(ent.get("coach_id") or "").strip()
+    }
+    if coach_id and coach_id in ent_coach_ids:
+        return True
+
+    try:
+        from app.services.coaching_2on1_launch import LAUNCH_COMMUNITY_NAME
+        from app.services.coaching_cohort import _jacob_nuno_coach_ids
+
+        community_name = str(community.get("name") or "").strip()
+        jn_ids = _jacob_nuno_coach_ids()
+        if community_name == LAUNCH_COMMUNITY_NAME or (
+            coach_id and coach_id in jn_ids
+        ):
+            return bool(ent_coach_ids & set(jn_ids))
+    except Exception:
+        pass
+
+    return False
+
+
 def is_active_community_member(profile_id: str, community_id: str) -> bool:
     """True when the profile is an active member of the given community."""
     pid = str(profile_id or "").strip()

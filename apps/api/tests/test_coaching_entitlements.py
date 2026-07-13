@@ -74,6 +74,27 @@ class EntitlementHelperTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 svc.require_entitlement("prof-1", "coach-nope")  # no row
 
+    @patch("app.services.coaching_entitlements.is_active_community_member", return_value=False)
+    @patch("app.services.coaching_entitlements.get_active_entitlements")
+    def test_can_view_community_leaderboard_allows_launch_entitlement(
+        self,
+        get_active,
+        _is_member,
+    ):
+        from app.services import coaching_entitlements as svc
+
+        get_active.return_value = [{"coach_id": "coach-jacob"}]
+        with patch(
+            "app.services.coaching_entitlements._community_record",
+            return_value={"id": "comm-1", "name": "Jacob & Nuno", "coach_id": "coach-nuno"},
+        ):
+            with patch(
+                "app.services.coaching_cohort._jacob_nuno_coach_ids",
+                return_value=frozenset({"coach-jacob", "coach-nuno"}),
+            ):
+                allowed = svc.can_view_community_leaderboard("prof-1", "comm-1")
+        self.assertTrue(allowed)
+
 
 if __name__ == "__main__":
     unittest.main()

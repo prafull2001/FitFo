@@ -119,6 +119,37 @@ function formatViewDateLabel(iso: string, today: string): string {
   return date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 }
 
+const DEFAULT_TARGETS: NutritionTargets = {
+  calories: 2200,
+  protein_g: 150,
+  carbs_g: 220,
+  fat_g: 70,
+  water_oz: 100,
+  steps: 8000,
+};
+
+function resolveDisplayTargets(data: ClientNutrition | null): {
+  targets: NutritionTargets;
+  estimated: boolean;
+} {
+  const persisted = data?.targets;
+  if (persisted && num(persisted.calories) > 0) {
+    return { targets: persisted, estimated: false };
+  }
+
+  const recommended = data?.recommended_targets;
+  const fromIntake =
+    recommended?.maintain ?? recommended?.cut ?? recommended?.bulk ?? null;
+  if (fromIntake && num(fromIntake.calories) > 0) {
+    return {
+      targets: { ...DEFAULT_TARGETS, ...fromIntake },
+      estimated: true,
+    };
+  }
+
+  return { targets: DEFAULT_TARGETS, estimated: true };
+}
+
 function hasCoachNutritionPlan(
   planDelivery: CoachingPlanDelivery | null | undefined,
   data: ClientNutrition | null,
@@ -285,11 +316,16 @@ export function HubNutritionScreen({
     };
   }, []);
 
-  const targets = data?.targets ?? null;
+  const { targets: displayTargets, estimated: targetsAreEstimated } = useMemo(
+    () => resolveDisplayTargets(data),
+    [data],
+  );
   const totals = data?.today.totals ?? { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0 };
   const logs = data?.today.logs ?? [];
   const planDays = data?.meal_plan?.days ?? [];
   const groupedLogs = useMemo(() => groupLogsByMeal(logs), [logs]);
+  const hasNutritionPlan = hasCoachNutritionPlan(planDelivery, data);
+  const showNutritionTracking = !loading && !error;
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -428,8 +464,6 @@ export function HubNutritionScreen({
 
   const dayForStrip: NutritionMealPlanDay | null =
     planDays.find((d) => d.day === selectedDay) ?? planDays[0] ?? null;
-  const hasNutritionPlan = hasCoachNutritionPlan(planDelivery, data);
-  const showNutritionTracking = hasNutritionPlan && !waitingForCoach;
 
   if (loading) {
     return (
@@ -469,18 +503,7 @@ export function HubNutritionScreen({
           <Text style={s.pageTitle}>FitFo Nutrition</Text>
         </View>
 
-        {waitingForCoach ? (
-          <CoachPlanWaitingGate
-            clientId={clientId}
-            coachName={coachName}
-            planDelivery={planDelivery}
-            themeMode={themeMode}
-            variant="nutrition"
-            waiting
-          />
-        ) : null}
-
-        {error && !waitingForCoach ? (
+        {error ? (
           <View style={s.card}>
             <Text style={s.errorText}>{error}</Text>
             <Pressable
@@ -494,40 +517,31 @@ export function HubNutritionScreen({
           </View>
         ) : null}
 
-        {!waitingForCoach && !hasNutritionPlan ? (
-          <View style={s.card}>
-            <Text style={s.cardTitle}>Nutrition plan coming soon</Text>
-            <Text style={s.cardBody}>
-              {/&/.test(coachName)
-                ? `${coachName} are setting up your nutrition plan. You'll see calories, macros, and logging here once it's ready.`
-                : `${coachName} is setting up your nutrition plan. You'll see calories, macros, and logging here once it's ready.`}
+        {showNutritionTracking && targetsAreEstimated ? (
+          <View style={s.estimatedTargetsBanner}>
+            <Ionicons color={c.primary} name="information-circle-outline" size={16} />
+            <Text style={s.estimatedTargetsText}>
+              {waitingForCoach
+                ? "Estimated targets from your intake — start logging now. Your coach may refine these when your plan is ready."
+                : "Estimated targets from your intake — your coach may refine these."}
             </Text>
           </View>
         ) : null}
 
-        {showNutritionTracking && data?.wants_meal_plan && planDays.length === 0 ? (
-          <View style={s.mealPlanPending}>
-            <Ionicons name="restaurant-outline" size={16} color={c.primary} />
-            <Text style={s.mealPlanPendingText} numberOfLines={2}>
-              Your coach is building your meal plan. You'll be notified when it's ready.
-            </Text>
-          </View>
-        ) : null}
-
-        {showNutritionTracking && targets ? (
+        {showNutritionTracking ? (
           <NutritionSummaryCard
             caloriesLogged={num(totals.calories)}
-            caloriesTarget={num(targets.calories)}
+            caloriesTarget={num(displayTargets.calories)}
             carbsLogged={num(totals.carbs_g)}
-            carbsTarget={num(targets.carbs_g)}
+            carbsTarget={num(displayTargets.carbs_g)}
             fatLogged={num(totals.fat_g)}
-            fatTarget={num(targets.fat_g)}
+            fatTarget={num(displayTargets.fat_g)}
             onEditGoals={() => setGoalsOpen(true)}
             onNextDay={() => setViewDate((d) => shiftIsoDate(d, 1))}
             onPrevDay={() => setViewDate((d) => shiftIsoDate(d, -1))}
             onToday={() => setViewDate(today)}
             proteinLogged={num(totals.protein_g)}
-            proteinTarget={num(targets.protein_g)}
+            proteinTarget={num(displayTargets.protein_g)}
             styles={s}
             themeMode={themeMode}
             today={today}
@@ -578,6 +592,15 @@ export function HubNutritionScreen({
           </View>
         ) : null}
 
+        {showNutritionTracking && hasNutritionPlan && data?.wants_meal_plan && planDays.length === 0 ? (
+          <View style={s.mealPlanPending}>
+            <Ionicons name="restaurant-outline" size={16} color={c.primary} />
+            <Text style={s.mealPlanPendingText} numberOfLines={2}>
+              Your coach is building your meal plan. You&apos;ll be notified when it&apos;s ready.
+            </Text>
+          </View>
+        ) : null}
+
         {showNutritionTracking && planDays.length > 0 ? (
           <View style={s.card}>
             <Text style={s.sectionTitle}>Your meal plan</Text>
@@ -615,6 +638,18 @@ export function HubNutritionScreen({
             ))}
           </View>
         ) : null}
+
+        {waitingForCoach ? (
+          <CoachPlanWaitingGate
+            clientId={clientId}
+            coachName={coachName}
+            placement="footer"
+            planDelivery={planDelivery}
+            themeMode={themeMode}
+            variant="nutrition"
+            waiting
+          />
+        ) : null}
       </ScrollView>
 
       {undoLog ? (
@@ -643,16 +678,7 @@ export function HubNutritionScreen({
       <NutritionGoalsSheet
         onClose={() => setGoalsOpen(false)}
         recommendedTargets={data?.recommended_targets ?? null}
-        targets={
-          targets ?? {
-            calories: 2200,
-            protein_g: 150,
-            carbs_g: 220,
-            fat_g: 70,
-            water_oz: 100,
-            steps: 8000,
-          }
-        }
+        targets={displayTargets}
         themeMode={themeMode}
         visible={goalsOpen}
       />
@@ -1111,6 +1137,24 @@ const createStyles = (mode: ThemeMode) => {
     },
     cardTitle: { fontFamily: F.bold, fontSize: 18, color: c.textPrimary },
     cardBody: { fontFamily: F.medium, fontSize: 13, lineHeight: 18, color: c.textSecondary },
+    estimatedTargetsBanner: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: 10,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: isDark ? "rgba(255,111,34,0.22)" : "rgba(71,88,240,0.16)",
+      backgroundColor: isDark ? "rgba(255,111,34,0.08)" : "rgba(71,88,240,0.06)",
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+    },
+    estimatedTargetsText: {
+      flex: 1,
+      fontFamily: F.medium,
+      fontSize: 12,
+      lineHeight: 17,
+      color: c.textSecondary,
+    },
     mealPlanPending: {
       flexDirection: "row",
       alignItems: "center",

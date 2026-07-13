@@ -20,6 +20,7 @@ from app.services import (
     coaching_client_testimonials,
     coaching_entitlements,
     coaching_live,
+    supabase_db,
 )
 from app.services.coaching_db import get_coaching_supabase
 
@@ -69,6 +70,55 @@ def _hub_coach_display(coach: Optional[Dict[str, Any]]) -> Optional[Dict[str, An
     }
 
 
+def _leaderboard_entry_payload(row: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "rank": int(row.get("rank") or 0),
+        "user_id": str(row.get("user_id") or ""),
+        "username": row.get("username"),
+        "full_name": row.get("full_name"),
+        "avatar_url": row.get("avatar_url"),
+        "current_streak_days": int(row.get("current_streak_days") or 0),
+        "longest_streak_days": int(row.get("longest_streak_days") or 0),
+        "total_workouts": int(row.get("total_workouts") or 0),
+        "is_current_user": bool(row.get("is_current_user")),
+        "last_workout_id": row.get("last_workout_id"),
+        "last_workout_title": row.get("last_workout_title"),
+        "last_workout_completed_at": row.get("last_workout_completed_at"),
+        "last_workout_exercise_count": row.get("last_workout_exercise_count"),
+    }
+
+
+def _community_leaderboard_preview(
+    profile_id: str,
+    community_id: str,
+    *,
+    limit: int = 5,
+) -> Optional[Dict[str, Any]]:
+    """Top streak ranks for a community, bundled into the hub payload."""
+    if not coaching_entitlements.can_view_community_leaderboard(profile_id, community_id):
+        return None
+    try:
+        rows = supabase_db.fetch_community_streak_leaderboard(
+            profile_id,
+            community_id,
+            limit=limit,
+        )
+    except Exception:
+        return None
+
+    entries = [_leaderboard_entry_payload(row) for row in rows[: max(limit, 1)]]
+    current_user_entry = next(
+        (_leaderboard_entry_payload(row) for row in rows if row.get("is_current_user")),
+        None,
+    )
+    return {
+        "entries": entries,
+        "current_user_entry": current_user_entry,
+        "total_participants": len(rows),
+        "total_users": len(rows),
+    }
+
+
 def _member_communities(profile_id: str) -> List[Dict[str, Any]]:
     """Active in-app communities this profile belongs to (launch + coach groups)."""
     supa = get_coaching_supabase()
@@ -111,12 +161,17 @@ def _member_communities(profile_id: str) -> List[Dict[str, Any]]:
         if display_coach and community_name:
             # Prefer the community label (e.g. "Jacob & Nuno") over solo coach name.
             display_coach = {**display_coach, "name": community_name}
+        community_id = str(row["id"])
         out.append(
             {
-                "id": str(row["id"]),
+                "id": community_id,
                 "name": community_name,
                 "coachId": str(coach_id) if coach_id else None,
                 "coach": display_coach,
+                "leaderboardPreview": _community_leaderboard_preview(
+                    profile_id,
+                    community_id,
+                ),
             }
         )
     return out

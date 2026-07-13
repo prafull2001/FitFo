@@ -2545,9 +2545,43 @@ export async function fetchFriends(accessToken: string): Promise<FriendsListResp
 export async function fetchFriendProfile(
   accessToken: string,
   friendUserId: string,
+  options?: { resolveLiveHopIn?: boolean },
 ): Promise<FriendProfileResponse> {
+  const params = new URLSearchParams();
+  if (options?.resolveLiveHopIn) {
+    params.set("resolve_live_hop_in", "true");
+  }
+  const query = params.toString();
   return request<FriendProfileResponse>(
-    `/friends/${encodeURIComponent(friendUserId)}/profile`,
+    `/friends/${encodeURIComponent(friendUserId)}/profile${query ? `?${query}` : ""}`,
+    {
+      method: "GET",
+      accessToken,
+    },
+  );
+}
+
+export async function fetchMemberCompletedWorkout(
+  accessToken: string,
+  memberUserId: string,
+  completedWorkoutId: string,
+): Promise<CompletedWorkoutRecord> {
+  return request<CompletedWorkoutRecord>(
+    `/friends/${encodeURIComponent(memberUserId)}/completed-workouts/${encodeURIComponent(completedWorkoutId)}`,
+    {
+      method: "GET",
+      accessToken,
+    },
+  );
+}
+
+export async function fetchMemberSavedWorkout(
+  accessToken: string,
+  memberUserId: string,
+  savedWorkoutId: string,
+): Promise<SavedWorkoutRecord> {
+  return request<SavedWorkoutRecord>(
+    `/friends/${encodeURIComponent(memberUserId)}/saved-workouts/${encodeURIComponent(savedWorkoutId)}`,
     {
       method: "GET",
       accessToken,
@@ -3248,6 +3282,7 @@ export interface CoachingHubCommunity {
     handle: string | null;
     avatarUrl: string | null;
   } | null;
+  leaderboardPreview?: LeaderboardResponse | null;
 }
 
 export interface CoachingHubResponse {

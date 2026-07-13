@@ -30,7 +30,7 @@ import { useFriendRequests } from "../hooks/useFriendRequests";
 import { useLeaderboard, refreshStreakLeaderboard } from "../hooks/useLeaderboard";
 import { fetchFriendsStreakLeaderboard, fetchReferralSummary, type ReferralSummary } from "../lib/api";
 import { formatElapsedDuration, formatLiveExerciseDetail, interpolateLiveElapsedSeconds } from "../lib/activeWorkoutPresence";
-import { fetchLiveHopInPreview } from "../lib/api";
+import { resolveLiveHopInPreview } from "../lib/liveHopIn";
 import { resolvePublicAvatarUrl } from "../lib/avatarUrl";
 import { useFriends } from "../hooks/useFriends";
 import { F } from "../lib/fonts";
@@ -1345,7 +1345,11 @@ function LiveUserSheet({
     setHopInBusy(true);
     setHopInError(null);
     try {
-      const preview = await fetchLiveHopInPreview(accessToken, entry.user_id);
+      const preview = await resolveLiveHopInPreview(
+        accessToken,
+        entry.user_id,
+        entry.workout_title,
+      );
       if (!preview.can_hop_in || !preview.workout_plan) {
         setHopInError("We couldn't match their workout yet. Try again in a moment.");
         return;

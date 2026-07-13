@@ -16,23 +16,24 @@ import { FriendActionButtons } from "./friends/FriendActionButtons";
 import { WorkoutContributionGraph } from "./profile/WorkoutContributionGraph";
 import { useFriendRequests } from "../hooks/useFriendRequests";
 import { useFriends } from "../hooks/useFriends";
-import { useEntitlements } from "../context/EntitlementsContext";
 import {
   ApiError,
   fetchFriendProfile,
-  listSavedWorkouts,
-  takeMemberCompletedWorkout,
-  takeMemberSavedWorkout,
+  fetchMemberCompletedWorkout,
+  fetchMemberSavedWorkout,
 } from "../lib/api";
-import { canSaveMoreWorkouts } from "../lib/freemium";
+import { createSavedRoutinePreviewFromRecord } from "../lib/fitfo";
 import { resolvePublicAvatarUrl } from "../lib/avatarUrl";
 import { buildContributionWeeks } from "../lib/stats";
 import { getTheme, type ThemeMode } from "../theme";
+import { WorkoutSummaryScreen } from "../screens/WorkoutSummaryScreen";
+import { SavedWorkoutDetailScreen } from "../screens/SavedWorkoutDetailScreen";
 import type {
   CompletedWorkoutRecord,
   FriendProfileResponse,
   FriendSavedWorkoutSummary,
   FriendWorkoutSummary,
+  SavedRoutinePreview,
 } from "../types";
 
 const FLAME_COLOR = "#FF6F22";
@@ -112,13 +113,15 @@ export function UserProfileSheet({
 }: UserProfileSheetProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
-  const { isPro, promptUpgrade } = useEntitlements();
   const [profile, setProfile] = useState<FriendProfileResponse | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
-  const [takeBusyId, setTakeBusyId] = useState<string | null>(null);
-  const [savedWorkoutCount, setSavedWorkoutCount] = useState(0);
+  const [viewBusyId, setViewBusyId] = useState<string | null>(null);
+  const [viewingCompletedWorkout, setViewingCompletedWorkout] =
+    useState<CompletedWorkoutRecord | null>(null);
+  const [viewingSavedRoutine, setViewingSavedRoutine] =
+    useState<SavedRoutinePreview | null>(null);
   const { refresh: refreshFriends } = useFriends(accessToken);
   const { refresh: refreshRequests } = useFriendRequests(accessToken);
 
@@ -159,112 +162,62 @@ export function UserProfileSheet({
     };
   }, [accessToken, reloadTick, userId]);
 
-  useEffect(() => {
-    if (!accessToken || isSelf) {
-      setSavedWorkoutCount(0);
-      return;
-    }
-    let cancelled = false;
-    void listSavedWorkouts(accessToken)
-      .then((rows) => {
-        if (!cancelled) {
-          setSavedWorkoutCount(rows.length);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setSavedWorkoutCount(0);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [accessToken, isSelf, reloadTick, takeBusyId]);
-
   const handleFriendMutated = useCallback(() => {
     setReloadTick((value) => value + 1);
     refreshFriends();
     refreshRequests();
   }, [refreshFriends, refreshRequests]);
 
-  const handleTakeSaved = useCallback(
+  const handleViewSaved = useCallback(
     async (workout: FriendSavedWorkoutSummary) => {
-      if (!profile || !accessToken || takeBusyId) {
+      if (!profile || !accessToken || viewBusyId) {
         return;
       }
-      if (!canSaveMoreWorkouts(savedWorkoutCount, isPro)) {
-        promptUpgrade("save_limit");
-        return;
-      }
-      setTakeBusyId(`saved-${workout.id}`);
+      setViewBusyId(`saved-${workout.id}`);
       try {
-        await takeMemberSavedWorkout(accessToken, profile.user_id, workout.id);
-        setReloadTick((value) => value + 1);
-        Alert.alert("Saved", `${workout.title} is in your library now.`);
+        const record = await fetchMemberSavedWorkout(accessToken, profile.user_id, workout.id);
+        setViewingSavedRoutine(createSavedRoutinePreviewFromRecord(record));
       } catch (err) {
         const message =
           err instanceof ApiError
             ? err.message
             : err instanceof Error
               ? err.message
-              : "Couldn't save that workout.";
-        if (err instanceof ApiError && err.status === 402) {
-          promptUpgrade("save_limit");
-        } else {
-          Alert.alert("Save workout", message);
-        }
+              : "Couldn't open that workout.";
+        Alert.alert("View workout", message);
       } finally {
-        setTakeBusyId(null);
+        setViewBusyId(null);
       }
     },
-    [
-      accessToken,
-      isPro,
-      profile,
-      promptUpgrade,
-      savedWorkoutCount,
-      takeBusyId,
-    ],
+    [accessToken, profile, viewBusyId],
   );
 
-  const handleTakeCompleted = useCallback(
+  const handleViewCompleted = useCallback(
     async (workout: FriendWorkoutSummary) => {
-      if (!profile || !accessToken || takeBusyId) {
+      if (!profile || !accessToken || viewBusyId) {
         return;
       }
-      if (!canSaveMoreWorkouts(savedWorkoutCount, isPro)) {
-        promptUpgrade("save_limit");
-        return;
-      }
-      setTakeBusyId(`completed-${workout.id}`);
+      setViewBusyId(`completed-${workout.id}`);
       try {
-        await takeMemberCompletedWorkout(accessToken, profile.user_id, workout.id);
-        setReloadTick((value) => value + 1);
-        Alert.alert("Saved", `${workout.title} is in your library now.`);
+        const record = await fetchMemberCompletedWorkout(
+          accessToken,
+          profile.user_id,
+          workout.id,
+        );
+        setViewingCompletedWorkout(record);
       } catch (err) {
         const message =
           err instanceof ApiError
             ? err.message
             : err instanceof Error
               ? err.message
-              : "Couldn't save that workout.";
-        if (err instanceof ApiError && err.status === 402) {
-          promptUpgrade("save_limit");
-        } else {
-          Alert.alert("Save workout", message);
-        }
+              : "Couldn't open that workout.";
+        Alert.alert("View workout", message);
       } finally {
-        setTakeBusyId(null);
+        setViewBusyId(null);
       }
     },
-    [
-      accessToken,
-      isPro,
-      profile,
-      promptUpgrade,
-      savedWorkoutCount,
-      takeBusyId,
-    ],
+    [accessToken, profile, viewBusyId],
   );
 
   const contributionGraph = useMemo(() => {
@@ -481,19 +434,19 @@ export function UserProfileSheet({
                         </View>
                         {!isSelf ? (
                           <Pressable
-                            accessibilityLabel={`Take ${workout.title}`}
+                            accessibilityLabel={`View ${workout.title}`}
                             accessibilityRole="button"
-                            disabled={takeBusyId != null}
-                            onPress={() => void handleTakeSaved(workout)}
+                            disabled={viewBusyId != null}
+                            onPress={() => void handleViewSaved(workout)}
                             style={({ pressed }) => [
-                              styles.takeButton,
-                              pressed || takeBusyId ? styles.pressed : null,
+                              styles.viewButton,
+                              pressed || viewBusyId ? styles.pressed : null,
                             ]}
                           >
-                            {takeBusyId === `saved-${workout.id}` ? (
+                            {viewBusyId === `saved-${workout.id}` ? (
                               <ActivityIndicator color={theme.colors.primary} size="small" />
                             ) : (
-                              <Text style={styles.takeButtonText}>Take</Text>
+                              <Text style={styles.viewButtonText}>View</Text>
                             )}
                           </Pressable>
                         ) : null}
@@ -572,22 +525,22 @@ export function UserProfileSheet({
                               </View>
                               {!isSelf ? (
                                 <Pressable
-                                  accessibilityLabel={`Take ${workout.title}`}
+                                  accessibilityLabel={`View ${workout.title}`}
                                   accessibilityRole="button"
-                                  disabled={takeBusyId != null}
-                                  onPress={() => void handleTakeCompleted(workout)}
+                                  disabled={viewBusyId != null}
+                                  onPress={() => void handleViewCompleted(workout)}
                                   style={({ pressed }) => [
-                                    styles.takeButton,
-                                    pressed || takeBusyId ? styles.pressed : null,
+                                    styles.viewButton,
+                                    pressed || viewBusyId ? styles.pressed : null,
                                   ]}
                                 >
-                                  {takeBusyId === `completed-${workout.id}` ? (
+                                  {viewBusyId === `completed-${workout.id}` ? (
                                     <ActivityIndicator
                                       color={theme.colors.primary}
                                       size="small"
                                     />
                                   ) : (
-                                    <Text style={styles.takeButtonText}>Take</Text>
+                                    <Text style={styles.viewButtonText}>View</Text>
                                   )}
                                 </Pressable>
                               ) : null}
@@ -617,6 +570,36 @@ export function UserProfileSheet({
           ) : null}
         </View>
       </View>
+
+      <Modal
+        animationType="slide"
+        onRequestClose={() => setViewingCompletedWorkout(null)}
+        visible={Boolean(viewingCompletedWorkout)}
+      >
+        {viewingCompletedWorkout ? (
+          <WorkoutSummaryScreen
+            onBack={() => setViewingCompletedWorkout(null)}
+            themeMode={themeMode}
+            workout={viewingCompletedWorkout}
+          />
+        ) : null}
+      </Modal>
+
+      <Modal
+        animationType="slide"
+        onRequestClose={() => setViewingSavedRoutine(null)}
+        visible={Boolean(viewingSavedRoutine)}
+      >
+        {viewingSavedRoutine ? (
+          <SavedWorkoutDetailScreen
+            onBack={() => setViewingSavedRoutine(null)}
+            onStart={() => undefined}
+            routine={viewingSavedRoutine}
+            themeMode={themeMode}
+            viewOnly
+          />
+        ) : null}
+      </Modal>
     </Modal>
   );
 }
@@ -879,7 +862,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
     },
-    takeButton: {
+    viewButton: {
       minWidth: 56,
       paddingHorizontal: 10,
       paddingVertical: 7,
@@ -889,7 +872,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       justifyContent: "center",
     },
-    takeButtonText: {
+    viewButtonText: {
       color: theme.colors.primary,
       fontSize: 12,
       fontFamily: "Satoshi-Bold",

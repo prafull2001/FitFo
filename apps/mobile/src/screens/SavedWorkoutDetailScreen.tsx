@@ -92,6 +92,8 @@ interface SavedWorkoutDetailScreenProps {
     height: number;
   } | null) => void;
   onStart: () => void;
+  /** Read-only preview of another member's workout — hides start/schedule actions. */
+  viewOnly?: boolean;
   /**
    * Fired whenever the user commits an inline edit (on blur / submit). The
    * parent should update its cached routine optimistically and fire the
@@ -303,6 +305,7 @@ export function SavedWorkoutDetailScreen({
   onStart,
   onStartSessionMeasured,
   onUpdate,
+  viewOnly = false,
   removeLabel = "Unsave",
   routine,
   accessToken = null,
@@ -691,7 +694,7 @@ export function SavedWorkoutDetailScreen({
         ) : null}
       </View>
 
-      {!isEmptyEditableDraft ? (
+      {!isEmptyEditableDraft && !viewOnly ? (
       <View style={styles.primaryActionRow}>
         <View
           style={styles.primaryButtonWrap}

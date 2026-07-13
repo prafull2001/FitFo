@@ -2,6 +2,8 @@ from typing import List, Optional
 
 from pydantic import BaseModel
 
+from app.schemas.leaderboard import LiveHopInResponse
+
 
 class FriendEntry(BaseModel):
     user_id: str
@@ -71,3 +73,4 @@ class FriendProfileResponse(BaseModel):
     fitfo_score_all_time: int = 0
     # completed_at timestamps for the contribution graph (recent first).
     workout_dates: List[str] = []
+    live_hop_in: Optional[LiveHopInResponse] = None

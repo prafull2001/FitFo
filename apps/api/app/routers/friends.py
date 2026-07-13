@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 
 from app.routers.deps import require_profile_id
 from app.schemas.friends import (
@@ -12,11 +12,13 @@ from app.schemas.friends import (
     FriendWorkoutSummary,
     FriendsListResponse,
 )
-from app.schemas.workout_persistence import SavedWorkoutResponse
+from app.schemas.leaderboard import LiveHopInResponse
+from app.schemas.workout_persistence import CompletedWorkoutResponse, SavedWorkoutResponse
 from app.services import (
     fitfo_score as fitfo_score_service,
     friend_notifications,
     freemium_limits,
+    live_hop_in,
     member_workout_clone,
     schema_migrations,
     supabase_db,
@@ -95,6 +97,7 @@ def list_friend_requests(
 @router.get("/{friend_user_id}/profile", response_model=FriendProfileResponse)
 def get_friend_profile(
     friend_user_id: str,
+    resolve_live_hop_in: bool = Query(default=False),
     profile_id: str = Depends(require_profile_id),
 ) -> FriendProfileResponse:
     """Public profile summary for another member: streak stats, rank, and
@@ -151,6 +154,18 @@ def get_friend_profile(
         except Exception:
             fitfo_score = None
 
+        hop_in_payload: LiveHopInResponse | None = None
+        if resolve_live_hop_in:
+            try:
+                hop_in_payload = LiveHopInResponse(
+                    **live_hop_in.resolve_live_hop_in(
+                        friend_id,
+                        viewer_user_id=profile_id,
+                    )
+                )
+            except Exception:
+                hop_in_payload = None
+
         return FriendProfileResponse(
             user_id=friend_id,
             username=profile.get("username"),
@@ -169,6 +184,7 @@ def get_friend_profile(
             avg_session_fitfo_score=_avg_session_fitfo_score(recent),
             fitfo_score_all_time=fitfo_all_time,
             workout_dates=workout_dates,
+            live_hop_in=hop_in_payload,
         )
     except HTTPException:
         raise
@@ -284,6 +300,70 @@ def cancel_friend_request(
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Failed to cancel friend request: {exc}"
+        ) from exc
+
+
+@router.get(
+    "/{friend_user_id}/completed-workouts/{completed_workout_id}",
+    response_model=CompletedWorkoutResponse,
+)
+def view_member_completed_workout(
+    friend_user_id: str,
+    completed_workout_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> CompletedWorkoutResponse:
+    owner_id = friend_user_id.strip()
+    workout_id = completed_workout_id.strip()
+    if not owner_id or not workout_id:
+        raise HTTPException(status_code=404, detail="Workout not found.")
+    if owner_id == profile_id:
+        raise HTTPException(status_code=400, detail="Open this workout from your logs.")
+    try:
+        if supabase_db.get_profile_by_id(owner_id) is None:
+            raise HTTPException(status_code=404, detail="Member not found.")
+        row = supabase_db.get_member_completed_workout(owner_id, workout_id)
+        return CompletedWorkoutResponse(**row)
+    except HTTPException:
+        raise
+    except RuntimeError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to load workout: {exc}"
+        ) from exc
+
+
+@router.get(
+    "/{friend_user_id}/saved-workouts/{saved_workout_id}",
+    response_model=SavedWorkoutResponse,
+)
+def view_member_saved_workout(
+    friend_user_id: str,
+    saved_workout_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> SavedWorkoutResponse:
+    owner_id = friend_user_id.strip()
+    saved_id = saved_workout_id.strip()
+    if not owner_id or not saved_id:
+        raise HTTPException(status_code=404, detail="Workout not found.")
+    if owner_id == profile_id:
+        raise HTTPException(status_code=400, detail="Open this workout from your library.")
+    try:
+        if supabase_db.get_profile_by_id(owner_id) is None:
+            raise HTTPException(status_code=404, detail="Member not found.")
+        row = supabase_db.get_member_saved_workout(owner_id, saved_id)
+        return SavedWorkoutResponse(**row)
+    except HTTPException:
+        raise
+    except RuntimeError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to load workout: {exc}"
         ) from exc
 
 
