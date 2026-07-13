@@ -10,6 +10,19 @@ def test_postgrest_ilike_quotes_spaces() -> None:
     assert pattern == '"%nathan encinias%"'
 
 
+def test_profile_search_or_clause_skips_uuid_ilike() -> None:
+    clause = search.build_profile_search_or_clause("gabby")
+    parts = clause.split(",")
+    assert not any(part.startswith("id.ilike.") for part in parts)
+    assert any(part.startswith("full_name.ilike.") for part in parts)
+    assert any(part.startswith("username.ilike.") for part in parts)
+
+
+def test_is_uuid_like() -> None:
+    assert search.is_uuid_like("550e8400-e29b-41d4-a716-446655440000") is True
+    assert search.is_uuid_like("gabby") is False
+
+
 def test_search_tokens_splits_names() -> None:
     assert search.search_tokens("Nathan Encinias") == ["nathan", "encinias"]
 

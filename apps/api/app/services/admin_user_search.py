@@ -5,8 +5,9 @@ from __future__ import annotations
 import re
 from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
 
-# Columns queried with PostgREST ilike for candidate discovery.
-SEARCHABLE_PROFILE_COLUMNS: tuple[str, ...] = (
+# Text columns queried with PostgREST ilike for candidate discovery.
+# UUID `id` is matched via exact eq lookup — ilike on uuid errors in Postgres.
+SEARCHABLE_TEXT_COLUMNS: tuple[str, ...] = (
     "full_name",
     "username",
     "phone",
@@ -17,7 +18,13 @@ SEARCHABLE_PROFILE_COLUMNS: tuple[str, ...] = (
     "referral_code",
     "creator_pass_code",
     "creator_code_trial_code",
-    "id",
+)
+
+# Included when building the in-memory search blob (substring match in Python).
+SEARCHABLE_PROFILE_COLUMNS: tuple[str, ...] = ("id", *SEARCHABLE_TEXT_COLUMNS)
+
+_UUID_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 )
 
 _TOKEN_RE = re.compile(r"[@\s,;|/\\]+")
@@ -57,9 +64,13 @@ def postgrest_ilike_pattern(term: str) -> str:
     return f'"%{escaped}%"'
 
 
+def is_uuid_like(term: str) -> bool:
+    return bool(_UUID_RE.fullmatch((term or "").strip().lower()))
+
+
 def build_profile_search_or_clause(term: str) -> str:
     pattern = postgrest_ilike_pattern(term)
-    return ",".join(f"{col}.ilike.{pattern}" for col in SEARCHABLE_PROFILE_COLUMNS)
+    return ",".join(f"{col}.ilike.{pattern}" for col in SEARCHABLE_TEXT_COLUMNS)
 
 
 def profile_search_blob(
@@ -325,16 +336,33 @@ def fetch_profile_ids_for_term(
     page_size: int = 1000,
     fetch_cap: int = 100_000,
 ) -> set[str]:
-    clause = build_profile_search_or_clause(term)
     ids: set[str] = set()
+    clean = (term or "").strip().lower()
+
+    if is_uuid_like(clean):
+        try:
+            exact_rows = execute_rows(
+                supa.table("profiles").select("id").eq("id", clean).limit(1)
+            )
+        except Exception:
+            exact_rows = []
+        for row in exact_rows:
+            pid = str(row.get("id") or "")
+            if pid:
+                ids.add(pid)
+
+    clause = build_profile_search_or_clause(term)
     offset = 0
     while offset < fetch_cap:
-        rows = execute_rows(
-            supa.table("profiles")
-            .select("id")
-            .or_(clause)
-            .range(offset, offset + page_size - 1)
-        )
+        try:
+            rows = execute_rows(
+                supa.table("profiles")
+                .select("id")
+                .or_(clause)
+                .range(offset, offset + page_size - 1)
+            )
+        except Exception:
+            break
         if not rows:
             break
         for row in rows:

@@ -747,35 +747,37 @@ def list_users(
 
     needle = admin_user_search.normalize_admin_user_search(search)
 
-    # Search always uses the token-aware relevance path so multi-word queries
+    # Search uses the token-aware relevance path so multi-word queries
     # (e.g. "Nathan Encinias") work and results rank best-match first.
     if needle:
+        profiles: list[dict[str, Any]] | None = None
         try:
             profiles = _fetch_search_profiles(supa, needle)
         except Exception as exc:
-            logger.exception("admin users search fetch failed: %s", exc)
-            raise HTTPException(
-                status_code=503,
-                detail="Admin users data source temporarily unavailable. Please retry.",
-            ) from exc
-        if not profiles:
-            return {"users": [], "total": 0, "limit": limit, "offset": offset}
+            logger.warning(
+                "admin users relevance search failed, falling back to DB search: %s",
+                exc,
+            )
 
-        users = _hydrate_users(supa, profiles)
-        users = _apply_filters(
-            users,
-            subscription_status=subscription_status,
-            has_instagram=has_instagram,
-            has_workouts=has_workouts,
-        )
-        total = len(users)
-        page_users = users[offset : offset + limit]
-        return {
-            "users": page_users,
-            "total": total,
-            "limit": limit,
-            "offset": offset,
-        }
+        if profiles is not None:
+            if not profiles:
+                return {"users": [], "total": 0, "limit": limit, "offset": offset}
+
+            users = _hydrate_users(supa, profiles)
+            users = _apply_filters(
+                users,
+                subscription_status=subscription_status,
+                has_instagram=has_instagram,
+                has_workouts=has_workouts,
+            )
+            total = len(users)
+            page_users = users[offset : offset + limit]
+            return {
+                "users": page_users,
+                "total": total,
+                "limit": limit,
+                "offset": offset,
+            }
 
     # Fast path: when the request only sorts/filters on `profiles` columns we
     # page at the database level and hydrate just the rows we return. This keeps
