@@ -68,14 +68,6 @@ const SLOT_LABELS: Record<string, string> = {
   pre_workout: "Pre-workout", post_workout: "Post-workout",
 };
 
-const MEAL_GROUP_ORDER = ["breakfast", "lunch", "dinner", "snack", "other"] as const;
-const MEAL_GROUP_LABELS: Record<(typeof MEAL_GROUP_ORDER)[number], string> = {
-  breakfast: "Breakfast",
-  lunch: "Lunch",
-  dinner: "Dinner",
-  snack: "Snack",
-  other: "Other",
-};
 
 function num(value: unknown): number {
   const n = typeof value === "number" ? value : Number(value);
@@ -117,6 +109,19 @@ function formatViewDateLabel(iso: string, today: string): string {
   const [y, m, d] = iso.split("-").map(Number);
   const date = new Date(y, (m || 1) - 1, d || 1);
   return date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+}
+
+function formatFullDate(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const date = new Date(y, (m || 1) - 1, d || 1);
+  return date.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+}
+
+function formatLogTime(value?: string | null): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
 const DEFAULT_TARGETS: NutritionTargets = {
@@ -183,31 +188,6 @@ function recomputeTotals(logs: NutritionLogEntry[]) {
     }),
     { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0 },
   );
-}
-
-function groupLogsByMeal(logs: NutritionLogEntry[]) {
-  const groups: Record<(typeof MEAL_GROUP_ORDER)[number], NutritionLogEntry[]> = {
-    breakfast: [],
-    lunch: [],
-    dinner: [],
-    snack: [],
-    other: [],
-  };
-  for (const log of logs) {
-    const key =
-      log.meal_type === "breakfast" ||
-      log.meal_type === "lunch" ||
-      log.meal_type === "dinner" ||
-      log.meal_type === "snack"
-        ? log.meal_type
-        : "other";
-    groups[key].push(log);
-  }
-  return MEAL_GROUP_ORDER.filter((key) => groups[key].length > 0).map((key) => ({
-    key,
-    label: MEAL_GROUP_LABELS[key],
-    logs: groups[key],
-  }));
 }
 
 function logToInput(log: NutritionLogEntry) {
@@ -323,7 +303,6 @@ export function HubNutritionScreen({
   const totals = data?.today.totals ?? { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0 };
   const logs = data?.today.logs ?? [];
   const planDays = data?.meal_plan?.days ?? [];
-  const groupedLogs = useMemo(() => groupLogsByMeal(logs), [logs]);
   const hasNutritionPlan = hasCoachNutritionPlan(planDelivery, data);
   const showNutritionTracking = !loading && !error;
 
@@ -504,7 +483,44 @@ export function HubNutritionScreen({
         style={s.scroll}
       >
         <View style={s.pageHeader}>
-          <Text style={s.pageTitle}>FitFo Nutrition</Text>
+          <Pressable
+            accessibilityRole={isViewingToday ? undefined : "button"}
+            disabled={isViewingToday}
+            onPress={() => setViewDate(today)}
+            style={s.pageHeaderText}
+          >
+            <Text style={s.pageTitle}>{formatViewDateLabel(viewDate, today)}</Text>
+            <Text style={s.pageDate}>{formatFullDate(viewDate)}</Text>
+          </Pressable>
+          <View style={s.headerActions}>
+            <Pressable
+              accessibilityLabel="Previous day"
+              accessibilityRole="button"
+              hitSlop={6}
+              onPress={() => setViewDate((d) => shiftIsoDate(d, -1))}
+              style={s.headerBtn}
+            >
+              <Ionicons color={c.textMuted} name="chevron-back" size={16} />
+            </Pressable>
+            <Pressable
+              accessibilityLabel="Next day"
+              accessibilityRole="button"
+              hitSlop={6}
+              onPress={() => setViewDate((d) => shiftIsoDate(d, 1))}
+              style={s.headerBtn}
+            >
+              <Ionicons color={c.textMuted} name="chevron-forward" size={16} />
+            </Pressable>
+            <Pressable
+              accessibilityLabel="Nutrition targets"
+              accessibilityRole="button"
+              hitSlop={6}
+              onPress={() => setGoalsOpen(true)}
+              style={s.headerBtn}
+            >
+              <Ionicons color={c.primary} name="options-outline" size={16} />
+            </Pressable>
+          </View>
         </View>
 
         {error ? (
@@ -538,37 +554,25 @@ export function HubNutritionScreen({
             carbsTarget={num(displayTargets.carbs_g)}
             fatLogged={num(totals.fat_g)}
             fatTarget={num(displayTargets.fat_g)}
-            onEditGoals={() => setGoalsOpen(true)}
-            onNextDay={() => setViewDate((d) => shiftIsoDate(d, 1))}
-            onPrevDay={() => setViewDate((d) => shiftIsoDate(d, -1))}
-            onToday={() => setViewDate(today)}
             proteinLogged={num(totals.protein_g)}
             proteinTarget={num(displayTargets.protein_g)}
             styles={s}
             themeMode={themeMode}
-            today={today}
-            viewDate={viewDate}
-            viewDateLabel={formatViewDateLabel(viewDate, today)}
           />
         ) : null}
 
-        {showNutritionTracking && groupedLogs.length > 0 ? (
+        {showNutritionTracking && logs.length > 0 ? (
           <View style={s.logSection}>
-            <Text style={s.sectionTitle}>{isViewingToday ? "Today" : "Logged"}</Text>
-            {groupedLogs.map((group) => (
-              <View key={group.key} style={s.mealGroup}>
-                <Text style={s.mealGroupTitle}>{group.label}</Text>
-                {group.logs.map((log) => (
-                  <LogRow
-                    key={log.id}
-                    log={log}
-                    onDelete={() => void removeLog(log)}
-                    onPress={() => openEditLog(log)}
-                    styles={s}
-                    theme={theme}
-                  />
-                ))}
-              </View>
+            <Text style={s.sectionTitle}>{isViewingToday ? "Today's meals" : "Logged"}</Text>
+            {logs.map((log) => (
+              <LogRow
+                key={log.id}
+                log={log}
+                onDelete={() => void removeLog(log)}
+                onPress={() => openEditLog(log)}
+                styles={s}
+                theme={theme}
+              />
             ))}
           </View>
         ) : null}
@@ -588,7 +592,7 @@ export function HubNutritionScreen({
                 <Text style={s.copyBtnText}>{copyBusy ? "Copying…" : "Copy yesterday"}</Text>
               </Pressable>
             </View>
-            <Text style={s.emptyText}>No food logged yet.</Text>
+            <Text style={s.emptyText}>Nothing logged yet — tap + to add your first meal.</Text>
           </View>
         ) : null}
 
@@ -669,17 +673,14 @@ export function HubNutritionScreen({
       ) : null}
 
       {showNutritionTracking ? (
-      <View style={[s.stickyLogBar, { bottom: coachFooterInset }]}>
         <Pressable
           accessibilityLabel={isViewingToday ? "Log food" : "Log food for this day"}
           accessibilityRole="button"
           onPress={openLogModal}
-          style={({ pressed }) => [s.stickyLogBtn, pressed ? s.stickyLogBtnPressed : null]}
+          style={({ pressed }) => [s.fab, { bottom: coachFooterInset + 18 }, pressed ? s.fabPressed : null]}
         >
-          <Ionicons color={isDark ? "#1A0A02" : c.surface} name="add" size={18} />
-          <Text style={s.stickyLogBtnText}>{isViewingToday ? "Log food" : "Log for this day"}</Text>
+          <Ionicons color={isDark ? "#080808" : c.surface} name="add" size={26} />
         </Pressable>
-      </View>
       ) : null}
 
       <NutritionGoalsSheet
@@ -812,8 +813,8 @@ function CalorieProgressRing({
   const theme = getTheme(themeMode);
   const progress = macroProgressRatio(caloriesLogged, caloriesTarget);
   const remaining = Math.max(0, caloriesTarget - caloriesLogged);
-  const size = 150;
-  const stroke = 9;
+  const size = 172;
+  const stroke = 14;
   const track = theme.mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.08)";
 
   return (
@@ -858,7 +859,7 @@ function MacroProgressRing({
 }) {
   const theme = getTheme(themeMode);
   const progress = macroProgressRatio(logged, target);
-  const size = 56;
+  const size = 60;
   const stroke = 6;
   const track = theme.mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.08)";
 
@@ -888,13 +889,6 @@ function NutritionSummaryCard({
   carbsTarget,
   fatLogged,
   fatTarget,
-  viewDate,
-  viewDateLabel,
-  today,
-  onPrevDay,
-  onNextDay,
-  onToday,
-  onEditGoals,
   styles,
   themeMode,
 }: {
@@ -906,35 +900,11 @@ function NutritionSummaryCard({
   carbsTarget: number;
   fatLogged: number;
   fatTarget: number;
-  viewDate: string;
-  viewDateLabel: string;
-  today: string;
-  onPrevDay: () => void;
-  onNextDay: () => void;
-  onToday: () => void;
-  onEditGoals: () => void;
   styles: ReturnType<typeof createStyles>;
   themeMode: ThemeMode;
 }) {
   return (
     <View style={styles.summaryCard}>
-      <View style={styles.summaryTop}>
-        <View style={styles.dateStrip}>
-          <Pressable accessibilityLabel="Previous day" accessibilityRole="button" hitSlop={8} onPress={onPrevDay} style={styles.dateChevron}>
-            <Ionicons color={getTheme(themeMode).colors.textMuted} name="chevron-back" size={16} />
-          </Pressable>
-          <Pressable accessibilityLabel={`Selected date ${viewDateLabel}`} accessibilityRole="button" onPress={onToday} style={styles.dateChip}>
-            <Text style={[styles.dateChipText, viewDate === today ? styles.dateChipTextActive : null]}>{viewDateLabel}</Text>
-          </Pressable>
-          <Pressable accessibilityLabel="Next day" accessibilityRole="button" hitSlop={8} onPress={onNextDay} style={styles.dateChevron}>
-            <Ionicons color={getTheme(themeMode).colors.textMuted} name="chevron-forward" size={16} />
-          </Pressable>
-        </View>
-        <Pressable accessibilityLabel="View nutrition targets" accessibilityRole="button" onPress={onEditGoals} style={styles.editGoalsBtn}>
-          <Ionicons color={getTheme(themeMode).colors.primary} name="information-circle-outline" size={16} />
-        </Pressable>
-      </View>
-
       <CalorieProgressRing
         caloriesLogged={caloriesLogged}
         caloriesTarget={caloriesTarget}
@@ -985,7 +955,8 @@ function LogRow({
   styles: ReturnType<typeof createStyles>;
   theme: ReturnType<typeof getTheme>;
 }) {
-  const name = log.food_name || log.meal_name || "Meal";
+  const name = log.meal_name || log.food_name || "Meal";
+  const time = formatLogTime(log.logged_at);
   return (
     <Pressable
       accessibilityLabel={`Edit ${name}`}
@@ -993,10 +964,11 @@ function LogRow({
       onPress={onPress}
       style={styles.logRow}
     >
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, minWidth: 0 }}>
         <Text numberOfLines={1} style={styles.logName}>{name}</Text>
         <Text style={styles.logMacros}>{num(log.calories)} cal · {num(log.protein_g)}p · {num(log.carbs_g)}c · {num(log.fat_g)}f</Text>
       </View>
+      {time ? <Text style={styles.logTime}>{time}</Text> : null}
       <Pressable
         accessibilityLabel={`Delete ${name}`}
         accessibilityRole="button"
@@ -1005,8 +977,9 @@ function LogRow({
           e.stopPropagation?.();
           onDelete();
         }}
+        style={styles.logDelete}
       >
-        <Ionicons color={theme.colors.textMuted} name="trash-outline" size={18} />
+        <Ionicons color={theme.colors.textMuted} name="trash-outline" size={15} />
       </Pressable>
     </Pressable>
   );
@@ -1021,37 +994,68 @@ const createStyles = (mode: ThemeMode) => {
     scroll: { flex: 1 },
     content: { paddingHorizontal: COACHING_PAGE.padH, paddingTop: COACHING_PAGE.padTop, gap: COACHING_PAGE.gap },
     contentEmbedded: { paddingTop: 18 },
-    pageHeader: { paddingHorizontal: 2, marginBottom: 2 },
-    pageTitle: { fontFamily: F.black, fontSize: 28, letterSpacing: -0.8, color: c.textPrimary },
+    pageHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 10,
+      paddingHorizontal: 2,
+      paddingTop: 4,
+      marginBottom: 4,
+    },
+    pageHeaderText: { flex: 1, minWidth: 0 },
+    pageTitle: { fontFamily: F.black, fontSize: 26, letterSpacing: -0.6, color: c.textPrimary },
+    pageDate: { fontFamily: F.medium, fontSize: 13, color: c.textMuted, marginTop: 2 },
+    headerActions: { flexDirection: "row", alignItems: "center", gap: 6 },
+    headerBtn: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(15,23,42,0.05)",
+    },
+    fab: {
+      position: "absolute",
+      right: 20,
+      width: 60,
+      height: 60,
+      borderRadius: 30,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: c.primary,
+      ...theme.shadows.primary,
+    },
+    fabPressed: { opacity: 0.9, transform: [{ scale: 0.97 }] },
     center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10 },
     loadingText: { fontFamily: F.medium, fontSize: 13, color: c.textMuted },
     card: { borderRadius: COACHING_PAGE.cardRadius, padding: COACHING_PAGE.cardPad + 2, gap: 12, borderWidth: 1, borderColor: isDark ? "rgba(255,111,34,0.22)" : "rgba(71,88,240,0.16)", backgroundColor: c.surface, ...theme.shadows.card },
     summaryCard: {
-      borderRadius: COACHING_PAGE.cardRadius,
-      padding: COACHING_PAGE.cardPad - 2,
-      gap: 10,
+      borderRadius: 24,
+      padding: 20,
+      gap: 14,
+      alignItems: "center",
       borderWidth: 1,
       borderColor: c.borderSoft,
       backgroundColor: c.surface,
     },
-    summaryTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
     calorieRingWrap: { alignItems: "center", paddingVertical: 2 },
-    calorieRingBox: { width: 150, height: 150, alignItems: "center", justifyContent: "center" },
+    calorieRingBox: { width: 172, height: 172, alignItems: "center", justifyContent: "center" },
     calorieRingCenter: { position: "absolute", alignItems: "center" },
-    calorieRingValue: { fontFamily: F.semiBold, fontSize: 28, lineHeight: 30, color: c.textPrimary, letterSpacing: -0.5 },
-    calorieRingLabel: { fontFamily: F.medium, fontSize: 11, color: c.textMuted, marginTop: 1 },
-    calorieRingMeta: { marginTop: 6, fontFamily: F.medium, fontSize: 12, color: c.textMuted },
-    macroRingRow: { flexDirection: "row", justifyContent: "space-around", paddingHorizontal: 4 },
-    macroRingCell: { alignItems: "center", gap: 4 },
-    macroRingWrap: { width: 56, height: 56, alignItems: "center", justifyContent: "center" },
+    calorieRingValue: { fontFamily: F.display, fontSize: 38, lineHeight: 42, color: c.textPrimary, letterSpacing: -1 },
+    calorieRingLabel: { fontFamily: F.medium, fontSize: 12, color: c.textMuted, marginTop: 1 },
+    calorieRingMeta: { marginTop: 8, fontFamily: F.medium, fontSize: 13, color: c.textSecondary },
+    macroRingRow: { flexDirection: "row", justifyContent: "center", gap: 22, paddingTop: 4 },
+    macroRingCell: { alignItems: "center", gap: 6 },
+    macroRingWrap: { width: 60, height: 60, alignItems: "center", justifyContent: "center" },
     macroRingLetter: {
       position: "absolute",
-      fontFamily: F.semiBold,
-      fontSize: 12,
-      color: c.textSecondary,
+      fontFamily: F.bold,
+      fontSize: 13,
+      color: c.textPrimary,
     },
-    macroRingValue: { fontFamily: F.semiBold, fontSize: 12, color: c.textPrimary },
-    macroRingTarget: { fontFamily: F.medium, fontSize: 11, color: c.textMuted },
+    macroRingValue: { fontFamily: F.medium, fontSize: 11, color: c.textMuted },
+    macroRingTarget: { fontFamily: F.medium, fontSize: 11, color: isDark ? "#524B45" : c.textMuted },
     todayLogCard: {
       borderRadius: COACHING_PAGE.cardRadius,
       padding: COACHING_PAGE.cardPad,
@@ -1184,7 +1188,7 @@ const createStyles = (mode: ThemeMode) => {
       color: c.textSecondary,
     },
     errorText: { fontFamily: F.medium, fontSize: 13, color: c.error },
-    logSection: { gap: 12, paddingHorizontal: 2 },
+    logSection: { gap: 10, paddingHorizontal: 2 },
     mealGroup: { gap: 0 },
     mealGroupTitle: { fontFamily: F.bold, fontSize: 12, letterSpacing: 0.8, textTransform: "uppercase", color: c.textMuted, marginBottom: 2 },
     sectionTitle: { fontFamily: F.bold, fontSize: 16, color: c.textPrimary, letterSpacing: -0.3 },
@@ -1225,9 +1229,21 @@ const createStyles = (mode: ThemeMode) => {
     },
     undoText: { fontFamily: F.medium, fontSize: 13, color: "#F8FAFC" },
     undoAction: { fontFamily: F.bold, fontSize: 13, color: c.primary },
-    logRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 9, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.borderSoft },
+    logRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingVertical: 14,
+      paddingHorizontal: 16,
+      borderRadius: 18,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      backgroundColor: c.surface,
+    },
     logName: { fontFamily: F.bold, fontSize: 14, color: c.textPrimary },
-    logMacros: { fontFamily: F.medium, fontSize: 12, color: c.textMuted, marginTop: 1 },
+    logMacros: { fontFamily: F.medium, fontSize: 12, color: c.textMuted, marginTop: 2 },
+    logTime: { fontFamily: F.medium, fontSize: 11, color: isDark ? "#524B45" : c.textMuted },
+    logDelete: { width: 28, height: 28, alignItems: "center", justifyContent: "center" },
     dayStrip: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
     dayChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(15,23,42,0.05)" },
     dayChipActive: { backgroundColor: c.primary },

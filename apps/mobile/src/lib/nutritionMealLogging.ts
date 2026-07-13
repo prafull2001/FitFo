@@ -160,6 +160,31 @@ export function patchItemAmount(item: ParsedFoodItem, newAmount: number): Partia
   };
 }
 
+/**
+ * Meal-level macro nudge for the elegant review screen — applies the delta to
+ * the first item and rebaselines it, so the change sticks and totals stay the
+ * live sum of items. Bypasses calorie imputation so the user's number wins.
+ */
+export function nudgeMealMacro(
+  meal: ParsedMeal,
+  key: keyof MacroEstimate,
+  delta: number,
+): ParsedMeal {
+  if (!meal.items.length) return meal;
+  const items = meal.items.map((item, index) => {
+    if (index !== 0) return item;
+    const next = Math.max(0, roundMacro(item.macros[key]) + delta);
+    const macros = { ...item.macros, [key]: next };
+    return {
+      ...item,
+      macros,
+      baseMacros: macros,
+      baseAmount: item.amount > 0 ? item.amount : 1,
+    };
+  });
+  return { ...meal, items, totalMacros: sumMacros(items) };
+}
+
 /** Manual macro edit becomes the new baseline at the current amount. */
 export function patchItemMacros(item: ParsedFoodItem, macros: MacroEstimate): Partial<ParsedFoodItem> {
   const next = normalizeMacros(macros);
