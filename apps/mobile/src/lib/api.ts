@@ -1086,6 +1086,28 @@ export async function linkEmailAccount(
   });
 }
 
+export async function removeLoginCredential(
+  accessToken: string,
+  credentialId: string,
+): Promise<AuthMethodsResponse> {
+  return request<AuthMethodsResponse>(
+    `/auth/methods/login-credentials/${encodeURIComponent(credentialId)}`,
+    {
+      method: "DELETE",
+      accessToken,
+    },
+  );
+}
+
+export async function unlinkPrimaryEmailPassword(
+  accessToken: string,
+): Promise<LinkMethodResponse> {
+  return request<LinkMethodResponse>("/auth/unlink/email-password", {
+    method: "DELETE",
+    accessToken,
+  });
+}
+
 export type MergeAccountMethod = "apple" | "google" | "phone";
 
 export interface MergeAccountRequestBody {

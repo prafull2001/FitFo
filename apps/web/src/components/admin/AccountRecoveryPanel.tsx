@@ -1,7 +1,17 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Check, KeyRound, Link2, Loader2, Mail, Phone, UserRound, X } from "lucide-react";
+import {
+  Check,
+  KeyRound,
+  Link2,
+  Loader2,
+  Mail,
+  Phone,
+  Sparkles,
+  UserRound,
+  X,
+} from "lucide-react";
 
 export interface AuthSummary {
   has_password: boolean;
@@ -18,6 +28,18 @@ export interface UsernameAlias {
   id: string;
   alias: string;
   created_at?: string | null;
+  one_time?: boolean;
+  consumed?: boolean;
+  created_by_admin?: boolean;
+}
+
+export interface LoginCredential {
+  id: string;
+  email: string;
+  one_time?: boolean;
+  consumed?: boolean;
+  created_by_admin?: boolean;
+  created_at?: string | null;
 }
 
 interface RecoveryProfile {
@@ -30,17 +52,25 @@ interface RecoveryProfile {
   google_user_id?: string | null;
 }
 
-async function adminUserApi<T>(
-  userId: string,
+interface TempAccess {
+  alias: string;
+  password: string;
+  login_hint?: string;
+  login_handles?: string[];
+}
+
+async function recoveryApi<T>(
   path: string,
+  userId: string,
   init?: RequestInit,
 ): Promise<T> {
-  const res = await fetch(`/api/admin/users/${encodeURIComponent(userId)}${path}`, {
+  const res = await fetch(`/api/admin/users/recovery/${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
       ...(init?.headers ?? {}),
     },
+    body: init?.body ?? JSON.stringify({ user_id: userId }),
   });
   const body = await res.json().catch(() => ({ detail: `HTTP ${res.status}` }));
   if (!res.ok) {
@@ -90,6 +120,7 @@ export function AccountRecoveryPanel({
   const [newAlias, setNewAlias] = useState("");
   const [loginHint, setLoginHint] = useState<string | null>(null);
   const [issuedPassword, setIssuedPassword] = useState<string | null>(null);
+  const [tempAccess, setTempAccess] = useState<TempAccess | null>(null);
 
   const aliases = usernameAliases ?? [];
 
@@ -120,13 +151,12 @@ export function AccountRecoveryPanel({
       return;
     }
     await run("password", async () => {
-      const res = await adminUserApi<{
-        login_hint?: string;
-      }>(userId, "/password", {
+      const res = await recoveryApi<{ login_hint?: string }>("set-password", userId, {
         method: "POST",
-        body: JSON.stringify({ password: pc }),
+        body: JSON.stringify({ user_id: userId, password: pc }),
       });
       setIssuedPassword(pc);
+      setTempAccess(null);
       setNewPassword("");
       setLoginHint(res.login_hint ?? null);
       setSuccess("Password set. Share the credentials below with the user.");
@@ -134,9 +164,29 @@ export function AccountRecoveryPanel({
     });
   };
 
+  const generateTempAccess = async () => {
+    await run("temp", async () => {
+      const res = await recoveryApi<{
+        temp_access?: TempAccess;
+        login_hint?: string;
+      }>("generate-temp-access", userId, { method: "POST" });
+      const kit = res.temp_access;
+      if (!kit) {
+        throw new Error("No temp credentials returned.");
+      }
+      setTempAccess(kit);
+      setIssuedPassword(kit.password);
+      setLoginHint(kit.login_hint ?? res.login_hint ?? null);
+      setSuccess(
+        "One-time recovery credentials generated. Share them once — they expire after first login.",
+      );
+      onUpdated();
+    });
+  };
+
   const sendReset = async () => {
     await run("reset", async () => {
-      const res = await adminUserApi<{ message?: string }>(userId, "/send-password-reset", {
+      const res = await recoveryApi<{ message?: string }>("send-password-reset", userId, {
         method: "POST",
       });
       setSuccess(res.message ?? "Password reset email sent.");
@@ -145,10 +195,10 @@ export function AccountRecoveryPanel({
 
   const saveIdentity = async (e: FormEvent) => {
     e.preventDefault();
-    const payload: Record<string, string> = {};
+    const payload: Record<string, string> = { user_id: userId };
     const trimmedEmail = email.trim();
     const trimmedPhone = phone.trim();
-    const trimmedUsername = username.trim().toLowerCase();
+    const trimmedUsername = username.trim().toLowerCase().replace(/^@+/, "");
 
     if (trimmedEmail && trimmedEmail !== (profile.email ?? "")) {
       payload.email = trimmedEmail;
@@ -159,13 +209,13 @@ export function AccountRecoveryPanel({
     if (trimmedUsername && trimmedUsername !== (profile.username ?? "")) {
       payload.username = trimmedUsername;
     }
-    if (Object.keys(payload).length === 0) {
+    if (Object.keys(payload).length === 1) {
       setError("Change at least one field before saving.");
       return;
     }
 
     await run("identity", async () => {
-      const res = await adminUserApi<{ login_hint?: string }>(userId, "/identity", {
+      const res = await recoveryApi<{ login_hint?: string }>("identity", userId, {
         method: "PATCH",
         body: JSON.stringify(payload),
       });
@@ -177,12 +227,12 @@ export function AccountRecoveryPanel({
 
   const addAlias = async (e: FormEvent) => {
     e.preventDefault();
-    const clean = newAlias.trim().toLowerCase();
+    const clean = newAlias.trim().toLowerCase().replace(/^@+/, "");
     if (!clean) return;
     await run("alias", async () => {
-      await adminUserApi(userId, "/username-aliases", {
+      await recoveryApi("add-alias", userId, {
         method: "POST",
-        body: JSON.stringify({ alias: clean }),
+        body: JSON.stringify({ user_id: userId, alias: clean }),
       });
       setNewAlias("");
       setSuccess(`Alias @${clean} added.`);
@@ -192,18 +242,24 @@ export function AccountRecoveryPanel({
 
   const removeAlias = async (aliasId: string) => {
     await run(`alias-${aliasId}`, async () => {
-      await adminUserApi(userId, `/username-aliases/${encodeURIComponent(aliasId)}`, {
-        method: "DELETE",
+      await recoveryApi("remove-alias", userId, {
+        method: "POST",
+        body: JSON.stringify({ user_id: userId, alias_id: aliasId }),
       });
       setSuccess("Alias removed.");
       onUpdated();
     });
   };
 
+  const activeAliases = aliases.filter((a) => !a.consumed);
   const loginHandles = [
     profile.username ? `@${profile.username}` : null,
-    ...aliases.map((a) => `@${a.alias}`),
+    ...activeAliases.map((a) => `@${a.alias}`),
   ].filter(Boolean) as string[];
+
+  const shareHandles =
+    tempAccess?.login_handles?.map((h) => (h.includes("@") ? h : `@${h}`)) ??
+    loginHandles;
 
   return (
     <section className="rounded-lg border border-amber-500/25 bg-amber-500/5 p-5">
@@ -214,7 +270,7 @@ export function AccountRecoveryPanel({
         </h3>
       </div>
       <p className="mt-2 text-sm text-text-muted">
-        Restore access for locked-out users. Set a password and give them a @username (or alias) to log in with.
+        Restore access for locked-out users. Generate one-time credentials or set a permanent password.
       </p>
 
       {auth ? (
@@ -241,14 +297,23 @@ export function AccountRecoveryPanel({
         </p>
       ) : null}
 
-      {issuedPassword && loginHandles.length > 0 ? (
+      {(issuedPassword && shareHandles.length > 0) || tempAccess ? (
         <div className="mt-4 rounded-xl border border-primary/30 bg-primary/10 p-4">
-          <p className="text-sm font-semibold text-text-primary">Share these login credentials</p>
+          <p className="text-sm font-semibold text-text-primary">
+            {tempAccess ? "One-time recovery credentials" : "Share these login credentials"}
+          </p>
           <dl className="mt-3 space-y-2 text-sm">
-            <div>
-              <dt className="text-text-muted">Login with</dt>
-              <dd className="font-mono text-primary">{loginHandles.join(" or ")}</dd>
-            </div>
+            {tempAccess ? (
+              <div>
+                <dt className="text-text-muted">Username</dt>
+                <dd className="font-mono text-primary">@{tempAccess.alias}</dd>
+              </div>
+            ) : (
+              <div>
+                <dt className="text-text-muted">Login with</dt>
+                <dd className="font-mono text-primary">{shareHandles.join(" or ")}</dd>
+              </div>
+            )}
             <div>
               <dt className="text-text-muted">Password</dt>
               <dd className="font-mono text-text-primary">{issuedPassword}</dd>
@@ -265,6 +330,26 @@ export function AccountRecoveryPanel({
       ) : null}
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <div className="space-y-3 rounded-xl border border-primary/30 bg-surface p-4">
+          <p className="text-sm font-semibold text-text-primary">Generate temp login</p>
+          <p className="text-xs text-text-muted">
+            Creates a random @alias and password for one-time use. User should fix sign-in in Settings after logging in.
+          </p>
+          <button
+            type="button"
+            onClick={() => void generateTempAccess()}
+            disabled={busy === "temp"}
+            className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-black disabled:opacity-60"
+          >
+            {busy === "temp" ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              <Sparkles size={14} />
+            )}
+            Generate one-time access
+          </button>
+        </div>
+
         <form onSubmit={setPassword} className="space-y-3 rounded-xl border border-border-soft bg-surface p-4">
           <p className="text-sm font-semibold text-text-primary">Set password</p>
           <input
@@ -278,14 +363,14 @@ export function AccountRecoveryPanel({
           <button
             type="submit"
             disabled={busy === "password"}
-            className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-black disabled:opacity-60"
+            className="inline-flex h-9 items-center gap-2 rounded-lg border border-border-soft px-4 text-sm font-medium disabled:opacity-60"
           >
             {busy === "password" ? <Loader2 size={14} className="animate-spin" /> : <KeyRound size={14} />}
             Set password
           </button>
         </form>
 
-        <div className="space-y-3 rounded-xl border border-border-soft bg-surface p-4">
+        <div className="space-y-3 rounded-xl border border-border-soft bg-surface p-4 lg:col-span-2">
           <p className="text-sm font-semibold text-text-primary">Send reset email</p>
           <p className="text-xs text-text-muted">
             {profile.email
@@ -351,14 +436,19 @@ export function AccountRecoveryPanel({
           Backup @handles that log into this same account (useful when the user forgot their original username).
         </p>
 
-        {aliases.length > 0 ? (
+        {activeAliases.length > 0 ? (
           <ul className="mt-3 space-y-2">
-            {aliases.map((row) => (
+            {activeAliases.map((row) => (
               <li
                 key={row.id}
                 className="flex items-center justify-between rounded-lg border border-border-soft bg-surface-muted px-3 py-2 text-sm"
               >
-                <span className="font-mono text-primary">@{row.alias}</span>
+                <span className="font-mono text-primary">
+                  @{row.alias}
+                  {row.one_time ? (
+                    <span className="ml-2 text-[10px] uppercase text-amber-400">one-time</span>
+                  ) : null}
+                </span>
                 <button
                   type="button"
                   onClick={() => void removeAlias(row.id)}

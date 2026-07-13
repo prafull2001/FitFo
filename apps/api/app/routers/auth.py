@@ -1303,8 +1303,11 @@ def list_auth_methods(
     profile_id: str = Depends(require_profile_id),
 ) -> AuthMethodsResponse:
     """Which sign-in methods are attached to the calling account."""
+    from app.services import profile_login_credentials
+
     try:
         profile = _require_own_profile(profile_id)
+        credentials = profile_login_credentials.list_login_credentials(profile_id)
         return AuthMethodsResponse(
             ok=True,
             phone=(profile.get("phone") or None),
@@ -1312,6 +1315,8 @@ def list_auth_methods(
             apple_linked=bool(profile.get("apple_user_id")),
             google_linked=bool(profile.get("google_user_id")),
             password_linked=bool(profile.get("password_set_at")),
+            login_credentials=credentials,
+            credentials_limit=profile_login_credentials.MAX_LOGIN_CREDENTIALS_PER_PROFILE,
         )
     except HTTPException:
         raise
@@ -1543,6 +1548,8 @@ def link_email(
     profile_id: str = Depends(require_profile_id),
 ) -> LinkMethodResponse:
     """Attach email + password sign-in to the calling profile."""
+    from app.services import profile_login_credentials
+
     clean_email = _clean_email(body.email)
     clean_password = _clean_password(body.password)
     try:
@@ -1555,9 +1562,41 @@ def link_email(
             )
 
         current_email = str(profile.get("email") or "").strip().lower()
-        already_linked = bool(profile.get("password_set_at")) and current_email == clean_email
-        if already_linked:
-            message = "Email sign-in already linked."
+        has_primary_password = bool(profile.get("password_set_at"))
+        already_primary = has_primary_password and current_email == clean_email
+
+        if already_primary:
+            from app.services.coaching_auth import verify_password
+
+            hash_row = (
+                supabase_db.get_supabase()
+                .table("profiles")
+                .select("password_hash")
+                .eq("id", profile_id)
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+            primary_hash = hash_row[0].get("password_hash") if hash_row else None
+            if primary_hash and verify_password(clean_password, primary_hash):
+                message = "Email sign-in already linked."
+                updated = profile
+            else:
+                profile_login_credentials.add_login_credential(
+                    profile_id,
+                    email=clean_email,
+                    password=clean_password,
+                )
+                message = "Additional password added for this email."
+                updated = profile
+        elif has_primary_password:
+            profile_login_credentials.add_login_credential(
+                profile_id,
+                email=clean_email,
+                password=clean_password,
+            )
+            message = "Email sign-in added."
             updated = profile
         else:
             updated = supabase_db.update_profile_email(profile_id, email=clean_email)
@@ -1588,6 +1627,11 @@ def link_email(
             raise HTTPException(
                 status_code=400, detail="Use a password with at least 8 characters."
             ) from exc
+        if str(exc) == "login_credentials_limit":
+            raise HTTPException(
+                status_code=409,
+                detail="You can only have 5 extra email sign-in methods.",
+            ) from exc
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except supabase_db.ProfileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -1596,6 +1640,69 @@ def link_email(
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Failed to link email: {exc}"
+        ) from exc
+
+
+@router.delete(
+    "/methods/login-credentials/{credential_id}",
+    response_model=AuthMethodsResponse,
+)
+def unlink_login_credential(
+    credential_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> AuthMethodsResponse:
+    """Remove an extra email+password sign-in method."""
+    from app.services import profile_login_credentials
+
+    try:
+        _require_own_profile(profile_id)
+        profile_login_credentials.remove_login_credential(profile_id, credential_id)
+        profile = _require_own_profile(profile_id)
+        credentials = profile_login_credentials.list_login_credentials(profile_id)
+        return AuthMethodsResponse(
+            ok=True,
+            phone=(profile.get("phone") or None),
+            email=(profile.get("email") or None),
+            apple_linked=bool(profile.get("apple_user_id")),
+            google_linked=bool(profile.get("google_user_id")),
+            password_linked=bool(profile.get("password_set_at")),
+            login_credentials=credentials,
+            credentials_limit=profile_login_credentials.MAX_LOGIN_CREDENTIALS_PER_PROFILE,
+        )
+    except HTTPException:
+        raise
+    except supabase_db.ProfileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Sign-in method not found.") from exc
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to remove sign-in method: {exc}"
+        ) from exc
+
+
+@router.delete("/unlink/email-password", response_model=LinkMethodResponse)
+def unlink_primary_email_password(
+    profile_id: str = Depends(require_profile_id),
+) -> LinkMethodResponse:
+    """Remove primary email+password sign-in while keeping the email on file."""
+    try:
+        _require_own_profile(profile_id)
+        updated = supabase_db.clear_profile_password(profile_id)
+        return LinkMethodResponse(
+            ok=True,
+            profile=embed_fitfo_pro_bypass(updated),
+            message="Primary email password sign-in removed.",
+        )
+    except HTTPException:
+        raise
+    except supabase_db.ProfileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to unlink email sign-in: {exc}"
         ) from exc
 
 

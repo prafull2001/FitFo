@@ -330,6 +330,15 @@ class PasswordAuthResponse(BaseModel):
     message: str
 
 
+class LoginCredentialMethod(BaseModel):
+    id: str
+    email: str
+    one_time: bool = False
+    consumed: bool = False
+    created_by_admin: bool = False
+    created_at: Optional[str] = None
+
+
 class AuthMethodsResponse(BaseModel):
     """Which sign-in methods are attached to the calling account."""
 
@@ -339,6 +348,8 @@ class AuthMethodsResponse(BaseModel):
     apple_linked: bool = False
     google_linked: bool = False
     password_linked: bool = False
+    login_credentials: list[LoginCredentialMethod] = Field(default_factory=list)
+    credentials_limit: int = 5
 
 
 class LinkGoogleRequest(BaseModel):

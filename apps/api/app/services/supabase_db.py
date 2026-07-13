@@ -2798,6 +2798,7 @@ def resolve_profile_id_by_username_or_alias(username: str) -> Optional[str]:
             supa.table("profile_username_aliases")
             .select("profile_id")
             .eq("alias", clean)
+            .is_("consumed_at", "null")
             .limit(1)
             .execute()
             .data
@@ -3332,6 +3333,10 @@ def authenticate_profile_by_email(
 ) -> Optional[Dict[str, Any]]:
     """Verify email + password. Returns the profile row or None."""
     from app.services.coaching_auth import verify_password
+    from app.services.profile_login_credentials import (
+        consume_login_credential,
+        find_profile_by_login_credential,
+    )
 
     clean_email = (email or "").strip().lower()
     clean_password = password or ""
@@ -3346,13 +3351,19 @@ def authenticate_profile_by_email(
         .limit(1)
         .execute()
     )
-    if not result.data:
-        return None
-    row = result.data[0]
-    if not verify_password(clean_password, row.get("password_hash")):
-        return None
-    row.pop("password_hash", None)
-    return _attach_profile_onboarding(row)
+    if result.data:
+        row = result.data[0]
+        if verify_password(clean_password, row.get("password_hash")):
+            row.pop("password_hash", None)
+            return _attach_profile_onboarding(row)
+
+    match = find_profile_by_login_credential(clean_email, clean_password)
+    if match is not None:
+        if match.get("one_time"):
+            consume_login_credential(str(match["credential_id"]))
+        return _attach_profile_onboarding(match["profile"])
+
+    return None
 
 
 def authenticate_profile_by_username(
@@ -3361,13 +3372,22 @@ def authenticate_profile_by_username(
 ) -> Optional[Dict[str, Any]]:
     """Verify username + password. Returns the profile row or None."""
     from app.services.coaching_auth import verify_password
+    from app.services.profile_login_credentials import (
+        consume_username_alias,
+        resolve_active_alias,
+    )
 
-    clean_username = (username or "").strip().lower()
+    clean_username = (username or "").strip().lower().lstrip("@")
     clean_password = password or ""
     if not clean_username or not clean_password:
         return None
 
-    profile_id = resolve_profile_id_by_username_or_alias(clean_username)
+    alias_row = resolve_active_alias(clean_username)
+    profile_id = (
+        str(alias_row["profile_id"])
+        if alias_row
+        else resolve_profile_id_by_username_or_alias(clean_username)
+    )
     if not profile_id:
         return None
 
@@ -3384,6 +3404,10 @@ def authenticate_profile_by_username(
     row = result.data[0]
     if not verify_password(clean_password, row.get("password_hash")):
         return None
+
+    if alias_row and alias_row.get("one_time"):
+        consume_username_alias(str(alias_row["id"]))
+
     row.pop("password_hash", None)
     return _attach_profile_onboarding(row)
 
@@ -3445,6 +3469,26 @@ def set_profile_password(profile_id: str, password: str) -> Dict[str, Any]:
             {
                 "password_hash": hash_password(clean_password),
                 "password_set_at": now,
+                "password_reset_at": None,
+            }
+        )
+        .eq("id", profile_id)
+        .execute()
+    )
+    if not result.data:
+        raise ProfileNotFoundError(f"Profile {profile_id} not found")
+    return _attach_profile_onboarding(result.data[0])
+
+
+def clear_profile_password(profile_id: str) -> Dict[str, Any]:
+    """Remove primary email+password sign-in without clearing the email address."""
+    supa = get_supabase()
+    result = (
+        supa.table("profiles")
+        .update(
+            {
+                "password_hash": None,
+                "password_set_at": None,
                 "password_reset_at": None,
             }
         )

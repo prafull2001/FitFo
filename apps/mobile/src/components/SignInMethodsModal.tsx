@@ -21,6 +21,8 @@ import {
   linkPhoneVerify,
   mergeAccounts,
   mergePhoneSend,
+  removeLoginCredential,
+  unlinkPrimaryEmailPassword,
   type MergeAccountMethod,
 } from "../lib/api";
 import { isAppleSignInAvailable, signInWithApple } from "../lib/appleAuth";
@@ -47,6 +49,8 @@ type LinkBusy =
   | "google"
   | "merge"
   | "merge-phone-send"
+  | "unlink-primary-email"
+  | `unlink-credential-${string}`
   | null;
 
 type PendingMerge =
@@ -374,6 +378,40 @@ export function SignInMethodsModal({
     }
   }, [accessToken, linkEmailInput, linkPasswordInput, loadMethods, onProfileUpdated]);
 
+  const handleUnlinkPrimaryEmail = useCallback(async () => {
+    setBusy("unlink-primary-email");
+    setFlowError(null);
+    setNotice(null);
+    try {
+      const response = await unlinkPrimaryEmailPassword(accessToken);
+      setNotice(response.message);
+      onProfileUpdated?.(response.profile);
+      await loadMethods();
+    } catch (error) {
+      setFlowError(errorMessage(error, "Couldn't remove email sign-in. Try again."));
+    } finally {
+      setBusy(null);
+    }
+  }, [accessToken, loadMethods, onProfileUpdated]);
+
+  const handleRemoveCredential = useCallback(
+    async (credentialId: string) => {
+      setBusy(`unlink-credential-${credentialId}`);
+      setFlowError(null);
+      setNotice(null);
+      try {
+        await removeLoginCredential(accessToken, credentialId);
+        setNotice("Email sign-in removed.");
+        await loadMethods();
+      } catch (error) {
+        setFlowError(errorMessage(error, "Couldn't remove email sign-in. Try again."));
+      } finally {
+        setBusy(null);
+      }
+    },
+    [accessToken, loadMethods],
+  );
+
   const handlePreparePhoneMerge = useCallback(async () => {
     if (!pendingMerge || pendingMerge.method !== "phone") {
       return;
@@ -544,32 +582,76 @@ export function SignInMethodsModal({
                       />
                     </View>
                     <View style={styles.methodCopy}>
-                      <Text style={styles.methodTitle}>Email</Text>
-                      <Text translate={false} style={styles.methodBody}>
-                        {methods.password_linked && methods.email
-                          ? methods.email
-                          : "Sign in with email and password"}
+                      <Text style={styles.methodTitle}>Email + password</Text>
+                      <Text style={styles.methodBody}>
+                        Add up to {methods.credentials_limit ?? 5} extra email/password pairs.
                       </Text>
                     </View>
-                    {methods.password_linked && methods.email ? (
-                      renderStatusPill(true)
-                    ) : (
-                      <Pressable
-                        disabled={busy !== null}
-                        onPress={() => {
-                          setIsEmailFormOpen((open) => !open);
-                          setLinkEmailInput(methods.email ?? "");
-                          setFlowError(null);
-                          setNotice(null);
-                        }}
-                        style={styles.linkButton}
-                      >
-                        <Text style={styles.linkButtonText}>Link</Text>
-                      </Pressable>
-                    )}
+                    <Pressable
+                      disabled={busy !== null}
+                      onPress={() => {
+                        setIsEmailFormOpen((open) => !open);
+                        setLinkEmailInput(methods.email ?? "");
+                        setFlowError(null);
+                        setNotice(null);
+                      }}
+                      style={styles.linkButton}
+                    >
+                      <Text style={styles.linkButtonText}>
+                        {isEmailFormOpen ? "Close" : "Add"}
+                      </Text>
+                    </Pressable>
                   </View>
 
-                  {isEmailFormOpen && !(methods.password_linked && methods.email) ? (
+                  {methods.password_linked && methods.email ? (
+                    <View style={styles.linkedEmailRow}>
+                      <View style={styles.linkedEmailCopy}>
+                        <Text translate={false} style={styles.linkedEmailText}>
+                          {methods.email}
+                        </Text>
+                        <Text style={styles.linkedEmailMeta}>Primary</Text>
+                      </View>
+                      <Pressable
+                        disabled={busy !== null}
+                        onPress={() => void handleUnlinkPrimaryEmail()}
+                        style={styles.unlinkButton}
+                      >
+                        {busy === "unlink-primary-email" ? (
+                          <ActivityIndicator color={theme.colors.error} size="small" />
+                        ) : (
+                          <Text style={styles.unlinkButtonText}>Remove</Text>
+                        )}
+                      </Pressable>
+                    </View>
+                  ) : null}
+
+                  {(methods.login_credentials ?? [])
+                    .filter((row) => !row.consumed)
+                    .map((row) => (
+                      <View key={row.id} style={styles.linkedEmailRow}>
+                        <View style={styles.linkedEmailCopy}>
+                          <Text translate={false} style={styles.linkedEmailText}>
+                            {row.email}
+                          </Text>
+                          {row.one_time ? (
+                            <Text style={styles.linkedEmailMeta}>One-time</Text>
+                          ) : null}
+                        </View>
+                        <Pressable
+                          disabled={busy !== null}
+                          onPress={() => void handleRemoveCredential(row.id)}
+                          style={styles.unlinkButton}
+                        >
+                          {busy === `unlink-credential-${row.id}` ? (
+                            <ActivityIndicator color={theme.colors.error} size="small" />
+                          ) : (
+                            <Text style={styles.unlinkButtonText}>Remove</Text>
+                          )}
+                        </Pressable>
+                      </View>
+                    ))}
+
+                  {isEmailFormOpen ? (
                     <View style={styles.phoneForm}>
                       <TextInput
                         autoCapitalize="none"
@@ -603,7 +685,7 @@ export function SignInMethodsModal({
                         {busy === "email" ? (
                           <ActivityIndicator color={theme.colors.surface} size="small" />
                         ) : (
-                          <Text style={styles.primaryButtonText}>Link email</Text>
+                          <Text style={styles.primaryButtonText}>Add email sign-in</Text>
                         )}
                       </Pressable>
                     </View>
@@ -900,6 +982,48 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     phoneForm: {
       gap: 8,
+    },
+    linkedEmailRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 10,
+      borderRadius: 10,
+      backgroundColor: theme.colors.surfaceMuted,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+    },
+    linkedEmailCopy: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2,
+    },
+    linkedEmailText: {
+      color: theme.colors.textPrimary,
+      fontSize: 13,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "600",
+    },
+    linkedEmailMeta: {
+      color: theme.colors.textMuted,
+      fontSize: 11,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+    unlinkButton: {
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: theme.colors.error,
+      minWidth: 72,
+      alignItems: "center",
+    },
+    unlinkButtonText: {
+      color: theme.colors.error,
+      fontSize: 12,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
     },
     input: {
       borderRadius: 12,

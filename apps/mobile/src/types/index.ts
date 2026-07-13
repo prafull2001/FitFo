@@ -628,6 +628,15 @@ export interface PasswordAuthResponse {
   message: string;
 }
 
+export interface LoginCredentialMethod {
+  id: string;
+  email: string;
+  one_time: boolean;
+  consumed: boolean;
+  created_by_admin: boolean;
+  created_at: string | null;
+}
+
 export interface AuthMethodsResponse {
   ok: boolean;
   phone: string | null;
@@ -635,6 +644,8 @@ export interface AuthMethodsResponse {
   apple_linked: boolean;
   google_linked: boolean;
   password_linked: boolean;
+  login_credentials?: LoginCredentialMethod[];
+  credentials_limit?: number;
 }
 
 export interface LinkPhoneSendResponse {

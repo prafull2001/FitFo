@@ -30,6 +30,7 @@ from app.routers import (
     coaching_live,
     coaching_public,
     coaching_referral,
+    admin_user_recovery,
     admin_users,
     app_config,
     auth,
@@ -164,6 +165,7 @@ app.include_router(scheduled_workouts.router)
 app.include_router(admin_corpus.router)
 app.include_router(admin_pipeline.router)
 app.include_router(admin_library.router)
+app.include_router(admin_user_recovery.router)
 app.include_router(admin_users.router)
 app.include_router(admin_audience.router)
 app.include_router(admin_codes.router)
