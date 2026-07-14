@@ -39,11 +39,7 @@ import {
   type ExerciseMachineScanCandidate,
 } from "../lib/exerciseMachineScan";
 import { ExerciseMachineScanModal } from "./ExerciseMachineScanModal";
-import {
-  pickExerciseMachinePhotoFromCamera,
-  pickExerciseMachinePhotoFromLibrary,
-  type ExerciseMachinePhotoSource,
-} from "../lib/pickExerciseMachinePhoto";
+import { pickExerciseMachinePhotoFromCamera } from "../lib/pickExerciseMachinePhoto";
 import {
   deleteLocalCustomExercise,
   listLocalCustomExercises,
@@ -298,14 +294,11 @@ export function ExercisePickerSheet({
     setIsScanning(false);
   };
 
-  const handleScanSource = (source: ExerciseMachinePhotoSource) => {
+  const handleTakeScanPhoto = () => {
     setScanModalVisible(false);
 
     void (async () => {
-      const photo =
-        source === "camera"
-          ? await pickExerciseMachinePhotoFromCamera()
-          : await pickExerciseMachinePhotoFromLibrary();
+      const photo = await pickExerciseMachinePhotoFromCamera();
       if (!photo) {
         return;
       }
@@ -353,6 +346,9 @@ export function ExercisePickerSheet({
       }
     })();
   };
+
+  // Camera-only; alias avoids stale HMR bundles referencing the old handler name.
+  const handleScanSource = handleTakeScanPhoto;
 
   const handleAddSelected = () => {
     if (!selectedEntry) {
@@ -729,6 +725,7 @@ export function ExercisePickerSheet({
                     horizontal
                     contentContainerStyle={styles.chipRow}
                     showsHorizontalScrollIndicator={false}
+                    style={styles.chipScroll}
                   >
                     {PICKER_MUSCLE_GROUPS.map((group) => {
                       const active = customMuscleGroup === group;
@@ -785,6 +782,7 @@ export function ExercisePickerSheet({
                   contentContainerStyle={styles.chipRow}
                   keyboardShouldPersistTaps="handled"
                   showsHorizontalScrollIndicator={false}
+                  style={styles.chipScroll}
                 >
                   {PICKER_MUSCLE_FILTERS.map((filter) => {
                     const active = muscleFilter === filter;
@@ -960,6 +958,7 @@ export function ExercisePickerSheet({
       <ExerciseMachineScanModal
         embedded
         onClose={() => setScanModalVisible(false)}
+        onTakePhoto={handleTakeScanPhoto}
         onSelectSource={handleScanSource}
         themeMode={themeMode}
         visible={scanModalVisible}
@@ -1068,7 +1067,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 14,
       color: theme.colors.textMuted,
     },
+    chipScroll: {
+      flexGrow: 0,
+      flexShrink: 0,
+    },
     chipRow: {
+      flexDirection: "row",
+      alignItems: "center",
       gap: 8,
       paddingBottom: 12,
     },

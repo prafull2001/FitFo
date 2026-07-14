@@ -34,8 +34,6 @@ import { LiveWorkoutActivity } from "../lib/liveWorkoutActivity";
 import { hapticSelection, hapticSetLogged } from "../lib/haptics";
 import {
   pickExerciseMachinePhotoFromCamera,
-  pickExerciseMachinePhotoFromLibrary,
-  type ExerciseMachinePhotoSource,
 } from "../lib/pickExerciseMachinePhoto";
 import {
   formatScannedWeightForDisplay,
@@ -753,8 +751,7 @@ export function ActiveWorkoutScreen({
     ],
   );
 
-  const handleWeightScanSource = useCallback(
-    async (source: ExerciseMachinePhotoSource) => {
+  const handleTakeWeightScanPhoto = useCallback(async () => {
       if (!accessToken) {
         Alert.alert("Sign in required", "Sign in to scan weights from photos.");
         return;
@@ -763,10 +760,7 @@ export function ActiveWorkoutScreen({
       setWeightScanVisible(false);
 
       try {
-        const picked =
-          source === "camera"
-            ? await pickExerciseMachinePhotoFromCamera()
-            : await pickExerciseMachinePhotoFromLibrary();
+        const picked = await pickExerciseMachinePhotoFromCamera();
         if (!picked) {
           return;
         }
@@ -1545,13 +1539,12 @@ export function ActiveWorkoutScreen({
       <ExerciseMachineScanModal
         visible={weightScanVisible}
         onClose={() => setWeightScanVisible(false)}
-        onSelectSource={handleWeightScanSource}
+        onTakePhoto={handleTakeWeightScanPhoto}
         themeMode={themeMode}
         eyebrow="WEIGHT SCAN"
         title="Snap the weight"
         body="Photograph the stack pin, digital readout, or loaded bar and we'll fill in the weight."
         primaryLabel="Take photo"
-        secondaryLabel="Choose from library"
       />
 
       <ExerciseOptionsSheet

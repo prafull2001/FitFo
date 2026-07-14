@@ -4,12 +4,13 @@ import { Ionicons } from "@expo/vector-icons";
 import { Text } from "./LocalizedText";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
-import type { ExerciseMachinePhotoSource } from "../lib/pickExerciseMachinePhoto";
 
 interface ExerciseMachineScanModalProps {
   visible: boolean;
   onClose: () => void;
-  onSelectSource: (source: ExerciseMachinePhotoSource) => void;
+  onTakePhoto?: () => void;
+  /** @deprecated Use onTakePhoto — camera-only. */
+  onSelectSource?: (source: "camera") => void;
   themeMode?: ThemeMode;
   /** Render inside an existing modal instead of opening another RN Modal. */
   embedded?: boolean;
@@ -17,12 +18,12 @@ interface ExerciseMachineScanModalProps {
   title?: string;
   body?: string;
   primaryLabel?: string;
-  secondaryLabel?: string;
 }
 
 export function ExerciseMachineScanModal({
   visible,
   onClose,
+  onTakePhoto,
   onSelectSource,
   themeMode = "dark",
   embedded = false,
@@ -30,10 +31,10 @@ export function ExerciseMachineScanModal({
   title = "Snap the equipment",
   body = "Take a picture of the gym machine and we'll choose the exercise for you.",
   primaryLabel = "Take photo",
-  secondaryLabel = "Choose from library",
 }: ExerciseMachineScanModalProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
+  const handleTakePhoto = onTakePhoto ?? (() => onSelectSource?.("camera"));
 
   if (!visible) {
     return null;
@@ -54,7 +55,7 @@ export function ExerciseMachineScanModal({
       <View style={styles.actions}>
         <Pressable
           accessibilityRole="button"
-          onPress={() => onSelectSource("camera")}
+          onPress={handleTakePhoto}
           style={({ pressed }) => [
             styles.primaryButton,
             pressed ? styles.primaryButtonPressed : null,
@@ -62,18 +63,6 @@ export function ExerciseMachineScanModal({
         >
           <Ionicons color={theme.colors.surface} name="camera" size={18} />
           <Text style={styles.primaryButtonText}>{primaryLabel}</Text>
-        </Pressable>
-
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => onSelectSource("library")}
-          style={({ pressed }) => [
-            styles.secondaryButton,
-            pressed ? styles.secondaryButtonPressed : null,
-          ]}
-        >
-          <Ionicons color={theme.colors.textPrimary} name="images-outline" size={18} />
-          <Text style={styles.secondaryButtonText}>{secondaryLabel}</Text>
         </Pressable>
 
         <Pressable
@@ -223,25 +212,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: F.bold,
       fontSize: 15,
       color: theme.colors.surface,
-    },
-    secondaryButton: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 8,
-      paddingVertical: 14,
-      borderRadius: 14,
-      backgroundColor: theme.colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-    },
-    secondaryButtonPressed: {
-      opacity: 0.85,
-    },
-    secondaryButtonText: {
-      fontFamily: F.bold,
-      fontSize: 15,
-      color: theme.colors.textPrimary,
     },
     cancelButton: {
       alignItems: "center",
