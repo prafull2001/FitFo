@@ -3528,7 +3528,10 @@ export function regeneratePlanReview(
   overrides?: Record<string, unknown>,
 ): Promise<PlanReviewDetail> {
   return request<PlanReviewDetail>(`/me/plan-reviews/${encodeURIComponent(jobId)}/regenerate`, {
-    auth: "coach", method: "POST", body: { overrides }, timeoutMs: AI_REQUEST_TIMEOUT_MS,
+    auth: "coach",
+    method: "POST",
+    body: overrides ? { overrides } : {},
+    timeoutMs: AI_REQUEST_TIMEOUT_MS,
   });
 }
 

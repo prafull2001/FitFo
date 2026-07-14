@@ -400,6 +400,7 @@ export function ProgramsPanel({
   const [catalogTab, setCatalogTab] = useState<"workouts" | "nutrition">("workouts");
   const [reviews, setReviews] = useState<PlanReviewCard[]>([]);
   const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [regeneratingJobId, setRegeneratingJobId] = useState<string | null>(null);
   const [reviewingJobId, setReviewingJobId] = useState<string | null>(null);
   const [reviewClientName, setReviewClientName] = useState<string | null>(null);
   const [showScratch, setShowScratch] = useState(false);
@@ -742,12 +743,16 @@ export function ProgramsPanel({
   };
 
   const regenerateReview = async (jobId: string) => {
+    if (regeneratingJobId) return;
     setError(null);
+    setRegeneratingJobId(jobId);
     try {
       await regeneratePlanReview(jobId);
       void loadReviews();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't regenerate the plan.");
+    } finally {
+      setRegeneratingJobId(null);
     }
   };
 
@@ -972,6 +977,7 @@ export function ProgramsPanel({
               <PlanReviewQueue
                 reviews={reviews}
                 loading={reviewsLoading}
+                regeneratingJobId={regeneratingJobId}
                 onReview={(jobId) => void openReview(jobId)}
                 onRegenerate={(jobId) => void regenerateReview(jobId)}
                 onDismiss={(jobId) => void dismissReview(jobId)}
@@ -1237,12 +1243,14 @@ function ProgramsCatalogTabs({
 function PlanReviewQueue({
   reviews,
   loading,
+  regeneratingJobId,
   onReview,
   onRegenerate,
   onDismiss,
 }: {
   reviews: PlanReviewCard[];
   loading: boolean;
+  regeneratingJobId: string | null;
   onReview: (jobId: string) => void;
   onRegenerate: (jobId: string) => void;
   onDismiss: (jobId: string) => void;
@@ -1276,10 +1284,15 @@ function PlanReviewQueue({
         </div>
       ) : (
         <div className="space-y-2">
-          {reviews.map((review) => (
+          {reviews.map((review) => {
+            const regenerating = regeneratingJobId === review.job_id;
+            const actionsLocked = regeneratingJobId != null;
+            return (
             <div
               key={review.job_id}
-              className={`${panelCard} flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5`}
+              className={`${panelCard} flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5 transition ${
+                regenerating ? "border-primary/40 ring-1 ring-primary/20" : ""
+              }`}
             >
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-text-primary">
@@ -1291,27 +1304,53 @@ function PlanReviewQueue({
                   ) : null}
                 </p>
                 <p className="mt-0.5 text-xs text-text-muted">
-                  {review.program_name} · Week 1 of {Math.max(review.weeks, 1)} · {review.workouts} workouts
+                  {regenerating
+                    ? "Building a new Week 1 draft…"
+                    : `${review.program_name} · Week 1 of ${Math.max(review.weeks, 1)} · ${review.workouts} workouts`}
                 </p>
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  disabled={actionsLocked}
                   onClick={() => onDismiss(review.job_id)}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border-soft text-text-muted transition hover:text-red-300"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border-soft text-text-muted transition hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-40"
                   aria-label={`Delete ${review.client_name}'s plan`}
                 >
                   <Trash2 size={14} />
                 </button>
-                <button type="button" onClick={() => onRegenerate(review.job_id)} className={ghostBtn}>
-                  Regenerate
+                <button
+                  type="button"
+                  disabled={actionsLocked}
+                  onClick={() => onRegenerate(review.job_id)}
+                  aria-busy={regenerating}
+                  className={`${ghostBtn} min-w-[8.5rem] justify-center transition active:scale-[0.97] disabled:cursor-not-allowed ${
+                    regenerating
+                      ? "pointer-events-none border-primary/50 text-primary"
+                      : "disabled:opacity-50"
+                  }`}
+                >
+                  {regenerating ? (
+                    <>
+                      <Loader2 size={16} className="animate-spin" />
+                      <span className="animate-pulse">Regenerating…</span>
+                    </>
+                  ) : (
+                    "Regenerate"
+                  )}
                 </button>
-                <button type="button" onClick={() => onReview(review.job_id)} className={primaryBtn}>
+                <button
+                  type="button"
+                  disabled={actionsLocked}
+                  onClick={() => onReview(review.job_id)}
+                  className={`${primaryBtn} disabled:cursor-not-allowed disabled:opacity-50`}
+                >
                   Review & send
                 </button>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </section>
