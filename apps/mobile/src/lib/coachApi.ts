@@ -609,6 +609,11 @@ export interface PlanReviewDetail {
     metadata?: Record<string, unknown>;
   };
   nutrition_markdown: string | null;
+  nutrition_plan?: Record<string, unknown> | null;
+  nutrition_skeleton?: Record<string, unknown> | null;
+  meal_plan?: { days?: unknown[] } | null;
+  meal_plan_fingerprint?: string | null;
+  meal_plan_dirty?: boolean;
   match_info: Record<string, unknown>;
   client_context?: Record<string, unknown>;
   program_logic?: Record<string, unknown>;
@@ -842,12 +847,38 @@ export function fetchPlanReview(token: string, jobId: string): Promise<PlanRevie
 export function savePlanReview(
   token: string,
   jobId: string,
-  patch: { name?: string; description?: string; weeks?: ProgramWeek[] },
+  patch: {
+    name?: string;
+    description?: string;
+    weeks?: ProgramWeek[];
+    nutrition_markdown?: string;
+    nutrition_plan?: Record<string, unknown>;
+    nutrition_skeleton?: Record<string, unknown>;
+    meal_plan?: Record<string, unknown>;
+    meal_plan_fingerprint?: string;
+  },
 ): Promise<PlanReviewDetail> {
   return coachRequest<PlanReviewDetail>(`/me/plan-reviews/${encodeURIComponent(jobId)}`, {
     method: "PATCH",
     token,
     body: patch,
+  });
+}
+
+export function generatePlanReviewMealPlan(
+  token: string,
+  jobId: string,
+): Promise<{
+  status: string;
+  days?: number;
+  meal_plan?: PlanReviewDetail["meal_plan"];
+  meal_plan_fingerprint?: string;
+  meal_plan_dirty?: boolean;
+  review?: PlanReviewDetail;
+}> {
+  return coachRequest(`/me/plan-reviews/${encodeURIComponent(jobId)}/nutrition/generate-plan`, {
+    method: "POST",
+    token,
   });
 }
 

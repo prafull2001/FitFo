@@ -230,14 +230,9 @@ function roundTo25(value: number): number {
   return Math.round(value / 25) * 25;
 }
 
-/** TDEE activity multiplier from weekly training frequency (backend parity). */
-export function activityMultiplier(daysPerWeek: number | null): number {
-  const days = daysPerWeek ?? 3;
-  if (days >= 6) return 1.65;
-  if (days === 5) return 1.55;
-  if (days === 4) return 1.45;
-  if (days === 3) return 1.375;
-  return 1.3;
+/** Always moderate (≈10k steps / TDEEcalculator.net Moderate). daysPerWeek ignored. */
+export function activityMultiplier(_daysPerWeek?: number | null): number {
+  return 1.55;
 }
 
 export function numericWeightLbs(

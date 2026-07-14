@@ -516,11 +516,29 @@ def _nutrition_fallback(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], st
 
     profile = snapshot.get("profile") if isinstance(snapshot.get("profile"), dict) else {}
     intake = snapshot.get("intake") if isinstance(snapshot.get("intake"), dict) else {}
+    extra = intake.get("extra") if isinstance(intake.get("extra"), dict) else {}
+    constraints = (
+        snapshot.get("client_constraints")
+        if isinstance(snapshot.get("client_constraints"), dict)
+        else {}
+    )
 
-    # Calories + protein come from the shared nutrition math (Mifflin-St Jeor BMR
-    # × training-frequency multiplier, shifted by goal; protein at 0.9 g/lb).
+    # Calories + macros: Mifflin-St Jeor × moderate (1.55), cut/maintain/bulk ±500,
+    # 1 g protein / lb, 0.3 g fat / lb, carbs fill remainder.
     ctp_profile = ctp.build_client_training_profile(snapshot)
-    est = nutrition.estimate_targets_for_profile(ctp_profile)
+    goal_detail = (
+        intake.get("goal_detail")
+        or intake.get("motivation")
+        or extra.get("goal_detail")
+        or constraints.get("goal_statement")
+        or ""
+    )
+    notes = extra.get("notes") or intake.get("notes") or ""
+    est = nutrition.estimate_targets_for_profile(
+        ctp_profile,
+        goal_detail=goal_detail,
+        notes=notes,
+    )
 
     try:
         weight_lbs = float((ctp_profile.body_data or {}).get("weight_lbs"))
@@ -528,12 +546,11 @@ def _nutrition_fallback(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], st
             weight_lbs = 170.0
     except (TypeError, ValueError):
         weight_lbs = 170.0
-    weight_kg = weight_lbs / nutrition.LB_PER_KG
     calories = est.target_calories
     protein = est.protein_g
-    # Fat/carbs round out the macros around the calorie + protein targets.
-    fat = round(max(45, weight_kg * 0.7))
-    carbs = round(max(80, (calories - protein * 4 - fat * 9) / 4))
+    macros = nutrition.macros_for_calorie_target(calories, protein, weight_lbs)
+    fat = macros["fat_g"]
+    carbs = macros["carbs_g"]
     restrictions = ", ".join(_as_list(intake.get("food_restrictions"))) or "none noted"
     client_name = str(profile.get("name") or "Client").strip() or "Client"
     targets = {
@@ -545,6 +562,8 @@ def _nutrition_fallback(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], st
         "bmr": est.bmr,
         "maintenance_calories": est.maintenance_calories,
         "activity_multiplier": est.activity_multiplier,
+        "goal_tier": est.goal_tier,
+        "goal_tier_reason": est.goal_tier_reason,
         "source": "fitfo_safe_fallback",
         "meals_per_day": 3,
     }
@@ -699,18 +718,32 @@ def _persist_plan_nutrition(job: Mapping[str, Any]) -> None:
 
 
 def _ensure_job_nutrition(job: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Generate nutrition for legacy/missing drafts so coaches always see a plan."""
+    """Generate nutrition for legacy/missing drafts so coaches always see a plan.
+
+    Also refreshes macros when ``goal_tier`` is missing so pending reviews created
+    before the cut/maintain/bulk estimator pick up the new math on open.
+    """
     from app.services import coaching_nutrition_ai as nutrition_ai
 
-    needs_macros = not (job.get("nutrition_markdown") and job.get("nutrition_plan"))
+    existing_plan = job.get("nutrition_plan") if isinstance(job.get("nutrition_plan"), dict) else {}
+    needs_macros = not (job.get("nutrition_markdown") and existing_plan)
+    needs_tier_refresh = bool(existing_plan) and not str(existing_plan.get("goal_tier") or "").strip()
     snapshot = job.get("input_snapshot") if isinstance(job.get("input_snapshot"), dict) else {}
     update: Dict[str, Any] = {}
-    if needs_macros:
+    if needs_macros or needs_tier_refresh:
         if not snapshot:
             return job
         nutrition_targets, nutrition_markdown, nutrition_document_payload = generate_nutrition_plan(snapshot)
-        update["nutrition_plan"] = {**nutrition_targets, "document": nutrition_document_payload}
+        # Preserve document from prior plan when only refreshing macros.
+        prior_doc = existing_plan.get("document") if isinstance(existing_plan.get("document"), dict) else None
+        update["nutrition_plan"] = {
+            **nutrition_targets,
+            "document": nutrition_document_payload or prior_doc,
+        }
         update["nutrition_markdown"] = nutrition_markdown
+        # Macro change invalidates any prior meal plan fingerprint.
+        update["meal_plan"] = None
+        update["meal_plan_fingerprint"] = None
 
     plan = update.get("nutrition_plan") or job.get("nutrition_plan") or {}
     skeleton = job.get("nutrition_skeleton")
@@ -733,7 +766,7 @@ def _ensure_job_nutrition(job: Mapping[str, Any]) -> Mapping[str, Any]:
             plan = {**plan, "meals_per_day": skeleton["meals_per_day"]}
             update["nutrition_plan"] = plan
 
-    if not job.get("meal_plan_fingerprint") and isinstance(plan, Mapping):
+    if not update.get("meal_plan_fingerprint") and not job.get("meal_plan_fingerprint") and isinstance(plan, Mapping):
         update["meal_plan_fingerprint"] = nutrition_ai.fingerprint_for(plan, skeleton)
 
     if not update:

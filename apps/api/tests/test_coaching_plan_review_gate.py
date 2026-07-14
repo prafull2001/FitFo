@@ -127,7 +127,7 @@ class GenerateDraftTests(unittest.TestCase):
                 ),
             ),
             mock.patch.object(
-                cpd, "generate_nutrition_plan", return_value=({"calories": 2000}, "# Plan")
+                cpd, "generate_nutrition_plan", return_value=({"calories": 2000}, "# Plan", {})
             ),
             mock.patch.object(cpd, "_create_scheduled_calendar") as calendar,
             mock.patch("app.services.coaching_notifications.notify_client_plan_ready") as client_push,
@@ -395,6 +395,16 @@ class TwoOnOneApprovalMirrorTests(unittest.TestCase):
                 return_value=frozenset(jn_ids),
             ),
             mock.patch.object(cpd, "_create_scheduled_calendar"),
+            mock.patch.object(
+                cpd,
+                "ensure_job_meal_plan_for_approve",
+                side_effect=lambda job: {
+                    **job,
+                    "meal_plan": {"days": [{"day": "mon", "meals": []}]},
+                    "meal_plan_fingerprint": "test-fp",
+                },
+            ),
+            mock.patch.object(cpd, "_persist_plan_nutrition"),
             mock.patch(
                 "app.services.coaching_notifications.notify_client_plan_ready"
             ) as push,

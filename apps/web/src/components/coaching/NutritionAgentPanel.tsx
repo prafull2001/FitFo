@@ -351,8 +351,28 @@ export function NutritionAgentPanel({
           ? "Updating recipes"
           : "Guidance ready";
 
+  const goalTier = String(displayPlan?.goal_tier || "").trim().toLowerCase();
+  const goalTierReason = String(displayPlan?.goal_tier_reason || "").trim();
+  const maintenance = macroValue(displayPlan, "maintenance_calories");
+
   return (
     <div className="w-full space-y-6">
+      {goalTier === "cut" || goalTier === "maintain" || goalTier === "bulk" ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-[14px] border border-border-soft/70 bg-surface-muted/20 px-4 py-3">
+          <span className="rounded-full bg-primary/20 px-3 py-1 text-[12px] font-bold uppercase tracking-wide text-primary-bright">
+            {goalTier}
+          </span>
+          {maintenance !== "—" ? (
+            <span className="text-[13px] text-text-secondary">
+              Maintenance {maintenance} → target {macroValue(displayPlan, "calories")} kcal
+            </span>
+          ) : null}
+          {goalTierReason ? (
+            <span className="text-[12px] text-text-muted">{goalTierReason}</span>
+          ) : null}
+        </div>
+      ) : null}
+
       <div
         className={`grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border-soft sm:grid-cols-4 ${
           isPreviewDisplay ? "border-amber-400/50" : "border-border-soft"

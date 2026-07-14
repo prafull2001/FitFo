@@ -117,13 +117,11 @@ describe("directMessageClientContext", () => {
   });
 
   describe("nutrition targets", () => {
-    it("maps training frequency onto the activity multiplier (backend parity)", () => {
-      expect(activityMultiplier(1)).toBe(1.3);
-      expect(activityMultiplier(3)).toBe(1.375);
-      expect(activityMultiplier(4)).toBe(1.45);
-      expect(activityMultiplier(5)).toBe(1.55);
-      expect(activityMultiplier(6)).toBe(1.65);
-      expect(activityMultiplier(null)).toBe(1.375);
+    it("always uses moderate activity (1.55)", () => {
+      expect(activityMultiplier(1)).toBe(1.55);
+      expect(activityMultiplier(3)).toBe(1.55);
+      expect(activityMultiplier(6)).toBe(1.55);
+      expect(activityMultiplier(null)).toBe(1.55);
     });
 
     it("computes maintenance + macro split for a male client", () => {
@@ -136,13 +134,13 @@ describe("directMessageClientContext", () => {
       });
       expect(t).not.toBeNull();
       expect(t!.bmr).toBe(1783);
-      expect(t!.activityMult).toBe(1.45);
-      expect(t!.maintenance).toBe(2575);
+      expect(t!.activityMult).toBe(1.55);
+      expect(t!.maintenance).toBe(2775);
       expect(t!.sexKnown).toBe(true);
       // 1 g/lb protein, 0.3 g/lb fat, rest carbs.
       expect(t!.protein).toBe(180);
       expect(t!.fat).toBe(54);
-      expect(t!.carbs).toBe(342);
+      expect(t!.carbs).toBe(392);
       expect(t!.proteinKcal).toBe(720);
       expect(t!.fatKcal).toBe(486);
       // Calories roughly reconcile to maintenance.
@@ -157,7 +155,7 @@ describe("directMessageClientContext", () => {
         sex: "female",
         daysPerWeek: 4,
       });
-      expect(female!.maintenance).toBe(2350);
+      expect(female!.maintenance).toBe(2500);
       expect(female!.sexKnown).toBe(true);
     });
 
@@ -169,7 +167,7 @@ describe("directMessageClientContext", () => {
         sex: null,
         daysPerWeek: 4,
       });
-      expect(t!.maintenance).toBe(2475);
+      expect(t!.maintenance).toBe(2625);
       expect(t!.sexKnown).toBe(false);
     });
 
@@ -203,7 +201,7 @@ describe("directMessageClientContext", () => {
       } as unknown as CohortClient;
 
       const t = buildDmNutritionTargets(deep, cohort, "4 days / week");
-      expect(t!.maintenance).toBe(2575);
+      expect(t!.maintenance).toBe(2775);
       expect(t!.protein).toBe(180);
     });
   });

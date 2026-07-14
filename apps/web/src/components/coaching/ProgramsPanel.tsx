@@ -704,6 +704,12 @@ export function ProgramsPanel({
     if (!draft.name.trim()) {
       setError("Give the program a name.");
       setStep("build");
+      setEditorTab("workout");
+      return;
+    }
+    if (mealPlanDirty || !mealPlan?.days?.length) {
+      setError("Finish the nutrition step first — wait for suggested meals to finish generating.");
+      setEditorTab("nutrition");
       return;
     }
     setSaving(true);
@@ -720,11 +726,7 @@ export function ProgramsPanel({
         meal_plan: mealPlan ?? undefined,
         meal_plan_fingerprint: mealPlanFingerprint ?? undefined,
       });
-      setSavingPhase(
-        mealPlanDirty || !mealPlan?.days?.length
-          ? "Generating meal plan, then sending…"
-          : "Sending Week 1 + nutrition to client…",
-      );
+      setSavingPhase("Sending Week 1 + nutrition to client…");
       await approvePlanReview(reviewingJobId);
       onPlanReviewResolved?.();
       setBulkResult(null);
@@ -732,10 +734,22 @@ export function ProgramsPanel({
       setStep("done");
       setReviewingJobId(null);
       setReviewClientName(null);
+      setEditorTab("workout");
       void loadReviews();
       void loadLibrary();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't approve the plan.");
+      const raw = e instanceof Error ? e.message : "Couldn't approve the plan.";
+      if (/meal_plan_required_before_send/i.test(raw)) {
+        setError("Meals aren't ready yet. Stay on Nutrition until recipes finish, then send.");
+        setEditorTab("nutrition");
+      } else if (/not pending review/i.test(raw)) {
+        setError("This plan was already sent or left review. Refresh the queue and open it again if needed.");
+        setReviewingJobId(null);
+        setEditorTab("workout");
+        void loadReviews();
+      } else {
+        setError(raw);
+      }
     } finally {
       setSaving(false);
       setSavingPhase(null);
@@ -3054,28 +3068,60 @@ function BuildStep(props: {
   const exerciseDragRef = useRef<{ wi: number; di: number; ei: number } | null>(null);
 
   const isNutritionEditor = showNutritionTab && editorTab === "nutrition";
+  const mealPlanReady = Boolean(mealPlan?.days?.length) && !mealPlanDirty;
+  const canSendReview = isPlanReview && mealPlanReady && !saving;
 
   return (
     <div className="space-y-3">
       {showNutritionTab ? (
-        <div className="flex gap-1 border-b border-border-soft">
-          {(["workout", "nutrition"] as const).map((tab) => {
-            const active = editorTab === tab;
+        <div className="flex flex-wrap items-center gap-3 rounded-[14px] border border-border-soft/70 bg-surface-muted/25 px-4 py-3">
+          {(
+            [
+              { id: "workout" as const, n: 1, label: "Program" },
+              { id: "nutrition" as const, n: 2, label: "Nutrition" },
+            ] as const
+          ).map((step, idx) => {
+            const active = editorTab === step.id;
+            const done = step.id === "workout" && editorTab === "nutrition";
             return (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => onEditorTabChange(tab)}
-                className={`border-b-2 px-4 py-2.5 text-sm font-semibold capitalize transition ${
-                  active
-                    ? "border-primary text-text-primary"
-                    : "border-transparent text-text-muted hover:text-text-secondary"
-                }`}
-              >
-                {tab}
-              </button>
+              <div key={step.id} className="flex items-center gap-3">
+                {idx > 0 ? (
+                  <span className="hidden h-px w-8 bg-border-soft sm:block" aria-hidden />
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => onEditorTabChange(step.id)}
+                  className={`flex items-center gap-2.5 rounded-full px-2.5 py-1.5 text-left transition ${
+                    active ? "bg-primary/15" : "hover:bg-white/[0.04]"
+                  }`}
+                >
+                  <span
+                    className={`flex h-7 w-7 items-center justify-center rounded-full text-[12px] font-bold ${
+                      active
+                        ? "bg-primary text-black"
+                        : done
+                          ? "bg-primary/25 text-primary-bright"
+                          : "bg-white/10 text-text-muted"
+                    }`}
+                  >
+                    {done ? "✓" : step.n}
+                  </span>
+                  <span
+                    className={`text-[13px] font-semibold ${
+                      active ? "text-text-primary" : "text-text-muted"
+                    }`}
+                  >
+                    {step.label}
+                  </span>
+                </button>
+              </div>
             );
           })}
+          <p className="ml-auto hidden text-[12px] text-text-muted sm:block">
+            {editorTab === "workout"
+              ? "Build the training week, then continue to nutrition."
+              : "Confirm macros & meals, then send both together."}
+          </p>
         </div>
       ) : null}
 
@@ -3104,7 +3150,9 @@ function BuildStep(props: {
           )}
           <div className="rounded-[12px] border border-border-soft/60 bg-surface-muted/20 px-3 py-2 text-[12px] text-text-muted">
             {isPlanReview
-              ? "Preview changes, then send Week 1 and nutrition together."
+              ? mealPlanReady
+                ? "Meals look ready — send Week 1 and nutrition together."
+                : "Wait for suggested meals to finish generating before you send."
               : "Edit raw notes only when you need to change the underlying text."}
           </div>
         </>
@@ -3448,15 +3496,44 @@ function BuildStep(props: {
       ) : null}
 
       <div className="flex items-center justify-between gap-3 pt-2">
-        <button type="button" onClick={onBack} className={ghostBtn}>
-          <ArrowLeft size={16} /> {isPlanReview || isExistingProgram ? "Back" : "Back to brief"}
+        <button
+          type="button"
+          onClick={() => {
+            if (isPlanReview && isNutritionEditor) {
+              onEditorTabChange("workout");
+              return;
+            }
+            onBack();
+          }}
+          className={ghostBtn}
+        >
+          <ArrowLeft size={16} />{" "}
+          {isPlanReview && isNutritionEditor
+            ? "Back to Program"
+            : isPlanReview || isExistingProgram
+              ? "Back"
+              : "Back to brief"}
         </button>
-        {isPlanReview ? (
+        {isPlanReview && !isNutritionEditor ? (
           <button
             type="button"
-            disabled={saving}
-            onClick={onSendReview}
+            onClick={() => onEditorTabChange("nutrition")}
             className={primaryBtn}
+          >
+            Next: Nutrition
+            <ArrowRight size={18} strokeWidth={2.2} />
+          </button>
+        ) : isPlanReview ? (
+          <button
+            type="button"
+            disabled={!canSendReview}
+            onClick={onSendReview}
+            className={`${primaryBtn} disabled:cursor-not-allowed disabled:opacity-45`}
+            title={
+              mealPlanReady
+                ? undefined
+                : "Wait for meal recipes to finish generating before sending"
+            }
           >
             {saving ? (
               <>
