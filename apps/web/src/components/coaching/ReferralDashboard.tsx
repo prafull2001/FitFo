@@ -113,6 +113,121 @@ function formatStepDate(value?: string | null): string {
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
+function CopyableLinkStrip({
+  link,
+  sublabel,
+}: {
+  link: CoachingReferralLink;
+  sublabel?: string;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(link.url);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      window.prompt("Copy your link:", link.url);
+    }
+  };
+
+  return (
+    <div className="rounded-xl border border-border-soft bg-surface-muted p-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-text-primary">{link.label}</p>
+          <p className="mt-0.5 text-xs text-text-muted">
+            {sublabel ?? (
+              <>
+                @{link.coach_handle} · <span className="font-mono">{link.code}</span>
+              </>
+            )}
+          </p>
+          <p className="mt-2 break-all font-mono text-sm leading-relaxed text-primary select-all">
+            {link.url}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={copy}
+          className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-black transition hover:bg-primary-bright"
+        >
+          {copied ? <Check size={15} /> : <Copy size={15} />}
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ReferralLinksFooter({
+  title,
+  description,
+  ownLinks,
+  partnerLinks,
+}: {
+  title: string;
+  description: string;
+  ownLinks: CoachingReferralLink[];
+  partnerLinks?: CoachingReferralLink[];
+}) {
+  const hasPartner = Boolean(partnerLinks?.length);
+
+  if (!ownLinks.length && !hasPartner) {
+    return (
+      <section className="mt-10 rounded-2xl border border-border-soft bg-surface p-6">
+        <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-text-primary">
+          <Link2 size={16} className="text-primary" />
+          {title}
+        </div>
+        <p className="text-sm text-text-muted">{description}</p>
+        <p className="mt-4 rounded-xl border border-dashed border-border-soft p-6 text-center text-sm text-text-muted">
+          No links yet. Create one above, then copy it from here.
+        </p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="mt-10 rounded-2xl border border-border-soft bg-surface p-6">
+      <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-text-primary">
+        <Link2 size={16} className="text-primary" />
+        {title}
+      </div>
+      <p className="mb-5 text-sm text-text-muted">{description}</p>
+
+      {ownLinks.length ? (
+        <div className="space-y-3">
+          {hasPartner ? (
+            <p className="text-xs font-medium uppercase tracking-wide text-text-muted">
+              Your links
+            </p>
+          ) : null}
+          {ownLinks.map((link) => (
+            <CopyableLinkStrip key={link.id} link={link} />
+          ))}
+        </div>
+      ) : null}
+
+      {hasPartner ? (
+        <div className={ownLinks.length ? "mt-6 space-y-3" : "space-y-3"}>
+          <p className="text-xs font-medium uppercase tracking-wide text-text-muted">
+            Other creators&apos; links
+          </p>
+          {partnerLinks!.map((link) => (
+            <CopyableLinkStrip
+              key={link.id}
+              link={link}
+              sublabel={`${link.creator_name}${link.creator_email ? ` · ${link.creator_email}` : ""} · ${link.code}`}
+            />
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 function PublicLinkRow({ link }: { link: CoachingReferralLink }) {
   const [copied, setCopied] = useState(false);
   const stats = link.stats;
@@ -614,6 +729,46 @@ export function ReferralDashboard({
       ? "All links"
       : scopeLinks.find((l) => l.id === selectedScope)?.label || "Selected link";
 
+  const footerLinks = useMemo(() => {
+    if (!dashboard) {
+      return { own: [] as CoachingReferralLink[], partner: [] as CoachingReferralLink[] };
+    }
+
+    const allOwn = dashboard.links ?? [];
+    const allPartner = dashboard.partner_links ?? [];
+
+    if (selectedScope !== "all") {
+      const scoped =
+        scopeLinks.find((l) => l.id === selectedScope) ??
+        [...allOwn, ...allPartner].find((l) => l.id === selectedScope);
+      if (!scoped) return { own: [], partner: [] };
+      const isPartner =
+        allPartner.some((l) => l.id === scoped.id) &&
+        !(allOwn.some((l) => l.id === scoped.id));
+      return isPartner ? { own: [], partner: [scoped] } : { own: [scoped], partner: [] };
+    }
+
+    if (showCoachSplit) {
+      return { own: allOwn, partner: allPartner };
+    }
+
+    return { own: allOwn, partner: [] };
+  }, [dashboard, scopeLinks, selectedScope, showCoachSplit]);
+
+  const footerTitle = isScopedLink
+    ? "Your link"
+    : showCoachSplit
+      ? "All your referral links"
+      : isCoachView
+        ? "Your referral links"
+        : "Your referral links";
+
+  const footerDescription = isScopedLink
+    ? `Copy and share this trackable URL for ${selectedScopeLabel}.`
+    : showCoachSplit
+      ? "Every link below is ready to copy into a post, bio, or caption."
+      : "Every link you created is listed below — copy and paste into your posts.";
+
   const downloadCsv = (kind: "payout" | "master", period: ReferralCsvPeriod) => {
     if (!exportEmail) return;
     const linkId = selectedScope === "all" ? undefined : selectedScope;
@@ -1085,6 +1240,21 @@ export function ReferralDashboard({
             </>
           )}
         </>
+      ) : null}
+
+      {dashboard ? (
+        <ReferralLinksFooter
+          title={footerTitle}
+          description={footerDescription}
+          ownLinks={footerLinks.own}
+          partnerLinks={showCoachSplit && !isScopedLink ? footerLinks.partner : undefined}
+        />
+      ) : createdLink ? (
+        <ReferralLinksFooter
+          title="Your referral links"
+          description="Copy and share this trackable URL."
+          ownLinks={[createdLink]}
+        />
       ) : null}
 
       <ReferralCsvExportModal

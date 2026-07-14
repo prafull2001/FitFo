@@ -295,8 +295,8 @@ export function HubNutritionScreen({
     () => resolveDisplayTargets(data),
     [data],
   );
-  const totals = data?.today.totals ?? { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0 };
-  const logs = data?.today.logs ?? [];
+  const totals = data?.today?.totals ?? { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0 };
+  const logs = data?.today?.logs ?? [];
   const planDays = data?.meal_plan?.days ?? [];
   const hasNutritionPlan = hasCoachNutritionPlan(planDelivery, data);
   const showNutritionTracking = !loading && !error;
@@ -321,7 +321,7 @@ export function HubNutritionScreen({
     }
     setData((current) => {
       if (!current) return current;
-      const nextLogs = [...(current.today.logs ?? []), ...forView];
+      const nextLogs = [...(current.today?.logs ?? []), ...forView];
       return {
         ...current,
         today: { ...current.today, logs: nextLogs, totals: recomputeTotals(nextLogs) },
@@ -409,7 +409,7 @@ export function HubNutritionScreen({
     const prev = data;
     setData((current) => {
       if (!current) return current;
-      const nextLogs = (current.today.logs ?? []).filter((row) => row.id !== log.id);
+      const nextLogs = (current.today?.logs ?? []).filter((row) => row.id !== log.id);
       return { ...current, today: { ...current.today, logs: nextLogs, totals: recomputeTotals(nextLogs) } };
     });
     try {

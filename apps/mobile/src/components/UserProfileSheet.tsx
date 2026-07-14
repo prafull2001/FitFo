@@ -225,7 +225,7 @@ export function UserProfileSheet({
       return null;
     }
     // buildContributionWeeks only reads completed_at from each record.
-    const records = profile.workout_dates.map(
+    const records = (profile.workout_dates ?? []).map(
       (completedAt) => ({ completed_at: completedAt }) as CompletedWorkoutRecord,
     );
     return buildContributionWeeks(records, { weeks: CONTRIBUTION_WEEKS });
@@ -475,11 +475,11 @@ export function UserProfileSheet({
                     </View>
                   ) : null}
 
-                  {profile.recent_workouts.length > 0 ? (
+                  {(profile.recent_workouts?.length ?? 0) > 0 ? (
                     <View style={styles.section}>
                       <Text style={styles.sectionTitle}>Recent workouts</Text>
                       <View style={styles.workoutList}>
-                        {profile.recent_workouts.map(
+                        {profile.recent_workouts!.map(
                           (workout: FriendWorkoutSummary, index: number) => (
                             <View
                               key={workout.id}
