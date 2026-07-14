@@ -735,11 +735,12 @@ export function ActiveWorkoutScreen({
     (
       exercise: ActiveExercisePreview,
       setIndex: number,
+      displayUnit: "lb" | "kg" = preferredWeightUnit,
     ): SuggestedNextSet | null =>
       resolveSuggestedNextSetForWorkoutSet({
         exercise,
         setIndex,
-        displayUnit: preferredWeightUnit,
+        displayUnit,
         workoutType: session.workoutPlan?.workout_type,
         historicalSet:
           resolveHistoricalLiftSetSnapshot?.(exercise.name, setIndex + 1) ??
@@ -1145,6 +1146,37 @@ export function ActiveWorkoutScreen({
     setSwappingExerciseId(exerciseId);
   }, []);
 
+  const handleRemoveExercise = useCallback((exerciseId: string) => {
+    hapticSelection();
+    setViewCursor(null);
+    setExerciseMenuExerciseId(null);
+    setEditingExerciseId(null);
+    setExercises((prev) => prev.filter((exercise) => exercise.id !== exerciseId));
+  }, []);
+
+  const handleRemoveExerciseAtIndex = useCallback(
+    (exerciseIndex: number) => {
+      const exercise = exercises[exerciseIndex];
+      if (!exercise) {
+        return;
+      }
+      handleRemoveExercise(exercise.id);
+    },
+    [exercises, handleRemoveExercise],
+  );
+
+  const handleChangeExerciseAtIndex = useCallback(
+    (exerciseIndex: number) => {
+      const exercise = exercises[exerciseIndex];
+      if (!exercise) {
+        return;
+      }
+      hapticSelection();
+      openSwapSheet(exercise.id);
+    },
+    [exercises, openSwapSheet],
+  );
+
   const handleDislikeExercise = useCallback(
     (exerciseId: string) => {
       const exercise = exercises.find((item) => item.id === exerciseId);
@@ -1345,11 +1377,10 @@ export function ActiveWorkoutScreen({
             exercises={exercises}
             currentExerciseIndex={cursor?.exerciseIndex ?? exercises.length - 1}
             currentSetIndex={cursor?.setIndex ?? 0}
-            onReorder={(data) => {
-              setViewCursor(null);
-              setExercises(data);
-            }}
+            onReorder={setExercises}
             onSelectExercise={handleSelectExercise}
+            onChangeExercise={handleChangeExerciseAtIndex}
+            onRemoveExercise={handleRemoveExerciseAtIndex}
             onAddExercise={handleBrowseExercises}
           />
         </View>
@@ -1371,9 +1402,11 @@ export function ActiveWorkoutScreen({
               .map((item, revIdx) => {
                 const stackIdx = stack.length - 1 - revIdx;
                 const isTop = stackIdx === 0;
+                const setDisplayUnit = item.set.weightUnit ?? preferredWeightUnit;
                 const suggestedNextSet = resolveSetSuggestion(
                   item.exercise,
                   item.setIndex,
+                  setDisplayUnit,
                 );
                 const historicalSet =
                   resolveHistoricalLiftSetSnapshot?.(
@@ -1549,23 +1582,7 @@ export function ActiveWorkoutScreen({
         onRemove={() => {
           const exerciseId = exerciseMenuExerciseId;
           if (!exerciseId) return;
-          const exercise = exercises.find((item) => item.id === exerciseId);
-          if (!exercise) return;
-          Alert.alert(
-            "Remove exercise?",
-            `Remove "${exercise.name}" from this workout?`,
-            [
-              { text: "Cancel", style: "cancel" },
-              {
-                text: "Remove",
-                style: "destructive",
-                onPress: () => {
-                  setExercises((prev) => prev.filter((e) => e.id !== exerciseId));
-                  setExerciseMenuExerciseId(null);
-                },
-              },
-            ],
-          );
+          handleRemoveExercise(exerciseId);
         }}
       />
 

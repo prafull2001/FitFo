@@ -18,6 +18,7 @@ export interface ExerciseMachineScanResult {
 export interface ScanExerciseMachineParams {
   fileUri: string;
   mimeType?: string | null;
+  signal?: AbortSignal;
 }
 
 function guessFileName(mimeType: string): string {
@@ -44,6 +45,7 @@ export async function scanExerciseMachine(
     method: "POST",
     headers: { Authorization: `Bearer ${accessToken}` },
     body: form,
+    signal: params.signal,
   });
 
   if (!response.ok) {

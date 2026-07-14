@@ -21,6 +21,7 @@ import {
   CreatorProfileConversionSections,
   useCreatorConversionProfile,
 } from "../components/creator/CreatorProfileConversionSections";
+import { CreatorSocialIconRowForCreator } from "../components/creator/CreatorSocialIconRow";
 import { resolveProgramWorkoutId } from "../lib/creatorProfileConversion";
 import {
   coachCheckoutUrlForCreator,
@@ -272,6 +273,7 @@ export function CreatorWorkoutLibraryScreen({
           <Text numberOfLines={isDuoCommunity ? 2 : 1} style={styles.heroName}>
             {heroDisplayName}
           </Text>
+          <CreatorSocialIconRowForCreator creator={creator} style={styles.heroSocialRow} />
         </View>
 
         <Pressable
@@ -411,6 +413,9 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontFamily: "Satoshi-Black",
       fontWeight: "900",
       letterSpacing: -1.6,
+    },
+    heroSocialRow: {
+      marginTop: 10,
     },
     body: {
       paddingHorizontal: 20,

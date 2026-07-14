@@ -27,7 +27,6 @@ export function HubPlanCard({
   themeMode,
   state,
   progress = null,
-  coachName = null,
   onViewPlan,
 }: HubPlanCardProps) {
   const theme = getTheme(themeMode);
@@ -55,20 +54,10 @@ export function HubPlanCard({
   }
 
   const isBuilding = state.kind === "building";
-  const coachLabel = (coachName ?? "").trim();
-  const isDuo = /&/.test(coachLabel);
   const planTitle = isBuilding
     ? state.revision
-      ? coachLabel
-        ? isDuo
-          ? `${coachLabel} are updating your plan`
-          : `${coachLabel} is updating your plan`
-        : "Updating your plan"
-      : coachLabel
-        ? isDuo
-          ? `${coachLabel} are building your plan`
-          : `${coachLabel} is building your plan`
-        : "Building your plan"
+      ? "Updating your plan"
+      : "Building your plan"
     : "Your plan";
   const cardProgress = state.kind === "ready" ? state.progress : progress;
   const weekPct =
@@ -87,7 +76,7 @@ export function HubPlanCard({
         style={StyleSheet.absoluteFillObject}
       />
 
-      <View style={s.topRow}>
+      <View style={[s.topRow, isBuilding ? s.topRowBuilding : null]}>
         <View style={s.icon}>
           <Ionicons
             color={modeIconColor(themeMode)}
@@ -96,16 +85,38 @@ export function HubPlanCard({
           />
         </View>
         <View style={s.copy}>
-          <Text style={s.title}>{planTitle}</Text>
-          {!isBuilding && cardProgress ? (
-            <Text style={s.meta}>{cardProgress.programName}</Text>
-          ) : null}
+          {isBuilding ? (
+            <View style={s.titleRow}>
+              <Text
+                adjustsFontSizeToFit
+                minimumFontScale={0.82}
+                numberOfLines={1}
+                style={[s.title, s.titleBuilding]}
+              >
+                {planTitle}
+              </Text>
+              <Badge
+                themeMode={themeMode}
+                label="In progress"
+                tone="due"
+              />
+            </View>
+          ) : (
+            <>
+              <Text style={s.title}>{planTitle}</Text>
+              {cardProgress ? (
+                <Text style={s.meta}>{cardProgress.programName}</Text>
+              ) : null}
+            </>
+          )}
         </View>
-        <Badge
-          themeMode={themeMode}
-          label={isBuilding ? "In progress" : cardProgress ? `Week ${cardProgress.weekNumber}` : "Ready"}
-          tone={isBuilding ? "due" : "neutral"}
-        />
+        {!isBuilding ? (
+          <Badge
+            themeMode={themeMode}
+            label={cardProgress ? `Week ${cardProgress.weekNumber}` : "Ready"}
+            tone="neutral"
+          />
+        ) : null}
       </View>
 
       {cardProgress ? (
@@ -157,7 +168,7 @@ function Badge({
   const shared = createCoachingPageStyles(getTheme(themeMode));
   const s = createStyles(themeMode);
   return (
-    <View style={[shared.pill, tone === "due" ? s.badgeDue : s.badgeNeutral]}>
+    <View style={[shared.pill, tone === "due" ? s.badgeDue : s.badgeNeutral, s.badge]}>
       <Text style={[shared.pillText, tone === "due" ? s.pillTextDue : s.pillTextNeutral]}>{label}</Text>
     </View>
   );
@@ -177,10 +188,19 @@ function createStyles(mode: ThemeMode) {
       alignItems: "flex-start",
       gap: COACHING_PAGE.gap,
     },
+    topRowBuilding: {
+      alignItems: "center",
+    },
     topRowCentered: {
       alignItems: "center",
     },
-    copy: { flex: 1, gap: 3, paddingTop: 1 },
+    copy: { flex: 1, gap: 3, paddingTop: 1, minWidth: 0 },
+    titleRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      minWidth: 0,
+    },
     icon: {
       width: COACHING_PAGE.iconSize,
       height: COACHING_PAGE.iconSize,
@@ -215,6 +235,13 @@ function createStyles(mode: ThemeMode) {
       letterSpacing: -0.4,
       color: c.textPrimary,
     },
+    titleBuilding: {
+      flex: 1,
+      flexShrink: 1,
+      minWidth: 0,
+      fontSize: 16,
+      letterSpacing: -0.3,
+    },
     meta: {
       fontFamily: F.medium,
       fontSize: 13,
@@ -245,6 +272,7 @@ function createStyles(mode: ThemeMode) {
     progressFill: { height: "100%", borderRadius: 999 },
     cta: { alignSelf: "flex-end" },
     pressed: { opacity: 0.88 },
+    badge: { flexShrink: 0 },
     badgeNeutral: {},
     badgeDue: {
       backgroundColor: mode === "dark" ? "rgba(255,111,34,0.16)" : "rgba(71,88,240,0.12)",

@@ -7,6 +7,8 @@ import {
 import {
   ActivityIndicator,
   Animated,
+  Dimensions,
+  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -76,6 +78,8 @@ interface ExercisePickerSheetProps {
 
 type SheetMode = "browse" | "detail" | "custom";
 
+const SHEET_MAX_HEIGHT = Math.round(Dimensions.get("window").height * 0.86);
+
 function formatTargetSummary(
   entry: CatalogExercise,
   workingSets: number,
@@ -126,6 +130,7 @@ export function ExercisePickerSheet({
     [],
   );
   const [scanModalVisible, setScanModalVisible] = useState(false);
+  const scanAbortRef = useRef<AbortController | null>(null);
 
   const selectedDefaults = useMemo(
     () => (selectedEntry ? getCatalogExerciseDefaults(selectedEntry) : null),
@@ -171,6 +176,8 @@ export function ExercisePickerSheet({
         friction: 11,
       }).start();
     } else {
+      scanAbortRef.current?.abort();
+      scanAbortRef.current = null;
       slideAnim.setValue(600);
     }
   }, [visible, slideAnim]);
@@ -285,6 +292,12 @@ export function ExercisePickerSheet({
     setScanModalVisible(true);
   };
 
+  const handleCancelScan = () => {
+    scanAbortRef.current?.abort();
+    scanAbortRef.current = null;
+    setIsScanning(false);
+  };
+
   const handleScanSource = (source: ExerciseMachinePhotoSource) => {
     setScanModalVisible(false);
 
@@ -297,13 +310,19 @@ export function ExercisePickerSheet({
         return;
       }
 
+      scanAbortRef.current?.abort();
+      const controller = new AbortController();
+      scanAbortRef.current = controller;
+
       setIsScanning(true);
       setScanError(null);
       setScanLabel(null);
       setScanCandidates([]);
 
       try {
-        const result = await scanExerciseMachine(accessToken!, photo);
+        const result = await scanExerciseMachine(accessToken!, photo, {
+          signal: controller.signal,
+        });
         setScanCandidates(result.candidates);
         setScanLabel(result.equipment_label);
 
@@ -316,13 +335,21 @@ export function ExercisePickerSheet({
           setQuery(top.name);
         }
       } catch (error) {
+        if (controller.signal.aborted) {
+          return;
+        }
         setScanError(
           error instanceof Error
             ? error.message
             : "Couldn't identify that machine. Try another angle.",
         );
       } finally {
-        setIsScanning(false);
+        if (scanAbortRef.current === controller) {
+          scanAbortRef.current = null;
+        }
+        if (!controller.signal.aborted) {
+          setIsScanning(false);
+        }
       }
     })();
   };
@@ -545,17 +572,26 @@ export function ExercisePickerSheet({
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.modalRoot}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <Animated.View
-          style={[
-            styles.sheet,
-            { transform: [{ translateY: slideAnim }] },
-            Platform.OS === "android"
-              ? { paddingBottom: 34 + insets.bottom }
-              : null,
-          ]}
-        >
-          <Pressable onPress={(event) => event.stopPropagation()}>
+        <View style={styles.backdrop}>
+          <Pressable accessibilityLabel="Close exercise picker" onPress={onClose} style={styles.backdropPress} />
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+            style={styles.sheetKeyboardWrap}
+          >
+            <Animated.View
+              style={[
+                styles.sheet,
+                sheetMode === "browse" ? styles.sheetBrowse : null,
+                { transform: [{ translateY: slideAnim }] },
+                Platform.OS === "android"
+                  ? { paddingBottom: 34 + insets.bottom }
+                  : null,
+              ]}
+            >
+              <Pressable
+                onPress={(event) => event.stopPropagation()}
+                style={sheetMode === "browse" ? styles.sheetBodyPressable : undefined}
+              >
             <View style={styles.handle} />
 
             {sheetMode === "detail" && selectedEntry ? (
@@ -728,7 +764,7 @@ export function ExercisePickerSheet({
                 </Pressable>
               </>
             ) : (
-              <>
+              <View style={styles.browseContent}>
                 <View style={styles.sheetHeader}>
                   <View style={styles.sheetHeaderText}>
                     <Text style={styles.sheetEyebrow}>EXERCISE LIBRARY</Text>
@@ -747,6 +783,7 @@ export function ExercisePickerSheet({
                 <ScrollView
                   horizontal
                   contentContainerStyle={styles.chipRow}
+                  keyboardShouldPersistTaps="handled"
                   showsHorizontalScrollIndicator={false}
                 >
                   {PICKER_MUSCLE_FILTERS.map((filter) => {
@@ -807,7 +844,19 @@ export function ExercisePickerSheet({
                 {isScanning ? (
                   <View style={styles.scanStatusRow}>
                     <ActivityIndicator color={theme.colors.primaryBright} size="small" />
-                    <Text style={styles.scanStatusText}>Identifying machine…</Text>
+                    <Text style={styles.scanStatusText}>Identifying…</Text>
+                    <Pressable
+                      accessibilityLabel="Cancel machine scan"
+                      accessibilityRole="button"
+                      hitSlop={8}
+                      onPress={handleCancelScan}
+                      style={({ pressed }) => [
+                        styles.scanCancelBtn,
+                        pressed ? styles.scanCancelBtnPressed : null,
+                      ]}
+                    >
+                      <Text style={styles.scanCancelText}>Cancel</Text>
+                    </Pressable>
                   </View>
                 ) : null}
 
@@ -840,6 +889,7 @@ export function ExercisePickerSheet({
 
                 <ScrollView
                   contentContainerStyle={styles.list}
+                  keyboardDismissMode="on-drag"
                   keyboardShouldPersistTaps="handled"
                   showsVerticalScrollIndicator={false}
                   style={styles.listScroll}
@@ -900,11 +950,12 @@ export function ExercisePickerSheet({
                     ) : null}
                   </Pressable>
                 ) : null}
-              </>
+              </View>
             )}
-          </Pressable>
-        </Animated.View>
-      </Pressable>
+              </Pressable>
+            </Animated.View>
+          </KeyboardAvoidingView>
+        </View>
 
       <ExerciseMachineScanModal
         embedded
@@ -928,6 +979,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: theme.colors.overlay,
       justifyContent: "flex-end",
     },
+    backdropPress: {
+      ...StyleSheet.absoluteFillObject,
+    },
+    sheetKeyboardWrap: {
+      width: "100%",
+    },
     sheet: {
       backgroundColor: theme.colors.surface,
       borderTopLeftRadius: 28,
@@ -938,7 +995,18 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingHorizontal: 18,
       paddingTop: 14,
       paddingBottom: 34,
-      maxHeight: "90%",
+      maxHeight: SHEET_MAX_HEIGHT,
+    },
+    sheetBrowse: {
+      height: SHEET_MAX_HEIGHT,
+    },
+    sheetBodyPressable: {
+      flex: 1,
+      minHeight: 0,
+    },
+    browseContent: {
+      flex: 1,
+      minHeight: 0,
     },
     handle: {
       width: 38,
@@ -1069,9 +1137,22 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingHorizontal: 4,
     },
     scanStatusText: {
+      flex: 1,
       fontFamily: F.medium,
       fontSize: 13,
       color: theme.colors.textSecondary,
+    },
+    scanCancelBtn: {
+      paddingHorizontal: 4,
+      paddingVertical: 2,
+    },
+    scanCancelBtnPressed: {
+      opacity: 0.7,
+    },
+    scanCancelText: {
+      fontFamily: F.semiBold,
+      fontSize: 13,
+      color: theme.colors.primary,
     },
     scanErrorText: {
       fontFamily: F.regular,
@@ -1122,7 +1203,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingHorizontal: 4,
     },
     listScroll: {
-      maxHeight: 360,
+      flex: 1,
+      minHeight: 0,
     },
     list: {
       gap: 8,
