@@ -582,6 +582,121 @@ class RegenerateVariantTests(unittest.TestCase):
         self.assertEqual(captured["snapshot"]["generation_variant"], 2)
 
 
+class WeekVarietyTests(unittest.TestCase):
+    def test_week_variation_key_groups_similar_patterns(self):
+        self.assertEqual(
+            eng._week_variation_key({
+                "exercise_family": "CHEST_PRESS_INCLINE",
+                "exercise_name": "Smith Machine Incline Press",
+            }),
+            "chest_incline_press",
+        )
+        self.assertEqual(
+            eng._week_variation_key({
+                "exercise_family": "HIP_THRUST_GLUTE",
+                "exercise_name": "Machine Hip Thrust",
+            }),
+            "hip_thrust",
+        )
+        self.assertEqual(
+            eng._week_variation_key({
+                "exercise_family": "HIP_ABDUCTION_ADDUCTION",
+                "exercise_name": "Seated Hip Abduction",
+            }),
+            "hip_abduction",
+        )
+        self.assertEqual(
+            eng._week_variation_key({
+                "exercise_family": "TRICEP_OVERHEAD",
+                "exercise_name": "DB Overhead Tricep Extension",
+            }),
+            "tricep_overhead",
+        )
+
+    def test_prefers_unused_week_variation_over_same_pattern(self):
+        incline = {
+            "exercise_id": "1",
+            "exercise_name": "Smith Machine Incline Press",
+            "exercise_family": "CHEST_PRESS_INCLINE",
+            "equipment": "Smith machine",
+        }
+        incline_db = {
+            "exercise_id": "2",
+            "exercise_name": "Incline DB Press",
+            "exercise_family": "CHEST_PRESS_INCLINE",
+            "equipment": "Dumbbells",
+        }
+        flat = {
+            "exercise_id": "3",
+            "exercise_name": "Flat DB Press",
+            "exercise_family": "CHEST_PRESS_FLAT",
+            "equipment": "Dumbbells",
+        }
+        slot = {"slot_id": "TEST_WEEK_VAR", "slot_order": 1}
+        picked = eng._pick_exercise(
+            slot,
+            [incline_db, flat],
+            seed="seed",
+            week=1,
+            used_names=set(),
+            week_exercises=[incline],
+        )
+        self.assertEqual(picked["exercise_id"], "3")
+
+    def test_prefers_hip_abduction_after_hip_thrust(self):
+        thrust = {
+            "exercise_id": "1",
+            "exercise_name": "Machine Hip Thrust",
+            "exercise_family": "HIP_THRUST_GLUTE",
+            "equipment": "Machine",
+        }
+        thrust2 = {
+            "exercise_id": "2",
+            "exercise_name": "DB Hip Thrust",
+            "exercise_family": "HIP_THRUST_GLUTE",
+            "equipment": "Dumbbells",
+        }
+        abduct = {
+            "exercise_id": "3",
+            "exercise_name": "Hip Abduction Machine",
+            "exercise_family": "HIP_ABDUCTION_ADDUCTION",
+            "equipment": "Machine",
+        }
+        slot = {"slot_id": "TEST_GLUTE", "slot_order": 4}
+        picked = eng._pick_exercise(
+            slot,
+            [thrust2, abduct],
+            seed="seed",
+            week=1,
+            used_names=set(),
+            week_exercises=[thrust],
+        )
+        self.assertEqual(picked["exercise_id"], "3")
+
+    def test_generated_week_avoids_duplicate_incline_press_and_hip_thrust(self):
+        for days in (4, 5, 6):
+            payload, _ = eng.build_spec_program(_snapshot(days=days))
+            keys = [
+                eng._week_variation_key({
+                    "exercise_family": ex["substitution_group"].upper(),
+                    "exercise_name": ex["name"],
+                })
+                for ex in _week_exercises(payload)
+            ]
+            incline = [k for k in keys if k == "chest_incline_press"]
+            thrusts = [k for k in keys if k == "hip_thrust"]
+            self.assertLessEqual(
+                len(incline), 1,
+                f"{days}-day week has {len(incline)} incline presses: "
+                f"{[ex['name'] for ex in _week_exercises(payload) if 'incline' in ex['name'].lower() and 'press' in ex['name'].lower()]}",
+            )
+            self.assertLessEqual(
+                len(thrusts), 1,
+                f"{days}-day week has {len(thrusts)} hip thrusts: "
+                f"{[ex['name'] for ex in _week_exercises(payload) if 'hip thrust' in ex['name'].lower()]}",
+            )
+
+
 class ImplementDiversityTests(unittest.TestCase):
     def test_prefers_different_equipment_class_for_same_pattern(self):
         smith = {

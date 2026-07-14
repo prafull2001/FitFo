@@ -1010,6 +1010,56 @@ def _pattern_group(exercise: Mapping[str, Any]) -> Optional[str]:
     return _PATTERN_GROUPS.get(str(exercise.get("exercise_family") or ""))
 
 
+def _week_variation_key(exercise: Mapping[str, Any]) -> str:
+    """Signature that should appear at most once per week when alternatives exist.
+
+    Catches near-duplicates like two incline presses (smith + DB), two hip
+    thrusts, or two overhead tricep extensions — even when display titles differ.
+    """
+    fam = str(exercise.get("exercise_family") or "")
+    name = str(exercise.get("exercise_name") or "").lower()
+    title = display_title(exercise.get("exercise_name") or "").lower()
+
+    if fam in {
+        "CHEST_PRESS_INCLINE", "CHEST_PRESS_FLAT", "CHEST_PRESS_DECLINE_DIP", "CHEST_FLY",
+    }:
+        if fam == "CHEST_PRESS_INCLINE" or ("incline" in name and "press" in name):
+            return "chest_incline_press"
+        if fam == "CHEST_FLY" or "fly" in title:
+            if "incline" in name or "low-to-high" in name:
+                return "chest_incline_fly"
+            return "chest_fly"
+        if fam == "CHEST_PRESS_DECLINE_DIP" or "dip" in title:
+            return "chest_dip"
+        return "chest_flat_press"
+
+    if fam == "HIP_THRUST_GLUTE":
+        return "hip_thrust"
+    if fam == "HIP_ABDUCTION_ADDUCTION":
+        if "adduct" in name:
+            return "hip_adduction"
+        return "hip_abduction"
+
+    if fam == "TRICEP_OVERHEAD":
+        return "tricep_overhead"
+    if fam == "TRICEP_PRESSDOWN":
+        return "tricep_pressdown"
+    if fam == "TRICEP_COMPOUND":
+        return "tricep_compound"
+
+    if fam in {"BICEP_CURL", "PREACHER_CURL", "HAMMER_REVERSE_CURL"}:
+        return fam.lower()
+
+    if fam == "SHOULDER_PRESS":
+        return "shoulder_press"
+    if fam == "LATERAL_RAISE":
+        return "lateral_raise"
+    if fam == "REAR_DELT_FACEPULL":
+        return "rear_delt"
+
+    return fam.lower() or title
+
+
 def _is_diverse_vs_day(
     candidate: Mapping[str, Any],
     day_exercises: Sequence[Mapping[str, Any]],
@@ -1029,6 +1079,20 @@ def _is_diverse_vs_day(
     return _equipment_class(candidate) not in used
 
 
+# Patterns that should appear at most once per week whenever the pool has any
+# alternative (e.g. hip thrust → abduction, incline press → flat/shoulder,
+# overhead tricep → pressdown). Flat presses / flies / rows may still repeat
+# across days for frequency — only near-duplicate "same move twice" patterns
+# are gated here.
+_STRICT_WEEK_ONCE = frozenset({
+    "chest_incline_press",
+    "hip_thrust",
+    "tricep_overhead",
+    "tricep_pressdown",
+    "tricep_compound",
+})
+
+
 def _pick_exercise(
     slot: Mapping[str, Any],
     pool: List[Dict[str, Any]],
@@ -1037,12 +1101,34 @@ def _pick_exercise(
     week: int,
     used_names: set[str],
     day_exercises: Sequence[Mapping[str, Any]] = (),
+    week_exercises: Sequence[Mapping[str, Any]] = (),
 ) -> Optional[Dict[str, Any]]:
     if not pool:
         return None
     base = _stable_index(seed, slot["slot_id"])
     start = (base + _rotation_offset(slot, week)) % len(pool)
-    first_valid: Optional[Dict[str, Any]] = None
+    used_week_keys = {_week_variation_key(ex) for ex in week_exercises}
+    press_n = sum(
+        1 for ex in week_exercises
+        if str(ex.get("exercise_family") or "") in _PRESS_FAMILIES
+    )
+    pull_n = sum(
+        1 for ex in week_exercises
+        if str(ex.get("exercise_family") or "") in _PULL_FAMILIES
+    )
+    # Prefer non-press when adding another press would break the 0.85 pull rule
+    # (count upcoming press). Also avoid a third chest press angle when flat +
+    # incline are already programmed this week — pick a fly instead.
+    chest_angles = {
+        _week_variation_key(ex)
+        for ex in week_exercises
+        if _week_variation_key(ex) in {
+            "chest_incline_press", "chest_flat_press", "chest_dip",
+        }
+    }
+
+    best: Optional[Dict[str, Any]] = None
+    best_score: Optional[tuple] = None
     for i in range(len(pool)):
         candidate = pool[(start + i) % len(pool)]
         # Dedupe on the clean display title so two variants of the same lift
@@ -1052,13 +1138,32 @@ def _pick_exercise(
         keys |= _movement_keys(candidate["exercise_name"])
         if keys & used_names:
             continue
-        if first_valid is None:
-            first_valid = candidate
-        if _is_diverse_vs_day(candidate, day_exercises):
-            return candidate
-    if first_valid is not None:
-        return first_valid
-    return pool[start]  # every option already used — accept the duplicate
+        key = _week_variation_key(candidate)
+        fam = str(candidate.get("exercise_family") or "")
+        would_break_balance = (
+            fam in _PRESS_FAMILIES
+            and pull_n < (press_n + 1) * 0.85
+        )
+        extra_chest_press = (
+            fam in _PRESS_FAMILIES
+            and fam.startswith("CHEST")
+            and len(chest_angles) >= 2
+            and key in {"chest_incline_press", "chest_flat_press", "chest_dip"}
+        )
+        # Lower score wins. Walk index breaks ties so selection stays deterministic.
+        score = (
+            2 if (key in _STRICT_WEEK_ONCE and key in used_week_keys) else 0,
+            0 if key not in used_week_keys else 1,
+            0 if _is_diverse_vs_day(candidate, day_exercises) else 1,
+            1 if would_break_balance else 0,
+            1 if extra_chest_press else 0,
+            0 if (would_break_balance and fam in _PULL_FAMILIES) else 1,
+            i,
+        )
+        if best_score is None or score < best_score:
+            best = candidate
+            best_score = score
+    return best if best is not None else pool[start]
 
 
 # ── Exercise ordering (FitFo rules 2-5) ──────────────────────────────────────
@@ -1427,17 +1532,22 @@ def _enforce_incline_chest(
     seed: str,
     week: int,
     used_names: set[str],
+    week_exercises: Sequence[Mapping[str, Any]] = (),
 ) -> None:
-    """Ensure a chest-focused day has an incline chest movement (rule 1).
+    """Ensure the week has an incline chest movement when a chest day needs one.
 
     Mutates ``picks`` and ``used_names`` in place. No-op on days without chest
-    work or days that already include an incline chest movement.
+    work, days that already include an incline chest movement, or when the week
+    already has an incline press (avoid stacking smith + DB incline across days).
     """
     chest_idx = [
         i for i, (_, ex) in enumerate(picks)
         if str(ex.get("exercise_family") or "") in _CHEST_FAMILIES
     ]
     if not chest_idx or any(_is_incline_chest(picks[i][1]) for i in chest_idx):
+        return
+    # Week already has an incline press — don't force a second near-duplicate.
+    if any(_week_variation_key(ex) == "chest_incline_press" for ex in week_exercises):
         return
     # Try accessory chest slots (slot_order != 1) before touching the main press.
     for i in sorted(chest_idx, key=lambda idx: (picks[idx][0]["slot_order"] == 1,
@@ -1456,6 +1566,7 @@ def _enforce_incline_chest(
             slot, incline_pool, seed=seed, week=week,
             used_names=used_names - {old_title},
             day_exercises=day_others,
+            week_exercises=week_exercises,
         )
         if replacement is None:
             continue
@@ -1550,6 +1661,11 @@ def _assign_abs(
             continue
         slot = _abs_slot(record["day_number"])
         day_exercises = [ex for _, ex in record["picks"]]
+        week_exercises = [
+            ex
+            for r in records
+            for _, ex in r["picks"]
+        ]
         pick = _pick_exercise(
             slot,
             pool,
@@ -1557,6 +1673,7 @@ def _assign_abs(
             week=week,
             used_names=used_names,
             day_exercises=day_exercises,
+            week_exercises=week_exercises,
         )
         if pick is None:
             continue
@@ -1615,6 +1732,7 @@ def _build_week(
 
     # Pass 1: pick each day's exercises (dedupe runs across the whole week).
     records: List[Dict[str, Any]] = []
+    week_exercises: List[Dict[str, Any]] = []
     for di, day_number in enumerate(day_numbers):
         day_type = days[day_number][0]["day_type"] if days[day_number] else f"Day {day_number}"
         cap = _max_exercises(profile, day_type)
@@ -1636,6 +1754,7 @@ def _build_week(
                 week=week,
                 used_names=used_names | day_keys,
                 day_exercises=day_exercises,
+                week_exercises=week_exercises,
             )
             if picked is None:
                 dropped.append(slot)
@@ -1643,6 +1762,7 @@ def _build_week(
             used_names.add(display_title(picked["exercise_name"]).lower())
             day_keys |= _movement_keys(picked["exercise_name"])
             picks.append((slot, picked))
+            week_exercises.append(picked)
 
         records.append({
             "day_number": day_number,
@@ -1656,15 +1776,18 @@ def _build_week(
     _assign_abs(records, profile, available, seed=seed, week=week, used_names=used_names)
 
     # Pass 2: rule 1 (incline chest), rules 2-5 (ordering), abs finisher, format.
+    confirmed_week: List[Dict[str, Any]] = []
     for record in records:
         picks = record["picks"]
         _enforce_incline_chest(
             picks, profile, available,
             low_fatigue=low_fatigue, seed=seed, week=week, used_names=used_names,
+            week_exercises=confirmed_week,
         )
         ordered = _order_picks(picks, record["day_type"])
         if record["abs"]:
             ordered = list(ordered) + [record["abs"]]  # abs close the session
+        confirmed_week.extend(ex for _, ex in ordered)
 
         ex_rows: List[Dict[str, Any]] = []
         day_muscles: set[str] = set()
