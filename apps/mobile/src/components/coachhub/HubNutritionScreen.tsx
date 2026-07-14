@@ -97,12 +97,6 @@ function shiftIsoDate(iso: string, deltaDays: number): string {
   return `${yy}-${mm}-${dd}`;
 }
 
-function weekdayKeyFromIso(iso: string): string {
-  const [y, m, d] = iso.split("-").map(Number);
-  const date = new Date(y, (m || 1) - 1, d || 1);
-  return ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][date.getDay()] ?? "mon";
-}
-
 function formatViewDateLabel(iso: string, today: string): string {
   if (iso === today) return "Today";
   if (iso === shiftIsoDate(today, -1)) return "Yesterday";
@@ -271,14 +265,6 @@ export function HubNutritionScreen({
       void refreshRecent();
     }
   }, [active, load, refreshRecent, viewDate]);
-
-  useEffect(() => {
-    const key = weekdayKeyFromIso(viewDate);
-    const days = data?.meal_plan?.days ?? [];
-    if (days.some((d) => d.day === key)) {
-      setSelectedDay(key);
-    }
-  }, [viewDate, data?.meal_plan?.days]);
 
   useEffect(() => {
     if (!active || !isViewingToday || appleHealth.status !== "connected" || !appleHealth.todaySummary?.steps) {

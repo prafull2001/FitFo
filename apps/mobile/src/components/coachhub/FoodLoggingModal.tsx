@@ -875,8 +875,12 @@ function DescribeScreenWithVoice({
 
   useEffect(() => {
     return () => {
-      if (recorder.getStatus().isRecording) {
-        void recorder.stop().catch(() => undefined);
+      try {
+        if (recorder.getStatus().isRecording) {
+          void recorder.stop().catch(() => undefined);
+        }
+      } catch {
+        // Native recorder may already be gone on unmount (Expo Go shared-object race).
       }
     };
   }, [recorder]);
