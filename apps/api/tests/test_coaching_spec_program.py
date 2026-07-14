@@ -131,12 +131,13 @@ class WeekStructureTests(unittest.TestCase):
                       extra={"session_length": "under_45"})
         )
         for wo in _week1_workouts(payload):
-            # A forced ab finisher (rule 6) may push its day to cap+1 (6).
+            # Long-day under_45 base is 6; beginner never exceeds 6.
+            # A forced ab finisher (rule 6) may push its day to cap+1 (7).
             has_abs_finisher = any(
                 str(ex.get("slot_id") or "").startswith("ABS_FINISHER")
                 for ex in wo["exercises"]
             )
-            self.assertLessEqual(len(wo["exercises"]), 6 if has_abs_finisher else 5)
+            self.assertLessEqual(len(wo["exercises"]), 7 if has_abs_finisher else 6)
 
     def test_rolling_generates_week1_and_locks_rest(self):
         payload, _ = eng.build_spec_program(_snapshot())
@@ -167,6 +168,52 @@ class WeekStructureTests(unittest.TestCase):
             eng.GENERATION_MODE,
         )
         self.assertEqual(info["generation_mode"], eng.GENERATION_MODE)
+
+
+class DayBudgetTests(unittest.TestCase):
+    def test_short_days_cap_at_six(self):
+        payload, info = eng.build_spec_program(_snapshot(days=6))
+        self.assertEqual(info["selected_split"], "6_PPLPPL")
+        for wo in _week1_workouts(payload):
+            has_abs = any(
+                str(ex.get("slot_id") or "").startswith("ABS_FINISHER")
+                for ex in wo["exercises"]
+            )
+            self.assertLessEqual(len(wo["exercises"]), 7 if has_abs else 6, wo["name"])
+            self.assertGreaterEqual(len(wo["exercises"]), 5, wo["name"])
+
+    def test_long_days_land_at_seven_or_eight(self):
+        payload, _ = eng.build_spec_program(_snapshot(days=4))
+        for wo in _week1_workouts(payload):
+            has_abs = any(
+                str(ex.get("slot_id") or "").startswith("ABS_FINISHER")
+                for ex in wo["exercises"]
+            )
+            self.assertLessEqual(len(wo["exercises"]), 8 if has_abs else 7, wo["name"])
+            self.assertGreaterEqual(len(wo["exercises"]), 6, wo["name"])
+
+    def test_under_45_subtracts_one_on_short_days(self):
+        payload, info = eng.build_spec_program(
+            _snapshot(days=6, extra={"session_length": "under_45"})
+        )
+        self.assertEqual(info["selected_split"], "6_PPLPPL")
+        for wo in _week1_workouts(payload):
+            has_abs = any(
+                str(ex.get("slot_id") or "").startswith("ABS_FINISHER")
+                for ex in wo["exercises"]
+            )
+            self.assertLessEqual(len(wo["exercises"]), 6 if has_abs else 5, wo["name"])
+
+    def test_day_budget_base_markers(self):
+        self.assertEqual(eng._day_budget_base("Push A"), 6)
+        self.assertEqual(eng._day_budget_base("Pull B"), 6)
+        self.assertEqual(eng._day_budget_base("Legs A"), 6)
+        self.assertEqual(eng._day_budget_base("Chest/Back A"), 6)
+        self.assertEqual(eng._day_budget_base("Shoulders+Arms B"), 6)
+        self.assertEqual(eng._day_budget_base("Upper A"), 7)
+        self.assertEqual(eng._day_budget_base("Lower B"), 7)
+        self.assertEqual(eng._day_budget_base("Full Body A"), 7)
+        self.assertEqual(eng._day_budget_base("Mystery Day"), 7)
 
 
 class ExercisePickingTests(unittest.TestCase):

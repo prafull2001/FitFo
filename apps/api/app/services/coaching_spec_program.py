@@ -17,9 +17,12 @@ Design rules honored from the spec:
 - Main slots (slot_order 1) keep their exercise stable for 4-week blocks;
   accessories rotate weekly.
 - Required slots always survive; Optional slots are dropped first when the
-  session budget (5-8 exercises, 4-6 for beginners) is tight.
+  session budget is tight (short days 5–6, long days 7–8; under_45 −1;
+  beginners capped at 6).
 - Equipment, avoid-list, and injury filters run at pick time so the week is
   executable as generated; the validator then enforces weekly coverage.
+- Soft implement diversity prefers a different equipment class when the same
+  movement pattern already appears that day (never fails generation).
 
 Output shape matches ``coaching_dynamic_program.build_dynamic_program`` exactly
 (payload envelope, weeks/workouts/exercise rows, rolling placeholder weeks) so
@@ -197,24 +200,37 @@ _SESSION_MINUTES: Dict[str, int] = {
     "seventyfive_to_90": 85,
 }
 
+# Focused day types stay shorter; broader compound days get more volume.
+_SHORT_DAY_MARKERS = ("push", "pull", "legs", "chest/back", "shoulders+arms")
+
 
 def _session_minutes(profile: ctp.ClientTrainingProfile) -> int:
     return _SESSION_MINUTES.get(profile.session_length, 60)
 
 
-def _max_exercises(profile: ctp.ClientTrainingProfile) -> int:
-    minutes = _session_minutes(profile)
-    if minutes < 45:
-        cap = 5
-    elif minutes < 62:
-        cap = 6
-    elif minutes < 78:
-        cap = 7
-    else:
+def _day_budget_base(day_type: str) -> int:
+    """Default exercise target for a day type (before session/beginner tweaks)."""
+    text = str(day_type or "").strip().lower()
+    if any(marker in text for marker in _SHORT_DAY_MARKERS):
+        return 6
+    return 7  # Upper / Lower / Full Body / unknown → long band
+
+
+def _max_exercises(
+    profile: ctp.ClientTrainingProfile,
+    day_type: Optional[str] = None,
+) -> int:
+    """Per-day exercise cap from day type, with under_45 −1 and beginner ≤6."""
+    base = _day_budget_base(day_type or "")
+    if profile.session_length == "under_45":
+        cap = base - 1
+    elif profile.session_length == "seventyfive_to_90" and base >= 7:
         cap = 8
+    else:
+        cap = base
     if profile.experience_level in _BEGINNER_LEVELS:
         cap = min(cap, 6)
-    return cap
+    return max(4, cap)
 
 
 _PRIORITY_RANK = {"Required": 0, "Recommended": 1, "Optional": 2}
@@ -1483,7 +1499,6 @@ def _build_week(
         or str(recovery.get("stress") or "") == "high"
         or profile.recent_consistency in {"zero_per_week", "inconsistent_restart"}
     )
-    cap = _max_exercises(profile)
     minutes = _session_minutes(profile)
     slots = _slots_by_split()[split_code]
 
@@ -1508,6 +1523,8 @@ def _build_week(
     # Pass 1: pick each day's exercises (dedupe runs across the whole week).
     records: List[Dict[str, Any]] = []
     for di, day_number in enumerate(day_numbers):
+        day_type = days[day_number][0]["day_type"] if days[day_number] else f"Day {day_number}"
+        cap = _max_exercises(profile, day_type)
         day_slots = _budget_day_slots(days[day_number], cap)
         dropped.extend(s for s in days[day_number] if s not in day_slots)
         if simplify:
@@ -1530,7 +1547,7 @@ def _build_week(
 
         records.append({
             "day_number": day_number,
-            "day_type": day_slots[0]["day_type"] if day_slots else f"Day {day_number}",
+            "day_type": day_type,
             "weekday": training_days[di % len(training_days)] if training_days else di,
             "picks": picks,
             "abs": None,
@@ -1720,17 +1737,19 @@ def validate_week(built: BuiltWeek, profile: ctp.ClientTrainingProfile, split_co
     if duplicates:
         warnings.append(f"Duplicate exercises this week: {', '.join(duplicates)}.")
 
-    # 6. Session length: exercise count within budget. A forced ab finisher
-    # (rule 6) is allowed to push its day one exercise over the normal budget.
-    cap = _max_exercises(profile)
+    # 6. Session length: exercise count within day-type budget. A forced ab
+    # finisher (rule 6) is allowed to push its day one exercise over the budget.
     for wo in built.week_doc["workouts"]:
+        day_cap = _max_exercises(profile, wo.get("name"))
         has_abs_finisher = any(
             str(ex.get("slot_id") or "").startswith("ABS_FINISHER")
             for ex in wo["exercises"]
         )
-        day_cap = cap + 1 if has_abs_finisher else cap
-        if len(wo["exercises"]) > day_cap:
-            warnings.append(f"'{wo['name']}' has {len(wo['exercises'])} exercises (budget {cap}).")
+        allowed = day_cap + 1 if has_abs_finisher else day_cap
+        if len(wo["exercises"]) > allowed:
+            warnings.append(
+                f"'{wo['name']}' has {len(wo['exercises'])} exercises (budget {day_cap})."
+            )
 
     # 7. Bodybuilding bias for CB/SHARMS splits.
     if split_code in _CBS_SPLITS:
