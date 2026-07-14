@@ -189,35 +189,40 @@ export function StorefrontLanding({
 
       <CoachRightPanel fitViewport>
         <div className="fo-presale-rise">
-          <CoachVslPlayer
-            url={vslVideoUrl}
-            poster={vslPoster}
-            title={vslTitle ?? undefined}
-            durationLabel={vslDurationLabel}
-            caption={vslCaption}
-            aspectRatio={vslAspectRatio}
-            className="mt-0"
-          />
+          {/* Phone: video first. Desktop: copy first, video under the pitch. */}
+          <div className="flex flex-col">
+            <CoachVslPlayer
+              url={vslVideoUrl}
+              poster={vslPoster}
+              title={vslTitle ?? undefined}
+              durationLabel={vslDurationLabel}
+              caption={vslCaption}
+              aspectRatio={vslAspectRatio}
+              className="order-1 mt-0 lg:order-2 lg:mt-7"
+            />
 
-          <p
-            className={`text-[12px] font-bold uppercase tracking-[0.18em] text-primary ${
-              vslVideoUrl ? "mt-7" : ""
-            }`}
-          >
-            {isDuo ? "Coaching community" : "Online coaching"}
-          </p>
-          <h2
-            className="mt-2 text-[32px] font-bold leading-[1.04] tracking-[-0.02em] text-text-primary sm:text-[36px]"
-            style={{ fontFamily: "var(--font-display)" }}
-          >
-            {isDuo ? `Train with ${headlineName}.` : `Train with ${firstName}.`}
-          </h2>
-          <p className="mt-3 text-[14.5px] leading-relaxed text-text-secondary">
-            {isDuo
-              ? coachingDuo?.tagline ||
-                "Custom programming and direct coaching from both coaches, inside the FitFo app."
-              : "Custom programming and direct coaching, inside the FitFo app."}
-          </p>
+            <div
+              className={`order-2 lg:order-1 ${
+                vslVideoUrl ? "mt-7 lg:mt-0" : ""
+              }`}
+            >
+              <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
+                {isDuo ? "Coaching community" : "Online coaching"}
+              </p>
+              <h2
+                className="mt-2 text-[32px] font-bold leading-[1.04] tracking-[-0.02em] text-text-primary sm:text-[36px]"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                {isDuo ? `Train with ${headlineName}.` : `Train with ${firstName}.`}
+              </h2>
+              <p className="mt-3 text-[14.5px] leading-relaxed text-text-secondary">
+                {isDuo
+                  ? coachingDuo?.tagline ||
+                    "Custom programming and direct coaching from both coaches, inside the FitFo app."
+                  : "Custom programming and direct coaching, inside the FitFo app."}
+              </p>
+            </div>
+          </div>
 
           <div className="mt-7 flex items-baseline gap-2">
             <span

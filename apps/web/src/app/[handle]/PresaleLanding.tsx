@@ -360,41 +360,46 @@ export function PresaleLanding({
           />
         ) : (
           <div className="fo-presale-rise">
-            <CoachVslPlayer
-              url={vslVideoUrl}
-              poster={vslPoster}
-              title={vslTitle ?? undefined}
-              durationLabel={vslDurationLabel}
-              caption={vslCaption}
-              aspectRatio={vslAspectRatio}
-              className="mt-0"
-            />
+            {/* Phone: video first. Desktop: copy first, video under the pitch. */}
+            <div className="flex flex-col">
+              <CoachVslPlayer
+                url={vslVideoUrl}
+                poster={vslPoster}
+                title={vslTitle ?? undefined}
+                durationLabel={vslDurationLabel}
+                caption={vslCaption}
+                aspectRatio={vslAspectRatio}
+                className="order-1 mt-0 lg:order-2 lg:mt-7"
+              />
 
-            <p
-              className={`text-[12px] font-bold uppercase tracking-[0.18em] text-primary ${
-                vslVideoUrl ? "mt-7" : ""
-              }`}
-            >
-              {chargeNow ? "Open now" : launchWhen ? `Opens ${launchWhen}` : "Coming soon"}
-            </p>
-            <h2
-              className="mt-2 text-[30px] font-bold leading-[1.05] tracking-[-0.02em] text-text-primary sm:text-[34px]"
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              {chargeNow ? "Join now" : cardReserve ? "Reserve your spot" : "Get early access"}
-            </h2>
-            <p className="mt-2 text-[13px] font-semibold text-text-secondary">
-              {helpingLine}
-            </p>
-            <p className="mt-3 text-[14.5px] leading-relaxed text-text-secondary">
-              {chargeNow
-                ? `${launchSubject} ${launchVerb} live. Read what's included, then join${founding ? ` at ${founding}` : ""}. Charged today.`
-                : launchWhen
-                  ? cardReserve
-                    ? `${launchSubject} opens ${launchWhen}. Save your card to lock your spot${founding ? ` at ${founding}` : ""}. $0 today — you're charged ${launchWhen}.`
-                    : `${launchSubject} ${launchVerb} launching ${launchWhen}. Join the waitlist now. It's free today${founding ? `, and founding coaching is ${founding} starting that day` : ""}.`
-                  : `${launchSubject} ${launchVerb} launching soon. Read what's included, then leave your number and we'll text you the second it opens.`}
-            </p>
+              <div
+                className={`order-2 lg:order-1 ${
+                  vslVideoUrl ? "mt-7 lg:mt-0" : ""
+                }`}
+              >
+                <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
+                  {chargeNow ? "Open now" : launchWhen ? `Opens ${launchWhen}` : "Coming soon"}
+                </p>
+                <h2
+                  className="mt-2 text-[30px] font-bold leading-[1.05] tracking-[-0.02em] text-text-primary sm:text-[34px]"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
+                  {chargeNow ? "Join now" : cardReserve ? "Reserve your spot" : "Get early access"}
+                </h2>
+                <p className="mt-2 text-[13px] font-semibold text-text-secondary">
+                  {helpingLine}
+                </p>
+                <p className="mt-3 text-[14.5px] leading-relaxed text-text-secondary">
+                  {chargeNow
+                    ? `${launchSubject} ${launchVerb} live. Read what's included, then join${founding ? ` at ${founding}` : ""}. Charged today.`
+                    : launchWhen
+                      ? cardReserve
+                        ? `${launchSubject} opens ${launchWhen}. Save your card to lock your spot${founding ? ` at ${founding}` : ""}. $0 today — you're charged ${launchWhen}.`
+                        : `${launchSubject} ${launchVerb} launching ${launchWhen}. Join the waitlist now. It's free today${founding ? `, and founding coaching is ${founding} starting that day` : ""}.`
+                      : `${launchSubject} ${launchVerb} launching soon. Read what's included, then leave your number and we'll text you the second it opens.`}
+                </p>
+              </div>
+            </div>
 
             {/* Bonus: bundled creator access */}
             {bundledCreators.length > 0 ? (

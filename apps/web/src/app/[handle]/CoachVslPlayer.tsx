@@ -6,6 +6,9 @@ import { useCallback, useRef, useState } from "react";
  * Optional sales/VSL video on coach public pages.
  * Renders nothing when url is empty so pages stay unchanged without a video.
  * With a poster, shows a custom play overlay; after play, native controls take over.
+ *
+ * Portrait (`9/16`): phone stays portrait. Desktop shows a landscape thumbnail
+ * until play, then expands to portrait so the video has no black bars.
  */
 export function CoachVslPlayer({
   url,
@@ -42,14 +45,20 @@ export function CoachVslPlayer({
 
   const showOverlay = Boolean(posterSrc) && !playing;
   const pillParts = [durationLabel?.trim(), caption?.trim()].filter(Boolean);
-  const aspectCls = aspectRatio === "9/16" ? "aspect-[9/16]" : "aspect-video";
+  const portrait = aspectRatio === "9/16";
+  // Phone: always portrait. Desktop portrait sources: landscape thumb → portrait on play.
+  const aspectCls = portrait
+    ? playing
+      ? "aspect-[9/16]"
+      : "aspect-[9/16] lg:aspect-video"
+    : "aspect-video";
 
   return (
     <div className={className ?? "mt-7"}>
       <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-text-muted">
         {title}
       </p>
-      <div className="relative mt-3 overflow-hidden rounded-2xl border border-border-soft bg-black/40 shadow-[0_12px_40px_-24px_rgba(0,0,0,0.65)]">
+      <div className="relative mt-3 overflow-hidden rounded-2xl border border-border-soft bg-black/40 shadow-[0_12px_40px_-24px_rgba(0,0,0,0.65)] transition-[aspect-ratio] duration-300">
         <video
           ref={videoRef}
           src={src}
@@ -57,7 +66,7 @@ export function CoachVslPlayer({
           controls={playing || !posterSrc}
           playsInline
           preload={posterSrc ? "none" : "metadata"}
-          className={`${aspectCls} w-full bg-black object-cover`}
+          className={`${aspectCls} w-full bg-black object-cover transition-[aspect-ratio] duration-300`}
           onPlay={() => setPlaying(true)}
           onPause={() => {
             const el = videoRef.current;
@@ -80,7 +89,7 @@ export function CoachVslPlayer({
             aria-label={`Play video: ${caption?.trim() || title}`}
           >
             <span
-              className="absolute inset-0 bg-cover bg-[center_20%]"
+              className="absolute inset-0 bg-cover bg-center lg:bg-[center_20%]"
               style={{ backgroundImage: `url(${posterSrc})` }}
               aria-hidden
             />
