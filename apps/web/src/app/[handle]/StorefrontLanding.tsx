@@ -121,6 +121,10 @@ export function StorefrontLanding({
   primaryResult,
   coachingDuo = null,
   vslVideoUrl = null,
+  vslPoster = null,
+  vslTitle = null,
+  vslDurationLabel = null,
+  vslCaption = null,
 }: {
   handle: string;
   coachId?: string | null;
@@ -140,6 +144,10 @@ export function StorefrontLanding({
   coachingDuo?: CoachingDuo | null;
   /** Optional sales/VSL video — only rendered when set. */
   vslVideoUrl?: string | null;
+  vslPoster?: string | null;
+  vslTitle?: string | null;
+  vslDurationLabel?: string | null;
+  vslCaption?: string | null;
 }) {
   const isDuo = Boolean(coachingDuo && coachingDuo.coaches.length >= 1);
   const duoLayout = coachingDuo?.layout ?? "equal";
@@ -194,7 +202,13 @@ export function StorefrontLanding({
               : "Custom programming and direct coaching, inside the FitFo app."}
           </p>
 
-          <CoachVslPlayer url={vslVideoUrl} />
+          <CoachVslPlayer
+            url={vslVideoUrl}
+            poster={vslPoster}
+            title={vslTitle ?? undefined}
+            durationLabel={vslDurationLabel}
+            caption={vslCaption}
+          />
 
           <div className="mt-7 flex items-baseline gap-2">
             <span

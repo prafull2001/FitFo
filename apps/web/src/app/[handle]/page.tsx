@@ -13,6 +13,7 @@ import {
   communityNameFor,
   normalizeStoredDuo,
 } from "./coachingDuos";
+import { resolveVslProps } from "./vslOverrides";
 
 // Static routes (/admin, /coaching, /app, …) always win over this dynamic
 // segment in Next.js. This set is a fast-path 404 for asset-ish paths that
@@ -120,6 +121,7 @@ export default async function CoachStorefrontPage({
   const coachingDuo =
     normalizeStoredDuo(store.coaching_duo, store.coach_id) ??
     coachingDuoFor(handle);
+  const vsl = resolveVslProps(handle, profile.vsl_video_url);
   // In presale mode we collect interest (phone) instead of charging.
   const canBuy = coachingPriceCents > 0 && !isPresale;
 
@@ -158,7 +160,11 @@ export default async function CoachStorefrontPage({
           cardReserve
           clientsHelped={profile.clients_helped}
           coachingDuo={coachingDuo}
-          vslVideoUrl={profile.vsl_video_url}
+          vslVideoUrl={vsl.vslVideoUrl}
+          vslPoster={vsl.vslPoster}
+          vslTitle={vsl.vslTitle}
+          vslDurationLabel={vsl.vslDurationLabel}
+          vslCaption={vsl.vslCaption}
         />
       </>
     );
@@ -183,7 +189,11 @@ export default async function CoachStorefrontPage({
         bundledCreators={bundledCreatorsFor(handle)}
         coachingDuo={coachingDuo}
         launchAt={store.launch_at}
-        vslVideoUrl={profile.vsl_video_url}
+        vslVideoUrl={vsl.vslVideoUrl}
+        vslPoster={vsl.vslPoster}
+        vslTitle={vsl.vslTitle}
+        vslDurationLabel={vsl.vslDurationLabel}
+        vslCaption={vsl.vslCaption}
       />
     );
   }
@@ -214,7 +224,11 @@ export default async function CoachStorefrontPage({
           bestFor={bestFor}
           primaryResult={profile.primary_result}
           coachingDuo={coachingDuo}
-          vslVideoUrl={profile.vsl_video_url}
+          vslVideoUrl={vsl.vslVideoUrl}
+          vslPoster={vsl.vslPoster}
+          vslTitle={vsl.vslTitle}
+          vslDurationLabel={vsl.vslDurationLabel}
+          vslCaption={vsl.vslCaption}
         />
       </>
     );

@@ -56,6 +56,10 @@ export type PresaleLandingProps = {
   clientsHelped?: number | null;
   /** Optional sales/VSL video — only rendered when set. */
   vslVideoUrl?: string | null;
+  vslPoster?: string | null;
+  vslTitle?: string | null;
+  vslDurationLabel?: string | null;
+  vslCaption?: string | null;
 };
 
 function formatLaunchDate(iso: string): string | null {
@@ -181,6 +185,10 @@ export function PresaleLanding({
   cardReserve = false,
   clientsHelped = null,
   vslVideoUrl = null,
+  vslPoster = null,
+  vslTitle = null,
+  vslDurationLabel = null,
+  vslCaption = null,
 }: PresaleLandingProps) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -370,7 +378,13 @@ export function PresaleLanding({
                   : `${launchSubject} ${launchVerb} launching soon. Read what's included, then leave your number and we'll text you the second it opens.`}
             </p>
 
-            <CoachVslPlayer url={vslVideoUrl} />
+            <CoachVslPlayer
+              url={vslVideoUrl}
+              poster={vslPoster}
+              title={vslTitle ?? undefined}
+              durationLabel={vslDurationLabel}
+              caption={vslCaption}
+            />
 
             {/* Bonus: bundled creator access */}
             {bundledCreators.length > 0 ? (
