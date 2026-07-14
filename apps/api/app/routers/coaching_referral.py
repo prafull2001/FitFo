@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
@@ -142,8 +142,16 @@ def list_referral_links(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
+def _request_client_ip(request: Request) -> Optional[str]:
+    return coaching_referral.client_ip_from_headers(
+        x_forwarded_for=request.headers.get("x-forwarded-for"),
+        x_real_ip=request.headers.get("x-real-ip"),
+        remote_host=request.client.host if request.client else None,
+    )
+
+
 @router.post("/referrals/click")
-def record_referral_click(body: ReferralClickRequest) -> Dict[str, Any]:
+def record_referral_click(body: ReferralClickRequest, request: Request) -> Dict[str, Any]:
     """Record a storefront visit with ?ref=<code> (idempotent per page load)."""
     try:
         recorded = coaching_referral.record_referral_click(
@@ -156,6 +164,7 @@ def record_referral_click(body: ReferralClickRequest) -> Dict[str, Any]:
             region=body.region,
             timezone=body.timezone,
             duration_seconds=body.duration_seconds,
+            ip_address=_request_client_ip(request),
         )
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -163,7 +172,7 @@ def record_referral_click(body: ReferralClickRequest) -> Dict[str, Any]:
 
 
 @router.post("/referrals/events")
-def record_referral_event(body: ReferralEventRequest) -> Dict[str, Any]:
+def record_referral_event(body: ReferralEventRequest, request: Request) -> Dict[str, Any]:
     """Record funnel telemetry for a referral session."""
     try:
         recorded = coaching_referral.record_referral_event(
@@ -176,6 +185,7 @@ def record_referral_event(body: ReferralEventRequest) -> Dict[str, Any]:
             country_code=body.country_code,
             region=body.region,
             timezone=body.timezone,
+            ip_address=_request_client_ip(request),
         )
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -204,6 +214,29 @@ def referral_dashboard(
         return coaching_referral.get_referral_dashboard(
             creator_email=creator_email,
             link_id=link_id,
+        )
+    except coaching_referral.ReferralLinkError as exc:
+        raise _referral_http_error(exc) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.get("/referrals/interactions")
+def referral_interactions(
+    creator_email: Optional[str] = Query(default=None, min_length=3, max_length=320),
+    coach_handle: Optional[str] = Query(default=None, min_length=1, max_length=64),
+    viewer_email: Optional[str] = Query(default=None, min_length=3, max_length=320),
+    link_id: Optional[str] = Query(default=None, min_length=8, max_length=64),
+    limit: int = Query(default=250, ge=1, le=500),
+) -> Dict[str, Any]:
+    """Recent referral clicks and funnel events for the dashboard scope."""
+    try:
+        return coaching_referral.list_referral_interactions(
+            creator_email=creator_email,
+            coach_handle=coach_handle,
+            viewer_email=viewer_email,
+            link_id=link_id,
+            limit=limit,
         )
     except coaching_referral.ReferralLinkError as exc:
         raise _referral_http_error(exc) from exc

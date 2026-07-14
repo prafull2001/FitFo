@@ -18,6 +18,7 @@ import {
   worstStatus,
   type ResolvedComponent,
 } from "@/lib/systemHealth";
+import { ErrorReportHourlyChart } from "@/components/status/ErrorReportHourlyChart";
 
 export const metadata: Metadata = {
   title: "System Status",
@@ -31,8 +32,11 @@ export const metadata: Metadata = {
 export const revalidate = 60;
 
 export default async function StatusPage() {
-  const { components } = await resolveSystemComponents();
-  const overallStatus = worstStatus(components.map((component) => component.status));
+  const { components, publicStatus } = await resolveSystemComponents();
+  const manualOverall = worstStatus(components.map((component) => component.status));
+  const overallStatus = publicStatus?.overall_status
+    ? worstStatus([manualOverall, publicStatus.overall_status])
+    : manualOverall;
   const activeIncidents = STATUS_INCIDENTS.filter(
     (incident) => incident.status !== "resolved",
   );
@@ -131,6 +135,22 @@ export default async function StatusPage() {
             ) : null}
           </div>
         </section>
+
+        {publicStatus?.error_buckets?.length ? (
+          <section className="border-t border-[var(--border-soft)]">
+            <div className="mx-auto max-w-4xl px-5 py-14 sm:px-8 sm:py-16">
+              <SectionHeading
+                eyebrow="Reports"
+                title="App error reports over time"
+                body="Each bar is one hour (UTC). Spikes here can move the mobile app status above."
+              />
+              <ErrorReportHourlyChart
+                buckets={publicStatus.error_buckets}
+                totals={publicStatus.error_totals}
+              />
+            </div>
+          </section>
+        ) : null}
 
         <section className="border-t border-[var(--border-soft)]">
           <div className="mx-auto max-w-4xl px-5 py-14 sm:px-8 sm:py-16">

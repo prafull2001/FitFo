@@ -60,6 +60,7 @@ from app.routers import (
     saved_workouts,
     scheduled_workouts,
     sendblue_webhooks,
+    status_public,
     user_custom_exercises,
     voice_workouts,
     webhooks,
@@ -140,6 +141,7 @@ app.include_router(voice_workouts.router)
 app.include_router(document_workouts.router)
 app.include_router(csv_imports.router)
 app.include_router(feedback.router)
+app.include_router(status_public.router)
 app.include_router(completed_workouts.router)
 app.include_router(workout_posts.router)
 app.include_router(coaching_public.router)

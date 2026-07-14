@@ -33,6 +33,30 @@ _ARR_STATUSES = frozenset({"active", "past_due", "reserved"})
 _PAID_TXN_STATUSES = frozenset({"paid", "partially_refunded"})
 
 _TIMESERIES_DAYS = 30
+_INTERACTIONS_DEFAULT_LIMIT = 250
+_INTERACTIONS_MAX_LIMIT = 500
+
+
+def client_ip_from_headers(
+    *,
+    x_forwarded_for: Optional[str] = None,
+    x_real_ip: Optional[str] = None,
+    remote_host: Optional[str] = None,
+) -> Optional[str]:
+    """Best-effort client IP from proxy headers."""
+    if x_forwarded_for:
+        first = x_forwarded_for.split(",")[0].strip()
+        if first:
+            return first[:64]
+    if x_real_ip:
+        clean = x_real_ip.strip()
+        if clean:
+            return clean[:64]
+    if remote_host:
+        clean = remote_host.strip()
+        if clean:
+            return clean[:64]
+    return None
 
 
 def _since_iso(days: Optional[int]) -> Optional[str]:
@@ -271,6 +295,7 @@ def record_referral_click(
     region: Optional[str] = None,
     timezone: Optional[str] = None,
     duration_seconds: Optional[int] = None,
+    ip_address: Optional[str] = None,
 ) -> bool:
     """Record a storefront visit with ?ref=<code>. Returns True when stored."""
     link = find_link_by_code(code)
@@ -285,6 +310,7 @@ def record_referral_click(
     clean_region = (region or "").strip()[:64] or None
     clean_tz = (timezone or "").strip()[:64] or None
     dwell = int(duration_seconds) if duration_seconds is not None and duration_seconds >= 0 else None
+    clean_ip = (ip_address or "").strip()[:64] or None
 
     try:
         supa = get_coaching_supabase()
@@ -306,6 +332,8 @@ def record_referral_click(
             row["timezone"] = clean_tz
         if dwell is not None:
             row["duration_seconds"] = dwell
+        if clean_ip:
+            row["ip_address"] = clean_ip
         supa.table("coaching_referral_clicks").insert(row).execute()
         if clean_session:
             record_referral_event(
@@ -318,6 +346,7 @@ def record_referral_click(
                 region=clean_region,
                 timezone=clean_tz,
                 duration_seconds=dwell,
+                ip_address=clean_ip,
             )
         return True
     except Exception:
@@ -336,6 +365,7 @@ def record_referral_event(
     region: Optional[str] = None,
     timezone: Optional[str] = None,
     metadata: Optional[Mapping[str, Any]] = None,
+    ip_address: Optional[str] = None,
 ) -> bool:
     """Record a funnel event for a referral session."""
     link = find_link_by_code(code)
@@ -349,6 +379,7 @@ def record_referral_event(
     clean_type = (event_type or "").strip()[:40] or "event"
     clean_step = (step or "").strip()[:64] or None
     dwell = int(duration_seconds) if duration_seconds is not None and duration_seconds >= 0 else None
+    clean_ip = (ip_address or "").strip()[:64] or None
 
     try:
         supa = get_coaching_supabase()
@@ -365,6 +396,7 @@ def record_referral_event(
                 "region": (region or "").strip()[:64] or None,
                 "timezone": (timezone or "").strip()[:64] or None,
                 "metadata": dict(metadata) if isinstance(metadata, Mapping) else {},
+                "ip_address": clean_ip,
             }
         ).execute()
         return True
@@ -1344,3 +1376,144 @@ def export_dashboard_master_csv(
         owner_label=str(owner),
         since_days=since_days,
     )
+
+
+def _interaction_identity(row: Mapping[str, Any]) -> str:
+    ip = str(row.get("ip_address") or "").strip()
+    if ip:
+        return ip
+    session = str(row.get("session_id") or "").strip()
+    if session:
+        return f"sess:{session[:10]}"
+    return "unknown"
+
+
+def _interaction_line_fields(row: Mapping[str, Any]) -> Dict[str, Any]:
+    geo_parts = [
+        str(row.get("country_code") or "").strip().upper(),
+        str(row.get("region") or "").strip(),
+    ]
+    geo = "/".join(part for part in geo_parts if part) or None
+    return {
+        "id": str(row.get("id") or ""),
+        "kind": str(row.get("kind") or "event"),
+        "occurred_at": row.get("occurred_at"),
+        "identity": _interaction_identity(row),
+        "ip_address": row.get("ip_address"),
+        "session_id": row.get("session_id"),
+        "code": row.get("code"),
+        "link_label": row.get("link_label"),
+        "device_type": row.get("device_type"),
+        "country_code": row.get("country_code"),
+        "region": row.get("region"),
+        "timezone": row.get("timezone"),
+        "event_type": row.get("event_type"),
+        "step": row.get("step"),
+        "duration_seconds": row.get("duration_seconds"),
+        "referrer": row.get("referrer"),
+        "geo": geo,
+    }
+
+
+def list_referral_interactions(
+    *,
+    creator_email: Optional[str] = None,
+    coach_handle: Optional[str] = None,
+    viewer_email: Optional[str] = None,
+    link_id: Optional[str] = None,
+    limit: int = _INTERACTIONS_DEFAULT_LIMIT,
+) -> Dict[str, Any]:
+    """Recent clicks + funnel events for the current dashboard scope."""
+    limit = max(1, min(limit, _INTERACTIONS_MAX_LIMIT))
+    all_links: List[Dict[str, Any]] = []
+
+    if coach_handle:
+        if not viewer_email:
+            raise ReferralLinkError("creator_email_required")
+        dashboard = get_coach_referral_dashboard(
+            coach_handle=coach_handle,
+            viewer_email=viewer_email,
+            link_id=link_id,
+        )
+        all_links = (dashboard.get("links") or []) + (dashboard.get("partner_links") or [])
+    elif creator_email:
+        dashboard = get_referral_dashboard(creator_email=creator_email, link_id=link_id)
+        all_links = dashboard.get("links") or []
+    else:
+        raise ReferralLinkError("creator_email_required")
+
+    if link_id:
+        all_links = [link for link in all_links if str(link.get("id")) == str(link_id)]
+
+    link_ids = [str(link["id"]) for link in all_links if link.get("id")]
+    link_labels = {str(link["id"]): link.get("label") for link in all_links if link.get("id")}
+
+    if not link_ids:
+        return {"interactions": [], "total": 0}
+
+    supa = get_coaching_supabase()
+    merged: List[Dict[str, Any]] = []
+
+    try:
+        clicks = (
+            supa.table("coaching_referral_clicks")
+            .select(
+                "id, referral_link_id, code, session_id, device_type, country_code, region, "
+                "timezone, duration_seconds, referrer, ip_address, clicked_at"
+            )
+            .in_("referral_link_id", link_ids)
+            .order("clicked_at", desc=True)
+            .limit(limit)
+            .execute()
+            .data
+            or []
+        )
+        for row in clicks:
+            merged.append(
+                {
+                    **row,
+                    "kind": "click",
+                    "event_type": "click",
+                    "step": "storefront_land",
+                    "occurred_at": row.get("clicked_at"),
+                    "link_label": link_labels.get(str(row.get("referral_link_id"))),
+                }
+            )
+    except Exception:
+        pass
+
+    try:
+        events = (
+            supa.table("coaching_referral_events")
+            .select(
+                "id, referral_link_id, code, session_id, event_type, step, duration_seconds, "
+                "device_type, country_code, region, timezone, ip_address, created_at"
+            )
+            .in_("referral_link_id", link_ids)
+            .order("created_at", desc=True)
+            .limit(limit)
+            .execute()
+            .data
+            or []
+        )
+        for row in events:
+            merged.append(
+                {
+                    **row,
+                    "kind": "event",
+                    "occurred_at": row.get("created_at"),
+                    "link_label": link_labels.get(str(row.get("referral_link_id"))),
+                }
+            )
+    except Exception:
+        pass
+
+    merged.sort(
+        key=lambda row: str(row.get("occurred_at") or ""),
+        reverse=True,
+    )
+    trimmed = merged[:limit]
+    return {
+        "interactions": [_interaction_line_fields(row) for row in trimmed],
+        "total": len(trimmed),
+    }

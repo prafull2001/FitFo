@@ -3,19 +3,40 @@ import {
   type ServiceStatus,
   type SystemComponent,
 } from "@/content/systemStatus";
+import { fetchPublicStatus } from "@/lib/publicStatus";
 
 export interface ResolvedComponent extends SystemComponent {
-  source: "manual";
+  source: "manual" | "live";
 }
 
 export async function resolveSystemComponents(): Promise<{
   components: ResolvedComponent[];
+  publicStatus: Awaited<ReturnType<typeof fetchPublicStatus>>;
 }> {
+  const publicStatus = await fetchPublicStatus();
+  const liveChecks = publicStatus?.live_checks ?? {};
+
   return {
-    components: SYSTEM_COMPONENTS.map((component) => ({
-      ...component,
-      source: "manual" as const,
-    })),
+    publicStatus,
+    components: SYSTEM_COMPONENTS.map((component) => {
+      const live = liveChecks[component.id] as ServiceStatus | undefined;
+      if (!live) {
+        return { ...component, source: "manual" as const };
+      }
+      const rank: Record<ServiceStatus, number> = {
+        operational: 0,
+        maintenance: 1,
+        degraded: 2,
+        outage: 3,
+      };
+      const merged =
+        rank[live] > rank[component.status] ? live : component.status;
+      return {
+        ...component,
+        status: merged,
+        source: rank[live] > rank[component.status] ? ("live" as const) : ("manual" as const),
+      };
+    }),
   };
 }
 

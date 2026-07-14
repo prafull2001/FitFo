@@ -748,6 +748,31 @@ export interface CoachingReferralLink {
 
 export type ReferralCsvPeriod = 7 | 60 | "lifetime";
 
+export interface ReferralInteraction {
+  id: string;
+  kind: string;
+  occurred_at?: string | null;
+  identity: string;
+  ip_address?: string | null;
+  session_id?: string | null;
+  code?: string | null;
+  link_label?: string | null;
+  device_type?: string | null;
+  country_code?: string | null;
+  region?: string | null;
+  timezone?: string | null;
+  event_type?: string | null;
+  step?: string | null;
+  duration_seconds?: number | null;
+  referrer?: string | null;
+  geo?: string | null;
+}
+
+export interface ReferralInteractionsResponse {
+  interactions: ReferralInteraction[];
+  total: number;
+}
+
 export interface CoachingReferralDashboard {
   view: "creator" | "coach";
   scope?: "all" | "link" | null;
@@ -850,6 +875,24 @@ export async function fetchCoachingReferralDashboard(
     if (input.linkId) q.set("link_id", input.linkId);
   }
   return request<CoachingReferralDashboard>(`/referrals/dashboard?${q.toString()}`);
+}
+
+export async function fetchReferralInteractions(
+  input:
+    | { creatorEmail: string; linkId?: string; limit?: number }
+    | { coachHandle: string; viewerEmail: string; linkId?: string; limit?: number },
+): Promise<ReferralInteractionsResponse> {
+  const q = new URLSearchParams();
+  if ("creatorEmail" in input) {
+    q.set("creator_email", input.creatorEmail.trim().toLowerCase());
+    if (input.linkId) q.set("link_id", input.linkId);
+  } else {
+    q.set("coach_handle", input.coachHandle.trim().toLowerCase());
+    q.set("viewer_email", input.viewerEmail.trim().toLowerCase());
+    if (input.linkId) q.set("link_id", input.linkId);
+  }
+  if (input.limit) q.set("limit", String(input.limit));
+  return request<ReferralInteractionsResponse>(`/referrals/interactions?${q.toString()}`);
 }
 
 export interface FitfoAccountLookup {

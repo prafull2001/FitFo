@@ -9,6 +9,7 @@ import {
   Download,
   Link2,
   Loader2,
+  List,
   Plus,
   TrendingUp,
   Users,
@@ -35,6 +36,7 @@ import {
 } from "./ReferralAnalyticsCharts";
 import { ReferralBehaviorCharts } from "./ReferralBehaviorCharts";
 import { ReferralCsvExportModal } from "./ReferralCsvExportModal";
+import { ReferralInteractionsPanel } from "./ReferralInteractionsPanel";
 
 const LOCAL_LINKS_KEY = "fitfo.coaching_referral_link_codes";
 
@@ -523,6 +525,7 @@ export function ReferralDashboard({
   const [scopeLinks, setScopeLinks] = useState<CoachingReferralLink[]>([]);
   const [selectedScope, setSelectedScope] = useState<"all" | string>("all");
   const [csvModal, setCsvModal] = useState<"payout" | "master" | null>(null);
+  const [interactionsOpen, setInteractionsOpen] = useState(false);
 
   const loadCreatorDashboard = useCallback(
     async (creatorEmail: string, linkId?: string) => {
@@ -728,6 +731,26 @@ export function ReferralDashboard({
     selectedScope === "all"
       ? "All links"
       : scopeLinks.find((l) => l.id === selectedScope)?.label || "Selected link";
+
+  const interactionsFetchInput = useMemo(() => {
+    if (!exportEmail || !dashboard) return null;
+    const linkId = selectedScope === "all" ? undefined : selectedScope;
+    if (isCoachView && (defaultCoachHandle || coachHandle)) {
+      return {
+        coachHandle: defaultCoachHandle || coachHandle,
+        viewerEmail: exportEmail,
+        linkId,
+      };
+    }
+    return { creatorEmail: exportEmail, linkId };
+  }, [
+    coachHandle,
+    dashboard,
+    defaultCoachHandle,
+    exportEmail,
+    isCoachView,
+    selectedScope,
+  ]);
 
   const footerLinks = useMemo(() => {
     if (!dashboard) {
@@ -1015,6 +1038,16 @@ export function ReferralDashboard({
                   : "Performance overview"}
             </div>
             <div className="flex flex-wrap gap-2">
+              {exportEmail && interactionsFetchInput ? (
+                <button
+                  type="button"
+                  onClick={() => setInteractionsOpen(true)}
+                  className="inline-flex h-10 items-center gap-2 rounded-xl border border-border-soft px-4 text-sm font-semibold text-text-primary transition hover:border-primary/40 hover:text-primary"
+                >
+                  <List size={15} />
+                  View clicks
+                </button>
+              ) : null}
               {isPublicView && exportEmail ? (
                 <button
                   type="button"
@@ -1256,6 +1289,13 @@ export function ReferralDashboard({
           ownLinks={[createdLink]}
         />
       ) : null}
+
+      <ReferralInteractionsPanel
+        open={interactionsOpen}
+        onClose={() => setInteractionsOpen(false)}
+        scopeLabel={selectedScopeLabel}
+        fetchInput={interactionsFetchInput}
+      />
 
       <ReferralCsvExportModal
         open={csvModal !== null}
