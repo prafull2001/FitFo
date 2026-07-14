@@ -74,7 +74,7 @@ export function CoachVslPlayer({
             aria-label={`Play video: ${caption?.trim() || title}`}
           >
             <span
-              className="absolute inset-0 bg-cover bg-center"
+              className="absolute inset-0 bg-cover bg-[center_20%]"
               style={{ backgroundImage: `url(${posterSrc})` }}
               aria-hidden
             />
