@@ -565,6 +565,77 @@ class RegenerateVariantTests(unittest.TestCase):
         self.assertEqual(captured["snapshot"]["generation_variant"], 2)
 
 
+class ImplementDiversityTests(unittest.TestCase):
+    def test_prefers_different_equipment_class_for_same_pattern(self):
+        smith = {
+            "exercise_id": "a",
+            "exercise_name": "Smith Machine Incline Press",
+            "exercise_family": "CHEST_PRESS_INCLINE",
+            "equipment": "Smith machine",
+        }
+        db = {
+            "exercise_id": "b",
+            "exercise_name": "Dumbbell Flat Bench Press",
+            "exercise_family": "CHEST_PRESS_FLAT",
+            "equipment": "Dumbbells",
+        }
+        smith_flat = {
+            "exercise_id": "c",
+            "exercise_name": "Smith Machine Flat Press",
+            "exercise_family": "CHEST_PRESS_FLAT",
+            "equipment": "Smith machine",
+        }
+        slot = {"slot_id": "TEST_S2", "slot_order": 2}
+        # Seeded walk hits smith_flat first; soft prefer should skip to db.
+        picked = eng._pick_exercise(
+            slot,
+            [smith_flat, db],
+            seed="seed",
+            week=1,
+            used_names=set(),
+            day_exercises=[smith],
+        )
+        self.assertEqual(picked["exercise_id"], "b")
+
+    def test_falls_back_when_no_alternate_class(self):
+        smith = {
+            "exercise_id": "a",
+            "exercise_name": "Smith Machine Incline Press",
+            "exercise_family": "CHEST_PRESS_INCLINE",
+            "equipment": "Smith machine",
+        }
+        smith_flat = {
+            "exercise_id": "c",
+            "exercise_name": "Smith Machine Flat Press",
+            "exercise_family": "CHEST_PRESS_FLAT",
+            "equipment": "Smith machine",
+        }
+        slot = {"slot_id": "TEST_S2", "slot_order": 2}
+        picked = eng._pick_exercise(
+            slot,
+            [smith_flat],
+            seed="seed",
+            week=1,
+            used_names=set(),
+            day_exercises=[smith],
+        )
+        self.assertEqual(picked["exercise_id"], "c")
+
+    def test_equipment_class_markers(self):
+        self.assertEqual(
+            eng._equipment_class({"equipment": "Smith machine", "exercise_name": "x"}),
+            "smith",
+        )
+        self.assertEqual(
+            eng._equipment_class({"equipment": "Dumbbells", "exercise_name": "x"}),
+            "dumbbell",
+        )
+        self.assertEqual(
+            eng._equipment_class({"equipment": "Cable", "exercise_name": "x"}),
+            "cable",
+        )
+
+
 class CoachBriefTests(unittest.TestCase):
     def test_brief_generates_requested_weeks(self):
         result = eng.generate_program_from_brief(

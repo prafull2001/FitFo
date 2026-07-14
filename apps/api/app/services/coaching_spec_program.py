@@ -947,11 +947,75 @@ def _rotation_offset(slot: Mapping[str, Any], week: int) -> int:
 # in the same session. Keys are matched against the display-title words.
 _SHARED_MOVEMENT_CORES = ("dip",)
 
+# Coarse pattern groups for soft same-day implement diversity (e.g. two chest
+# presses prefer different equipment classes when the pool allows).
+_PATTERN_GROUPS: Dict[str, str] = {
+    "CHEST_PRESS_INCLINE": "chest_press",
+    "CHEST_PRESS_FLAT": "chest_press",
+    "CHEST_PRESS_DECLINE_DIP": "chest_press",
+    "CHEST_FLY": "chest_fly",
+    "HORIZONTAL_ROW": "row",
+    "ROW_LAT_BIAS": "row",
+    "VERTICAL_PULL": "vertical_pull",
+    "BICEP_CURL": "curl",
+    "PREACHER_CURL": "curl",
+    "HAMMER_REVERSE_CURL": "curl",
+    "TRICEP_PRESSDOWN": "tricep",
+    "TRICEP_OVERHEAD": "tricep",
+    "TRICEP_COMPOUND": "tricep",
+    "SHOULDER_PRESS": "shoulder_press",
+    "LATERAL_RAISE": "lateral_raise",
+    "SQUAT": "squat",
+    "LEG_PRESS_HACK": "squat",
+    "HINGE": "hinge",
+}
+
 
 def _movement_keys(name: str) -> set[str]:
     """Day-scoped dedupe keys: the base movement(s) a title reads as."""
     words = set(re.split(r"[\s-]+", display_title(name).lower()))
     return {f"movement:{core}" for core in _SHARED_MOVEMENT_CORES if core in words}
+
+
+def _equipment_class(exercise: Mapping[str, Any]) -> str:
+    """Coarse implement class for soft same-day diversity."""
+    equipment = str(exercise.get("equipment") or "").lower()
+    name = str(exercise.get("exercise_name") or "").lower()
+    text = f"{equipment} {name}"
+    for label, markers in (
+        ("smith", ("smith",)),
+        ("cable", ("cable",)),
+        ("machine", ("machine", "leg press", "hack", "pec deck")),
+        ("dumbbell", ("dumbbell", "db ")),
+        ("barbell", ("barbell", "ez", "trap bar", "ssb")),
+        ("bodyweight", ("bodyweight", "band")),
+    ):
+        if any(m in text for m in markers):
+            return label
+    return "other"
+
+
+def _pattern_group(exercise: Mapping[str, Any]) -> Optional[str]:
+    return _PATTERN_GROUPS.get(str(exercise.get("exercise_family") or ""))
+
+
+def _is_diverse_vs_day(
+    candidate: Mapping[str, Any],
+    day_exercises: Sequence[Mapping[str, Any]],
+) -> bool:
+    """True when candidate adds a new implement class for its pattern, or no
+    same-pattern work is on the day yet."""
+    group = _pattern_group(candidate)
+    if not group:
+        return True
+    used = {
+        _equipment_class(ex)
+        for ex in day_exercises
+        if _pattern_group(ex) == group
+    }
+    if not used:
+        return True
+    return _equipment_class(candidate) not in used
 
 
 def _pick_exercise(
@@ -961,11 +1025,13 @@ def _pick_exercise(
     seed: str,
     week: int,
     used_names: set[str],
+    day_exercises: Sequence[Mapping[str, Any]] = (),
 ) -> Optional[Dict[str, Any]]:
     if not pool:
         return None
     base = _stable_index(seed, slot["slot_id"])
     start = (base + _rotation_offset(slot, week)) % len(pool)
+    first_valid: Optional[Dict[str, Any]] = None
     for i in range(len(pool)):
         candidate = pool[(start + i) % len(pool)]
         # Dedupe on the clean display title so two variants of the same lift
@@ -973,8 +1039,14 @@ def _pick_exercise(
         # core so e.g. two kinds of dips never land in the same day.
         keys = {display_title(candidate["exercise_name"]).lower()}
         keys |= _movement_keys(candidate["exercise_name"])
-        if not (keys & used_names):
+        if keys & used_names:
+            continue
+        if first_valid is None:
+            first_valid = candidate
+        if _is_diverse_vs_day(candidate, day_exercises):
             return candidate
+    if first_valid is not None:
+        return first_valid
     return pool[start]  # every option already used — accept the duplicate
 
 
@@ -1368,9 +1440,11 @@ def _enforce_incline_chest(
             continue
         old_title = display_title(current["exercise_name"]).lower()
         # Let the replacement reuse the slot's own title but nothing else's.
+        day_others = [ex for j, (_, ex) in enumerate(picks) if j != i]
         replacement = _pick_exercise(
             slot, incline_pool, seed=seed, week=week,
             used_names=used_names - {old_title},
+            day_exercises=day_others,
         )
         if replacement is None:
             continue
@@ -1464,7 +1538,15 @@ def _assign_abs(
         if not _is_abs_day(record["day_type"]) or _has_core(record["picks"]):
             continue
         slot = _abs_slot(record["day_number"])
-        pick = _pick_exercise(slot, pool, seed=seed, week=week, used_names=used_names)
+        day_exercises = [ex for _, ex in record["picks"]]
+        pick = _pick_exercise(
+            slot,
+            pool,
+            seed=seed,
+            week=week,
+            used_names=used_names,
+            day_exercises=day_exercises,
+        )
         if pick is None:
             continue
         used_names.add(display_title(pick["exercise_name"]).lower())
@@ -1535,8 +1617,14 @@ def _build_week(
         day_keys: set[str] = set()  # movement cores are deduped per day, titles per week
         for slot in day_slots:
             pool = _slot_pool(slot, profile, available, low_fatigue=low_fatigue)
+            day_exercises = [ex for _, ex in picks]
             picked = _pick_exercise(
-                slot, pool, seed=seed, week=week, used_names=used_names | day_keys
+                slot,
+                pool,
+                seed=seed,
+                week=week,
+                used_names=used_names | day_keys,
+                day_exercises=day_exercises,
             )
             if picked is None:
                 dropped.append(slot)
