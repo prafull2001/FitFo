@@ -165,6 +165,7 @@ export default async function CoachStorefrontPage({
           vslTitle={vsl.vslTitle}
           vslDurationLabel={vsl.vslDurationLabel}
           vslCaption={vsl.vslCaption}
+          vslAspectRatio={vsl.vslAspectRatio}
         />
       </>
     );
@@ -194,6 +195,7 @@ export default async function CoachStorefrontPage({
         vslTitle={vsl.vslTitle}
         vslDurationLabel={vsl.vslDurationLabel}
         vslCaption={vsl.vslCaption}
+        vslAspectRatio={vsl.vslAspectRatio}
       />
     );
   }
@@ -229,6 +231,7 @@ export default async function CoachStorefrontPage({
           vslTitle={vsl.vslTitle}
           vslDurationLabel={vsl.vslDurationLabel}
           vslCaption={vsl.vslCaption}
+          vslAspectRatio={vsl.vslAspectRatio}
         />
       </>
     );

@@ -13,12 +13,17 @@ export function CoachVslPlayer({
   poster,
   durationLabel,
   caption,
+  aspectRatio = "16/9",
+  className,
 }: {
   url?: string | null;
   title?: string;
   poster?: string | null;
   durationLabel?: string | null;
   caption?: string | null;
+  /** Frame ratio. Portrait intros use "9/16" to avoid pillarbox bars. */
+  aspectRatio?: "16/9" | "9/16";
+  className?: string;
 }) {
   const src = (url || "").trim();
   const posterSrc = (poster || "").trim();
@@ -37,9 +42,10 @@ export function CoachVslPlayer({
 
   const showOverlay = Boolean(posterSrc) && !playing;
   const pillParts = [durationLabel?.trim(), caption?.trim()].filter(Boolean);
+  const aspectCls = aspectRatio === "9/16" ? "aspect-[9/16]" : "aspect-video";
 
   return (
-    <div className="mt-7">
+    <div className={className ?? "mt-7"}>
       <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-text-muted">
         {title}
       </p>
@@ -51,7 +57,7 @@ export function CoachVslPlayer({
           controls={playing || !posterSrc}
           playsInline
           preload={posterSrc ? "none" : "metadata"}
-          className="aspect-video w-full bg-black object-contain"
+          className={`${aspectCls} w-full bg-black object-cover`}
           onPlay={() => setPlaying(true)}
           onPause={() => {
             const el = videoRef.current;

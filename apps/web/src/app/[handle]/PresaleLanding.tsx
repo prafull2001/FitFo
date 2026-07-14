@@ -60,6 +60,7 @@ export type PresaleLandingProps = {
   vslTitle?: string | null;
   vslDurationLabel?: string | null;
   vslCaption?: string | null;
+  vslAspectRatio?: "16/9" | "9/16";
 };
 
 function formatLaunchDate(iso: string): string | null {
@@ -189,6 +190,7 @@ export function PresaleLanding({
   vslTitle = null,
   vslDurationLabel = null,
   vslCaption = null,
+  vslAspectRatio = "16/9",
 }: PresaleLandingProps) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -270,7 +272,9 @@ export function PresaleLanding({
   const communityName =
     isDuo && duoLayout === "equal" ? communityNameFor(coachingDuo!) : null;
   const heroName = communityName ?? brandName;
-  const heroMotto = isDuo ? toCommunityVoice(motto) : motto;
+  // Only pluralize the motto when both coaches share top billing. A host +
+  // squad layout still centers one coach ("I'm…"), not the community ("We're…").
+  const heroMotto = communityName ? toCommunityVoice(motto) : motto;
   // Community pages announce both coaches by name (and read in the plural).
   const launchSubject = communityName ?? (displayName || brandName).trim();
   const launchVerb = communityName ? "are" : "is";
@@ -356,7 +360,21 @@ export function PresaleLanding({
           />
         ) : (
           <div className="fo-presale-rise">
-            <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
+            <CoachVslPlayer
+              url={vslVideoUrl}
+              poster={vslPoster}
+              title={vslTitle ?? undefined}
+              durationLabel={vslDurationLabel}
+              caption={vslCaption}
+              aspectRatio={vslAspectRatio}
+              className="mt-0"
+            />
+
+            <p
+              className={`text-[12px] font-bold uppercase tracking-[0.18em] text-primary ${
+                vslVideoUrl ? "mt-7" : ""
+              }`}
+            >
               {chargeNow ? "Open now" : launchWhen ? `Opens ${launchWhen}` : "Coming soon"}
             </p>
             <h2
@@ -377,14 +395,6 @@ export function PresaleLanding({
                     : `${launchSubject} ${launchVerb} launching ${launchWhen}. Join the waitlist now. It's free today${founding ? `, and founding coaching is ${founding} starting that day` : ""}.`
                   : `${launchSubject} ${launchVerb} launching soon. Read what's included, then leave your number and we'll text you the second it opens.`}
             </p>
-
-            <CoachVslPlayer
-              url={vslVideoUrl}
-              poster={vslPoster}
-              title={vslTitle ?? undefined}
-              durationLabel={vslDurationLabel}
-              caption={vslCaption}
-            />
 
             {/* Bonus: bundled creator access */}
             {bundledCreators.length > 0 ? (

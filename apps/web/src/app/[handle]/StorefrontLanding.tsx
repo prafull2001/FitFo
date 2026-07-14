@@ -125,6 +125,7 @@ export function StorefrontLanding({
   vslTitle = null,
   vslDurationLabel = null,
   vslCaption = null,
+  vslAspectRatio = "16/9",
 }: {
   handle: string;
   coachId?: string | null;
@@ -148,6 +149,7 @@ export function StorefrontLanding({
   vslTitle?: string | null;
   vslDurationLabel?: string | null;
   vslCaption?: string | null;
+  vslAspectRatio?: "16/9" | "9/16";
 }) {
   const isDuo = Boolean(coachingDuo && coachingDuo.coaches.length >= 1);
   const duoLayout = coachingDuo?.layout ?? "equal";
@@ -157,7 +159,8 @@ export function StorefrontLanding({
   const communityName =
     isDuo && duoLayout === "equal" ? communityNameFor(coachingDuo!) : null;
   const heroName = communityName ?? brandName;
-  const heroMotto = isDuo ? toCommunityVoice(motto) : motto;
+  // Only pluralize when both coaches share top billing (equal co-hosts).
+  const heroMotto = communityName ? toCommunityVoice(motto) : motto;
   const firstName = (displayName || brandName).trim().split(/\s+/)[0] || brandName;
   const headlineName = communityName ?? firstName;
   const price = formatMoney(priceCents, currency);
@@ -186,7 +189,21 @@ export function StorefrontLanding({
 
       <CoachRightPanel fitViewport>
         <div className="fo-presale-rise">
-          <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
+          <CoachVslPlayer
+            url={vslVideoUrl}
+            poster={vslPoster}
+            title={vslTitle ?? undefined}
+            durationLabel={vslDurationLabel}
+            caption={vslCaption}
+            aspectRatio={vslAspectRatio}
+            className="mt-0"
+          />
+
+          <p
+            className={`text-[12px] font-bold uppercase tracking-[0.18em] text-primary ${
+              vslVideoUrl ? "mt-7" : ""
+            }`}
+          >
             {isDuo ? "Coaching community" : "Online coaching"}
           </p>
           <h2
@@ -201,14 +218,6 @@ export function StorefrontLanding({
                 "Custom programming and direct coaching from both coaches, inside the FitFo app."
               : "Custom programming and direct coaching, inside the FitFo app."}
           </p>
-
-          <CoachVslPlayer
-            url={vslVideoUrl}
-            poster={vslPoster}
-            title={vslTitle ?? undefined}
-            durationLabel={vslDurationLabel}
-            caption={vslCaption}
-          />
 
           <div className="mt-7 flex items-baseline gap-2">
             <span

@@ -2,12 +2,16 @@
  * Per-handle sales/VSL overrides for public coach pages.
  * Profile `vsl_video_url` still wins when no override is set.
  */
+export type VslAspectRatio = "16/9" | "9/16";
+
 export type VslOverride = {
   url: string;
   poster?: string;
   title?: string;
   durationLabel?: string;
   caption?: string;
+  /** Defaults to landscape; set "9/16" for portrait intros. */
+  aspectRatio?: VslAspectRatio;
 };
 
 const VSL_OVERRIDES: Record<string, VslOverride> = {
@@ -18,6 +22,7 @@ const VSL_OVERRIDES: Record<string, VslOverride> = {
     title: "Watch Jesse's intro",
     durationLabel: "0:55",
     caption: "Why I built this program",
+    aspectRatio: "9/16",
   },
 };
 
@@ -36,6 +41,7 @@ export function resolveVslProps(
   vslTitle: string | null;
   vslDurationLabel: string | null;
   vslCaption: string | null;
+  vslAspectRatio: VslAspectRatio;
 } {
   const override = vslOverrideFor(handle);
   if (override) {
@@ -45,6 +51,7 @@ export function resolveVslProps(
       vslTitle: override.title ?? null,
       vslDurationLabel: override.durationLabel ?? null,
       vslCaption: override.caption ?? null,
+      vslAspectRatio: override.aspectRatio ?? "16/9",
     };
   }
   const url = (profileUrl || "").trim() || null;
@@ -54,5 +61,6 @@ export function resolveVslProps(
     vslTitle: null,
     vslDurationLabel: null,
     vslCaption: null,
+    vslAspectRatio: "16/9",
   };
 }

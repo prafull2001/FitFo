@@ -439,9 +439,16 @@ export function CoachRightPanel({
     ? "lg:h-screen lg:overflow-y-auto lg:pb-[calc(7rem+env(safe-area-inset-bottom))]"
     : "lg:min-h-screen";
 
+  // Presale/tall pages pin content to the top — less top padding so the VSL
+  // sits flush under the viewport edge instead of floating mid-column.
+  const padCls =
+    align === "start"
+      ? "px-5 pt-6 pb-12 sm:px-10 lg:w-1/2 lg:px-14 lg:pt-8 lg:pb-12"
+      : "px-5 py-12 sm:px-10 lg:w-1/2 lg:px-14 lg:py-12";
+
   return (
     <section
-      className={`flex flex-1 flex-col px-5 py-12 sm:px-10 lg:w-1/2 lg:px-14 lg:py-12 ${heightCls} ${
+      className={`flex flex-1 flex-col ${padCls} ${heightCls} ${
         align === "start" ? "justify-start" : "justify-center"
       }`}
     >
