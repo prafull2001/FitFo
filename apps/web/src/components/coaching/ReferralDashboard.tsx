@@ -25,6 +25,7 @@ import {
   type CoachingReferralDashboard,
   type CoachingReferralLink,
   type PublicCoachListItem,
+  type ReferralCsvPeriod,
 } from "@/lib/coachingApi";
 import {
   ReferralArrDonut,
@@ -33,6 +34,7 @@ import {
   ReferralTimelineChart,
 } from "./ReferralAnalyticsCharts";
 import { ReferralBehaviorCharts } from "./ReferralBehaviorCharts";
+import { ReferralCsvExportModal } from "./ReferralCsvExportModal";
 
 const LOCAL_LINKS_KEY = "fitfo.coaching_referral_link_codes";
 
@@ -403,57 +405,106 @@ export function ReferralDashboard({
   const [createdLink, setCreatedLink] = useState<CoachingReferralLink | null>(null);
   const [coaches, setCoaches] = useState<PublicCoachListItem[]>([]);
   const [coachesLoading, setCoachesLoading] = useState(false);
+  const [scopeLinks, setScopeLinks] = useState<CoachingReferralLink[]>([]);
+  const [selectedScope, setSelectedScope] = useState<"all" | string>("all");
+  const [csvModal, setCsvModal] = useState<"payout" | "master" | null>(null);
 
-  const loadCreatorDashboard = useCallback(async (creatorEmail: string) => {
-    const trimmed = creatorEmail.trim().toLowerCase();
-    if (!trimmed || !trimmed.includes("@")) {
-      setError("Enter your email to see your links and earnings.");
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await fetchCoachingReferralDashboard({ creatorEmail: trimmed });
-      setDashboard(data);
-      try {
-        window.localStorage.setItem("fitfo.coaching_referral_email", trimmed);
-      } catch {
-        /* ignore */
+  const loadCreatorDashboard = useCallback(
+    async (creatorEmail: string, linkId?: string) => {
+      const trimmed = creatorEmail.trim().toLowerCase();
+      if (!trimmed || !trimmed.includes("@")) {
+        setError("Enter your email to see your links and earnings.");
+        return;
       }
-    } catch (e) {
-      setDashboard(null);
-      setError(e instanceof Error ? e.message : "Could not load dashboard.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+      setLoading(true);
+      setError(null);
+      try {
+        const data = await fetchCoachingReferralDashboard({
+          creatorEmail: trimmed,
+          linkId: linkId && linkId !== "all" ? linkId : undefined,
+        });
+        setDashboard(data);
+        if (!linkId || linkId === "all") {
+          setScopeLinks(data.links ?? []);
+          setSelectedScope("all");
+        }
+        try {
+          window.localStorage.setItem("fitfo.coaching_referral_email", trimmed);
+        } catch {
+          /* ignore */
+        }
+      } catch (e) {
+        setDashboard(null);
+        setError(e instanceof Error ? e.message : "Could not load dashboard.");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [],
+  );
 
-  const loadCoachDashboard = useCallback(async (handle: string, viewerEmail: string) => {
-    const trimmedHandle = handle.trim().toLowerCase();
-    const trimmedEmail = viewerEmail.trim().toLowerCase();
-    if (!trimmedHandle) {
-      setError("Coach page not found.");
-      return;
-    }
-    if (!trimmedEmail || !trimmedEmail.includes("@")) {
-      setError("Sign in to view referral stats for your coaching page.");
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await fetchCoachingReferralDashboard({
-        coachHandle: trimmedHandle,
-        viewerEmail: trimmedEmail,
-      });
-      setDashboard(data);
-    } catch (e) {
-      setDashboard(null);
-      setError(e instanceof Error ? e.message : "Could not load dashboard.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const loadCoachDashboard = useCallback(
+    async (handle: string, viewerEmail: string, linkId?: string) => {
+      const trimmedHandle = handle.trim().toLowerCase();
+      const trimmedEmail = viewerEmail.trim().toLowerCase();
+      if (!trimmedHandle) {
+        setError("Coach page not found.");
+        return;
+      }
+      if (!trimmedEmail || !trimmedEmail.includes("@")) {
+        setError("Sign in to view referral stats for your coaching page.");
+        return;
+      }
+      setLoading(true);
+      setError(null);
+      try {
+        const data = await fetchCoachingReferralDashboard({
+          coachHandle: trimmedHandle,
+          viewerEmail: trimmedEmail,
+          linkId: linkId && linkId !== "all" ? linkId : undefined,
+        });
+        setDashboard(data);
+        if (!linkId || linkId === "all") {
+          setScopeLinks([...(data.links ?? []), ...(data.partner_links ?? [])]);
+          setSelectedScope("all");
+        }
+      } catch (e) {
+        setDashboard(null);
+        setError(e instanceof Error ? e.message : "Could not load dashboard.");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [],
+  );
+
+  const reloadScopedDashboard = useCallback(
+    (scope: "all" | string) => {
+      const lookupEmail = (createEmail || email).trim().toLowerCase();
+      if (embedded && defaultCoachHandle && lookupEmail) {
+        void loadCoachDashboard(
+          defaultCoachHandle,
+          lookupEmail,
+          scope === "all" ? undefined : scope,
+        );
+      } else if (lookupEmail) {
+        void loadCreatorDashboard(lookupEmail, scope === "all" ? undefined : scope);
+      }
+    },
+    [
+      createEmail,
+      defaultCoachHandle,
+      email,
+      embedded,
+      loadCoachDashboard,
+      loadCreatorDashboard,
+    ],
+  );
+
+  const handleScopeChange = (scope: "all" | string) => {
+    setSelectedScope(scope);
+    reloadScopedDashboard(scope);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -536,9 +587,9 @@ export function ReferralDashboard({
       setLabel("");
       const lookupEmail = (createEmail || email).trim().toLowerCase();
       if (embedded && defaultCoachHandle && lookupEmail) {
-        await loadCoachDashboard(defaultCoachHandle, lookupEmail);
+        await loadCoachDashboard(defaultCoachHandle, lookupEmail, selectedScope === "all" ? undefined : selectedScope);
       } else if (lookupEmail) {
-        await loadCreatorDashboard(lookupEmail);
+        await loadCreatorDashboard(lookupEmail, selectedScope === "all" ? undefined : selectedScope);
       }
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : "Could not create link.");
@@ -552,10 +603,33 @@ export function ReferralDashboard({
   const partnerTotals = dashboard?.partner_totals;
   const isCoachView = dashboard?.view === "coach";
   const isPublicView = !embedded && !isCoachView;
+  const isScopedLink = selectedScope !== "all";
+  const showCoachSplit = isCoachView && !isScopedLink;
   const coachHandleLocked = embedded && Boolean(defaultCoachHandle);
   const converters = dashboard?.converters ?? [];
   const conversionCount = converters.length || totals?.payments || 0;
-  const exportEmail = (email || dashboard?.creator_email || "").trim().toLowerCase();
+  const exportEmail = (email || dashboard?.creator_email || dashboard?.viewer_email || "").trim().toLowerCase();
+  const selectedScopeLabel =
+    selectedScope === "all"
+      ? "All links"
+      : scopeLinks.find((l) => l.id === selectedScope)?.label || "Selected link";
+
+  const downloadCsv = (kind: "payout" | "master", period: ReferralCsvPeriod) => {
+    if (!exportEmail) return;
+    const linkId = selectedScope === "all" ? undefined : selectedScope;
+    const url =
+      kind === "payout"
+        ? referralPayoutCsvUrl(exportEmail, { days: period, linkId })
+        : isCoachView
+          ? referralMasterCsvUrl({
+              coachHandle: defaultCoachHandle || coachHandle,
+              viewerEmail: exportEmail,
+              days: period,
+              linkId,
+            })
+          : referralMasterCsvUrl({ creatorEmail: exportEmail, days: period, linkId });
+    window.open(url, "_blank", "noopener,noreferrer");
+  };
 
   return (
     <div className={embedded ? "w-full" : "mx-auto w-full max-w-5xl px-4 py-10 sm:px-6"}>
@@ -729,40 +803,82 @@ export function ReferralDashboard({
 
       {totals ? (
         <>
+          {scopeLinks.length > 0 ? (
+            <section className="mb-6 rounded-2xl border border-border-soft bg-surface p-4">
+              <p className="mb-3 text-xs font-medium uppercase tracking-wide text-text-muted">
+                View data for
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleScopeChange("all")}
+                  disabled={loading}
+                  className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
+                    selectedScope === "all"
+                      ? "bg-primary text-black"
+                      : "border border-border-soft bg-surface-muted text-text-secondary hover:border-primary/40 hover:text-primary"
+                  }`}
+                >
+                  Master · All links
+                </button>
+                {scopeLinks.map((link) => (
+                  <button
+                    key={link.id}
+                    type="button"
+                    onClick={() => handleScopeChange(link.id)}
+                    disabled={loading}
+                    className={`max-w-full truncate rounded-full px-4 py-2 text-sm font-semibold transition ${
+                      selectedScope === link.id
+                        ? "bg-primary text-black"
+                        : "border border-border-soft bg-surface-muted text-text-secondary hover:border-primary/40 hover:text-primary"
+                    }`}
+                    title={link.label}
+                  >
+                    {link.label}
+                  </button>
+                ))}
+              </div>
+              {isScopedLink ? (
+                <p className="mt-3 text-xs text-text-muted">
+                  Showing stats for <span className="font-medium text-text-primary">{selectedScopeLabel}</span> only.
+                </p>
+              ) : null}
+            </section>
+          ) : null}
+
           <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-2 text-sm font-semibold text-text-primary">
               <DollarSign size={16} className="text-primary" />
               {isCoachView
-                ? "All referrals to your page"
+                ? isScopedLink
+                  ? selectedScopeLabel
+                  : "All referrals to your page"
                 : isPublicView
-                  ? "Your referral earnings"
+                  ? isScopedLink
+                    ? selectedScopeLabel
+                    : "Your referral earnings"
                   : "Performance overview"}
             </div>
             <div className="flex flex-wrap gap-2">
               {isPublicView && exportEmail ? (
-                <a
-                  href={referralPayoutCsvUrl(exportEmail)}
+                <button
+                  type="button"
+                  onClick={() => setCsvModal("payout")}
                   className="inline-flex h-10 items-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-4 text-sm font-semibold text-primary transition hover:bg-primary/15"
                 >
                   <Download size={15} />
                   Export payout CSV
-                </a>
+                </button>
               ) : null}
-              {(isPublicView && exportEmail) || (isCoachView && defaultCoachHandle && exportEmail) ? (
-                <a
-                  href={
-                    isCoachView
-                      ? referralMasterCsvUrl({
-                          coachHandle: defaultCoachHandle || coachHandle,
-                          viewerEmail: exportEmail,
-                        })
-                      : referralMasterCsvUrl({ creatorEmail: exportEmail })
-                  }
+              {exportEmail && (isPublicView || (isCoachView && defaultCoachHandle)) ? (
+                <button
+                  type="button"
+                  onClick={() => setCsvModal("master")}
                   className="inline-flex h-10 items-center gap-2 rounded-xl border border-border-soft px-4 text-sm font-semibold text-text-primary transition hover:border-primary/40 hover:text-primary"
                 >
                   <Download size={15} />
                   Master CSV
-                </a>
+                </button>
               ) : null}
             </div>
           </div>
@@ -853,7 +969,7 @@ export function ReferralDashboard({
             </section>
           ) : null}
 
-          {isCoachView ? (
+          {showCoachSplit ? (
             <>
               <section className="mb-10 rounded-2xl border border-primary/20 bg-primary/5 p-6">
                 <div className="mb-4 flex items-center gap-2 text-sm font-semibold text-text-primary">
@@ -924,15 +1040,27 @@ export function ReferralDashboard({
                 </div>
               </section>
             </>
+          ) : isCoachView && isScopedLink ? (
+            <div className="space-y-4">
+              {[...(dashboard.links ?? []), ...(dashboard.partner_links ?? [])].map((link) =>
+                (link.creator_email || "").trim().toLowerCase() === exportEmail ? (
+                  <LinkRow key={link.id} link={link} />
+                ) : (
+                  <PartnerLinkRow key={link.id} link={link} />
+                ),
+              )}
+            </div>
           ) : (
             <>
-              {!isPublicView && dashboard?.links.length ? (
+              {!isPublicView && !isScopedLink && dashboard?.links.length ? (
                 <div className="mb-8 grid gap-4 xl:grid-cols-2">
                   <ReferralLinkPerformanceChart links={dashboard.links} />
                   <ReferralArrDonut links={dashboard.links} />
                 </div>
               ) : null}
 
+              {!isScopedLink ? (
+                <>
               <div className="mb-4 flex items-center gap-2 text-sm font-semibold text-text-primary">
                 <Users size={16} className="text-primary" />
                 Per-post breakdown
@@ -952,10 +1080,21 @@ export function ReferralDashboard({
                   </p>
                 )}
               </div>
+                </>
+              ) : null}
             </>
           )}
         </>
       ) : null}
+
+      <ReferralCsvExportModal
+        open={csvModal !== null}
+        title={csvModal === "payout" ? "Export payout CSV" : "Export master CSV"}
+        onClose={() => setCsvModal(null)}
+        onSelect={(period) => {
+          if (csvModal) downloadCsv(csvModal, period);
+        }}
+      />
     </div>
   );
 }

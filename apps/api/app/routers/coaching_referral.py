@@ -81,6 +81,8 @@ class ReferralDashboardResponse(BaseModel):
     partner_links: Optional[List[Dict[str, Any]]] = None
     converters: Optional[List[Dict[str, Any]]] = None
     analytics: Optional[Dict[str, Any]] = None
+    scope: Optional[str] = None
+    scoped_link_id: Optional[str] = None
 
 
 def _referral_http_error(exc: coaching_referral.ReferralLinkError) -> HTTPException:
@@ -185,6 +187,7 @@ def referral_dashboard(
     creator_email: Optional[str] = Query(default=None, min_length=3, max_length=320),
     coach_handle: Optional[str] = Query(default=None, min_length=1, max_length=64),
     viewer_email: Optional[str] = Query(default=None, min_length=3, max_length=320),
+    link_id: Optional[str] = Query(default=None, min_length=8, max_length=64),
 ) -> Dict[str, Any]:
     """Dashboard summary: creator flat payouts or coach ARR share breakdown."""
     try:
@@ -194,10 +197,14 @@ def referral_dashboard(
             return coaching_referral.get_coach_referral_dashboard(
                 coach_handle=coach_handle,
                 viewer_email=viewer_email,
+                link_id=link_id,
             )
         if not creator_email:
             raise coaching_referral.ReferralLinkError("creator_email_required")
-        return coaching_referral.get_referral_dashboard(creator_email=creator_email)
+        return coaching_referral.get_referral_dashboard(
+            creator_email=creator_email,
+            link_id=link_id,
+        )
     except coaching_referral.ReferralLinkError as exc:
         raise _referral_http_error(exc) from exc
     except SupabaseNotConfiguredError as exc:
@@ -207,19 +214,27 @@ def referral_dashboard(
 @router.get("/referrals/export/payout")
 def export_payout_csv(
     creator_email: str = Query(..., min_length=3, max_length=320),
+    days: Optional[int] = Query(default=None, ge=1, le=3650),
+    link_id: Optional[str] = Query(default=None, min_length=8, max_length=64),
 ) -> PlainTextResponse:
     """CSV of paid conversions — required to receive public referral payouts."""
     try:
-        csv_text = coaching_referral.export_creator_payout_csv(creator_email=creator_email)
+        csv_text = coaching_referral.export_creator_payout_csv(
+            creator_email=creator_email,
+            since_days=days,
+            link_id=link_id,
+        )
     except coaching_referral.ReferralLinkError as exc:
         raise _referral_http_error(exc) from exc
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    slug = creator_email.strip().lower()
+    period = f"{days}d" if days else "lifetime"
     return PlainTextResponse(
         csv_text,
         media_type="text/csv",
         headers={
-            "Content-Disposition": f'attachment; filename="fitfo-referral-payout-{creator_email.strip().lower()}.csv"'
+            "Content-Disposition": f'attachment; filename="fitfo-referral-payout-{slug}-{period}.csv"'
         },
     )
 
@@ -229,6 +244,8 @@ def export_master_csv(
     creator_email: Optional[str] = Query(default=None, min_length=3, max_length=320),
     coach_handle: Optional[str] = Query(default=None, min_length=1, max_length=64),
     viewer_email: Optional[str] = Query(default=None, min_length=3, max_length=320),
+    days: Optional[int] = Query(default=None, ge=1, le=3650),
+    link_id: Optional[str] = Query(default=None, min_length=8, max_length=64),
 ) -> PlainTextResponse:
     """Full click/event/conversion export for analysis."""
     try:
@@ -236,16 +253,19 @@ def export_master_csv(
             creator_email=creator_email,
             coach_handle=coach_handle,
             viewer_email=viewer_email,
+            since_days=days,
+            link_id=link_id,
         )
     except coaching_referral.ReferralLinkError as exc:
         raise _referral_http_error(exc) from exc
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     slug = (creator_email or coach_handle or "export").strip().lower()
+    period = f"{days}d" if days else "lifetime"
     return PlainTextResponse(
         csv_text,
         media_type="text/csv",
         headers={
-            "Content-Disposition": f'attachment; filename="fitfo-referral-master-{slug}.csv"'
+            "Content-Disposition": f'attachment; filename="fitfo-referral-master-{slug}-{period}.csv"'
         },
     )

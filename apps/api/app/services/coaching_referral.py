@@ -34,6 +34,37 @@ _PAID_TXN_STATUSES = frozenset({"paid", "partially_refunded"})
 
 _TIMESERIES_DAYS = 30
 
+
+def _since_iso(days: Optional[int]) -> Optional[str]:
+    """UTC ISO timestamp for filtering exports/analytics, or None for lifetime."""
+    if days is None or days <= 0:
+        return None
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    return since.isoformat()
+
+
+def _in_period(value: Any, since_iso: Optional[str]) -> bool:
+    if not since_iso:
+        return True
+    if not isinstance(value, str) or not value.strip():
+        return False
+    text = value.strip()
+    if text.endswith("Z"):
+        text = f"{text[:-1]}+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return True
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    try:
+        since = datetime.fromisoformat(since_iso)
+    except ValueError:
+        return True
+    if since.tzinfo is None:
+        since = since.replace(tzinfo=timezone.utc)
+    return parsed >= since
+
 # Human-friendly short codes (no 0/O/1/I).
 _CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 _CODE_RE = re.compile(r"^[A-Za-z0-9]{4,24}$")
@@ -445,7 +476,22 @@ def _converters_for_links(
     return out
 
 
-def _behavior_analytics_for_links(link_ids: List[str]) -> Dict[str, Any]:
+def _filter_converters_since(
+    converters: List[Dict[str, Any]],
+    *,
+    since_days: Optional[int] = None,
+) -> List[Dict[str, Any]]:
+    since_iso = _since_iso(since_days)
+    if not since_iso:
+        return converters
+    return [row for row in converters if _in_period(row.get("converted_at"), since_iso)]
+
+
+def _behavior_analytics_for_links(
+    link_ids: List[str],
+    *,
+    since_days: Optional[int] = None,
+) -> Dict[str, Any]:
     """Aggregate funnel telemetry for charts."""
     empty_steps = [
         {"step": step, "sessions": 0, "drop_pct": 0.0}
@@ -462,30 +508,33 @@ def _behavior_analytics_for_links(link_ids: List[str]) -> Dict[str, Any]:
         }
 
     supa = get_coaching_supabase()
+    since_iso = _since_iso(since_days)
     events: List[Dict[str, Any]] = []
     clicks: List[Dict[str, Any]] = []
     try:
-        events = (
+        q = (
             supa.table("coaching_referral_events")
             .select(
-                "session_id, event_type, step, duration_seconds, device_type, country_code, region"
+                "session_id, event_type, step, duration_seconds, device_type, country_code, region, created_at"
             )
             .in_("referral_link_id", link_ids)
-            .execute()
-            .data
-            or []
         )
+        if since_iso:
+            q = q.gte("created_at", since_iso)
+        events = q.execute().data or []
     except Exception:
         events = []
     try:
-        clicks = (
+        q = (
             supa.table("coaching_referral_clicks")
-            .select("session_id, duration_seconds, device_type, country_code, region")
+            .select(
+                "session_id, duration_seconds, device_type, country_code, region, clicked_at"
+            )
             .in_("referral_link_id", link_ids)
-            .execute()
-            .data
-            or []
         )
+        if since_iso:
+            q = q.gte("clicked_at", since_iso)
+        clicks = q.execute().data or []
     except Exception:
         clicks = []
 
@@ -611,16 +660,18 @@ def build_master_csv(
     converters: List[Mapping[str, Any]],
     link_ids: List[str],
     owner_label: str,
+    since_days: Optional[int] = None,
 ) -> str:
     import csv
     import io
 
     supa = get_coaching_supabase()
+    since_iso = _since_iso(since_days)
     events: List[Dict[str, Any]] = []
     clicks: List[Dict[str, Any]] = []
     if link_ids:
         try:
-            events = (
+            q = (
                 supa.table("coaching_referral_events")
                 .select(
                     "session_id, code, event_type, step, duration_seconds, device_type, "
@@ -628,14 +679,14 @@ def build_master_csv(
                 )
                 .in_("referral_link_id", link_ids)
                 .order("created_at", desc=False)
-                .execute()
-                .data
-                or []
             )
+            if since_iso:
+                q = q.gte("created_at", since_iso)
+            events = q.execute().data or []
         except Exception:
             events = []
         try:
-            clicks = (
+            q = (
                 supa.table("coaching_referral_clicks")
                 .select(
                     "session_id, code, device_type, country_code, region, timezone, "
@@ -643,12 +694,17 @@ def build_master_csv(
                 )
                 .in_("referral_link_id", link_ids)
                 .order("clicked_at", desc=False)
-                .execute()
-                .data
-                or []
             )
+            if since_iso:
+                q = q.gte("clicked_at", since_iso)
+            clicks = q.execute().data or []
         except Exception:
             clicks = []
+
+    converters = _filter_converters_since(
+        [dict(row) for row in converters],
+        since_days=since_days,
+    )
 
     link_labels = {str(l["id"]): l.get("label") for l in links if l.get("id")}
 
@@ -768,9 +824,14 @@ def _timeseries_days(count: int = _TIMESERIES_DAYS) -> List[str]:
     return [(today - timedelta(days=offset)).isoformat() for offset in range(count - 1, -1, -1)]
 
 
-def _timeseries_for_links(link_ids: List[str]) -> Dict[str, Any]:
-    """Daily clicks, payments, and revenue for the last 30 days."""
-    days = _timeseries_days()
+def _timeseries_for_links(
+    link_ids: List[str],
+    *,
+    since_days: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Daily clicks, payments, and revenue for a rolling window."""
+    window = since_days if since_days and since_days > 0 else _TIMESERIES_DAYS
+    days = _timeseries_days(window)
     if not link_ids:
         return {
             "days": days,
@@ -1096,6 +1157,7 @@ def _funnel_from_totals(totals: Mapping[str, Any]) -> Dict[str, Any]:
 def get_referral_dashboard(
     *,
     creator_email: Optional[str] = None,
+    link_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Aggregate dashboard for a creator's referral links."""
     email = (creator_email or "").strip().lower()
@@ -1103,6 +1165,8 @@ def get_referral_dashboard(
         raise ReferralLinkError("creator_email_required")
 
     links = list_referral_links(creator_email=email)
+    if link_id:
+        links = [link for link in links if str(link.get("id")) == str(link_id)]
     link_ids = [str(link["id"]) for link in links]
     totals = _sum_link_totals(links)
     timeseries = _timeseries_for_links(link_ids)
@@ -1111,6 +1175,8 @@ def get_referral_dashboard(
 
     return {
         "view": "creator",
+        "scope": "link" if link_id else "all",
+        "scoped_link_id": link_id,
         "creator_email": email,
         "payout_model": "flat_per_conversion",
         "payout_per_conversion_cents": PUBLIC_REFERRAL_PAYOUT_CENTS,
@@ -1130,6 +1196,7 @@ def get_coach_referral_dashboard(
     *,
     coach_handle: str,
     viewer_email: str,
+    link_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Coach storefront view: own promo links vs other creators' links to this page."""
     clean_handle = coach_handle.strip().lower().lstrip("@")
@@ -1140,6 +1207,9 @@ def get_coach_referral_dashboard(
         raise ReferralLinkError("creator_email_required")
 
     all_links = list_referral_links(coach_handle=clean_handle)
+    if link_id:
+        all_links = [link for link in all_links if str(link.get("id")) == str(link_id)]
+
     own_links = [
         link
         for link in all_links
@@ -1151,6 +1221,10 @@ def get_coach_referral_dashboard(
         if (link.get("creator_email") or "").strip().lower() != email
     ]
 
+    if link_id:
+        own_links = [link for link in own_links if str(link.get("id")) == str(link_id)]
+        partner_links = [link for link in partner_links if str(link.get("id")) == str(link_id)]
+
     own_totals = _sum_link_totals(own_links)
     partner_totals = _sum_link_totals(partner_links)
     combined_totals = _sum_link_totals(all_links)
@@ -1159,8 +1233,10 @@ def get_coach_referral_dashboard(
     all_link_ids = [str(link["id"]) for link in all_links]
     analytics = _behavior_analytics_for_links(all_link_ids)
 
-    return {
+    payload: Dict[str, Any] = {
         "view": "coach",
+        "scope": "link" if link_id else "all",
+        "scoped_link_id": link_id,
         "coach_handle": clean_handle,
         "viewer_email": email,
         "payout_model": "arr_share",
@@ -1168,17 +1244,26 @@ def get_coach_referral_dashboard(
         "share_bps": COACH_REFERRAL_SHARE_BPS,
         "share_percent": COACH_REFERRAL_SHARE_BPS / 100,
         "totals": combined_totals,
-        "own_totals": _apply_coach_payout_estimates(own_totals),
-        "partner_totals": partner_totals,
         "funnel": _funnel_from_totals(combined_totals),
-        "own_funnel": _funnel_from_totals(own_totals),
-        "partner_funnel": _funnel_from_totals(partner_totals),
         "timeseries": _timeseries_for_links(all_link_ids),
-        "own_timeseries": _timeseries_for_links(own_link_ids),
         "analytics": analytics,
         "links": own_links,
         "partner_links": partner_links,
     }
+
+    if link_id:
+        return payload
+
+    payload.update(
+        {
+            "own_totals": _apply_coach_payout_estimates(own_totals),
+            "partner_totals": partner_totals,
+            "own_funnel": _funnel_from_totals(own_totals),
+            "partner_funnel": _funnel_from_totals(partner_totals),
+            "own_timeseries": _timeseries_for_links(own_link_ids),
+        }
+    )
+    return payload
 
 
 def resolve_referral_link_id(code: Optional[str]) -> Optional[str]:
@@ -1206,10 +1291,20 @@ def stamp_entitlement_referral(
         pass
 
 
-def export_creator_payout_csv(*, creator_email: str) -> str:
+def export_creator_payout_csv(
+    *,
+    creator_email: str,
+    since_days: Optional[int] = None,
+    link_id: Optional[str] = None,
+) -> str:
     email = creator_email.strip().lower()
     links = list_referral_links(creator_email=email)
-    converters = _converters_for_links(links)
+    if link_id:
+        links = [link for link in links if str(link.get("id")) == str(link_id)]
+    converters = _filter_converters_since(
+        _converters_for_links(links),
+        since_days=since_days,
+    )
     return build_payout_csv(converters, creator_email=email)
 
 
@@ -1218,18 +1313,23 @@ def export_dashboard_master_csv(
     creator_email: Optional[str] = None,
     coach_handle: Optional[str] = None,
     viewer_email: Optional[str] = None,
+    since_days: Optional[int] = None,
+    link_id: Optional[str] = None,
 ) -> str:
     if coach_handle and viewer_email:
         dashboard = get_coach_referral_dashboard(
             coach_handle=coach_handle,
             viewer_email=viewer_email,
+            link_id=link_id,
         )
         all_links = (dashboard.get("links") or []) + (dashboard.get("partner_links") or [])
+        if link_id:
+            all_links = [link for link in all_links if str(link.get("id")) == str(link_id)]
         link_ids = [str(link["id"]) for link in all_links if link.get("id")]
         owner = f"coach:{dashboard.get('coach_handle')}"
         converters = _converters_for_links(all_links)
     elif creator_email:
-        dashboard = get_referral_dashboard(creator_email=creator_email)
+        dashboard = get_referral_dashboard(creator_email=creator_email, link_id=link_id)
         all_links = dashboard.get("links") or []
         link_ids = [str(link["id"]) for link in all_links if link.get("id")]
         owner = dashboard.get("creator_email") or creator_email
@@ -1242,4 +1342,5 @@ def export_dashboard_master_csv(
         converters=converters,
         link_ids=link_ids,
         owner_label=str(owner),
+        since_days=since_days,
     )

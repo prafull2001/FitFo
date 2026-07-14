@@ -746,8 +746,12 @@ export interface CoachingReferralLink {
   stats?: CoachingReferralStats;
 }
 
+export type ReferralCsvPeriod = 7 | 60 | "lifetime";
+
 export interface CoachingReferralDashboard {
   view: "creator" | "coach";
+  scope?: "all" | "link" | null;
+  scoped_link_id?: string | null;
   creator_email?: string | null;
   coach_handle?: string | null;
   viewer_email?: string | null;
@@ -779,15 +783,24 @@ export interface CoachingReferralDashboard {
 
 export const PUBLIC_REFERRAL_PAYOUT_CENTS = 2000;
 
-export function referralPayoutCsvUrl(creatorEmail: string): string {
+export function referralPayoutCsvUrl(
+  creatorEmail: string,
+  options?: { days?: ReferralCsvPeriod; linkId?: string },
+): string {
   const q = new URLSearchParams({ creator_email: creatorEmail.trim().toLowerCase() });
+  if (options?.days && options.days !== "lifetime") {
+    q.set("days", String(options.days));
+  }
+  if (options?.linkId) {
+    q.set("link_id", options.linkId);
+  }
   return `/api/coaching/gateway/referrals/export/payout?${q.toString()}`;
 }
 
 export function referralMasterCsvUrl(
   input:
-    | { creatorEmail: string }
-    | { coachHandle: string; viewerEmail: string },
+    | { creatorEmail: string; days?: ReferralCsvPeriod; linkId?: string }
+    | { coachHandle: string; viewerEmail: string; days?: ReferralCsvPeriod; linkId?: string },
 ): string {
   const q = new URLSearchParams();
   if ("creatorEmail" in input) {
@@ -795,6 +808,12 @@ export function referralMasterCsvUrl(
   } else {
     q.set("coach_handle", input.coachHandle.trim().toLowerCase());
     q.set("viewer_email", input.viewerEmail.trim().toLowerCase());
+  }
+  if (input.days && input.days !== "lifetime") {
+    q.set("days", String(input.days));
+  }
+  if (input.linkId) {
+    q.set("link_id", input.linkId);
   }
   return `/api/coaching/gateway/referrals/export/master?${q.toString()}`;
 }
@@ -818,15 +837,17 @@ export async function createCoachingReferralLink(input: {
 
 export async function fetchCoachingReferralDashboard(
   input:
-    | { creatorEmail: string }
-    | { coachHandle: string; viewerEmail: string },
+    | { creatorEmail: string; linkId?: string }
+    | { coachHandle: string; viewerEmail: string; linkId?: string },
 ): Promise<CoachingReferralDashboard> {
   const q = new URLSearchParams();
   if ("creatorEmail" in input) {
     q.set("creator_email", input.creatorEmail.trim().toLowerCase());
+    if (input.linkId) q.set("link_id", input.linkId);
   } else {
     q.set("coach_handle", input.coachHandle.trim().toLowerCase());
     q.set("viewer_email", input.viewerEmail.trim().toLowerCase());
+    if (input.linkId) q.set("link_id", input.linkId);
   }
   return request<CoachingReferralDashboard>(`/referrals/dashboard?${q.toString()}`);
 }
