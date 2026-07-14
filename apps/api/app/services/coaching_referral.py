@@ -1378,6 +1378,62 @@ def export_dashboard_master_csv(
     )
 
 
+def export_admin_master_csv(
+    *,
+    creator_email: Optional[str] = None,
+    coach_handle: Optional[str] = None,
+    viewer_email: Optional[str] = None,
+    link_id: Optional[str] = None,
+    all_links: bool = False,
+    since_days: Optional[int] = None,
+) -> str:
+    """Admin CSV export for any scope (master, coach page, creator, coach-as-creator)."""
+    if creator_email or (coach_handle and viewer_email):
+        return export_dashboard_master_csv(
+            creator_email=creator_email,
+            coach_handle=coach_handle,
+            viewer_email=viewer_email,
+            link_id=link_id,
+            since_days=since_days,
+        )
+    if coach_handle:
+        dashboard = get_admin_coach_referral_dashboard(coach_handle)
+        all_links_rows = dashboard.get("links") or []
+        if link_id:
+            all_links_rows = [
+                link for link in all_links_rows if str(link.get("id")) == str(link_id)
+            ]
+        link_ids = [str(link["id"]) for link in all_links_rows if link.get("id")]
+        converters = _filter_converters_since(
+            dashboard.get("converters") or [],
+            since_days=since_days,
+        )
+        return build_master_csv(
+            links=all_links_rows,
+            converters=converters,
+            link_ids=link_ids,
+            owner_label=f"coach:{dashboard.get('coach_handle')}",
+            since_days=since_days,
+        )
+    if all_links or not (creator_email or coach_handle or link_id):
+        links = list_all_referral_links()
+        if link_id:
+            links = [link for link in links if str(link.get("id")) == str(link_id)]
+        link_ids = [str(link["id"]) for link in links if link.get("id")]
+        converters = _filter_converters_since(
+            _converters_for_links(links),
+            since_days=since_days,
+        )
+        return build_master_csv(
+            links=links,
+            converters=converters,
+            link_ids=link_ids,
+            owner_label="admin:all",
+            since_days=since_days,
+        )
+    raise ReferralLinkError("creator_email_required")
+
+
 def _interaction_identity(row: Mapping[str, Any]) -> str:
     ip = str(row.get("ip_address") or "").strip()
     if ip:

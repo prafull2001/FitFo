@@ -5,6 +5,7 @@ import type {
   CoachingReferralFunnel,
   CoachingReferralLink,
   CoachingReferralTimeseries,
+  ReferralCsvPeriod,
   ReferralInteraction,
   ReferralInteractionsResponse,
 } from "@/lib/coachingApi";
@@ -61,4 +62,15 @@ export async function fetchAdminReferralInteractions(
   return adminReferralsApi<ReferralInteractionsResponse>(
     `/api/admin/referrals/interactions?${params}`,
   );
+}
+
+export function adminReferralMasterCsvUrl(
+  scope: URLSearchParams,
+  period?: ReferralCsvPeriod,
+): string {
+  const q = new URLSearchParams(scope);
+  if (period && period !== "lifetime") {
+    q.set("days", String(period));
+  }
+  return `/api/admin/referrals/export/master?${q.toString()}`;
 }

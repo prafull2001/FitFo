@@ -222,13 +222,158 @@ def _uses_post_hydration_filters(
     has_onboarding: Optional[bool],
 ) -> bool:
     return bool(
-        has_workouts is not None
-        or has_imports is not None
-        or has_onboarding is not None
-        or has_instagram is False
+        has_instagram is False
         or (has_email is not None and not subscription_status.strip())
         or (has_phone is not None and not subscription_status.strip())
     )
+
+
+def _all_profile_ids(supa: Any) -> set[str]:
+    ids: set[str] = set()
+    offset = 0
+    while offset < _PROFILE_FETCH_CAP:
+        rows = _execute_rows(
+            supa.table("profiles")
+            .select("id")
+            .range(offset, offset + _PROFILE_PAGE_SIZE - 1)
+        )
+        if not rows:
+            break
+        for row in rows:
+            uid = str(row.get("id") or "")
+            if uid:
+                ids.add(uid)
+        if len(rows) < _PROFILE_PAGE_SIZE:
+            break
+        offset += _PROFILE_PAGE_SIZE
+    return ids
+
+
+def _distinct_user_ids_from_table(
+    supa: Any,
+    table: str,
+    *,
+    user_column: str = "user_id",
+    select_columns: str = "user_id",
+    row_matches: Optional[Any] = None,
+) -> set[str]:
+    ids: set[str] = set()
+    offset = 0
+    while offset < _PROFILE_FETCH_CAP:
+        rows = _execute_rows(
+            supa.table(table)
+            .select(select_columns)
+            .range(offset, offset + _RELATED_PAGE_SIZE - 1)
+        )
+        if not rows:
+            break
+        for row in rows:
+            if row_matches is not None and not row_matches(row):
+                continue
+            uid = _row_user_id(row, user_column)
+            if uid:
+                ids.add(uid)
+        if len(rows) < _RELATED_PAGE_SIZE:
+            break
+        offset += _RELATED_PAGE_SIZE
+    return ids
+
+
+def _onboarded_user_ids(supa: Any) -> set[str]:
+    ids: set[str] = set()
+    offset = 0
+    while offset < _PROFILE_FETCH_CAP:
+        rows = _execute_rows(
+            supa.table("profile_onboarding")
+            .select("user_id, completed_at")
+            .range(offset, offset + _RELATED_PAGE_SIZE - 1)
+        )
+        if not rows:
+            break
+        for row in rows:
+            if row.get("completed_at"):
+                uid = _row_user_id(row, "user_id")
+                if uid:
+                    ids.add(uid)
+        if len(rows) < _RELATED_PAGE_SIZE:
+            break
+        offset += _RELATED_PAGE_SIZE
+    return ids
+
+
+def _user_ids_for_activity_filters(
+    supa: Any,
+    *,
+    has_workouts: Optional[bool],
+    has_imports: Optional[bool],
+    has_onboarding: Optional[bool],
+) -> Optional[set[str]]:
+    if has_workouts is None and has_imports is None and has_onboarding is None:
+        return None
+
+    candidate: Optional[set[str]] = None
+
+    if has_workouts is not None:
+        workout_ids = _distinct_user_ids_from_table(supa, "completed_workouts")
+        workout_set = (
+            workout_ids
+            if has_workouts
+            else _all_profile_ids(supa) - workout_ids
+        )
+        candidate = workout_set if candidate is None else candidate & workout_set
+
+    if has_imports is not None:
+        import_ids = _distinct_user_ids_from_table(
+            supa,
+            "saved_workouts",
+            select_columns="user_id, job_id, source_url",
+            row_matches=_is_imported_saved_workout,
+        )
+        import_set = (
+            import_ids
+            if has_imports
+            else _all_profile_ids(supa) - import_ids
+        )
+        candidate = import_set if candidate is None else candidate & import_set
+
+    if has_onboarding is not None:
+        onboarded_ids = _onboarded_user_ids(supa)
+        onboarding_set = (
+            onboarded_ids
+            if has_onboarding
+            else _all_profile_ids(supa) - onboarded_ids
+        )
+        candidate = onboarding_set if candidate is None else candidate & onboarding_set
+
+    return candidate or set()
+
+
+def _resolve_candidate_user_ids(
+    supa: Any,
+    *,
+    subscription_status: str,
+    has_workouts: Optional[bool],
+    has_imports: Optional[bool],
+    has_onboarding: Optional[bool],
+) -> Optional[set[str]]:
+    candidate: Optional[set[str]] = None
+
+    if subscription_status.strip():
+        candidate = _user_ids_for_subscription_statuses(
+            supa,
+            _subscription_status_set(subscription_status),
+        )
+
+    activity_ids = _user_ids_for_activity_filters(
+        supa,
+        has_workouts=has_workouts,
+        has_imports=has_imports,
+        has_onboarding=has_onboarding,
+    )
+    if activity_ids is not None:
+        candidate = activity_ids if candidate is None else candidate & activity_ids
+
+    return candidate
 
 
 def _subscription_status_set(subscription_status: str) -> set[str]:
@@ -356,17 +501,28 @@ def _profiles_for_user_ids(
     return profiles
 
 
-def _can_subscription_prefilter(
+def _can_candidate_prefilter(
     *,
+    sort: SortField,
     subscription_status: str,
+    has_instagram: Optional[bool],
     has_workouts: Optional[bool],
     has_imports: Optional[bool],
     has_onboarding: Optional[bool],
 ) -> bool:
-    return bool(subscription_status.strip()) and has_workouts is None and has_imports is None and has_onboarding is None
+    if has_instagram is False:
+        return False
+    if subscription_status.strip():
+        return True
+    has_activity = (
+        has_workouts is not None
+        or has_imports is not None
+        or has_onboarding is not None
+    )
+    return has_activity and sort not in _ACTIVITY_SORT_FIELDS
 
 
-def _list_users_via_subscription_prefilter(
+def _list_users_via_candidate_prefilter(
     supa: Any,
     *,
     needle: str,
@@ -382,20 +538,32 @@ def _list_users_via_subscription_prefilter(
     has_phone: Optional[bool],
     has_onboarding: Optional[bool],
 ) -> dict[str, Any]:
-    statuses = _subscription_status_set(subscription_status)
-    candidate_ids = _user_ids_for_subscription_statuses(supa, statuses)
-    if not candidate_ids:
+    candidate_ids = _resolve_candidate_user_ids(
+        supa,
+        subscription_status=subscription_status,
+        has_workouts=has_workouts,
+        has_imports=has_imports,
+        has_onboarding=has_onboarding,
+    )
+    if candidate_ids is not None and not candidate_ids:
         return {"users": [], "total": 0, "limit": limit, "offset": offset}
 
     if needle:
-        search_ids = set(admin_user_search.fetch_search_candidate_ids(
-            supa,
-            needle,
-            execute_rows=_execute_rows,
-        ))
-        candidate_ids &= search_ids
+        search_ids = set(
+            admin_user_search.fetch_search_candidate_ids(
+                supa,
+                needle,
+                execute_rows=_execute_rows,
+            )
+        )
+        if candidate_ids is None:
+            candidate_ids = search_ids
+        else:
+            candidate_ids &= search_ids
         if not candidate_ids:
             return {"users": [], "total": 0, "limit": limit, "offset": offset}
+    elif candidate_ids is None:
+        return {"users": [], "total": 0, "limit": limit, "offset": offset}
 
     profiles = _profiles_for_user_ids(
         supa,
@@ -507,19 +675,15 @@ def _can_paginate_activity_in_db(
     has_phone: Optional[bool],
     has_onboarding: Optional[bool],
 ) -> bool:
-    return (
-        sort in _ACTIVITY_SORT_FIELDS
-        and not subscription_status.strip()
-        and not _uses_post_hydration_filters(
-            subscription_status=subscription_status,
-            has_instagram=has_instagram,
-            has_workouts=has_workouts,
-            has_imports=has_imports,
-            has_email=has_email,
-            has_phone=has_phone,
-            has_onboarding=has_onboarding,
-        )
-    )
+    if sort not in _ACTIVITY_SORT_FIELDS:
+        return False
+    if subscription_status.strip():
+        return False
+    if has_instagram is False:
+        return False
+    if has_email is not None or has_phone is not None:
+        return False
+    return True
 
 
 def _fetch_profiles_by_ids(
@@ -552,6 +716,9 @@ def _fetch_activity_page_via_rpc(
     offset: int,
     limit: int,
     has_instagram: Optional[bool],
+    has_workouts: Optional[bool] = None,
+    has_imports: Optional[bool] = None,
+    has_onboarding: Optional[bool] = None,
 ) -> Optional[tuple[list[str], int]]:
     rpc = getattr(supa, "rpc", None)
     if rpc is None:
@@ -568,6 +735,9 @@ def _fetch_activity_page_via_rpc(
                     "page_offset": offset,
                     "page_limit": limit,
                     "require_instagram": has_instagram,
+                    "require_workouts": has_workouts,
+                    "require_imports": has_imports,
+                    "require_onboarding": has_onboarding,
                 },
             )
         )
@@ -1075,14 +1245,16 @@ def list_users(
 
     needle = admin_user_search.normalize_admin_user_search(search)
 
-    if _can_subscription_prefilter(
+    if _can_candidate_prefilter(
+        sort=sort,
         subscription_status=subscription_status,
+        has_instagram=has_instagram,
         has_workouts=has_workouts,
         has_imports=has_imports,
         has_onboarding=has_onboarding,
     ):
         try:
-            return _list_users_via_subscription_prefilter(
+            return _list_users_via_candidate_prefilter(
                 supa,
                 needle=needle,
                 limit=limit,
@@ -1098,7 +1270,7 @@ def list_users(
                 has_onboarding=has_onboarding,
             )
         except Exception as exc:
-            logger.exception("admin users subscription prefilter failed: %s", exc)
+            logger.exception("admin users candidate prefilter failed: %s", exc)
             raise HTTPException(
                 status_code=503,
                 detail="Admin users data source temporarily unavailable. Please retry.",
@@ -1162,6 +1334,9 @@ def list_users(
             offset=offset,
             limit=limit,
             has_instagram=has_instagram,
+            has_workouts=has_workouts,
+            has_imports=has_imports,
+            has_onboarding=has_onboarding,
         )
         if rpc_page is not None:
             user_ids, total = rpc_page

@@ -21,12 +21,19 @@ import { CoachApplicationsSection } from "@/components/admin/CoachApplicationsSe
 import { CoachingPayoutsSection } from "@/components/admin/CoachingPayoutsSection";
 import { CoachingSubscribersSection } from "@/components/admin/CoachingSubscribersSection";
 import { CreatorsSection } from "@/components/admin/CreatorsSection";
+import { AdminReferralsDashboard } from "@/components/admin/AdminReferralsDashboard";
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return coachAdminApi<T>(path, init);
 }
 
-type CoachingTab = "coaches" | "applications" | "subscribers" | "creators" | "payouts";
+type CoachingTab =
+  | "coaches"
+  | "applications"
+  | "subscribers"
+  | "creators"
+  | "payouts"
+  | "referrals";
 
 function parseCoachingTab(search: string): CoachingTab {
   const tab = new URLSearchParams(search).get("tab");
@@ -34,6 +41,7 @@ function parseCoachingTab(search: string): CoachingTab {
   if (tab === "subscribers") return "subscribers";
   if (tab === "creators") return "creators";
   if (tab === "payouts") return "payouts";
+  if (tab === "referrals") return "referrals";
   return "coaches";
 }
 
@@ -42,6 +50,7 @@ function coachingTabHref(tab: CoachingTab): string {
   if (tab === "subscribers") return "/admin/coaching?tab=subscribers";
   if (tab === "creators") return "/admin/coaching?tab=creators";
   if (tab === "payouts") return "/admin/coaching?tab=payouts";
+  if (tab === "referrals") return "/admin/coaching?tab=referrals";
   return "/admin/coaching";
 }
 
@@ -334,6 +343,7 @@ export default function AdminCoachingPage() {
                 { id: "subscribers", label: "Subscribers" },
                 { id: "creators", label: "Creators" },
                 { id: "payouts", label: "Payouts" },
+                { id: "referrals", label: "Referrals" },
               ] as { id: CoachingTab; label: string }[]
             ).map((t, index) => (
               <button
@@ -372,6 +382,10 @@ export default function AdminCoachingPage() {
         ) : tab === "payouts" ? (
           <div className="mt-6">
             <CoachingPayoutsSection />
+          </div>
+        ) : tab === "referrals" ? (
+          <div className="mt-6 pb-10">
+            <AdminReferralsDashboard embedded />
           </div>
         ) : (
           <>

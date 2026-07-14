@@ -807,6 +807,7 @@ export interface CoachingReferralDashboard {
 }
 
 export const PUBLIC_REFERRAL_PAYOUT_CENTS = 2000;
+export const PUBLIC_REFERRAL_MIN_PAYOUT_CONVERSIONS = 3;
 
 export function referralPayoutCsvUrl(
   creatorEmail: string,

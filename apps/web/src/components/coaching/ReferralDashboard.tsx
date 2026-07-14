@@ -849,7 +849,9 @@ export function ReferralDashboard({
         {isPublicView ? (
           <div className="mt-4 max-w-2xl rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-text-secondary">
             <span className="font-semibold text-text-primary">Beta program.</span> Referral payouts
-            are tracked here but not sent automatically yet. Email{" "}
+            are tracked here but not sent automatically yet. At least{" "}
+            <span className="font-semibold text-text-primary">3 paid conversions</span> are required
+            for payouts. Email{" "}
             <a href="mailto:support@fitfo.app" className="font-medium text-primary hover:underline">
               support@fitfo.app
             </a>{" "}

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import PlainTextResponse
 
 from app.routers.admin_auth import require_admin_users_access
 from app.services import coaching_referral
@@ -52,6 +53,41 @@ def admin_referrals_dashboard(
         raise _http_error(exc) from exc
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.get("/export/master")
+def admin_export_master_csv(
+    creator_email: Optional[str] = Query(default=None, max_length=320),
+    coach_handle: Optional[str] = Query(default=None, max_length=64),
+    viewer_email: Optional[str] = Query(default=None, max_length=320),
+    link_id: Optional[str] = Query(default=None, max_length=64),
+    all_links: bool = Query(default=False),
+    days: Optional[int] = Query(default=None, ge=1, le=3650),
+) -> PlainTextResponse:
+    try:
+        csv_text = coaching_referral.export_admin_master_csv(
+            creator_email=creator_email,
+            coach_handle=coach_handle,
+            viewer_email=viewer_email,
+            link_id=link_id,
+            all_links=all_links,
+            since_days=days,
+        )
+    except coaching_referral.ReferralLinkError as exc:
+        raise _http_error(exc) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    slug = (creator_email or coach_handle or "all").strip().lower()
+    period = f"{days}d" if days else "lifetime"
+    return PlainTextResponse(
+        csv_text,
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="fitfo-admin-referral-master-{slug}-{period}.csv"'
+            )
+        },
+    )
 
 
 @router.get("/interactions")

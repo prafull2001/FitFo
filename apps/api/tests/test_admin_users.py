@@ -412,6 +412,36 @@ def test_list_users_creator_pass_filter_uses_prefilter(monkeypatch: Any) -> None
     assert body["users"][0]["profile"]["id"] == "user-b"
 
 
+def test_list_users_has_workouts_false_uses_prefilter(monkeypatch: Any) -> None:
+    _enable_admin(monkeypatch)
+    client = TestClient(app)
+
+    response = client.get(
+        "/admin/users?has_workouts=false",
+        headers={"X-Admin-Token": "test-admin-token"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 1
+    assert body["users"][0]["profile"]["id"] == "user-b"
+
+
+def test_list_users_subscription_and_workouts_filters_intersect(monkeypatch: Any) -> None:
+    _enable_admin(monkeypatch)
+    client = TestClient(app)
+
+    response = client.get(
+        "/admin/users?subscription_status=active&has_workouts=true",
+        headers={"X-Admin-Token": "test-admin-token"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 1
+    assert body["users"][0]["profile"]["id"] == "user-a"
+
+
 def test_list_users_default_view_uses_db_pagination(monkeypatch: Any) -> None:
     # Default sort (signed_up) with no hydration-derived filters should hit the
     # fast path: paginate in the DB and hydrate only the returned page.

@@ -2,7 +2,6 @@ import {
   Bell,
   Briefcase,
   KeyRound,
-  Link2,
   Mail,
   Network,
   PieChart,
@@ -59,14 +58,7 @@ export const ADMIN_NAV: AdminNavItem[] = [
     label: "Coaching",
     href: "/admin/coaching",
     icon: Dumbbell,
-    description: "Coaches, applications, subscribers, creators, payouts, and dashboard passwords.",
-    category: "Coaching",
-  },
-  {
-    label: "Referrals",
-    href: "/admin/referrals",
-    icon: Link2,
-    description: "All coaching referral links, clicks, conversions, and creator/coach dashboards.",
+    description: "Coaches, applications, subscribers, creators, payouts, referrals, and dashboard passwords.",
     category: "Coaching",
   },
   {

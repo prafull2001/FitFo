@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Check,
   Copy,
+  Download,
   List,
   Loader2,
   RefreshCw,
@@ -11,13 +12,20 @@ import {
 } from "lucide-react";
 
 import {
+  adminReferralMasterCsvUrl,
   fetchAdminReferralInteractions,
   fetchAdminReferralsDashboard,
   fetchAdminReferralsMaster,
   type AdminReferralPerson,
   type AdminReferralsMaster,
 } from "@/lib/adminReferralsApi";
-import type { CoachingReferralLink, ReferralInteraction } from "@/lib/coachingApi";
+import type { CoachingReferralLink, ReferralCsvPeriod, ReferralInteraction } from "@/lib/coachingApi";
+import {
+  PUBLIC_REFERRAL_MIN_PAYOUT_CONVERSIONS,
+  PUBLIC_REFERRAL_PAYOUT_CENTS,
+  referralMasterCsvUrl,
+  referralPayoutCsvUrl,
+} from "@/lib/coachingApi";
 import {
   ReferralArrDonut,
   ReferralFunnelChart,
@@ -25,6 +33,7 @@ import {
   ReferralTimelineChart,
 } from "@/components/coaching/ReferralAnalyticsCharts";
 import { ReferralBehaviorCharts } from "@/components/coaching/ReferralBehaviorCharts";
+import { ReferralCsvExportModal } from "@/components/coaching/ReferralCsvExportModal";
 
 type Scope =
   | { kind: "master" }
@@ -219,13 +228,14 @@ function PersonButton({
   );
 }
 
-export function AdminReferralsDashboard() {
+export function AdminReferralsDashboard({ embedded = false }: { embedded?: boolean } = {}) {
   const [scope, setScope] = useState<Scope>({ kind: "master" });
   const [master, setMaster] = useState<AdminReferralsMaster | null>(null);
   const [dashboard, setDashboard] = useState<AdminReferralsMaster | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [interactionsOpen, setInteractionsOpen] = useState(false);
+  const [csvModal, setCsvModal] = useState<"payout" | "master" | null>(null);
 
   const loadMaster = useCallback(async () => {
     const data = await fetchAdminReferralsMaster();
@@ -337,8 +347,50 @@ export function AdminReferralsDashboard() {
 
   const refresh = () => void loadScope(scope);
 
+  const exportScopeParams = useMemo(() => {
+    const q = new URLSearchParams();
+    if (scope.kind === "master") {
+      q.set("all_links", "true");
+    } else if (scope.kind === "creator") {
+      q.set("creator_email", scope.email);
+    } else if (scope.kind === "coach_viewer") {
+      q.set("coach_handle", scope.handle);
+      q.set("viewer_email", scope.viewerEmail);
+    } else {
+      q.set("coach_handle", scope.handle);
+    }
+    return q;
+  }, [scope]);
+
+  const payoutCreatorEmail =
+    scope.kind === "creator" ? scope.email : null;
+
+  const publicPayoutCount = totals?.payments ?? 0;
+  const publicPayoutEligible =
+    payoutCreatorEmail !== null &&
+    publicPayoutCount >= PUBLIC_REFERRAL_MIN_PAYOUT_CONVERSIONS;
+
+  const downloadCsv = (kind: "payout" | "master", period: ReferralCsvPeriod) => {
+    let url = "";
+    if (kind === "payout") {
+      if (!payoutCreatorEmail) return;
+      url = referralPayoutCsvUrl(payoutCreatorEmail, { days: period });
+    } else if (scope.kind === "creator") {
+      url = adminReferralMasterCsvUrl(exportScopeParams, period);
+    } else if (scope.kind === "coach_viewer") {
+      url = referralMasterCsvUrl({
+        coachHandle: scope.handle,
+        viewerEmail: scope.viewerEmail,
+        days: period,
+      });
+    } else {
+      url = adminReferralMasterCsvUrl(exportScopeParams, period);
+    }
+    window.location.assign(url);
+  };
+
   return (
-    <div className="mt-8 grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
+    <div className={embedded ? "grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)]" : "mt-8 grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)]"}>
       <aside className="space-y-4 lg:sticky lg:top-6 lg:self-start">
         <div className="rounded-2xl border border-border-soft bg-surface p-4">
           <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-text-muted">
@@ -371,7 +423,11 @@ export function AdminReferralsDashboard() {
                     title={person.creator_name || person.creator_email || "Anonymous"}
                     sub={
                       hasEmail
-                        ? `${person.link_count} links · ${person.clicks} clicks · ${person.payments} paid`
+                        ? `${person.link_count} links · ${person.clicks} clicks · ${person.payments} paid${
+                            person.payments >= PUBLIC_REFERRAL_MIN_PAYOUT_CONVERSIONS
+                              ? " · payout eligible"
+                              : ""
+                          }`
                         : "No email on file — cannot open dashboard"
                     }
                     onClick={() => {
@@ -462,6 +518,8 @@ export function AdminReferralsDashboard() {
               >
                 /coaching/referrals <ExternalLink size={12} />
               </a>
+              . Public creators earn ${PUBLIC_REFERRAL_PAYOUT_CENTS / 100} per paid conversion
+              during beta; coaches earn ~70% ARR on their own links.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -482,8 +540,56 @@ export function AdminReferralsDashboard() {
               <List size={14} />
               View clicks
             </button>
+            {payoutCreatorEmail ? (
+              <button
+                type="button"
+                onClick={() => setCsvModal("payout")}
+                className="inline-flex h-10 items-center gap-2 rounded-xl border border-border-soft px-4 text-sm font-semibold text-text-primary hover:border-primary/40"
+              >
+                <Download size={14} />
+                Export payout CSV
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => setCsvModal("master")}
+              className="inline-flex h-10 items-center gap-2 rounded-xl border border-border-soft px-4 text-sm font-semibold text-text-primary hover:border-primary/40"
+            >
+              <Download size={14} />
+              Export master CSV
+            </button>
           </div>
         </div>
+
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-text-secondary">
+          <span className="font-semibold text-text-primary">Public referral beta.</span> Creators on
+          the public page earn ${PUBLIC_REFERRAL_PAYOUT_CENTS / 100} per paid conversion. At least{" "}
+          <span className="font-semibold text-text-primary">
+            {PUBLIC_REFERRAL_MIN_PAYOUT_CONVERSIONS} paid conversions
+          </span>{" "}
+          are required before FitFo issues a payout; they must email{" "}
+          <a href="mailto:support@fitfo.app" className="font-medium text-primary hover:underline">
+            support@fitfo.app
+          </a>{" "}
+          to enroll and submit a payout CSV. Coach-owned links use the ~70% ARR share model instead.
+        </div>
+
+        {payoutCreatorEmail ? (
+          <div
+            className={`rounded-xl border px-4 py-3 text-sm ${
+              publicPayoutEligible
+                ? "border-primary/30 bg-primary/10 text-text-primary"
+                : "border-border-soft bg-surface-muted text-text-secondary"
+            }`}
+          >
+            <span className="font-semibold">{scope.label}</span> has{" "}
+            <span className="font-semibold tabular-nums">{publicPayoutCount}</span> paid conversion
+            {publicPayoutCount === 1 ? "" : "s"}
+            {publicPayoutEligible
+              ? ` — eligible for payout (${formatMoney(publicPayoutCount * PUBLIC_REFERRAL_PAYOUT_CENTS)} at $${PUBLIC_REFERRAL_PAYOUT_CENTS / 100}/conversion).`
+              : ` — needs ${PUBLIC_REFERRAL_MIN_PAYOUT_CONVERSIONS - publicPayoutCount} more before payout eligibility.`}
+          </div>
+        ) : null}
 
         {error ? <p className="text-sm text-red-400">{error}</p> : null}
 
@@ -634,6 +740,15 @@ export function AdminReferralsDashboard() {
         onClose={() => setInteractionsOpen(false)}
         title={scopeTitle}
         params={interactionParams}
+      />
+
+      <ReferralCsvExportModal
+        open={csvModal !== null}
+        title={csvModal === "payout" ? "Export payout CSV" : "Export master CSV"}
+        onClose={() => setCsvModal(null)}
+        onSelect={(period) => {
+          if (csvModal) downloadCsv(csvModal, period);
+        }}
       />
     </div>
   );
