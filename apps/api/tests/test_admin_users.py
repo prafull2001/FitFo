@@ -14,6 +14,15 @@ class _FakeResult:
         self.count = count
 
 
+class _FakeNot:
+    def __init__(self, query: "_FakeQuery") -> None:
+        self._query = query
+
+    def is_(self, column: str, value: Any) -> "_FakeQuery":
+        self._query._raw_filters.append((column, "not.is", value))
+        return self._query
+
+
 class _FakeQuery:
     def __init__(self, rows: list[dict[str, Any]]) -> None:
         self._rows = rows
@@ -27,6 +36,10 @@ class _FakeQuery:
         self._limit: Optional[int] = None
         self._range: Optional[tuple[int, int]] = None
         self._count_requested = False
+
+    @property
+    def not_(self) -> _FakeNot:
+        return _FakeNot(self)
 
     def select(self, *_args: Any, **kwargs: Any) -> "_FakeQuery":
         if kwargs.get("count"):
@@ -382,6 +395,21 @@ def test_list_users_supports_search_sort_and_filters(monkeypatch: Any) -> None:
     assert active.status_code == 200
     assert active.json()["total"] == 1
     assert active.json()["users"][0]["profile"]["id"] == "user-a"
+
+
+def test_list_users_creator_pass_filter_uses_prefilter(monkeypatch: Any) -> None:
+    _enable_admin(monkeypatch)
+    client = TestClient(app)
+
+    response = client.get(
+        "/admin/users?subscription_status=creator_pass",
+        headers={"X-Admin-Token": "test-admin-token"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 1
+    assert body["users"][0]["profile"]["id"] == "user-b"
 
 
 def test_list_users_default_view_uses_db_pagination(monkeypatch: Any) -> None:

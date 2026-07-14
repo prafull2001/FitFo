@@ -222,14 +222,252 @@ def _uses_post_hydration_filters(
     has_onboarding: Optional[bool],
 ) -> bool:
     return bool(
-        subscription_status.strip()
-        or has_workouts is not None
+        has_workouts is not None
         or has_imports is not None
-        or has_email is not None
-        or has_phone is not None
         or has_onboarding is not None
         or has_instagram is False
+        or (has_email is not None and not subscription_status.strip())
+        or (has_phone is not None and not subscription_status.strip())
     )
+
+
+def _subscription_status_set(subscription_status: str) -> set[str]:
+    return {
+        part.strip().lower()
+        for part in subscription_status.split(",")
+        if part.strip()
+    }
+
+
+def _user_ids_for_subscription_statuses(supa: Any, statuses: set[str]) -> set[str]:
+    """Resolve user IDs matching any selected subscription bucket without full hydration."""
+    matched: set[str] = set()
+
+    if "creator_pass" in statuses:
+        rows = _execute_rows(
+            supa.table("profiles")
+            .select("id")
+            .not_.is_("creator_pass_redeemed_at", "null")
+        )
+        matched.update(str(row["id"]) for row in rows if row.get("id"))
+
+    if "free_access" in statuses:
+        rows = _execute_rows(
+            supa.table("profiles")
+            .select("id")
+            .not_.is_("free_access_started_at", "null")
+        )
+        matched.update(str(row["id"]) for row in rows if row.get("id"))
+
+    db_statuses = sorted(
+        status
+        for status in statuses
+        if status not in {"creator_pass", "free_access", "unknown"}
+    )
+    if db_statuses:
+        sub_rows = _execute_rows(
+            supa.table("subscription_state")
+            .select("user_id, status")
+            .in_("status", db_statuses)
+        )
+        matched.update(str(row["user_id"]) for row in sub_rows if row.get("user_id"))
+
+        rc_rows = _execute_rows(
+            supa.table("revenuecat_users")
+            .select("supabase_user_id, subscription_status")
+            .in_("subscription_status", db_statuses)
+        )
+        matched.update(
+            str(row["supabase_user_id"])
+            for row in rc_rows
+            if row.get("supabase_user_id")
+        )
+
+    if "unknown" in statuses:
+        known: set[str] = set()
+        known.update(
+            str(row["id"])
+            for row in _execute_rows(
+                supa.table("profiles")
+                .select("id")
+                .not_.is_("creator_pass_redeemed_at", "null")
+            )
+            if row.get("id")
+        )
+        known.update(
+            str(row["id"])
+            for row in _execute_rows(
+                supa.table("profiles")
+                .select("id")
+                .not_.is_("free_access_started_at", "null")
+            )
+            if row.get("id")
+        )
+        for table, id_col in (
+            ("subscription_state", "user_id"),
+            ("revenuecat_users", "supabase_user_id"),
+        ):
+            known.update(
+                str(row[id_col])
+                for row in _execute_rows(supa.table(table).select(id_col))
+                if row.get(id_col)
+            )
+        all_rows = _execute_rows(supa.table("profiles").select("id"))
+        matched.update(
+            str(row["id"]) for row in all_rows if row.get("id") and str(row["id"]) not in known
+        )
+
+    return matched
+
+
+def _profiles_for_user_ids(
+    supa: Any,
+    user_ids: set[str],
+    *,
+    needle: str,
+    has_instagram: Optional[bool],
+    has_email: Optional[bool],
+    has_phone: Optional[bool],
+) -> list[dict[str, Any]]:
+    if not user_ids:
+        return []
+
+    profiles: list[dict[str, Any]] = []
+    id_list = list(user_ids)
+    for chunk_start in range(0, len(id_list), _RELATED_IN_CHUNK_SIZE):
+        chunk = id_list[chunk_start : chunk_start + _RELATED_IN_CHUNK_SIZE]
+        query = supa.table("profiles").select(PROFILE_SELECT).in_("id", chunk)
+        query = _apply_profile_search(query, needle)
+        query = _apply_has_instagram(query, has_instagram)
+        profiles.extend(_execute_rows(query))
+
+    if has_email is not None:
+        profiles = [
+            profile
+            for profile in profiles
+            if _profile_has_real_email(profile) is has_email
+        ]
+    if has_phone is not None:
+        profiles = [
+            profile
+            for profile in profiles
+            if _profile_has_phone(profile) is has_phone
+        ]
+    return profiles
+
+
+def _can_subscription_prefilter(
+    *,
+    subscription_status: str,
+    has_workouts: Optional[bool],
+    has_imports: Optional[bool],
+    has_onboarding: Optional[bool],
+) -> bool:
+    return bool(subscription_status.strip()) and has_workouts is None and has_imports is None and has_onboarding is None
+
+
+def _list_users_via_subscription_prefilter(
+    supa: Any,
+    *,
+    needle: str,
+    limit: int,
+    offset: int,
+    sort: SortField,
+    direction: SortDirection,
+    subscription_status: str,
+    has_instagram: Optional[bool],
+    has_workouts: Optional[bool],
+    has_imports: Optional[bool],
+    has_email: Optional[bool],
+    has_phone: Optional[bool],
+    has_onboarding: Optional[bool],
+) -> dict[str, Any]:
+    statuses = _subscription_status_set(subscription_status)
+    candidate_ids = _user_ids_for_subscription_statuses(supa, statuses)
+    if not candidate_ids:
+        return {"users": [], "total": 0, "limit": limit, "offset": offset}
+
+    if needle:
+        search_ids = set(admin_user_search.fetch_search_candidate_ids(
+            supa,
+            needle,
+            execute_rows=_execute_rows,
+        ))
+        candidate_ids &= search_ids
+        if not candidate_ids:
+            return {"users": [], "total": 0, "limit": limit, "offset": offset}
+
+    profiles = _profiles_for_user_ids(
+        supa,
+        candidate_ids,
+        needle="" if needle else needle,
+        has_instagram=has_instagram,
+        has_email=has_email,
+        has_phone=has_phone,
+    )
+
+    if sort in _ACTIVITY_SORT_FIELDS:
+        users = _hydrate_users(supa, profiles)
+        users = _apply_filters(
+            users,
+            subscription_status="",
+            has_instagram=has_instagram,
+            has_workouts=has_workouts,
+            has_imports=has_imports,
+            has_email=has_email,
+            has_phone=has_phone,
+            has_onboarding=has_onboarding,
+        )
+        users.sort(
+            key=lambda user: _sort_value(user, sort),
+            reverse=direction == "desc",
+        )
+        total = len(users)
+        page_users = users[offset : offset + limit]
+        return {
+            "users": page_users,
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+        }
+
+    if needle:
+        alias_map = admin_user_search.fetch_alias_map_for_profiles(
+            supa,
+            [str(profile["id"]) for profile in profiles if profile.get("id")],
+            execute_rows=_execute_rows,
+        )
+        profiles = admin_user_search.sort_profiles_by_relevance(
+            profiles,
+            needle=needle,
+            alias_map=alias_map,
+        )
+    else:
+        sort_column = _PROFILE_SORT_COLUMNS.get(sort, "created_at")
+        profiles.sort(
+            key=lambda profile: profile.get(sort_column) or "",
+            reverse=direction == "desc",
+        )
+
+    total = len(profiles)
+    page_profiles = profiles[offset : offset + limit]
+    users = _hydrate_users(supa, page_profiles)
+    users = _apply_filters(
+        users,
+        subscription_status=subscription_status,
+        has_instagram=has_instagram,
+        has_workouts=has_workouts,
+        has_imports=has_imports,
+        has_email=has_email,
+        has_phone=has_phone,
+        has_onboarding=has_onboarding,
+    )
+    return {
+        "users": users,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    }
 
 
 def _can_paginate_in_db(
@@ -245,6 +483,7 @@ def _can_paginate_in_db(
 ) -> bool:
     return (
         sort in _PROFILE_SORT_COLUMNS
+        and not subscription_status.strip()
         and not _uses_post_hydration_filters(
             subscription_status=subscription_status,
             has_instagram=has_instagram,
@@ -270,6 +509,7 @@ def _can_paginate_activity_in_db(
 ) -> bool:
     return (
         sort in _ACTIVITY_SORT_FIELDS
+        and not subscription_status.strip()
         and not _uses_post_hydration_filters(
             subscription_status=subscription_status,
             has_instagram=has_instagram,
@@ -834,6 +1074,35 @@ def list_users(
     supa = get_supabase()
 
     needle = admin_user_search.normalize_admin_user_search(search)
+
+    if _can_subscription_prefilter(
+        subscription_status=subscription_status,
+        has_workouts=has_workouts,
+        has_imports=has_imports,
+        has_onboarding=has_onboarding,
+    ):
+        try:
+            return _list_users_via_subscription_prefilter(
+                supa,
+                needle=needle,
+                limit=limit,
+                offset=offset,
+                sort=sort,
+                direction=direction,
+                subscription_status=subscription_status,
+                has_instagram=has_instagram,
+                has_workouts=has_workouts,
+                has_imports=has_imports,
+                has_email=has_email,
+                has_phone=has_phone,
+                has_onboarding=has_onboarding,
+            )
+        except Exception as exc:
+            logger.exception("admin users subscription prefilter failed: %s", exc)
+            raise HTTPException(
+                status_code=503,
+                detail="Admin users data source temporarily unavailable. Please retry.",
+            ) from exc
 
     # Search uses the token-aware relevance path so multi-word queries
     # (e.g. "Nathan Encinias") work and results rank best-match first.

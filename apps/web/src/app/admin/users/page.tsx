@@ -555,6 +555,8 @@ export default function AdminUsersPage() {
   const fetchUsers = useCallback(async () => {
     setLoading(true);
     setError(null);
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 90_000);
     try {
       const params = new URLSearchParams({
         limit: String(PAGE_SIZE),
@@ -567,6 +569,7 @@ export default function AdminUsersPage() {
 
       const res = await fetch(`${ADMIN_USERS_API}?${params}`, {
         cache: "no-store",
+        signal: controller.signal,
       });
       if (res.status === 401) {
         setNeedsLogin(true);
@@ -582,10 +585,15 @@ export default function AdminUsersPage() {
       setTotal(data.total);
       setNeedsLogin(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (err instanceof Error && err.name === "AbortError") {
+        setError("Request timed out. Try fewer filters or search by email/name.");
+      } else {
+        setError(err instanceof Error ? err.message : String(err));
+      }
       setUsers([]);
       setTotal(0);
     } finally {
+      window.clearTimeout(timeout);
       setLoading(false);
     }
   }, [debouncedSearch, direction, listFilters, page, sort]);
@@ -725,7 +733,10 @@ export default function AdminUsersPage() {
           {listFiltersActive(listFilters) ? (
             <button
               type="button"
-              onClick={() => setListFilters(DEFAULT_LIST_FILTERS)}
+              onClick={() => {
+                setPage(0);
+                setListFilters(DEFAULT_LIST_FILTERS);
+              }}
               className="rounded-full border border-border-soft px-3 py-1.5 text-sm text-text-muted transition hover:text-text-primary"
             >
               Clear filters
@@ -745,14 +756,15 @@ export default function AdminUsersPage() {
                   <FilterChip
                     key={option.id}
                     active={active}
-                    onClick={() =>
+                    onClick={() => {
+                      setPage(0);
                       setListFilters((current) => ({
                         ...current,
                         subscriptions: active
                           ? current.subscriptions.filter((status) => status !== option.id)
                           : [...current.subscriptions, option.id],
-                      }))
-                    }
+                      }));
+                    }}
                     label={option.label}
                   />
                 );
@@ -770,12 +782,13 @@ export default function AdminUsersPage() {
                   key={option.key}
                   label={option.label}
                   value={listFilters[option.key]}
-                  onChange={(value) =>
+                  onChange={(value) => {
+                    setPage(0);
                     setListFilters((current) => ({
                       ...current,
                       [option.key]: value,
-                    }))
-                  }
+                    }));
+                  }}
                 />
               ))}
             </div>
