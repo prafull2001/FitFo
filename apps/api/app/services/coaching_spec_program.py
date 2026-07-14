@@ -545,8 +545,9 @@ _PREFERRED_RAW: Dict[str, tuple[str, ...]] = {
             "Neutral-Grip Flat DB Press", "Push-Up",
         ),
         "CHEST_PRESS_DECLINE_DIP": (
-            "Machine Decline Press", "Decline DB Press", "Decline Barbell Bench Press",
-            "Chest Dip", "Assisted Chest Dip", "Weighted Chest Dip", "High-to-Low Cable Press",
+            # Decline presses are never programmed — dips / high-to-low cable only.
+            "Chest Dip", "Assisted Chest Dip", "Weighted Chest Dip",
+            "High-to-Low Cable Press",
         ),
         "CHEST_FLY": (
             "Cable Chest Fly", "Pec Deck Fly", "Machine Chest Fly", "Incline Cable Fly",
@@ -700,6 +701,12 @@ def _is_preferred(exercise: Mapping[str, Any]) -> bool:
     return bool(preferred) and str(exercise.get("exercise_name") or "").lower() in preferred
 
 
+def _is_decline_press(exercise: Mapping[str, Any]) -> bool:
+    """Any decline press variation — never programmed (dips/flies are fine)."""
+    name = str(exercise.get("exercise_name") or "").lower()
+    return "decline" in name and "press" in name
+
+
 def _prioritize_pool(pool: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Restrict a family pool to proven staples (FitFo rules 7 & 8).
 
@@ -709,6 +716,10 @@ def _prioritize_pool(pool: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     them survive the client's equipment/injury/avoid filters; the long tail is
     an emergency fallback for constrained clients, never programmed "variety".
     """
+    if not pool:
+        return pool
+    # Hard ban: decline presses never enter a client's program.
+    pool = [e for e in pool if not _is_decline_press(e)]
     if not pool:
         return pool
     non_niche = [e for e in pool if str(e.get("exercise_name") or "").lower()

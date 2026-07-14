@@ -271,6 +271,23 @@ class ExercisePickingTests(unittest.TestCase):
         for ex in _week_exercises(payload):
             self.assertNotIn(ex["name"].lower(), heavy_hinges)
 
+    def test_never_programs_decline_press(self):
+        for days in (2, 3, 4, 5, 6):
+            payload, _ = eng.build_spec_program(_snapshot(days=days), through_week=2)
+            for ex in _week_exercises(payload, 0) + _week_exercises(payload, 1):
+                name = ex["name"].lower()
+                if "decline" in name and "press" in name:
+                    self.fail(f"decline press programmed on {days}-day plan: {ex['name']}")
+        self.assertTrue(eng._is_decline_press({
+            "exercise_name": "Decline DB Press", "equipment": "Dumbbells + decline bench",
+        }))
+        self.assertFalse(eng._is_decline_press({
+            "exercise_name": "Chest Dip", "equipment": "Dip station",
+        }))
+        self.assertFalse(eng._is_decline_press({
+            "exercise_name": "Decline Sit-Up", "equipment": "Decline bench",
+        }))
+
     def test_rotation_accessories_change_mains_hold(self):
         snap = _snapshot(days=4)
         p1, _ = eng.build_spec_program(snap, through_week=1)
