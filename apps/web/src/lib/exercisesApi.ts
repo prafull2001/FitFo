@@ -86,3 +86,77 @@ export function searchExerciseCatalog(
   }
   return [...starts, ...includes].slice(0, limit);
 }
+
+const _EQUIP_EXPAND: Record<string, string> = {
+  db: "dumbbell",
+  bb: "barbell",
+  kb: "kettlebell",
+};
+
+const _ANGLE_HINTS = new Set([
+  "incline",
+  "decline",
+  "flat",
+  "seated",
+  "standing",
+  "low",
+  "high",
+]);
+
+function _tokens(value: string): string[] {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((t) => _EQUIP_EXPAND[t] || t);
+}
+
+/**
+ * Best catalog match for a free-text program row, folding notes (e.g. "Low incline")
+ * into the name so "DB Press" + incline cue → Incline Dumbbell Press.
+ */
+export function matchCatalogExercise(
+  catalog: CatalogExercise[],
+  name: string,
+  notes?: string | null,
+): CatalogExercise | null {
+  const nameToks = _tokens(name);
+  if (!nameToks.length || !catalog.length) return null;
+  const noteToks = _tokens(notes || "");
+  const angleFromNotes = noteToks.filter((t) => _ANGLE_HINTS.has(t));
+  const query = [...angleFromNotes, ...nameToks];
+  const qSet = new Set(query);
+
+    let best: CatalogExercise | null = null;
+  let bestScore = 0;
+  for (const ex of catalog) {
+    const cand = _tokens(ex.name);
+    if (!cand.length) continue;
+    const cSet = new Set(cand);
+    const overlap = [...qSet].filter((t) => cSet.has(t)).length;
+    if (!overlap) continue;
+    const union = new Set([...qSet, ...cSet]).size;
+    const jaccard = overlap / union;
+    // Prefer candidates that keep incline/decline/flat agreement with notes.
+    let bonus = 0;
+    if (angleFromNotes.includes("incline") && cSet.has("incline")) bonus += 0.35;
+    if (angleFromNotes.includes("decline") && cSet.has("decline")) bonus += 0.35;
+    if (angleFromNotes.includes("flat") && (cSet.has("flat") || (!cSet.has("incline") && !cSet.has("decline")))) {
+      bonus += 0.3;
+    }
+    // Penalize angle mismatches (e.g. flat notes → incline catalog name).
+    if (angleFromNotes.includes("flat") && (cSet.has("incline") || cSet.has("decline"))) bonus -= 0.5;
+    if (angleFromNotes.includes("incline") && cSet.has("decline")) bonus -= 0.4;
+    if (angleFromNotes.includes("decline") && cSet.has("incline")) bonus -= 0.4;
+    if (nameToks.includes("dumbbell") && cSet.has("dumbbell")) bonus += 0.1;
+    if (nameToks.includes("press") && cSet.has("press")) bonus += 0.05;
+    const score = jaccard + bonus;
+    if (score > bestScore) {
+      bestScore = score;
+      best = ex;
+    }
+  }
+  return bestScore >= 0.45 ? best : null;
+}

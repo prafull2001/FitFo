@@ -53,6 +53,7 @@ import {
 } from "@/lib/coachingApi";
 import { ExerciseCombobox } from "./ExerciseCombobox";
 import { cueForCatalogExercise } from "@/lib/exerciseCues";
+import { loadExerciseCatalog, matchCatalogExercise } from "@/lib/exercisesApi";
 import {
   AiProgramEditBox,
   ClientContextPanel,
@@ -147,6 +148,49 @@ function draftToWeeks(d: Draft): ProgramWeek[] {
         })),
     })),
   }));
+}
+
+/** Relink free-text rows (e.g. "DB Press" + "Low incline") to catalog names/media. */
+async function linkDraftExercisesToCatalog(draft: Draft): Promise<Draft> {
+  try {
+    const catalog = await loadExerciseCatalog();
+    if (!catalog.length) return draft;
+    return {
+      ...draft,
+      weeks: draft.weeks.map((week) => ({
+        ...week,
+        workouts: week.workouts.map((day) => ({
+          ...day,
+          exercises: day.exercises.map((ex) => {
+            if (!ex.name.trim()) return ex;
+            const found = matchCatalogExercise(catalog, ex.name, ex.notes);
+            if (!found) return ex;
+            if (ex.exerciseId === found.id) {
+              return {
+                ...ex,
+                name: found.name,
+                posterUrl: ex.posterUrl ?? found.poster_url ?? undefined,
+              };
+            }
+            const notesHint = /incline|decline|\bflat\b/i.test(ex.notes || "");
+            const nameLacksAngle = !/incline|decline/i.test(ex.name);
+            // Relink unlinked rows, or rows whose notes carry angle cues the title lost.
+            if (!ex.exerciseId || (notesHint && nameLacksAngle)) {
+              return {
+                ...ex,
+                name: found.name,
+                exerciseId: found.id,
+                posterUrl: found.poster_url ?? undefined,
+              };
+            }
+            return ex;
+          }),
+        })),
+      })),
+    };
+  } catch {
+    return draft;
+  }
 }
 
 function countTotals(d: Draft) {
@@ -650,12 +694,13 @@ export function ProgramsPanel({
       setShowScratch(false);
       setProgramTarget("client");
       setSelectedClientId(detail.client_id);
-      setDraft({
+      const linked = await linkDraftExercisesToCatalog({
         id: detail.program.id,
         name: detail.program.name,
         description: detail.program.description ?? "",
         weeks: programToWeeks({ weeks: detail.program.weeks }),
       });
+      setDraft(linked);
       setGenWarnings([]);
       setActiveWeek(0);
       setStep("build");

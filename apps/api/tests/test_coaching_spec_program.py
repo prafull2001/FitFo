@@ -419,10 +419,37 @@ class OutputRulesTests(unittest.TestCase):
         self.assertEqual(eng.display_title("Barbell Romanian Deadlift"), "Barbell Romanian Deadlift")
         self.assertEqual(eng.display_title("Reverse Pec Deck"), "Reverse Pec Deck")
 
+    def test_low_incline_db_press_maps_to_catalog_name(self):
+        entry = eng._resolve_catalog_entry("Low-Incline DB Press")
+        self.assertIsNotNone(entry)
+        self.assertEqual(entry.id, "incline_db_press")
+        self.assertEqual(entry.name, "Incline Dumbbell Press")
+
+    def test_generated_incline_press_uses_catalog_label(self):
+        payload, _ = eng.build_spec_program(_snapshot(days=4))
+        incline_rows = [
+            ex for ex in _week_exercises(payload)
+            if "incline" in (ex.get("name") or "").lower() and "press" in (ex.get("name") or "").lower()
+        ]
+        # When the catalog resolves, prefer the shared app label over "DB Press".
+        for ex in incline_rows:
+            if ex.get("exercise_id") == "incline_db_press":
+                self.assertEqual(ex["name"], "Incline Dumbbell Press")
+                return
+        # Not every seed hits incline_db_press; resolving the raw title is enough.
+        self.assertEqual(
+            eng._resolve_catalog_entry("Incline DB Press").name,
+            "Incline Dumbbell Press",
+        )
+
     def test_generated_names_carry_no_modifier_tokens(self):
         for days in (3, 4, 6):
             payload, _ = eng.build_spec_program(_snapshot(days=days))
             for ex in _week_exercises(payload):
+                # Catalog-linked rows use the shared DB label (may include
+                # "Incline" / "Single-Arm"). Unresolved free-text rows stay stripped.
+                if ex.get("exercise_id"):
+                    continue
                 name = ex["name"].lower()
                 for token in ("wide-grip", "close-grip", "low-incline", "lean-away",
                               "single-arm", "cross-body", "elbow tucked", "behind-the-back"):
@@ -454,15 +481,45 @@ class OutputRulesTests(unittest.TestCase):
         for wo in _week1_workouts(payload):
             for j, ex in enumerate(wo["exercises"]):
                 note = ex["notes"]
-                self.assertTrue(note.endswith("to failure."), note)
+                self.assertIn("to failure.", note)
                 self.assertIn("Target:", note, note)
-                verb = note.rsplit(" to failure.", 1)[0].rsplit(". ", 1)[-1].split()[-1]
+                before_failure = note.split(" to failure.", 1)[0]
+                verb = before_failure.rsplit(". ", 1)[-1].split()[-1]
                 self.assertIn(verb, verbs, note)
                 seen_verbs.add(verb)
                 if j > 0:  # first row may carry the week banner
-                    self.assertLess(len(note), 140, note)
+                    # Bodyweight rows append a short load-progression cue.
+                    limit = 220 if "Do weighted if too easy" in note else 140
+                    self.assertLess(len(note), limit, note)
         # "Change it up": the week uses several distinct failure verbs.
         self.assertGreaterEqual(len(seen_verbs), 4, seen_verbs)
+
+    def test_bodyweight_notes_include_weighted_progression(self):
+        note = eng._note_for(
+            {
+                "exercise_name": "Push-Up",
+                "equipment": "Bodyweight",
+                "loading_type": "bodyweight",
+                "exercise_family": "CHEST_PRESS_FLAT",
+                "primary_target": "chest",
+            },
+            "Push-Up",
+        )
+        self.assertIn("to failure.", note)
+        self.assertIn("Do weighted if too easy", note)
+        self.assertIn("Increase weight at end of the rep range", note)
+
+        loaded = eng._note_for(
+            {
+                "exercise_name": "Barbell Bench Press",
+                "equipment": "Barbell + flat bench",
+                "loading_type": "barbell",
+                "exercise_family": "CHEST_PRESS_FLAT",
+                "primary_target": "chest",
+            },
+            "Barbell Bench Press",
+        )
+        self.assertNotIn("Do weighted if too easy", loaded)
 
 
 class ValidationTests(unittest.TestCase):

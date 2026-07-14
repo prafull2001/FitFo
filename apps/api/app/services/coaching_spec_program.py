@@ -1474,8 +1474,17 @@ def _rest_for(role: str) -> int:
     return _ISOLATION_REST_SEC
 
 
+_BODYWEIGHT_PROGRESSION_NOTE = (
+    "Do weighted if too easy. Increase weight at end of the rep range."
+)
+
+
 def _note_for(exercise: Mapping[str, Any], title: str, week_note: str = "") -> str:
-    """App-friendly note: Variation. Target: region. Cue. <Verb> to failure."""
+    """App-friendly note: Variation. Target: region. Cue. <Verb> to failure.
+
+    Bodyweight / band movements also get a short load-progression cue so clients
+    know to add weight once the prescribed range feels easy.
+    """
     variation = _variation_note(exercise, title)
     target = _target_for(exercise)
     cue = _form_cue(exercise)
@@ -1487,6 +1496,7 @@ def _note_for(exercise: Mapping[str, Any], title: str, week_note: str = "") -> s
             f"Target: {target}." if target else "",
             f"{cue}.",
             f"{verb} to failure.",
+            _BODYWEIGHT_PROGRESSION_NOTE if _is_unloadable(exercise) else "",
         ) if p
     ]
     return " ".join(parts)
@@ -1494,11 +1504,51 @@ def _note_for(exercise: Mapping[str, Any], title: str, week_note: str = "") -> s
 
 def _resolve_exercise_id(name: str) -> Optional[str]:
     """Best-effort match to the app's exercise library so media attaches."""
+    entry = _resolve_catalog_entry(name)
+    return entry.id if entry else None
+
+
+def _catalog_query_candidates(full_name: str) -> list[str]:
+    """Queries that recover variation cues stripped into notes (e.g. Low-Incline DB Press)."""
+    raw = str(full_name or "").strip()
+    if not raw:
+        return []
+    title, stripped = _title_and_stripped(raw)
+    candidates = [raw]
+    if stripped:
+        mod = " ".join(_humanize(token) for token in stripped if _humanize(token))
+        if mod and title:
+            candidates.append(f"{mod} {title}".strip())
+    if title and title not in candidates:
+        candidates.append(title)
+    return list(dict.fromkeys(c for c in candidates if c.strip()))
+
+
+def _resolve_catalog_entry(full_name: str) -> Optional[cat.ExerciseEntry]:
+    """Match a spec exercise name to the shared catalog; prefer canonical display names."""
+    for query in _catalog_query_candidates(full_name):
+        try:
+            match = cat.match_exercise(query, threshold=0.75)
+        except Exception:  # noqa: BLE001
+            match = None
+        if match is not None:
+            return match.entry
+
+    # DB-backed resolver (≈200 exercises) when the static catalog misses.
     try:
-        match = cat.match_exercise(name, threshold=0.75)
-    except Exception:  # noqa: BLE001 - resolution must never break generation
+        from app.services.exercise_resolver import get_resolver
+
+        resolver = get_resolver()
+        for query in _catalog_query_candidates(full_name):
+            resolved = resolver.resolve_exercise(query, source="spec_program")
+            if resolved is None or resolved.is_fallback:
+                continue
+            entry = cat.get_by_id(resolved.exercise_id)
+            if entry is not None:
+                return entry
+    except Exception:  # noqa: BLE001
         return None
-    return match.entry.id if match else None
+    return None
 
 
 # ── Incline chest guarantee (FitFo rule 1) ───────────────────────────────────
@@ -1792,14 +1842,18 @@ def _build_week(
         ex_rows: List[Dict[str, Any]] = []
         day_muscles: set[str] = set()
         for j, (slot, picked) in enumerate(ordered):
-            title = display_title(picked["exercise_name"])
+            full_name = str(picked.get("exercise_name") or "")
+            entry = _resolve_catalog_entry(full_name)
+            # Prefer the shared catalog label (media + client app) over the stripped
+            # display title — e.g. "Low-Incline DB Press" → "Incline Dumbbell Press".
+            title = entry.name if entry is not None else display_title(full_name)
             role = _role_for(slot, picked)
             note = _note_for(picked, title, week_note if j == 0 else "")
             if j == 0 and notes:
                 note = f"{notes[0]} {note}".strip()
             ex_rows.append({
                 "name": title,
-                "exercise_id": _resolve_exercise_id(picked["exercise_name"]),
+                "exercise_id": entry.id if entry is not None else None,
                 "sets": str(WORKING_SETS),
                 "reps": _reps_for(slot, picked["exercise_family"]),
                 "rest_sec": _rest_for(role),
