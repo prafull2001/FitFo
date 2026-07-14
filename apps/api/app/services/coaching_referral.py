@@ -1517,3 +1517,279 @@ def list_referral_interactions(
         "interactions": [_interaction_line_fields(row) for row in trimmed],
         "total": len(trimmed),
     }
+
+
+def list_all_referral_links(*, limit: int = 1000) -> List[Dict[str, Any]]:
+    """Admin: every coaching referral link in the system."""
+    supa = get_coaching_supabase()
+    rows = (
+        supa.table("coaching_referral_links")
+        .select(
+            "id, code, label, creator_name, creator_email, coach_id, coach_handle, created_at"
+        )
+        .order("created_at", desc=True)
+        .limit(max(1, min(limit, 2000)))
+        .execute()
+        .data
+        or []
+    )
+    stats = _stats_for_links(rows)
+    return [_link_payload(row, stats=stats.get(str(row["id"]))) for row in rows]
+
+
+def _interactions_for_link_ids(
+    link_ids: List[str],
+    link_labels: Mapping[str, Optional[str]],
+    *,
+    limit: int,
+) -> Dict[str, Any]:
+    if not link_ids:
+        return {"interactions": [], "total": 0}
+
+    supa = get_coaching_supabase()
+    merged: List[Dict[str, Any]] = []
+
+    try:
+        clicks = (
+            supa.table("coaching_referral_clicks")
+            .select(
+                "id, referral_link_id, code, session_id, device_type, country_code, region, "
+                "timezone, duration_seconds, referrer, ip_address, clicked_at"
+            )
+            .in_("referral_link_id", link_ids)
+            .order("clicked_at", desc=True)
+            .limit(limit)
+            .execute()
+            .data
+            or []
+        )
+        for row in clicks:
+            merged.append(
+                {
+                    **row,
+                    "kind": "click",
+                    "event_type": "click",
+                    "step": "storefront_land",
+                    "occurred_at": row.get("clicked_at"),
+                    "link_label": link_labels.get(str(row.get("referral_link_id"))),
+                }
+            )
+    except Exception:
+        pass
+
+    try:
+        events = (
+            supa.table("coaching_referral_events")
+            .select(
+                "id, referral_link_id, code, session_id, event_type, step, duration_seconds, "
+                "device_type, country_code, region, timezone, ip_address, created_at"
+            )
+            .in_("referral_link_id", link_ids)
+            .order("created_at", desc=True)
+            .limit(limit)
+            .execute()
+            .data
+            or []
+        )
+        for row in events:
+            merged.append(
+                {
+                    **row,
+                    "kind": "event",
+                    "occurred_at": row.get("created_at"),
+                    "link_label": link_labels.get(str(row.get("referral_link_id"))),
+                }
+            )
+    except Exception:
+        pass
+
+    merged.sort(key=lambda row: str(row.get("occurred_at") or ""), reverse=True)
+    trimmed = merged[:limit]
+    return {
+        "interactions": [_interaction_line_fields(row) for row in trimmed],
+        "total": len(trimmed),
+    }
+
+
+def _rollup_people_from_links(links: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
+    creators: Dict[str, Dict[str, Any]] = {}
+    coaches: Dict[str, Dict[str, Any]] = {}
+
+    for link in links:
+        stats = link.get("stats") or {}
+        email = (link.get("creator_email") or "").strip().lower()
+        creator_key = email or f"anon:{(link.get('creator_name') or 'unknown').strip().lower()}"
+        if creator_key not in creators:
+            creators[creator_key] = {
+                "key": creator_key,
+                "creator_email": email or None,
+                "creator_name": link.get("creator_name"),
+                "link_count": 0,
+                "clicks": 0,
+                "payments": 0,
+                "arr_cents": 0,
+            }
+        creators[creator_key]["link_count"] += 1
+        creators[creator_key]["clicks"] += int(stats.get("clicks") or 0)
+        creators[creator_key]["payments"] += int(stats.get("payments") or 0)
+        creators[creator_key]["arr_cents"] += int(stats.get("arr_cents") or 0)
+
+        handle = str(link.get("coach_handle") or "").strip().lower()
+        if handle:
+            if handle not in coaches:
+                coaches[handle] = {
+                    "coach_handle": handle,
+                    "link_count": 0,
+                    "clicks": 0,
+                    "payments": 0,
+                    "arr_cents": 0,
+                    "creator_count": 0,
+                }
+            coaches[handle]["link_count"] += 1
+            coaches[handle]["clicks"] += int(stats.get("clicks") or 0)
+            coaches[handle]["payments"] += int(stats.get("payments") or 0)
+            coaches[handle]["arr_cents"] += int(stats.get("arr_cents") or 0)
+
+    for handle, row in coaches.items():
+        creators_on_coach = {
+            (link.get("creator_email") or link.get("creator_name") or "anon")
+            for link in links
+            if str(link.get("coach_handle") or "").strip().lower() == handle
+        }
+        row["creator_count"] = len(creators_on_coach)
+
+    creator_rows = sorted(
+        creators.values(),
+        key=lambda row: (row["payments"], row["clicks"]),
+        reverse=True,
+    )
+    coach_rows = sorted(
+        coaches.values(),
+        key=lambda row: (row["payments"], row["clicks"]),
+        reverse=True,
+    )
+    return {"creators": creator_rows, "coaches": coach_rows}
+
+
+def get_admin_referrals_master() -> Dict[str, Any]:
+    """Master admin view — all links, all stats, all converters."""
+    links = list_all_referral_links()
+    link_ids = [str(link["id"]) for link in links if link.get("id")]
+    totals = _sum_link_totals(links)
+    converters = _converters_for_links(links)
+    people = _rollup_people_from_links(links)
+
+    return {
+        "view": "admin_master",
+        "scope": "all",
+        "payout_model": "mixed",
+        "payout_per_conversion_cents": PUBLIC_REFERRAL_PAYOUT_CENTS,
+        "total_payout_cents": len(converters) * PUBLIC_REFERRAL_PAYOUT_CENTS,
+        "share_bps": COACH_REFERRAL_SHARE_BPS,
+        "share_percent": COACH_REFERRAL_SHARE_BPS / 100,
+        "totals": totals,
+        "funnel": _funnel_from_totals(totals),
+        "timeseries": _timeseries_for_links(link_ids),
+        "analytics": _behavior_analytics_for_links(link_ids),
+        "links": links,
+        "converters": converters,
+        "creators": people["creators"],
+        "coaches": people["coaches"],
+    }
+
+
+def get_admin_coach_referral_dashboard(coach_handle: str) -> Dict[str, Any]:
+    """Admin view of every referral link pointing at a coach page."""
+    clean_handle = coach_handle.strip().lower().lstrip("@")
+    if not clean_handle:
+        raise ReferralLinkError("coach_handle_required")
+
+    links = list_referral_links(coach_handle=clean_handle)
+    link_ids = [str(link["id"]) for link in links if link.get("id")]
+    totals = _sum_link_totals(links)
+    converters = _converters_for_links(links)
+
+    return {
+        "view": "admin_coach",
+        "scope": "coach",
+        "coach_handle": clean_handle,
+        "payout_model": "arr_share",
+        "processing_fee_bps_max": COACH_PROCESSING_FEE_BPS_MAX,
+        "share_bps": COACH_REFERRAL_SHARE_BPS,
+        "share_percent": COACH_REFERRAL_SHARE_BPS / 100,
+        "totals": totals,
+        "funnel": _funnel_from_totals(totals),
+        "timeseries": _timeseries_for_links(link_ids),
+        "analytics": _behavior_analytics_for_links(link_ids),
+        "links": links,
+        "converters": converters,
+    }
+
+
+def get_admin_referrals_dashboard(
+    *,
+    creator_email: Optional[str] = None,
+    coach_handle: Optional[str] = None,
+    viewer_email: Optional[str] = None,
+    link_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Admin drill-down: creator, coach (own+partner split), or master."""
+    if coach_handle and viewer_email:
+        dashboard = get_coach_referral_dashboard(
+            coach_handle=coach_handle,
+            viewer_email=viewer_email,
+            link_id=link_id,
+        )
+        dashboard["view"] = "admin_coach_viewer"
+        return dashboard
+    if coach_handle:
+        return get_admin_coach_referral_dashboard(coach_handle)
+    if creator_email:
+        dashboard = get_referral_dashboard(creator_email=creator_email, link_id=link_id)
+        dashboard["view"] = "admin_creator"
+        return dashboard
+    return get_admin_referrals_master()
+
+
+def list_admin_referral_interactions(
+    *,
+    creator_email: Optional[str] = None,
+    coach_handle: Optional[str] = None,
+    viewer_email: Optional[str] = None,
+    link_id: Optional[str] = None,
+    all_links: bool = False,
+    limit: int = _INTERACTIONS_DEFAULT_LIMIT,
+) -> Dict[str, Any]:
+    """Admin interactions list — master, scoped creator/coach, or single link."""
+    limit = max(1, min(limit, _INTERACTIONS_MAX_LIMIT))
+
+    if all_links or (not creator_email and not coach_handle and not link_id):
+        links = list_all_referral_links()
+        if link_id:
+            links = [link for link in links if str(link.get("id")) == str(link_id)]
+        link_ids = [str(link["id"]) for link in links if link.get("id")]
+        link_labels = {str(link["id"]): link.get("label") for link in links if link.get("id")}
+        return _interactions_for_link_ids(link_ids, link_labels, limit=limit)
+
+    if coach_handle and viewer_email:
+        return list_referral_interactions(
+            coach_handle=coach_handle,
+            viewer_email=viewer_email,
+            link_id=link_id,
+            limit=limit,
+        )
+    if coach_handle:
+        links = list_referral_links(coach_handle=coach_handle.strip().lower().lstrip("@"))
+        if link_id:
+            links = [link for link in links if str(link.get("id")) == str(link_id)]
+        link_ids = [str(link["id"]) for link in links if link.get("id")]
+        link_labels = {str(link["id"]): link.get("label") for link in links if link.get("id")}
+        return _interactions_for_link_ids(link_ids, link_labels, limit=limit)
+    if creator_email:
+        return list_referral_interactions(
+            creator_email=creator_email,
+            link_id=link_id,
+            limit=limit,
+        )
+
+    return {"interactions": [], "total": 0}
