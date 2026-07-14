@@ -378,11 +378,20 @@ def _is_avoided(exercise: Mapping[str, Any], avoid_tokens: Sequence[str]) -> boo
     family = str(exercise.get("exercise_family") or "")
     equipment = str(exercise.get("equipment") or "").lower()
     for token in avoid_tokens:
-        rule = _AVOID_RULES.get(str(token or "").strip().lower())
+        raw = str(token or "").strip().lower()
+        # Intake tokens arrive both as ids ("barbell_squat") and free text
+        # ("barbell squat"), so try the rule table under both spellings.
+        rule = _AVOID_RULES.get(raw) or _AVOID_RULES.get(raw.replace(" ", "_"))
         if rule is None:
-            # Free-text avoid: block by name containment both ways.
-            t = str(token or "").strip().lower().replace("_", " ")
+            # Free-text avoid: blocked when every word appears in the movement's
+            # name+equipment ("barbell squat" → any barbell squat variant), or on
+            # direct containment either way.
+            t = raw.replace("_", " ")
+            words = [w for w in re.split(r"[\s/-]+", t) if w]
+            haystack = f"{name} {equipment}"
             if t and (t in name or name in t):
+                return True
+            if words and all(w in haystack for w in words):
                 return True
             continue
         if "families" in rule and family not in rule["families"]:
@@ -499,6 +508,10 @@ _NICHE_BLOCKLIST = frozenset(name.lower() for name in (
     "Plate Squeeze Press", "Guillotine Cable Curl", "High Cable Curl", "Drag Curl",
     "Behind-Neck Pulldown", "PJR Pullover", "JM Press", "Frog Pump",
     "Copenhagen Plank", "Reverse Nordic Curl", "Terminal Knee Extension",
+    # Reads like gym-bro catalog speak in a client's plan — basics cover all of it.
+    "French Press", "Partial Lateral Raise", "Converging Incline Press",
+    "Converging Machine Chest Press", "Egyptian Lateral Raise",
+    "Cuff Cable Lateral Raise",
 ))
 
 # Proven staples per family. When at least two are usable for a client, the
@@ -508,12 +521,12 @@ _PREFERRED_RAW: Dict[str, tuple[str, ...]] = {
         "CHEST_PRESS_INCLINE": (
             "Incline DB Press", "Low-Incline DB Press", "Incline Barbell Bench Press",
             "Incline Smith Machine Press", "Incline Machine Chest Press",
-            "Plate-Loaded Incline Press", "Incline Cable Press", "Converging Incline Press",
+            "Plate-Loaded Incline Press",
         ),
         "CHEST_PRESS_FLAT": (
             "Barbell Bench Press", "Flat DB Press", "Machine Chest Press",
-            "Smith Machine Bench Press", "Plate-Loaded Chest Press", "Cable Chest Press",
-            "Converging Machine Chest Press", "Neutral-Grip Flat DB Press", "Push-Up",
+            "Smith Machine Bench Press", "Plate-Loaded Chest Press",
+            "Neutral-Grip Flat DB Press", "Push-Up",
         ),
         "CHEST_PRESS_DECLINE_DIP": (
             "Machine Decline Press", "Decline DB Press", "Decline Barbell Bench Press",
@@ -532,12 +545,11 @@ _PREFERRED_RAW: Dict[str, tuple[str, ...]] = {
         "LATERAL_RAISE": (
             "Cable Lateral Raise", "DB Lateral Raise", "Machine Lateral Raise",
             "Single-Arm Cable Lateral Raise", "Seated DB Lateral Raise",
-            "Leaning Cable Lateral Raise", "Lean-Away Lateral Raise",
         ),
         "REAR_DELT_FACEPULL": (
             "Reverse Pec Deck", "Cable Rear Delt Fly", "Face Pull",
             "Bent-Over DB Rear Delt Raise", "Single-Arm Cable Rear Delt Fly",
-            "Chest-Supported Rear Delt Row", "Rope Face Pull to External Rotation",
+            "Chest-Supported Rear Delt Row",
         ),
         "VERTICAL_PULL": (
             "Wide-Grip Lat Pulldown", "Close-Grip Lat Pulldown", "Neutral-Grip Lat Pulldown",
@@ -667,19 +679,30 @@ def _is_unloadable(exercise: Mapping[str, Any]) -> bool:
     )
 
 
-def _prioritize_pool(pool: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Bias a family pool toward proven staples (FitFo rules 7 & 8).
+def _is_preferred(exercise: Mapping[str, Any]) -> bool:
+    preferred = _PREFERRED_NAMES.get(str(exercise.get("exercise_family") or ""))
+    return bool(preferred) and str(exercise.get("exercise_name") or "").lower() in preferred
 
-    Niche movements are dropped when enough staples remain, and the survivors
-    are sorted staple-first. The sort is stable, so the seeded family-first
-    rotation order is preserved within the staple tier and within the tail.
+
+def _prioritize_pool(pool: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Restrict a family pool to proven staples (FitFo rules 7 & 8).
+
+    The rotation picks by hashed index over the whole pool, so merely *sorting*
+    staples first does nothing — the tail gets picked as often as the basics.
+    Instead the pool is cut to the preferred staples whenever at least two of
+    them survive the client's equipment/injury/avoid filters; the long tail is
+    an emergency fallback for constrained clients, never programmed "variety".
     """
     if not pool:
         return pool
-    staples = [e for e in pool if str(e.get("exercise_name") or "").lower()
-               not in _NICHE_BLOCKLIST]
-    # Only drop niche movements when a couple of staples survive; otherwise keep
-    # the full pool so equipment/injury-limited clients still get a valid pick.
+    non_niche = [e for e in pool if str(e.get("exercise_name") or "").lower()
+                 not in _NICHE_BLOCKLIST]
+    # Only drop niche movements when a couple of alternatives survive; otherwise
+    # keep the full pool so equipment/injury-limited clients still get a pick.
+    if len(non_niche) >= 2:
+        pool = non_niche
+
+    staples = [e for e in pool if _is_preferred(e)]
     if len(staples) >= 2:
         pool = staples
 
@@ -903,6 +926,18 @@ def _rotation_offset(slot: Mapping[str, Any], week: int) -> int:
     return max(1, week) - 1
 
 
+# Movements that must not repeat within one day even across families — e.g.
+# "Chest Dip" (chest slot) and "Weighted Dip" (triceps slot) reading as two dips
+# in the same session. Keys are matched against the display-title words.
+_SHARED_MOVEMENT_CORES = ("dip",)
+
+
+def _movement_keys(name: str) -> set[str]:
+    """Day-scoped dedupe keys: the base movement(s) a title reads as."""
+    words = set(re.split(r"[\s-]+", display_title(name).lower()))
+    return {f"movement:{core}" for core in _SHARED_MOVEMENT_CORES if core in words}
+
+
 def _pick_exercise(
     slot: Mapping[str, Any],
     pool: List[Dict[str, Any]],
@@ -918,8 +953,11 @@ def _pick_exercise(
     for i in range(len(pool)):
         candidate = pool[(start + i) % len(pool)]
         # Dedupe on the clean display title so two variants of the same lift
-        # never read as a duplicate in the client's week.
-        if display_title(candidate["exercise_name"]).lower() not in used_names:
+        # never read as a duplicate in the client's week, and on the movement
+        # core so e.g. two kinds of dips never land in the same day.
+        keys = {display_title(candidate["exercise_name"]).lower()}
+        keys |= _movement_keys(candidate["exercise_name"])
+        if not (keys & used_names):
             return candidate
     return pool[start]  # every option already used — accept the duplicate
 
@@ -1369,6 +1407,13 @@ def _core_pool(
         and not _is_avoided(ex, profile.exercises_to_avoid)
         and not _is_injury_blocked(ex, profile.pain_flags, profile.pain_severity)
     ]
+    # Same contract as _prioritize_pool: rotate within the common ab staples;
+    # the rehab-flavored tail (dead bugs, bird dogs, Pallof...) is only a
+    # fallback when the client's filters leave fewer than two staples.
+    staples = [e for e in pool if str(e.get("exercise_name") or "").lower()
+               in _AB_STAPLE_ORDER]
+    if len(staples) >= 2:
+        pool = staples
     pool.sort(key=lambda e: _AB_STAPLE_ORDER.get(
         str(e.get("exercise_name") or "").lower(), len(_AB_STAPLE_ORDER)))
     return pool
@@ -1470,13 +1515,17 @@ def _build_week(
             day_slots = [s for s in day_slots if s["priority"] != "Optional"]
 
         picks: List[tuple[Dict[str, Any], Dict[str, Any]]] = []
+        day_keys: set[str] = set()  # movement cores are deduped per day, titles per week
         for slot in day_slots:
             pool = _slot_pool(slot, profile, available, low_fatigue=low_fatigue)
-            picked = _pick_exercise(slot, pool, seed=seed, week=week, used_names=used_names)
+            picked = _pick_exercise(
+                slot, pool, seed=seed, week=week, used_names=used_names | day_keys
+            )
             if picked is None:
                 dropped.append(slot)
                 continue
             used_names.add(display_title(picked["exercise_name"]).lower())
+            day_keys |= _movement_keys(picked["exercise_name"])
             picks.append((slot, picked))
 
         records.append({
