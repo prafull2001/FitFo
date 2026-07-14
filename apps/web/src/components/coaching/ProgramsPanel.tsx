@@ -746,12 +746,22 @@ export function ProgramsPanel({
     if (regeneratingJobId) return;
     setError(null);
     setRegeneratingJobId(jobId);
+    // Let React paint the busy UI before the (often long) network call.
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    });
+    const startedAt = Date.now();
     try {
       await regeneratePlanReview(jobId);
       void loadReviews();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't regenerate the plan.");
     } finally {
+      const elapsed = Date.now() - startedAt;
+      const minVisibleMs = 900;
+      if (elapsed < minVisibleMs) {
+        await new Promise((resolve) => setTimeout(resolve, minVisibleMs - elapsed));
+      }
       setRegeneratingJobId(null);
     }
   };
@@ -1290,10 +1300,26 @@ function PlanReviewQueue({
             return (
             <div
               key={review.job_id}
-              className={`${panelCard} flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5 transition ${
-                regenerating ? "border-primary/40 ring-1 ring-primary/20" : ""
+              className={`${panelCard} relative overflow-hidden px-4 py-3 sm:px-5 ${
+                regenerating
+                  ? "border-primary ring-2 ring-primary/40"
+                  : ""
               }`}
             >
+              {regenerating ? (
+                <div
+                  className="absolute inset-0 z-10 flex items-center justify-center gap-3 bg-surface/90 backdrop-blur-[2px]"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <Loader2 size={22} className="animate-spin text-primary" />
+                  <div className="text-left">
+                    <p className="text-sm font-semibold text-text-primary">Regenerating plan…</p>
+                    <p className="text-xs text-text-muted">Building a new Week 1 draft</p>
+                  </div>
+                </div>
+              ) : null}
+              <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-text-primary">
                   {review.client_name}
@@ -1304,9 +1330,7 @@ function PlanReviewQueue({
                   ) : null}
                 </p>
                 <p className="mt-0.5 text-xs text-text-muted">
-                  {regenerating
-                    ? "Building a new Week 1 draft…"
-                    : `${review.program_name} · Week 1 of ${Math.max(review.weeks, 1)} · ${review.workouts} workouts`}
+                  {`${review.program_name} · Week 1 of ${Math.max(review.weeks, 1)} · ${review.workouts} workouts`}
                 </p>
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -1324,16 +1348,16 @@ function PlanReviewQueue({
                   disabled={actionsLocked}
                   onClick={() => onRegenerate(review.job_id)}
                   aria-busy={regenerating}
-                  className={`${ghostBtn} min-w-[8.5rem] justify-center transition active:scale-[0.97] disabled:cursor-not-allowed ${
+                  className={
                     regenerating
-                      ? "pointer-events-none border-primary/50 text-primary"
-                      : "disabled:opacity-50"
-                  }`}
+                      ? "inline-flex min-w-[10rem] items-center justify-center gap-2 rounded-[13px] bg-primary px-5 py-3 text-sm font-bold text-black shadow-[0_8px_24px_rgba(255,90,20,0.35)]"
+                      : `${ghostBtn} min-w-[8.5rem] justify-center transition active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50`
+                  }
                 >
                   {regenerating ? (
                     <>
                       <Loader2 size={16} className="animate-spin" />
-                      <span className="animate-pulse">Regenerating…</span>
+                      Regenerating…
                     </>
                   ) : (
                     "Regenerate"
@@ -1347,6 +1371,7 @@ function PlanReviewQueue({
                 >
                   Review & send
                 </button>
+              </div>
               </div>
             </div>
             );
