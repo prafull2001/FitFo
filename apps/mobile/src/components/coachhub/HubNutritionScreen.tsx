@@ -56,14 +56,18 @@ interface HubNutritionScreenProps {
   planDelivery?: CoachingPlanDelivery | null;
 }
 
-const DAY_LABELS: Record<string, string> = {
-  mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun",
-};
-
 const SLOT_LABELS: Record<string, string> = {
   breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner", snack: "Snack",
   pre_workout: "Pre-workout", post_workout: "Post-workout",
 };
+
+const WEEKDAY_KEYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
+
+function weekdayKeyFromIso(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return WEEKDAY_KEYS[new Date().getDay()];
+  return WEEKDAY_KEYS[new Date(y, m - 1, d).getDay()];
+}
 
 
 function num(value: unknown): number {
@@ -223,7 +227,7 @@ export function HubNutritionScreen({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [selectedDay, setSelectedDay] = useState("mon");
+  const [suggestedOpen, setSuggestedOpen] = useState(false);
   const [goalsOpen, setGoalsOpen] = useState(false);
   const [loggingOpen, setLoggingOpen] = useState(false);
   const [viewDate, setViewDate] = useState(todayIso);
@@ -436,8 +440,8 @@ export function HubNutritionScreen({
     }
   };
 
-  const dayForStrip: NutritionMealPlanDay | null =
-    planDays.find((d) => d.day === selectedDay) ?? planDays[0] ?? null;
+  const todayPlanDay: NutritionMealPlanDay | null =
+    planDays.find((d) => d.day === weekdayKeyFromIso(today)) ?? null;
   const stickyLogBarHeight = 56;
   const scrollBottomPad = coachFooterInset + stickyLogBarHeight + 16;
 
@@ -598,41 +602,42 @@ export function HubNutritionScreen({
           </View>
         ) : null}
 
-        {showNutritionTracking && planDays.length > 0 ? (
+        {showNutritionTracking && todayPlanDay && todayPlanDay.meals.length > 0 ? (
           <View style={s.card}>
-            <Text style={s.sectionTitle}>Your meal plan</Text>
-            <View style={s.dayStrip}>
-              {planDays.map((d) => {
-                const isSel = (dayForStrip?.day ?? "") === d.day;
-                return (
+            <Pressable
+              accessibilityLabel={suggestedOpen ? "Hide suggested meals" : "Show suggested meals"}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: suggestedOpen }}
+              onPress={() => setSuggestedOpen((open) => !open)}
+              style={s.suggestedHeader}
+            >
+              <Text style={s.sectionTitle}>Suggested</Text>
+              <Ionicons
+                color={c.textMuted}
+                name={suggestedOpen ? "chevron-up" : "chevron-down"}
+                size={18}
+              />
+            </Pressable>
+            {suggestedOpen
+              ? todayPlanDay.meals.map((meal) => (
                   <Pressable
-                    accessibilityLabel={`Meal plan ${DAY_LABELS[d.day] ?? d.day}`}
+                    accessibilityLabel={`Log ${meal.recipe?.name ?? meal.slot}`}
                     accessibilityRole="button"
-                    key={d.day}
-                    onPress={() => setSelectedDay(d.day)}
-                    style={[s.dayChip, isSel ? s.dayChipActive : null]}
+                    key={meal.meal_id}
+                    onPress={() => openConfirm(buildMealFromPlanSlot(meal))}
+                    style={s.mealCard}
                   >
-                    <Text style={[s.dayChipText, isSel ? s.dayChipTextActive : null]}>{DAY_LABELS[d.day] ?? titleCase(d.day)}</Text>
+                    <View style={s.mealHead}>
+                      <Text style={s.mealSlot}>{SLOT_LABELS[meal.slot] ?? titleCase(meal.slot)}</Text>
+                      {meal.nutrition?.calories ? (
+                        <Text style={s.mealCals}>{Math.round(num(meal.nutrition.calories))} cal</Text>
+                      ) : null}
+                    </View>
+                    <Text style={s.mealName}>{meal.recipe?.name ?? "—"}</Text>
+                    <Text style={s.mealLogHint}>Tap to log</Text>
                   </Pressable>
-                );
-              })}
-            </View>
-            {dayForStrip?.meals.map((meal) => (
-              <Pressable
-                accessibilityLabel={`Log ${meal.recipe?.name ?? meal.slot}`}
-                accessibilityRole="button"
-                key={meal.meal_id}
-                onPress={() => openConfirm(buildMealFromPlanSlot(meal))}
-                style={s.mealCard}
-              >
-                <View style={s.mealHead}>
-                  <Text style={s.mealSlot}>{SLOT_LABELS[meal.slot] ?? titleCase(meal.slot)}</Text>
-                  {meal.nutrition?.calories ? <Text style={s.mealCals}>{Math.round(num(meal.nutrition.calories))} cal</Text> : null}
-                </View>
-                <Text style={s.mealName}>{meal.recipe?.name ?? "—"}</Text>
-                <Text style={s.mealLogHint}>Tap to log</Text>
-              </Pressable>
-            ))}
+                ))
+              : null}
           </View>
         ) : null}
       </ScrollView>
@@ -930,6 +935,12 @@ function LogRow({
   theme: ReturnType<typeof getTheme>;
 }) {
   const name = log.meal_name || log.food_name || "Meal";
+  const foodDetail =
+    log.meal_name &&
+    log.food_name &&
+    log.food_name.trim().toLowerCase() !== log.meal_name.trim().toLowerCase()
+      ? log.food_name.trim()
+      : null;
   const time = formatLogTime(log.logged_at);
   return (
     <Pressable
@@ -940,6 +951,9 @@ function LogRow({
     >
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text numberOfLines={1} style={styles.logName}>{name}</Text>
+        {foodDetail ? (
+          <Text numberOfLines={1} style={styles.logFoodDetail}>{foodDetail}</Text>
+        ) : null}
         <Text style={styles.logMacros}>{num(log.calories)} cal · {num(log.protein_g)}p · {num(log.carbs_g)}c · {num(log.fat_g)}f</Text>
       </View>
       {time ? <Text style={styles.logTime}>{time}</Text> : null}
@@ -1161,6 +1175,13 @@ const createStyles = (mode: ThemeMode) => {
     mealGroup: { gap: 0 },
     mealGroupTitle: { fontFamily: F.bold, fontSize: 12, letterSpacing: 0.8, textTransform: "uppercase", color: c.textMuted, marginBottom: 2 },
     sectionTitle: { fontFamily: F.bold, fontSize: 16, color: c.textPrimary, letterSpacing: -0.3 },
+    suggestedHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 8,
+      paddingVertical: 2,
+    },
     primaryBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, borderRadius: COACHING_PAGE.btnRadius, paddingHorizontal: 12, paddingVertical: 11, backgroundColor: c.primary },
     primaryBtnText: { fontFamily: F.bold, fontSize: 13, color: c.surface },
     btnDisabled: { opacity: 0.5 },
@@ -1210,14 +1231,10 @@ const createStyles = (mode: ThemeMode) => {
       backgroundColor: c.surface,
     },
     logName: { fontFamily: F.bold, fontSize: 14, color: c.textPrimary },
+    logFoodDetail: { fontFamily: F.regular, fontSize: 12, color: c.textMuted, marginTop: 2 },
     logMacros: { fontFamily: F.medium, fontSize: 12, color: c.textMuted, marginTop: 2 },
     logTime: { fontFamily: F.medium, fontSize: 11, color: isDark ? "#524B45" : c.textMuted },
     logDelete: { width: 28, height: 28, alignItems: "center", justifyContent: "center" },
-    dayStrip: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-    dayChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(15,23,42,0.05)" },
-    dayChipActive: { backgroundColor: c.primary },
-    dayChipText: { fontFamily: F.bold, fontSize: 12, color: c.textMuted },
-    dayChipTextActive: { color: c.surface },
     mealCard: { borderRadius: 12, padding: 11, gap: 3, backgroundColor: c.surfaceMuted },
     mealHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
     mealSlot: { fontFamily: F.bold, fontSize: 10, letterSpacing: 0.8, textTransform: "uppercase", color: c.primary },

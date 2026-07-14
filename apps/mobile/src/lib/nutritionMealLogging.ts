@@ -528,14 +528,26 @@ export function removeMealItem(meal: ParsedMeal, itemId: string): ParsedMeal {
   });
 }
 
+/**
+ * One DB / UI card per meal. Multi-item meals are aggregated (item breakdown in notes)
+ * so logging chicken + rice + coffee does not create three "Breakfast" cards.
+ */
 export function toNutritionLogInputs(
   meal: ParsedMeal,
   opts?: { date?: string; mealType?: MealType },
 ): NutritionLogInput[] {
+  return [toNutritionLogInput(meal, opts)];
+}
+
+/** Single-row payload for the whole meal (aggregated when multiple items). */
+export function toNutritionLogInput(meal: ParsedMeal, opts?: { date?: string; mealType?: MealType }): NutritionLogInput {
   const mealType = opts?.mealType ?? meal.mealType ?? inferMealTypeFromHour();
   const mealName = meal.name?.trim() || meal.rawInput?.trim() || "Meal";
-  const notes = buildMealNotes(meal);
-  return meal.items.map((item) => {
+  const notes =
+    meal.items.length > 1 || meal.rawInput ? buildMealNotes(meal) : undefined;
+
+  if (meal.items.length === 1) {
+    const item = meal.items[0];
     const portionG =
       item.portionG != null
         ? item.portionG
@@ -554,21 +566,20 @@ export function toNutritionLogInputs(
       protein_g: roundMacro(item.macros.protein),
       carbs_g: roundMacro(item.macros.carbs),
       fat_g: roundMacro(item.macros.fat),
-      notes: meal.items.length > 1 || meal.rawInput ? notes : undefined,
+      notes,
     };
-  });
-}
+  }
 
-/** Single-row payload (first item). Prefer `toNutritionLogInputs` for multi-item meals. */
-export function toNutritionLogInput(meal: ParsedMeal, opts?: { date?: string; mealType?: MealType }): NutritionLogInput {
-  const rows = toNutritionLogInputs(meal, opts);
-  if (rows.length === 1) return rows[0];
   const total = meal.totalMacros;
+  const foodSummary = meal.items
+    .map((item) => item.name?.trim())
+    .filter(Boolean)
+    .join(", ");
   return {
     date: opts?.date,
-    meal_name: meal.name?.trim() || meal.rawInput?.trim() || "Meal",
-    meal_type: opts?.mealType ?? meal.mealType ?? inferMealTypeFromHour(),
-    food_name: meal.items[0]?.name,
+    meal_name: mealName,
+    meal_type: mealType,
+    food_name: foodSummary || mealName,
     portion_label: `${meal.items.length} items`,
     calories: roundMacro(total.calories),
     protein_g: roundMacro(total.protein),
