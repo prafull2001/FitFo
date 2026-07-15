@@ -27,18 +27,18 @@ function makeWorkout(
 }
 
 describe("buildDailyProfileUpdate", () => {
-  it("returns an onboarding message when there is no history", () => {
+  it("returns an onboarding slide when there is no history", () => {
     const update = buildDailyProfileUpdate({
       completedWorkouts: [],
       userId: "user-1",
       nowMs: Date.parse("2026-07-15T12:00:00.000Z"),
     });
 
-    expect(update.headline).toBe("Your daily update");
-    expect(update.bullets).toEqual([]);
+    expect(update.slides).toHaveLength(1);
+    expect(update.slides[0]?.headline).toBe("Your daily update");
   });
 
-  it("changes the primary headline across days for the same user", () => {
+  it("changes the first slide across days for the same user", () => {
     const workouts = [
       makeWorkout({ id: "w1", completed_at: "2026-07-14T12:00:00.000Z" }),
       makeWorkout({ id: "w2", completed_at: "2026-07-13T12:00:00.000Z" }),
@@ -59,26 +59,43 @@ describe("buildDailyProfileUpdate", () => {
       nowMs: Date.parse("2026-07-15T12:00:00.000Z"),
     });
 
-    expect(monday.headline).not.toBe(tuesday.headline);
+    expect(monday.slides[0]?.headline).not.toBe(tuesday.slides[0]?.headline);
   });
 
-  it("includes journey facts and warning-style bullets when history is rich", () => {
-    const workouts = Array.from({ length: 5 }, (_, index) =>
+  it("uses specific weekly headlines with volume and delta", () => {
+    const workouts = Array.from({ length: 4 }, (_, index) =>
       makeWorkout({
         id: `w${index}`,
         completed_at: new Date(Date.parse("2026-07-15T12:00:00.000Z") - index * 24 * 60 * 60 * 1000).toISOString(),
+        exercises: [
+          {
+            name: "Bench Press",
+            restSeconds: 90,
+            sets: [
+              {
+                id: "s1",
+                label: "Set 1",
+                completed: true,
+                loggedWeight: "185",
+                loggedReps: "8",
+                weightUnit: "lb",
+              },
+            ],
+          },
+        ],
       }),
     );
 
     const update = buildDailyProfileUpdate({
       completedWorkouts: workouts,
-      streakDays: 5,
+      streakDays: 4,
       userId: "user-1",
       nowMs: Date.parse("2026-07-15T12:00:00.000Z"),
     });
 
-    expect(update.body.length).toBeGreaterThan(0);
-    expect(update.bullets.length).toBeGreaterThan(0);
+    const weeklySlide = update.slides.find((slide) => slide.headline.includes("workout"));
+    expect(weeklySlide?.headline).toMatch(/\d+ workout/);
+    expect(weeklySlide?.body).toMatch(/last week|streak|volume/i);
   });
 });
 

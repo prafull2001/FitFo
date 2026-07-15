@@ -52,6 +52,8 @@ export interface CoachChatViewProps {
   themeMode?: ThemeMode;
   userId?: string | null;
   accessToken?: string | null;
+  /** Coach display name from the user's locked AI coach selection. */
+  coachName?: string | null;
   onOpenSuggestFeatures?: () => void;
   /** Pass when the parent already handles safe-area insets (e.g. inside a Modal where insets report 0). */
   composerBottomInsetOverride?: number;
@@ -160,6 +162,7 @@ export default function CoachChatView({
   themeMode = "dark",
   userId = null,
   accessToken = null,
+  coachName = null,
   onOpenSuggestFeatures,
   composerBottomInsetOverride,
   onApplySwap,
@@ -179,6 +182,7 @@ export default function CoachChatView({
     () => createStyles(theme, composerBottomInset),
     [theme, composerBottomInset],
   );
+  const assistantLabel = coachName?.trim() || "Coach";
 
   const [input, setInput] = useState("");
   const [pending, setPending] = useState(false);
@@ -538,7 +542,7 @@ export default function CoachChatView({
         }}
       >
         {messages.length === 0 && !pending && (
-          <AssistantMessageShell styles={styles} label="Coach">
+          <AssistantMessageShell styles={styles} label={assistantLabel}>
             <Text style={styles.assistantText}>{introMessage}</Text>
           </AssistantMessageShell>
         )}
@@ -575,7 +579,7 @@ export default function CoachChatView({
               <AssistantMessageShell
                 key={idx}
                 styles={styles}
-                label="Coach"
+                label={assistantLabel}
                 bubbleStyle={styles.featureFeedbackBubble}
                 onLayout={(event) => {
                   messagePositionsRef.current[idx] = event.nativeEvent.layout.y;
@@ -649,7 +653,7 @@ export default function CoachChatView({
               <AssistantMessageShell
                 key={idx}
                 styles={styles}
-                label="Coach"
+                label={assistantLabel}
                 bubbleStyle={styles.swapSuggestionBubble}
                 onLayout={(event) => {
                   messagePositionsRef.current[idx] = event.nativeEvent.layout.y;
@@ -714,7 +718,7 @@ export default function CoachChatView({
             <AssistantMessageShell
               key={idx}
               styles={styles}
-              label="Coach"
+              label={assistantLabel}
               onLayout={(event) => {
                 messagePositionsRef.current[idx] = event.nativeEvent.layout.y;
               }}
@@ -744,7 +748,7 @@ export default function CoachChatView({
         })}
 
         {pending && (
-          <AssistantMessageShell styles={styles} label="Coach">
+          <AssistantMessageShell styles={styles} label={assistantLabel}>
             <View style={styles.thinking}>
               <ActivityIndicator
                 size="small"

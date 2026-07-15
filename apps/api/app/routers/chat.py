@@ -23,7 +23,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.routers.deps import require_profile_id
-from app.services import corpus_chat, recovery_map, supabase_db
+from app.services import ai_coach_selection, corpus_chat, fitfo_pro_access, recovery_map, supabase_db
 
 
 _log = logging.getLogger(__name__)
@@ -146,6 +146,141 @@ class ChatResponse(BaseModel):
     model: str
 
 
+class AiCoachOptionSchema(BaseModel):
+    coach_id: str
+    creator_id: str
+    coach_name: str
+    handle: str
+    display_name: Optional[str] = None
+    avatar_url: Optional[str] = None
+    tagline: Optional[str] = None
+    approved_chunks: int = 0
+
+
+class AiCoachOptionsResponse(BaseModel):
+    items: list[AiCoachOptionSchema]
+    lock_days: int = ai_coach_selection.LOCK_DAYS
+
+
+class AiCoachSelectionSchema(BaseModel):
+    profile_id: str
+    coach_id: str
+    creator_id: str
+    coach_name: Optional[str] = None
+    handle: Optional[str] = None
+    avatar_url: Optional[str] = None
+    tagline: Optional[str] = None
+    selected_at: Optional[str] = None
+    locked_until: Optional[str] = None
+    can_switch: bool = False
+
+
+class SetAiCoachSelectionRequest(BaseModel):
+    creator_id: str = Field(..., min_length=1, max_length=80)
+
+
+def _require_fitfo_pro(profile: dict) -> None:
+    if not fitfo_pro_access.profile_has_fitfo_pro_access(profile):
+        raise HTTPException(
+            status_code=403,
+            detail="FitFo Pro is required for AI coach access.",
+        )
+
+
+def _selection_http_error(exc: ai_coach_selection.AiCoachSelectionError) -> HTTPException:
+    message = str(exc)
+    status = 409 if "locked" in message.lower() or "switch" in message.lower() else 400
+    return HTTPException(status_code=status, detail=message)
+
+
+@router.get(
+    "/ai-coach/options",
+    response_model=AiCoachOptionsResponse,
+    dependencies=[Depends(_chat_enabled)],
+)
+async def list_ai_coach_options(
+    profile_id: str = Depends(require_profile_id),
+) -> AiCoachOptionsResponse:
+    profile = supabase_db.get_profile_by_id(profile_id)
+    if profile is None:
+        raise HTTPException(status_code=401, detail="Account not found.")
+    _require_fitfo_pro(profile)
+    items = [
+        AiCoachOptionSchema(
+            coach_id=row["coach_id"],
+            creator_id=row["creator_id"],
+            coach_name=row["coach_name"],
+            handle=row["handle"],
+            display_name=row.get("display_name"),
+            avatar_url=row.get("avatar_url"),
+            tagline=row.get("tagline"),
+            approved_chunks=int(row.get("approved_chunks") or 0),
+        )
+        for row in ai_coach_selection.list_eligible_coaches()
+    ]
+    return AiCoachOptionsResponse(items=items)
+
+
+@router.get(
+    "/ai-coach/selection",
+    response_model=Optional[AiCoachSelectionSchema],
+    dependencies=[Depends(_chat_enabled)],
+)
+async def get_ai_coach_selection(
+    profile_id: str = Depends(require_profile_id),
+) -> Optional[AiCoachSelectionSchema]:
+    profile = supabase_db.get_profile_by_id(profile_id)
+    if profile is None:
+        raise HTTPException(status_code=401, detail="Account not found.")
+    _require_fitfo_pro(profile)
+    row = ai_coach_selection.get_selection(profile_id)
+    if row is None:
+        return None
+    return AiCoachSelectionSchema(
+        profile_id=str(row.get("profile_id") or profile_id),
+        coach_id=str(row.get("coach_id") or ""),
+        creator_id=str(row.get("creator_id") or ""),
+        coach_name=row.get("coach_name"),
+        handle=row.get("handle"),
+        avatar_url=row.get("avatar_url"),
+        tagline=row.get("tagline"),
+        selected_at=row.get("selected_at"),
+        locked_until=row.get("locked_until"),
+        can_switch=bool(row.get("can_switch")),
+    )
+
+
+@router.post(
+    "/ai-coach/selection",
+    response_model=AiCoachSelectionSchema,
+    dependencies=[Depends(_chat_enabled)],
+)
+async def set_ai_coach_selection(
+    body: SetAiCoachSelectionRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> AiCoachSelectionSchema:
+    profile = supabase_db.get_profile_by_id(profile_id)
+    if profile is None:
+        raise HTTPException(status_code=401, detail="Account not found.")
+    _require_fitfo_pro(profile)
+    try:
+        row = ai_coach_selection.set_selection(profile_id, creator_id=body.creator_id)
+    except ai_coach_selection.AiCoachSelectionError as exc:
+        raise _selection_http_error(exc) from exc
+    return AiCoachSelectionSchema(
+        profile_id=str(row.get("profile_id") or profile_id),
+        coach_id=str(row.get("coach_id") or ""),
+        creator_id=str(row.get("creator_id") or ""),
+        coach_name=row.get("coach_name"),
+        handle=row.get("handle"),
+        avatar_url=row.get("avatar_url"),
+        tagline=row.get("tagline"),
+        selected_at=row.get("selected_at"),
+        locked_until=row.get("locked_until"),
+        can_switch=bool(row.get("can_switch")),
+    )
+
+
 def _coerce_workout(schema: Optional[WorkoutContextSchema]) -> Optional[corpus_chat.WorkoutContext]:
     if schema is None:
         return None
@@ -222,6 +357,17 @@ async def chat(
     profile = supabase_db.get_profile_by_id(profile_id)
     if profile is None:
         raise HTTPException(status_code=401, detail="Account not found.")
+    _require_fitfo_pro(profile)
+
+    try:
+        creator_id, selection = ai_coach_selection.resolve_creator_for_chat(
+            profile_id,
+            requested_creator_id=body.creator_id,
+        )
+    except ai_coach_selection.AiCoachSelectionError as exc:
+        raise _selection_http_error(exc) from exc
+
+    coach_name = str(selection.get("coach_name") or "").strip() or None
 
     history = [
         corpus_chat.ChatTurn(role=turn.role, content=turn.content)
@@ -244,7 +390,8 @@ async def chat(
         result = await corpus_chat.answer(
             body.message,
             history=history,
-            creator_id=body.creator_id,
+            creator_id=creator_id,
+            coach_name=coach_name,
             muscle_groups=body.muscle_groups,
             goals=body.goals,
             workout=_coerce_workout(body.workout),

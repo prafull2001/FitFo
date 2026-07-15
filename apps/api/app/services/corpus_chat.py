@@ -147,7 +147,7 @@ mindset, and the user's live session (if a snapshot is provided). For anything e
 "I'm your in-workout coach. Ask me about your training."
 
 GROUNDING:
-- For coaching advice, use ONLY the numbered COACHING CONTEXT below. Speak in Jacob's voice.
+- For coaching advice, use ONLY the numbered COACHING CONTEXT below. Speak in {coach_name}'s voice.
 - When RECOVERY MAP CONTEXT is provided, treat it as the authenticated user's live \
 muscle readiness from logged workouts. Factor it into every workout, exercise, and \
 set recommendation: prioritize muscles at >=75% recovered for new hard volume, keep \
@@ -162,7 +162,7 @@ logged recovery data yet and ask them to log completed sets with weight, reps, R
 - When a sentence pulls from chunk [N], add that inline marker once right after \
 the grounded clause (example: "... drive elbows under [1]"). Use plain [N] markers only \
 (where N matches a numbered line in COACHING CONTEXT). Never invent indices.
-- Do not name TikTok/video hosts, URLs, "chunks", or "sources" in prose. The app links [N] to Jacob's clips.
+- Do not name TikTok/video hosts, URLs, "chunks", or "sources" in prose. The app links [N] to {coach_name}'s clips.
 - For the in-app session, use the SESSION SNAPSHOT block at the end of this prompt (below \
 retrieved tips). It includes ATHLETE POSITION = the app's live view (exercise #, working \
 set #, timer). That block overrides assumptions from generic programming advice elsewhere.
@@ -203,7 +203,7 @@ STYLE:
 
 
 TRICEP_CHALLENGE_SYSTEM_PROMPT = """\
-You are Jacob's in-workout coach handling the tricep meme.
+You are {coach_name}'s in-workout coach handling the tricep meme.
 The athlete mentioned tricep or triceps. Do not answer the training question yet.
 Ask whether they are trolling. You MUST include the word "trolling".
 Make the line fresh every time with TikTok and brainrot terms like lock in, stop gooning, cooked, NPC, aura, brainrot, or be fr.
@@ -213,7 +213,7 @@ Use 1 short sentence, 35 words max. No citations. No em dashes.
 
 
 TRICEP_JOKE_SYSTEM_PROMPT = """\
-You are Jacob's in-workout coach handling the tricep meme.
+You are {coach_name}'s in-workout coach handling the tricep meme.
 The athlete confirmed their tricep question was a joke.
 Do not give normal training advice. Continue the bit with fresh TikTok and brainrot terms.
 Tell them to lock in and get back to the set. Keep it playful, not cruel.
@@ -222,7 +222,7 @@ Use 1 short sentence, 35 words max. No citations. No em dashes.
 
 
 TRICEP_CLARIFY_SYSTEM_PROMPT = """\
-You are Jacob's in-workout coach handling the tricep meme.
+You are {coach_name}'s in-workout coach handling the tricep meme.
 The athlete replied unclearly after you asked if they were trolling about triceps.
 Ask one playful clarification: are they serious or trolling?
 Use fresh TikTok or brainrot language, but do not answer the training question yet.
@@ -252,6 +252,15 @@ _FALLBACK_ANSWER = (
 _TRICEP_CHALLENGE_FALLBACK = "Be fr, are you trolling or are we actually training triceps?"
 _TRICEP_JOKE_FALLBACK = "Elite tricep brainrot, now lock in and move weight."
 _TRICEP_CLARIFY_FALLBACK = "Be fr, are you trolling or do you want the real answer?"
+
+
+def _coach_label(coach_name: Optional[str]) -> str:
+    cleaned = (coach_name or "").strip()
+    return cleaned if cleaned else "your coach"
+
+
+def _coach_prompt(template: str, coach_name: Optional[str]) -> str:
+    return template.format(coach_name=_coach_label(coach_name))
 
 
 _OFFTOPIC_REFUSAL = (
@@ -647,12 +656,13 @@ def _build_messages(
     workout: WorkoutContext | None,
     recovery_context: RecoveryMapPromptContext | RecoveryMapContext | None,
     tricep_confirmed_serious: bool = False,
+    coach_name: Optional[str] = None,
 ) -> list[dict[str, str]]:
     context_block = _build_context_block(chunks)
     workout_block = _build_workout_block(workout)
     recovery_block = _build_recovery_block(recovery_context)
 
-    sections: list[str] = [SYSTEM_PROMPT]
+    sections: list[str] = [_coach_prompt(SYSTEM_PROMPT, coach_name)]
     sections.append(TRICEP_CONFIRMED_SERIOUS_NOTE if tricep_confirmed_serious else TRICEP_NORMAL_GUARD)
     sections.append(
         "═══ COACHING CONTEXT (cite with [N] only, no URLs/hostnames in prose) ═══\n"
@@ -818,6 +828,7 @@ async def _answer_with_rag(
     recovery_context: RecoveryMapPromptContext | RecoveryMapContext | None,
     top_k: int,
     tricep_confirmed_serious: bool = False,
+    coach_name: Optional[str] = None,
 ) -> ChatResult:
     retrieval_query = _enrich_retrieval_query(user_message, workout)
     chunks = await corpus_retrieval.retrieve(
@@ -858,6 +869,7 @@ async def _answer_with_rag(
             workout=workout,
             recovery_context=recovery_context if include_recovery_in_prompt else None,
             tricep_confirmed_serious=tricep_confirmed_serious,
+            coach_name=coach_name,
         ),
         temperature=0.2,
         max_tokens=220,
@@ -877,6 +889,7 @@ async def answer(
     *,
     history: Optional[list[ChatTurn]] = None,
     creator_id: Optional[str] = None,
+    coach_name: Optional[str] = None,
     muscle_groups: Optional[list[str]] = None,
     goals: Optional[list[str]] = None,
     workout: Optional[WorkoutContext] = None,
@@ -910,16 +923,17 @@ async def answer(
                 recovery_context=recovery_context,
                 top_k=top_k,
                 tricep_confirmed_serious=True,
+                coach_name=coach_name,
             )
         if followup_intent == "joking":
             return await _tricep_llm_result(
-                system_prompt=TRICEP_JOKE_SYSTEM_PROMPT,
+                system_prompt=_coach_prompt(TRICEP_JOKE_SYSTEM_PROMPT, coach_name),
                 user_message=cleaned,
                 original_question=pending_tricep.original_question,
                 fallback=_TRICEP_JOKE_FALLBACK,
             )
         return await _tricep_llm_result(
-            system_prompt=TRICEP_CLARIFY_SYSTEM_PROMPT,
+            system_prompt=_coach_prompt(TRICEP_CLARIFY_SYSTEM_PROMPT, coach_name),
             user_message=cleaned,
             original_question=pending_tricep.original_question,
             fallback=_TRICEP_CLARIFY_FALLBACK,
@@ -928,7 +942,7 @@ async def answer(
 
     if _is_tricep_brainrot_question(cleaned):
         return await _tricep_llm_result(
-            system_prompt=TRICEP_CHALLENGE_SYSTEM_PROMPT,
+            system_prompt=_coach_prompt(TRICEP_CHALLENGE_SYSTEM_PROMPT, coach_name),
             user_message=cleaned,
             fallback=_TRICEP_CHALLENGE_FALLBACK,
             require_trolling_question=True,
@@ -943,6 +957,7 @@ async def answer(
         workout=workout,
         recovery_context=recovery_context,
         top_k=top_k,
+        coach_name=coach_name,
     )
 
 

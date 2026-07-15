@@ -24,6 +24,7 @@ import { useScreenTopInset } from "../lib/appInsets";
 import CoachSheet from "../components/CoachSheet";
 import { useHardwareBackHandler } from "../hooks/useHardwareBackHandler";
 import { useEntitlements } from "../context/EntitlementsContext";
+import { useAiCoachSelection } from "../hooks/useAiCoachSelection";
 import { canAddWorkoutExercise } from "../lib/freemium";
 import type { CoachChatMessage } from "../types";
 import { ExercisePickerSheet } from "../components/ExercisePickerSheet";
@@ -299,6 +300,8 @@ export function ActiveWorkoutScreen({
 }: ActiveWorkoutScreenProps) {
   const insets = useSafeAreaInsets();
   const { isPro, promptUpgrade } = useEntitlements();
+  const { selection: aiCoachSelection } = useAiCoachSelection(accessToken, isPro);
+  const coachDisplayName = aiCoachSelection?.coach_name ?? "Coach";
   const topInset = useScreenTopInset(0);
   // Android draws under the system nav bar (OS-enforced edge-to-edge on API 35+),
   // so reserve that strip as dead space here — otherwise the card's Log/Skip/Back
@@ -1730,6 +1733,7 @@ export function ActiveWorkoutScreen({
         themeMode={themeMode}
         userId={userId}
         accessToken={accessToken}
+        coachName={coachDisplayName}
         onOpenSuggestFeatures={onOpenSuggestFeatures}
         onApplySwap={handleCoachApplySwap}
       />

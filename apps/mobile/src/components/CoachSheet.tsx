@@ -35,6 +35,7 @@ interface CoachSheetProps {
   themeMode?: ThemeMode;
   userId?: string | null;
   accessToken?: string | null;
+  coachName?: string | null;
   onOpenSuggestFeatures?: () => void;
   onApplySwap?: (exerciseName: string) => void;
 }
@@ -48,6 +49,7 @@ export default function CoachSheet({
   themeMode = "dark",
   userId = null,
   accessToken = null,
+  coachName = null,
   onOpenSuggestFeatures,
   onApplySwap,
 }: CoachSheetProps) {
@@ -110,7 +112,7 @@ export default function CoachSheet({
                 <Animated.View
                   style={[styles.statusDot, { opacity: coachStatusBlink }]}
                 />
-                <Text style={styles.headerTitle}>Coach</Text>
+                <Text style={styles.headerTitle}>{coachName?.trim() || "Coach"}</Text>
               </View>
               <Pressable
                 onPress={onClose}
@@ -134,6 +136,7 @@ export default function CoachSheet({
               themeMode={themeMode}
               userId={userId}
               accessToken={accessToken}
+              coachName={coachName}
               onOpenSuggestFeatures={onOpenSuggestFeatures}
               composerBottomInsetOverride={composerBottomInset}
               onApplySwap={onApplySwap}

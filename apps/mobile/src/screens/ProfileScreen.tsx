@@ -278,7 +278,9 @@ export function ProfileScreen({
             title="Couldn't load workout history"
           />
         ) : (
-          <DailyProfileUpdateCard themeMode={themeMode} update={dailyUpdate} />
+          <View style={styles.dailyUpdateWrap}>
+            <DailyProfileUpdateCard themeMode={themeMode} update={dailyUpdate} />
+          </View>
         )}
 
         <View style={styles.viewTabBar}>
@@ -429,6 +431,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       gap: 12,
       paddingTop: 4,
+    },
+    dailyUpdateWrap: {
+      marginTop: 14,
     },
     statsWrap: {
       flex: 1,
