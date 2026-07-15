@@ -237,7 +237,7 @@ export function StreakRestorePanel({
           {preview ? (
             <div className="rounded-md border border-border/70 bg-surface-muted/40 px-3 py-3 text-sm text-text-secondary">
               <p>
-                {preview.before.current_days}d → {preview.after.current_days}d after restore
+                {preview.before.current_days}d → {preview.target_days}d after restore
               </p>
               {preview.backfill_count > 0 ? (
                 <p className="mt-1">
