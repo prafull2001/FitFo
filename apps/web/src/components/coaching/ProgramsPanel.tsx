@@ -441,7 +441,6 @@ export function ProgramsPanel({
   const [libraryLoading, setLibraryLoading] = useState(false);
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const [nutritionClient, setNutritionClient] = useState<{ id: string; name: string } | null>(null);
-  const [catalogTab, setCatalogTab] = useState<"workouts" | "nutrition">("workouts");
   const [reviews, setReviews] = useState<PlanReviewCard[]>([]);
   const [reviewsLoading, setReviewsLoading] = useState(false);
   const [regeneratingJobId, setRegeneratingJobId] = useState<string | null>(null);
@@ -1003,12 +1002,7 @@ export function ProgramsPanel({
 
   const totals = useMemo(() => countTotals(draft), [draft]);
 
-  const workoutLibraryRows = useMemo(() => buildProgramLibraryRows(library), [library]);
   const nutritionLibraryRows = useMemo(() => buildNutritionLibraryRows(library), [library]);
-  const nutritionNeedsCount = useMemo(
-    () => nutritionLibraryRows.filter((row) => row.nutrition.status === "none").length,
-    [nutritionLibraryRows],
-  );
 
   return (
     <div className="w-full space-y-4">
@@ -1032,84 +1026,70 @@ export function ProgramsPanel({
           />
         ) : (
         <div className="space-y-4">
-          <ProgramsCatalogTabs
-            tab={catalogTab}
-            onTabChange={setCatalogTab}
-            reviewCount={reviews.length}
-            workoutCount={workoutLibraryRows.length}
-            nutritionCount={nutritionLibraryRows.length}
-            nutritionNeedsCount={nutritionNeedsCount}
+          <PlanReviewQueue
+            reviews={reviews}
+            loading={reviewsLoading}
+            regeneratingJobId={regeneratingJobId}
+            onReview={(jobId) => void openReview(jobId)}
+            onRegenerate={(jobId) => void regenerateReview(jobId)}
+            onDismiss={(jobId) => void dismissReview(jobId)}
           />
-
-          {catalogTab === "workouts" ? (
-            <>
-              <PlanReviewQueue
-                reviews={reviews}
-                loading={reviewsLoading}
-                regeneratingJobId={regeneratingJobId}
-                onReview={(jobId) => void openReview(jobId)}
-                onRegenerate={(jobId) => void regenerateReview(jobId)}
-                onDismiss={(jobId) => void dismissReview(jobId)}
-              />
-              <WorkoutLibrarySection
-                error={libraryError}
-                library={library}
-                loading={libraryLoading}
-                onRetry={() => void loadLibrary()}
-                onDeleteProgram={(programId, programName) => void deleteProgram(programId, programName)}
-                onRemoveClient={(clientId, clientName) => void removeClient(clientId, clientName)}
-              />
-              <div className="flex flex-wrap items-center justify-center gap-3 border-t border-border-soft pt-5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    resetFlow();
-                    setShowScratch(true);
-                  }}
-                  className={ghostBtn}
-                >
-                  <Plus size={16} /> Build from scratch
-                </button>
-                <input
-                  ref={importInputRef}
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp,image/heic,application/pdf"
-                  multiple
-                  className="hidden"
-                  onChange={(e) => {
-                    const files = e.target.files ? Array.from(e.target.files) : [];
-                    e.target.value = "";
-                    if (files.length) void importFromPhotos(files);
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => importInputRef.current?.click()}
-                  disabled={importing}
-                  className={ghostBtn}
-                >
-                  {importing ? (
-                    <>
-                      <Loader2 size={16} className="animate-spin" /> Importing…
-                    </>
-                  ) : (
-                    <>
-                      <ImagePlus size={16} /> Import from photos
-                    </>
-                  )}
-                </button>
-              </div>
-            </>
-          ) : (
-            <NutritionLibrarySection
-              error={libraryError}
-              library={library}
-              loading={libraryLoading}
-              rows={nutritionLibraryRows}
-              onRetry={() => void loadLibrary()}
-              onOpenNutrition={(clientId, clientName) => setNutritionClient({ id: clientId, name: clientName })}
+          <WorkoutLibrarySection
+            error={libraryError}
+            library={library}
+            loading={libraryLoading}
+            onRetry={() => void loadLibrary()}
+            onDeleteProgram={(programId, programName) => void deleteProgram(programId, programName)}
+            onRemoveClient={(clientId, clientName) => void removeClient(clientId, clientName)}
+          />
+          <div className="flex flex-wrap items-center justify-center gap-3 border-t border-border-soft pt-5">
+            <button
+              type="button"
+              onClick={() => {
+                resetFlow();
+                setShowScratch(true);
+              }}
+              className={ghostBtn}
+            >
+              <Plus size={16} /> Build from scratch
+            </button>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/heic,application/pdf"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                const files = e.target.files ? Array.from(e.target.files) : [];
+                e.target.value = "";
+                if (files.length) void importFromPhotos(files);
+              }}
             />
-          )}
+            <button
+              type="button"
+              onClick={() => importInputRef.current?.click()}
+              disabled={importing}
+              className={ghostBtn}
+            >
+              {importing ? (
+                <>
+                  <Loader2 size={16} className="animate-spin" /> Importing…
+                </>
+              ) : (
+                <>
+                  <ImagePlus size={16} /> Import from photos
+                </>
+              )}
+            </button>
+          </div>
+          <NutritionLibrarySection
+            error={libraryError}
+            library={library}
+            loading={libraryLoading}
+            rows={nutritionLibraryRows}
+            onRetry={() => void loadLibrary()}
+            onOpenNutrition={(clientId, clientName) => setNutritionClient({ id: clientId, name: clientName })}
+          />
         </div>
         )
       ) : step === "start" ? (
@@ -1250,61 +1230,6 @@ export function ProgramsPanel({
         />
       )}
 
-    </div>
-  );
-}
-
-function ProgramsCatalogTabs({
-  tab,
-  onTabChange,
-  reviewCount,
-  workoutCount,
-  nutritionCount,
-  nutritionNeedsCount,
-}: {
-  tab: "workouts" | "nutrition";
-  onTabChange: (tab: "workouts" | "nutrition") => void;
-  reviewCount: number;
-  workoutCount: number;
-  nutritionCount: number;
-  nutritionNeedsCount: number;
-}) {
-  return (
-    <div className="flex items-center gap-6 border-b border-border-soft">
-      <button
-        type="button"
-        onClick={() => onTabChange("workouts")}
-        className={`flex items-center gap-2 border-b-2 pb-3 text-sm font-medium transition ${
-          tab === "workouts"
-            ? "border-text-primary text-text-primary"
-            : "border-transparent text-text-muted hover:text-text-secondary"
-        }`}
-      >
-        Workouts
-        <span className="tabular-nums text-text-muted">{workoutCount}</span>
-        {reviewCount > 0 ? (
-          <span className="rounded-md bg-surface-muted px-1.5 py-0.5 text-[11px] font-medium text-text-primary">
-            {reviewCount} to review
-          </span>
-        ) : null}
-      </button>
-      <button
-        type="button"
-        onClick={() => onTabChange("nutrition")}
-        className={`flex items-center gap-2 border-b-2 pb-3 text-sm font-medium transition ${
-          tab === "nutrition"
-            ? "border-text-primary text-text-primary"
-            : "border-transparent text-text-muted hover:text-text-secondary"
-        }`}
-      >
-        Nutrition
-        <span className="tabular-nums text-text-muted">{nutritionCount}</span>
-        {nutritionNeedsCount > 0 ? (
-          <span className="rounded-md bg-surface-muted px-1.5 py-0.5 text-[11px] font-medium text-text-primary">
-            {nutritionNeedsCount} need plan
-          </span>
-        ) : null}
-      </button>
     </div>
   );
 }

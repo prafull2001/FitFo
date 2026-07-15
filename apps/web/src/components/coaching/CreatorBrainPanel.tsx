@@ -291,10 +291,6 @@ function CreatorBrainMotionStyles() {
         0% { transform: translateX(-120%); }
         100% { transform: translateX(120%); }
       }
-      @keyframes creator-brain-wash {
-        0%, 100% { opacity: 0.55; }
-        50% { opacity: 0.9; }
-      }
       .creator-brain-msg {
         animation: creator-brain-fade-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
       }
@@ -312,9 +308,6 @@ function CreatorBrainMotionStyles() {
       }
       .creator-brain-dot:nth-child(2) { animation-delay: 0.15s; }
       .creator-brain-dot:nth-child(3) { animation-delay: 0.3s; }
-      .creator-brain-wash {
-        animation: creator-brain-wash 7s ease-in-out infinite;
-      }
       .creator-brain-cta {
         position: relative;
         overflow: hidden;
@@ -332,7 +325,7 @@ function CreatorBrainMotionStyles() {
       }
       .creator-brain-input:focus-within {
         border-color: rgba(255,90,20,0.45);
-        box-shadow: 0 0 0 4px rgba(255,90,20,0.08), 0 18px 40px -28px rgba(255,90,20,0.35);
+        box-shadow: 0 0 0 3px rgba(255,90,20,0.08);
       }
       @media (prefers-reduced-motion: reduce) {
         .creator-brain-msg,
@@ -340,7 +333,6 @@ function CreatorBrainMotionStyles() {
         .creator-brain-orb-ring,
         .creator-brain-orb-busy,
         .creator-brain-dot,
-        .creator-brain-wash,
         .creator-brain-cta:not(:disabled):hover::after {
           animation: none !important;
         }
@@ -388,11 +380,6 @@ function SetupPhase({
   return (
     <div className="relative w-full">
       <CreatorBrainMotionStyles />
-
-      <div
-        aria-hidden
-        className="creator-brain-wash pointer-events-none absolute inset-x-0 -top-10 h-72 bg-[radial-gradient(ellipse_at_top_left,rgba(255,90,20,0.14),transparent_58%)]"
-      />
 
       <div className="relative w-full max-w-3xl space-y-8">
         {beat < 1 ? <TypingDots /> : null}
@@ -594,10 +581,6 @@ function BuildingPhase({ brain }: { brain: CreatorBrain | null }) {
   return (
     <div className="relative w-full space-y-6 py-2">
       <CreatorBrainMotionStyles />
-      <div
-        aria-hidden
-        className="creator-brain-wash pointer-events-none absolute inset-x-0 -top-6 h-56 bg-[radial-gradient(ellipse_at_top_left,rgba(255,90,20,0.12),transparent_58%)]"
-      />
       <div className="relative w-full max-w-3xl space-y-6">
         <AgentMessage busy>
           <p className="text-[18px] font-semibold tracking-[-0.03em] text-text-primary">
