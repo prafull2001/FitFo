@@ -529,6 +529,15 @@ export function HubNutritionScreen({
           </View>
         </View>
 
+        {showNutritionTracking && hasNutritionPlan && data?.wants_meal_plan && planDays.length === 0 ? (
+          <View style={s.mealPlanPending}>
+            <Ionicons name="restaurant-outline" size={16} color={c.primary} />
+            <Text style={s.mealPlanPendingText}>
+              Your coach is building your meal plan. You&apos;ll be notified when it&apos;s ready.
+            </Text>
+          </View>
+        ) : null}
+
         {error ? (
           <View style={s.card}>
             <Text style={s.errorText}>{error}</Text>
@@ -599,15 +608,6 @@ export function HubNutritionScreen({
               </Pressable>
             </View>
             <Text style={s.emptyText}>Nothing logged yet — tap + to add your first meal.</Text>
-          </View>
-        ) : null}
-
-        {showNutritionTracking && hasNutritionPlan && data?.wants_meal_plan && planDays.length === 0 ? (
-          <View style={s.mealPlanPending}>
-            <Ionicons name="restaurant-outline" size={16} color={c.primary} />
-            <Text style={s.mealPlanPendingText} numberOfLines={2}>
-              Your coach is building your meal plan. You&apos;ll be notified when it&apos;s ready.
-            </Text>
           </View>
         ) : null}
 
@@ -1179,7 +1179,7 @@ const createStyles = (mode: ThemeMode) => {
     },
     mealPlanPending: {
       flexDirection: "row",
-      alignItems: "center",
+      alignItems: "flex-start",
       gap: 10,
       borderRadius: 12,
       borderWidth: 1,
