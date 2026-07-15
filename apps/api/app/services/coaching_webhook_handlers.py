@@ -426,23 +426,42 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
         "revoked_at": None,
         "updated_at": now,
     }
+    buyer_phone = (metadata.get("phone") or "").strip()
+    if len(buyer_phone) >= 7:
+        payload["buyer_phone"] = buyer_phone
 
     # First fulfillment = brand-new row, or an existing one that hadn't minted a
     # code yet. Used to dedupe the confirmation email so the webhook AND the
     # success-page fallback (whichever runs second) don't both email the buyer.
     first_fulfillment = not existing or not existing[0].get("claim_code")
 
-    if existing:
-        # Preserve an already-minted code so a webhook retry keeps the same code.
-        if not existing[0].get("claim_code"):
-            payload["claim_code"] = _unique_claim_code()
-        supa.table("coaching_entitlements").update(payload).eq("id", existing[0]["id"]).execute()
-        entitlement_id = existing[0]["id"]
-    else:
-        payload["claim_code"] = _unique_claim_code()
-        payload["created_at"] = now
-        inserted = supa.table("coaching_entitlements").insert(payload).execute().data
-        entitlement_id = inserted[0]["id"] if inserted else None
+    def _write_entitlement(body: Dict[str, Any]) -> Optional[str]:
+        if existing:
+            patch = dict(body)
+            if not existing[0].get("claim_code"):
+                patch["claim_code"] = _unique_claim_code()
+            supa.table("coaching_entitlements").update(patch).eq(
+                "id", existing[0]["id"]
+            ).execute()
+            return existing[0]["id"]
+        insert_body = dict(body)
+        insert_body["claim_code"] = _unique_claim_code()
+        insert_body["created_at"] = now
+        inserted = supa.table("coaching_entitlements").insert(insert_body).execute().data
+        return inserted[0]["id"] if inserted else None
+
+    try:
+        entitlement_id = _write_entitlement(payload)
+    except Exception as exc:
+        if "buyer_phone" not in payload:
+            raise
+        _LOG.warning(
+            "entitlement write with buyer_phone failed session=%s: %s — retrying without",
+            session_id,
+            exc,
+        )
+        payload.pop("buyer_phone", None)
+        entitlement_id = _write_entitlement(payload)
 
     # Two-path web checkout: when the buyer told us they already have a FitFo
     # account (entered their @username), link the purchase to their profile

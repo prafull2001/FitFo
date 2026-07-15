@@ -1780,6 +1780,10 @@ def fulfill_solo_presale_card_saved(session: Mapping[str, Any]) -> None:
 
     Signup = card on file + launch subscription. Phone/name come from Checkout
     metadata (set when starting reserve checkout). Upserts on (coach_id, phone).
+
+    If ``card_saved_at`` / ``stripe_customer_id`` columns are missing (migration
+    142 not applied), still upsert email/name so roster enrichment can mark
+    Card down from the reserved entitlement.
     """
     import json
 
@@ -1829,10 +1833,36 @@ def fulfill_solo_presale_card_saved(session: Mapping[str, Any]) -> None:
         except Exception:
             pass
 
+    supa = get_coaching_supabase()
     try:
-        get_coaching_supabase().table("coaching_presale_leads").upsert(
+        supa.table("coaching_presale_leads").upsert(
             payload, on_conflict="coach_id,phone"
         ).execute()
+        return
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning(
+            "solo presale card stamp full upsert failed coach=%s phone=%s: %s",
+            coach_id,
+            phone,
+            exc,
+        )
+
+    # Migration 142 may not be applied — drop card columns and still save the
+    # lead identity so email-based Card-down enrichment can work.
+    fallback = {
+        k: v
+        for k, v in payload.items()
+        if k not in {"card_saved_at", "stripe_customer_id"}
+    }
+    try:
+        supa.table("coaching_presale_leads").upsert(
+            fallback, on_conflict="coach_id,phone"
+        ).execute()
+        _LOG.error(
+            "solo presale card stamp wrote lead without card_saved_at — "
+            "run sql/142_coaching_presale_card_saved.sql coach=%s",
+            coach_id,
+        )
     except Exception as exc:  # noqa: BLE001
         _LOG.info(
             "solo presale card stamp skipped coach=%s phone=%s: %s",
