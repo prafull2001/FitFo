@@ -831,7 +831,14 @@ export function CustomProgramBuilderModal({
 
   const content = (
       <View style={styles.container}>
-        <View style={styles.header}>
+        <View
+          style={[
+            styles.header,
+            isPagePresentation
+              ? { paddingTop: Math.max(insets.top, 12) }
+              : null,
+          ]}
+        >
           <Pressable onPress={goBack} disabled={isSubmitting} style={styles.iconButton}>
             <Ionicons
               color={theme.colors.textPrimary}

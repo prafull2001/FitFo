@@ -1418,6 +1418,7 @@ export function SavedWorkoutsScreen({
   const styles = useMemo(() => createStyles(theme), [theme]);
   const accent = getBrandAccent(theme);
   const scrollViewRef = useRef<ScrollView | null>(null);
+  const [scrollViewportHeight, setScrollViewportHeight] = useState(0);
   const [pullRefreshing, setPullRefreshing] = useState(false);
   const [hubSuggestionDismissed, setHubSuggestionDismissed] = useState(false);
   const [suggestionSheetVisible, setSuggestionSheetVisible] = useState(false);
@@ -1897,11 +1898,20 @@ export function SavedWorkoutsScreen({
       ref={scrollViewRef}
       style={styles.container}
       contentInsetAdjustmentBehavior="never"
+      onLayout={(event) => {
+        const height = event.nativeEvent.layout.height;
+        setScrollViewportHeight((current) =>
+          Math.abs(current - height) > 1 ? height : current,
+        );
+      }}
       contentContainerStyle={[
         styles.content,
         styles.hubScrollContent,
         showHubBottomPanel
-          ? { minHeight: screenHeight, paddingBottom: 0 }
+          ? {
+              minHeight: scrollViewportHeight || screenHeight,
+              paddingBottom: 0,
+            }
           : { paddingBottom: tabBarScrollPad },
       ]}
       showsVerticalScrollIndicator={false}
@@ -2932,8 +2942,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     hubLinksListFill: {
       flex: 1,
-      justifyContent: "flex-start",
-      paddingTop: 0,
+      justifyContent: "space-between",
+      paddingTop: 4,
       paddingBottom: 12,
     },
     hubIconRow: {
