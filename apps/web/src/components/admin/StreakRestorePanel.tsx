@@ -28,6 +28,7 @@ async function streakApi<T>(
   init?: RequestInit,
 ): Promise<T> {
   const res = await fetch(`/api/admin/users/streak/${path}`, {
+    method: "POST",
     ...init,
     headers: {
       "Content-Type": "application/json",
