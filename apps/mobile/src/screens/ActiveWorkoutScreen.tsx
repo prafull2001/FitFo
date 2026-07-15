@@ -156,6 +156,15 @@ interface ActiveWorkoutScreenProps {
     workoutPausedAtWallMs: number | null;
     workoutPausedAccumulatorMs: number;
   }) => void;
+  /**
+   * Immediate disk flush with the latest local exercises + timer — used when
+   * the app backgrounds so a force-quit does not lose the last logged set.
+   */
+  onPersistFlush?: (state: {
+    exercises: ActiveExercisePreview[];
+    workoutPausedAtWallMs: number | null;
+    workoutPausedAccumulatorMs: number;
+  }) => void;
   onSetLogged?: (payload: { exerciseName: string; setIndex: number }) => void;
   /** Renames the in-progress workout (persisted on the parent session). */
   onRenameWorkout?: (title: string) => void;
@@ -277,6 +286,7 @@ export function ActiveWorkoutScreen({
   onBack,
   onSessionUpdate,
   onTimerStateChange,
+  onPersistFlush,
   onSetLogged,
   onRenameWorkout,
   onDiscard,
@@ -464,6 +474,34 @@ export function ActiveWorkoutScreen({
       workoutPausedAccumulatorMs: pausedAccumulatorMs,
     });
   }, [onTimerStateChange, pausedAtWallMs, pausedAccumulatorMs]);
+
+  // Flush latest local progress to disk as soon as the app leaves the
+  // foreground — closes the gap where a kill lands before parent state updates.
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (nextState !== "background" && nextState !== "inactive") {
+        return;
+      }
+      onSessionUpdate?.(exercises);
+      onTimerStateChange?.({
+        workoutPausedAtWallMs: pausedAtWallMs,
+        workoutPausedAccumulatorMs: pausedAccumulatorMs,
+      });
+      onPersistFlush?.({
+        exercises,
+        workoutPausedAtWallMs: pausedAtWallMs,
+        workoutPausedAccumulatorMs: pausedAccumulatorMs,
+      });
+    });
+    return () => sub.remove();
+  }, [
+    exercises,
+    onPersistFlush,
+    onSessionUpdate,
+    onTimerStateChange,
+    pausedAccumulatorMs,
+    pausedAtWallMs,
+  ]);
 
   // ── Elapsed workout timer ───────────────────────────────────────────────────
   // While paused, freeze elapsed at the moment of the pause so the clock can

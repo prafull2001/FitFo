@@ -1,9 +1,34 @@
-import { describe, expect, it } from "vitest";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  clearStoredActiveSession,
   getActiveSessionSetCounts,
+  getStoredActiveSession,
+  invalidateActiveSessionWrites,
   normalizeActiveSession,
+  storeActiveSession,
 } from "./activeSessionStorage";
+
+vi.mock("@react-native-async-storage/async-storage", () => {
+  const store = new Map<string, string>();
+  return {
+    default: {
+      setItem: vi.fn(async (key: string, value: string) => {
+        store.set(key, value);
+      }),
+      getItem: vi.fn(async (key: string) => store.get(key) ?? null),
+      removeItem: vi.fn(async (key: string) => {
+        store.delete(key);
+      }),
+      __store: store,
+    },
+  };
+});
+
+const storage = AsyncStorage as typeof AsyncStorage & {
+  __store: Map<string, string>;
+};
 
 describe("normalizeActiveSession", () => {
   it("fills missing exercise sets with empty arrays", () => {
@@ -20,6 +45,16 @@ describe("normalizeActiveSession", () => {
     expect(normalized?.exercises[1].sets).toHaveLength(1);
   });
 
+  it("accepts sessions with a missing description", () => {
+    const normalized = normalizeActiveSession({
+      title: "Pull",
+      startedAt: 1_700_000_000_000,
+      exercises: [],
+    });
+    expect(normalized).not.toBeNull();
+    expect(normalized?.description).toBe("");
+  });
+
   it("rejects sessions without required fields", () => {
     expect(normalizeActiveSession(null)).toBeNull();
     expect(normalizeActiveSession({ title: "x" })).toBeNull();
@@ -34,5 +69,62 @@ describe("getActiveSessionSetCounts", () => {
         { name: "Broken" },
       ] as never),
     ).toEqual({ total: 2, logged: 1 });
+  });
+});
+
+describe("store/get/clear active session", () => {
+  beforeEach(() => {
+    storage.__store.clear();
+    vi.clearAllMocks();
+  });
+
+  it("round-trips a session", async () => {
+    const session = {
+      title: "Legs",
+      description: "",
+      startedAt: 1_700_000_000_000,
+      exercises: [
+        {
+          id: "1",
+          name: "Squat",
+          sets: [{ completed: true, skipped: false }],
+        },
+      ],
+    } as never;
+
+    await storeActiveSession("user-1", session);
+    const restored = await getStoredActiveSession("user-1");
+    expect(restored?.title).toBe("Legs");
+    expect(restored?.exercises[0].sets).toHaveLength(1);
+  });
+
+  it("does not resurrect a session after clear mid-write", async () => {
+    const session = {
+      title: "Arms",
+      description: "",
+      startedAt: 1_700_000_000_100,
+      exercises: [],
+    } as never;
+
+    let releaseWrite: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      releaseWrite = resolve;
+    });
+
+    vi.mocked(AsyncStorage.setItem).mockImplementationOnce(async (key, value) => {
+      await gate;
+      storage.__store.set(key, value);
+    });
+
+    const writePromise = storeActiveSession("user-2", session);
+    await clearStoredActiveSession("user-2");
+    releaseWrite?.();
+    await writePromise;
+
+    expect(await getStoredActiveSession("user-2")).toBeNull();
+  });
+
+  it("invalidate bumps generation without requiring clear", () => {
+    expect(invalidateActiveSessionWrites("user-3")).toBeGreaterThan(0);
   });
 });

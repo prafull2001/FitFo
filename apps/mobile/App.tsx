@@ -2199,7 +2199,8 @@ export default function App() {
   const restorePersistedActiveSession = useCallback((userId: string) => {
     void getStoredActiveSession(userId).then((restored) => {
       if (!restored) {
-        setActiveSession(null);
+        // Empty disk must not wipe a live in-memory session (race with auth
+        // re-apply mid-workout). Only hydrate when storage has data.
         return;
       }
       setActiveSession({
@@ -6317,6 +6318,9 @@ export default function App() {
         void markHubTourComplete();
       }
 
+      // Drop the in-memory session before awaiting clear so background flushes
+      // cannot rewrite disk after discard/finish.
+      activeSessionRef.current = null;
       if (currentUser?.id) {
         void clearStoredActiveSession(currentUser.id);
       }
@@ -7916,9 +7920,15 @@ export default function App() {
 
   const handleActiveSessionExercisesUpdate = useCallback(
     (exercises: ActiveExercisePreview[]) => {
-      setActiveSession((current) =>
-        current ? { ...current, exercises } : current,
-      );
+      setActiveSession((current) => {
+        if (!current) {
+          return current;
+        }
+        const next = { ...current, exercises };
+        // Keep the AppState flush ref current before React re-renders.
+        activeSessionRef.current = next;
+        return next;
+      });
     },
     [],
   );
@@ -7928,17 +7938,45 @@ export default function App() {
       workoutPausedAtWallMs: number | null;
       workoutPausedAccumulatorMs: number;
     }) => {
-      setActiveSession((current) =>
-        current
-          ? {
-              ...current,
-              workoutPausedAtWallMs: state.workoutPausedAtWallMs,
-              workoutPausedAccumulatorMs: state.workoutPausedAccumulatorMs,
-            }
-          : current,
-      );
+      setActiveSession((current) => {
+        if (!current) {
+          return current;
+        }
+        const next = {
+          ...current,
+          workoutPausedAtWallMs: state.workoutPausedAtWallMs,
+          workoutPausedAccumulatorMs: state.workoutPausedAccumulatorMs,
+        };
+        activeSessionRef.current = next;
+        return next;
+      });
     },
     [],
+  );
+
+  /** Immediate disk flush from the workout screen (AppState background/kill). */
+  const handleActiveSessionPersistFlush = useCallback(
+    (patch: {
+      exercises: ActiveExercisePreview[];
+      workoutPausedAtWallMs: number | null;
+      workoutPausedAccumulatorMs: number;
+    }) => {
+      const userId = currentUser?.id;
+      const current = activeSessionRef.current;
+      if (!userId || !current) {
+        return;
+      }
+      const next: ActiveSessionPreview = {
+        ...current,
+        exercises: patch.exercises,
+        workoutPausedAtWallMs: patch.workoutPausedAtWallMs,
+        workoutPausedAccumulatorMs: patch.workoutPausedAccumulatorMs,
+      };
+      activeSessionRef.current = next;
+      setActiveSession(next);
+      void storeActiveSession(userId, next);
+    },
+    [currentUser?.id],
   );
 
   const handleActiveSetLogged = useCallback(
@@ -8638,6 +8676,7 @@ export default function App() {
           }}
           onSessionUpdate={handleActiveSessionExercisesUpdate}
           onTimerStateChange={handleActiveSessionTimerUpdate}
+          onPersistFlush={handleActiveSessionPersistFlush}
           onSetLogged={handleActiveSetLogged}
           onRenameWorkout={handleActiveSessionRename}
           onDiscard={handleDiscardActiveWorkout}
