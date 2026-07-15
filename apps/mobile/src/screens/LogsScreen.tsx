@@ -14,6 +14,7 @@ import {
 import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
+import { getActiveSessionSetCounts } from "../lib/activeSessionStorage";
 import {
   LOGS_PREVIEW_ENABLED,
   LOGS_PREVIEW_WORKOUTS,
@@ -59,7 +60,7 @@ interface LogsScreenProps {
   onStartWorkout?: () => void;
   themeMode?: ThemeMode;
   /** Hub modal: title + coach icon header, charts only. */
-  variant?: "default" | "modal";
+  variant?: "default" | "modal" | "page";
   weightEntries?: BodyWeightEntryRecord[];
   waistEntries?: BodyWaistEntryRecord[];
   bodyProgressGoals?: BodyProgressGoalRecord[];
@@ -106,6 +107,8 @@ export function LogsScreen({
   onOpenBodyProgressLog,
 }: LogsScreenProps) {
   const isModalVariant = variant === "modal";
+  const isPageVariant = variant === "page";
+  const isHubOverlayVariant = isModalVariant || isPageVariant;
   const { isPro, promptUpgrade } = useEntitlements();
   const insets = useSafeAreaInsets();
   const screenTopInset = useScreenTopInset(onBack ? 12 : 8);
@@ -119,13 +122,10 @@ export function LogsScreen({
   const styles = createStyles(theme);
 
   const activeWorkoutSetCount = activeWorkout
-    ? activeWorkout.exercises.reduce((count, exercise) => count + exercise.sets.length, 0)
+    ? getActiveSessionSetCounts(activeWorkout.exercises).total
     : 0;
   const loggedSetCount = activeWorkout
-    ? activeWorkout.exercises.reduce(
-        (count, exercise) => count + exercise.sets.filter((set) => set.completed).length,
-        0,
-      )
+    ? getActiveSessionSetCounts(activeWorkout.exercises).logged
     : 0;
 
   useEffect(() => {
@@ -224,10 +224,10 @@ export function LogsScreen({
       showsVerticalScrollIndicator={false}
     >
       {onBack ? (
-        isModalVariant ? (
+        isHubOverlayVariant ? (
           <View style={styles.modalHeaderRow}>
             <Pressable
-              accessibilityLabel="Close"
+              accessibilityLabel={isPageVariant ? "Back" : "Close"}
               accessibilityRole="button"
               hitSlop={12}
               onPress={onBack}
@@ -236,7 +236,11 @@ export function LogsScreen({
                 pressed ? styles.pressed : null,
               ]}
             >
-              <Ionicons color={theme.colors.textPrimary} name="close" size={22} />
+              <Ionicons
+                color={theme.colors.textPrimary}
+                name={isPageVariant ? "chevron-back" : "close"}
+                size={22}
+              />
             </Pressable>
             <Text style={styles.modalTitle}>Progress</Text>
             {onOpenCoach ? (
@@ -261,7 +265,7 @@ export function LogsScreen({
         )
       ) : null}
 
-      {isModalVariant ? (
+      {isHubOverlayVariant ? (
         <View style={styles.modalBody}>
           {onOpenWorkoutHistory ? (
             <Pressable
@@ -380,7 +384,7 @@ export function LogsScreen({
             <View style={styles.activeWorkoutMetric}>
               <Text style={styles.activeWorkoutMetricLabel}>Exercises</Text>
               <Text style={styles.activeWorkoutMetricValue}>
-                {activeWorkout.exercises.length}
+                {(activeWorkout.exercises ?? []).length}
               </Text>
             </View>
             <View style={styles.activeWorkoutMetric}>

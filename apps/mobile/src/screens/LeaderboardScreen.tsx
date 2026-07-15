@@ -10,7 +10,6 @@ import {
   ScrollView,
   Share,
   StyleSheet,
-  Switch,
   View,
   type TextStyle,
 } from "react-native";
@@ -53,8 +52,6 @@ interface LeaderboardScreenProps {
   completedWorkouts?: readonly CompletedWorkoutRecord[];
   onClose?: () => void;
   themeMode?: ThemeMode;
-  showOnLiveLeaderboard?: boolean;
-  onShowOnLiveLeaderboardChange?: (visible: boolean) => void | Promise<void>;
   onHopInWorkout?: (payload: LiveHopInResponse) => void | Promise<void>;
 }
 
@@ -771,27 +768,15 @@ function LiveBadge({ paused = false }: { paused?: boolean }) {
 }
 
 function LeaderboardToolbar({
-  scope,
   mode,
-  onScopeChange,
   onModeChange,
   theme,
 }: {
-  scope: LeaderboardScope;
   mode: LeaderboardMode;
-  onScopeChange: (scope: LeaderboardScope) => void;
   onModeChange: (mode: LeaderboardMode) => void;
   theme: ReturnType<typeof getTheme>;
 }) {
   const styles = createStyles(theme);
-  const scopeTabs: {
-    key: LeaderboardScope;
-    icon: keyof typeof Ionicons.glyphMap;
-    label: string;
-  }[] = [
-    { key: "global", icon: "globe-outline", label: "Global leaderboard" },
-    { key: "friends", icon: "people-outline", label: "Friends leaderboard" },
-  ];
   const modeTabs: { key: LeaderboardMode; label: string }[] = [
     { key: "streak", label: "Streak" },
     { key: "live", label: "Live" },
@@ -799,102 +784,34 @@ function LeaderboardToolbar({
 
   return (
     <View style={styles.toolbarRow}>
-      <View style={styles.scopeGroup}>
-        {scopeTabs.map((tab) => {
-          const active = tab.key === scope;
+      <View style={styles.modeGroup}>
+        {modeTabs.map((tab) => {
+          const active = tab.key === mode;
           return (
             <Pressable
               key={tab.key}
-              accessibilityLabel={tab.label}
               accessibilityRole="button"
               accessibilityState={{ selected: active }}
-              onPress={() => onScopeChange(tab.key)}
+              onPress={() => onModeChange(tab.key)}
               style={({ pressed }) => [
-                styles.scopeTab,
-                active ? styles.scopeTabActive : null,
+                styles.modeTab,
+                active ? styles.modeTabActive : null,
                 pressed ? styles.pressed : null,
               ]}
             >
-              <Ionicons
-                color={active ? theme.colors.textPrimary : theme.colors.textMuted}
-                name={tab.icon}
-                size={16}
-              />
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.modeTabLabel,
+                  active ? styles.modeTabLabelActive : null,
+                ]}
+              >
+                {tab.label}
+              </Text>
             </Pressable>
           );
         })}
       </View>
-      {scope === "global" ? (
-        <View style={styles.modeGroup}>
-          {modeTabs.map((tab) => {
-            const active = tab.key === mode;
-            return (
-              <Pressable
-                key={tab.key}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                onPress={() => onModeChange(tab.key)}
-                style={({ pressed }) => [
-                  styles.modeTab,
-                  active ? styles.modeTabActive : null,
-                  pressed ? styles.pressed : null,
-                ]}
-              >
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.modeTabLabel,
-                    active ? styles.modeTabLabelActive : null,
-                  ]}
-                >
-                  {tab.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
-function LiveLeaderboardVisibilityRow({
-  enabled,
-  onChange,
-  busy = false,
-  theme,
-}: {
-  enabled: boolean;
-  onChange: (visible: boolean) => void;
-  busy?: boolean;
-  theme: ReturnType<typeof getTheme>;
-}) {
-  const styles = createStyles(theme);
-  return (
-    <View style={styles.liveVisibilityRow}>
-      <View style={styles.liveVisibilityCopy}>
-        <Text style={styles.liveVisibilityTitle}>Show on live board</Text>
-        <Text style={styles.liveVisibilityBody}>
-          Others can see you while training.
-        </Text>
-      </View>
-      <Switch
-        accessibilityHint="Controls whether others can see you on the live workout leaderboard."
-        accessibilityLabel="Show on live workout board"
-        accessibilityRole="switch"
-        disabled={busy}
-        ios_backgroundColor={theme.colors.track}
-        onValueChange={onChange}
-        thumbColor={theme.mode === "dark" ? theme.colors.surfaceStrong : "#FFFFFF"}
-        trackColor={{
-          false: theme.colors.track,
-          true:
-            theme.mode === "dark"
-              ? theme.colors.primary
-              : theme.colors.primaryBright,
-        }}
-        value={enabled}
-      />
     </View>
   );
 }
@@ -1520,14 +1437,12 @@ export function LeaderboardScreen({
   completedWorkouts = [],
   onClose,
   themeMode = "dark",
-  showOnLiveLeaderboard = true,
-  onShowOnLiveLeaderboardChange,
   onHopInWorkout,
 }: LeaderboardScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
-  const [scope, setScope] = useState<LeaderboardScope>("global");
+  const scope: LeaderboardScope = "global";
   const [mode, setMode] = useState<LeaderboardMode>("streak");
 
   const { data, isLoading, error, refresh } = useLeaderboard(
@@ -1578,7 +1493,6 @@ export function LeaderboardScreen({
   const [profileUserId, setProfileUserId] = useState<string | null>(null);
   const [referralSummary, setReferralSummary] = useState<ReferralSummary | null>(null);
   const [isSharingInvite, setIsSharingInvite] = useState(false);
-  const [liveVisibilityBusy, setLiveVisibilityBusy] = useState(false);
   const sheetDrag = useBottomSheetDrag();
 
   const streakData =
@@ -1755,25 +1669,6 @@ export function LeaderboardScreen({
     setProfileUserId(null);
   }, []);
 
-  const handleLiveVisibilityChange = useCallback(
-    (visible: boolean) => {
-      if (!onShowOnLiveLeaderboardChange || liveVisibilityBusy) {
-        return;
-      }
-      setLiveVisibilityBusy(true);
-      void Promise.resolve(onShowOnLiveLeaderboardChange(visible))
-        .catch((error) => {
-          const message =
-            error instanceof Error
-              ? error.message
-              : "Couldn't update live workout visibility.";
-          Alert.alert("Live workout", message);
-        })
-        .finally(() => setLiveVisibilityBusy(false));
-    },
-    [liveVisibilityBusy, onShowOnLiveLeaderboardChange],
-  );
-
   const onInviteFriends = useCallback(async () => {
     if (isSharingInvite) {
       return;
@@ -1905,19 +1800,8 @@ export function LeaderboardScreen({
       <LeaderboardToolbar
         mode={mode}
         onModeChange={setMode}
-        onScopeChange={setScope}
-        scope={scope}
         theme={theme}
       />
-
-      {scope === "global" && mode === "live" && accessToken ? (
-        <LiveLeaderboardVisibilityRow
-          busy={liveVisibilityBusy}
-          enabled={showOnLiveLeaderboard}
-          onChange={handleLiveVisibilityChange}
-          theme={theme}
-        />
-      ) : null}
 
       {scope === "friends" && accessToken ? (
         <Pressable
@@ -2566,23 +2450,6 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       marginTop: 4,
       paddingHorizontal: 20,
     },
-    scopeGroup: {
-      backgroundColor: theme.colors.surface,
-      borderRadius: 999,
-      flexDirection: "row",
-      flexShrink: 0,
-      padding: 3,
-    },
-    scopeTab: {
-      alignItems: "center",
-      borderRadius: 999,
-      height: 30,
-      justifyContent: "center",
-      width: 34,
-    },
-    scopeTabActive: {
-      backgroundColor: theme.colors.surfaceStrong,
-    },
     modeGroup: {
       backgroundColor: theme.colors.surface,
       borderRadius: 999,
@@ -2611,35 +2478,6 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     modeTabLabelActive: {
       color: theme.colors.textPrimary,
-    },
-    liveVisibilityRow: {
-      alignItems: "center",
-      borderColor: theme.colors.borderSoft,
-      borderRadius: theme.radii.large,
-      borderWidth: 1,
-      flexDirection: "row",
-      gap: 12,
-      marginBottom: 8,
-      marginHorizontal: 20,
-      paddingHorizontal: 14,
-      paddingVertical: 10,
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    liveVisibilityCopy: {
-      flex: 1,
-      gap: 2,
-      minWidth: 0,
-    },
-    liveVisibilityTitle: {
-      color: theme.colors.textPrimary,
-      fontFamily: F.bold,
-      fontSize: 13,
-    },
-    liveVisibilityBody: {
-      color: theme.colors.textMuted,
-      fontFamily: F.regular,
-      fontSize: 12,
-      lineHeight: 16,
     },
     scroll: {
       flex: 1,

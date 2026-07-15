@@ -1662,15 +1662,22 @@ export function formatPersonalRecordLiftLine(
   return weight;
 }
 
-export function getCompletedWorkoutSetCount(exercises: ActiveExercisePreview[]): number {
-  return exercises.reduce((count, exercise) => count + exercise.sets.length, 0);
+export function getCompletedWorkoutSetCount(
+  exercises: ActiveExercisePreview[] | null | undefined,
+): number {
+  return (exercises ?? []).reduce(
+    (count, exercise) => count + (exercise.sets ?? []).length,
+    0,
+  );
 }
 
-export function getCompletedWorkoutTotalReps(exercises: ActiveExercisePreview[]): number {
-  return exercises.reduce((total, exercise) => {
+export function getCompletedWorkoutTotalReps(
+  exercises: ActiveExercisePreview[] | null | undefined,
+): number {
+  return (exercises ?? []).reduce((total, exercise) => {
     return (
       total +
-      exercise.sets.reduce((setTotal, set) => {
+      (exercise.sets ?? []).reduce((setTotal, set) => {
         if (set.completed === false || set.skipped) {
           return setTotal;
         }
@@ -1722,11 +1729,13 @@ export function getCompletedWorkoutDurationSeconds(
   return Math.round((end - start) / 1000);
 }
 
-export function getCompletedWorkoutVolume(exercises: ActiveExercisePreview[]): number {
-  return exercises.reduce((total, exercise) => {
+export function getCompletedWorkoutVolume(
+  exercises: ActiveExercisePreview[] | null | undefined,
+): number {
+  return (exercises ?? []).reduce((total, exercise) => {
     return (
       total +
-      exercise.sets.reduce((exerciseTotal, set) => {
+      (exercise.sets ?? []).reduce((exerciseTotal, set) => {
         if (set.completed === false || set.skipped) {
           return exerciseTotal;
         }
@@ -1751,7 +1760,7 @@ export function getTotalLoggedLiftVolume(
   activeWorkout?: ActiveSessionPreview | null,
 ): number {
   const fromHistory = workouts.reduce(
-    (sum, workout) => sum + getCompletedWorkoutVolume(workout.exercises),
+    (sum, workout) => sum + getCompletedWorkoutVolume(workout.exercises ?? []),
     0,
   );
 
@@ -1759,9 +1768,9 @@ export function getTotalLoggedLiftVolume(
     return fromHistory;
   }
 
-  const activeExercises = activeWorkout.exercises.map((exercise) => ({
+  const activeExercises = (activeWorkout.exercises ?? []).map((exercise) => ({
     ...exercise,
-    sets: exercise.sets.filter((set) => set.completed),
+    sets: (exercise.sets ?? []).filter((set) => set.completed),
   }));
 
   return fromHistory + getCompletedWorkoutVolume(activeExercises);

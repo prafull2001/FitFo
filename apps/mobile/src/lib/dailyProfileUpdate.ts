@@ -386,12 +386,18 @@ export function buildDailyProfileUpdate(args: {
     };
   }
 
-  const candidates = buildCandidates({
-    completedWorkouts: args.completedWorkouts,
-    profile: args.profile,
-    streakDays,
-    nowMs,
-  });
+  const candidates = (() => {
+    try {
+      return buildCandidates({
+        completedWorkouts: args.completedWorkouts,
+        profile: args.profile,
+        streakDays,
+        nowMs,
+      });
+    } catch {
+      return [];
+    }
+  })();
 
   if (candidates.length === 0) {
     return {

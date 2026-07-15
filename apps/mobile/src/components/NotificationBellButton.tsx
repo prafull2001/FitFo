@@ -7,15 +7,17 @@ interface NotificationBellButtonProps {
   unreadCount?: number;
   onPress: () => void;
   themeMode?: ThemeMode;
+  compact?: boolean;
 }
 
 export function NotificationBellButton({
   unreadCount = 0,
   onPress,
   themeMode = "light",
+  compact = false,
 }: NotificationBellButtonProps) {
   const theme = getTheme(themeMode);
-  const styles = createStyles(theme);
+  const styles = createStyles(theme, compact);
   const badgeLabel =
     unreadCount > 99 ? "99+" : unreadCount > 0 ? String(unreadCount) : null;
 
@@ -35,7 +37,7 @@ export function NotificationBellButton({
       <Ionicons
         color={theme.colors.textPrimary}
         name="notifications-outline"
-        size={22}
+        size={compact ? 19 : 22}
       />
       {badgeLabel ? (
         <View style={styles.badge}>
@@ -48,12 +50,12 @@ export function NotificationBellButton({
   );
 }
 
-const createStyles = (theme: ReturnType<typeof getTheme>) =>
+const createStyles = (theme: ReturnType<typeof getTheme>, compact: boolean) =>
   StyleSheet.create({
     button: {
-      width: 40,
-      height: 40,
-      borderRadius: 12,
+      width: compact ? 34 : 40,
+      height: compact ? 34 : 40,
+      borderRadius: compact ? 10 : 12,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: theme.colors.surface,
@@ -69,10 +71,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     badge: {
       position: "absolute",
-      top: 6,
-      right: 6,
-      width: 14,
-      height: 14,
+      top: compact ? 4 : 6,
+      right: compact ? 4 : 6,
+      width: compact ? 12 : 14,
+      height: compact ? 12 : 14,
       borderRadius: 999,
       // Surface-colored ring separates the dot from the bell glyph so the
       // orange reads clearly against either theme.
@@ -81,8 +83,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       justifyContent: "center",
     },
     badgeInner: {
-      width: 10,
-      height: 10,
+      width: compact ? 8 : 10,
+      height: compact ? 8 : 10,
       borderRadius: 999,
       backgroundColor: theme.colors.primary,
     },

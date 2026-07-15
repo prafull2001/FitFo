@@ -199,14 +199,15 @@ function createStyles(mode: ThemeMode) {
       borderWidth: 1,
       borderColor: "rgba(255,111,34,0.38)",
       backgroundColor: mode === "dark" ? "rgba(255,111,34,0.14)" : "rgba(255,111,34,0.10)",
-      paddingHorizontal: 16,
-      paddingVertical: 16,
-      gap: 8,
+      paddingHorizontal: 18,
+      paddingVertical: 18,
+      gap: 6,
     },
     comingSoonHead: {
       flexDirection: "row",
       alignItems: "center",
       gap: 8,
+      minHeight: 22,
     },
     comingSoonLabel: {
       fontFamily: F.bold,

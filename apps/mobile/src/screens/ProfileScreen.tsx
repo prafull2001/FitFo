@@ -22,7 +22,7 @@ import { CoachDiscoverCard } from "../components/coaching/CoachDiscoverCard";
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
 import { FeedbackCard } from "../components/WorkoutCard";
 import { buildContributionWeeks } from "../lib/stats";
-import { buildDailyProfileUpdate } from "../lib/dailyProfileUpdate";
+import { buildDailyProfileUpdate, formatDailyProfileDayLabel } from "../lib/dailyProfileUpdate";
 import { useCurrentUserStreak } from "../hooks/useCurrentUserStreak";
 import { USE_DEV_MOCK_DATA } from "../lib/devMockData";
 import { getMockCompletedWorkouts } from "../lib/profileMockData";
@@ -136,16 +136,27 @@ export function ProfileScreen({
     return [{ key: "streak", label: "Streak", value: String(streakDays) }];
   }, [accessToken, effectiveWorkoutsError, streakDays, streakLoading]);
 
-  const dailyUpdate = useMemo(
-    () =>
-      buildDailyProfileUpdate({
+  const dailyUpdate = useMemo(() => {
+    try {
+      return buildDailyProfileUpdate({
         completedWorkouts: effectiveWorkouts,
         profile,
         streakDays,
         userId,
-      }),
-    [effectiveWorkouts, profile, streakDays, userId],
-  );
+      });
+    } catch {
+      return {
+        dayLabel: formatDailyProfileDayLabel(),
+        slides: [
+          {
+            tone: "fact" as const,
+            headline: "Your daily update",
+            body: "We couldn't load today's insights. Pull to refresh your workout history and try again.",
+          },
+        ],
+      };
+    }
+  }, [effectiveWorkouts, profile, streakDays, userId]);
 
   const coachingCommunity = useMemo(() => {
     if (!coachingMe?.linked) {
@@ -199,15 +210,6 @@ export function ProfileScreen({
           <Text numberOfLines={1} style={styles.headerUsername}>
             {headerUsername}
           </Text>
-          <Pressable
-            accessibilityLabel="Settings"
-            accessibilityRole="button"
-            hitSlop={10}
-            onPress={onOpenSettings}
-            style={styles.settingsButton}
-          >
-            <Ionicons color={theme.colors.textPrimary} name="settings-outline" size={22} />
-          </Pressable>
         </View>
 
         <View style={styles.identityRow}>
@@ -261,7 +263,7 @@ export function ProfileScreen({
           <Text numberOfLines={1} style={styles.profileUsername}>
             {profile.username ? `@${profile.username}` : displayName}
           </Text>
-          {!hasGenericName && profile.full_name.trim() ? (
+          {!hasGenericName && profile.full_name?.trim() ? (
             <Text numberOfLines={2} style={styles.profileDisplayName}>
               {profile.full_name}
             </Text>

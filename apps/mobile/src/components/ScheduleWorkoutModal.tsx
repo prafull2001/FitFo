@@ -843,10 +843,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     dateStepHero: {
       alignItems: "center",
-      paddingBottom: 6,
+      paddingBottom: 10,
+      paddingTop: 4,
     },
     dateOrbWrap: {
-      ...theme.shadows.primary,
+      borderRadius: 68,
     },
     dateOrb: {
       width: 136,

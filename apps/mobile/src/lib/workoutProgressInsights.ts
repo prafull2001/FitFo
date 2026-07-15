@@ -74,7 +74,7 @@ export function getWeeklyProgressSnapshot(
     }
 
     bucket.workoutCount += 1;
-    bucket.totalVolume += getCompletedWorkoutVolume(workout.exercises);
+    bucket.totalVolume += getCompletedWorkoutVolume(workout.exercises ?? []);
   }
 
   return { thisWeek, lastWeek };
@@ -561,7 +561,7 @@ export function buildWorkoutProgressInsights(args: {
   const { workout, priorWorkouts, liftSnapshots = [] } = args;
   const insights: WorkoutProgressInsight[] = [];
 
-  const setCount = countLoggedSets(workout.exercises);
+  const setCount = countLoggedSets(workout.exercises ?? []);
   if (setCount > 0) {
     insights.push({
       kind: "sets_completed",
@@ -571,8 +571,8 @@ export function buildWorkoutProgressInsights(args: {
 
   const priorComparable = findPriorComparableWorkout(workout, priorWorkouts);
   if (priorComparable) {
-    const currentVolume = getCompletedWorkoutVolume(workout.exercises);
-    const priorVolume = getCompletedWorkoutVolume(priorComparable.exercises);
+    const currentVolume = getCompletedWorkoutVolume(workout.exercises ?? []);
+    const priorVolume = getCompletedWorkoutVolume(priorComparable.exercises ?? []);
     if (currentVolume > 0 && priorVolume > 0) {
       const deltaPct = Math.round(
         ((currentVolume - priorVolume) / priorVolume) * 100,
@@ -586,8 +586,8 @@ export function buildWorkoutProgressInsights(args: {
     }
   }
 
-  const repPr = findSessionRepPr(workout.exercises, priorWorkouts, liftSnapshots);
-  const weightPr = findSessionWeightPr(workout.exercises, liftSnapshots);
+  const repPr = findSessionRepPr(workout.exercises ?? [], priorWorkouts, liftSnapshots);
+  const weightPr = findSessionWeightPr(workout.exercises ?? [], liftSnapshots);
 
   if (repPr) {
     insights.push({

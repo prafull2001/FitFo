@@ -1616,7 +1616,11 @@ export function CoachingIntakeCard({
           </View>
         )}
         <View style={styles.completeCopy}>
-          <Text style={styles.cardEyebrow}>{isPlanUpdate ? "UPDATE YOUR PLAN" : "BRIEF RECEIVED"}</Text>
+          <View style={styles.cardEyebrowRow}>
+            <Text style={styles.cardEyebrow}>
+              {isPlanUpdate ? "UPDATE YOUR PLAN" : "BRIEF RECEIVED"}
+            </Text>
+          </View>
           <Text style={styles.completeTitle}>
             {isPlanUpdate ? "Change direction?" : "Plan in progress"}
           </Text>
@@ -1976,14 +1980,41 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     reviewSkipped: { fontFamily: F.medium, color: c.textMuted },
 
     // ── completed card (unchanged behavior) ──
-    completeCard: { flexDirection: "row", gap: 13, borderRadius: 24, padding: 18, borderWidth: 1, borderColor: hexToRgba(theme.colors.primary, 0.32) },
+    completeCard: {
+      flexDirection: "row",
+      gap: 13,
+      borderRadius: 18,
+      padding: 18,
+      borderWidth: 1,
+      borderColor: hexToRgba(theme.colors.primary, 0.32),
+    },
     completeIcon: { width: 42, height: 42, borderRadius: 14, backgroundColor: c.primary, alignItems: "center", justifyContent: "center", ...theme.shadows.primary },
-    completeCopy: { flex: 1, gap: 2 },
-    cardEyebrow: { fontFamily: F.bold, fontSize: 10, letterSpacing: 1.15, color: c.primary },
-    completeTitle: { fontFamily: F.black, fontSize: 17, letterSpacing: -0.3, color: c.textPrimary },
-    completeBody: { fontFamily: F.regular, fontSize: 14, lineHeight: 20, color: c.textSecondary },
+    completeCopy: { flex: 1, gap: 6 },
+    cardEyebrowRow: {
+      minHeight: 22,
+      justifyContent: "center",
+    },
+    cardEyebrow: {
+      fontFamily: F.bold,
+      fontSize: 11,
+      letterSpacing: 1.1,
+      color: c.primary,
+    },
+    completeTitle: {
+      fontFamily: F.bold,
+      fontSize: 18,
+      lineHeight: 24,
+      letterSpacing: -0.2,
+      color: c.textPrimary,
+    },
+    completeBody: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      lineHeight: 19,
+      color: c.textSecondary,
+    },
     editButton: {
-      marginTop: 14,
+      marginTop: 6,
       alignSelf: "flex-start",
       flexDirection: "row",
       alignItems: "center",

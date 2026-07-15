@@ -65,6 +65,7 @@ interface CustomProgramBuilderModalProps {
   profile: UserProfile;
   themeMode?: ThemeMode;
   visible: boolean;
+  presentation?: "modal" | "page";
 }
 
 type BuilderStep =
@@ -231,6 +232,7 @@ export function CustomProgramBuilderModal({
   onClose,
   onGenerate,
   onOpenWorkouts,
+  presentation = "modal",
   profile,
   themeMode = "light",
   visible,
@@ -815,19 +817,32 @@ export function CustomProgramBuilderModal({
     }
   };
 
-  return (
-    <Modal
-      animationType="slide"
-      visible={visible}
-      presentationStyle={Platform.OS === "ios" ? "pageSheet" : "fullScreen"}
-      onRequestClose={goBack}
-    >
+  if (!visible) {
+    return null;
+  }
+
+  const isPagePresentation = presentation === "page";
+  const closeIconName =
+    stepIndex === 0
+      ? isPagePresentation
+        ? "chevron-back"
+        : "close"
+      : "chevron-back";
+
+  const content = (
       <View style={styles.container}>
-        <View style={styles.header}>
+        <View
+          style={[
+            styles.header,
+            isPagePresentation
+              ? { paddingTop: Math.max(insets.top, 12) }
+              : null,
+          ]}
+        >
           <Pressable onPress={goBack} disabled={isSubmitting} style={styles.iconButton}>
             <Ionicons
               color={theme.colors.textPrimary}
-              name={stepIndex === 0 ? "close" : "chevron-back"}
+              name={closeIconName}
               size={22}
             />
           </Pressable>
@@ -931,6 +946,20 @@ export function CustomProgramBuilderModal({
           </View>
         ) : null}
       </View>
+  );
+
+  if (isPagePresentation) {
+    return content;
+  }
+
+  return (
+    <Modal
+      animationType="slide"
+      visible={visible}
+      presentationStyle={Platform.OS === "ios" ? "pageSheet" : "fullScreen"}
+      onRequestClose={goBack}
+    >
+      {content}
     </Modal>
   );
 }

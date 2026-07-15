@@ -37,6 +37,7 @@ import {
 } from "../lib/customProgram";
 import { formatScheduleDateLabel } from "../lib/scheduleTime";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
+import { useScreenTopInset } from "../lib/appInsets";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   RECOVERY_MUSCLES,
@@ -68,7 +69,7 @@ interface RecoveryMapScreenProps {
   profile?: UserProfile | null;
   themeMode?: ThemeMode;
   /** Hub modal / full-screen overlay — applies status-bar inset for the close button. */
-  variant?: "default" | "modal";
+  variant?: "default" | "modal" | "page";
 }
 
 /** Recompute the continuous % climb roughly once a minute while mounted. */
@@ -129,8 +130,17 @@ export function RecoveryMapScreen({
 }: RecoveryMapScreenProps) {
   const insets = useSafeAreaInsets();
   const tabBarScrollPad = useTabBarScrollPadding();
+  const isPageVariant = variant === "page";
+  const isHubOverlayVariant = variant === "modal" || isPageVariant;
+  const screenTopInset = useScreenTopInset(onBack ? 12 : 8);
   const scrollBottomPad = onBack ? Math.max(insets.bottom, 24) : tabBarScrollPad;
-  const contentTopInset = onBack ? (variant === "modal" ? 12 : 8) : 24;
+  const contentTopInset = onBack
+    ? isPageVariant
+      ? screenTopInset
+      : isHubOverlayVariant
+        ? 12
+        : 8
+    : 24;
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const accent = theme.colors.primary;
@@ -423,17 +433,20 @@ export function RecoveryMapScreen({
       {onBack ? (
         <View style={styles.headerRow}>
           <Pressable
-            accessibilityLabel="Close"
+            accessibilityLabel={isPageVariant ? "Back" : "Close"}
             accessibilityRole="button"
             hitSlop={10}
             onPress={onBack}
             style={({ pressed }) => [
-              styles.headerSideSpacer,
               styles.headerCloseButton,
               pressed ? styles.pressed : null,
             ]}
           >
-            <Ionicons color={theme.colors.textPrimary} name="close" size={22} />
+            <Ionicons
+              color={theme.colors.textPrimary}
+              name={isPageVariant ? "chevron-back" : "close"}
+              size={22}
+            />
           </Pressable>
           <View style={styles.titleBlock}>
             <Text style={styles.headerTitle}>Recovery</Text>
