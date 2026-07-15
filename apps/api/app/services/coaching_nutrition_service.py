@@ -1188,12 +1188,64 @@ def run_nutrition_llm_enrichment(client_id: str) -> None:
         patch["nutrition_markdown"] = nutrition_markdown.strip()
         patch["nutrition_document"] = document
         update_targets(client_id, patch, source="llm")
+        # Prefetch recipes so the coach sees them when opening Nutrition.
+        try:
+            prefetch_client_meal_plan(client_id)
+        except Exception as meal_exc:  # noqa: BLE001
+            _LOG.warning("post-enrichment meal prefetch failed for %s: %s", client_id, meal_exc)
     except Exception as exc:  # noqa: BLE001 - keep the intake draft on failure
         _LOG.warning("nutrition LLM enrichment failed for %s: %s", client_id, exc)
         try:
             update_targets(client_id, {"source": "draft_fallback"}, source="draft_fallback")
         except Exception:  # noqa: BLE001
             pass
+
+
+_MEAL_PREFETCH_LOCKS: set[str] = set()
+
+
+def client_meal_plan_needs_prefetch(client_id: str) -> bool:
+    """True when macros exist but weekly recipes are missing/stale."""
+    from app.services import coaching_nutrition_ai as nutrition_ai
+
+    row = _read_targets_row(client_id) or {}
+    plan = _nutrition_plan_payload_from_row(row)
+    if not plan.get("calories"):
+        return False
+    # Don't fight an in-flight markdown enrichment.
+    if str(row.get("source") or "").strip().lower() == "llm_generating":
+        return False
+    skeleton = _live_skeleton_from_row(row, plan)
+    meal_plan = row.get("meal_plan") if isinstance(row.get("meal_plan"), Mapping) else None
+    return nutrition_ai.is_meal_plan_dirty(
+        plan=plan,
+        skeleton=skeleton,
+        fingerprint=str(row.get("meal_plan_fingerprint") or "") or None,
+        meal_plan=meal_plan,
+    )
+
+
+def maybe_enqueue_client_meal_plan(client_id: str) -> bool:
+    """Claim a background meal-recipe prefetch (idempotent)."""
+    if client_id in _MEAL_PREFETCH_LOCKS:
+        return False
+    if not client_meal_plan_needs_prefetch(client_id):
+        return False
+    _MEAL_PREFETCH_LOCKS.add(client_id)
+    return True
+
+
+def prefetch_client_meal_plan(client_id: str) -> None:
+    """Background entry: generate weekly recipes onto live targets if still dirty."""
+    try:
+        if not client_meal_plan_needs_prefetch(client_id) and client_id not in _MEAL_PREFETCH_LOCKS:
+            return
+        _MEAL_PREFETCH_LOCKS.add(client_id)
+        generate_and_store_client_meal_plan(client_id)
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning("client meal plan prefetch failed for %s: %s", client_id, exc)
+    finally:
+        _MEAL_PREFETCH_LOCKS.discard(client_id)
 
 
 def _nutrition_model() -> str:

@@ -3107,6 +3107,8 @@ export interface ClientNutritionPlan {
   status: ClientNutritionStatus;
   constraints: Record<string, unknown>;
   enrichment_status?: NutritionEnrichmentStatus;
+  /** True while a background meal-recipe prefetch is running. */
+  meal_plan_generating?: boolean;
 }
 
 export interface ClientNutritionPlanPatch {

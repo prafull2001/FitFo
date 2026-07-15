@@ -1305,7 +1305,73 @@ def generate_plan_draft(job: Mapping[str, Any], *, now: datetime) -> Dict[str, A
         )
     except Exception:  # noqa: BLE001
         pass
+
+    # Prefetch meal recipes while the coach reviews the workout.
+    try:
+        import threading
+
+        coach_id = str(job.get("coach_id") or "")
+        job_id = str(job.get("id") or finished.get("id") or "")
+        if coach_id and job_id:
+            threading.Thread(
+                target=prefetch_job_meal_plan,
+                args=(job_id, coach_id),
+                name=f"meal-prefetch-{job_id[:8]}",
+                daemon=True,
+            ).start()
+    except Exception:  # noqa: BLE001
+        _LOG.warning("could not start meal prefetch for job %s", job.get("id"))
+
     return finished
+
+
+_JOB_MEAL_PREFETCH_LOCKS: set[str] = set()
+
+
+def prefetch_job_meal_plan(job_id: str, coach_id: str) -> None:
+    """Background entry: generate recipes onto a pending-review job if still dirty."""
+    if job_id in _JOB_MEAL_PREFETCH_LOCKS:
+        return
+    _JOB_MEAL_PREFETCH_LOCKS.add(job_id)
+    try:
+        from app.services import coaching_nutrition_ai as nutrition_ai
+
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_plan_jobs")
+            .select("*")
+            .eq("id", job_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if not rows:
+            return
+        job = rows[0]
+        if job.get("status") != "pending_review":
+            return
+        plan = job.get("nutrition_plan") if isinstance(job.get("nutrition_plan"), dict) else {}
+        if not plan.get("calories"):
+            return
+        skeleton = (
+            job.get("nutrition_skeleton")
+            if isinstance(job.get("nutrition_skeleton"), dict)
+            else nutrition_ai.default_skeleton(int(plan.get("meals_per_day") or 3))
+        )
+        dirty = nutrition_ai.is_meal_plan_dirty(
+            plan=plan,
+            skeleton=skeleton,
+            fingerprint=job.get("meal_plan_fingerprint"),
+            meal_plan=job.get("meal_plan") if isinstance(job.get("meal_plan"), dict) else None,
+        )
+        if not dirty:
+            return
+        generate_job_meal_plan(job_id, coach_id=coach_id)
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning("plan-review meal prefetch failed for %s: %s", job_id, exc)
+    finally:
+        _JOB_MEAL_PREFETCH_LOCKS.discard(job_id)
 
 
 def release_pending_reviews_for_activated_program(

@@ -2137,9 +2137,19 @@ def list_plan_reviews(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[st
 
 
 @router.get("/me/plan-reviews/{job_id}")
-def get_plan_review(job_id: str, coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
+def get_plan_review(
+    job_id: str,
+    background_tasks: BackgroundTasks,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
     try:
-        return coaching_plan_delivery.get_plan_review(coach["id"], job_id)
+        review = coaching_plan_delivery.get_plan_review(coach["id"], job_id)
+        if review.get("status") == "pending_review" and review.get("meal_plan_dirty"):
+            background_tasks.add_task(
+                coaching_plan_delivery.prefetch_job_meal_plan, job_id, str(coach["id"])
+            )
+            review["meal_plan_generating"] = True
+        return review
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except PermissionError as exc:
@@ -2520,6 +2530,11 @@ def get_client_nutrition_plan(
                 coaching_nutrition_service.run_nutrition_llm_enrichment, client_id
             )
             plan["enrichment_status"] = "running"
+        elif coaching_nutrition_service.maybe_enqueue_client_meal_plan(client_id):
+            background_tasks.add_task(
+                coaching_nutrition_service.prefetch_client_meal_plan, client_id
+            )
+            plan["meal_plan_generating"] = True
         return {"plan": plan}
     except LookupError:
         raise HTTPException(status_code=404, detail="client_not_found")
@@ -2545,6 +2560,11 @@ def generate_client_nutrition_plan(
                 coaching_nutrition_service.run_nutrition_llm_enrichment, client_id
             )
             plan["enrichment_status"] = "running"
+        elif coaching_nutrition_service.maybe_enqueue_client_meal_plan(client_id):
+            background_tasks.add_task(
+                coaching_nutrition_service.prefetch_client_meal_plan, client_id
+            )
+            plan["meal_plan_generating"] = True
         return {"plan": plan}
     except LookupError:
         raise HTTPException(status_code=404, detail="client_not_found")

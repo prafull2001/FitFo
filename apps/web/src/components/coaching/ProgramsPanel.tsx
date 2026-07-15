@@ -743,6 +743,37 @@ export function ProgramsPanel({
     }
   };
 
+  const refreshPlanReviewNutrition = async () => {
+    if (!reviewingJobId) return;
+    try {
+      const detail = await fetchPlanReview(reviewingJobId);
+      setNutritionMarkdown(detail.nutrition_markdown ?? "");
+      setNutritionPlan(detail.nutrition_plan ?? null);
+      setNutritionSkeleton(detail.nutrition_skeleton ?? null);
+      setMealPlan(detail.meal_plan ?? null);
+      setMealPlanDirty(Boolean(detail.meal_plan_dirty ?? true));
+      setMealPlanFingerprint(detail.meal_plan_fingerprint ?? null);
+      setNutritionDocument(
+        resolveNutritionDocument(
+          null,
+          detail.nutrition_markdown ?? "",
+          detail.client_name || reviewClientName || "Client",
+          detail.nutrition_plan ?? null,
+        ),
+      );
+    } catch {
+      // Keep existing nutrition state if a quiet poll fails.
+    }
+  };
+
+  useEffect(() => {
+    if (!reviewingJobId || !mealPlanDirty) return;
+    const id = window.setInterval(() => {
+      void refreshPlanReviewNutrition();
+    }, 3000);
+    return () => window.clearInterval(id);
+  }, [reviewingJobId, mealPlanDirty]);
+
   const openReviewRef = useRef(openReview);
   openReviewRef.current = openReview;
   const handledInitialReviewRef = useRef<string | null>(null);
@@ -1289,6 +1320,7 @@ export function ProgramsPanel({
               ),
             );
           }}
+          onPollNutritionRefresh={() => void refreshPlanReviewNutrition()}
           onReview={() => {
             if (!draft.name.trim()) {
               setError("Give the program a name.");
@@ -2735,12 +2767,16 @@ function NutritionEditorStep({
   }, [clientId]);
 
   useEffect(() => {
-    if (plan?.enrichment_status !== "running") return;
+    const shouldPoll =
+      plan?.enrichment_status === "running" ||
+      Boolean(plan?.meal_plan_dirty) ||
+      Boolean(plan?.meal_plan_generating);
+    if (!shouldPoll) return;
     const id = window.setInterval(() => {
       void refresh({ quiet: true });
-    }, 4000);
+    }, 3000);
     return () => window.clearInterval(id);
-  }, [plan?.enrichment_status, clientId]);
+  }, [plan?.enrichment_status, plan?.meal_plan_dirty, plan?.meal_plan_generating, clientId]);
 
   const run = async (label: string, fn: () => Promise<void>) => {
     setBusy(label);
@@ -2873,6 +2909,8 @@ function NutritionEditorStep({
               mealPlan={plan?.meal_plan ?? null}
               mealPlanDirty={Boolean(plan?.meal_plan_dirty ?? true)}
               mealPlanFingerprint={plan?.meal_plan_fingerprint ?? null}
+              enrichmentRunning={enriching}
+              onPollRefresh={() => refresh({ quiet: true })}
               onStateChange={(next) => {
                 setMarkdown(next.nutritionMarkdown);
                 setPlan((current) =>
@@ -2903,6 +2941,11 @@ function NutritionEditorStep({
             <div className="flex items-center gap-2 text-sm text-text-muted">
               <Loader2 size={16} className="animate-spin text-primary" />
               Refining nutrition plan…
+            </div>
+          ) : plan?.meal_plan_dirty || plan?.meal_plan_generating ? (
+            <div className="flex items-center gap-2 text-sm text-text-muted">
+              <Loader2 size={16} className="animate-spin text-primary" />
+              Generating meal plan in the background…
             </div>
           ) : null}
         </>
@@ -3011,6 +3054,7 @@ function BuildStep(props: {
   nutritionClientName: string;
   onNutritionStateChange?: (next: NutritionAgentStateChange) => void;
   onNutritionMarkdownChange: (value: string) => void;
+  onPollNutritionRefresh?: () => void;
 }) {
   const {
     draft,
@@ -3050,6 +3094,7 @@ function BuildStep(props: {
     nutritionClientName,
     onNutritionStateChange,
     onNutritionMarkdownChange,
+    onPollNutritionRefresh,
   } = props;
   const wi = Math.min(activeWeek, Math.max(0, draft.weeks.length - 1));
   const week = draft.weeks[wi];
@@ -3138,6 +3183,7 @@ function BuildStep(props: {
               mealPlan={mealPlan ?? null}
               mealPlanDirty={mealPlanDirty}
               mealPlanFingerprint={mealPlanFingerprint}
+              onPollRefresh={onPollNutritionRefresh}
               onStateChange={onNutritionStateChange}
             />
           ) : (
