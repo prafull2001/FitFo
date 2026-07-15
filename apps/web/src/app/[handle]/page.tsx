@@ -166,6 +166,8 @@ export default async function CoachStorefrontPage({
           vslDurationLabel={vsl.vslDurationLabel}
           vslCaption={vsl.vslCaption}
           vslAspectRatio={vsl.vslAspectRatio}
+          presaleInCount={store.presale_in_count ?? null}
+          presaleSpotCap={store.presale_spot_cap ?? null}
         />
       </>
     );
@@ -232,6 +234,8 @@ export default async function CoachStorefrontPage({
           vslDurationLabel={vsl.vslDurationLabel}
           vslCaption={vsl.vslCaption}
           vslAspectRatio={vsl.vslAspectRatio}
+          presaleInCount={store.presale_in_count ?? null}
+          presaleSpotCap={store.presale_spot_cap ?? null}
         />
       </>
     );

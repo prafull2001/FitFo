@@ -829,6 +829,44 @@ def public_presale_scarcity(coach_id: str) -> Dict[str, int]:
     }
 
 
+def get_presale_stats(handle: str) -> Optional[Dict[str, Any]]:
+    """Lightweight public counter for a coach presale page (e.g. 56 / 100)."""
+    explicit = (handle or "").strip().lower()
+    if not explicit or not _HANDLE_RE.match(explicit):
+        return None
+
+    supa = get_coaching_supabase()
+    try:
+        coach = _first_row(
+            supa.table("coaching_coaches")
+            .select("id, presale_enabled")
+            .eq("handle", explicit)
+            .eq("active", True)
+            .limit(1)
+            .execute()
+        )
+    except Exception:
+        coach = _first_row(
+            supa.table("coaching_coaches")
+            .select("id")
+            .eq("handle", explicit)
+            .eq("active", True)
+            .limit(1)
+            .execute()
+        )
+    if coach is None or not coach.get("presale_enabled"):
+        return None
+
+    scarcity = public_presale_scarcity(coach["id"])
+    count = scarcity["presale_in_count"]
+    cap = scarcity["presale_spot_cap"]
+    return {
+        "count": count,
+        "cap": cap,
+        "full": count >= cap,
+    }
+
+
 _PRESALE_LEAD_SELECT_BASE = (
     "id, name, phone, email, source, notified_at, email_notified_at, created_at"
 )

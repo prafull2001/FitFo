@@ -23,6 +23,7 @@ import {
 } from "./coachBrand";
 import { BundledCreators } from "./BundledCreators";
 import { CoachVslPlayer } from "./CoachVslPlayer";
+import { PresaleSpotCounter } from "@/components/coaching/PresaleSpotCounter";
 import type { BundledCreator } from "./creatorBundles";
 import { communityNameFor, duoPricingOutcomes, type CoachingDuo } from "./coachingDuos";
 import {
@@ -61,6 +62,9 @@ export type PresaleLandingProps = {
   vslDurationLabel?: string | null;
   vslCaption?: string | null;
   vslAspectRatio?: "16/9" | "9/16";
+  /** SSR seed for the public spot counter (e.g. 56 / 100). */
+  presaleInCount?: number | null;
+  presaleSpotCap?: number | null;
 };
 
 function formatLaunchDate(iso: string): string | null {
@@ -208,6 +212,8 @@ export function PresaleLanding({
   vslDurationLabel = null,
   vslCaption = null,
   vslAspectRatio = "16/9",
+  presaleInCount = null,
+  presaleSpotCap = null,
 }: PresaleLandingProps) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -385,6 +391,13 @@ export function PresaleLanding({
                   vslVideoUrl ? "mt-7 lg:mt-0" : ""
                 }`}
               >
+                <PresaleSpotCounter
+                  handle={handle}
+                  coachFirstName={firstName}
+                  initialCount={presaleInCount}
+                  initialCap={presaleSpotCap}
+                  className="mb-5"
+                />
                 <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
                   {chargeNow ? "Open now" : launchWhen ? `Opens ${launchWhen}` : "Coming soon"}
                 </p>
@@ -437,13 +450,13 @@ export function PresaleLanding({
                     </div>
                   </div>
 
-                  <div className="mt-4 grid grid-cols-1 gap-x-4 gap-y-2.5 sm:grid-cols-2">
+                  <div className="mt-4 grid grid-cols-1 gap-y-3">
                     {pricingFeatures.map((f) => (
                       <div
                         key={f}
-                        className="flex items-center gap-2 text-[13px] text-text-secondary"
+                        className="flex items-start gap-2.5 text-[13px] leading-snug text-text-secondary"
                       >
-                        <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
+                        <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
                           <Check size={11} strokeWidth={3} />
                         </span>
                         {f}

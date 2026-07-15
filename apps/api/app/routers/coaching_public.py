@@ -269,6 +269,20 @@ class TwoOnOnePresaleCheckoutRequest(BaseModel):
     audience_quiz: Optional[Dict[str, str]] = None
 
 
+@router.get("/presale/stats/{handle}")
+def get_presale_stats(handle: str) -> JSONResponse:
+    """Public signup counter for a coach presale page (e.g. 56 / 100)."""
+    try:
+        stats = coaching_public.get_presale_stats(handle)
+    except SupabaseNotConfiguredError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=503)
+    except Exception:
+        return JSONResponse({"error": "stats_failed"}, status_code=500)
+    if stats is None:
+        return JSONResponse({"error": "not_found", "handle": handle}, status_code=404)
+    return JSONResponse(stats, status_code=200)
+
+
 @router.get("/2on1-presale/stats")
 def get_2on1_presale_stats() -> JSONResponse:
     """Public signup count for the platform 2:1 coaching presale (e.g. 145 / 200)."""

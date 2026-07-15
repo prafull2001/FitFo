@@ -521,6 +521,35 @@ export type TwoOnOnePresaleStats = {
   full: boolean;
 };
 
+export type PresaleSpotStats = {
+  count: number;
+  cap: number;
+  full: boolean;
+};
+
+/** Live signup counter for a coach presale page (e.g. 56 / 100). */
+export async function fetchPresaleStats(handle: string): Promise<PresaleSpotStats> {
+  const encoded = encodeURIComponent(handle);
+  const urls =
+    typeof window !== "undefined"
+      ? [
+          `/api/coaching/presale/stats/${encoded}`,
+          `${COACHING_API_BASE}/presale/stats/${encoded}`,
+        ]
+      : [`${COACHING_API_BASE}/presale/stats/${encoded}`];
+
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) continue;
+      return (await res.json()) as PresaleSpotStats;
+    } catch {
+      /* try next URL */
+    }
+  }
+  throw new CoachingApiError("Could not load presale stats", 0);
+}
+
 /** Live signup count for the 2:1 presale (e.g. 391 people in). */
 export async function fetch2on1PresaleStats(): Promise<TwoOnOnePresaleStats> {
   const urls =

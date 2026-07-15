@@ -118,7 +118,7 @@ export const COACHING_DUOS: Record<string, CoachingDuo> = {
       "Not another program you'll quit in three weeks. A coached path where you always know what to do next.",
     pricingOutcomes: [
       "Certainty every time you walk into the gym",
-      "A plan built for your life — not a template",
+      "A plan built for your life, not a template",
       "Progress you can see week to week",
       "Coaching that keeps you consistent when life gets messy",
     ],

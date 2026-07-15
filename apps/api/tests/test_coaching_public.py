@@ -247,6 +247,13 @@ class SoloPresaleScarcityTests(unittest.TestCase):
         self.assertEqual(effective_presale_spot_cap(75), 200)
         self.assertEqual(effective_presale_spot_cap(160), 300)
 
+    def test_presale_stats_returns_none_for_unknown_handle(self):
+        from app.services.coaching_public import get_presale_stats
+
+        with _patch_db({"coaching_coaches": []}):
+            stats = get_presale_stats("nobody")
+        self.assertIsNone(stats)
+
     def test_capture_requires_card_for_jacob_nuno(self):
         from app.services import coaching_public
 
