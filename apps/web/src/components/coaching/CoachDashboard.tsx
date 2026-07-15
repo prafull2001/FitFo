@@ -724,35 +724,25 @@ export function CoachDashboard() {
     settings: "Profile",
   };
 
-  const renderSidebar = (compact: boolean) => (
-    <div
-      className={`flex h-full flex-col border-r border-border-soft bg-surface ${
-        compact ? "w-14" : "w-52"
-      }`}
-    >
-      <div
-        className={`flex items-center gap-2.5 pb-3 pt-4 ${
-          compact ? "justify-center px-0" : "justify-between px-3"
-        }`}
-      >
-        <div className="flex min-w-0 items-center gap-2.5">
+  const renderSidebar = ({ showClose }: { showClose: boolean }) => (
+    <div className="flex h-full w-44 flex-col border-r border-border-soft bg-surface">
+      <div className="flex items-center justify-between gap-2 px-3 pb-3 pt-4">
+        <div className="flex min-w-0 items-center gap-2">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src="/vector-no-bg.png"
             alt=""
             className="h-5 w-5 shrink-0 opacity-90"
-            title={coachName}
           />
-          {!compact ? (
-            <p
-              className="truncate text-[13px] font-semibold text-text-primary"
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              {coachName}
-            </p>
-          ) : null}
+          <p
+            className="truncate text-[13px] font-semibold text-text-primary"
+            style={{ fontFamily: "var(--font-display)" }}
+            title={coachName}
+          >
+            {coachName}
+          </p>
         </div>
-        {!compact ? (
+        {showClose ? (
           <button
             onClick={() => setNavOpen(false)}
             className="shrink-0 rounded-md p-1 text-text-muted hover:text-text-primary"
@@ -763,11 +753,7 @@ export function CoachDashboard() {
         ) : null}
       </div>
 
-      <nav
-        className={`flex flex-1 flex-col gap-0.5 pb-4 ${
-          compact ? "items-center px-1.5" : "px-2"
-        }`}
-      >
+      <nav className="flex flex-1 flex-col gap-0.5 px-2 pb-4">
         {navItems.map((item) => {
           const active = view === item.key;
           const Icon = item.icon;
@@ -775,37 +761,26 @@ export function CoachDashboard() {
           return (
             <button
               key={item.key}
-              title={item.label}
               aria-label={count ? `${item.label}, ${count}` : item.label}
               aria-current={active ? "page" : undefined}
               onClick={() => {
                 setView(item.key);
                 setNavOpen(false);
               }}
-              className={`relative flex items-center transition ${
-                compact
-                  ? "h-10 w-10 justify-center rounded-md"
-                  : "w-full gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium"
-              } ${
+              className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium transition ${
                 active
                   ? "bg-surface-muted text-text-primary"
                   : "text-text-muted hover:bg-surface-muted/50 hover:text-text-secondary"
               }`}
             >
               <Icon
-                size={18}
+                size={16}
                 strokeWidth={active ? 2.25 : 1.75}
                 className={active ? "text-primary" : "text-text-muted"}
               />
-              {!compact ? (
-                <>
-                  <span className="flex-1 truncate text-left">{item.label}</span>
-                  {count != null ? (
-                    <span className="text-[11px] tabular-nums text-text-muted">{count}</span>
-                  ) : null}
-                </>
-              ) : count != null ? (
-                <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-primary" />
+              <span className="flex-1 truncate text-left">{item.label}</span>
+              {count != null ? (
+                <span className="text-[11px] tabular-nums text-text-muted">{count}</span>
               ) : null}
             </button>
           );
@@ -817,13 +792,13 @@ export function CoachDashboard() {
   return (
     <div className="flex min-h-0 flex-1 bg-bg text-text-primary">
       {/* Desktop sidebar */}
-      <aside className="hidden md:block">{renderSidebar(true)}</aside>
+      <aside className="hidden md:block">{renderSidebar({ showClose: false })}</aside>
 
       {/* Mobile drawer */}
       {navOpen ? (
         <div className="fixed inset-0 z-40 flex md:hidden">
           <div className="absolute inset-0 bg-black/60" onClick={() => setNavOpen(false)} />
-          <div className="relative">{renderSidebar(false)}</div>
+          <div className="relative">{renderSidebar({ showClose: true })}</div>
         </div>
       ) : null}
 
