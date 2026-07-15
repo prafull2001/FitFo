@@ -965,7 +965,7 @@ export function CoachDashboard() {
                       leads,
                       stats: {
                         ...prev.stats,
-                        leads: leads.length,
+                        leads: { total: leads.length },
                       },
                     };
                   });

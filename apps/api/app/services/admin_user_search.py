@@ -27,22 +27,50 @@ _UUID_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 )
 
+# Keep full emails intact — splitting on ``@`` turned ``foo@gmail.com`` into
+# ``gmail.com`` and matched nearly every user in candidate discovery.
+_EMAIL_RE = re.compile(r"[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}", re.I)
 _TOKEN_RE = re.compile(r"[@\s,;|/\\]+")
 _MIN_TOKEN_LEN = 2
+# Domains alone are useless search terms (match half the user base).
+_EMAIL_DOMAIN_RE = re.compile(
+    r"^(?:gmail|googlemail|yahoo|hotmail|outlook|icloud|me|aol|proton|protonmail|"
+    r"live|msn|mail|email|ymail|qq|163)\.(?:com|net|org|co\.uk|io)$",
+    re.I,
+)
 
 
 def normalize_admin_user_search(raw: str) -> str:
     return (raw or "").strip().lower()
 
 
+def _is_broad_email_domain(token: str) -> bool:
+    clean = (token or "").strip().lower().lstrip("@")
+    if not clean:
+        return False
+    if _EMAIL_DOMAIN_RE.fullmatch(clean):
+        return True
+    # Any bare ``something.com`` / ``something.co.uk`` domain fragment.
+    return bool(re.fullmatch(r"[a-z0-9\-]+(?:\.[a-z0-9\-]+)+", clean)) and "@" not in clean
+
+
 def search_tokens(needle: str) -> list[str]:
-    """Split a query into lowercase tokens (handles @handles and punctuation)."""
+    """Split a query into lowercase tokens (handles @handles and punctuation).
+
+    Email addresses are kept as a single token so domain fragments never become
+    standalone OR-match terms.
+    """
     if not needle:
         return []
+
     tokens: list[str] = []
-    for part in _TOKEN_RE.split(needle):
+    emails = [m.group(0).lower() for m in _EMAIL_RE.finditer(needle)]
+    tokens.extend(emails)
+
+    remainder = _EMAIL_RE.sub(" ", needle)
+    for part in _TOKEN_RE.split(remainder):
         clean = part.strip().lower().lstrip("@").rstrip(".")
-        if not clean:
+        if not clean or _is_broad_email_domain(clean):
             continue
         if len(clean) >= _MIN_TOKEN_LEN or clean.isdigit():
             tokens.append(clean)
@@ -50,12 +78,23 @@ def search_tokens(needle: str) -> list[str]:
 
 
 def search_terms(needle: str) -> list[str]:
-    """Unique terms to query: full phrase plus individual tokens."""
-    tokens = search_tokens(needle)
+    """Unique terms to query: full phrase plus individual tokens.
+
+    For an email query, only the full address (+ local-part) are sent to the DB
+    so ``gmail.com`` never floods candidate discovery.
+    """
     if not needle:
         return []
+
+    email_match = _EMAIL_RE.fullmatch(needle.strip())
+    if email_match:
+        email = email_match.group(0).lower()
+        local = email.split("@", 1)[0]
+        return list(dict.fromkeys(t for t in (email, local) if t))
+
+    tokens = search_tokens(needle)
     ordered = [needle, *tokens]
-    return list(dict.fromkeys(t for t in ordered if t))
+    return list(dict.fromkeys(t for t in ordered if t and not _is_broad_email_domain(t)))
 
 
 def postgrest_ilike_pattern(term: str) -> str:
@@ -120,7 +159,8 @@ def profile_matches_search(
     if needle and needle in blob:
         return True
 
-    if tokens and any(token in blob for token in tokens):
+    meaningful = [t for t in tokens if t and not _is_broad_email_domain(t)]
+    if meaningful and any(token in blob for token in meaningful):
         return True
 
     return False
@@ -350,6 +390,21 @@ def fetch_profile_ids_for_term(
             pid = str(row.get("id") or "")
             if pid:
                 ids.add(pid)
+
+    # Exact username / email hits first — reliable for handles with underscores
+    # (``nwest_01``) that LIKE wildcards can mishandle.
+    if clean and not is_uuid_like(clean):
+        for col in ("username", "email"):
+            try:
+                exact_rows = execute_rows(
+                    supa.table("profiles").select("id").eq(col, clean).limit(20)
+                )
+            except Exception:
+                exact_rows = []
+            for row in exact_rows:
+                pid = str(row.get("id") or "")
+                if pid:
+                    ids.add(pid)
 
     clause = build_profile_search_or_clause(term)
     offset = 0
