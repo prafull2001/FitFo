@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   Ban,
@@ -188,39 +188,70 @@ function FlowSteps({ phase }: { phase: FlowPhase }) {
   const activeIndex = phase === "setup" ? 0 : phase === "building" ? 1 : 2;
 
   return (
-    <ol className="flex items-center gap-2">
+    <ol className="flex items-center gap-1.5 text-[12px]">
       {steps.map((step, index) => {
         const done = index < activeIndex;
         const active = index === activeIndex;
         return (
-          <li key={step.key} className="flex items-center gap-2">
-            <div className="flex items-center gap-2">
-              <span
-                className={`flex h-7 w-7 items-center justify-center rounded-full text-[12px] font-bold ${
-                  done
-                    ? "bg-primary text-black"
-                    : active
-                      ? "border border-primary bg-primary/10 text-primary"
-                      : "border border-border-soft bg-surface-muted text-text-muted"
-                }`}
-              >
-                {done ? "✓" : index + 1}
-              </span>
-              <span
-                className={`text-[13px] font-semibold ${
-                  active ? "text-text-primary" : done ? "text-text-secondary" : "text-text-muted"
-                }`}
-              >
-                {step.label}
-              </span>
-            </div>
+          <li key={step.key} className="flex items-center gap-1.5">
+            <span
+              className={`${
+                active
+                  ? "font-semibold text-primary"
+                  : done
+                    ? "text-text-secondary"
+                    : "text-text-muted"
+              }`}
+            >
+              {step.label}
+            </span>
             {index < steps.length - 1 ? (
-              <span className="mx-1 hidden h-px w-8 bg-border-soft sm:block" aria-hidden />
+              <span className="text-text-muted/50" aria-hidden>
+                ·
+              </span>
             ) : null}
           </li>
         );
       })}
     </ol>
+  );
+}
+
+function AgentOrb({ busy = false }: { busy?: boolean }) {
+  return (
+    <div className="relative flex h-11 w-11 shrink-0 items-center justify-center">
+      <span
+        aria-hidden
+        className={`absolute inset-0 rounded-full bg-primary/25 blur-md ${
+          busy ? "animate-pulse" : ""
+        }`}
+      />
+      <span
+        aria-hidden
+        className="absolute inset-[3px] rounded-full border border-primary/30 bg-primary/10"
+      />
+      <Brain size={18} className="relative z-1 text-primary" />
+    </div>
+  );
+}
+
+function AgentMessage({
+  children,
+  delayMs = 0,
+}: {
+  children: ReactNode;
+  delayMs?: number;
+}) {
+  return (
+    <div
+      className="creator-brain-msg flex gap-3"
+      style={{ animationDelay: `${delayMs}ms` }}
+    >
+      <AgentOrb />
+      <div className="min-w-0 flex-1 pt-1.5 text-[15px] leading-relaxed text-text-secondary">
+        {children}
+      </div>
+    </div>
   );
 }
 
@@ -244,84 +275,134 @@ function SetupPhase({
   onBuild: () => void;
 }) {
   const failed = brain?.status === "failed";
+  const canSubmit = Boolean(handle.trim()) && !running && !starting;
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
-      <div className="rounded-2xl border border-border-soft bg-surface p-6 sm:p-8">
-        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-          <Brain size={22} />
-        </div>
-        <h2
-          className="mt-4 text-[26px] font-bold tracking-[-0.4px] text-text-primary"
-          style={{ fontFamily: "var(--font-display)" }}
-        >
-          Teach FitFo how you coach
-        </h2>
-        <p className="mt-2 max-w-lg text-[14px] leading-relaxed text-text-secondary">
-          Connect your TikTok once. FitFo learns how you coach from your posts and keeps
-          updating in the background as you publish — no rebuilds.
-        </p>
+    <div className="relative mx-auto max-w-xl overflow-hidden">
+      <style>{`
+        @keyframes creator-brain-fade-up {
+          from { opacity: 0; transform: translateY(10px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes creator-brain-breathe {
+          0%, 100% { opacity: 0.35; transform: scale(1); }
+          50% { opacity: 0.55; transform: scale(1.06); }
+        }
+        @keyframes creator-brain-chip {
+          from { opacity: 0; transform: translateY(6px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        .creator-brain-msg {
+          animation: creator-brain-fade-up 0.55s ease-out both;
+        }
+        .creator-brain-chip {
+          animation: creator-brain-chip 0.45s ease-out both;
+        }
+        .creator-brain-glow {
+          animation: creator-brain-breathe 5.5s ease-in-out infinite;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .creator-brain-msg,
+          .creator-brain-chip,
+          .creator-brain-glow {
+            animation: none !important;
+          }
+        }
+      `}</style>
 
-        <label className="mt-6 block text-[11px] font-bold uppercase tracking-wide text-text-muted">
-          TikTok handle
-        </label>
-        <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-          <div className="flex flex-1 items-center rounded-xl border border-border-soft bg-bg px-3">
-            <span className="text-[14px] text-text-muted">@</span>
-            <input
-              value={handle}
-              onChange={(e) => {
-                setHandle(e.target.value.replace(/^@/, ""));
-                setHandleTouched(true);
-              }}
-              placeholder="yourhandle"
-              disabled={running || starting}
-              className="w-full bg-transparent px-1.5 py-3 text-[15px] text-text-primary outline-none disabled:opacity-60"
-            />
+      <div
+        aria-hidden
+        className="creator-brain-glow pointer-events-none absolute -left-24 top-0 h-56 w-56 rounded-full bg-primary/20 blur-3xl"
+      />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute -right-16 top-28 h-44 w-44 rounded-full bg-orange-500/10 blur-3xl"
+      />
+
+      <div className="relative space-y-7">
+        <AgentMessage delayMs={40}>
+          <p className="text-[17px] font-semibold tracking-[-0.02em] text-text-primary">
+            I&apos;m your Creator Brain.
+          </p>
+          <p className="mt-1.5">
+            Drop your TikTok once — I&apos;ll watch how you coach, distill your rules, and keep
+            learning as you post.
+          </p>
+        </AgentMessage>
+
+        <AgentMessage delayMs={180}>
+          <p>I&apos;ll pull these from your content:</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {SECTION_ORDER.map((key, index) => {
+              const meta = SECTION_META[key];
+              const Icon = meta.icon;
+              return (
+                <span
+                  key={key}
+                  className="creator-brain-chip inline-flex items-center gap-1.5 rounded-full border border-border-soft/80 bg-surface/70 px-2.5 py-1 text-[12px] text-text-secondary backdrop-blur-sm"
+                  style={{ animationDelay: `${260 + index * 45}ms` }}
+                  title={meta.blurb}
+                >
+                  <Icon size={12} className="text-primary" />
+                  {meta.label}
+                </span>
+              );
+            })}
           </div>
-          <button
-            type="button"
-            disabled={running || starting || !handle.trim()}
-            onClick={onBuild}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-[14px] font-semibold text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+        </AgentMessage>
+
+        <AgentMessage delayMs={320}>
+          <p className="font-medium text-text-primary">What&apos;s your TikTok?</p>
+          <form
+            className="mt-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (canSubmit) onBuild();
+            }}
           >
-            {starting ? <Loader2 className="animate-spin" size={16} /> : <Sparkles size={16} />}
-            {failed ? "Try again" : "Connect TikTok"}
-          </button>
-        </div>
-
-        {failed ? (
-          <p className="mt-4 flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-[13px] text-red-200">
-            <AlertTriangle size={15} className="mt-0.5 shrink-0" />
-            Last build failed: {brain?.error || "unknown error"}. Check the handle and try again.
-          </p>
-        ) : null}
-        {error ? (
-          <p className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-[13px] text-red-200">
-            {error}
-          </p>
-        ) : null}
-      </div>
-
-      <div className="rounded-2xl border border-border-soft bg-surface-muted/40 p-5">
-        <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">
-          What we extract
-        </p>
-        <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          {SECTION_ORDER.map((key) => {
-            const meta = SECTION_META[key];
-            const Icon = meta.icon;
-            return (
-              <div key={key} className="flex items-start gap-2.5 rounded-xl border border-border-soft/80 bg-surface px-3 py-2.5">
-                <Icon size={15} className="mt-0.5 shrink-0 text-primary" />
-                <div>
-                  <p className="text-[13px] font-semibold text-text-primary">{meta.label}</p>
-                  <p className="text-[12px] text-text-muted">{meta.blurb}</p>
-                </div>
+            <div className="flex items-center gap-2 rounded-2xl border border-border-soft bg-surface/80 p-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] backdrop-blur-sm focus-within:border-primary/45">
+              <div className="flex min-w-0 flex-1 items-center px-3">
+                <span className="text-[15px] text-text-muted">@</span>
+                <input
+                  value={handle}
+                  onChange={(e) => {
+                    setHandle(e.target.value.replace(/^@/, ""));
+                    setHandleTouched(true);
+                  }}
+                  placeholder="jesse_wilson7"
+                  disabled={running || starting}
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  className="w-full bg-transparent px-1.5 py-2.5 text-[15px] text-text-primary outline-none placeholder:text-text-muted/60 disabled:opacity-60"
+                />
               </div>
-            );
-          })}
-        </div>
+              <button
+                type="submit"
+                disabled={!canSubmit}
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-[13px] font-semibold text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {starting ? (
+                  <Loader2 className="animate-spin" size={15} />
+                ) : (
+                  <Sparkles size={15} />
+                )}
+                {failed ? "Try again" : starting ? "Connecting…" : "Connect"}
+              </button>
+            </div>
+          </form>
+
+          {failed ? (
+            <p className="mt-3 flex items-start gap-2 text-[13px] text-red-300">
+              <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+              That build failed{brain?.error ? `: ${brain.error}` : ""}. Check the handle and try
+              again.
+            </p>
+          ) : null}
+          {error ? (
+            <p className="mt-3 text-[13px] text-red-300">{error}</p>
+          ) : null}
+        </AgentMessage>
       </div>
     </div>
   );
@@ -334,69 +415,72 @@ function SyncProgressCard({ brain }: { brain: CreatorBrain | null }) {
   const scraped = brain?.source_stats?.scraped_samples ?? [];
 
   return (
-    <div className="space-y-3 rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3">
+    <div className="space-y-4 rounded-2xl border border-primary/20 bg-primary/4 px-4 py-4">
       <div className="flex items-start gap-3">
-        <Loader2 className="mt-0.5 shrink-0 animate-spin text-primary" size={16} />
-        <div className="min-w-0 flex-1">
-          <p className="text-[14px] font-semibold text-text-primary">{stageLabel(brain)}</p>
-          <p className="mt-0.5 text-[12px] text-text-secondary">
-            We learn in small batches — newer posts keep getting picked up in the background.
+        <AgentOrb busy />
+        <div className="min-w-0 flex-1 pt-1">
+          <p className="text-[15px] font-semibold text-text-primary">{stageLabel(brain)}</p>
+          <p className="mt-1 text-[13px] leading-relaxed text-text-secondary">
+            Working through your posts in batches — newer ones keep landing in the background.
           </p>
         </div>
       </div>
 
-      <ol className="grid gap-2 sm:grid-cols-3">
+      <ol className="space-y-2">
         {steps.map((step) => (
-          <li
-            key={step.key}
-            className={`rounded-xl border px-3 py-2.5 ${
-              step.active
-                ? "border-primary/35 bg-primary/10"
-                : step.done
-                  ? "border-border-soft bg-surface/60"
-                  : "border-border-soft/70 bg-surface/30"
-            }`}
-          >
-            <p
-              className={`text-[12px] font-semibold ${
-                step.active || step.done ? "text-text-primary" : "text-text-muted"
+          <li key={step.key} className="flex items-start gap-3 px-1 py-1">
+            <span
+              className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${
+                step.active
+                  ? "animate-pulse bg-primary"
+                  : step.done
+                    ? "bg-primary/70"
+                    : "bg-border-soft"
               }`}
-            >
-              {step.label}
-            </p>
-            <p className="mt-0.5 text-[11px] text-text-muted">{step.detail}</p>
+            />
+            <div className="min-w-0">
+              <p
+                className={`text-[13px] font-semibold ${
+                  step.active || step.done ? "text-text-primary" : "text-text-muted"
+                }`}
+              >
+                {step.label}
+              </p>
+              <p className="text-[12px] text-text-muted">{step.detail}</p>
+            </div>
           </li>
         ))}
       </ol>
 
       {scraped.length ? (
-        <div className="rounded-xl border border-border-soft/80 bg-surface/50 px-3.5 py-3">
+        <div className="border-t border-border-soft/70 pt-3">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-[10px] font-bold uppercase tracking-wide text-text-muted">
-              What we&apos;re scraping
+            <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-text-muted">
+              Reading now
             </p>
-            <p className="text-[10px] font-semibold text-text-muted">
+            <p className="text-[11px] text-text-muted">
               {captions} caption{captions === 1 ? "" : "s"}
               {brain?.source_stats?.transcribed
                 ? ` · ${brain.source_stats.transcribed} transcribed`
                 : ""}
             </p>
           </div>
-          <ul className="mt-2 max-h-44 space-y-1.5 overflow-y-auto">
+          <ul className="mt-2 max-h-40 space-y-2 overflow-y-auto">
             {scraped.map((caption, index) => (
               <li
                 key={`${index}-${caption.slice(0, 24)}`}
-                className="flex gap-2 text-[12px] leading-relaxed text-text-secondary"
+                className="text-[13px] leading-relaxed text-text-secondary"
               >
-                <span className="mt-0.5 h-1.5 w-1.5 shrink-0 rounded-full bg-primary/60" />
+                <span className="text-text-muted">“</span>
                 <span className="line-clamp-2">{caption}</span>
+                <span className="text-text-muted">”</span>
               </li>
             ))}
           </ul>
         </div>
       ) : captions || snippets.length ? (
-        <div className="rounded-xl border border-border-soft/80 bg-surface/50 px-3.5 py-3">
-          <p className="text-[10px] font-bold uppercase tracking-wide text-text-muted">
+        <div className="border-t border-border-soft/70 pt-3">
+          <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-text-muted">
             Latest from TikTok
           </p>
           {captions ? (
@@ -410,10 +494,7 @@ function SyncProgressCard({ brain }: { brain: CreatorBrain | null }) {
           {snippets.length ? (
             <div className="mt-2 space-y-1.5">
               {snippets.slice(-2).map((snippet) => (
-                <p
-                  key={snippet}
-                  className="text-[12px] italic leading-relaxed text-text-secondary"
-                >
+                <p key={snippet} className="text-[13px] italic leading-relaxed text-text-secondary">
                   &ldquo;{snippet}&rdquo;
                 </p>
               ))}
@@ -427,27 +508,20 @@ function SyncProgressCard({ brain }: { brain: CreatorBrain | null }) {
 
 function BuildingPhase({ brain }: { brain: CreatorBrain | null }) {
   return (
-    <div className="mx-auto max-w-xl space-y-6 py-8">
-      <div className="text-center">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10">
-          <Loader2 className="animate-spin text-primary" size={26} />
-        </div>
-        <h2
-          className="mt-4 text-[24px] font-bold text-text-primary"
-          style={{ fontFamily: "var(--font-display)" }}
-        >
-          {stageLabel(brain)}
-        </h2>
-        <p className="mt-2 text-[14px] text-text-secondary">
-          Results appear below as we learn — you can leave this page and we&apos;ll keep working.
+    <div className="relative mx-auto max-w-xl space-y-6 overflow-hidden py-2">
+      <div
+        aria-hidden
+        className="pointer-events-none absolute -left-20 top-0 h-48 w-48 rounded-full bg-primary/15 blur-3xl"
+      />
+      <AgentMessage>
+        <p className="text-[17px] font-semibold tracking-[-0.02em] text-text-primary">
+          On it{brain?.source_handle ? ` — @${brain.source_handle}` : ""}.
         </p>
-        {brain?.source_handle ? (
-          <p className="mt-3 break-all text-[14px] font-medium text-text-primary">
-            @{brain.source_handle}
-          </p>
-        ) : null}
-      </div>
-
+        <p className="mt-1.5">
+          I&apos;m reading your posts now. You can leave — I&apos;ll keep learning in the
+          background.
+        </p>
+      </AgentMessage>
       <SyncProgressCard brain={brain} />
     </div>
   );
@@ -566,7 +640,7 @@ function ActivePhase({
       {stillBuilding ? <SyncProgressCard brain={brain} /> : null}
       <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-border-soft bg-surface px-4 py-3 sm:px-5">
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-primary">Always learning</p>
+          <p className="text-[11px] font-bold uppercase tracking-wide text-primary">I&apos;m live</p>
           {brain.source_handle ? (
             <p className="mt-1 break-all text-[15px] font-semibold text-text-primary">
               @{brain.source_handle}
@@ -586,7 +660,7 @@ function ActivePhase({
             {brain.source_stats?.transcribed ? ` · ${brain.source_stats.transcribed} transcripts` : ""}
           </p>
           <p className="mt-1 text-[12px] text-text-secondary">
-            New TikTok posts are picked up automatically in the background.
+            I pick up new TikToks automatically and refine these rules over time.
           </p>
         </div>
       </div>
@@ -647,10 +721,10 @@ function ActivePhase({
         </div>
       </div>
 
-      <p className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-[13px] leading-relaxed text-text-secondary">
-        <span className="font-semibold text-text-primary">How FitFo uses this:</span> program AI,
-        nutrition drafts, and client reply suggestions read from these approved rules — so agents
-        coach the way you actually coach.
+      <p className="text-[13px] leading-relaxed text-text-secondary">
+        <span className="font-semibold text-text-primary">How I use this:</span> program AI,
+        nutrition drafts, and reply suggestions read these rules — so FitFo coaches the way you
+        actually coach.
       </p>
     </div>
   );
@@ -752,26 +826,23 @@ export function CreatorBrainPanel() {
 
   return (
     <div className="space-y-6">
-      <header className="space-y-4">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-wide text-primary">
-              <Brain size={14} />
-              Creator Brain
-            </p>
-            <h1
-              className="mt-1 text-[22px] font-bold text-text-primary sm:text-[26px]"
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              {flowPhase === "active"
-                ? "Your coaching brain"
-                : flowPhase === "building"
-                  ? "Learning from your content"
-                  : "Connect your TikTok once"}
-            </h1>
-          </div>
+      <header className="space-y-2">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-primary">
+          Creator Brain
+        </p>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <h1
+            className="text-[22px] font-bold tracking-[-0.03em] text-text-primary sm:text-[26px]"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            {flowPhase === "active"
+              ? "Your coaching brain"
+              : flowPhase === "building"
+                ? "Learning how you coach"
+                : "Meet your coaching agent"}
+          </h1>
+          <FlowSteps phase={flowPhase} />
         </div>
-        <FlowSteps phase={flowPhase} />
       </header>
 
       {flowPhase === "setup" ? (

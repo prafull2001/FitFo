@@ -54,14 +54,6 @@ export type PresaleLandingProps = {
   cardReserve?: boolean;
   /** One-time deposit charged today on reserve (cents). 0 = $0 today. */
   depositCents?: number;
-  /** Shown in hero copy, e.g. "Helping 24+ people right now". */
-  clientsHelped?: number | null;
-  /** Real reserved / waitlist headcount (progress bar). */
-  presaleInCount?: number;
-  /** Marketing "in" — rounded to 50 / 100 buckets. */
-  presaleDisplayIn?: number;
-  /** Soft fill target (50 → 100 → +100). */
-  presaleSpotCap?: number;
   /** Optional sales/VSL video — only rendered when set. */
   vslVideoUrl?: string | null;
   vslPoster?: string | null;
@@ -210,10 +202,6 @@ export function PresaleLanding({
   launchAt,
   cardReserve = false,
   depositCents = 0,
-  clientsHelped = null,
-  presaleInCount = 0,
-  presaleDisplayIn = 0,
-  presaleSpotCap = 50,
   vslVideoUrl = null,
   vslPoster = null,
   vslTitle = null,
@@ -285,19 +273,6 @@ export function PresaleLanding({
         Number.isNaN(launchInstant.getTime()) ||
         launchInstant.getTime() <= Date.now()),
   );
-  const spotCap = Math.max(50, presaleSpotCap || 50);
-  const inCount = Math.max(0, presaleInCount || 0);
-  const displayIn = Math.max(0, presaleDisplayIn || 0);
-  const fillPct = Math.min(100, Math.round((inCount / spotCap) * 100));
-  const helpingLine =
-    !chargeNow
-      ? displayIn > 0
-        ? `${displayIn.toLocaleString("en-US")} in · filling ${spotCap.toLocaleString("en-US")} spots`
-        : `We're filling ${spotCap.toLocaleString("en-US")} spots before launch`
-      : clientsHelped != null && clientsHelped >= 20
-        ? `Join ${clientsHelped.toLocaleString()}+ more rn`
-        : "Join 20+ more rn";
-  const steps = presaleSteps(launchWhen, cardReserve, chargeNow, depositCents);
   const todayLabel = formatDepositToday(depositCents);
   const isDuo = Boolean(coachingDuo && coachingDuo.coaches.length >= 1);
   const duoLayout = coachingDuo?.layout ?? "equal";
@@ -313,7 +288,6 @@ export function PresaleLanding({
   const heroMotto = communityName ? toCommunityVoice(motto) : motto;
   // Community pages announce both coaches by name (and read in the plural).
   const launchSubject = communityName ?? (displayName || brandName).trim();
-  const launchVerb = communityName ? "are" : "is";
   const planTitle = isDuo ? "Coaching Community" : "Monthly Coaching";
   const planSubtitle = isDuo
     ? "Two coaches, one community, all in the FitFo app"
@@ -422,37 +396,6 @@ export function PresaleLanding({
                 >
                   {chargeNow ? "Join now" : cardReserve ? "Reserve your spot" : "Get early access"}
                 </h2>
-                <p className="mt-2 text-[13px] font-semibold text-text-secondary">
-                  {helpingLine}
-                </p>
-                {!chargeNow ? (
-                  <div className="mt-3">
-                    <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
-                      <div
-                        className="h-full rounded-full bg-primary transition-[width] duration-500"
-                        style={{ width: `${Math.max(fillPct, inCount > 0 ? 4 : 0)}%` }}
-                      />
-                    </div>
-                    <p className="mt-1.5 text-[11px] font-medium tabular-nums text-text-muted">
-                      {inCount > 0
-                        ? `${inCount.toLocaleString("en-US")} in · ${spotCap.toLocaleString("en-US")} this wave`
-                        : `${spotCap.toLocaleString("en-US")} spots this wave`}
-                    </p>
-                  </div>
-                ) : null}
-                <p className="mt-3 text-[14.5px] leading-relaxed text-text-secondary">
-                  {chargeNow
-                    ? `${launchSubject} ${launchVerb} live. Read what's included, then join${founding ? ` at ${founding}` : ""}. Charged today.`
-                    : launchWhen
-                      ? cardReserve
-                        ? `${launchSubject} opens ${launchWhen}. ${
-                            depositCents > 0
-                              ? `Pay ${formatDepositAmount(depositCents)} today to lock your spot`
-                              : "Save your card to lock your spot"
-                          }${founding ? ` at ${founding}` : ""}. ${todayLabel} — you're charged ${launchWhen}.`
-                        : `${launchSubject} ${launchVerb} launching ${launchWhen}. Join the waitlist now. It's free today${founding ? `, and founding coaching is ${founding} starting that day` : ""}.`
-                      : `${launchSubject} ${launchVerb} launching soon. Read what's included, then leave your number and we'll text you the second it opens.`}
-                </p>
               </div>
             </div>
 
@@ -510,40 +453,8 @@ export function PresaleLanding({
                     ))}
                   </div>
                 </div>
-                <p className="mt-2.5 flex items-center gap-1.5 text-[12px] text-text-muted">
-                  <Lock size={12} />{" "}
-                  {chargeNow
-                    ? `Founding rate · ${founding} billed today`
-                    : launchWhen
-                      ? `${todayLabel} · you're charged ${launchWhen} · lock in this rate for life`
-                      : "Lock in this rate for life."}
-                </p>
               </div>
             ) : null}
-
-            {/* How it works */}
-            <div className="mt-9 border-t border-border-soft pt-7">
-              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-text-muted">
-                How it works
-              </p>
-              <ol className="mt-4 grid gap-4">
-                {steps.map((step, i) => (
-                  <li key={step.title} className="flex gap-3.5">
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-primary/40 bg-primary/10 text-[12px] font-bold text-primary">
-                      {i + 1}
-                    </span>
-                    <div>
-                      <p className="text-[14px] font-semibold text-text-primary">
-                        {step.title}
-                      </p>
-                      <p className="mt-0.5 text-[13px] leading-relaxed text-text-secondary">
-                        {step.body}
-                      </p>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </div>
           </div>
         )}
       </CoachRightPanel>
