@@ -493,7 +493,7 @@ function SyncProgressCard({ brain }: { brain: CreatorBrain | null }) {
   const scraped = brain?.source_stats?.scraped_samples ?? [];
 
   return (
-    <div className="space-y-4 rounded-2xl border border-primary/20 bg-primary/4 px-4 py-4">
+    <div className="space-y-4 rounded-2xl border border-primary/20 bg-primary/4 px-5 py-5 sm:px-6 sm:py-6">
       <div className="flex items-start gap-3">
         <AgentOrb busy />
         <div className="min-w-0 flex-1 pt-1">
@@ -504,9 +504,9 @@ function SyncProgressCard({ brain }: { brain: CreatorBrain | null }) {
         </div>
       </div>
 
-      <ol className="space-y-2">
+      <ol className="space-y-2.5">
         {steps.map((step) => (
-          <li key={step.key} className="flex items-start gap-3 px-1 py-1">
+          <li key={step.key} className="flex items-start gap-3 px-0.5 py-1.5">
             <span
               className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${
                 step.active
@@ -586,7 +586,7 @@ function SyncProgressCard({ brain }: { brain: CreatorBrain | null }) {
 
 function BuildingPhase({ brain }: { brain: CreatorBrain | null }) {
   return (
-    <div className="relative w-full space-y-6 py-2">
+    <div className="relative w-full space-y-6 py-4 sm:py-5">
       <CreatorBrainMotionStyles />
       <div className="relative w-full max-w-3xl space-y-6">
         <AgentMessage busy>
@@ -926,9 +926,9 @@ export function CreatorBrainPanel() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8 px-1 py-2 sm:px-2 sm:py-3">
       <CreatorBrainMotionStyles />
-      <header className="space-y-2">
+      <header className="space-y-2.5">
         <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-primary">
           Creator Brain
         </p>

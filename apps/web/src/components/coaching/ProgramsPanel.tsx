@@ -1079,8 +1079,6 @@ export function ProgramsPanel({
 
   const totals = useMemo(() => countTotals(draft), [draft]);
 
-  const nutritionLibraryRows = useMemo(() => buildNutritionLibraryRows(library), [library]);
-
   return (
     <div className="w-full space-y-4">
       {step !== "done" && !(step === "start" && !showScratch) ? <Stepper step={step} /> : null}
@@ -1111,12 +1109,15 @@ export function ProgramsPanel({
             onRegenerate={(jobId) => void regenerateReview(jobId)}
             onDismiss={(jobId) => void dismissReview(jobId)}
           />
-          <WorkoutLibrarySection
+          <CoachingPlansLibrary
             error={libraryError}
             library={library}
             loading={libraryLoading}
             onRetry={() => void loadLibrary()}
             onOpenProgram={(programId) => void openLibraryProgram(programId)}
+            onOpenNutrition={(clientId, clientName) =>
+              setNutritionClient({ id: clientId, name: clientName })
+            }
             onDeleteProgram={(programId, programName) => void deleteProgram(programId, programName)}
             onRemoveClient={(clientId, clientName) => void removeClient(clientId, clientName)}
           />
@@ -1160,14 +1161,6 @@ export function ProgramsPanel({
               )}
             </button>
           </div>
-          <NutritionLibrarySection
-            error={libraryError}
-            library={library}
-            loading={libraryLoading}
-            rows={nutritionLibraryRows}
-            onRetry={() => void loadLibrary()}
-            onOpenNutrition={(clientId, clientName) => setNutritionClient({ id: clientId, name: clientName })}
-          />
         </div>
         )
       ) : step === "start" ? (
@@ -1442,12 +1435,13 @@ function PlanReviewQueue({
   );
 }
 
-function WorkoutLibrarySection({
+function CoachingPlansLibrary({
   library,
   loading,
   error,
   onRetry,
   onOpenProgram,
+  onOpenNutrition,
   onDeleteProgram,
   onRemoveClient,
 }: {
@@ -1456,6 +1450,7 @@ function WorkoutLibrarySection({
   error: string | null;
   onRetry: () => void;
   onOpenProgram: (programId: string) => void;
+  onOpenNutrition: (clientId: string, clientName: string) => void;
   onDeleteProgram: (programId: string, programName: string) => void;
   onRemoveClient: (clientId: string, clientName: string) => void;
 }) {
@@ -1474,7 +1469,8 @@ function WorkoutLibrarySection({
       if (!needle) return true;
       return (
         row.programName.toLowerCase().includes(needle) ||
-        row.assigneeLabel.toLowerCase().includes(needle)
+        row.assigneeLabel.toLowerCase().includes(needle) ||
+        (row.clientName ?? "").toLowerCase().includes(needle)
       );
     });
   }, [query, rows, scope]);
@@ -1482,16 +1478,16 @@ function WorkoutLibrarySection({
   return (
     <section className="space-y-3">
       <div>
-        <h2 className="text-sm font-semibold text-text-primary">Workout programs</h2>
+        <h2 className="text-sm font-semibold text-text-primary">Coaching plans</h2>
         <p className="mt-0.5 text-xs text-text-muted">
-          Community templates and client-assigned programs.
+          Workout + nutrition for each client. Templates live under Community.
         </p>
       </div>
 
       {loading && !library ? (
         <div className={`${panelCard} flex items-center gap-3 px-4 py-3 text-sm text-text-muted`}>
           <Loader2 size={16} className="animate-spin" />
-          Loading programs…
+          Loading plans…
         </div>
       ) : error ? (
         <div className={`${panelCard} flex flex-wrap items-center justify-between gap-3 px-4 py-3`}>
@@ -1502,7 +1498,7 @@ function WorkoutLibrarySection({
         </div>
       ) : rows.length === 0 ? (
         <div className={`${panelCard} px-4 py-3 text-sm text-text-muted`}>
-          No workout programs yet.
+          No coaching plans yet.
         </div>
       ) : (
         <section className="overflow-hidden rounded-lg border border-border-soft bg-border-soft">
@@ -1540,7 +1536,7 @@ function WorkoutLibrarySection({
                 type="search"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search programs or clients"
+                placeholder="Search clients or programs"
                 className="w-full rounded-md border border-border-soft bg-bg py-2 pl-8 pr-3 text-sm text-text-primary outline-none placeholder:text-text-muted focus:border-primary/40"
               />
             </div>
@@ -1548,23 +1544,23 @@ function WorkoutLibrarySection({
 
           <div className={libraryTableScroll}>
             {filteredRows.length === 0 ? (
-              <p className="px-4 py-8 text-center text-sm text-text-muted">No programs match this filter.</p>
+              <p className="px-4 py-8 text-center text-sm text-text-muted">No plans match this filter.</p>
             ) : (
               <table className="w-full table-fixed text-left text-sm">
                 <colgroup>
-                  <col className="w-[28%]" />
-                  <col className="w-[24%]" />
+                  <col className="w-[26%]" />
+                  <col className="w-[18%]" />
+                  <col className="w-[16%]" />
                   <col className="w-[8%]" />
-                  <col className="w-[14%]" />
                   <col className="w-[12%]" />
-                  <col className="w-[14%]" />
+                  <col className="w-[20%]" />
                 </colgroup>
                 <thead className="sticky top-0 z-10 bg-surface text-[11px] font-medium text-text-muted">
                   <tr className="border-b border-border-soft">
-                    <th className="bg-surface px-4 py-3">Program</th>
-                    <th className="bg-surface px-4 py-3">Assigned to</th>
+                    <th className="bg-surface px-4 py-3">Workout</th>
+                    <th className="bg-surface px-4 py-3">Client</th>
+                    <th className="bg-surface px-4 py-3">Nutrition</th>
                     <th className="hidden bg-surface px-4 py-3 sm:table-cell">Weeks</th>
-                    <th className="hidden bg-surface px-4 py-3 md:table-cell">Created</th>
                     <th className="bg-surface px-4 py-3">Status</th>
                     <th className="bg-surface px-4 py-3 text-right">
                       <span className="sr-only">Actions</span>
@@ -1575,13 +1571,16 @@ function WorkoutLibrarySection({
                   {filteredRows.map((row) => (
                     <tr
                       key={row.programId}
-                      className="group cursor-pointer border-b border-border-soft/60 last:border-0 hover:bg-surface-muted/40"
-                      onClick={() => onOpenProgram(row.programId)}
+                      className="group border-b border-border-soft/60 last:border-0 hover:bg-surface-muted/40"
                     >
                       <td className="px-4 py-3">
-                        <p className="font-medium text-text-primary group-hover:text-primary">
+                        <button
+                          type="button"
+                          onClick={() => onOpenProgram(row.programId)}
+                          className="text-left font-medium text-text-primary transition hover:text-primary"
+                        >
                           {row.programName}
-                        </p>
+                        </button>
                         <p className="mt-0.5 text-xs text-text-muted sm:hidden">
                           {row.weeks} week{row.weeks === 1 ? "" : "s"}
                           {row.createdLabel ? ` · ${row.createdLabel}` : ""}
@@ -1593,10 +1592,7 @@ function WorkoutLibrarySection({
                           {row.clientId && row.clientName ? (
                             <button
                               type="button"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                onRemoveClient(row.clientId!, row.clientName!);
-                              }}
+                              onClick={() => onRemoveClient(row.clientId!, row.clientName!)}
                               className="w-fit text-left text-xs text-text-muted transition hover:text-red-300"
                             >
                               Remove client
@@ -1604,25 +1600,39 @@ function WorkoutLibrarySection({
                           ) : null}
                         </div>
                       </td>
-                      <td className="hidden px-4 py-3 text-text-secondary sm:table-cell">{row.weeks}</td>
-                      <td className="hidden px-4 py-3 text-text-secondary md:table-cell">
-                        {row.createdLabel ?? "—"}
+                      <td className="px-4 py-3">
+                        {row.scope === "client" && row.clientId && row.clientName ? (
+                          <div className="flex flex-col items-start gap-1.5">
+                            <NutritionStatusBadge status={row.nutrition} />
+                            <button
+                              type="button"
+                              onClick={() => onOpenNutrition(row.clientId!, row.clientName!)}
+                              className="text-xs font-medium text-text-primary transition hover:text-primary"
+                            >
+                              {row.nutrition.status === "none" ? "Add nutrition" : "Edit nutrition"}
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-text-muted">—</span>
+                        )}
                       </td>
+                      <td className="hidden px-4 py-3 text-text-secondary sm:table-cell">{row.weeks}</td>
                       <td className="px-4 py-3">
                         <ProgramStatusBadge status={row.status} />
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          <span className="hidden items-center gap-0.5 text-xs font-medium text-text-muted transition group-hover:text-primary sm:inline-flex">
-                            Open
-                            <ChevronRight size={14} />
-                          </span>
+                        <div className="inline-flex items-center justify-end gap-1.5">
                           <button
                             type="button"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              onDeleteProgram(row.programId, row.programName);
-                            }}
+                            onClick={() => onOpenProgram(row.programId)}
+                            className="inline-flex items-center gap-0.5 rounded-md px-2 py-1.5 text-xs font-medium text-text-muted transition hover:bg-surface-muted hover:text-primary"
+                          >
+                            Open
+                            <ChevronRight size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteProgram(row.programId, row.programName)}
                             className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border-soft text-text-muted transition hover:text-red-300"
                             aria-label={`Delete ${row.programName}`}
                           >
@@ -1641,176 +1651,6 @@ function WorkoutLibrarySection({
     </section>
   );
 }
-
-function NutritionLibrarySection({
-  library,
-  loading,
-  error,
-  rows,
-  onRetry,
-  onOpenNutrition,
-}: {
-  library: CoachProgramLibrary | null;
-  loading: boolean;
-  error: string | null;
-  rows: NutritionLibraryRow[];
-  onRetry: () => void;
-  onOpenNutrition: (clientId: string, clientName: string) => void;
-}) {
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<"all" | "needs_plan" | "ready">("all");
-
-  const filteredRows = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return rows.filter((row) => {
-      if (filter === "needs_plan" && row.nutrition.status !== "none") return false;
-      if (filter === "ready" && row.nutrition.status === "none") return false;
-      if (!needle) return true;
-      return (
-        row.clientName.toLowerCase().includes(needle) ||
-        row.programName.toLowerCase().includes(needle)
-      );
-    });
-  }, [filter, query, rows]);
-
-  const needsCount = rows.filter((row) => row.nutrition.status === "none").length;
-  const readyCount = rows.length - needsCount;
-
-  return (
-    <section className="space-y-3">
-      <div>
-        <h2 className="text-sm font-semibold text-text-primary">Nutrition plans</h2>
-        <p className="mt-0.5 text-xs text-text-muted">
-          One plan per client with an active workout program.
-        </p>
-      </div>
-
-      {loading && !library ? (
-        <div className={`${panelCard} flex items-center gap-3 px-4 py-3 text-sm text-text-muted`}>
-          <Loader2 size={16} className="animate-spin" />
-          Loading nutrition…
-        </div>
-      ) : error ? (
-        <div className={`${panelCard} flex flex-wrap items-center justify-between gap-3 px-4 py-3`}>
-          <p className="text-sm text-red-300">{error}</p>
-          <button type="button" onClick={onRetry} className={ghostBtn}>
-            Try again
-          </button>
-        </div>
-      ) : rows.length === 0 ? (
-        <div className={`${panelCard} px-4 py-3 text-sm text-text-muted`}>
-          No clients with active workout programs yet.
-        </div>
-      ) : (
-        <section className="overflow-hidden rounded-lg border border-border-soft bg-border-soft">
-          <div className="flex border-b border-border-soft bg-surface">
-            {(
-              [
-                ["all", "All", rows.length],
-                ["needs_plan", "Needs plan", needsCount],
-                ["ready", "Ready", readyCount],
-              ] as const
-            ).map(([key, label, count]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setFilter(key)}
-                className={`flex flex-1 items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-medium transition ${
-                  filter === key
-                    ? "bg-surface-muted text-text-primary"
-                    : "bg-surface text-text-muted hover:text-text-secondary"
-                }`}
-              >
-                {label}
-                <span className="tabular-nums text-text-muted">{count}</span>
-              </button>
-            ))}
-          </div>
-
-          <div className="border-b border-border-soft bg-surface px-4 py-2.5">
-            <div className="relative">
-              <Search
-                size={15}
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-muted"
-              />
-              <input
-                type="search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search clients"
-                className="w-full rounded-md border border-border-soft bg-bg py-2 pl-8 pr-3 text-sm text-text-primary outline-none placeholder:text-text-muted focus:border-primary/40"
-              />
-            </div>
-          </div>
-
-          <div className={libraryTableScroll}>
-            {filteredRows.length === 0 ? (
-              <p className="px-4 py-8 text-center text-sm text-text-muted">No clients match this filter.</p>
-            ) : (
-              <table className="w-full table-fixed text-left text-sm">
-                <colgroup>
-                  <col className="w-[16%]" />
-                  <col className="w-[48%]" />
-                  <col className="w-[18%]" />
-                  <col className="w-[18%]" />
-                </colgroup>
-                <thead className="sticky top-0 z-10 bg-surface text-[11px] font-medium text-text-muted">
-                  <tr className="border-b border-border-soft">
-                    <th className="bg-surface px-4 py-3">Client</th>
-                    <th className="hidden bg-surface px-4 py-3 sm:table-cell">Workout program</th>
-                    <th className="bg-surface px-4 py-3">Status</th>
-                    <th className="bg-surface px-4 py-3 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredRows.map((row) => (
-                    <tr
-                      key={row.clientId}
-                      className="border-b border-border-soft/60 last:border-0 hover:bg-surface-muted/40"
-                    >
-                      <td className="px-4 py-3 align-top">
-                        <p className="font-medium text-text-primary">{row.clientName}</p>
-                        <p className="mt-1 text-xs leading-snug text-text-muted sm:hidden">
-                          {row.programName}
-                        </p>
-                      </td>
-                      <td className="hidden px-4 py-3 align-top text-text-secondary sm:table-cell">
-                        <p className="leading-snug">{row.programName}</p>
-                        {row.programCount > 1 ? (
-                          <p className="mt-1 text-xs text-text-muted">{row.programCount} programs</p>
-                        ) : null}
-                      </td>
-                      <td className="px-4 py-3 align-top">
-                        <NutritionStatusBadge status={row.nutrition} />
-                      </td>
-                      <td className="px-4 py-3 align-top text-right">
-                        <button
-                          type="button"
-                          onClick={() => onOpenNutrition(row.clientId, row.clientName)}
-                          className="text-xs font-medium text-text-primary transition hover:text-primary"
-                        >
-                          {row.nutrition.status === "none" ? "Create plan" : "Edit plan"}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </section>
-      )}
-    </section>
-  );
-}
-
-type NutritionLibraryRow = {
-  clientId: string;
-  clientName: string;
-  programName: string;
-  programCount: number;
-  nutrition: ClientNutritionStatus;
-};
 
 type ProgramLibraryTableRow = {
   programId: string;
@@ -1885,32 +1725,6 @@ function buildProgramLibraryRows(
     if (aTime !== bTime) return bTime - aTime;
     return a.programName.localeCompare(b.programName);
   });
-}
-
-function buildNutritionLibraryRows(
-  library: CoachProgramLibrary | null,
-): NutritionLibraryRow[] {
-  if (!library) return [];
-
-  return library.clients
-    .map((section) => {
-      const activeProgram =
-        section.programs.find((program) => (program.status || "").toLowerCase() === "active") ??
-        section.programs[0];
-      return {
-        clientId: section.client_id,
-        clientName: section.client_name,
-        programName: activeProgram?.name ?? "Active program",
-        programCount: section.programs.length,
-        nutrition: section.nutrition ?? EMPTY_NUTRITION_STATUS,
-      };
-    })
-    .sort((a, b) => {
-      const aNeeds = a.nutrition.status === "none" ? 0 : 1;
-      const bNeeds = b.nutrition.status === "none" ? 0 : 1;
-      if (aNeeds !== bNeeds) return aNeeds - bNeeds;
-      return a.clientName.localeCompare(b.clientName);
-    });
 }
 
 function NutritionStatusBadge({ status }: { status: ClientNutritionStatus }) {
