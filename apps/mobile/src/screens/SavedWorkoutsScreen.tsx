@@ -21,6 +21,7 @@ import {
 import { Text } from "../components/LocalizedText";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
+import { getActiveSessionSetCounts } from "../lib/activeSessionStorage";
 import { getWorkoutImage } from "../lib/workoutImages";
 
 import {
@@ -181,14 +182,8 @@ function ResumeWorkoutRow({
   const isDark = theme.mode === "dark";
   const [optionsVisible, setOptionsVisible] = useState(false);
 
-  const totalSets = activeWorkout.exercises.reduce(
-    (count, exercise) => count + exercise.sets.length,
-    0,
-  );
-  const loggedSets = activeWorkout.exercises.reduce(
-    (count, exercise) =>
-      count + exercise.sets.filter((set) => set.completed).length,
-    0,
+  const { total: totalSets, logged: loggedSets } = getActiveSessionSetCounts(
+    activeWorkout.exercises,
   );
   const progressRatio = totalSets > 0 ? loggedSets / totalSets : 0;
 
@@ -1575,14 +1570,8 @@ export function SavedWorkoutsScreen({
     title: string;
   }>(() => {
     if (activeWorkout) {
-      const totalSets = activeWorkout.exercises.reduce(
-        (count, exercise) => count + exercise.sets.length,
-        0,
-      );
-      const loggedSets = activeWorkout.exercises.reduce(
-        (count, exercise) =>
-          count + exercise.sets.filter((set) => set.completed).length,
-        0,
+      const { total: totalSets, logged: loggedSets } = getActiveSessionSetCounts(
+        activeWorkout.exercises,
       );
       return {
         accessibilityLabel: "Resume current workout",

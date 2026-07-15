@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-import type { ActiveSessionPreview } from "../types";
+import type { ActiveExercisePreview, ActiveSessionPreview } from "../types";
 
 const ACTIVE_SESSION_KEY_PREFIX = "@fitfo/active-session";
 
@@ -8,18 +8,63 @@ function storageKey(userId: string) {
   return `${ACTIVE_SESSION_KEY_PREFIX}/${userId}`;
 }
 
-function isValidSession(value: unknown): value is ActiveSessionPreview {
-  if (!value || typeof value !== "object") {
-    return false;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object";
+}
+
+/** Coerce persisted session JSON into a safe in-app shape (missing `sets` → `[]`). */
+export function normalizeActiveSession(
+  value: unknown,
+): ActiveSessionPreview | null {
+  if (!isRecord(value)) {
+    return null;
   }
-  const session = value as ActiveSessionPreview;
-  return (
-    typeof session.title === "string" &&
-    typeof session.description === "string" &&
-    typeof session.startedAt === "number" &&
-    Number.isFinite(session.startedAt) &&
-    Array.isArray(session.exercises)
-  );
+
+  const title = value.title;
+  const description = value.description;
+  const startedAt = value.startedAt;
+  if (
+    typeof title !== "string" ||
+    typeof description !== "string" ||
+    typeof startedAt !== "number" ||
+    !Number.isFinite(startedAt)
+  ) {
+    return null;
+  }
+
+  const rawExercises = Array.isArray(value.exercises) ? value.exercises : [];
+  const exercises: ActiveExercisePreview[] = rawExercises
+    .filter(
+      (exercise): exercise is Record<string, unknown> =>
+        isRecord(exercise) && typeof exercise.name === "string",
+    )
+    .map((exercise) => ({
+      ...(exercise as ActiveExercisePreview),
+      sets: Array.isArray(exercise.sets) ? exercise.sets : [],
+    }));
+
+  return {
+    ...(value as ActiveSessionPreview),
+    title,
+    description,
+    startedAt,
+    exercises,
+  };
+}
+
+export function getActiveSessionSetCounts(
+  exercises: ActiveSessionPreview["exercises"] | null | undefined,
+): { total: number; logged: number } {
+  let total = 0;
+  let logged = 0;
+
+  for (const exercise of exercises ?? []) {
+    const sets = exercise.sets ?? [];
+    total += sets.length;
+    logged += sets.filter((set) => set.completed && !set.skipped).length;
+  }
+
+  return { total, logged };
 }
 
 export async function storeActiveSession(
@@ -48,7 +93,7 @@ export async function getStoredActiveSession(
 
   try {
     const parsed = JSON.parse(raw) as unknown;
-    return isValidSession(parsed) ? parsed : null;
+    return normalizeActiveSession(parsed);
   } catch {
     return null;
   }
@@ -63,12 +108,12 @@ export async function clearStoredActiveSession(userId: string): Promise<void> {
 }
 
 export function countLoggedSetsInSession(
-  exercises: ActiveSessionPreview["exercises"],
+  exercises: ActiveSessionPreview["exercises"] | null | undefined,
 ): number {
-  return exercises.reduce(
+  return (exercises ?? []).reduce(
     (count, exercise) =>
       count +
-      exercise.sets.filter((set) => set.completed || set.skipped).length,
+      (exercise.sets ?? []).filter((set) => set.completed || set.skipped).length,
     0,
   );
 }

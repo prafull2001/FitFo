@@ -59,29 +59,31 @@ export function MainTabPager({
   const scrollRef = useRef<RNScrollView | GHScrollView>(null);
   const suppressScrollEventRef = useRef(false);
   const activeIndex = Math.max(0, MAIN_SWIPE_TABS.indexOf(activeTab));
-  const [mountedTabs, setMountedTabs] = useState<Set<AppTab>>(() =>
-    collectMountedTabs(activeTab),
-  );
+  const [mountedTabs, setMountedTabs] = useState<Set<AppTab>>(() => new Set([activeTab]));
 
   useEffect(() => {
-    setMountedTabs((prev) => {
-      const required = collectMountedTabs(activeTab);
-      let changed = false;
-      for (const tab of required) {
-        if (!prev.has(tab)) {
-          changed = true;
-          break;
+    const timer = setTimeout(() => {
+      setMountedTabs((prev) => {
+        const required = collectMountedTabs(activeTab);
+        let changed = false;
+        for (const tab of required) {
+          if (!prev.has(tab)) {
+            changed = true;
+            break;
+          }
         }
-      }
-      if (!changed) {
-        return prev;
-      }
-      const next = new Set(prev);
-      for (const tab of required) {
-        next.add(tab);
-      }
-      return next;
-    });
+        if (!changed) {
+          return prev;
+        }
+        const next = new Set(prev);
+        for (const tab of required) {
+          next.add(tab);
+        }
+        return next;
+      });
+    }, 350);
+
+    return () => clearTimeout(timer);
   }, [activeTab]);
 
   useEffect(() => {

@@ -74,7 +74,7 @@ export function getWeeklyProgressSnapshot(
     }
 
     bucket.workoutCount += 1;
-    bucket.totalVolume += getCompletedWorkoutVolume(workout.exercises);
+    bucket.totalVolume += getCompletedWorkoutVolume(workout.exercises ?? []);
   }
 
   return { thisWeek, lastWeek };
@@ -571,8 +571,8 @@ export function buildWorkoutProgressInsights(args: {
 
   const priorComparable = findPriorComparableWorkout(workout, priorWorkouts);
   if (priorComparable) {
-    const currentVolume = getCompletedWorkoutVolume(workout.exercises);
-    const priorVolume = getCompletedWorkoutVolume(priorComparable.exercises);
+    const currentVolume = getCompletedWorkoutVolume(workout.exercises ?? []);
+    const priorVolume = getCompletedWorkoutVolume(priorComparable.exercises ?? []);
     if (currentVolume > 0 && priorVolume > 0) {
       const deltaPct = Math.round(
         ((currentVolume - priorVolume) / priorVolume) * 100,

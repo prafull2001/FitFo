@@ -14,6 +14,7 @@ import {
 import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
+import { getActiveSessionSetCounts } from "../lib/activeSessionStorage";
 import {
   LOGS_PREVIEW_ENABLED,
   LOGS_PREVIEW_WORKOUTS,
@@ -119,13 +120,10 @@ export function LogsScreen({
   const styles = createStyles(theme);
 
   const activeWorkoutSetCount = activeWorkout
-    ? activeWorkout.exercises.reduce((count, exercise) => count + exercise.sets.length, 0)
+    ? getActiveSessionSetCounts(activeWorkout.exercises).total
     : 0;
   const loggedSetCount = activeWorkout
-    ? activeWorkout.exercises.reduce(
-        (count, exercise) => count + exercise.sets.filter((set) => set.completed).length,
-        0,
-      )
+    ? getActiveSessionSetCounts(activeWorkout.exercises).logged
     : 0;
 
   useEffect(() => {
@@ -380,7 +378,7 @@ export function LogsScreen({
             <View style={styles.activeWorkoutMetric}>
               <Text style={styles.activeWorkoutMetricLabel}>Exercises</Text>
               <Text style={styles.activeWorkoutMetricValue}>
-                {activeWorkout.exercises.length}
+                {(activeWorkout.exercises ?? []).length}
               </Text>
             </View>
             <View style={styles.activeWorkoutMetric}>
