@@ -24,7 +24,7 @@ import {
 import { BundledCreators } from "./BundledCreators";
 import { CoachVslPlayer } from "./CoachVslPlayer";
 import type { BundledCreator } from "./creatorBundles";
-import { communityNameFor, type CoachingDuo } from "./coachingDuos";
+import { communityNameFor, duoPricingOutcomes, type CoachingDuo } from "./coachingDuos";
 import {
   CountryPicker,
   countryByCode,
@@ -290,11 +290,9 @@ export function PresaleLanding({
   const launchSubject = communityName ?? (displayName || brandName).trim();
   const planTitle = isDuo ? "Coaching Community" : "Monthly Coaching";
   const planSubtitle = isDuo
-    ? "Two coaches, one community, all in the FitFo app"
+    ? coachingDuo?.headline ?? "Train with certainty — not guesswork."
     : "Full online coaching in the FitFo app";
-  const pricingFeatures = isDuo
-    ? ["Two coaches in your corner", ...PRICING_FEATURES.slice(1)]
-    : PRICING_FEATURES;
+  const pricingFeatures = isDuo ? [...duoPricingOutcomes(coachingDuo)] : PRICING_FEATURES;
 
   async function onSubmit(
     e: FormEvent,

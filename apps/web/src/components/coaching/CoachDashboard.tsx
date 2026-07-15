@@ -1098,7 +1098,6 @@ export function CoachDashboard() {
               <CoachSettingsPanel
                 coach={overview.coach}
                 creator={overview.creator}
-                onOpenReferrals={() => setView("referrals")}
                 onSaved={(updated) =>
                   setOverview((prev) =>
                     prev
@@ -3746,7 +3745,6 @@ type CoachSettingsPanelProps = {
   creator?: LinkedCreatorProfile | null;
   onSaved: (updated: CoachProfile) => void;
   communityCoach?: DuoPanelCoach | null;
-  onOpenReferrals?: () => void;
 };
 
 function applyCreatorFallbacks(
@@ -3778,7 +3776,6 @@ function CoachSettingsPanel({
   creator = null,
   onSaved,
   communityCoach = null,
-  onOpenReferrals,
 }: CoachSettingsPanelProps) {
   const fallbacks = applyCreatorFallbacks(coach, creator);
   const [name, setName] = useState(fallbacks.name);
@@ -3912,10 +3909,7 @@ function CoachSettingsPanel({
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px] xl:items-start">
       <div className="space-y-4">
-        <CoachShareLink
-          handle={coachField(coach.handle)}
-          onOpenReferrals={onOpenReferrals}
-        />
+        <CoachShareLink handle={coachField(coach.handle)} />
 
         {!editing ? (
           <>

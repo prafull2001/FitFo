@@ -184,11 +184,11 @@ function parseLoggedNumber(value: string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-export function countLoggedSets(exercises: ActiveExercisePreview[]): number {
-  return exercises.reduce(
+export function countLoggedSets(exercises: ActiveExercisePreview[] | null | undefined): number {
+  return (exercises ?? []).reduce(
     (count, exercise) =>
       count +
-      exercise.sets.filter((set) => set.completed && !set.skipped).length,
+      (exercise.sets ?? []).filter((set) => set.completed && !set.skipped).length,
     0,
   );
 }
@@ -305,12 +305,12 @@ function buildExerciseMaxRepsMap(
   };
 
   for (const workout of priorWorkouts) {
-    for (const exercise of workout.exercises) {
+    for (const exercise of workout.exercises ?? []) {
       const exerciseKey = normalizeExerciseKeyForLiftHistory(exercise.name);
       if (!exerciseKey) {
         continue;
       }
-      for (const set of exercise.sets) {
+      for (const set of exercise.sets ?? []) {
         if (!set.completed || set.skipped) {
           continue;
         }
@@ -341,13 +341,13 @@ export function sessionHasNewRepRecord(
 ): boolean {
   const maxReps = buildExerciseMaxRepsMap(priorWorkouts, liftSnapshots);
 
-  for (const exercise of exercises) {
+  for (const exercise of exercises ?? []) {
     const exerciseKey = normalizeExerciseKeyForLiftHistory(exercise.name);
     if (!exerciseKey) {
       continue;
     }
 
-    for (const set of exercise.sets) {
+    for (const set of exercise.sets ?? []) {
       if (!set.completed || set.skipped) {
         continue;
       }

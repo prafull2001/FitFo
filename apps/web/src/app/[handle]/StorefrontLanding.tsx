@@ -3,7 +3,7 @@ import { Check } from "lucide-react";
 import { CoachBrandPanel, CoachRightPanel, formatMoney, type SocialLinks } from "./coachBrand";
 import { CoachVslPlayer } from "./CoachVslPlayer";
 import { CoachingStickyBuy } from "./CoachingStickyBuy";
-import { communityNameFor, type CoachingDuo } from "./coachingDuos";
+import { communityNameFor, duoPricingOutcomes, type CoachingDuo } from "./coachingDuos";
 
 const STEPS = [
   "Check out securely.",
@@ -164,13 +164,15 @@ export function StorefrontLanding({
   const firstName = (displayName || brandName).trim().split(/\s+/)[0] || brandName;
   const headlineName = communityName ?? firstName;
   const price = formatMoney(priceCents, currency);
-  const benefits = buildBenefits({
-    firstName,
-    specialties,
-    bestFor,
-    primaryResult,
-    isDuo,
-  });
+  const benefits = isDuo
+    ? [...duoPricingOutcomes(coachingDuo)]
+    : buildBenefits({
+        firstName,
+        specialties,
+        bestFor,
+        primaryResult,
+        isDuo: false,
+      });
 
   return (
     <main className="flex min-h-screen w-full flex-col bg-bg pb-[calc(7rem+env(safe-area-inset-bottom))] lg:h-screen lg:flex-row lg:overflow-hidden lg:pb-0">
