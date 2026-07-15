@@ -695,8 +695,13 @@ export function CoachDashboard() {
   const programsAttentionCount =
     (stats?.pending_programs ?? 0) + (stats?.nutrition_plans_needed ?? 0);
 
-  const navItems: { key: View; label: string; icon: typeof Users; count?: number }[] = [
+  type NavItem = { key: View; label: string; icon: typeof Users; count?: number };
+  type NavSection = { id: string; label?: string; items: NavItem[] };
+
+  const homeItems: NavItem[] = [
     { key: "overview", label: "Overview", icon: LayoutDashboard },
+  ];
+  const coachingItems: NavItem[] = [
     { key: "clients", label: "Clients", icon: Users, count: clientCount },
     {
       key: "programs",
@@ -704,14 +709,30 @@ export function CoachDashboard() {
       icon: Dumbbell,
       count: programsAttentionCount,
     },
-    { key: "messages", label: "Messages", icon: MessageSquare, count: stats?.unread_messages ?? 0 },
+    {
+      key: "messages",
+      label: "Messages",
+      icon: MessageSquare,
+      count: stats?.unread_messages ?? 0,
+    },
     { key: "calls", label: "Calls", icon: Video },
+  ];
+  const toolsItems: NavItem[] = [
     ...(creatorBrainEnabled
-      ? [{ key: "brain" as View, label: "Brain", icon: Brain }]
+      ? ([{ key: "brain", label: "Brain", icon: Brain }] satisfies NavItem[])
       : []),
     { key: "referrals", label: "Referrals", icon: TrendingUp },
+  ];
+  const accountItems: NavItem[] = [
     { key: "settings", label: "Profile", icon: UserRound },
   ];
+
+  const navSections: NavSection[] = [
+    { id: "home", items: homeItems },
+    { id: "coaching", label: "Coaching", items: coachingItems },
+    { id: "tools", label: "Tools", items: toolsItems },
+    { id: "account", label: "Account", items: accountItems },
+  ].filter((section) => section.items.length > 0);
 
   const navLabels: Record<View, string> = {
     overview: "Overview",
@@ -725,17 +746,17 @@ export function CoachDashboard() {
   };
 
   const renderSidebar = ({ showClose }: { showClose: boolean }) => (
-    <div className="flex h-full w-44 flex-col border-r border-border-soft bg-surface">
-      <div className="flex items-center justify-between gap-2 px-3 pb-3 pt-4">
-        <div className="flex min-w-0 items-center gap-2">
+    <div className="flex h-full w-56 flex-col border-r border-border-soft bg-surface">
+      <div className="flex items-center justify-between gap-2 px-4 pb-4 pt-5">
+        <div className="flex min-w-0 items-center gap-2.5">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src="/vector-no-bg.png"
             alt=""
-            className="h-5 w-5 shrink-0 opacity-90"
+            className="h-6 w-6 shrink-0 opacity-90"
           />
           <p
-            className="truncate text-[13px] font-semibold text-text-primary"
+            className="truncate text-[15px] font-semibold text-text-primary"
             style={{ fontFamily: "var(--font-display)" }}
             title={coachName}
           >
@@ -745,46 +766,55 @@ export function CoachDashboard() {
         {showClose ? (
           <button
             onClick={() => setNavOpen(false)}
-            className="shrink-0 rounded-md p-1 text-text-muted hover:text-text-primary"
+            className="shrink-0 rounded-md p-1.5 text-text-muted hover:text-text-primary"
             aria-label="Close menu"
           >
-            <X size={16} />
+            <X size={18} />
           </button>
         ) : null}
       </div>
 
-      <nav className="flex flex-1 flex-col gap-0.5 px-2 pb-4">
-        {navItems.map((item) => {
-          const active = view === item.key;
-          const Icon = item.icon;
-          const count = item.count != null && item.count > 0 ? item.count : null;
-          return (
-            <button
-              key={item.key}
-              aria-label={count ? `${item.label}, ${count}` : item.label}
-              aria-current={active ? "page" : undefined}
-              onClick={() => {
-                setView(item.key);
-                setNavOpen(false);
-              }}
-              className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium transition ${
-                active
-                  ? "bg-surface-muted text-text-primary"
-                  : "text-text-muted hover:bg-surface-muted/50 hover:text-text-secondary"
-              }`}
-            >
-              <Icon
-                size={16}
-                strokeWidth={active ? 2.25 : 1.75}
-                className={active ? "text-primary" : "text-text-muted"}
-              />
-              <span className="flex-1 truncate text-left">{item.label}</span>
-              {count != null ? (
-                <span className="text-[11px] tabular-nums text-text-muted">{count}</span>
-              ) : null}
-            </button>
-          );
-        })}
+      <nav className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 pb-5">
+        {navSections.map((section) => (
+          <div key={section.id} className="space-y-1">
+            {section.label ? (
+              <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">
+                {section.label}
+              </p>
+            ) : null}
+            {section.items.map((item) => {
+              const active = view === item.key;
+              const Icon = item.icon;
+              const count = item.count != null && item.count > 0 ? item.count : null;
+              return (
+                <button
+                  key={item.key}
+                  aria-label={count ? `${item.label}, ${count}` : item.label}
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => {
+                    setView(item.key);
+                    setNavOpen(false);
+                  }}
+                  className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-2.5 text-[14px] font-medium transition ${
+                    active
+                      ? "bg-surface-muted text-text-primary"
+                      : "text-text-muted hover:bg-surface-muted/50 hover:text-text-secondary"
+                  }`}
+                >
+                  <Icon
+                    size={18}
+                    strokeWidth={active ? 2.25 : 1.75}
+                    className={active ? "text-primary" : "text-text-muted"}
+                  />
+                  <span className="flex-1 truncate text-left">{item.label}</span>
+                  {count != null ? (
+                    <span className="text-[12px] tabular-nums text-text-muted">{count}</span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        ))}
       </nav>
     </div>
   );

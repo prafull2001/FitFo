@@ -1327,6 +1327,8 @@ function PlanReviewQueue({
   onRegenerate: (jobId: string) => void;
   onDismiss: (jobId: string) => void;
 }) {
+  if (!loading && reviews.length === 0) return null;
+
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1349,10 +1351,6 @@ function PlanReviewQueue({
         <div className={`${panelCard} flex items-center gap-3 px-4 py-3 text-sm text-text-muted`}>
           <Loader2 size={16} className="animate-spin" />
           Loading review queue…
-        </div>
-      ) : reviews.length === 0 ? (
-        <div className={`${panelCard} px-4 py-3 text-sm text-text-muted`}>
-          No plans waiting for review.
         </div>
       ) : (
         <div className="space-y-2">
@@ -3119,10 +3117,13 @@ function BuildStep(props: {
   } = props;
   const wi = Math.min(activeWeek, Math.max(0, draft.weeks.length - 1));
   const week = draft.weeks[wi];
-  const hasClientContext = clientDeepLoading || Boolean(clientDeep);
+  const isNutritionEditor = showNutritionTab && editorTab === "nutrition";
+  const hasClientContext = clientDeepLoading || Boolean(clientDeep) || Boolean(reviewClientContext);
   // Program message notes only make sense in the live editor, not plan review.
   const hasProgramNotes = !reviewingJobId && (programNotesLoading || programNotes.length > 0);
-  const hasRightColumn = !reviewingJobId && (hasClientContext || hasProgramNotes);
+  const hasSideInfo =
+    !isNutritionEditor &&
+    (hasClientContext || hasProgramNotes || Boolean(reviewProgramLogic));
   const exerciseConflictCtx = useMemo(
     () => deriveExerciseConflictContext(clientDeep, reviewClientContext),
     [clientDeep, reviewClientContext],
@@ -3132,12 +3133,11 @@ function BuildStep(props: {
   // Exercise currently being dragged by its grip handle (reordered live on dragover).
   const exerciseDragRef = useRef<{ wi: number; di: number; ei: number } | null>(null);
 
-  const isNutritionEditor = showNutritionTab && editorTab === "nutrition";
   const mealPlanReady = Boolean(mealPlan?.days?.length) && !mealPlanDirty;
   const canSendReview = isPlanReview && mealPlanReady && !saving;
 
   return (
-    <div className="space-y-3">
+    <div className={`space-y-3 ${isNutritionEditor ? "" : "pb-4"}`}>
       {showNutritionTab ? (
         <div className="flex flex-wrap items-center gap-3 rounded-[14px] border border-border-soft/70 bg-surface-muted/25 px-4 py-3">
           {(
@@ -3223,81 +3223,71 @@ function BuildStep(props: {
         </>
       ) : null}
 
-      {!isNutritionEditor && reviewingJobId && (reviewClientContext || reviewProgramLogic || hasClientContext) ? (
-        <div className="grid gap-4 lg:grid-cols-2">
-          {reviewClientContext || hasClientContext ? (
-            <ClientContextPanel deep={clientDeep} review={reviewClientContext} loading={clientDeepLoading} />
-          ) : null}
-          {reviewProgramLogic ? <ProgramLogicPanel logic={reviewProgramLogic} /> : null}
-        </div>
-      ) : null}
       {!isNutritionEditor ? (
-      <div className={`grid gap-4 ${hasRightColumn ? "lg:grid-cols-[1fr_340px]" : ""}`}>
-        <AiProgramEditBox
-          source={{
-            programId: reviewingJobId ? undefined : draft.id ?? undefined,
-            planReviewJobId: reviewingJobId ?? undefined,
-            clientId: selectedClientId,
-            weeks: draftToWeeks(draft),
-          }}
-          onApply={onApplyAiWeeks}
-        />
-        {hasRightColumn ? (
-          <div className="space-y-4">
-            {hasProgramNotes ? (
-              <ProgramMessageNotes
-                notes={programNotes}
-                loading={programNotesLoading}
-                onOpenMessage={onOpenMessage}
+        <div
+          className={`grid items-start gap-4 ${
+            hasSideInfo ? "lg:grid-cols-[minmax(0,1fr)_300px]" : ""
+          }`}
+        >
+          <div className="min-w-0 space-y-3">
+            <div>
+              <input
+                value={draft.name}
+                onChange={(e) => mutate((d) => void (d.name = e.target.value))}
+                placeholder="Untitled program"
+                className="w-full border-none bg-transparent text-[28px] font-semibold leading-tight tracking-[-0.6px] text-text-primary outline-none placeholder:text-text-muted/60"
+                style={{ fontFamily: "var(--font-display)" }}
               />
-            ) : null}
-            {hasClientContext ? (
-              <ClientContextPanel deep={clientDeep} loading={clientDeepLoading} />
+              <textarea
+                value={draft.description}
+                onChange={(e) => mutate((d) => void (d.description = e.target.value))}
+                placeholder="Program description & coaching notes…"
+                rows={2}
+                className="mt-0.5 w-full resize-none border-none bg-transparent text-[14.5px] leading-snug text-text-secondary outline-none placeholder:text-text-muted/60"
+              />
+            </div>
+
+            <div className="rounded-[14px] border border-primary/25 bg-primary/10 px-4 py-2.5 text-[13.5px] text-text-secondary">
+              {isPlanReview
+                ? editorTab === "nutrition"
+                  ? "FitFo drafted this nutrition plan from the client's intake. Edit anything you want, then send Week 1 and the nutrition plan together."
+                  : "This is Week 1 only. Edit anything you want, then send it live. Later weeks unlock after their check-ins."
+                : isExistingProgram
+                  ? "Edit exercises below, or use the chat at the bottom to ask FitFo for changes. Save when you're ready."
+                  : "FitFo drafted this from your brief. Review and edit anything, then approve it."}
+            </div>
+
+            {warnings.length ? (
+              <div className="rounded-[14px] border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-[13px] text-amber-200/90">
+                <ul className="list-disc space-y-1 pl-4">
+                  {warnings.map((w, i) => (
+                    <li key={i}>{w}</li>
+                  ))}
+                </ul>
+              </div>
             ) : null}
           </div>
-        ) : null}
-      </div>
-      ) : null}
 
-      {!isNutritionEditor ? (
-      <div className="rounded-[14px] border border-primary/25 bg-primary/10 px-4 py-2.5 text-[13.5px] text-text-secondary">
-        {isPlanReview
-          ? editorTab === "nutrition"
-            ? "FitFo drafted this nutrition plan from the client's intake. Edit anything you want, then send Week 1 and the nutrition plan together."
-            : "This is Week 1 only. Edit anything you want, then send it live. Later weeks unlock after their check-ins."
-          : isExistingProgram
-            ? "Describe changes in plain English above, or edit exercises directly. Save when you're ready — they'll see the update in their app."
-            : "FitFo drafted this from your brief. Review and edit anything, then approve it."}
-      </div>
-      ) : null}
-
-      {!isNutritionEditor && warnings.length ? (
-        <div className="rounded-[14px] border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-[13px] text-amber-200/90">
-          <ul className="list-disc space-y-1 pl-4">
-            {warnings.map((w, i) => (
-              <li key={i}>{w}</li>
-            ))}
-          </ul>
+          {hasSideInfo ? (
+            <aside className="space-y-3 lg:sticky lg:top-20">
+              {hasClientContext ? (
+                <ClientContextPanel
+                  deep={clientDeep}
+                  review={reviewClientContext}
+                  loading={clientDeepLoading}
+                />
+              ) : null}
+              {reviewProgramLogic ? <ProgramLogicPanel logic={reviewProgramLogic} /> : null}
+              {hasProgramNotes ? (
+                <ProgramMessageNotes
+                  notes={programNotes}
+                  loading={programNotesLoading}
+                  onOpenMessage={onOpenMessage}
+                />
+              ) : null}
+            </aside>
+          ) : null}
         </div>
-      ) : null}
-
-      {!isNutritionEditor ? (
-      <div>
-        <input
-          value={draft.name}
-          onChange={(e) => mutate((d) => void (d.name = e.target.value))}
-          placeholder="Untitled program"
-          className="w-full border-none bg-transparent text-[28px] font-semibold leading-tight tracking-[-0.6px] text-text-primary outline-none placeholder:text-text-muted/60"
-          style={{ fontFamily: "var(--font-display)" }}
-        />
-        <textarea
-          value={draft.description}
-          onChange={(e) => mutate((d) => void (d.description = e.target.value))}
-          placeholder="Program description & coaching notes…"
-          rows={2}
-          className="mt-0.5 w-full resize-none border-none bg-transparent text-[14.5px] leading-snug text-text-secondary outline-none placeholder:text-text-muted/60"
-        />
-      </div>
       ) : null}
 
       {!isNutritionEditor ? (
@@ -3633,6 +3623,21 @@ function BuildStep(props: {
           </button>
         )}
       </div>
+
+      {!isNutritionEditor ? (
+        <div className="sticky bottom-0 z-30 -mx-1 border-t border-border-soft bg-bg/95 px-1 pt-3 backdrop-blur supports-[backdrop-filter]:bg-bg/85">
+          <AiProgramEditBox
+            variant="dock"
+            source={{
+              programId: reviewingJobId ? undefined : draft.id ?? undefined,
+              planReviewJobId: reviewingJobId ?? undefined,
+              clientId: selectedClientId,
+              weeks: draftToWeeks(draft),
+            }}
+            onApply={onApplyAiWeeks}
+          />
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -179,44 +179,6 @@ function ConfidenceBadge({ level }: { level: CreatorBrainSection["confidence"] }
   );
 }
 
-function FlowSteps({ phase }: { phase: FlowPhase }) {
-  const steps = [
-    { key: "connect", label: "Connect" },
-    { key: "learn", label: "Learn" },
-    { key: "live", label: "Live" },
-  ] as const;
-  const activeIndex = phase === "setup" ? 0 : phase === "building" ? 1 : 2;
-
-  return (
-    <ol className="flex items-center gap-1 text-[12px]">
-      {steps.map((step, index) => {
-        const done = index < activeIndex;
-        const active = index === activeIndex;
-        return (
-          <li key={step.key} className="flex items-center gap-1">
-            <span
-              className={`rounded-full px-2 py-0.5 transition-colors duration-500 ${
-                active
-                  ? "bg-primary/15 font-semibold text-primary"
-                  : done
-                    ? "text-text-secondary"
-                    : "text-text-muted"
-              }`}
-            >
-              {step.label}
-            </span>
-            {index < steps.length - 1 ? (
-              <span className="text-text-muted/40" aria-hidden>
-                ·
-              </span>
-            ) : null}
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
 function AgentOrb({ busy = false }: { busy?: boolean }) {
   return (
     <div className="relative flex h-10 w-10 shrink-0 items-center justify-center">
@@ -249,16 +211,18 @@ function AgentMessage({
   delayMs = 0,
   showOrb = true,
   busy = false,
+  animate = true,
 }: {
   children: ReactNode;
   delayMs?: number;
   showOrb?: boolean;
   busy?: boolean;
+  animate?: boolean;
 }) {
   return (
     <div
-      className="creator-brain-msg flex gap-3"
-      style={{ animationDelay: `${delayMs}ms` }}
+      className={`flex gap-3 ${animate ? "creator-brain-msg" : ""}`}
+      style={animate ? { animationDelay: `${delayMs}ms` } : undefined}
     >
       {showOrb ? <AgentOrb busy={busy} /> : <div className="w-10 shrink-0" aria-hidden />}
       <div className="min-w-0 flex-1 pt-1 text-[15px] leading-relaxed text-text-secondary">
@@ -341,6 +305,26 @@ function CreatorBrainMotionStyles() {
   );
 }
 
+const INTRO_SEEN_KEY = "fitfo.creator-brain.intro-seen";
+
+function hasSeenCreatorBrainIntro(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.sessionStorage.getItem(INTRO_SEEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function markCreatorBrainIntroSeen(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(INTRO_SEEN_KEY, "1");
+  } catch {
+    // ignore quota / private mode
+  }
+}
+
 function SetupPhase({
   handle,
   setHandle,
@@ -362,30 +346,51 @@ function SetupPhase({
 }) {
   const failed = brain?.status === "failed";
   const canSubmit = Boolean(handle.trim()) && !running && !starting;
+  const [mode, setMode] = useState<"pending" | "animate" | "static">("pending");
   const [beat, setBeat] = useState(0);
+  const animateIntro = mode === "animate";
 
   useEffect(() => {
-    if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (hasSeenCreatorBrainIntro()) {
       setBeat(3);
+      setMode("static");
       return;
     }
+    if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setBeat(3);
+      setMode("static");
+      markCreatorBrainIntroSeen();
+      return;
+    }
+    setMode("animate");
     const timers = [
       window.setTimeout(() => setBeat(1), 420),
       window.setTimeout(() => setBeat(2), 1100),
-      window.setTimeout(() => setBeat(3), 1780),
+      window.setTimeout(() => {
+        setBeat(3);
+        markCreatorBrainIntroSeen();
+      }, 1780),
     ];
     return () => timers.forEach((id) => window.clearTimeout(id));
   }, []);
+
+  if (mode === "pending") {
+    return (
+      <div className="relative w-full max-w-3xl py-8">
+        <div className="h-24 rounded-2xl bg-surface/40" aria-hidden />
+      </div>
+    );
+  }
 
   return (
     <div className="relative w-full">
       <CreatorBrainMotionStyles />
 
       <div className="relative w-full max-w-3xl space-y-8">
-        {beat < 1 ? <TypingDots /> : null}
+        {animateIntro && beat < 1 ? <TypingDots /> : null}
 
         {beat >= 1 ? (
-          <AgentMessage>
+          <AgentMessage animate={animateIntro}>
             <p className="text-[18px] font-semibold tracking-[-0.03em] text-text-primary">
               I&apos;m your Creator Brain.
             </p>
@@ -397,7 +402,7 @@ function SetupPhase({
         ) : null}
 
         {beat >= 2 ? (
-          <AgentMessage>
+          <AgentMessage animate={animateIntro}>
             <p>I&apos;ll pull these from your content:</p>
             <div className="mt-3.5 flex flex-wrap gap-2">
               {SECTION_ORDER.map((key, index) => {
@@ -406,8 +411,10 @@ function SetupPhase({
                 return (
                   <span
                     key={key}
-                    className="creator-brain-chip inline-flex items-center gap-1.5 rounded-full border border-border-soft/80 bg-surface/70 px-2.5 py-1.5 text-[12px] text-text-secondary transition hover:border-primary/30 hover:text-text-primary"
-                    style={{ animationDelay: `${index * 55}ms` }}
+                    className={`inline-flex items-center gap-1.5 rounded-full border border-border-soft/80 bg-surface/70 px-2.5 py-1.5 text-[12px] text-text-secondary transition hover:border-primary/30 hover:text-text-primary ${
+                      animateIntro ? "creator-brain-chip" : ""
+                    }`}
+                    style={animateIntro ? { animationDelay: `${index * 55}ms` } : undefined}
                     title={meta.blurb}
                   >
                     <Icon size={12} className="text-primary" />
@@ -420,7 +427,7 @@ function SetupPhase({
         ) : null}
 
         {beat >= 3 ? (
-          <AgentMessage>
+          <AgentMessage animate={animateIntro}>
             <p className="font-medium text-text-primary">What&apos;s your TikTok?</p>
             <form
               className="mt-3.5 max-w-xl"
@@ -921,7 +928,7 @@ export function CreatorBrainPanel() {
   return (
     <div className="space-y-6">
       <CreatorBrainMotionStyles />
-      <header className="creator-brain-msg space-y-2">
+      <header className="space-y-2">
         <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-primary">
           Creator Brain
         </p>
@@ -936,7 +943,6 @@ export function CreatorBrainPanel() {
                 ? "Learning how you coach"
                 : "Meet your coaching agent"}
           </h1>
-          <FlowSteps phase={flowPhase} />
         </div>
       </header>
 
