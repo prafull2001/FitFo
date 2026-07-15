@@ -9,6 +9,7 @@ export function resolveCurrentUserLeaderboardEntry(
     return null;
   }
 
+  const entries = Array.isArray(data.entries) ? data.entries : [];
   const pinned = data.current_user_entry ?? null;
 
   // Prefer the dedicated out-of-top-list row — reliable when rank > limit.
@@ -20,14 +21,14 @@ export function resolveCurrentUserLeaderboardEntry(
   }
 
   if (userId) {
-    const matched = data.entries.find((entry) => entry.user_id === userId);
+    const matched = entries.find((entry) => entry.user_id === userId);
     if (matched) {
       return matched;
     }
   }
 
   return (
-    data.entries.find((entry) => entry.is_current_user) ??
+    entries.find((entry) => entry.is_current_user) ??
     pinned ??
     null
   );

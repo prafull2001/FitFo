@@ -234,7 +234,7 @@ export function getLastHitRoutinePreview(
     0,
   );
   const exerciseCount =
-    planExerciseCount > 0 ? planExerciseCount : record.exercises.length;
+    planExerciseCount > 0 ? planExerciseCount : (record.exercises ?? []).length;
   const blockCount = record.workout_plan?.blocks?.length || 1;
 
   return {

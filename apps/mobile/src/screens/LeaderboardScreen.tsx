@@ -771,27 +771,15 @@ function LiveBadge({ paused = false }: { paused?: boolean }) {
 }
 
 function LeaderboardToolbar({
-  scope,
   mode,
-  onScopeChange,
   onModeChange,
   theme,
 }: {
-  scope: LeaderboardScope;
   mode: LeaderboardMode;
-  onScopeChange: (scope: LeaderboardScope) => void;
   onModeChange: (mode: LeaderboardMode) => void;
   theme: ReturnType<typeof getTheme>;
 }) {
   const styles = createStyles(theme);
-  const scopeTabs: {
-    key: LeaderboardScope;
-    icon: keyof typeof Ionicons.glyphMap;
-    label: string;
-  }[] = [
-    { key: "global", icon: "globe-outline", label: "Global leaderboard" },
-    { key: "friends", icon: "people-outline", label: "Friends leaderboard" },
-  ];
   const modeTabs: { key: LeaderboardMode; label: string }[] = [
     { key: "streak", label: "Streak" },
     { key: "live", label: "Live" },
@@ -799,61 +787,34 @@ function LeaderboardToolbar({
 
   return (
     <View style={styles.toolbarRow}>
-      <View style={styles.scopeGroup}>
-        {scopeTabs.map((tab) => {
-          const active = tab.key === scope;
+      <View style={styles.modeGroup}>
+        {modeTabs.map((tab) => {
+          const active = tab.key === mode;
           return (
             <Pressable
               key={tab.key}
-              accessibilityLabel={tab.label}
               accessibilityRole="button"
               accessibilityState={{ selected: active }}
-              onPress={() => onScopeChange(tab.key)}
+              onPress={() => onModeChange(tab.key)}
               style={({ pressed }) => [
-                styles.scopeTab,
-                active ? styles.scopeTabActive : null,
+                styles.modeTab,
+                active ? styles.modeTabActive : null,
                 pressed ? styles.pressed : null,
               ]}
             >
-              <Ionicons
-                color={active ? theme.colors.textPrimary : theme.colors.textMuted}
-                name={tab.icon}
-                size={16}
-              />
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.modeTabLabel,
+                  active ? styles.modeTabLabelActive : null,
+                ]}
+              >
+                {tab.label}
+              </Text>
             </Pressable>
           );
         })}
       </View>
-      {scope === "global" ? (
-        <View style={styles.modeGroup}>
-          {modeTabs.map((tab) => {
-            const active = tab.key === mode;
-            return (
-              <Pressable
-                key={tab.key}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                onPress={() => onModeChange(tab.key)}
-                style={({ pressed }) => [
-                  styles.modeTab,
-                  active ? styles.modeTabActive : null,
-                  pressed ? styles.pressed : null,
-                ]}
-              >
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.modeTabLabel,
-                    active ? styles.modeTabLabelActive : null,
-                  ]}
-                >
-                  {tab.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      ) : null}
     </View>
   );
 }
@@ -1527,7 +1488,7 @@ export function LeaderboardScreen({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
-  const [scope, setScope] = useState<LeaderboardScope>("global");
+  const scope: LeaderboardScope = "global";
   const [mode, setMode] = useState<LeaderboardMode>("streak");
 
   const { data, isLoading, error, refresh } = useLeaderboard(
@@ -1905,8 +1866,6 @@ export function LeaderboardScreen({
       <LeaderboardToolbar
         mode={mode}
         onModeChange={setMode}
-        onScopeChange={setScope}
-        scope={scope}
         theme={theme}
       />
 
@@ -2565,23 +2524,6 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       marginBottom: 8,
       marginTop: 4,
       paddingHorizontal: 20,
-    },
-    scopeGroup: {
-      backgroundColor: theme.colors.surface,
-      borderRadius: 999,
-      flexDirection: "row",
-      flexShrink: 0,
-      padding: 3,
-    },
-    scopeTab: {
-      alignItems: "center",
-      borderRadius: 999,
-      height: 30,
-      justifyContent: "center",
-      width: 34,
-    },
-    scopeTabActive: {
-      backgroundColor: theme.colors.surfaceStrong,
     },
     modeGroup: {
       backgroundColor: theme.colors.surface,

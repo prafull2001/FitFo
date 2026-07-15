@@ -457,7 +457,6 @@ import {
   isV2MigrationNeeded,
 } from "./src/lib/v2Migration";
 import { mergeProfilePreservingIdentity } from "./src/lib/profileMerge";
-import { ProfileScreen } from "./src/screens/ProfileScreen";
 import { ReferralScreen } from "./src/screens/ReferralScreen";
 import { CoachingScreen } from "./src/screens/CoachingScreen";
 import { CoachingTabScreen } from "./src/screens/CoachingTabScreen";
@@ -1086,6 +1085,13 @@ export default function App() {
   const [isResendingOtp, setIsResendingOtp] = useState(false);
   const [activeTab, setActiveTab] = useState<AppTab>("saved");
   const hubPreviousTabRef = useRef<AppTab>("saved");
+
+  // Profile was removed from bottom nav; normalize any stale persisted tab.
+  useEffect(() => {
+    if (activeTab === "profile") {
+      setActiveTab("saved");
+    }
+  }, [activeTab]);
   const [isProfileVisible, setIsProfileVisible] = useState(false);
   const [isFitnessProfileVisible, setIsFitnessProfileVisible] = useState(false);
   const [isSettingsVisible, setIsSettingsVisible] = useState(false);
@@ -2684,6 +2690,11 @@ export default function App() {
       setIsNotificationsVisible(false);
       switch (action.type) {
         case "tab":
+          if (action.tab === "profile") {
+            setActiveTab("saved");
+            setIsSettingsVisible(true);
+            return;
+          }
           setActiveTab(action.tab);
           return;
         case "saved_library":
@@ -3679,14 +3690,6 @@ export default function App() {
     void loadCompletedWorkouts(accessToken);
   }, [accessToken, activeTab, currentUser?.id, loadCompletedWorkouts]);
 
-  // Refresh workout history whenever the profile tab opens.
-  useEffect(() => {
-    if (activeTab !== "profile" || !accessToken || !currentUser?.id) {
-      return;
-    }
-    void loadCompletedWorkouts(accessToken);
-  }, [activeTab, accessToken, currentUser?.id, loadCompletedWorkouts]);
-
   // Warm coaching membership as soon as auth is ready so the Coaching tab does
   // not flash the claim-code / discover empty states while data resolves.
   useEffect(() => {
@@ -3725,20 +3728,7 @@ export default function App() {
       return;
     }
     void refetchCoachingCoaches();
-  }, [currentUser?.id, isAuthReady]);
-
-  useEffect(() => {
-    if (activeTab !== "profile" || !accessToken || !currentUser || coachingMeHydrated) {
-      return;
-    }
-    void loadCoachingMe(accessToken);
-  }, [
-    activeTab,
-    accessToken,
-    coachingMeHydrated,
-    currentUser?.id,
-    loadCoachingMe,
-  ]);
+  }, [currentUser?.id, isAuthReady, refetchCoachingCoaches]);
 
   useEffect(() => {
     if (activeTab !== "coaching") {
@@ -8998,6 +8988,7 @@ export default function App() {
               : null
           }
           onOpenLeaderboard={() => setHubSubpage("leaderboard")}
+          onOpenSettings={() => setIsSettingsVisible(true)}
           userId={currentUser?.id ?? null}
         />
         </View>
@@ -9218,42 +9209,6 @@ export default function App() {
       );
     }
 
-    if (tab === "profile") {
-      if (currentUser) {
-        return (
-          <ProfileScreen
-            onOpenSettings={() => setIsSettingsVisible(true)}
-            onManageProfilePhoto={handleManageProfilePhoto}
-            isProfilePhotoBusy={isAvatarBusy}
-            completedWorkouts={completedWorkouts}
-            completedWorkoutsError={completedWorkoutsError}
-            onRetryWorkoutHistory={() => {
-              if (accessToken) {
-                void loadCompletedWorkouts(accessToken);
-              }
-            }}
-            profile={currentUser}
-            themeMode={themeMode}
-            userId={currentUser.id}
-            accessToken={accessToken}
-            onOpenCreator={(creator) => {
-              setActiveTab("saved");
-              setSelectedCreator(creator);
-              setIsCreatorWorkoutsVisible(false);
-            }}
-            onBrowseCreators={() => {
-              setActiveTab("saved");
-              setIsCreatorWorkoutsVisible(true);
-              setSelectedCreator(null);
-            }}
-            onOpenReferrals={() => setIsReferralsVisible(true)}
-            coachingMe={coachingMe}
-          />
-        );
-      }
-      return null;
-    }
-
     if (tab === "charts") {
       return currentUser ? (
         <ProgressChartsScreen
@@ -9461,7 +9416,7 @@ export default function App() {
   const hubQuickAccessBaseVisible =
     activeTab === "saved" && !hubQuickAccessBlocked && hasAppAccess;
 
-  // Switch to one of the three primary bottom-nav tabs, clearing any open
+  // Switch to one of the two primary bottom-nav tabs, clearing any open
   // subpage/modal state.
   const handleSelectMainTab = useCallback((tab: AppTab) => {
     setIsActiveWorkoutVisible(false);
@@ -9829,7 +9784,7 @@ export default function App() {
     !isCoachingConnectionVisible &&
     !selectedSavedRoutine &&
     !selectedCompletedWorkout &&
-    (["saved", "coaching", "profile"] as AppTab[]).includes(activeTab);
+    (["saved", "coaching"] as AppTab[]).includes(activeTab);
 
   // Keep the pager mounted for shell overlays (settings, logs, etc.) so back
   // navigation is instant instead of remounting three tab pages. Hub immersive
@@ -9838,8 +9793,8 @@ export default function App() {
   // destroy the modal the moment it opens.
   const mainTabPagerMounted =
     hasAppAccess &&
-    (["saved", "coaching", "profile", "logs", "coach"] as AppTab[]).includes(
-      activeTab,
+    (["saved", "coaching", "logs", "coach"] as AppTab[]).includes(
+      activeTab === "profile" ? "saved" : activeTab,
     ) &&
     !(activeSession && isActiveWorkoutVisible) &&
     !workoutPreviewRoutine &&
@@ -9849,7 +9804,12 @@ export default function App() {
     !showPublicLives;
 
   const pagerActiveTab: AppTab =
-    activeTab === "logs" || activeTab === "coach" ? "saved" : activeTab;
+    activeTab === "logs" || activeTab === "coach" || activeTab === "profile"
+      ? "saved"
+      : activeTab;
+
+  const bottomNavActiveTab: AppTab =
+    activeTab === "profile" ? "saved" : activeTab;
 
   const mainTabScreen = mainTabPagerMounted ? (
     <MainTabPager
@@ -10239,7 +10199,7 @@ export default function App() {
               </View>
               {isBottomNavVisible ? (
                 <BottomNav
-                  activeTab={activeTab}
+                  activeTab={bottomNavActiveTab}
                   onChangeTab={handleSelectMainTab}
                   onImportWorkout={() => {
                     setIsFitnessProfileVisible(false);

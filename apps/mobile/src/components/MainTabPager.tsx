@@ -12,7 +12,7 @@ import { ScrollView as GHScrollView } from "react-native-gesture-handler";
 
 import type { AppTab } from "../types";
 
-export const MAIN_SWIPE_TABS: AppTab[] = ["saved", "coaching", "profile"];
+export const MAIN_SWIPE_TABS: AppTab[] = ["saved", "coaching"];
 
 /** Android nested vertical scrolls need RNGH; iOS paging is reliable with RN ScrollView. */
 const PagerScrollView = Platform.OS === "android" ? GHScrollView : RNScrollView;
@@ -25,29 +25,14 @@ interface MainTabPagerProps {
   scrollEnabled?: boolean;
 }
 
-function collectMountedTabs(activeTab: AppTab): Set<AppTab> {
-  const activeIndex = Math.max(0, MAIN_SWIPE_TABS.indexOf(activeTab));
-  const next = new Set<AppTab>();
-  const left = MAIN_SWIPE_TABS[activeIndex - 1];
-  const center = MAIN_SWIPE_TABS[activeIndex];
-  const right = MAIN_SWIPE_TABS[activeIndex + 1];
-  if (left) {
-    next.add(left);
-  }
-  if (center) {
-    next.add(center);
-  }
-  if (right) {
-    next.add(right);
-  }
-  return next;
-}
-
 /**
- * Horizontal pager for the three primary bottom-nav tabs. Uses a native
+ * Horizontal pager for the two primary bottom-nav tabs. Uses a native
  * paging ScrollView so swipes track the finger and settle with momentum.
  * Programmatic tab sync is instant (no scroll animation) so back navigation
  * from sub-screens does not flash a cross-tab slide.
+ *
+ * Only the active tab is mounted — adjacent tabs mount on first visit so
+ * background preloads cannot take down the shell via RootErrorBoundary.
  */
 export function MainTabPager({
   activeTab,
@@ -62,28 +47,14 @@ export function MainTabPager({
   const [mountedTabs, setMountedTabs] = useState<Set<AppTab>>(() => new Set([activeTab]));
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setMountedTabs((prev) => {
-        const required = collectMountedTabs(activeTab);
-        let changed = false;
-        for (const tab of required) {
-          if (!prev.has(tab)) {
-            changed = true;
-            break;
-          }
-        }
-        if (!changed) {
-          return prev;
-        }
-        const next = new Set(prev);
-        for (const tab of required) {
-          next.add(tab);
-        }
-        return next;
-      });
-    }, 350);
-
-    return () => clearTimeout(timer);
+    setMountedTabs((prev) => {
+      if (prev.has(activeTab)) {
+        return prev;
+      }
+      const next = new Set(prev);
+      next.add(activeTab);
+      return next;
+    });
   }, [activeTab]);
 
   useEffect(() => {

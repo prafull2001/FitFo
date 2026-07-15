@@ -210,15 +210,6 @@ export function ProfileScreen({
           <Text numberOfLines={1} style={styles.headerUsername}>
             {headerUsername}
           </Text>
-          <Pressable
-            accessibilityLabel="Settings"
-            accessibilityRole="button"
-            hitSlop={10}
-            onPress={onOpenSettings}
-            style={styles.settingsButton}
-          >
-            <Ionicons color={theme.colors.textPrimary} name="settings-outline" size={22} />
-          </Pressable>
         </View>
 
         <View style={styles.identityRow}>

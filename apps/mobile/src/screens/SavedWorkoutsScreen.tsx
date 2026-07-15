@@ -129,6 +129,8 @@ interface SavedWorkoutsScreenProps {
   accessToken?: string | null;
   /** Opens the streak leaderboard subpage. */
   onOpenLeaderboard?: () => void;
+  /** Opens app settings. */
+  onOpenSettings?: () => void;
   userId?: string | null;
   /** Opens the app-level public live viewer (same banner as Coaching tab). */
   onOpenPublicLives?: () => void;
@@ -309,8 +311,8 @@ function CompletedTodayWorkoutRow({
   theme: ReturnType<typeof getTheme>;
 }) {
   const styles = createStyles(theme);
-  const volume = getCompletedWorkoutVolume(workout.exercises);
-  const setCount = getCompletedWorkoutSetCount(workout.exercises);
+  const volume = getCompletedWorkoutVolume(workout.exercises ?? []);
+  const setCount = getCompletedWorkoutSetCount(workout.exercises ?? []);
   const durationSec = getCompletedDurationSec(workout);
   const volumeLabel =
     volume > 0 ? `${Math.round(volume).toLocaleString()} lb` : "-";
@@ -862,6 +864,123 @@ type HubQuickLink = {
   subtitle: string;
 };
 
+type HubBottomTab = "menu" | "upcoming";
+
+const HUB_BOTTOM_TABS: {
+  key: HubBottomTab;
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  activeIcon: keyof typeof Ionicons.glyphMap;
+}[] = [
+  { key: "menu", label: "Menu", icon: "grid-outline", activeIcon: "grid" },
+  {
+    key: "upcoming",
+    label: "Upcoming",
+    icon: "calendar-outline",
+    activeIcon: "calendar",
+  },
+];
+
+function HubBottomTabBar({
+  activeTab,
+  onTabChange,
+  theme,
+}: {
+  activeTab: HubBottomTab;
+  onTabChange: (tab: HubBottomTab) => void;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  const styles = createStyles(theme);
+
+  return (
+    <View accessibilityRole="tablist" style={styles.hubBottomTabBar}>
+      {HUB_BOTTOM_TABS.map((tab) => {
+        const active = tab.key === activeTab;
+        return (
+          <Pressable
+            key={tab.key}
+            accessibilityLabel={tab.label}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active }}
+            onPress={() => onTabChange(tab.key)}
+            style={({ pressed }) => [
+              styles.hubBottomTabItem,
+              active ? styles.hubBottomTabItemActive : null,
+              pressed ? styles.hubBottomTabItemPressed : null,
+            ]}
+          >
+            <Ionicons
+              color={active ? theme.colors.primary : theme.colors.textMuted}
+              name={active ? tab.activeIcon : tab.icon}
+              size={15}
+            />
+            <Text
+              style={[
+                styles.hubBottomTabLabel,
+                active ? styles.hubBottomTabLabelActive : null,
+              ]}
+            >
+              {tab.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+function HubUpcomingEmptyCard({
+  accent,
+  onScheduleWorkout,
+  theme,
+}: {
+  accent: string;
+  onScheduleWorkout: () => void;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  const styles = createStyles(theme);
+
+  return (
+    <View style={styles.scheduledEmptyCard}>
+      <View style={styles.scheduledEmptyTopRow}>
+        <View
+          style={[
+            styles.scheduledEmptyIcon,
+            {
+              backgroundColor:
+                theme.mode === "dark"
+                  ? "rgba(255, 111, 34, 0.14)"
+                  : "rgba(71, 88, 240, 0.10)",
+            },
+          ]}
+        >
+          <Ionicons color={accent} name="calendar-outline" size={22} />
+        </View>
+        <View style={styles.scheduledEmptyTextBlock}>
+          <Text style={styles.scheduledEmptyTitle} translate={false}>
+            No upcoming workouts
+          </Text>
+          <Text style={styles.scheduledEmptyBody} translate={false}>
+            Schedule your next session to see it here.
+          </Text>
+        </View>
+      </View>
+      <View style={styles.scheduledEmptyActions}>
+        <Pressable
+          onPress={onScheduleWorkout}
+          style={({ pressed }) => [
+            styles.scheduledEmptyCtaFill,
+            { backgroundColor: accent },
+            pressed ? styles.bentoPressed : null,
+          ]}
+        >
+          <Text style={styles.scheduledEmptyCtaFillText}>Schedule workout</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 function HubQuickLinksList({
   fillAvailable = false,
   links,
@@ -1288,6 +1407,7 @@ export function SavedWorkoutsScreen({
   assignedByCoachName = null,
   accessToken = null,
   onOpenLeaderboard,
+  onOpenSettings,
   userId = null,
   onOpenPublicLives,
   messageCoach = null,
@@ -1308,6 +1428,7 @@ export function SavedWorkoutsScreen({
     useState<GeneratedQuickStartWorkout | null>(null);
   const [suggestedSavedOverride, setSuggestedSavedOverride] =
     useState<SavedRoutinePreview | null>(null);
+  const [hubBottomTab, setHubBottomTab] = useState<HubBottomTab>("menu");
 
   const historyLoadBlocked =
     Boolean(completedWorkoutsError) && completedWorkouts.length === 0;
@@ -1458,12 +1579,6 @@ export function SavedWorkoutsScreen({
   });
 
   const showHubBottomPanel = true;
-
-  const hubBottomHasExtraContent =
-    (!isViewingToday && showSelectedDayEmptyCard) ||
-    scheduleLoadingCold ||
-    (Boolean(scheduledError) && scheduledWorkouts.length === 0) ||
-    Boolean(nextUpcomingWorkout);
 
   const showTodaySecondaryActions = useMemo(() => {
     if (activeWorkout) {
@@ -1805,8 +1920,23 @@ export function SavedWorkoutsScreen({
             <Text style={styles.title}>Workouts</Text>
           </View>
           <View style={styles.headerActions}>
+            {onOpenSettings ? (
+              <Pressable
+                accessibilityLabel="Settings"
+                accessibilityRole="button"
+                hitSlop={10}
+                onPress={onOpenSettings}
+                style={({ pressed }) => [
+                  styles.headerIconButton,
+                  pressed ? styles.bentoPressed : null,
+                ]}
+              >
+                <Ionicons color={theme.colors.textPrimary} name="settings-outline" size={19} />
+              </Pressable>
+            ) : null}
             {onOpenNotifications ? (
               <NotificationBellButton
+                compact
                 onPress={onOpenNotifications}
                 themeMode={themeMode}
                 unreadCount={notificationUnreadCount}
@@ -1822,7 +1952,7 @@ export function SavedWorkoutsScreen({
                 pressed ? styles.bentoPressed : null,
               ]}
             >
-              <Ionicons color={theme.colors.primaryBright} name="add" size={24} />
+              <Ionicons color={theme.colors.primaryBright} name="add" size={20} />
             </Pressable>
           </View>
         </View>
@@ -1848,14 +1978,16 @@ export function SavedWorkoutsScreen({
                 <Text style={styles.dateHeaderWeekday}>
                   {MONTH_LABELS_LONG[selectedDateObject.getMonth()]}
                 </Text>
-                <Text
-                  style={styles.dateHeaderStatus}
-                  translate={false}
-                >
-                  {WEEKDAY_LABELS_LONG[selectedDateObject.getDay()]}
-                  {" · "}
-                  {selectedDayStatusLabel}
-                </Text>
+                {selectionHasPlans || selectionHasLogs ? (
+                  <Text
+                    style={styles.dateHeaderStatus}
+                    translate={false}
+                  >
+                    {WEEKDAY_LABELS_LONG[selectedDateObject.getDay()]}
+                    {" · "}
+                    {selectedDayStatusLabel}
+                  </Text>
+                ) : null}
               </View>
               <View style={styles.dateHeaderActions}>
                 {!isViewingToday ? (
@@ -2015,80 +2147,92 @@ export function SavedWorkoutsScreen({
           ]}
         >
           <View style={styles.hubBottomPanelInner}>
-            <HubQuickLinksList
-              fillAvailable={!hubBottomHasExtraContent}
-              links={hubQuickLinks}
-              onSpotlightLinkMeasured={onSavedWorkoutsCardMeasured}
-              spotlightLinkId="saved_workouts"
+            <HubBottomTabBar
+              activeTab={hubBottomTab}
+              onTabChange={setHubBottomTab}
               theme={theme}
-              tourSpotlightsLink={tourSpotlightsSavedWorkoutsCard}
             />
 
-            {!isViewingToday && showSelectedDayEmptyCard ? (
-              <View style={styles.dayHeroSection}>
-                <SelectedDayEmptyCard
-                  accent={accent}
-                  onAddWorkout={onAddWorkout}
-                  onOpenSavedList={onOpenSavedList}
-                  theme={theme}
-                />
-              </View>
-            ) : null}
-
-            {scheduleLoadingCold ? (
-              <FeedbackCard
-                body="Loading your scheduled workouts."
-                isLoading
+            {hubBottomTab === "menu" ? (
+              <HubQuickLinksList
+                fillAvailable
+                links={hubQuickLinks}
+                onSpotlightLinkMeasured={onSavedWorkoutsCardMeasured}
+                spotlightLinkId="saved_workouts"
                 theme={theme}
-                title="Loading schedule"
+                tourSpotlightsLink={tourSpotlightsSavedWorkoutsCard}
               />
-            ) : scheduledError && scheduledWorkouts.length === 0 ? (
-              <FeedbackCard
-                actionLabel="Try Again"
-                body={scheduledError}
-                icon="alert-circle-outline"
-                onAction={onRetry}
-                theme={theme}
-                title="Couldn't load your schedule"
-              />
-            ) : nextUpcomingWorkout ? (
-              <View style={styles.hubBottomUpcomingBlock}>
-                <Text
-                  style={[styles.hubBottomSectionLabel, { color: accent }]}
-                  translate={false}
-                >
-                  Upcoming
-                </Text>
-                <WorkoutCard
-                  accent="scheduled"
-                  onOpen={() => onOpenWorkout(nextUpcomingWorkout)}
-                  onViewed={() =>
-                    onWorkoutCardViewed?.({
-                      ...getWorkoutEventContextFromRoutine(nextUpcomingWorkout, "hub_scheduled"),
-                      cardType: "upcoming",
-                      tab: "saved",
-                    })
-                  }
-                  onRemove={
-                    nextUpcomingWorkout.scheduledWorkoutId
-                      ? () =>
-                          onUnschedule(
-                            nextUpcomingWorkout.scheduledWorkoutId || nextUpcomingWorkout.id,
-                          )
-                      : undefined
-                  }
-                  onReschedule={
-                    nextUpcomingWorkout.scheduledWorkoutId
-                      ? () => onRescheduleScheduledWorkout(nextUpcomingWorkout)
-                      : undefined
-                  }
-                  onStart={() => onStartSession(nextUpcomingWorkout)}
-                  removeLabel="Unschedule"
-                  routine={nextUpcomingWorkout}
-                  theme={theme}
-                />
+            ) : (
+              <View style={styles.hubBottomTabPanel}>
+                {!isViewingToday && showSelectedDayEmptyCard ? (
+                  <View style={styles.dayHeroSection}>
+                    <SelectedDayEmptyCard
+                      accent={accent}
+                      onAddWorkout={onAddWorkout}
+                      onOpenSavedList={onOpenSavedList}
+                      theme={theme}
+                    />
+                  </View>
+                ) : scheduleLoadingCold ? (
+                  <FeedbackCard
+                    body="Loading your scheduled workouts."
+                    isLoading
+                    theme={theme}
+                    title="Loading schedule"
+                  />
+                ) : scheduledError && scheduledWorkouts.length === 0 ? (
+                  <FeedbackCard
+                    actionLabel="Try Again"
+                    body={scheduledError}
+                    icon="alert-circle-outline"
+                    onAction={onRetry}
+                    theme={theme}
+                    title="Couldn't load your schedule"
+                  />
+                ) : nextUpcomingWorkout ? (
+                  <View style={styles.hubBottomUpcomingBlock}>
+                    <WorkoutCard
+                      accent="scheduled"
+                      onOpen={() => onOpenWorkout(nextUpcomingWorkout)}
+                      onViewed={() =>
+                        onWorkoutCardViewed?.({
+                          ...getWorkoutEventContextFromRoutine(
+                            nextUpcomingWorkout,
+                            "hub_scheduled",
+                          ),
+                          cardType: "upcoming",
+                          tab: "saved",
+                        })
+                      }
+                      onRemove={
+                        nextUpcomingWorkout.scheduledWorkoutId
+                          ? () =>
+                              onUnschedule(
+                                nextUpcomingWorkout.scheduledWorkoutId ||
+                                  nextUpcomingWorkout.id,
+                              )
+                          : undefined
+                      }
+                      onReschedule={
+                        nextUpcomingWorkout.scheduledWorkoutId
+                          ? () => onRescheduleScheduledWorkout(nextUpcomingWorkout)
+                          : undefined
+                      }
+                      onStart={() => onStartSession(nextUpcomingWorkout)}
+                      removeLabel="Unschedule"
+                      routine={nextUpcomingWorkout}
+                      theme={theme}
+                    />
+                  </View>
+                ) : (
+                  <HubUpcomingEmptyCard
+                    accent={accent}
+                    onScheduleWorkout={() => onOpenScheduleWorkout()}
+                    theme={theme}
+                  />
+                )}
               </View>
-            ) : null}
+            )}
           </View>
         </View>
       ) : null}
@@ -2153,13 +2297,27 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     headerActions: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 8,
+      gap: 6,
       paddingTop: 0,
     },
+    headerIconButton: {
+      width: 34,
+      height: 34,
+      borderRadius: 10,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1.5,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.18)"
+          : "rgba(20, 32, 85, 0.16)",
+      ...theme.shadows.softCard,
+    },
     headerScheduleButton: {
-      width: 40,
-      height: 40,
-      borderRadius: 12,
+      width: 34,
+      height: 34,
+      borderRadius: 10,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor:
@@ -2634,7 +2792,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       alignItems: "center",
       gap: 16,
-      paddingVertical: 20,
+      paddingTop: 12,
+      paddingBottom: 18,
       paddingHorizontal: 6,
     },
     hubQuickLinkIcon: {
@@ -2686,8 +2845,51 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     hubBottomPanelInner: {
       flex: 1,
-      gap: 18,
+      gap: 6,
       paddingBottom: 8,
+    },
+    hubBottomTabBar: {
+      flexDirection: "row",
+      padding: 2,
+      borderRadius: 14,
+      overflow: "hidden",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.05)"
+          : "rgba(15, 23, 42, 0.05)",
+    },
+    hubBottomTabItem: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 5,
+      paddingVertical: 8,
+      borderRadius: 12,
+      overflow: "hidden",
+    },
+    hubBottomTabItemActive: {
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.14)"
+          : "rgba(71, 88, 240, 0.10)",
+    },
+    hubBottomTabItemPressed: {
+      opacity: 0.85,
+    },
+    hubBottomTabLabel: {
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "700",
+      fontSize: 12,
+      letterSpacing: -0.2,
+      color: theme.colors.textMuted,
+    },
+    hubBottomTabLabelActive: {
+      color: theme.colors.textPrimary,
+    },
+    hubBottomTabPanel: {
+      flex: 1,
+      gap: 10,
     },
     hubBottomSurfaceBleed: {
       flexGrow: 1,
@@ -2724,14 +2926,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 8,
     },
     hubLinksList: {
-      paddingTop: 6,
+      paddingTop: 0,
       paddingBottom: 12,
       paddingHorizontal: 4,
     },
     hubLinksListFill: {
       flex: 1,
       justifyContent: "flex-start",
-      paddingTop: 6,
+      paddingTop: 0,
       paddingBottom: 12,
     },
     hubIconRow: {

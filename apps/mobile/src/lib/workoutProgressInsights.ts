@@ -561,7 +561,7 @@ export function buildWorkoutProgressInsights(args: {
   const { workout, priorWorkouts, liftSnapshots = [] } = args;
   const insights: WorkoutProgressInsight[] = [];
 
-  const setCount = countLoggedSets(workout.exercises);
+  const setCount = countLoggedSets(workout.exercises ?? []);
   if (setCount > 0) {
     insights.push({
       kind: "sets_completed",
@@ -586,8 +586,8 @@ export function buildWorkoutProgressInsights(args: {
     }
   }
 
-  const repPr = findSessionRepPr(workout.exercises, priorWorkouts, liftSnapshots);
-  const weightPr = findSessionWeightPr(workout.exercises, liftSnapshots);
+  const repPr = findSessionRepPr(workout.exercises ?? [], priorWorkouts, liftSnapshots);
+  const weightPr = findSessionWeightPr(workout.exercises ?? [], liftSnapshots);
 
   if (repPr) {
     insights.push({

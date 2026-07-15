@@ -39,12 +39,6 @@ const tabs: TabConfig[] = [
     icon: "people-outline",
     activeIcon: "people",
   },
-  {
-    key: "profile",
-    label: "Profile",
-    icon: "person-outline",
-    activeIcon: "person",
-  },
 ];
 
 export function BottomNav({

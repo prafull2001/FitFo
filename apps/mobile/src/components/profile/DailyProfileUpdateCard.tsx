@@ -106,7 +106,16 @@ export function DailyProfileUpdateCard({
   const listRef = useRef<FlatList<DailyProfileUpdateSlide>>(null);
   const [slideWidth, setSlideWidth] = useState(0);
   const [activeIndex, setActiveIndex] = useState(0);
-  const slides = update.slides;
+  const slides =
+    update.slides?.length > 0
+      ? update.slides
+      : [
+          {
+            tone: "fact" as const,
+            headline: "Your daily update",
+            body: "Check back after your next workout.",
+          },
+        ];
 
   const handleMomentumEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (slideWidth <= 0) {
