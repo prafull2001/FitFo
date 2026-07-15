@@ -1079,6 +1079,12 @@ export function ProgramsPanel({
 
   const totals = useMemo(() => countTotals(draft), [draft]);
 
+  const editorNutritionStatus = useMemo(() => {
+    if (!selectedClientId || !library) return null;
+    const section = library.clients.find((row) => row.client_id === selectedClientId);
+    return section?.nutrition ?? EMPTY_NUTRITION_STATUS;
+  }, [library, selectedClientId]);
+
   return (
     <div className="w-full space-y-4">
       {step !== "done" && !(step === "start" && !showScratch) ? <Stepper step={step} /> : null}
@@ -1198,6 +1204,21 @@ export function ProgramsPanel({
           reviewProgramLogic={reviewProgramLogic}
           reviewClientContext={reviewClientContext}
           selectedClientId={selectedClientId}
+          nutritionStatus={editorNutritionStatus}
+          onOpenNutrition={
+            selectedClientId
+              ? () => {
+                  setShowScratch(false);
+                  setStep("start");
+                  setNutritionClient({
+                    id: selectedClientId,
+                    name: selectedClient
+                      ? clientDisplayName(selectedClient)
+                      : reviewClientName || "Client",
+                  });
+                }
+              : undefined
+          }
           onApplyAiWeeks={applyAiWeeks}
           onBack={() => {
             if (reviewingJobId) {
@@ -1432,6 +1453,103 @@ function PlanReviewQueue({
         </div>
       )}
     </section>
+  );
+}
+
+function PlanStatusOverview({
+  draft,
+  nutritionStatus,
+  onOpenNutrition,
+  isPlanReview,
+  mealPlanReady,
+  onJumpToNutrition,
+}: {
+  draft: Draft;
+  nutritionStatus: ClientNutritionStatus | null;
+  onOpenNutrition?: () => void;
+  isPlanReview: boolean;
+  mealPlanReady: boolean;
+  onJumpToNutrition?: () => void;
+}) {
+  const totals = countTotals(draft);
+  const daysThisWeek = draft.weeks[0]?.workouts.length ?? 0;
+  const nutritionLabel = !nutritionStatus
+    ? isPlanReview
+      ? mealPlanReady
+        ? "Meal plan ready"
+        : "Building meals…"
+      : "No client linked"
+    : nutritionStatus.status === "meal_plan"
+      ? `Meal plan · ${nutritionStatus.meal_plan_days}d`
+      : nutritionStatus.status === "guidance"
+        ? "Guidance ready"
+        : nutritionStatus.status === "targets"
+          ? "Macros set"
+          : "Needs plan";
+  const nutritionTone =
+    nutritionStatus?.status === "none" || (!nutritionStatus && !isPlanReview)
+      ? "warn"
+      : nutritionStatus || (isPlanReview && mealPlanReady)
+        ? "ok"
+        : "muted";
+
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <div className="rounded-2xl border border-border-soft bg-surface px-4 py-3.5">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-text-muted">
+          Workout
+        </p>
+        <p className="mt-1.5 text-[15px] font-semibold text-text-primary">
+          {totals.weeks} week{totals.weeks === 1 ? "" : "s"} · {daysThisWeek || "—"} day
+          {(daysThisWeek || 0) === 1 ? "" : "s"}/wk
+        </p>
+        <p className="mt-1 text-[12px] text-text-secondary">
+          {totals.workouts} workouts · {totals.exercises} exercises
+          {draft.id ? " · Saved program" : " · Draft"}
+        </p>
+      </div>
+
+      <div className="rounded-2xl border border-border-soft bg-surface px-4 py-3.5">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-text-muted">
+          Nutrition
+        </p>
+        <p
+          className={`mt-1.5 text-[15px] font-semibold ${
+            nutritionTone === "warn"
+              ? "text-amber-200"
+              : nutritionTone === "ok"
+                ? "text-text-primary"
+                : "text-text-secondary"
+          }`}
+        >
+          {nutritionLabel}
+        </p>
+        <div className="mt-1.5 flex flex-wrap items-center gap-2">
+          {nutritionStatus ? (
+            <NutritionStatusBadge status={nutritionStatus} />
+          ) : null}
+          {onJumpToNutrition ? (
+            <button
+              type="button"
+              onClick={onJumpToNutrition}
+              className="text-[12px] font-medium text-primary transition hover:text-primary-bright"
+            >
+              Open nutrition
+            </button>
+          ) : onOpenNutrition ? (
+            <button
+              type="button"
+              onClick={onOpenNutrition}
+              className="text-[12px] font-medium text-primary transition hover:text-primary-bright"
+            >
+              {nutritionStatus?.status === "none" ? "Add nutrition" : "Edit nutrition"}
+            </button>
+          ) : (
+            <p className="text-[12px] text-text-muted">Link a client to manage nutrition</p>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -2869,6 +2987,8 @@ function BuildStep(props: {
   reviewProgramLogic: PlanReviewDetail["program_logic"] | null;
   reviewClientContext: PlanReviewDetail["client_context"] | null;
   selectedClientId: string | null;
+  nutritionStatus?: ClientNutritionStatus | null;
+  onOpenNutrition?: () => void;
   onApplyAiWeeks: (weeks: ProgramWeek[]) => void;
   onBack: () => void;
   onReview: () => void;
@@ -2907,6 +3027,8 @@ function BuildStep(props: {
     reviewProgramLogic,
     reviewClientContext,
     selectedClientId,
+    nutritionStatus = null,
+    onOpenNutrition,
     onApplyAiWeeks,
     onBack,
     onReview,
@@ -3080,6 +3202,17 @@ function BuildStep(props: {
                 </ul>
               </div>
             ) : null}
+
+            <PlanStatusOverview
+              draft={draft}
+              nutritionStatus={nutritionStatus}
+              onOpenNutrition={onOpenNutrition}
+              isPlanReview={isPlanReview}
+              mealPlanReady={mealPlanReady}
+              onJumpToNutrition={
+                showNutritionTab ? () => onEditorTabChange("nutrition") : undefined
+              }
+            />
           </div>
 
           {hasSideInfo ? (
