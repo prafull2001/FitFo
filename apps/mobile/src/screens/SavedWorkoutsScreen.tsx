@@ -1155,6 +1155,7 @@ function HubPrimaryActions({
   theme: ReturnType<typeof getTheme>;
 }) {
   const styles = createStyles(theme);
+  const accent = getBrandAccent(theme);
   const isFirstWorkoutActivation =
     primaryEyebrow === "START HERE" ||
     primaryEyebrow === "NEW WORKOUT" ||
