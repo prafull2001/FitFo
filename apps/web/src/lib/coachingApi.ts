@@ -1121,10 +1121,15 @@ export interface CreatorBrainSection {
 export interface CreatorBrain {
   status: "idle" | "running" | "active" | "completed" | "failed";
   sync_enabled?: boolean;
+  /** Videos processed per Connect / Learn-more click (default 10). */
+  batch_size?: number;
+  /** True when the brain is active and another batch can be started. */
+  can_learn_more?: boolean;
   source_handle?: string | null;
   source_stats?: {
     stage?: string;
     sync_mode?: "initial" | "incremental";
+    batch_size?: number;
     videos_found?: number;
     new_items?: number;
     total_ingested?: number;
@@ -1159,7 +1164,7 @@ export function getCreatorBrain(): Promise<CreatorBrainState> {
   return request<CreatorBrainState>("/creator-brain", { auth: "coach" });
 }
 
-/** One click: enable TikTok sync for the coach's Creator Brain. */
+/** Start a 10-video learning batch (first Connect or Learn 10 more). */
 export function buildCreatorBrain(tiktokHandle?: string): Promise<CreatorBrainState> {
   return request<CreatorBrainState>("/creator-brain/build", {
     method: "POST",

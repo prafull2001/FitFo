@@ -2783,7 +2783,7 @@ def build_creator_brain(
     background_tasks: BackgroundTasks,
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
-    """One click: enable TikTok sync and distill the coach's Creator Brain."""
+    """Start a 10-video Creator Brain batch (first Connect or Learn more)."""
     if not coaching_creator_brain.is_enabled_for(coach):
         raise HTTPException(status_code=403, detail="creator_brain_not_available")
     try:

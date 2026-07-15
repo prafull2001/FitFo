@@ -86,9 +86,13 @@ export function inactivityReasonsForClient(client: CohortClient): InactivityReas
   const reasons: InactivityReason[] = [];
   const checkInDays = latestCheckInDaysAgo(client);
   const quietDays = daysSince(client.last_activity_at);
-  const noWorkouts = (client.workouts_this_week ?? 0) === 0;
-  const staleCheckIn =
-    checkInDays == null ? true : checkInDays >= CHECKIN_STALE_DAYS;
+  const workoutsThisWeek = client.workouts_this_week ?? 0;
+  const noWorkouts = workoutsThisWeek === 0;
+  const neverCheckedIn = checkInDays == null;
+  // Missing a weekly check-in is only a slip when they're not clearly training.
+  const staleCheckIn = neverCheckedIn
+    ? noWorkouts
+    : checkInDays >= CHECKIN_STALE_DAYS;
   const goneQuiet =
     (quietDays != null && quietDays >= QUIET_DAYS) ||
     (quietDays == null && noWorkouts && staleCheckIn);

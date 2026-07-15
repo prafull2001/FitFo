@@ -13,7 +13,16 @@ export function clientFirstName(client: {
 }): string {
   const raw = (client.preferred_name || client.name || "").trim();
   if (!raw) return "bro";
-  return raw.split(/\s+/)[0] || "bro";
+  const parts = raw.split(/\s+/).filter(Boolean);
+  const first = parts[0] || "bro";
+  // Avoid drafts like "Yo Fitfo" for placeholder names ("Fitfo User").
+  if (/^(fitfo|test|client|user|athlete)$/i.test(first) && parts[1]) {
+    return parts[1];
+  }
+  if (/^(fitfo|test|client|user|athlete)$/i.test(first)) {
+    return "bro";
+  }
+  return first;
 }
 
 export function buildPersonalWelcomeMessage(firstName?: string | null): string {

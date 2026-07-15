@@ -37,7 +37,7 @@ import { CoachCommunityDuoPanel, type DuoPanelCoach } from "./CoachCommunityDuoP
 import { CoachLoginScreen } from "./CoachLoginScreen";
 import { PersonalWelcomeCard } from "./PersonalWelcomeCard";
 import { findRosterClientMatch, applyWelcomeSentToClients } from "@/lib/coachPersonalWelcome";
-import { inactivityReasonsForClient } from "@/lib/coachClientActivity";
+import { inactivityReasonLabel, inactivityReasonsForClient } from "@/lib/coachClientActivity";
 import {
   buildClientWorkoutActivity,
   resolveClientWorkoutDetail,
@@ -937,8 +937,8 @@ export function CoachDashboard() {
           </div>
         ) : null}
 
-        <main className={`flex-1 py-5 ${view === "programs" ? "px-2 sm:px-4" : "px-3 sm:px-5"}`}>
-          <div className={`mx-auto w-full ${view === "programs" ? "max-w-none" : "max-w-6xl"}`}>
+        <main className={`flex-1 py-5 ${view === "programs" || view === "brain" ? "px-2 sm:px-4" : "px-3 sm:px-5"}`}>
+          <div className={`mx-auto w-full ${view === "programs" || view === "brain" ? "max-w-none" : "max-w-6xl"}`}>
             {selected ? (
               <ClientProfileScreen
                 client={selected}
@@ -1262,10 +1262,12 @@ function ClientsTable({
   onLoadMoreClients?: () => void;
 }) {
   const clientSummary =
-    totalClients > 0
+    clients.length > 0
       ? hasMoreClients
         ? `Showing ${clients.length} of ${totalClients}`
-        : `${totalClients} total`
+        : // Prefer the loaded roster length when pagination says "complete" —
+          // avoids "3 total" with only 2 rows if totals drift.
+          `${clients.length} total`
       : null;
 
   return (
@@ -1308,7 +1310,7 @@ function ClientsTable({
                       <span className="mt-1 block text-xs text-primary">● active yesterday</span>
                     ) : needsNudge ? (
                       <span className="mt-1 block text-xs font-medium text-amber-300/90">
-                        ● needs workout nudge
+                        ● {inactivityReasonLabel(slipReasons[0]!)}
                       </span>
                     ) : null}
                   </td>
