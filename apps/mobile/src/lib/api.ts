@@ -1963,11 +1963,63 @@ export async function submitCoachingIntake(
   accessToken: string,
   body: CoachingIntakeSubmission,
 ): Promise<{ intake_completed: boolean; used_compatibility_path?: boolean }> {
+  const localPhotos = body.localPhotos ?? [];
+  const retained =
+    body.retained_photos ??
+    (body.photos ?? [])
+      .filter((photo) => photo.url && photo.angle)
+      .map((photo) => ({ angle: photo.angle, url: photo.url as string }));
+
+  const payload = {
+    primary_goal: body.primary_goal,
+    goal_detail: body.goal_detail,
+    goal_timeframe: body.goal_timeframe,
+    experience_level: body.experience_level,
+    training_days: body.training_days,
+    time_per_session: body.time_per_session,
+    equipment: body.equipment,
+    nutrition_support: body.nutrition_support,
+    food_restrictions: body.food_restrictions,
+    injuries: body.injuries,
+    extra_notes: body.extra_notes,
+    extra: body.extra,
+    retained_photos: retained.length ? retained : undefined,
+  };
+
   try {
+    if (localPhotos.length) {
+      const form = new FormData();
+      form.append("payload", JSON.stringify(payload));
+      form.append(
+        "photo_angles",
+        JSON.stringify(localPhotos.map((photo) => photo.angle)),
+      );
+      for (const [index, photo] of localPhotos.entries()) {
+        const name = `intake-${photo.angle || index}.jpg`.replace(/[^A-Za-z0-9._-]+/g, "_");
+        form.append(
+          "photos",
+          {
+            uri: photo.uri,
+            name,
+            type: photo.mimeType?.trim() || "image/jpeg",
+          } as unknown as Blob,
+        );
+      }
+      const response = await fetch(`${getApiBaseUrl()}/coaching/client/intake`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body: form,
+      });
+      if (!response.ok) {
+        throw await errorFromResponse(response);
+      }
+      return response.json() as Promise<{ intake_completed: boolean }>;
+    }
+
     return await request<{ intake_completed: boolean }>("/coaching/client/intake", {
       method: "POST",
       accessToken,
-      body: JSON.stringify(body),
+      body: JSON.stringify(payload),
     });
   } catch (error) {
     // Older deployed APIs do not have /coaching/client/intake yet. Their
@@ -3398,11 +3450,16 @@ export interface WeeklyCheckInQuestionnaire {
   next_week_focus?: string;
 }
 
+export interface WeeklyCheckInPhoto {
+  url: string;
+  angle?: "front" | "side" | "back" | null;
+}
+
 export interface WeeklyCheckInRecord {
   id: string;
   weight: number | null;
   notes: string | null;
-  photo_urls: string[];
+  photo_urls: Array<string | WeeklyCheckInPhoto>;
   week_start_date: string;
   submitted_at: string | null;
   questionnaire?: WeeklyCheckInQuestionnaire;
@@ -3450,7 +3507,12 @@ export async function submitWeeklyCheckIn(
     weight?: number | null;
     notes?: string | null;
     questionnaire?: WeeklyCheckInQuestionnaire;
-    photos?: { uri: string; name?: string | null; mimeType?: string | null }[];
+    photos?: {
+      uri: string;
+      name?: string | null;
+      mimeType?: string | null;
+      angle: "front" | "side" | "back";
+    }[];
   },
 ): Promise<WeeklyCheckInRecord> {
   const form = new FormData();
@@ -3464,8 +3526,15 @@ export async function submitWeeklyCheckIn(
   if (input.questionnaire && Object.keys(input.questionnaire).length > 0) {
     form.append("questionnaire", JSON.stringify(input.questionnaire));
   }
-  for (const [index, photo] of (input.photos ?? []).entries()) {
-    const name = (photo.name?.trim() || `checkin-${index}.jpg`).replace(/[^A-Za-z0-9._-]+/g, "_");
+  const photos = input.photos ?? [];
+  if (photos.length) {
+    form.append("photo_angles", JSON.stringify(photos.map((photo) => photo.angle)));
+  }
+  for (const [index, photo] of photos.entries()) {
+    const name = (photo.name?.trim() || `checkin-${photo.angle || index}.jpg`).replace(
+      /[^A-Za-z0-9._-]+/g,
+      "_",
+    );
     form.append(
       "photos",
       {
@@ -3495,8 +3564,14 @@ export async function updateWeeklyCheckIn(
     weight?: number | null;
     notes?: string | null;
     questionnaire?: WeeklyCheckInQuestionnaire;
+    retainedPhotos?: WeeklyCheckInPhoto[];
     retainedPhotoUrls?: string[];
-    photos?: { uri: string; name?: string | null; mimeType?: string | null }[];
+    photos?: {
+      uri: string;
+      name?: string | null;
+      mimeType?: string | null;
+      angle: "front" | "side" | "back";
+    }[];
   },
 ): Promise<WeeklyCheckInRecord> {
   const form = new FormData();
@@ -3509,11 +3584,20 @@ export async function updateWeeklyCheckIn(
   if (input.questionnaire && Object.keys(input.questionnaire).length > 0) {
     form.append("questionnaire", JSON.stringify(input.questionnaire));
   }
-  if (input.retainedPhotoUrls != null) {
+  if (input.retainedPhotos != null) {
+    form.append("retained_photo_urls", JSON.stringify(input.retainedPhotos));
+  } else if (input.retainedPhotoUrls != null) {
     form.append("retained_photo_urls", JSON.stringify(input.retainedPhotoUrls));
   }
-  for (const [index, photo] of (input.photos ?? []).entries()) {
-    const name = (photo.name?.trim() || `checkin-${index}.jpg`).replace(/[^A-Za-z0-9._-]+/g, "_");
+  const photos = input.photos ?? [];
+  if (photos.length) {
+    form.append("photo_angles", JSON.stringify(photos.map((photo) => photo.angle)));
+  }
+  for (const [index, photo] of photos.entries()) {
+    const name = (photo.name?.trim() || `checkin-${photo.angle || index}.jpg`).replace(
+      /[^A-Za-z0-9._-]+/g,
+      "_",
+    );
     form.append(
       "photos",
       {

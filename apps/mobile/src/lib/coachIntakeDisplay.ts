@@ -232,7 +232,7 @@ export function buildClientIntakeSummary(
 
 export function collectIntakePhotos(
   weeklyCheckIns: Record<string, unknown>[] | undefined,
-  progressPhotos: { url?: string | null; angle?: string | null }[] | undefined,
+  progressPhotos: { url?: string | null; angle?: string | null; source?: string | null }[] | undefined,
 ): IntakePhoto[] {
   const seen = new Set<string>();
   const out: IntakePhoto[] = [];
@@ -248,14 +248,26 @@ export function collectIntakePhotos(
     push(row.photo_url, `Check-in · ${week}`);
     const urls = row.photo_urls;
     if (Array.isArray(urls)) {
-      urls.forEach((url, i) => push(url, `Check-in · ${week}${urls.length > 1 ? ` (${i + 1})` : ""}`));
+      urls.forEach((item, i) => {
+        if (typeof item === "string") {
+          push(item, `Check-in · ${week}${urls.length > 1 ? ` (${i + 1})` : ""}`);
+          return;
+        }
+        if (item && typeof item === "object") {
+          const url = (item as { url?: unknown }).url;
+          const angle = (item as { angle?: unknown }).angle;
+          const angleLabel = angle ? prettify(String(angle)) : `Photo ${i + 1}`;
+          push(url, `Check-in · ${week} · ${angleLabel}`);
+        }
+      });
     }
   }
 
   for (const photo of progressPhotos ?? []) {
     if (!photo.url) continue;
     const angle = photo.angle ? prettify(String(photo.angle)) : "Progress";
-    push(photo.url, angle);
+    const prefix = photo.source === "intake" ? "Starting point" : null;
+    push(photo.url, prefix ? `${prefix} · ${angle}` : angle);
   }
 
   return out;

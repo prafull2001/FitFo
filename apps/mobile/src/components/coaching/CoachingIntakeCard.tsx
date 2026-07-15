@@ -30,6 +30,13 @@ import {
 } from "../../lib/coachingIntakePrefill";
 import { formatCoachCopyLabel } from "../../lib/coachingCommunityDisplay";
 import { getTheme, type ThemeMode } from "../../theme";
+import {
+  ProgressPhotoSlots,
+  allProgressPhotosFilled,
+  angledPhotosList,
+  type AngledPickedPhoto,
+  type ProgressPhotoAngle,
+} from "./ProgressPhotoSlots";
 
 type Choice = { label: string; value: string };
 
@@ -313,6 +320,7 @@ type ScreenKind =
   | "stats"
   | "pain"
   | "duo"
+  | "photos"
   | "section"
   | "review"
   | "done";
@@ -515,8 +523,8 @@ function buildScreens(coachFirst: string): Screen[] {
       kind: "section",
       secNum: "03",
       secEyebrow: "HOME STRETCH",
-      secTitle: "Last one, then a quick review.",
-      secSub: `Anything the questions missed — then read it back like ${coachFirst} will.`,
+      secTitle: "Almost done — notes, then photos.",
+      secSub: `Anything the questions missed, then starting-point photos so ${coachFirst} can assess where you are.`,
     },
     {
       id: "extraNotes",
@@ -526,6 +534,12 @@ function buildScreens(coachFirst: string): Screen[] {
       title: `Anything else ${coachFirst} should know?`,
       placeholder: "Schedule constraints, preferences, past plans.",
       prompts: ["I travel for work", "Some weeks get busy", "Prefer free weights", "Old injury history", "Early morning sessions"],
+    },
+    {
+      id: "photos",
+      kind: "photos",
+      title: "Starting-point photos",
+      sub: "Required — front, side, and back so your coach can assess where you're starting. You can cover your face.",
     },
     { id: "review", kind: "review", title: "Look right?", sub: "Tap any answer to change it." },
     { id: "done", kind: "done" },
@@ -745,6 +759,9 @@ export function CoachingIntakeCard({
   const [isOpen, setIsOpen] = useState(false);
   const [idx, setIdx] = useState(0);
   const [form, setForm] = useState<IntakeForm>(EMPTY_FORM);
+  const [photos, setPhotos] = useState<
+    Partial<Record<ProgressPhotoAngle, AngledPickedPhoto | null>>
+  >({});
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLoadingIntake, setIsLoadingIntake] = useState(false);
@@ -794,12 +811,26 @@ export function CoachingIntakeCard({
       { ...EMPTY_FORM },
       options.fromOnboarding ? mapOnboardingToIntakePrefill(onboardingPrefill) : null,
     );
+    setPhotos({});
     if (options.loadSaved && onLoadIntake) {
       setIsLoadingIntake(true);
       try {
         const saved = await onLoadIntake();
         if (saved) {
           next = mergeIntakeFormPrefill(next, mapSubmissionToForm(saved));
+          const savedPhotos = saved.photos ?? [];
+          if (savedPhotos.length) {
+            const mapped: Partial<Record<ProgressPhotoAngle, AngledPickedPhoto | null>> = {};
+            for (const photo of savedPhotos) {
+              if (!photo.angle || !photo.url) continue;
+              mapped[photo.angle] = {
+                angle: photo.angle,
+                uri: photo.url,
+                remote: true,
+              };
+            }
+            setPhotos(mapped);
+          }
         }
       } catch {
         // Keep onboarding defaults when saved intake cannot be loaded.
@@ -916,6 +947,8 @@ export function CoachingIntakeCard({
         return form.painFlags.length > 0;
       case "stats":
         return true;
+      case "photos":
+        return allProgressPhotosFilled(photos);
       default:
         return true;
     }
@@ -923,11 +956,20 @@ export function CoachingIntakeCard({
 
   const advanceFromFooter = async () => {
     const screen = screens[idx];
+    if (screen.kind === "photos" && !allProgressPhotosFilled(photos)) {
+      setError("Add front, side, and back photos to continue.");
+      return;
+    }
     if (!screen.optional && !isAnswered(screen)) {
       setError("Pick an option to continue.");
       return;
     }
     if (screen.kind === "review") {
+      if (!allProgressPhotosFilled(photos)) {
+        setError("Add front, side, and back photos before sending.");
+        jumpTo("photos");
+        return;
+      }
       await submitForm();
       return;
     }
@@ -967,6 +1009,18 @@ export function CoachingIntakeCard({
         .filter(Boolean)
         .join(", ");
 
+      const angled = angledPhotosList(photos);
+      const localPhotos = angled
+        .filter((photo) => !photo.remote)
+        .map((photo) => ({
+          angle: photo.angle,
+          uri: photo.uri,
+          mimeType: photo.mimeType,
+        }));
+      const retained_photos = angled
+        .filter((photo) => photo.remote)
+        .map((photo) => ({ angle: photo.angle, url: photo.uri }));
+
       await onSubmit({
         primary_goal: form.primaryGoal,
         goal_detail: intakeText(form.goalDetail),
@@ -980,6 +1034,9 @@ export function CoachingIntakeCard({
         food_restrictions: foodRestrictions || undefined,
         injuries: intakeText(form.painNotes) || undefined,
         extra_notes: intakeText(form.extraNotes) || undefined,
+        localPhotos: localPhotos.length ? localPhotos : undefined,
+        retained_photos: retained_photos.length ? retained_photos : undefined,
+        photos: retained_photos.length ? retained_photos : undefined,
         extra: {
           secondary_goal: form.secondaryGoal || undefined,
           program_commitment: timeframeToProgramCommitment(form.goalTimeframe) || undefined,
@@ -1296,6 +1353,16 @@ export function CoachingIntakeCard({
             <Text style={styles.statHint}>Sex, weight, height and age set your calorie + protein targets.</Text>
           </View>
         );
+      case "photos":
+        return (
+          <ProgressPhotoSlots
+            photos={photos}
+            onChange={setPhotos}
+            themeMode={themeMode}
+            disabled={isSubmitting}
+            hint="You can cover your face. These help your coach assess your starting point."
+          />
+        );
       case "pain": {
         const active = form.painFlags.filter((p) => p !== "none");
         const noneSelected = form.painFlags.includes("none") || active.length === 0;
@@ -1417,6 +1484,13 @@ export function CoachingIntakeCard({
           { label: "Health flags", value: multiText(MEDICAL, form.medicalConditions, form.medicalNotes), id: "medicalConditions" },
           { label: "Supplements", value: multiText(SUPPS, form.supplements, form.supplementNotes), id: "supplements" },
           { label: "Notes", value: intakeText(form.extraNotes), id: "extraNotes" },
+          {
+            label: "Photos",
+            value: allProgressPhotosFilled(photos)
+              ? "Front, side, back"
+              : "Required — add photos",
+            id: "photos",
+          },
         ],
       },
     ];
@@ -1448,7 +1522,7 @@ export function CoachingIntakeCard({
   const showFooter =
     screen.multiSelect ||
     (screen.id === "currentSplit" && form.currentSplit === "custom") ||
-    ["multi", "days", "text", "stats", "pain", "duo", "review"].includes(screen.kind);
+    ["multi", "days", "text", "stats", "pain", "duo", "photos", "review"].includes(screen.kind);
   const nextLabel = screen.kind === "review" ? `Send to ${coachFirst}` : "Continue";
 
   const renderFlow = () => {

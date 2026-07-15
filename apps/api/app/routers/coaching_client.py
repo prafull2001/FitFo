@@ -8,7 +8,7 @@ resolve the linked coaching data and accept the client's write-backs.
 
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
@@ -36,7 +36,38 @@ import uuid
 import json
 from pathlib import Path
 
-_CHECKIN_MAX_PHOTOS = 6
+_CHECKIN_MAX_PHOTOS = 3
+_CHECKIN_REQUIRED_ANGLES = ("front", "side", "back")
+
+
+def _parse_photo_angles(raw: Optional[str], count: int) -> List[Optional[str]]:
+    if not raw:
+        return [None] * count
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError:
+        return [None] * count
+    if not isinstance(parsed, list):
+        return [None] * count
+    angles: List[Optional[str]] = []
+    for item in parsed[:count]:
+        angle = str(item or "").strip().lower()
+        angles.append(angle if angle in _CHECKIN_REQUIRED_ANGLES else None)
+    while len(angles) < count:
+        angles.append(None)
+    return angles
+
+
+def _parse_retained_photos(raw: Optional[str]) -> List[Dict[str, Any]]:
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(parsed, list):
+        return []
+    return coaching_checkins.normalize_photo_urls(parsed)
 
 
 def _parse_questionnaire_form(raw: Optional[str]) -> Dict[str, Any]:
@@ -372,19 +403,85 @@ def get_intake(profile_id: str = Depends(require_profile_id)) -> Dict[str, Any]:
 
 
 @router.post("/intake")
-def submit_intake(
-    body: IntakeSubmissionRequest,
+async def submit_intake(
+    request: Request,
     background_tasks: BackgroundTasks,
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
-    """Save or update the client's training brief before their program is built."""
+    """Save or update the client's training brief before their program is built.
+
+    Accepts JSON (legacy) or multipart with ``payload`` JSON + front/side/back photos.
+    """
     try:
+        content_type = (request.headers.get("content-type") or "").lower()
+        angled_photos: List[Dict[str, str]] = []
+        body: Dict[str, Any]
+
+        if "multipart/form-data" in content_type:
+            form = await request.form()
+            raw_payload = form.get("payload")
+            if not isinstance(raw_payload, str) or not raw_payload.strip():
+                raise HTTPException(status_code=400, detail="missing_intake_payload")
+            try:
+                parsed = json.loads(raw_payload)
+            except json.JSONDecodeError as exc:
+                raise HTTPException(status_code=400, detail="invalid_intake_payload") from exc
+            if not isinstance(parsed, dict):
+                raise HTTPException(status_code=400, detail="invalid_intake_payload")
+            body = parsed
+
+            angles_raw = form.get("photo_angles")
+            try:
+                angles = json.loads(angles_raw) if isinstance(angles_raw, str) else []
+            except json.JSONDecodeError:
+                angles = []
+            if not isinstance(angles, list):
+                angles = []
+
+            uploads = form.getlist("photos") if hasattr(form, "getlist") else []
+            for index, upload in enumerate(list(uploads)[:3]):
+                if not hasattr(upload, "read"):
+                    continue
+                raw = await upload.read()
+                if not raw:
+                    continue
+                angle = str(angles[index] if index < len(angles) else "").strip().lower()
+                if angle not in ("front", "side", "back"):
+                    angle = ("front", "side", "back")[index]
+                slug = f"{angle}-{uuid.uuid4().hex[:8]}"
+                url = supabase_db.upload_intake_photo_bytes(profile_id, slug, raw)
+                angled_photos.append({"angle": angle, "url": url})
+        else:
+            payload = await request.json()
+            if not isinstance(payload, dict):
+                raise HTTPException(status_code=400, detail="invalid_intake_payload")
+            body = payload
+
+        # Pydantic-validate core fields without rejecting photo helpers.
+        core = {
+            key: body.get(key)
+            for key in IntakeSubmissionRequest.model_fields
+            if key in body
+        }
+        validated = IntakeSubmissionRequest.model_validate(core)
+        submit_body = validated.model_dump(exclude_none=True)
+        if isinstance(body.get("retained_photos"), list):
+            submit_body["retained_photos"] = body["retained_photos"]
+        elif isinstance(body.get("photos"), list):
+            # JSON clients may send hosted {angle,url} photos under `photos`.
+            submit_body["retained_photos"] = body["photos"]
+
         result = coaching_client.submit_intake(
             profile_id,
-            body.model_dump(exclude_none=True),
+            submit_body,
+            angled_photos=angled_photos or None,
         )
         background_tasks.add_task(coaching_plan_delivery.process_due_plan_jobs)
         return result
+    except HTTPException:
+        raise
+    except coaching_client.MissingIntakePhotosError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except PermissionError:
         raise HTTPException(status_code=403, detail="not_linked")
     except SupabaseNotConfiguredError as exc:
@@ -984,19 +1081,25 @@ async def submit_weekly_checkin(
     weight: Optional[float] = Form(default=None),
     notes: Optional[str] = Form(default=None),
     questionnaire: Optional[str] = Form(default=None),
+    photo_angles: Optional[str] = Form(default=None),
     photos: List[UploadFile] = File(default_factory=list),
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
     """Submit this week's check-in: weight, notes, questionnaire, and progress photos."""
-    photo_urls: List[str] = []
+    photo_urls: List[Dict[str, Any]] = []
     try:
-        for index, upload in enumerate(photos[:_CHECKIN_MAX_PHOTOS]):
+        uploads = list(photos or [])[:_CHECKIN_MAX_PHOTOS]
+        angles = _parse_photo_angles(photo_angles, len(uploads))
+        for index, upload in enumerate(uploads):
             raw = await upload.read()
             if not raw:
                 continue
-            slug = f"{index}-{uuid.uuid4().hex[:8]}"
+            angle = angles[index]
+            if not angle and index < len(_CHECKIN_REQUIRED_ANGLES):
+                angle = _CHECKIN_REQUIRED_ANGLES[index]
+            slug = f"{angle or index}-{uuid.uuid4().hex[:8]}"
             url = supabase_db.upload_checkin_photo_bytes(profile_id, slug, raw)
-            photo_urls.append(url)
+            photo_urls.append({"url": url, "angle": angle})
 
         return coaching_checkins.submit(
             profile_id,
@@ -1008,6 +1111,8 @@ async def submit_weekly_checkin(
         )
     except HTTPException:
         raise
+    except coaching_checkins.MissingProgressPhotosError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except coaching_checkins.AlreadySubmittedTodayError:
         raise HTTPException(status_code=409, detail="already_submitted_today")
     except coaching_checkins.AlreadySubmittedError:
@@ -1042,32 +1147,39 @@ async def update_weekly_checkin(
     notes: Optional[str] = Form(default=None),
     questionnaire: Optional[str] = Form(default=None),
     photos: List[UploadFile] = File(default_factory=list),
+    photo_angles: Optional[str] = Form(default=None),
     retained_photo_urls: Optional[str] = Form(default=None),
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
     """Update an existing check-in (weight, notes, questionnaire, and/or photos)."""
-    photo_urls: Optional[List[str]] = None
+    photo_urls: Optional[List[Dict[str, Any]]] = None
     replace_photos = False
     try:
+        retained = _parse_retained_photos(retained_photo_urls)
+        uploaded: List[Dict[str, Any]] = []
         if photos:
-            photo_urls = []
-            for index, upload in enumerate(photos[:_CHECKIN_MAX_PHOTOS]):
+            uploads = list(photos or [])[:_CHECKIN_MAX_PHOTOS]
+            angles = _parse_photo_angles(photo_angles, len(uploads))
+            for index, upload in enumerate(uploads):
                 raw = await upload.read()
                 if not raw:
                     continue
-                slug = f"{index}-{uuid.uuid4().hex[:8]}"
+                angle = angles[index]
+                slug = f"{angle or index}-{uuid.uuid4().hex[:8]}"
                 url = supabase_db.upload_checkin_photo_bytes(profile_id, slug, raw)
-                photo_urls.append(url)
+                uploaded.append({"url": url, "angle": angle})
 
-        if retained_photo_urls is not None:
+        if retained_photo_urls is not None or uploaded:
             replace_photos = True
-            try:
-                retained = json.loads(retained_photo_urls)
-            except json.JSONDecodeError:
-                retained = []
-            if not isinstance(retained, list):
-                retained = []
-            photo_urls = [str(url) for url in retained if url] + (photo_urls or [])
+            # retained_photo_urls may be a legacy string URL list.
+            if retained_photo_urls is not None and not retained:
+                try:
+                    legacy = json.loads(retained_photo_urls)
+                except json.JSONDecodeError:
+                    legacy = []
+                if isinstance(legacy, list):
+                    retained = coaching_checkins.normalize_photo_urls(legacy)
+            photo_urls = retained + uploaded
 
         return coaching_checkins.update(
             profile_id,
@@ -1080,6 +1192,8 @@ async def update_weekly_checkin(
         )
     except HTTPException:
         raise
+    except coaching_checkins.MissingProgressPhotosError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except LookupError:
         raise HTTPException(status_code=404, detail="checkin_not_found")
     except SupabaseNotConfiguredError as exc:

@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Animated,
   Easing,
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,7 +14,6 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
-import { pickPostPhotoFromLibrary } from "../../lib/pickPostPhoto";
 import { getTheme, type ThemeMode } from "../../theme";
 import {
   getWeeklyCheckInStatus,
@@ -25,6 +23,14 @@ import {
   type WeeklyCheckInStatus,
 } from "../../lib/api";
 import { checkInFrequencyLabel } from "../../lib/coachHub";
+import {
+  ProgressPhotoSlots,
+  PROGRESS_PHOTO_ANGLES,
+  allProgressPhotosFilled,
+  angledPhotosList,
+  type AngledPickedPhoto,
+  type ProgressPhotoAngle,
+} from "../coaching/ProgressPhotoSlots";
 import { HubScreenHeader } from "./HubScreenHeader";
 
 interface WeeklyCheckInScreenProps {
@@ -36,12 +42,6 @@ interface WeeklyCheckInScreenProps {
   onSubmitted: () => void;
   /** A few workouts from the client's program, shown as favorite-workout options. */
   workouts?: { name: string; lifts: string[] }[];
-}
-
-interface PickedPhoto {
-  uri: string;
-  mimeType?: string | null;
-  remote?: boolean;
 }
 
 interface CheckInRecap {
@@ -57,8 +57,6 @@ interface CheckInRecap {
 
 type ScreenMode = "summary" | "form";
 type FormKind = "create" | "edit";
-
-const MAX_PHOTOS = 6;
 
 const WORKOUT_COMPLETION_OPTIONS = [
   { id: "completed_all", label: "Completed all planned sessions" },
@@ -108,7 +106,8 @@ const STEP_META: Record<StepId, { title: string; subtitle?: string }> = {
   },
   photos: {
     title: "Add progress photos",
-    subtitle: "Optional — front, side, and back are ideal.",
+    subtitle:
+      "Required — front, side, and back. You can cover your face. Take them fasted, first thing in the morning.",
   },
   training: { title: "How did training go?" },
   pain: {
@@ -234,7 +233,9 @@ export function WeeklyCheckInScreen({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [weight, setWeight] = useState("");
   const [notes, setNotes] = useState("");
-  const [photos, setPhotos] = useState<PickedPhoto[]>([]);
+  const [photos, setPhotos] = useState<
+    Partial<Record<ProgressPhotoAngle, AngledPickedPhoto | null>>
+  >({});
   const [workoutCompletion, setWorkoutCompletion] = useState<string>("completed_all");
   const [painFlags, setPainFlags] = useState<string[]>(["none"]);
   const [fatigueLevel, setFatigueLevel] = useState(3);
@@ -282,7 +283,7 @@ export function WeeklyCheckInScreen({
   const resetForm = () => {
     setWeight("");
     setNotes("");
-    setPhotos([]);
+    setPhotos({});
     setWorkoutCompletion("completed_all");
     setPainFlags(["none"]);
     setFatigueLevel(3);
@@ -325,27 +326,20 @@ export function WeeklyCheckInScreen({
     });
   };
 
-  const addPhoto = async () => {
-    if (photos.length >= MAX_PHOTOS) return;
-    const picked = await pickPostPhotoFromLibrary();
-    if (picked) {
-      setPhotos((prev) => [...prev, { uri: picked.uri, mimeType: picked.mimeType }]);
-    }
-  };
-
-  const removePhoto = (index: number) => {
-    setPhotos((prev) => prev.filter((_, i) => i !== index));
-  };
-
-  // The questionnaire always carries meaningful signal (training completion,
-  // pain, and the felt-ratings), so the check-in is submittable once the user
-  // reaches the end — weight/photos/notes are all optional.
-  const canSubmit = !submitting;
+  const photosComplete = allProgressPhotosFilled(photos);
+  // Weight/notes stay optional; front/side/back photos are required.
+  const canSubmit = !submitting && photosComplete;
 
   const stepId = STEP_IDS[stepIndex];
   const isLastStep = stepIndex === STEP_IDS.length - 1;
+  const footerEnabled =
+    !submitting && (stepId === "photos" || isLastStep ? photosComplete : true);
 
   const goNext = () => {
+    if (stepId === "photos" && !photosComplete) {
+      setError("Add front, side, and back photos to continue.");
+      return;
+    }
     setError(null);
     setStepIndex((i) => Math.min(i + 1, STEP_IDS.length - 1));
   };
@@ -369,15 +363,25 @@ export function WeeklyCheckInScreen({
     setError(null);
     try {
       const parsedWeight = weight.trim() ? Number(weight.trim()) : null;
+      const angled = angledPhotosList(photos);
       if (formKind === "edit" && editingId) {
-        const newPhotos = photos.filter((photo) => !photo.remote);
+        const newPhotos = angled.filter((photo) => !photo.remote);
+        const retained = angled
+          .filter((photo) => photo.remote)
+          .map((photo) => ({ url: photo.uri, angle: photo.angle }));
         await updateWeeklyCheckIn(accessToken, {
           checkinId: editingId,
           weight: parsedWeight,
           notes,
           questionnaire: buildQuestionnaire(),
-          retainedPhotoUrls: photos.filter((photo) => photo.remote).map((photo) => photo.uri),
-          photos: newPhotos.length ? newPhotos : undefined,
+          retainedPhotos: retained,
+          photos: newPhotos.length
+            ? newPhotos.map((photo) => ({
+                uri: photo.uri,
+                mimeType: photo.mimeType,
+                angle: photo.angle,
+              }))
+            : undefined,
         });
       } else {
         await submitWeeklyCheckIn(accessToken, {
@@ -385,7 +389,11 @@ export function WeeklyCheckInScreen({
           weight: parsedWeight,
           notes,
           questionnaire: buildQuestionnaire(),
-          photos: photos.filter((photo) => !photo.remote),
+          photos: angled.map((photo) => ({
+            uri: photo.uri,
+            mimeType: photo.mimeType,
+            angle: photo.angle,
+          })),
         });
       }
       setRecap({
@@ -398,7 +406,7 @@ export function WeeklyCheckInScreen({
         favoriteWorkout,
         nextWeekFocus: nextWeekFocus.trim(),
         loggedWeight: Boolean(weight.trim()),
-        photoCount: photos.length,
+        photoCount: PROGRESS_PHOTO_ANGLES.length,
       });
       onSubmitted();
       await refreshStatus();
@@ -436,22 +444,13 @@ export function WeeklyCheckInScreen({
         );
       case "photos":
         return (
-          <View style={s.photoGrid}>
-            {photos.map((photo, index) => (
-              <View key={`${photo.uri}-${index}`} style={s.photoThumb}>
-                <Image source={{ uri: photo.uri }} style={s.photoImg} />
-                <Pressable style={s.photoRemove} onPress={() => removePhoto(index)}>
-                  <Ionicons name="close" size={14} color="#fff" />
-                </Pressable>
-              </View>
-            ))}
-            {photos.length < MAX_PHOTOS ? (
-              <Pressable style={s.photoAdd} onPress={() => void addPhoto()}>
-                <Ionicons name="camera-outline" size={22} color={theme.colors.primary} />
-                <Text style={s.photoAddText}>Add</Text>
-              </Pressable>
-            ) : null}
-          </View>
+          <ProgressPhotoSlots
+            photos={photos}
+            onChange={setPhotos}
+            themeMode={themeMode}
+            disabled={submitting}
+            hint="Cover your face if you prefer. Take them fasted, first thing in the morning."
+          />
         );
       case "training":
         return (
@@ -675,9 +674,9 @@ export function WeeklyCheckInScreen({
 
           <View style={[s.footer, { paddingBottom: 16 + bottomInset }]}>
             <Pressable
-              disabled={!canSubmit}
+              disabled={!footerEnabled}
               onPress={() => (isLastStep ? void submit() : goNext())}
-              style={[s.submitBtn, !canSubmit ? s.submitBtnDisabled : null]}
+              style={[s.submitBtn, !footerEnabled ? s.submitBtnDisabled : null]}
             >
               {submitting ? (
                 <ActivityIndicator color={theme.colors.surface} />
@@ -941,32 +940,6 @@ function createStyles(mode: ThemeMode) {
       color: c.textPrimary,
     },
     notesInput: { minHeight: 96, textAlignVertical: "top", paddingTop: 14 },
-    photoGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-    photoThumb: { width: 84, height: 104, borderRadius: 14, overflow: "hidden" },
-    photoImg: { width: "100%", height: "100%" },
-    photoRemove: {
-      position: "absolute",
-      top: 4,
-      right: 4,
-      width: 22,
-      height: 22,
-      borderRadius: 999,
-      backgroundColor: "rgba(0,0,0,0.6)",
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    photoAdd: {
-      width: 84,
-      height: 104,
-      borderRadius: 14,
-      borderWidth: 1.5,
-      borderStyle: "dashed",
-      borderColor: c.border,
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 4,
-    },
-    photoAddText: { fontFamily: F.semiBold, fontSize: 12, color: c.primary },
     error: { fontFamily: F.medium, fontSize: 13, color: c.error, marginTop: 8 },
     submitBtn: {
       marginTop: 4,

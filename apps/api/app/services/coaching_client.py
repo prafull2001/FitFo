@@ -239,6 +239,7 @@ def _intake_dict_from_row(row: Dict[str, Any], client: Dict[str, Any]) -> Dict[s
     food_restrictions = extra.get("food_restrictions")
     if isinstance(row.get("food_restrictions"), list) and row["food_restrictions"]:
         food_restrictions = row["food_restrictions"][0]
+    photos = _intake_photos_for_intake(str(row.get("id") or ""))
     return {
         "primary_goal": row.get("primary_goal"),
         "goal_detail": extra.get("goal_detail") or row.get("motivation"),
@@ -257,7 +258,84 @@ def _intake_dict_from_row(row: Dict[str, Any], client: Dict[str, Any]) -> Dict[s
             if key in extra
         },
         "completed_at": row.get("completed_at") or client.get("intake_completed_at"),
+        "photos": photos,
     }
+
+
+INTAKE_PHOTO_ANGLES = ("front", "side", "back")
+
+
+class MissingIntakePhotosError(ValueError):
+    """Front, side, and back starting-point photos are required."""
+
+
+def _intake_photos_for_intake(intake_id: str) -> List[Dict[str, Any]]:
+    if not intake_id:
+        return []
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_intake_photos")
+        .select("photo_url, angle, taken_at")
+        .eq("intake_id", intake_id)
+        .execute()
+        .data
+        or []
+    )
+    out: List[Dict[str, Any]] = []
+    for row in rows:
+        url = str(row.get("photo_url") or "").strip()
+        angle = str(row.get("angle") or "").strip().lower()
+        if not url or angle not in INTAKE_PHOTO_ANGLES:
+            continue
+        out.append({"url": url, "angle": angle, "taken_at": row.get("taken_at")})
+    order = {angle: i for i, angle in enumerate(INTAKE_PHOTO_ANGLES)}
+    out.sort(key=lambda item: order.get(str(item.get("angle")), 99))
+    return out
+
+
+def _normalize_intake_photos(raw: Any) -> List[Dict[str, str]]:
+    if not isinstance(raw, list):
+        return []
+    by_angle: Dict[str, str] = {}
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get("url") or item.get("photo_url") or "").strip()
+        angle = str(item.get("angle") or "").strip().lower()
+        if url and angle in INTAKE_PHOTO_ANGLES:
+            by_angle[angle] = url
+    return [{"angle": angle, "url": by_angle[angle]} for angle in INTAKE_PHOTO_ANGLES if angle in by_angle]
+
+
+def _require_intake_photos(photos: List[Dict[str, str]]) -> List[Dict[str, str]]:
+    by_angle = {p["angle"]: p["url"] for p in photos if p.get("angle") and p.get("url")}
+    missing = [angle for angle in INTAKE_PHOTO_ANGLES if angle not in by_angle]
+    if missing:
+        raise MissingIntakePhotosError(f"missing_intake_photos:{','.join(missing)}")
+    return [{"angle": angle, "url": by_angle[angle]} for angle in INTAKE_PHOTO_ANGLES]
+
+
+def _replace_intake_photos(
+    *,
+    intake_id: str,
+    client_id: str,
+    photos: List[Dict[str, str]],
+) -> None:
+    supa = get_coaching_supabase()
+    supa.table("coaching_intake_photos").delete().eq("intake_id", intake_id).execute()
+    today = date.today().isoformat()
+    rows = [
+        {
+            "intake_id": intake_id,
+            "client_id": client_id,
+            "photo_url": photo["url"],
+            "angle": photo["angle"],
+            "taken_at": today,
+        }
+        for photo in photos
+    ]
+    if rows:
+        supa.table("coaching_intake_photos").insert(rows).execute()
 
 
 def _latest_intake_for_profile(profile_id: str) -> Optional[Dict[str, Any]]:
@@ -1113,13 +1191,27 @@ def add_disliked_exercise(profile_id: str, exercise_name: str) -> Dict[str, Any]
     return {"ok": True, "disliked_exercises": disliked, "stored": "baseline"}
 
 
-def submit_intake(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
+def submit_intake(
+    profile_id: str,
+    body: Dict[str, Any],
+    *,
+    angled_photos: Optional[List[Dict[str, str]]] = None,
+) -> Dict[str, Any]:
     """Persist a client's training brief and queue their first program when needed."""
     client = ensure_client_for_profile(profile_id)
     if not client:
         raise PermissionError("not_linked")
 
     _validate_intake_body(body)
+
+    retained = _normalize_intake_photos(body.get("retained_photos") or body.get("photos"))
+    uploaded = _normalize_intake_photos(angled_photos or [])
+    # Uploaded angles win over retained ones for the same slot.
+    merged_by_angle = {p["angle"]: p["url"] for p in retained}
+    merged_by_angle.update({p["angle"]: p["url"] for p in uploaded})
+    final_photos = _require_intake_photos(
+        [{"angle": angle, "url": url} for angle, url in merged_by_angle.items()]
+    )
 
     goal_detail = str(body.get("goal_detail") or "").strip()[:2000]
     nutrition_support = str(body.get("nutrition_support") or "no_nutrition_guidance").strip()[:120]
@@ -1133,6 +1225,9 @@ def submit_intake(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
     response["completed_at"] = datetime.now(timezone.utc).isoformat()
     training_days = response["extra"].get("training_days") or []
     equipment = response.get("equipment") or []
+
+    # Strip photo fields so they are not written onto intake_responses.
+    response.pop("photos", None)
 
     supa = get_coaching_supabase()
     existing_rows = (
@@ -1156,6 +1251,12 @@ def submit_intake(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
         if not intake_result.data:
             raise RuntimeError("Failed to save coaching intake")
         stored_intake = intake_result.data[0]
+
+    _replace_intake_photos(
+        intake_id=str(stored_intake["id"]),
+        client_id=str(client["id"]),
+        photos=final_photos,
+    )
 
     existing_baseline = client.get("baseline")
     baseline = dict(existing_baseline) if isinstance(existing_baseline, dict) else {}

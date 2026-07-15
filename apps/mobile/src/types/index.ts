@@ -292,6 +292,14 @@ export interface CoachingClientMe {
   }[];
 }
 
+export interface CoachingIntakePhoto {
+  angle: "front" | "side" | "back";
+  url?: string;
+  uri?: string;
+  mimeType?: string | null;
+  remote?: boolean;
+}
+
 export interface CoachingIntakeSubmission {
   primary_goal: string;
   goal_detail: string;
@@ -305,6 +313,15 @@ export interface CoachingIntakeSubmission {
   injuries?: string;
   extra_notes?: string;
   extra?: Record<string, unknown>;
+  /** Hosted intake photos returned from get_intake / sent on JSON resume. */
+  photos?: CoachingIntakePhoto[];
+  /** Local new uploads (mobile multipart). */
+  localPhotos?: {
+    angle: "front" | "side" | "back";
+    uri: string;
+    mimeType?: string | null;
+  }[];
+  retained_photos?: { angle: "front" | "side" | "back"; url: string }[];
 }
 
 // ── Nutrition (client Nutrition tab) ─────────────────────────────────────

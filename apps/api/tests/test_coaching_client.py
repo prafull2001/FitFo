@@ -109,16 +109,48 @@ class ClientApiTests(unittest.TestCase):
             "time_per_session": 45,
             "equipment": ["full_gym"],
             "nutrition_support": "nutrition_plan",
+            "photos": [
+                {"angle": "front", "url": "https://cdn/front.jpg"},
+                {"angle": "side", "url": "https://cdn/side.jpg"},
+                {"angle": "back", "url": "https://cdn/back.jpg"},
+            ],
         }
         with patch(
             "app.routers.coaching_client.coaching_client.submit_intake",
             return_value={"intake_completed": True},
-        ) as submit:
+        ) as submit, patch(
+            "app.routers.coaching_client.coaching_plan_delivery.process_due_plan_jobs",
+        ):
             resp = self.client.post("/coaching/client/intake", json=payload)
         self.assertEqual(resp.status_code, 200)
         self.assertTrue(resp.json()["intake_completed"])
         self.assertEqual(submit.call_args.args[0], "prof-1")
         self.assertEqual(submit.call_args.args[1]["primary_goal"], "muscle")
+        self.assertEqual(len(submit.call_args.kwargs.get("angled_photos") or []), 0)
+        self.assertEqual(len(submit.call_args.args[1]["retained_photos"]), 3)
+
+    def test_submit_intake_rejects_missing_photos(self):
+        payload = {
+            "primary_goal": "muscle",
+            "goal_detail": "Build muscle and feel more confident in the gym.",
+            "goal_timeframe": "3_6_months",
+            "experience_level": "intermediate",
+            "training_days": ["mon", "wed", "fri"],
+            "time_per_session": 45,
+            "equipment": ["full_gym"],
+            "nutrition_support": "nutrition_plan",
+        }
+        with patch(
+            "app.routers.coaching_client.coaching_client.submit_intake",
+            side_effect=__import__(
+                "app.services.coaching_client", fromlist=["MissingIntakePhotosError"]
+            ).MissingIntakePhotosError("missing_intake_photos:front,side,back"),
+        ), patch(
+            "app.routers.coaching_client.coaching_plan_delivery.process_due_plan_jobs",
+        ):
+            resp = self.client.post("/coaching/client/intake", json=payload)
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("missing_intake_photos", resp.json()["detail"])
 
     def test_dislike_exercise_endpoint(self):
         with patch(

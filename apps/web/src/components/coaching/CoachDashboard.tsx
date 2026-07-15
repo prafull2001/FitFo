@@ -1445,13 +1445,36 @@ function fmtDate(v: unknown): string {
 function pctLabel(v: number | null): string {
   return v == null ? "—" : `${Math.round(v)}%`;
 }
-function checkinPhotoUrls(row: unknown): string[] {
+function checkinPhotoEntries(row: unknown): { url: string; label: string }[] {
   const urls = gv(row, "photo_urls");
+  const out: { url: string; label: string }[] = [];
+  const angleLabel = (angle: unknown, index: number) => {
+    const raw = typeof angle === "string" ? angle.trim().toLowerCase() : "";
+    if (raw === "front") return "Front";
+    if (raw === "side") return "Side";
+    if (raw === "back") return "Back";
+    return `Photo ${index + 1}`;
+  };
   if (Array.isArray(urls)) {
-    return urls.filter((url): url is string => typeof url === "string" && url.length > 0);
+    urls.forEach((item, index) => {
+      if (typeof item === "string" && item.length > 0) {
+        out.push({ url: item, label: angleLabel(null, index) });
+        return;
+      }
+      if (item && typeof item === "object") {
+        const url = gstr(item, "url");
+        if (!url) return;
+        out.push({ url, label: angleLabel(gv(item, "angle"), index) });
+      }
+    });
+    return out;
   }
   const legacy = gstr(row, "photo_url");
-  return legacy ? [legacy] : [];
+  return legacy ? [{ url: legacy, label: "Photo 1" }] : [];
+}
+
+function checkinPhotoUrls(row: unknown): string[] {
+  return checkinPhotoEntries(row).map((entry) => entry.url);
 }
 
 /** Presale / pipeline lead — not yet a full coaching client. */
@@ -2176,7 +2199,7 @@ function WeeklyCheckInDetailModal({
   checkin: Record<string, unknown>;
   onClose: () => void;
 }) {
-  const photos = checkinPhotoUrls(checkin);
+  const photos = checkinPhotoEntries(checkin);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -2216,14 +2239,18 @@ function WeeklyCheckInDetailModal({
         <div className="space-y-4 p-4">
           {photos.length ? (
             <div className="space-y-3">
-              {photos.map((url, index) => (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  key={`${url}-${index}`}
-                  src={url}
-                  alt={`Progress photo ${index + 1}`}
-                  className="max-h-[min(70vh,520px)] w-full rounded-xl bg-surface-muted object-contain"
-                />
+              {photos.map((photo) => (
+                <div key={`${photo.url}-${photo.label}`} className="space-y-1.5">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+                    {photo.label}
+                  </p>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={photo.url}
+                    alt={`${photo.label} progress photo`}
+                    className="max-h-[min(70vh,520px)] w-full rounded-xl bg-surface-muted object-contain"
+                  />
+                </div>
               ))}
             </div>
           ) : (

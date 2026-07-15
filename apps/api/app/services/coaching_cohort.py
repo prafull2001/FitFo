@@ -46,11 +46,14 @@ _LEGACY_WEEKLY_COLS = (
 
 def _normalize_hub_checkin(row: Dict[str, Any]) -> Dict[str, Any]:
     """Map mobile hub check-ins onto the dashboard's weekly_check_ins shape."""
+    from app.services import coaching_checkins
+
     weight = row.get("weight")
     return {
         **row,
         "week_start": row.get("week_start_date"),
         "weight_lbs": float(weight) if weight is not None else None,
+        "photo_urls": coaching_checkins.normalize_photo_urls(row.get("photo_urls")),
         "source": "hub",
     }
 
@@ -94,7 +97,7 @@ def _weekly_check_ins_for_client(
 
 
 def _progress_photos_for_client(supa: Any, client_id: str, *, limit: int = 24) -> List[Dict[str, Any]]:
-    """Signed URLs for progress photos the client uploaded."""
+    """Signed URLs for progress photos the client uploaded (plus intake starting photos)."""
     from app.services.supabase_db import create_signed_download_url_for_path
 
     rows = _safe_rows(
@@ -118,6 +121,28 @@ def _progress_photos_for_client(supa: Any, client_id: str, *, limit: int = 24) -
                 "url": url,
                 "angle": row.get("angle"),
                 "taken_at": row.get("taken_at"),
+                "source": "progress",
+            }
+        )
+
+    intake_rows = _safe_rows(
+        lambda: supa.table("coaching_intake_photos")
+        .select("photo_url, angle, taken_at, created_at")
+        .eq("client_id", client_id)
+        .order("taken_at", desc=True)
+        .limit(limit)
+        .execute()
+    )
+    for row in intake_rows:
+        url = str(row.get("photo_url") or "").strip()
+        if not url:
+            continue
+        out.append(
+            {
+                "url": url,
+                "angle": row.get("angle"),
+                "taken_at": row.get("taken_at") or row.get("created_at"),
+                "source": "intake",
             }
         )
     return out

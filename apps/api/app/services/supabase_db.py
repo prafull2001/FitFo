@@ -4474,6 +4474,23 @@ def upload_checkin_photo_bytes(profile_id: str, slug: str, data: bytes) -> str:
     return profile_avatar_public_url(bucket=bucket, object_path=path)
 
 
+def upload_intake_photo_bytes(profile_id: str, slug: str, data: bytes) -> str:
+    """Upload one coaching-intake progress photo and return its public URL."""
+    if len(data) > CHECKIN_PHOTO_MAX_BYTES:
+        raise ValueError("Each photo must be under 2.5 MB.")
+    content_type = detect_profile_image_payload(data)
+    bucket = _avatar_bucket()
+    path = f"coaching/intake/{profile_id}/{slug}"
+    upload_bytes_to_storage(
+        path=path,
+        content=data,
+        content_type=content_type,
+        bucket=bucket,
+        upsert=True,
+    )
+    return profile_avatar_public_url(bucket=bucket, object_path=path)
+
+
 def update_profile_avatar_url(profile_id: str, avatar_url: Optional[str]) -> Dict[str, Any]:
     """Set or clear ``profiles.avatar_url`` for one user."""
     supa = get_supabase()

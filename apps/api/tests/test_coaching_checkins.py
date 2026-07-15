@@ -13,6 +13,12 @@ from tests.coaching_fakes import FakeSupabase
 TODAY = date(2026, 6, 24)  # a mid-week day
 WEEK_START = TODAY - timedelta(days=TODAY.weekday())  # Monday of that week
 
+ANGLED_PHOTOS = [
+    {"url": "https://x/front.jpg", "angle": "front"},
+    {"url": "https://x/side.jpg", "angle": "side"},
+    {"url": "https://x/back.jpg", "angle": "back"},
+]
+
 
 def _db(checkins=None, *, interval_days: int = 7):
     return FakeSupabase(
@@ -128,14 +134,39 @@ class CheckinServiceTests(unittest.TestCase):
                 "coach-1",
                 weight=181.5,
                 notes="good week",
-                photo_urls=["https://x/y.jpg"],
+                photo_urls=ANGLED_PHOTOS,
                 today=TODAY,
             ),
         )
         self.assertEqual(out["week_start_date"], WEEK_START.isoformat())
-        self.assertEqual(out["photo_urls"], ["https://x/y.jpg"])
+        self.assertEqual(out["photo_urls"], ANGLED_PHOTOS)
         self.assertEqual(out["client_id"], "client-1")
         self.assertEqual(len(db.tables["coaching_checkins"]), 1)
+
+    def test_submit_requires_angled_photos(self):
+        from app.services import coaching_checkins as svc
+
+        db = _db()
+        with self.assertRaises(svc.MissingProgressPhotosError):
+            self._run(
+                db,
+                lambda: svc.submit(
+                    "prof-1",
+                    "coach-1",
+                    weight=180,
+                    notes="",
+                    photo_urls=[{"url": "https://x/front.jpg", "angle": "front"}],
+                    today=TODAY,
+                ),
+            )
+
+    def test_normalize_legacy_photo_urls(self):
+        from app.services import coaching_checkins as svc
+
+        self.assertEqual(
+            svc.normalize_photo_urls(["https://x/a.jpg"]),
+            [{"url": "https://x/a.jpg", "angle": None}],
+        )
 
     def test_submit_twice_same_day_raises(self):
         from app.services import coaching_checkins as svc
@@ -143,8 +174,14 @@ class CheckinServiceTests(unittest.TestCase):
         db = _db()
 
         def go():
-            svc.submit("prof-1", "coach-1", weight=180, notes="", photo_urls=[], today=TODAY)
-            svc.submit("prof-1", "coach-1", weight=181, notes="", photo_urls=[], today=TODAY)
+            svc.submit(
+                "prof-1", "coach-1", weight=180, notes="", photo_urls=ANGLED_PHOTOS, today=TODAY
+            )
+            # Align stored submitted_at with the frozen test day (service uses wall clock).
+            db.tables["coaching_checkins"][0]["submitted_at"] = "2026-06-24T12:00:00Z"
+            svc.submit(
+                "prof-1", "coach-1", weight=181, notes="", photo_urls=ANGLED_PHOTOS, today=TODAY
+            )
 
         with self.assertRaises(svc.AlreadySubmittedTodayError):
             self._run(db, go)
@@ -156,14 +193,14 @@ class CheckinServiceTests(unittest.TestCase):
         self._run(
             db,
             lambda: svc.submit(
-                "prof-1", "coach-1", weight=180, notes="", photo_urls=[], today=TODAY
+                "prof-1", "coach-1", weight=180, notes="", photo_urls=ANGLED_PHOTOS, today=TODAY
             ),
         )
         next_day = TODAY + timedelta(days=1)
         out = self._run(
             db,
             lambda: svc.submit(
-                "prof-1", "coach-1", weight=181, notes="", photo_urls=[], today=next_day
+                "prof-1", "coach-1", weight=181, notes="", photo_urls=ANGLED_PHOTOS, today=next_day
             ),
         )
         self.assertEqual(out["weight"], 181)
@@ -201,7 +238,7 @@ class CheckinServiceTests(unittest.TestCase):
             self._run(
                 db,
                 lambda: svc.submit(
-                    "prof-1", "coach-1", weight=1, notes="", photo_urls=[], today=TODAY
+                    "prof-1", "coach-1", weight=1, notes="", photo_urls=ANGLED_PHOTOS, today=TODAY
                 ),
             )
 
@@ -245,20 +282,50 @@ class CheckinRouterTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 403)
 
     def test_submit_endpoint_uploads_and_creates(self):
+        urls = iter(
+            [
+                "https://cdn/front.jpg",
+                "https://cdn/side.jpg",
+                "https://cdn/back.jpg",
+            ]
+        )
         with patch(
             "app.routers.coaching_client.supabase_db.upload_checkin_photo_bytes",
-            return_value="https://cdn/p.jpg",
+            side_effect=lambda *args, **kwargs: next(urls),
         ), patch(
             "app.routers.coaching_client.coaching_checkins.submit",
-            return_value={"id": "ci-1", "photo_urls": ["https://cdn/p.jpg"]},
+            return_value={
+                "id": "ci-1",
+                "photo_urls": [
+                    {"url": "https://cdn/front.jpg", "angle": "front"},
+                    {"url": "https://cdn/side.jpg", "angle": "side"},
+                    {"url": "https://cdn/back.jpg", "angle": "back"},
+                ],
+            },
         ) as submit:
             resp = self.client.post(
                 "/coaching/client/checkins",
-                data={"coach_id": "coach-1", "weight": "181.2", "notes": "solid"},
-                files=[("photos", ("p.jpg", b"\xff\xd8imagebytes", "image/jpeg"))],
+                data={
+                    "coach_id": "coach-1",
+                    "weight": "181.2",
+                    "notes": "solid",
+                    "photo_angles": '["front","side","back"]',
+                },
+                files=[
+                    ("photos", ("front.jpg", b"\xff\xd8front", "image/jpeg")),
+                    ("photos", ("side.jpg", b"\xff\xd8side", "image/jpeg")),
+                    ("photos", ("back.jpg", b"\xff\xd8back", "image/jpeg")),
+                ],
             )
         self.assertEqual(resp.status_code, 201)
-        self.assertEqual(submit.call_args.kwargs["photo_urls"], ["https://cdn/p.jpg"])
+        self.assertEqual(
+            submit.call_args.kwargs["photo_urls"],
+            [
+                {"url": "https://cdn/front.jpg", "angle": "front"},
+                {"url": "https://cdn/side.jpg", "angle": "side"},
+                {"url": "https://cdn/back.jpg", "angle": "back"},
+            ],
+        )
         self.assertEqual(submit.call_args.kwargs["weight"], 181.2)
 
     def test_submit_conflict_returns_409(self):

@@ -17,6 +17,10 @@ from app.services.coaching_entitlements import require_entitlement
 
 DEFAULT_INTERVAL_DAYS = 7
 
+REQUIRED_PHOTO_ANGLES = ("front", "side", "back")
+
+PhotoUrlEntry = Dict[str, Any]
+
 _DETAIL_COLS = (
     "id, entitlement_id, client_id, coach_id, profile_id, weight, notes, "
     "photo_urls, week_start_date, submitted_at, created_at, questionnaire"
@@ -34,6 +38,47 @@ QUESTIONNAIRE_KEYS = (
     "exercise_feedback",
     "next_week_focus",
 )
+
+
+class MissingProgressPhotosError(ValueError):
+    """Front, side, and back progress photos are required."""
+
+
+def normalize_photo_urls(raw: Any) -> List[PhotoUrlEntry]:
+    """Normalize legacy string URLs and angled objects into ``{url, angle}`` dicts."""
+    if not isinstance(raw, list):
+        return []
+    out: List[PhotoUrlEntry] = []
+    for item in raw:
+        if isinstance(item, str) and item.strip():
+            out.append({"url": item.strip(), "angle": None})
+            continue
+        if isinstance(item, dict):
+            url = str(item.get("url") or "").strip()
+            if not url:
+                continue
+            angle = item.get("angle")
+            angle_s = str(angle).strip().lower() if angle is not None else None
+            if angle_s not in REQUIRED_PHOTO_ANGLES:
+                angle_s = None
+            out.append({"url": url, "angle": angle_s})
+    return out
+
+
+def require_angled_photos(photo_urls: List[PhotoUrlEntry]) -> List[PhotoUrlEntry]:
+    """Ensure front, side, and back are all present; return one entry per angle."""
+    by_angle: Dict[str, PhotoUrlEntry] = {}
+    for entry in photo_urls:
+        angle = entry.get("angle")
+        url = str(entry.get("url") or "").strip()
+        if angle in REQUIRED_PHOTO_ANGLES and url:
+            by_angle[str(angle)] = {"url": url, "angle": angle}
+    missing = [angle for angle in REQUIRED_PHOTO_ANGLES if angle not in by_angle]
+    if missing:
+        raise MissingProgressPhotosError(
+            f"missing_progress_photos:{','.join(missing)}"
+        )
+    return [by_angle[angle] for angle in REQUIRED_PHOTO_ANGLES]
 
 
 def _clean_questionnaire(raw: Any) -> Dict[str, Any]:
@@ -200,6 +245,8 @@ def status_for_client(client_id: str, *, today: Optional[date] = None) -> Dict[s
 
     latest_in_period = _latest_in_period(client_id, period_start)
     last = latest_in_period or _last_checkin(client_id)
+    if last:
+        last = {**last, "photo_urls": normalize_photo_urls(last.get("photo_urls"))}
     submitted_today = _submitted_on_day(client_id, day)
     submitted = latest_in_period is not None
 
@@ -229,7 +276,7 @@ def submit(
     *,
     weight: Optional[float],
     notes: Optional[str],
-    photo_urls: List[str],
+    photo_urls: List[Any],
     questionnaire: Optional[Dict[str, Any]] = None,
     today: Optional[date] = None,
 ) -> Dict[str, Any]:
@@ -243,6 +290,8 @@ def submit(
     if _submitted_on_day(client_id, day):
         raise AlreadySubmittedTodayError()
 
+    angled = require_angled_photos(normalize_photo_urls(photo_urls))
+
     payload = {
         "entitlement_id": ent.get("id"),
         "client_id": client_id,
@@ -250,7 +299,7 @@ def submit(
         "profile_id": profile_id,
         "weight": weight,
         "notes": (notes or None),
-        "photo_urls": photo_urls or [],
+        "photo_urls": angled,
         "week_start_date": period_start.isoformat(),
         "submitted_at": datetime.now(timezone.utc).isoformat(),
         "questionnaire": _clean_questionnaire(questionnaire or {}),
@@ -316,7 +365,7 @@ def update(
     *,
     weight: Optional[float],
     notes: Optional[str],
-    photo_urls: Optional[List[str]] = None,
+    photo_urls: Optional[List[Any]] = None,
     replace_photos: bool = False,
     questionnaire: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
@@ -331,10 +380,11 @@ def update(
         patch["questionnaire"] = _clean_questionnaire(questionnaire)
     if photo_urls is not None:
         if replace_photos:
-            patch["photo_urls"] = photo_urls
+            patch["photo_urls"] = require_angled_photos(normalize_photo_urls(photo_urls))
         else:
-            existing_urls = list(existing.get("photo_urls") or [])
-            patch["photo_urls"] = existing_urls + photo_urls
+            existing_urls = normalize_photo_urls(existing.get("photo_urls"))
+            merged = existing_urls + normalize_photo_urls(photo_urls)
+            patch["photo_urls"] = require_angled_photos(merged)
     res = (
         get_coaching_supabase()
         .table("coaching_checkins")
@@ -361,4 +411,6 @@ def get_detail(profile_id: str, checkin_id: str) -> Dict[str, Any]:
     rows = res.data or []
     if not rows or rows[0].get("profile_id") != profile_id:
         raise LookupError("checkin_not_found")
-    return rows[0]
+    row = dict(rows[0])
+    row["photo_urls"] = normalize_photo_urls(row.get("photo_urls"))
+    return row
