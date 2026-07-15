@@ -435,21 +435,24 @@ def create_checkout_session(
                 ],
                 "metadata": reserve_meta,
                 "billing_address_collection": "required",
-                "custom_text": {
+            }
+            # Managed Payments rejects custom_text; copy lives on our UI instead.
+            if not managed_payments_enabled():
+                common["custom_text"] = {
                     "submit": {
                         "message": f"Pay {deposit_label} today · full rate at launch"
                     },
-                },
-            }
+                }
         else:
             common = {
                 "mode": "setup",
                 "metadata": reserve_meta,
                 "billing_address_collection": "required",
-                "custom_text": {
-                    "submit": {"message": "Save card · $0 today"},
-                },
             }
+            if not managed_payments_enabled():
+                common["custom_text"] = {
+                    "submit": {"message": "Save card · $0 today"},
+                }
         if managed_payments_enabled():
             common["managed_payments"] = {"enabled": True}
     else:
