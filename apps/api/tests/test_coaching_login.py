@@ -67,7 +67,7 @@ class CoachLoginRouteTests(unittest.TestCase):
         with patch(
             "app.routers.coaching_public.coaching_auth.authenticate_coach",
             return_value=coach,
-        ):
+        ) as auth:
             resp = self.client.post(
                 "/coaching/coach-login",
                 json={"email": "jacob@x.com", "password": "secret123"},
@@ -76,6 +76,45 @@ class CoachLoginRouteTests(unittest.TestCase):
         body = resp.json()
         self.assertEqual(body["coach"]["id"], coach["id"])
         self.assertEqual(coaching_auth.verify_coach_token(body["token"]), coach["id"])
+        auth.assert_called_once_with("jacob@x.com", "secret123")
+
+    def test_login_by_username_field(self):
+        coach = {
+            "id": "22222222-2222-2222-2222-222222222222",
+            "name": "Jesse",
+            "handle": "jesse",
+            "brand_name": "Jesse",
+            "email": "jesse@x.com",
+        }
+        with patch(
+            "app.routers.coaching_public.coaching_auth.authenticate_coach",
+            return_value=coach,
+        ) as auth:
+            resp = self.client.post(
+                "/coaching/coach-login",
+                json={"username": "jesse", "password": "secret123"},
+            )
+        self.assertEqual(resp.status_code, 200)
+        auth.assert_called_once_with("jesse", "secret123")
+
+    def test_login_handle_in_email_field(self):
+        coach = {
+            "id": "22222222-2222-2222-2222-222222222222",
+            "name": "Jesse",
+            "handle": "jesse",
+            "brand_name": "Jesse",
+            "email": "jesse@x.com",
+        }
+        with patch(
+            "app.routers.coaching_public.coaching_auth.authenticate_coach",
+            return_value=coach,
+        ) as auth:
+            resp = self.client.post(
+                "/coaching/coach-login",
+                json={"email": "@jesse", "password": "secret123"},
+            )
+        self.assertEqual(resp.status_code, 200)
+        auth.assert_called_once_with("@jesse", "secret123")
 
     def test_login_bad_credentials(self):
         with patch(

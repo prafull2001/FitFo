@@ -246,6 +246,9 @@ class IsEnabledForTests(unittest.TestCase):
     def test_handle_allowlist(self):
         self.assertTrue(brain.is_enabled_for({"id": "c1", "handle": "jacob"}))
 
+    def test_jesse_allowlist(self):
+        self.assertTrue(brain.is_enabled_for({"id": "c1", "handle": "jesse", "email": "j@x.com"}))
+
     def test_email_allowlist_on_slim_coach_row(self):
         self.assertTrue(
             brain.is_enabled_for(

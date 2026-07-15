@@ -1,13 +1,13 @@
 /**
  * Coach API adapter for the native app.
  *
- * Coaches authenticate on a completely separate track from athletes: email +
- * password -> a coach session token (`X-Coach-Token`), minted server-side by
- * `mint_coach_token`. This is independent of the Supabase `Authorization:
- * Bearer` JWT that the rest of the app uses, so it lives in its own module with
- * its own storage keys and request helper. Response shapes mirror the web
- * client (`apps/web/src/lib/coachingApi.ts`) and the FastAPI `/coaching/*`
- * router one-for-one.
+ * Coaches authenticate on a completely separate track from athletes: email or
+ * username + password -> a coach session token (`X-Coach-Token`), minted
+ * server-side by `mint_coach_token`. This is independent of the Supabase
+ * `Authorization: Bearer` JWT that the rest of the app uses, so it lives in its
+ * own module with its own storage keys and request helper. Response shapes
+ * mirror the web client (`apps/web/src/lib/coachingApi.ts`) and the FastAPI
+ * `/coaching/*` router one-for-one.
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
@@ -33,13 +33,14 @@ export class CoachApiError extends Error {
 }
 
 const COACH_ERROR_COPY: Record<string, string> = {
-  invalid_credentials: "That email or password isn’t right.",
+  invalid_credentials: "That email, username, or password isn’t right.",
+  email_or_username_required: "Enter your email or username.",
   client_not_found: "We couldn’t find that client.",
 };
 
 function friendlyCoachError(code: string, status: number): string {
   if (COACH_ERROR_COPY[code]) return COACH_ERROR_COPY[code];
-  if (status === 401) return "That email or password isn’t right.";
+  if (status === 401) return "That email, username, or password isn’t right.";
   if (code.startsWith("Failed to load profile:") || code.startsWith("Could not update profile:")) {
     return code;
   }
@@ -295,11 +296,19 @@ async function coachRequest<T>(
 
 // ─── Endpoints ──────────────────────────────────────────────────────────
 
-/** Sign a coach in with email + password; persists and returns the session. */
-export async function coachLogin(email: string, password: string): Promise<CoachSession> {
+/** Sign a coach in with email or username + password; persists and returns the session. */
+export async function coachLogin(
+  emailOrUsername: string,
+  password: string,
+): Promise<CoachSession> {
+  const identifier = emailOrUsername.trim();
+  const body =
+    identifier.includes("@")
+      ? { email: identifier, password }
+      : { username: identifier.replace(/^@+/, ""), password };
   const res = await coachRequest<{ token: string; coach: CoachProfile }>("/coach-login", {
     method: "POST",
-    body: { email: email.trim(), password },
+    body,
   });
   await storeCoachSession(res.token, res.coach);
   return { token: res.token, profile: res.coach };

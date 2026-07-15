@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2, Sparkles } from "lucide-react";
+import { KeyRound, Loader2, Mail, Sparkles } from "lucide-react";
 
 export interface AuthSummary {
   has_password: boolean;
@@ -97,17 +97,22 @@ export function AccountRecoveryPanel({
   onUpdated: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState<"temp" | "email" | "password" | null>(null);
   const [tempAccess, setTempAccess] = useState<TempAccess | null>(null);
+  const [newPassword, setNewPassword] = useState("");
 
   useEffect(() => {
     const stored = readStoredTempAccess(userId);
     if (stored) setTempAccess(stored);
   }, [userId]);
 
+  const hasEmail = Boolean(profile.email && profile.email.includes("@"));
+
   const generateTempAccess = async () => {
-    setBusy(true);
+    setBusy("temp");
     setError(null);
+    setNotice(null);
     try {
       const res = await recoveryApi<{
         temp_access?: TempAccess;
@@ -124,24 +129,113 @@ export function AccountRecoveryPanel({
     } catch (e) {
       setError(e instanceof Error ? e.message : "Request failed.");
     } finally {
-      setBusy(false);
+      setBusy(null);
+    }
+  };
+
+  const sendResetEmail = async () => {
+    setBusy("email");
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await recoveryApi<{ message?: string; email?: string }>(
+        "send-password-reset",
+        userId,
+        { method: "POST" },
+      );
+      setNotice(res.message || `Reset link sent to ${res.email || profile.email}.`);
+      onUpdated();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not send reset email.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const setPassword = async () => {
+    setBusy("password");
+    setError(null);
+    setNotice(null);
+    if (newPassword.trim().length < 8) {
+      setError("Password must be at least 8 characters.");
+      setBusy(null);
+      return;
+    }
+    try {
+      await recoveryApi("set-password", userId, {
+        method: "POST",
+        body: JSON.stringify({ user_id: userId, password: newPassword.trim() }),
+      });
+      setNewPassword("");
+      setNotice("Password updated. Share it with the user securely.");
+      onUpdated();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not set password.");
+    } finally {
+      setBusy(null);
     }
   };
 
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-      <div className="min-w-0">
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap gap-2">
         <button
           type="button"
           onClick={() => void generateTempAccess()}
-          disabled={busy}
+          disabled={busy !== null}
           className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-black disabled:opacity-60"
         >
-          {busy ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+          {busy === "temp" ? (
+            <Loader2 size={14} className="animate-spin" />
+          ) : (
+            <Sparkles size={14} />
+          )}
           Generate temp login
         </button>
-        {error ? <p className="mt-2 text-sm text-red-400">{error}</p> : null}
+        <button
+          type="button"
+          onClick={() => void sendResetEmail()}
+          disabled={busy !== null || !hasEmail}
+          title={hasEmail ? undefined : "Account needs an email on file"}
+          className="inline-flex h-9 items-center gap-2 rounded-lg border border-border-soft bg-surface-muted px-4 text-sm font-semibold text-text-primary disabled:opacity-60"
+        >
+          {busy === "email" ? (
+            <Loader2 size={14} className="animate-spin" />
+          ) : (
+            <Mail size={14} />
+          )}
+          Email reset link
+        </button>
       </div>
+
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="min-w-[12rem] flex-1 text-xs font-semibold uppercase tracking-wide text-text-muted">
+          Set password
+          <input
+            type="text"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            placeholder="At least 8 characters"
+            className="mt-1 h-9 w-full rounded-lg border border-border-soft bg-surface px-3 text-sm text-text-primary outline-none focus:border-primary/40"
+          />
+        </label>
+        <button
+          type="button"
+          onClick={() => void setPassword()}
+          disabled={busy !== null || newPassword.trim().length < 8}
+          className="inline-flex h-9 items-center gap-2 rounded-lg border border-border-soft bg-surface-muted px-4 text-sm font-semibold text-text-primary disabled:opacity-60"
+        >
+          {busy === "password" ? (
+            <Loader2 size={14} className="animate-spin" />
+          ) : (
+            <KeyRound size={14} />
+          )}
+          Save password
+        </button>
+      </div>
+
+      {notice ? <p className="text-sm text-emerald-400">{notice}</p> : null}
+      {error ? <p className="text-sm text-red-400">{error}</p> : null}
 
       {tempAccess ? (
         <div className="rounded-lg border border-border-soft bg-surface px-4 py-3 text-sm sm:max-w-md">

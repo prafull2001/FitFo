@@ -8,6 +8,12 @@ import { trackCheckoutStarted } from "@/lib/analytics";
 import { readReferralCode } from "@/lib/referralTracking";
 import { trackReferralFormStep } from "@/lib/referralSessionTracking";
 import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
+import {
+  CountryPicker,
+  countryByCode,
+  isValidE164,
+  toE164,
+} from "@/components/coaching/phoneInput";
 import type { PresaleQuizQuestionId } from "@/lib/presaleAudienceQuiz";
 
 function isValidEmail(value: string): boolean {
@@ -54,6 +60,8 @@ export function PresaleReserveCheckout({
 }) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [countryCode, setCountryCode] = useState("US");
+  const [countryOpen, setCountryOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,6 +72,8 @@ export function PresaleReserveCheckout({
 
   const todayLabel = formatDepositToday(depositCents);
   const depositAmountLabel = formatDepositAmount(depositCents);
+  const country = countryByCode(countryCode);
+  const phoneInvalid = Boolean(error?.toLowerCase().includes("phone"));
 
   useEffect(() => {
     trackCheckoutStarted({
@@ -76,14 +86,14 @@ export function PresaleReserveCheckout({
   const begin = async () => {
     if (starting) return;
     const trimmedName = name.trim();
-    const trimmedPhone = phone.trim();
     const trimmedEmail = email.trim();
     if (trimmedName.length < 2) {
       setError("Enter your name.");
       return;
     }
-    if (trimmedPhone.length < 7) {
-      setError("Enter a valid phone number.");
+    const e164 = toE164(phone, country.dial);
+    if (!isValidE164(e164)) {
+      setError("Enter a valid phone number with country code.");
       return;
     }
     if (!isValidEmail(trimmedEmail)) {
@@ -97,9 +107,10 @@ export function PresaleReserveCheckout({
       // Lead is created only after card save (webhook). Passing phone/name in
       // checkout metadata queues the launch-day Stripe subscription for everyone
       // who completes signup — no phone-only waitlist row without a card.
+      // Phone is always stored as E.164 (+country + national number).
       const res = await startCoachingCheckout(handle, {
         email: trimmedEmail,
-        phone: trimmedPhone,
+        phone: e164,
         name: trimmedName,
         audienceQuiz,
       });
@@ -220,24 +231,41 @@ export function PresaleReserveCheckout({
             : "border-border-soft focus:border-primary"
         }`}
       />
-      <input
-        value={phone}
-        onChange={(e) => {
-          setPhone(e.target.value);
-          if (error) setError(null);
-        }}
-        onFocus={() => trackReferralFormStep(readReferralCode(), "phone_field")}
-        inputMode="tel"
-        autoComplete="tel"
-        placeholder="Phone number"
-        required
-        aria-invalid={Boolean(error)}
-        className={`h-[52px] w-full rounded-xl border bg-surface-muted px-4 text-[15px] text-text-primary outline-none transition placeholder:text-text-muted/70 focus:ring-1 ${
-          error
-            ? "border-red-500/50 focus:border-red-400 focus:ring-red-400/35"
-            : "border-border-soft focus:border-primary"
-        }`}
-      />
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={() => setCountryOpen(true)}
+          aria-haspopup="dialog"
+          aria-label={`Country: ${country.name} (+${country.dial})`}
+          className={`flex h-[52px] shrink-0 items-center gap-1.5 rounded-xl border bg-surface-muted px-3.5 text-[15px] text-text-primary outline-none transition hover:bg-white/[0.06] focus:border-primary ${
+            phoneInvalid ? "border-red-500/50" : "border-border-soft"
+          }`}
+        >
+          <span className="text-[17px] leading-none">{country.flag}</span>
+          <span className="font-medium">+{country.dial}</span>
+          <span aria-hidden className="text-[9px] text-text-muted">
+            ▼
+          </span>
+        </button>
+        <input
+          value={phone}
+          onChange={(e) => {
+            setPhone(e.target.value);
+            if (error) setError(null);
+          }}
+          onFocus={() => trackReferralFormStep(readReferralCode(), "phone_field")}
+          inputMode="tel"
+          autoComplete="tel-national"
+          placeholder="Phone number"
+          required
+          aria-invalid={phoneInvalid}
+          className={`h-[52px] w-full flex-1 rounded-xl border bg-surface-muted px-4 text-[15px] text-text-primary outline-none transition placeholder:text-text-muted/70 focus:ring-1 ${
+            phoneInvalid
+              ? "border-red-500/50 focus:border-red-400 focus:ring-red-400/35"
+              : "border-border-soft focus:border-primary"
+          }`}
+        />
+      </div>
       <input
         value={email}
         onChange={(e) => {
@@ -284,6 +312,18 @@ export function PresaleReserveCheckout({
       </button>
 
       {supportNote}
+
+      {countryOpen ? (
+        <CountryPicker
+          selected={country}
+          onSelect={(code) => {
+            setCountryCode(code);
+            setCountryOpen(false);
+            if (error) setError(null);
+          }}
+          onClose={() => setCountryOpen(false)}
+        />
+      ) : null}
     </form>
   );
 }

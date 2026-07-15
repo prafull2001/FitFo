@@ -1036,26 +1036,32 @@ def email_login(body: EmailLoginRequest) -> PasswordAuthResponse:
 def email_request_password_reset(
     body: RequestPasswordResetRequest,
 ) -> RequestPasswordResetResponse:
-    """Send a password reset email if an account exists for this address."""
+    """Send a password reset email if an account exists for this address/username."""
     from app.services import athlete_emails
 
     message = (
         "If an account exists for that email, we sent a link to reset your password."
     )
-    try:
-        clean_email = _clean_email(body.email)
-    except HTTPException:
-        # Do not leak whether the address format is invalid vs missing account.
-        return RequestPasswordResetResponse(ok=True, message=message)
+
+    raw_email = (body.email or "").strip()
+    raw_username = (body.username or "").strip()
+    # Mobile forgot field may send a username in the email field.
+    if raw_email and "@" not in raw_email and not raw_username:
+        raw_username = raw_email
+        raw_email = ""
 
     try:
         from app.services import profile_login_credentials
 
-        profile_id = profile_login_credentials.resolve_profile_id_for_password_reset(
-            clean_email
+        target = profile_login_credentials.resolve_password_reset_target(
+            email=raw_email or None,
+            username=raw_username or None,
         )
-        if profile_id is None:
+        if target is None:
             return RequestPasswordResetResponse(ok=True, message=message)
+
+        profile_id = target["profile_id"]
+        clean_email = target["email"]
 
         supabase_db.stamp_profile_password_reset(profile_id)
         reset_token = jwt_auth.create_password_reset_token(
@@ -1076,7 +1082,11 @@ def email_request_password_reset(
     ) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
-        logger.exception("password reset request failed for %s", clean_email)
+        logger.exception(
+            "password reset request failed for email=%s username=%s",
+            raw_email or None,
+            raw_username or None,
+        )
         raise HTTPException(
             status_code=500, detail=f"Failed to send reset email: {exc}"
         ) from exc
@@ -1104,8 +1114,10 @@ def email_reset_password(body: ResetPasswordRequest) -> PasswordAuthResponse:
         profile = supabase_db.get_profile_by_id(profile_id)
         if profile is None:
             raise HTTPException(status_code=400, detail="Invalid or expired reset link.")
-        profile_email = str(profile.get("email") or "").strip().lower()
-        if profile_email != token_email:
+
+        from app.services import profile_login_credentials
+
+        if not profile_login_credentials.profile_owns_reset_email(profile_id, token_email):
             raise HTTPException(status_code=400, detail="Invalid or expired reset link.")
 
         updated = supabase_db.set_profile_password(profile_id, clean_password)

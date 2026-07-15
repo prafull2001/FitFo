@@ -1986,14 +1986,19 @@ export function importLinkInBio(url: string): Promise<LinkInBioResult> {
   });
 }
 
-/** Sign a coach in with email + password; stores the session token. */
+/** Sign a coach in with email or username + password; stores the session token. */
 export async function coachLogin(
-  email: string,
+  emailOrUsername: string,
   password: string,
 ): Promise<CoachProfile> {
+  const identifier = emailOrUsername.trim();
+  const body =
+    identifier.includes("@")
+      ? { email: identifier, password }
+      : { username: identifier.replace(/^@+/, ""), password };
   const res = await request<{ token: string; coach: CoachProfile }>("/coach-login", {
     method: "POST",
-    body: { email, password },
+    body,
   });
   await persistCoachSession(res.token);
   return res.coach;

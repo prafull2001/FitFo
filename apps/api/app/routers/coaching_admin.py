@@ -844,6 +844,122 @@ def _run_coach_presale_email_blast_task(
         _LOG.exception("coach presale email blast failed coach=%s", coach_id)
 
 
+class CoachPresaleReserveRetryRequest(BaseModel):
+    """SMS + email blast for waitlist leads who never got card-down in Stripe."""
+
+    message: Optional[str] = Field(default=None, max_length=1200)
+    dry_run: bool = Field(default=True)
+    limit: Optional[int] = Field(default=None, ge=1, le=50_000)
+
+
+@router.post("/coaches/{coach_id}/presale/reserve-retry-blast")
+def send_coach_presale_reserve_retry_blast(
+    coach_id: str,
+    body: CoachPresaleReserveRetryRequest,
+    background_tasks: BackgroundTasks,
+) -> Dict[str, Any]:
+    """Text + email no-card leads: spot didn't save — save it now (as Jesse)."""
+    from app.services import coaching_presale_blast as blast
+
+    counts = blast.no_card_channel_counts(coach_id, limit=body.limit)
+    candidates = int(counts["candidates"])
+
+    if body.dry_run:
+        return {
+            "candidates": candidates,
+            "with_phone": counts["with_phone"],
+            "with_email": counts["with_email"],
+            "sent": 0,
+            "failed": 0,
+            "sms_sent": 0,
+            "sms_failed": 0,
+            "email_sent": 0,
+            "email_failed": 0,
+            "dry_run": True,
+            "queued": False,
+        }
+
+    sms_ok = twilio_sms.sms_configured()
+    email_ok = email_send.email_configured()
+    if not sms_ok and not email_ok:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Neither Twilio SMS nor Resend is configured — cannot send "
+                "reserve-retry blast."
+            ),
+        )
+
+    try:
+        supa = get_coaching_supabase()
+        coach = (
+            supa.table("coaching_coaches")
+            .select("name, brand_name, handle")
+            .eq("id", coach_id)
+            .limit(1)
+            .execute()
+            .data
+        )
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    coach_row = coach[0] if coach else {}
+    coach_label = (
+        str(coach_row.get("brand_name") or coach_row.get("name") or "").strip()
+        or "Your coach"
+    )
+    handle = str(coach_row.get("handle") or "").strip().lstrip("@").lower()
+    reserve_url = (
+        f"https://www.fitfo.app/{handle}" if handle else "https://www.fitfo.app"
+    )
+
+    sms_message = (body.message or "").strip() or None
+
+    background_tasks.add_task(
+        _run_coach_presale_reserve_retry_task,
+        coach_id,
+        coach_label=coach_label,
+        reserve_url=reserve_url,
+        sms_message=sms_message,
+        limit=body.limit,
+    )
+    return {
+        "candidates": candidates,
+        "with_phone": counts["with_phone"],
+        "with_email": counts["with_email"],
+        "sent": 0,
+        "failed": 0,
+        "sms_sent": 0,
+        "sms_failed": 0,
+        "email_sent": 0,
+        "email_failed": 0,
+        "dry_run": False,
+        "queued": True,
+    }
+
+
+def _run_coach_presale_reserve_retry_task(
+    coach_id: str,
+    *,
+    coach_label: str,
+    reserve_url: str,
+    sms_message: Optional[str],
+    limit: Optional[int],
+) -> None:
+    from app.services import coaching_presale_blast as blast
+
+    try:
+        blast.run_reserve_retry_blast(
+            coach_id,
+            coach_label=coach_label,
+            reserve_url=reserve_url,
+            sms_message=sms_message,
+            limit=limit,
+        )
+    except Exception:
+        _LOG.exception("coach presale reserve-retry blast failed coach=%s", coach_id)
+
+
 # ── Coaching subscribers panel ───────────────────────────────────────────────
 #
 # One place to see everyone paying for a coach: their code status, activity,
