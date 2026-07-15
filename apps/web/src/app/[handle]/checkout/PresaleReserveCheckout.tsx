@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 
-import { joinPresale, startCoachingCheckout } from "@/lib/coachingApi";
+import { startCoachingCheckout } from "@/lib/coachingApi";
 import { trackCheckoutStarted } from "@/lib/analytics";
 import { readReferralCode } from "@/lib/referralTracking";
 import { trackReferralFormStep } from "@/lib/referralSessionTracking";
@@ -14,15 +14,29 @@ function isValidEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 
+function formatDepositToday(depositCents: number): string {
+  if (depositCents <= 0) return "$0 today";
+  if (depositCents % 100 === 0) return `$${depositCents / 100} today`;
+  return `$${(depositCents / 100).toFixed(2)} today`;
+}
+
+function formatDepositAmount(depositCents: number): string | null {
+  if (depositCents <= 0) return null;
+  if (depositCents % 100 === 0) return `$${depositCents / 100}`;
+  return `$${(depositCents / 100).toFixed(2)}`;
+}
+
 /**
  * Presale card-reserve flow: name + phone + email, then card. Skips the FitFo
  * account chooser — new buyers get a claim code after the launch-day charge.
+ * Optional depositCents charges a small amount today (Jesse = $1).
  */
 export function PresaleReserveCheckout({
   handle,
   coachId,
   coachName,
   chargeNow = false,
+  depositCents = 0,
   launchWhen = null,
   audienceQuiz,
   onBackToQuiz,
@@ -32,6 +46,8 @@ export function PresaleReserveCheckout({
   /** Coach (or community) name, used to make the reservation copy concrete. */
   coachName?: string | null;
   chargeNow?: boolean;
+  /** One-time deposit charged today (cents). 0 = $0 today setup. */
+  depositCents?: number;
   launchWhen?: string | null;
   audienceQuiz: Record<PresaleQuizQuestionId, string>;
   onBackToQuiz?: () => void;
@@ -46,9 +62,16 @@ export function PresaleReserveCheckout({
     publishableKey: string;
   } | null>(null);
 
+  const todayLabel = formatDepositToday(depositCents);
+  const depositAmountLabel = formatDepositAmount(depositCents);
+
   useEffect(() => {
-    trackCheckoutStarted({ handle, coach_id: coachId, flow: "card_hold" });
-  }, [handle, coachId]);
+    trackCheckoutStarted({
+      handle,
+      coach_id: coachId,
+      flow: depositCents > 0 ? "paid" : "card_hold",
+    });
+  }, [handle, coachId, depositCents]);
 
   const begin = async () => {
     if (starting) return;
@@ -71,21 +94,15 @@ export function PresaleReserveCheckout({
     setError(null);
     trackReferralFormStep(readReferralCode(), "checkout_start");
     try {
-      // Record the lead before card entry. Webhook also stamps after save;
-      // Embedded Checkout has no confirm hook, so we can't wait until pay.
-      try {
-        await joinPresale({
-          handle,
-          name: trimmedName,
-          phone: trimmedPhone,
-          email: trimmedEmail,
-          source: "storefront_reserve",
-          audience_quiz: audienceQuiz,
-        });
-      } catch {
-        // Non-blocking — webhook still associates the lead after card save.
-      }
-      const res = await startCoachingCheckout(handle, { email: trimmedEmail });
+      // Lead is created only after card save (webhook). Passing phone/name in
+      // checkout metadata queues the launch-day Stripe subscription for everyone
+      // who completes signup — no phone-only waitlist row without a card.
+      const res = await startCoachingCheckout(handle, {
+        email: trimmedEmail,
+        phone: trimmedPhone,
+        name: trimmedName,
+        audienceQuiz,
+      });
       setSession({
         clientSecret: res.client_secret,
         publishableKey: res.publishable_key,
@@ -115,11 +132,12 @@ export function PresaleReserveCheckout({
           <span className="font-semibold text-text-primary">
             {reservingFor ? `${reservingFor}'s` : "this"} coaching group
           </span>
-          . $0 today
+          . {todayLabel}
           {launchWhen ? (
             <>
               {" "}
-              — you&apos;re charged <span className="font-semibold text-text-primary">{launchWhen}</span>.
+              — you&apos;re charged{" "}
+              <span className="font-semibold text-text-primary">{launchWhen}</span>.
             </>
           ) : null}{" "}
           Your FitFo account and onboarding instructions will be sent before
@@ -157,7 +175,7 @@ export function PresaleReserveCheckout({
           publishableKey={session.publishableKey}
           handle={handle}
           coachId={coachId}
-          cardHold={!chargeNow}
+          cardHold={!chargeNow && depositCents <= 0}
         />
         {supportNote}
       </div>
@@ -258,6 +276,8 @@ export function PresaleReserveCheckout({
       >
         {starting ? (
           <Loader2 size={20} className="animate-spin" />
+        ) : depositAmountLabel ? (
+          `Pay ${depositAmountLabel} · reserve spot`
         ) : (
           "Save card · $0 today"
         )}

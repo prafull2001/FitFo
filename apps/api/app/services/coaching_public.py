@@ -982,6 +982,9 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
             "coaching_currency": coaching_currency,
             "presale_enabled": bool(coach.get("presale_enabled")),
             "launch_at": coach.get("launch_at"),
+            "presale_deposit_cents": stripe_billing.presale_deposit_cents_for_handle(
+                coach.get("handle")
+            ),
             "coaching_duo": coaching_duo,
             "share_photo_url": public_profile.get("profile_photo_url"),
         },
@@ -1682,6 +1685,73 @@ def _maybe_send_2on1_presale_confirmation_email(
     except Exception:
         _LOG.warning("2on1 email: could not stamp email_confirmation_sent_at", exc_info=True)
     return True
+
+
+def fulfill_solo_presale_card_saved(session: Mapping[str, Any]) -> None:
+    """Upsert the waitlist lead after card-reserve Checkout completes.
+
+    Signup = card on file + launch subscription. Phone/name come from Checkout
+    metadata (set when starting reserve checkout). Upserts on (coach_id, phone).
+    """
+    import json
+
+    metadata = session.get("metadata") or {}
+    if str(metadata.get("reserve")) != "true":
+        return
+    if str(metadata.get("2on1_presale")) == "true":
+        return
+
+    coach_id = (metadata.get("coach_id") or "").strip()
+    phone = (metadata.get("phone") or "").strip()
+    if not coach_id or len(phone) < 7:
+        _LOG.warning(
+            "solo presale card stamp missing coach/phone session=%s",
+            session.get("id"),
+        )
+        return
+
+    email = (
+        (session.get("customer_details") or {}).get("email")
+        or session.get("customer_email")
+        or metadata.get("buyer_email")
+    )
+    cleaned_email = str(email).strip().lower() if email else None
+    name = (metadata.get("name") or "").strip() or None
+    source = (metadata.get("source") or "").strip() or "storefront_reserve"
+    customer_id = stripe_billing.normalize_stripe_customer_id(session.get("customer"))
+    now = datetime.now(timezone.utc).isoformat()
+    payload: Dict[str, Any] = {
+        "coach_id": coach_id,
+        "phone": phone,
+        "name": name,
+        "email": cleaned_email,
+        "source": source,
+        "card_saved_at": now,
+    }
+    if customer_id:
+        payload["stripe_customer_id"] = customer_id
+    quiz_raw = metadata.get("audience_quiz")
+    if quiz_raw:
+        try:
+            quiz = _normalize_presale_audience_quiz(
+                json.loads(quiz_raw) if isinstance(quiz_raw, str) else quiz_raw
+            )
+            if quiz:
+                payload["audience_quiz"] = quiz
+        except Exception:
+            pass
+
+    try:
+        get_coaching_supabase().table("coaching_presale_leads").upsert(
+            payload, on_conflict="coach_id,phone"
+        ).execute()
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info(
+            "solo presale card stamp skipped coach=%s phone=%s: %s",
+            coach_id,
+            phone,
+            exc,
+        )
 
 
 def fulfill_2on1_presale_card_saved(session: Mapping[str, Any]) -> None:

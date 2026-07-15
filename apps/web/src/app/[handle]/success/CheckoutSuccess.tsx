@@ -5,8 +5,13 @@ import { useEffect, useState } from "react";
 import { Lock } from "lucide-react";
 
 type Status =
-  | { kind: "loading"; reserve?: boolean; launchAt?: string | null }
-  | { kind: "reserved"; launchAt?: string | null }
+  | {
+      kind: "loading";
+      reserve?: boolean;
+      launchAt?: string | null;
+      depositCents?: number;
+    }
+  | { kind: "reserved"; launchAt?: string | null; depositCents?: number }
   | { kind: "linked" }
   | { kind: "code"; code: string }
   | { kind: "timeout"; reserve?: boolean }
@@ -17,6 +22,7 @@ type PollResult = {
   reserved?: boolean;
   reserved_pending?: boolean;
   launch_at?: string | null;
+  deposit_cents?: number | null;
   claim_code?: string;
   linked?: boolean;
   paid?: boolean;
@@ -69,7 +75,12 @@ export function CheckoutSuccess({
       if (data.reserved_pending) sawReservePending = true;
 
       if (data.reserved && data.ready) {
-        if (active) setStatus({ kind: "reserved", launchAt: data.launch_at });
+        if (active)
+          setStatus({
+            kind: "reserved",
+            launchAt: data.launch_at,
+            depositCents: data.deposit_cents ?? 0,
+          });
         return true;
       }
 
@@ -90,7 +101,11 @@ export function CheckoutSuccess({
           return true;
         }
         if (active && fallback?.ready && fallback.reserved) {
-          setStatus({ kind: "reserved", launchAt: fallback.launch_at });
+          setStatus({
+            kind: "reserved",
+            launchAt: fallback.launch_at,
+            depositCents: fallback.deposit_cents ?? 0,
+          });
           return true;
         }
         if (active && fallback?.ready && fallback.linked) {
@@ -149,7 +164,11 @@ export function CheckoutSuccess({
           return;
         }
         if (active && fallback?.ready && fallback.reserved) {
-          setStatus({ kind: "reserved", launchAt: fallback.launch_at });
+          setStatus({
+            kind: "reserved",
+            launchAt: fallback.launch_at,
+            depositCents: fallback.deposit_cents ?? 0,
+          });
           return;
         }
         if (active && fallback?.ready && fallback.linked) {
@@ -167,7 +186,11 @@ export function CheckoutSuccess({
           return;
         }
         if (active && fallback?.ready && fallback.reserved) {
-          setStatus({ kind: "reserved", launchAt: fallback.launch_at });
+          setStatus({
+            kind: "reserved",
+            launchAt: fallback.launch_at,
+            depositCents: fallback.deposit_cents ?? 0,
+          });
           return;
         }
         if (active && fallback?.ready && fallback.linked) {
@@ -196,6 +219,13 @@ export function CheckoutSuccess({
   );
 
   if (status.kind === "reserved") {
+    const depositCents = status.depositCents ?? 0;
+    const depositLabel =
+      depositCents > 0
+        ? depositCents % 100 === 0
+          ? `$${depositCents / 100}`
+          : `$${(depositCents / 100).toFixed(2)}`
+        : null;
     return (
       <>
         <div className="fo-check-pop mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-primary/15 text-primary">
@@ -208,8 +238,18 @@ export function CheckoutSuccess({
           You&apos;re locked in
         </h1>
         <p className="mt-3 text-[15px] leading-relaxed text-text-secondary">
-          Your spot with {brandName} is reserved. Your card is saved at the founding
-          rate{launchWhen ? ` and you won't be charged until ${launchWhen}` : ""}.
+          Your spot with {brandName} is reserved
+          {depositLabel ? (
+            <>
+              . We charged a {depositLabel} deposit today
+              {launchWhen ? `, and your founding rate starts ${launchWhen}` : ""}.
+            </>
+          ) : (
+            <>
+              . Your card is saved at the founding rate
+              {launchWhen ? ` and you won't be charged until ${launchWhen}` : ""}.
+            </>
+          )}
         </p>
         <div className="mt-6 rounded-2xl border border-primary/25 bg-primary/8 p-5 text-left">
           <p className="text-[12px] font-bold uppercase tracking-[0.14em] text-primary">

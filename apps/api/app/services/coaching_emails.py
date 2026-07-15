@@ -669,6 +669,7 @@ def send_reservation_confirmation(
     amount_cents: int,
     currency: str,
     launch_at: Optional[str],
+    deposit_cents: Optional[int] = None,
 ) -> None:
     """Email a presale reservation confirmation: card saved, charged at launch.
 
@@ -689,6 +690,19 @@ def send_reservation_confirmation(
     charge_line = (
         f"on <strong>{_html.escape(when)}</strong>" if when else "when coaching opens"
     )
+    deposit = int(deposit_cents or 0)
+    if deposit > 0:
+        deposit_label = _html.escape(_money(deposit, currency))
+        charge_html = _fitfo_body_html(
+            f"We charged a <strong style=\"color:{_BRAND_TEXT};\">{deposit_label}</strong> "
+            f"reservation deposit today. We'll bill <strong style=\"color:{_BRAND_TEXT};\">{amount}</strong> "
+            f"{charge_line}, and your coaching unlocks the moment that payment goes through. No action needed."
+        )
+    else:
+        charge_html = _fitfo_body_html(
+            f"You won't be charged today. We'll bill <strong style=\"color:{_BRAND_TEXT};\">{amount}</strong> "
+            f"{charge_line}, and your coaching unlocks the moment that payment goes through. No action needed."
+        )
 
     html = _fitfo_email_shell(
         eyebrow="Spot reserved",
@@ -698,10 +712,7 @@ def send_reservation_confirmation(
                 f"Your spot in {coach_esc}'s coaching group is reserved. Next steps coming "
                 "soon — your FitFo account and onboarding instructions will be sent before launch."
             )
-            + _fitfo_body_html(
-                f"You won't be charged today. We'll bill <strong style=\"color:{_BRAND_TEXT};\">{amount}</strong> "
-                f"{charge_line}, and your coaching unlocks the moment that payment goes through. No action needed."
-            )
+            + charge_html
             + _fitfo_body_html(
                 "Need to cancel? You can cancel anytime before launch by emailing "
                 f'<a href="mailto:support@fitfo.app" style="color:{_BRAND_ORANGE_BRIGHT};text-decoration:none;">support@fitfo.app</a>.'

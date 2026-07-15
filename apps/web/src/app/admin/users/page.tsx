@@ -9,6 +9,7 @@ import {
   type AuthSummary,
   type UsernameAlias,
 } from "@/components/admin/AccountRecoveryPanel";
+import { MergeAccountsPanel } from "@/components/admin/MergeAccountsPanel";
 import { SubscriptionAccessPanel } from "@/components/admin/SubscriptionAccessPanel";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -1193,6 +1194,11 @@ function UserDetail({
         userId={p.id}
         profile={p}
         onUpdated={onRecoveryUpdated}
+      />
+      <MergeAccountsPanel
+        keepUserId={p.id}
+        keepUsername={p.username}
+        onMerged={onRecoveryUpdated}
       />
       <SubscriptionAccessPanel userId={p.id} onUpdated={onRecoveryUpdated} />
       {intel ? <EngagementIntelPanel intel={intel} /> : null}

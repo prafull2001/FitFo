@@ -335,6 +335,11 @@ export interface CoachStorefront {
    */
   launch_at?: string | null;
   /**
+   * One-time deposit charged today on card-reserve (cents). 0 / absent = $0
+   * today setup mode. Jesse uses 100 ($1).
+   */
+  presale_deposit_cents?: number | null;
+  /**
    * Self-serve 2-on-1 / community config (JSON snapshot the coach built in their
    * dashboard). Null/absent for solo storefronts. Presentational only.
    */
@@ -661,7 +666,14 @@ export async function startCheckout(
  */
 export async function startCoachingCheckout(
   handle: string,
-  opts?: { email?: string; fitfoUsername?: string; referralCode?: string },
+  opts?: {
+    email?: string;
+    phone?: string;
+    name?: string;
+    fitfoUsername?: string;
+    referralCode?: string;
+    audienceQuiz?: Partial<Record<string, string>>;
+  },
 ): Promise<{ session_id: string; client_secret: string; publishable_key: string }> {
   return request<{ session_id: string; client_secret: string; publishable_key: string }>(
     "/checkout/coaching",
@@ -670,8 +682,11 @@ export async function startCoachingCheckout(
       body: {
         handle,
         email: opts?.email,
+        phone: opts?.phone,
+        name: opts?.name,
         fitfo_username: opts?.fitfoUsername,
         referral_code: opts?.referralCode,
+        audience_quiz: opts?.audienceQuiz,
       },
     },
   );

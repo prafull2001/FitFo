@@ -13,20 +13,6 @@ import {
 import { getTheme, type ThemeMode } from "../../theme";
 import type { CoachingPlanDelivery } from "../../types";
 
-const COMING_SOON_PLAN = [
-  "Custom training split built from your questionnaire",
-  "Sets, reps, and coaching notes for every exercise",
-  "Weekly check-ins that unlock the next phase",
-  "One-tap start for each session from the app",
-] as const;
-
-const COMING_SOON_NUTRITION = [
-  "Daily calorie and macro targets from your coach",
-  "Meals matched to your goal phase",
-  "Food logging against your targets",
-  "Hydration and step goals in one place",
-] as const;
-
 interface CoachPlanWaitingGateProps {
   themeMode?: ThemeMode;
   coachName: string;
@@ -75,9 +61,7 @@ export function CoachPlanWaitingGate({
   if (!waiting) return null;
 
   const waitingTitle =
-    variant === "plan"
-      ? `${coachName} is building your training plan`
-      : `${coachName} is building your nutrition plan`;
+    variant === "plan" ? "Building your training plan" : "Building your nutrition plan";
 
   if (placement === "footer") {
     return (
@@ -106,7 +90,7 @@ export function CoachPlanWaitingGate({
         <View style={s.footerBanner}>
           <Ionicons color={theme.colors.primary} name="hourglass-outline" size={16} />
           <Text style={s.footerBody} numberOfLines={2}>
-            {waitingTitle}. Keep logging — we&apos;ll notify you when your plan is ready.
+            Plan in progress — we&apos;ll notify you when it&apos;s ready.
           </Text>
         </View>
       </>
@@ -144,19 +128,11 @@ export function CoachPlanWaitingGate({
           </Text>
         </View>
         <Text style={s.comingSoonTitle}>{waitingTitle}</Text>
-        <Text style={s.comingSoonBody}>{coachWaitModalBody(planDelivery, coachName)}</Text>
-        <View style={s.comingSoonList}>
-          {(variant === "plan" ? COMING_SOON_PLAN : COMING_SOON_NUTRITION).map((line) => (
-            <View key={line} style={s.comingSoonRow}>
-              <View style={s.comingSoonDot} />
-              <Text style={s.comingSoonItem}>{line}</Text>
-            </View>
-          ))}
-        </View>
-        <View style={s.comingSoonFooter}>
-          <Ionicons color={theme.colors.primary} name="notifications-outline" size={14} />
-          <Text style={s.comingSoonFooterText}>We'll notify you when it's ready.</Text>
-        </View>
+        <Text style={s.comingSoonBody}>
+          {/&/.test(coachName)
+            ? `${coachName} are on it. We'll notify you when it's ready.`
+            : `${coachName} is on it. We'll notify you when it's ready.`}
+        </Text>
       </View>
     </>
   );
@@ -225,7 +201,7 @@ function createStyles(mode: ThemeMode) {
       backgroundColor: mode === "dark" ? "rgba(255,111,34,0.14)" : "rgba(255,111,34,0.10)",
       paddingHorizontal: 16,
       paddingVertical: 16,
-      gap: 10,
+      gap: 8,
     },
     comingSoonHead: {
       flexDirection: "row",
@@ -250,45 +226,6 @@ function createStyles(mode: ThemeMode) {
       lineHeight: 19,
       color: c.textSecondary,
     },
-    comingSoonList: {
-      gap: 8,
-      paddingTop: 2,
-    },
-    comingSoonRow: {
-      flexDirection: "row",
-      alignItems: "flex-start",
-      gap: 10,
-    },
-    comingSoonDot: {
-      width: 6,
-      height: 6,
-      borderRadius: 999,
-      backgroundColor: c.primary,
-      marginTop: 6,
-    },
-    comingSoonItem: {
-      flex: 1,
-      fontFamily: F.medium,
-      fontSize: 13,
-      lineHeight: 19,
-      color: c.textPrimary,
-    },
-    comingSoonFooter: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: "rgba(255,111,34,0.25)",
-      paddingTop: 10,
-      marginTop: 2,
-    },
-    comingSoonFooterText: {
-      flex: 1,
-      fontFamily: F.medium,
-      fontSize: 12,
-      lineHeight: 17,
-      color: c.primary,
-    },
     footerBanner: {
       flexDirection: "row",
       alignItems: "center",
@@ -299,16 +236,6 @@ function createStyles(mode: ThemeMode) {
       backgroundColor: mode === "dark" ? "rgba(255,111,34,0.10)" : "rgba(255,111,34,0.08)",
       paddingHorizontal: 12,
       paddingVertical: 10,
-    },
-    footerCopy: {
-      flex: 1,
-      gap: 4,
-    },
-    footerTitle: {
-      fontFamily: F.bold,
-      fontSize: 13,
-      lineHeight: 18,
-      color: c.textPrimary,
     },
     footerBody: {
       flex: 1,

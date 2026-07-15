@@ -9,6 +9,7 @@ starts checkout.
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
@@ -39,13 +40,19 @@ class CoachingCheckoutRequest(BaseModel):
     fitfo_username: set when the buyer already has a FitFo account. We resolve it
     to a profile and link the purchase automatically after payment (no claim
     code). Leave empty for new buyers — they get a claim code as before.
+
+    phone / name: required for presale card-reserve so the webhook can create the
+    waitlist lead only after the card is saved and queue the launch-day charge.
     """
 
     handle: Optional[str] = Field(default=None, max_length=64)
     coach_id: Optional[str] = Field(default=None, max_length=64)
     email: Optional[str] = Field(default=None, max_length=320)
+    phone: Optional[str] = Field(default=None, max_length=32)
+    name: Optional[str] = Field(default=None, max_length=200)
     fitfo_username: Optional[str] = Field(default=None, max_length=40)
     referral_code: Optional[str] = Field(default=None, max_length=24)
+    audience_quiz: Optional[Dict[str, str]] = None
 
 
 def _first(result) -> Optional[Dict[str, Any]]:
@@ -351,14 +358,38 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
     if body.referral_code and body.referral_code.strip():
         metadata["referral_code"] = body.referral_code.strip().upper()
 
+    cleaned_phone = (body.phone or "").strip()
+    cleaned_name = (body.name or "").strip()
+    if cleaned_phone:
+        metadata["phone"] = cleaned_phone
+    if cleaned_name:
+        metadata["name"] = cleaned_name
+    if body.audience_quiz:
+        # Stripe metadata values must be strings (≤500 chars). Quiz is tiny.
+        metadata["audience_quiz"] = json.dumps(
+            {str(k): str(v) for k, v in body.audience_quiz.items() if v},
+            separators=(",", ":"),
+        )[:500]
+
     # Presale "reserve now, charged at launch": when the coach is in presale and
     # has a future launch date, save the card now and let Stripe auto-charge on
     # that date (subscription trial_end). The reservation grants no access until
     # the launch-day charge lands — the webhook gates on metadata["reserve"].
     trial_end = _presale_trial_end(coach)
+    deposit_cents = 0
     if trial_end is not None:
         metadata["reserve"] = "true"
         metadata["launch_at"] = str(coach.get("launch_at"))
+        metadata["source"] = "storefront_reserve"
+        # Phone is required so we can upsert the lead after card save and ensure
+        # every signup has a launch subscription to charge.
+        if len(cleaned_phone) < 7:
+            raise HTTPException(status_code=422, detail="phone_required")
+        deposit_cents = stripe_billing.presale_deposit_cents_for_handle(
+            str(coach.get("handle") or "")
+        )
+        if deposit_cents > 0:
+            metadata["deposit_cents"] = str(deposit_cents)
 
     if body.fitfo_username:
         from app.services.supabase_db import get_profile_by_username
@@ -396,6 +427,7 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
             metadata=metadata,
             embedded=True,
             trial_end=trial_end,
+            deposit_cents=deposit_cents if trial_end is not None else None,
         )
     except stripe_billing.StripeNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -434,7 +466,19 @@ def _entitlement_status_response(
     from app.services.coaching_webhook_handlers import ensure_purchase_access_email
 
     if ent.get("status") == "reserved":
-        return {"ready": True, "reserved": True, "launch_at": meta.get("launch_at")}
+        deposit_raw = meta.get("deposit_cents")
+        try:
+            deposit_cents = int(deposit_raw) if deposit_raw is not None else 0
+        except (TypeError, ValueError):
+            deposit_cents = 0
+        out: Dict[str, Any] = {
+            "ready": True,
+            "reserved": True,
+            "launch_at": meta.get("launch_at"),
+        }
+        if deposit_cents > 0:
+            out["deposit_cents"] = deposit_cents
+        return out
 
     if ent.get("claim_code"):
         if session is not None:
@@ -459,7 +503,10 @@ def _attempt_checkout_fulfillment(
     session_id: str,
     session: Optional[Dict[str, Any]],
 ) -> Optional[Dict[str, Any]]:
-    from app.services.coaching_webhook_handlers import fulfill_checkout_session
+    from app.services.coaching_webhook_handlers import (
+        ensure_presale_reserve_subscription,
+        fulfill_checkout_session,
+    )
 
     if session is None:
         return _lookup_entitlement_by_session(session_id)
@@ -469,7 +516,28 @@ def _attempt_checkout_fulfillment(
         _LOG.warning(
             "synchronous checkout fulfillment failed (%s): %s", session_id, exc
         )
-    return _lookup_entitlement_by_session(session_id)
+    ent = _lookup_entitlement_by_session(session_id)
+    # Repair: card saved but launch subscription missing → Stripe would never charge.
+    meta = (session.get("metadata") or {}) if session else {}
+    if (
+        str(meta.get("reserve")) == "true"
+        and ent is not None
+        and not ent.get("stripe_subscription_id")
+    ):
+        sub_id = ensure_presale_reserve_subscription(session)
+        if sub_id:
+            try:
+                get_coaching_supabase().table("coaching_entitlements").update(
+                    {"stripe_subscription_id": sub_id}
+                ).eq("id", ent["id"]).execute()
+            except Exception as exc:  # noqa: BLE001
+                _LOG.warning(
+                    "could not stamp launch subscription on entitlement %s: %s",
+                    ent.get("id"),
+                    exc,
+                )
+            ent = _lookup_entitlement_by_session(session_id) or ent
+    return ent
 
 
 def _lookup_2on1_access_code_by_phone(phone: str) -> Optional[str]:
@@ -557,7 +625,11 @@ def _checkout_status_payload(session_id: str) -> Dict[str, Any]:
     # is saved and the launch-day charge / webhook will reconcile the row.
     if session is not None and str(meta.get("reserve")) == "true":
         if stripe_billing.checkout_session_settled(session):
-            return {"ready": True, "reserved": True, "launch_at": meta.get("launch_at")}
+            return _entitlement_status_response(
+                {"status": "reserved"},
+                session,
+                meta,
+            )
 
     # Stripe says the buyer paid but entitlement is still missing — one more
     # fulfill + email attempt before we tell the buyer we'll email them.

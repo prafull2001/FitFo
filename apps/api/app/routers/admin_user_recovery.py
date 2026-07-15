@@ -10,6 +10,8 @@ from pydantic import BaseModel, Field
 
 from app.routers.admin_auth import require_admin_users_access
 from app.routers.admin_users import (
+    _admin_auth_summary,
+    _admin_profile_view,
     _admin_recovery_response,
     _load_profile_row,
 )
@@ -57,6 +59,132 @@ class AddLoginCredentialRequest(BaseModel):
 class RemoveLoginCredentialRequest(BaseModel):
     user_id: str = Field(..., min_length=1)
     credential_id: str = Field(..., min_length=1)
+
+
+class MergeAccountsRequest(BaseModel):
+    target_user_id: str = Field(..., min_length=1)
+    source_user_id: str = Field(..., min_length=1)
+    confirm: bool = False
+
+
+def _subscription_hint(user_id: str) -> Dict[str, Any]:
+    """Lightweight billing snapshot for merge preview."""
+    try:
+        from app.services.supabase_db import get_supabase
+
+        supa = get_supabase()
+        sub_rows = (
+            supa.table("subscription_state")
+            .select("status, product_id, current_period_end_at, last_event_at")
+            .eq("user_id", user_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        rc_rows = (
+            supa.table("revenuecat_users")
+            .select("subscription_status, product_id, expires_at")
+            .eq("supabase_user_id", user_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        sub = sub_rows[0] if sub_rows else None
+        rc = rc_rows[0] if rc_rows else None
+        status = None
+        if sub and sub.get("status"):
+            status = str(sub["status"])
+        elif rc and rc.get("subscription_status"):
+            status = str(rc["subscription_status"])
+        return {
+            "status": status,
+            "product_id": (sub or {}).get("product_id")
+            or (rc or {}).get("product_id"),
+            "has_subscription_state": bool(sub),
+            "has_revenuecat_user": bool(rc),
+        }
+    except Exception:
+        return {
+            "status": None,
+            "product_id": None,
+            "has_subscription_state": False,
+            "has_revenuecat_user": False,
+        }
+
+
+@router.post("/merge-preview", dependencies=[Depends(require_admin_users_access)])
+def recovery_merge_preview(body: MergeAccountsRequest) -> Dict[str, Any]:
+    from app.services import account_merge
+
+    try:
+        preview = account_merge.preview_merge(body.target_user_id, body.source_user_id)
+        preview["target"]["subscription"] = _subscription_hint(body.target_user_id)
+        preview["source"]["subscription"] = _subscription_hint(body.source_user_id)
+        target_status = str(
+            (preview["target"]["subscription"] or {}).get("status") or ""
+        ).lower()
+        source_status = str(
+            (preview["source"]["subscription"] or {}).get("status") or ""
+        ).lower()
+        paid = {"active", "trialing", "cancelled"}
+        if source_status in paid and target_status not in paid:
+            preview["warnings"].append(
+                "Discarded account looks paid and kept account does not. "
+                "Swap direction so the paid account is kept — RevenueCat stays "
+                "tied to that profile UUID."
+            )
+        return {"ok": True, **preview}
+    except account_merge.AccountMergeSameAccountError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except account_merge.AccountMergeNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/merge", dependencies=[Depends(require_admin_users_access)])
+def recovery_merge_accounts(body: MergeAccountsRequest) -> Dict[str, Any]:
+    """Merge source into target (admin). Target settings win; source is deleted."""
+    from app.services import account_merge
+
+    if not body.confirm:
+        raise HTTPException(
+            status_code=422,
+            detail="confirm_required",
+        )
+
+    try:
+        result = account_merge.merge_profiles(body.target_user_id, body.source_user_id)
+        profile = result["profile"]
+        summary = result.get("summary") or {}
+        return {
+            "ok": True,
+            "message": (
+                "Accounts merged. Kept account settings were preserved; "
+                "sign-in methods and history from the discarded account were imported."
+            ),
+            "profile": _admin_profile_view(profile),
+            "auth": _admin_auth_summary(profile),
+            "summary": summary,
+            "auth_transferred": result.get("auth_transferred") or [],
+            "auth_discarded": result.get("auth_discarded") or [],
+            "target_user_id": body.target_user_id,
+            "source_user_id": body.source_user_id,
+        }
+    except account_merge.AccountMergeSameAccountError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except account_merge.AccountMergeNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to merge accounts: {exc}"
+        ) from exc
 
 
 @router.post("/set-password", dependencies=[Depends(require_admin_users_access)])

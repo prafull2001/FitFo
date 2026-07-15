@@ -52,6 +52,8 @@ export type PresaleLandingProps = {
   launchAt?: string | null;
   /** Card-on-file reserve flow — same landing page, checkout opens in a modal. */
   cardReserve?: boolean;
+  /** One-time deposit charged today on reserve (cents). 0 = $0 today. */
+  depositCents?: number;
   /** Shown in hero copy, e.g. "Helping 24+ people right now". */
   clientsHelped?: number | null;
   /** Optional sales/VSL video — only rendered when set. */
@@ -73,10 +75,23 @@ function formatLaunchDate(iso: string): string | null {
   });
 }
 
+function formatDepositToday(depositCents: number): string {
+  if (depositCents <= 0) return "$0 today";
+  if (depositCents % 100 === 0) return `$${depositCents / 100} today`;
+  return `$${(depositCents / 100).toFixed(2)} today`;
+}
+
+function formatDepositAmount(depositCents: number): string {
+  if (depositCents <= 0) return "$0";
+  if (depositCents % 100 === 0) return `$${depositCents / 100}`;
+  return `$${(depositCents / 100).toFixed(2)}`;
+}
+
 function presaleSteps(
   launchWhen: string | null,
   cardReserve = false,
   chargeNow = false,
+  depositCents = 0,
 ) {
   if (cardReserve && chargeNow) {
     return [
@@ -95,10 +110,14 @@ function presaleSteps(
     ];
   }
   if (cardReserve && launchWhen) {
+    const todayLabel = formatDepositToday(depositCents);
     return [
       {
-        title: "Save your card",
-        body: "$0 today. Lock in the founding rate and reserve your spot.",
+        title: depositCents > 0 ? `Pay ${formatDepositAmount(depositCents)} today` : "Save your card",
+        body:
+          depositCents > 0
+            ? `${todayLabel}. Lock in the founding rate and reserve your spot.`
+            : "$0 today. Lock in the founding rate and reserve your spot.",
       },
       {
         title: `Charged ${launchWhen}`,
@@ -184,6 +203,7 @@ export function PresaleLanding({
   coachingDuo = null,
   launchAt,
   cardReserve = false,
+  depositCents = 0,
   clientsHelped = null,
   vslVideoUrl = null,
   vslPoster = null,
@@ -262,7 +282,8 @@ export function PresaleLanding({
       : clientsHelped != null && clientsHelped >= 20
         ? `Join ${clientsHelped.toLocaleString()}+ more rn`
         : "Join 20+ more rn";
-  const steps = presaleSteps(launchWhen, cardReserve, chargeNow);
+  const steps = presaleSteps(launchWhen, cardReserve, chargeNow, depositCents);
+  const todayLabel = formatDepositToday(depositCents);
   const isDuo = Boolean(coachingDuo && coachingDuo.coaches.length >= 1);
   const duoLayout = coachingDuo?.layout ?? "equal";
   const duoPhotos = isDuo
@@ -394,7 +415,11 @@ export function PresaleLanding({
                     ? `${launchSubject} ${launchVerb} live. Read what's included, then join${founding ? ` at ${founding}` : ""}. Charged today.`
                     : launchWhen
                       ? cardReserve
-                        ? `${launchSubject} opens ${launchWhen}. Save your card to lock your spot${founding ? ` at ${founding}` : ""}. $0 today — you're charged ${launchWhen}.`
+                        ? `${launchSubject} opens ${launchWhen}. ${
+                            depositCents > 0
+                              ? `Pay ${formatDepositAmount(depositCents)} today to lock your spot`
+                              : "Save your card to lock your spot"
+                          }${founding ? ` at ${founding}` : ""}. ${todayLabel} — you're charged ${launchWhen}.`
                         : `${launchSubject} ${launchVerb} launching ${launchWhen}. Join the waitlist now. It's free today${founding ? `, and founding coaching is ${founding} starting that day` : ""}.`
                       : `${launchSubject} ${launchVerb} launching soon. Read what's included, then leave your number and we'll text you the second it opens.`}
                 </p>
@@ -460,7 +485,7 @@ export function PresaleLanding({
                   {chargeNow
                     ? `Founding rate · ${founding} billed today`
                     : launchWhen
-                      ? `$0 today · you're charged ${launchWhen} · lock in this rate for life`
+                      ? `${todayLabel} · you're charged ${launchWhen} · lock in this rate for life`
                       : "Lock in this rate for life."}
                 </p>
               </div>
@@ -535,7 +560,7 @@ export function PresaleLanding({
                 </>
               ) : cardReserve && launchWhen ? (
                 <>
-                  $0 today.{" "}
+                  {todayLabel}.{" "}
                   <span className="font-semibold text-text-secondary">
                     {founding
                       ? `You're charged ${launchWhen} · ${founding} after.`
@@ -570,6 +595,7 @@ export function PresaleLanding({
             coachId={coachId}
             coachName={launchSubject}
             chargeNow={chargeNow}
+            depositCents={depositCents}
             founding={founding}
             launchWhen={launchWhen}
             onClose={closeModal}
@@ -603,6 +629,7 @@ function PresaleReserveModal({
   coachId,
   coachName,
   chargeNow,
+  depositCents = 0,
   launchWhen,
   founding,
   onClose,
@@ -611,6 +638,7 @@ function PresaleReserveModal({
   coachId?: string | null;
   coachName?: string | null;
   chargeNow: boolean;
+  depositCents?: number;
   launchWhen: string | null;
   founding: string | null;
   onClose: () => void;
@@ -619,6 +647,7 @@ function PresaleReserveModal({
     PresaleQuizQuestionId,
     string
   > | null>(null);
+  const todayLabel = formatDepositToday(depositCents);
 
   return (
     <div
@@ -653,8 +682,12 @@ function PresaleReserveModal({
             {chargeNow
               ? `Pay${founding ? ` ${founding}` : ""} today to lock in the founding rate and start coaching right away.`
               : launchWhen
-                ? `Save your card to lock in the founding rate${founding ? ` (${founding})` : ""}. $0 today. You're charged ${launchWhen}.`
-                : "Save your card to lock in the founding rate. You won't be charged today."}
+                ? depositCents > 0
+                  ? `Pay ${formatDepositAmount(depositCents)} today to lock in the founding rate${founding ? ` (${founding})` : ""}. You're charged ${launchWhen}.`
+                  : `Save your card to lock in the founding rate${founding ? ` (${founding})` : ""}. ${todayLabel}. You're charged ${launchWhen}.`
+                : depositCents > 0
+                  ? `Pay ${formatDepositAmount(depositCents)} today to lock in the founding rate.`
+                  : "Save your card to lock in the founding rate. You won't be charged today."}
           </p>
         </div>
 
@@ -679,6 +712,7 @@ function PresaleReserveModal({
               coachId={coachId}
               coachName={coachName}
               chargeNow={chargeNow}
+              depositCents={depositCents}
               launchWhen={launchWhen}
               audienceQuiz={audienceQuiz}
               onBackToQuiz={() => setAudienceQuiz(null)}

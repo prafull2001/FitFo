@@ -84,7 +84,48 @@ def test_create_checkout_session_presale_reserve_uses_setup_mode():
     assert "payment_method_collection" not in kwargs
     assert kwargs["metadata"]["trial_end"] == "1800000000"
     assert kwargs["metadata"]["reserve_amount_cents"] == "9900"
+    assert kwargs["metadata"]["deposit_cents"] == "0"
     assert kwargs["custom_text"]["submit"]["message"] == "Save card · $0 today"
+
+
+def test_create_checkout_session_presale_deposit_uses_payment_mode():
+    fake_session = SimpleNamespace(id="cs_test_dep", client_secret="sec_dep", url=None)
+    mock_stripe = MagicMock()
+    mock_stripe.checkout.Session.create.return_value = fake_session
+
+    with (
+        patch.object(stripe_billing, "_stripe", return_value=mock_stripe),
+        patch.object(stripe_billing, "managed_payments_enabled", return_value=True),
+        patch.object(
+            stripe_billing,
+            "managed_payments_tax_code",
+            return_value="txcd_10000000",
+        ),
+    ):
+        stripe_billing.create_checkout_session(
+            offer=_offer(),
+            customer_email="buyer@example.com",
+            success_url="https://fitfo.app/ok",
+            cancel_url="https://fitfo.app/cancel",
+            metadata={"offer_id": "off_dep", "reserve": "true"},
+            embedded=True,
+            trial_end=1_800_000_000,
+            deposit_cents=100,
+        )
+
+    kwargs = mock_stripe.checkout.Session.create.call_args.kwargs
+    assert kwargs["mode"] == "payment"
+    assert kwargs["managed_payments"] == {"enabled": True}
+    assert kwargs["line_items"][0]["price_data"]["unit_amount"] == 100
+    assert kwargs["metadata"]["deposit_cents"] == "100"
+    assert kwargs["metadata"]["reserve_amount_cents"] == "9900"
+    assert "Pay $1 today" in kwargs["custom_text"]["submit"]["message"]
+
+
+def test_presale_deposit_cents_for_jesse_only():
+    assert stripe_billing.presale_deposit_cents_for_handle("jesse") == 100
+    assert stripe_billing.presale_deposit_cents_for_handle("Jesse") == 100
+    assert stripe_billing.presale_deposit_cents_for_handle("rohan") == 0
 
 
 def test_create_checkout_session_can_disable_managed_payments():

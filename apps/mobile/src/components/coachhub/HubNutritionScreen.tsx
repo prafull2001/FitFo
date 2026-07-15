@@ -45,7 +45,14 @@ import type {
 import { COACHING_PAGE } from "../coaching/coachingTabStyles";
 import { NutritionGoalsSheet } from "./NutritionGoalsSheet";
 import type { CoachingPlanDelivery } from "../../types";
-import { FoodLoggingModal } from "./FoodLoggingModal";
+import {
+  FoodLoggingModal,
+  type FoodLoggingInitialMode,
+} from "./FoodLoggingModal";
+import {
+  NutritionFabMenu,
+  type NutritionFabAction,
+} from "./NutritionFabMenu";
 
 interface HubNutritionScreenProps {
   accessToken: string;
@@ -224,6 +231,9 @@ export function HubNutritionScreen({
   const [suggestedOpen, setSuggestedOpen] = useState(false);
   const [goalsOpen, setGoalsOpen] = useState(false);
   const [loggingOpen, setLoggingOpen] = useState(false);
+  const [fabMenuOpen, setFabMenuOpen] = useState(false);
+  const [loggingInitialMode, setLoggingInitialMode] =
+    useState<FoodLoggingInitialMode | null>(null);
   const [viewDate, setViewDate] = useState(todayIso);
   const [recentMeals, setRecentMeals] = useState<ParsedMeal[]>([]);
   const [confirmMeal, setConfirmMeal] = useState<ParsedMeal | null>(null);
@@ -343,20 +353,33 @@ export function HubNutritionScreen({
   const openEditMeal = (meal: ParsedMeal) => {
     setConfirmMeal(null);
     setEditingLogId(null);
+    setLoggingInitialMode(null);
     setInitialModalMeal(cloneMealForReuse(meal));
     setLoggingOpen(true);
   };
 
   const openEditLog = (log: NutritionLogEntry) => {
     setEditingLogId(log.id);
+    setLoggingInitialMode(null);
     setInitialModalMeal(buildMealFromLogEntry(log));
     setLoggingOpen(true);
   };
 
-  const openLogModal = () => {
+  const openLogModal = (mode: FoodLoggingInitialMode | null = null) => {
     setEditingLogId(null);
     setInitialModalMeal(null);
+    setLoggingInitialMode(mode);
     setLoggingOpen(true);
+  };
+
+  const openFabMenu = () => {
+    lightTap();
+    setFabMenuOpen(true);
+  };
+
+  const handleFabAction = (action: NutritionFabAction) => {
+    setFabMenuOpen(false);
+    openLogModal(action);
   };
 
   const copyYesterdayMeals = async () => {
@@ -641,12 +664,25 @@ export function HubNutritionScreen({
         <Pressable
           accessibilityLabel={isViewingToday ? "Log food" : "Log food for this day"}
           accessibilityRole="button"
-          onPress={openLogModal}
-          style={({ pressed }) => [s.fab, { bottom: coachFooterInset + 18 }, pressed ? s.fabPressed : null]}
+          onPress={openFabMenu}
+          style={({ pressed }) => [
+            s.fab,
+            { bottom: coachFooterInset + 18 },
+            fabMenuOpen ? s.fabHidden : null,
+            pressed ? s.fabPressed : null,
+          ]}
         >
           <Ionicons color={isDark ? "#080808" : c.surface} name="add" size={26} />
         </Pressable>
       ) : null}
+
+      <NutritionFabMenu
+        bottom={coachFooterInset + 18}
+        onClose={() => setFabMenuOpen(false)}
+        onSelect={handleFabAction}
+        themeMode={themeMode}
+        visible={fabMenuOpen}
+      />
 
       <NutritionGoalsSheet
         onClose={() => setGoalsOpen(false)}
@@ -661,11 +697,13 @@ export function HubNutritionScreen({
         commonFoods={data?.common_foods ?? []}
         editingLogId={editingLogId}
         initialMeal={initialModalMeal}
+        initialMode={loggingInitialMode}
         logDate={viewDate}
         onClose={() => {
           setLoggingOpen(false);
           setInitialModalMeal(null);
           setEditingLogId(null);
+          setLoggingInitialMode(null);
         }}
         onLogged={(log) => {
           if (editingLogId) {
@@ -1000,6 +1038,7 @@ const createStyles = (mode: ThemeMode) => {
       backgroundColor: c.primary,
       ...theme.shadows.primary,
     },
+    fabHidden: { opacity: 0 },
     fabPressed: { opacity: 0.9, transform: [{ scale: 0.97 }] },
     center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10 },
     loadingText: { fontFamily: F.medium, fontSize: 13, color: c.textMuted },

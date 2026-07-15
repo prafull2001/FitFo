@@ -1618,16 +1618,14 @@ export function CoachingIntakeCard({
         <View style={styles.completeCopy}>
           <Text style={styles.cardEyebrow}>{isPlanUpdate ? "UPDATE YOUR PLAN" : "BRIEF RECEIVED"}</Text>
           <Text style={styles.completeTitle}>
-            {isPlanUpdate ? "Need a different direction?" : "Your plan is being prepared"}
+            {isPlanUpdate ? "Change direction?" : "Plan in progress"}
           </Text>
           <Text style={styles.completeBody}>
             {isPlanUpdate
               ? coachCopy.isDuo
-                ? "Edit your questionnaire and your coaches will rebuild your program from your latest answers."
-                : "Edit your questionnaire and your coach will rebuild your program from your latest answers."
-              : coachCopy.isDuo
-                ? `${coachName} have your answers. Your coaches will review your program and send it when it's ready.`
-                : `${coachName} has your answers. Your coach will review your program and send it when it's ready.`}
+                ? "Edit your answers and your coaches will rebuild the program."
+                : "Edit your answers and your coach will rebuild the program."
+              : "We'll notify you when it's ready."}
           </Text>
           <Pressable
             accessibilityRole="button"

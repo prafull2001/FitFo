@@ -3693,8 +3693,11 @@ def reassign_profile_owned_data(
     source account is deleted. Target profile metadata is untouched.
     """
     summary: Dict[str, int] = {}
+    # revenuecat_users is 1:1 with profiles.id (RC app user id = profile UUID).
+    # Never reassign it — Store purchases stay on the original UUID. Keep the
+    # paid profile as merge target; delete_profile drops the discarded row.
     for table in _USER_SCOPED_TABLES:
-        if table == "subscription_state":
+        if table in {"subscription_state", "revenuecat_users"}:
             continue
         moved = _reassign_user_rows(table, source_profile_id, target_profile_id)
         if moved:
@@ -3713,9 +3716,11 @@ def reassign_profile_owned_data(
             summary[table] = moved
 
     try:
-        supa = get_supabase()
+        # subscription_state only moves when the kept account has none, so an
+        # orphan paid target keeps its row and a empty Apple dupe's row is dropped.
         target_sub = (
-            supa.table("subscription_state")
+            get_supabase()
+            .table("subscription_state")
             .select("user_id")
             .eq("user_id", target_profile_id)
             .limit(1)

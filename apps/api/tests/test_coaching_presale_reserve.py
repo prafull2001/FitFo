@@ -54,6 +54,10 @@ class PresaleReserveWebhookTests(unittest.TestCase):
                 "app.services.coaching_webhook_handlers.get_coaching_supabase",
                 return_value=self.db,
             ),
+            patch(
+                "app.services.coaching_public.get_coaching_supabase",
+                return_value=self.db,
+            ),
             patch("app.services.coaching_webhook_handlers.coaching_emails", self.emails),
             patch("app.services.coaching_webhook_handlers._auto_link_purchase"),
             patch(
@@ -88,6 +92,33 @@ class PresaleReserveWebhookTests(unittest.TestCase):
         # No money moved, no receipt — only the reservation email.
         self.record_txn.assert_not_called()
         self.emails.send_reservation_confirmation.assert_called_once()
+        self.emails.send_payment_confirmation.assert_not_called()
+
+    def test_reservation_with_deposit_ledgers_one_time_and_stays_reserved(self):
+        from app.services import coaching_webhook_handlers as wh
+
+        session = _reserve_session()
+        session["mode"] = "payment"
+        session["payment_status"] = "paid"
+        session["amount_total"] = 100
+        session["payment_intent"] = "pi_deposit"
+        session["metadata"]["deposit_cents"] = "100"
+
+        wh._grant_from_session(session)
+
+        ent = self._ent()
+        self.assertIsNotNone(ent)
+        self.assertEqual(ent["status"], "reserved")
+        self.assertFalse(ent["access_active"])
+        self.assertIsNone(ent["granted_at"])
+        self.record_txn.assert_called_once()
+        self.assertEqual(self.record_txn.call_args.kwargs["kind"], "one_time")
+        self.assertEqual(self.record_txn.call_args.kwargs["gross_cents"], 100)
+        self.emails.send_reservation_confirmation.assert_called_once()
+        self.assertEqual(
+            self.emails.send_reservation_confirmation.call_args.kwargs["deposit_cents"],
+            100,
+        )
         self.emails.send_payment_confirmation.assert_not_called()
 
     def test_launch_charge_activates_reservation_once(self):
@@ -141,6 +172,60 @@ class PresaleReserveWebhookTests(unittest.TestCase):
         self.assertFalse(ent["access_active"])
         self.assertIsNone(ent["granted_at"])
         self.record_txn.assert_not_called()
+
+    def test_deposit_sized_invoice_does_not_activate(self):
+        from app.services import coaching_webhook_handlers as wh
+
+        wh._grant_from_session(_reserve_session())
+        deposit_invoice = {
+            "id": "in_deposit",
+            "subscription": "sub_1",
+            "amount_paid": 100,
+            "currency": "usd",
+            "billing_reason": "subscription_create",
+        }
+
+        activated = wh._fulfill_subscription_payment(deposit_invoice)
+
+        self.assertFalse(activated)
+        ent = self._ent()
+        self.assertEqual(ent["status"], "reserved")
+        self.assertIsNone(ent["granted_at"])
+        self.record_txn.assert_not_called()
+
+    def test_subscription_active_without_granted_at_stays_reserved(self):
+        from app.services import coaching_webhook_handlers as wh
+
+        wh._grant_from_session(_reserve_session())
+        wh._update_by_subscription(
+            {"id": "sub_1", "cancel_at_period_end": False},
+            status="active",
+            access_active=True,
+        )
+
+        ent = self._ent()
+        self.assertEqual(ent["status"], "reserved")
+        self.assertFalse(ent["access_active"])
+        self.assertIsNone(ent.get("revoked_at"))
+        self.assertIsNone(ent["granted_at"])
+
+    def test_reservation_stamps_solo_presale_lead_card_saved(self):
+        from app.services import coaching_webhook_handlers as wh
+
+        session = _reserve_session()
+        session["metadata"]["phone"] = "+15551212"
+        session["metadata"]["name"] = "Buyer"
+        session["metadata"]["source"] = "storefront_reserve"
+        wh._grant_from_session(session)
+
+        leads = self.db.tables.get("coaching_presale_leads") or []
+        self.assertEqual(len(leads), 1)
+        lead = leads[0]
+        self.assertEqual(lead.get("phone"), "+15551212")
+        self.assertEqual(lead.get("email"), "buyer@example.com")
+        self.assertIsNotNone(lead.get("card_saved_at"))
+        self.assertEqual(lead.get("stripe_customer_id"), "cus_1")
+        self.assertEqual(lead.get("source"), "storefront_reserve")
 
 
 if __name__ == "__main__":

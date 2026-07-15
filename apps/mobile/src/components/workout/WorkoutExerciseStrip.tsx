@@ -1,6 +1,5 @@
-import React, { useCallback, useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Alert,
   View,
   Pressable,
   StyleSheet,
@@ -18,7 +17,9 @@ import { getSupersetId } from "../../lib/supersetUtils";
 
 const C = darkColors;
 const TEXT_DIM = "#5b524b";
+const TRASH_RED = "#EF4444";
 const DOUBLE_TAP_MS = 280;
+const CONFIRM_REMOVE_MS = 3000;
 
 interface WorkoutExerciseStripProps {
   exercises: ActiveExercisePreview[];
@@ -46,6 +47,9 @@ export default function WorkoutExerciseStrip({
   const listRef = useRef<FlatList<ActiveExercisePreview> | null>(null);
   const chipWidths = useRef<number[]>([]);
   const lastTapRef = useRef<{ index: number; time: number } | null>(null);
+  const [confirmRemoveIndex, setConfirmRemoveIndex] = useState<number | null>(
+    null,
+  );
 
   const scrollToCurrent = () => {
     const offsets = chipWidths.current;
@@ -65,8 +69,21 @@ export default function WorkoutExerciseStrip({
     return () => clearTimeout(t);
   }, [currentExerciseIndex]);
 
+  useEffect(() => {
+    setConfirmRemoveIndex(null);
+  }, [currentExerciseIndex, exercises.length]);
+
+  useEffect(() => {
+    if (confirmRemoveIndex == null) return;
+    const t = setTimeout(() => setConfirmRemoveIndex(null), CONFIRM_REMOVE_MS);
+    return () => clearTimeout(t);
+  }, [confirmRemoveIndex]);
+
   const handleChipPress = useCallback(
     (idx: number, isCurrent: boolean) => {
+      if (confirmRemoveIndex != null) {
+        setConfirmRemoveIndex(null);
+      }
       const canSelect = Boolean(onSelectExercise);
       const now = Date.now();
       const last = lastTapRef.current;
@@ -97,28 +114,22 @@ export default function WorkoutExerciseStrip({
         }
       }, DOUBLE_TAP_MS);
     },
-    [onChangeExercise, onSelectExercise],
+    [confirmRemoveIndex, onChangeExercise, onSelectExercise],
   );
 
-  const confirmRemoveExercise = useCallback(
-    (idx: number, name: string) => {
+  const handleRemovePress = useCallback(
+    (idx: number) => {
       if (!onRemoveExercise) {
         return;
       }
-      Alert.alert(
-        "Remove exercise?",
-        `Remove "${name}" from this workout?`,
-        [
-          { text: "Cancel", style: "cancel" },
-          {
-            text: "Remove",
-            style: "destructive",
-            onPress: () => onRemoveExercise(idx),
-          },
-        ],
-      );
+      if (confirmRemoveIndex === idx) {
+        setConfirmRemoveIndex(null);
+        onRemoveExercise(idx);
+        return;
+      }
+      setConfirmRemoveIndex(idx);
     },
-    [onRemoveExercise],
+    [confirmRemoveIndex, onRemoveExercise],
   );
 
   const renderItem = useCallback(
@@ -135,6 +146,7 @@ export default function WorkoutExerciseStrip({
       const total = ex.sets.length;
       const allDone = done === total;
       const inSuperset = getSupersetId(ex) != null;
+      const confirmingRemove = confirmRemoveIndex === idx;
 
       return (
         <View
@@ -153,12 +165,16 @@ export default function WorkoutExerciseStrip({
             }
             accessibilityState={{ selected: isCurrent }}
             delayLongPress={160}
-            onLongPress={drag}
+            onLongPress={() => {
+              setConfirmRemoveIndex(null);
+              drag();
+            }}
             onPress={() => handleChipPress(idx, isCurrent)}
             style={({ pressed }) => [
               styles.chip,
               isCurrent && styles.chipCurrent,
               canSelect && !isCurrent && styles.chipSelectable,
+              confirmingRemove && styles.chipConfirmRemove,
               pressed && canSelect && !isCurrent ? styles.chipPressed : null,
               isActive && styles.chipDragging,
             ]}
@@ -188,27 +204,42 @@ export default function WorkoutExerciseStrip({
           </Pressable>
           {onRemoveExercise ? (
             <Pressable
-              accessibilityLabel={`Remove ${ex.name}`}
+              accessibilityLabel={
+                confirmingRemove
+                  ? `Confirm remove ${ex.name}`
+                  : `Remove ${ex.name}`
+              }
+              accessibilityHint={
+                confirmingRemove
+                  ? "Tap again to delete this exercise"
+                  : "Tap once, then again to confirm"
+              }
               accessibilityRole="button"
               hitSlop={8}
-              onPress={() => confirmRemoveExercise(idx, ex.name)}
+              onPress={() => handleRemovePress(idx)}
               style={({ pressed }) => [
                 styles.chipRemoveBtn,
+                confirmingRemove && styles.chipRemoveBtnConfirm,
                 pressed ? styles.chipRemoveBtnPressed : null,
               ]}
             >
-              <Ionicons color={C.textMuted} name="close" size={12} />
+              <Ionicons
+                color={confirmingRemove ? "#FFFFFF" : TRASH_RED}
+                name="trash-outline"
+                size={confirmingRemove ? 12 : 11}
+              />
             </Pressable>
           ) : null}
         </View>
       );
     },
     [
-      confirmRemoveExercise,
+      confirmRemoveIndex,
       currentExerciseIndex,
       currentSetIndex,
       exercises,
       handleChipPress,
+      handleRemovePress,
       onChangeExercise,
       onRemoveExercise,
       onSelectExercise,
@@ -249,6 +280,7 @@ export default function WorkoutExerciseStrip({
           showsHorizontalScrollIndicator={false}
           style={styles.stripList}
           contentContainerStyle={styles.strip}
+          onDragBegin={() => setConfirmRemoveIndex(null)}
           onDragEnd={({ data, from, to }) => {
             if (from !== to) {
               onReorder(data);
@@ -306,6 +338,9 @@ const styles = StyleSheet.create({
   chipSelectable: {
     backgroundColor: C.surfaceMuted,
   },
+  chipConfirmRemove: {
+    borderColor: TRASH_RED,
+  },
   chipPressed: {
     opacity: 0.88,
     borderColor: C.textMuted,
@@ -319,18 +354,21 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: 0,
     right: 0,
-    width: 18,
-    height: 18,
+    width: 20,
+    height: 20,
     borderRadius: 999,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: C.surfaceStrong,
     borderWidth: 1,
-    borderColor: C.borderSoft,
+    borderColor: "rgba(239, 68, 68, 0.45)",
+  },
+  chipRemoveBtnConfirm: {
+    backgroundColor: TRASH_RED,
+    borderColor: TRASH_RED,
   },
   chipRemoveBtnPressed: {
     opacity: 0.75,
-    backgroundColor: C.surfaceMuted,
   },
   chipTopRow: {
     flexDirection: "row",
