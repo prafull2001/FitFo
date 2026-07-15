@@ -547,7 +547,7 @@ export async function fetchPresaleStats(handle: string): Promise<PresaleSpotStat
       /* try next URL */
     }
   }
-  throw new CoachingApiError("Could not load presale stats", 0);
+  throw new CoachingApiError(502, "stats_failed");
 }
 
 /** Live signup count for the 2:1 presale (e.g. 391 people in). */
