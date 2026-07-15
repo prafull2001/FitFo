@@ -6,6 +6,7 @@ import {
   ArrowRight,
   AlertTriangle,
   Check,
+  ChevronRight,
   GripVertical,
   ImagePlus,
   Loader2,
@@ -217,6 +218,31 @@ function loadExistingProgramDraft(
     description: String(program.description ?? ""),
     weeks: programToWeeks({ weeks: program.weeks as unknown as ProgramWeek[] }),
   };
+}
+
+function coachProgramToDraft(program: CoachProgram): Draft {
+  return {
+    id: program.id,
+    name: program.name || "Program",
+    description: String(program.description ?? ""),
+    weeks: programToWeeks(program),
+  };
+}
+
+function findLibraryProgram(
+  library: CoachProgramLibrary | null,
+  programId: string,
+): CoachProgram | null {
+  if (!library) return null;
+  for (const program of library.community) {
+    if (program.id === programId) return program;
+  }
+  for (const section of library.clients) {
+    for (const program of section.programs) {
+      if (program.id === programId) return program;
+    }
+  }
+  return null;
 }
 
 function clampNum(value: number, min: number, max: number): number {
@@ -842,6 +868,55 @@ export function ProgramsPanel({
     }
   };
 
+  const openLibraryProgram = async (programId: string) => {
+    const program = findLibraryProgram(library, programId);
+    if (!program) {
+      setError("Couldn't find that program. Refresh and try again.");
+      return;
+    }
+    if (!program.weeks?.length) {
+      setError("This program has no workouts to edit yet.");
+      return;
+    }
+
+    setError(null);
+    setReviewingJobId(null);
+    setGenWarnings([]);
+    setBulkResult(null);
+    setLastSaveMode(null);
+    setEditorTab("workout");
+    setActiveWeek(0);
+    setDraft(coachProgramToDraft(program));
+    setShowScratch(true);
+    setStep("build");
+
+    const clientId = program.client_id ? String(program.client_id) : null;
+    if (clientId) {
+      setProgramTarget("client");
+      setSelectedClientId(clientId);
+      lastLoadedClientRef.current = clientId;
+      setLoadingClient(true);
+      setProgramNotes([]);
+      void loadProgramNotes(clientId);
+      try {
+        const deep = await fetchClientDeepDive(clientId);
+        if (lastLoadedClientRef.current === clientId) {
+          setClientDeep(deep);
+        }
+      } catch {
+        // Editor still works without deep-dive context.
+      } finally {
+        if (lastLoadedClientRef.current === clientId) setLoadingClient(false);
+      }
+    } else {
+      lastLoadedClientRef.current = null;
+      setProgramTarget("community");
+      setSelectedClientId(null);
+      setClientDeep(null);
+      setProgramNotes([]);
+    }
+  };
+
   const deleteProgram = async (programId: string, programName: string) => {
     if (!window.confirm(`Delete "${programName}"? This cannot be undone.`)) {
       return;
@@ -918,7 +993,7 @@ export function ProgramsPanel({
     setError(null);
     try {
       const weeks = draftToWeeks(draft);
-      if (draft.id && selectedClientId) {
+      if (draft.id) {
         await updateProgram(draft.id, {
           name: draft.name.trim(),
           description: draft.description.trim(),
@@ -992,8 +1067,10 @@ export function ProgramsPanel({
   };
 
   const publishLabel =
-    draft.id && selectedClient
-      ? `Save changes for ${clientDisplayName(selectedClient)}`
+    draft.id
+      ? selectedClient
+        ? `Save changes for ${clientDisplayName(selectedClient)}`
+        : "Save changes"
       : programTarget === "client" && selectedClient && communitySize > 0
         ? `Approve & send to ${clientDisplayName(selectedClient)}`
         : communitySize > 0
@@ -1039,6 +1116,7 @@ export function ProgramsPanel({
             library={library}
             loading={libraryLoading}
             onRetry={() => void loadLibrary()}
+            onOpenProgram={(programId) => void openLibraryProgram(programId)}
             onDeleteProgram={(programId, programName) => void deleteProgram(programId, programName)}
             onRemoveClient={(clientId, clientName) => void removeClient(clientId, clientName)}
           />
@@ -1132,8 +1210,8 @@ export function ProgramsPanel({
             if (reviewingJobId) {
               setReviewingJobId(null);
               setReviewClientName(null);
-              setShowScratch(false);
             }
+            setShowScratch(false);
             setStep("start");
           }}
           onSaveExisting={
@@ -1371,6 +1449,7 @@ function WorkoutLibrarySection({
   loading,
   error,
   onRetry,
+  onOpenProgram,
   onDeleteProgram,
   onRemoveClient,
 }: {
@@ -1378,6 +1457,7 @@ function WorkoutLibrarySection({
   loading: boolean;
   error: string | null;
   onRetry: () => void;
+  onOpenProgram: (programId: string) => void;
   onDeleteProgram: (programId: string, programName: string) => void;
   onRemoveClient: (clientId: string, clientName: string) => void;
 }) {
@@ -1497,10 +1577,13 @@ function WorkoutLibrarySection({
                   {filteredRows.map((row) => (
                     <tr
                       key={row.programId}
-                      className="border-b border-border-soft/60 last:border-0 hover:bg-surface-muted/40"
+                      className="group cursor-pointer border-b border-border-soft/60 last:border-0 hover:bg-surface-muted/40"
+                      onClick={() => onOpenProgram(row.programId)}
                     >
                       <td className="px-4 py-3">
-                        <p className="font-medium text-text-primary">{row.programName}</p>
+                        <p className="font-medium text-text-primary group-hover:text-primary">
+                          {row.programName}
+                        </p>
                         <p className="mt-0.5 text-xs text-text-muted sm:hidden">
                           {row.weeks} week{row.weeks === 1 ? "" : "s"}
                           {row.createdLabel ? ` · ${row.createdLabel}` : ""}
@@ -1512,7 +1595,10 @@ function WorkoutLibrarySection({
                           {row.clientId && row.clientName ? (
                             <button
                               type="button"
-                              onClick={() => onRemoveClient(row.clientId!, row.clientName!)}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                onRemoveClient(row.clientId!, row.clientName!);
+                              }}
                               className="w-fit text-left text-xs text-text-muted transition hover:text-red-300"
                             >
                               Remove client
@@ -1528,14 +1614,23 @@ function WorkoutLibrarySection({
                         <ProgramStatusBadge status={row.status} />
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => onDeleteProgram(row.programId, row.programName)}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border-soft text-text-muted transition hover:text-red-300"
-                          aria-label={`Delete ${row.programName}`}
-                        >
-                          <Trash2 size={14} />
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <span className="hidden items-center gap-0.5 text-xs font-medium text-text-muted transition group-hover:text-primary sm:inline-flex">
+                            Open
+                            <ChevronRight size={14} />
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onDeleteProgram(row.programId, row.programName);
+                            }}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border-soft text-text-muted transition hover:text-red-300"
+                            aria-label={`Delete ${row.programName}`}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
