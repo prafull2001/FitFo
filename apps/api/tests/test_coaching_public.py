@@ -223,6 +223,30 @@ class TwoOnOnePresaleCapacityTests(unittest.TestCase):
         self.assertEqual(stats["max"], 220)
         self.assertFalse(stats["full"])
 
+
+class SoloPresaleScarcityTests(unittest.TestCase):
+    def test_display_in_rounds_to_50_or_100(self):
+        from app.services.coaching_public import marketing_presale_in_display
+
+        self.assertEqual(marketing_presale_in_display(0), 0)
+        self.assertEqual(marketing_presale_in_display(1), 50)
+        self.assertEqual(marketing_presale_in_display(49), 50)
+        self.assertEqual(marketing_presale_in_display(74), 50)
+        self.assertEqual(marketing_presale_in_display(75), 100)
+        self.assertEqual(marketing_presale_in_display(140), 100)
+        self.assertEqual(marketing_presale_in_display(160), 200)
+
+    def test_spot_cap_fills_slowly(self):
+        from app.services.coaching_public import effective_presale_spot_cap
+
+        # Empty page fills toward 50; once we claim ~50 in, wave expands to 100.
+        self.assertEqual(effective_presale_spot_cap(0), 50)
+        self.assertEqual(effective_presale_spot_cap(1), 100)
+        self.assertEqual(effective_presale_spot_cap(49), 100)
+        self.assertEqual(effective_presale_spot_cap(74), 100)
+        self.assertEqual(effective_presale_spot_cap(75), 200)
+        self.assertEqual(effective_presale_spot_cap(160), 300)
+
     def test_capture_requires_card_for_jacob_nuno(self):
         from app.services import coaching_public
 

@@ -23,6 +23,7 @@ import {
   MessageSquare,
   Pencil,
   Search,
+  Trash2,
   UserRound,
   Users,
   Video,
@@ -62,6 +63,7 @@ import {
   getCoachToken,
   syncCoachSessionCookie,
   deleteCoachLiveChat,
+  deletePresaleLead,
   fetchCoachLiveChatMutes,
   muteCoachLiveChatParticipant,
   unmuteCoachLiveChatParticipant,
@@ -953,6 +955,22 @@ export function CoachDashboard() {
               <LeadProfileScreen
                 lead={selectedLead}
                 onBack={() => setSelectedLead(null)}
+                onDeleted={(leadId) => {
+                  setSelectedLead(null);
+                  setOverview((prev) => {
+                    if (!prev) return prev;
+                    const leads = (prev.leads || []).filter((l) => l.id !== leadId);
+                    return {
+                      ...prev,
+                      leads,
+                      stats: {
+                        ...prev.stats,
+                        leads: leads.length,
+                      },
+                    };
+                  });
+                  void load("refresh");
+                }}
               />
             ) : loading && !overview ? (
               <div className="flex flex-col items-center justify-center gap-3 py-24">
@@ -1403,7 +1421,15 @@ function checkinPhotoUrls(row: unknown): string[] {
 }
 
 /** Presale / pipeline lead — not yet a full coaching client. */
-function LeadProfileScreen({ lead, onBack }: { lead: CohortLead; onBack: () => void }) {
+function LeadProfileScreen({
+  lead,
+  onBack,
+  onDeleted,
+}: {
+  lead: CohortLead;
+  onBack: () => void;
+  onDeleted?: (leadId: string) => void;
+}) {
   const name = leadLabel(lead);
   const pipeline = (lead.pipeline_status || "").trim();
   const pipelineMeta = pipeline ? LAUNCH_PIPELINE_META[pipeline] : null;
@@ -1413,15 +1439,83 @@ function LeadProfileScreen({ lead, onBack }: { lead: CohortLead; onBack: () => v
       : lead.kind === "pipeline"
         ? "Pipeline lead"
         : "Presale waitlist";
+  const canDelete = lead.kind !== "2on1_presale" && lead.kind !== "pipeline";
+  const [deleting, setDeleting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const removeLead = async () => {
+    if (!canDelete || deleting) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await deletePresaleLead(lead.id);
+      onDeleted?.(lead.id);
+      onBack();
+    } catch (e) {
+      setDeleteError(
+        e instanceof CoachingApiError
+          ? e.message
+          : e instanceof Error
+            ? e.message
+            : "Could not delete lead.",
+      );
+      setConfirmDelete(false);
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   return (
     <div>
-      <button
-        onClick={onBack}
-        className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-text-secondary transition hover:text-text-primary"
-      >
-        ← Back to overview
-      </button>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-text-secondary transition hover:text-text-primary"
+        >
+          ← Back to overview
+        </button>
+        {canDelete ? (
+          confirmDelete ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-text-muted">Remove from waitlist?</span>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void removeLead()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-red-500/15 px-3 py-1.5 text-xs font-semibold text-red-300 transition hover:bg-red-500/25 disabled:opacity-50"
+              >
+                <Trash2 size={14} />
+                {deleting ? "Deleting…" : "Yes, delete"}
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setConfirmDelete(false)}
+                className="rounded-lg border border-border-soft px-3 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary disabled:opacity-50"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border-soft px-3 py-1.5 text-xs font-medium text-text-secondary transition hover:border-red-500/40 hover:text-red-300"
+            >
+              <Trash2 size={14} />
+              Delete lead
+            </button>
+          )
+        ) : null}
+      </div>
+
+      {deleteError ? (
+        <p className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+          {deleteError}
+        </p>
+      ) : null}
 
       <div className="flex items-center gap-4">
         <div className="flex h-14 w-14 items-center justify-center rounded-full bg-sky-500/15 text-lg font-bold text-sky-300">

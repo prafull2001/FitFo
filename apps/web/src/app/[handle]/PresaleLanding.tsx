@@ -56,6 +56,12 @@ export type PresaleLandingProps = {
   depositCents?: number;
   /** Shown in hero copy, e.g. "Helping 24+ people right now". */
   clientsHelped?: number | null;
+  /** Real reserved / waitlist headcount (progress bar). */
+  presaleInCount?: number;
+  /** Marketing "in" — rounded to 50 / 100 buckets. */
+  presaleDisplayIn?: number;
+  /** Soft fill target (50 → 100 → +100). */
+  presaleSpotCap?: number;
   /** Optional sales/VSL video — only rendered when set. */
   vslVideoUrl?: string | null;
   vslPoster?: string | null;
@@ -205,6 +211,9 @@ export function PresaleLanding({
   cardReserve = false,
   depositCents = 0,
   clientsHelped = null,
+  presaleInCount = 0,
+  presaleDisplayIn = 0,
+  presaleSpotCap = 50,
   vslVideoUrl = null,
   vslPoster = null,
   vslTitle = null,
@@ -276,9 +285,15 @@ export function PresaleLanding({
         Number.isNaN(launchInstant.getTime()) ||
         launchInstant.getTime() <= Date.now()),
   );
+  const spotCap = Math.max(50, presaleSpotCap || 50);
+  const inCount = Math.max(0, presaleInCount || 0);
+  const displayIn = Math.max(0, presaleDisplayIn || 0);
+  const fillPct = Math.min(100, Math.round((inCount / spotCap) * 100));
   const helpingLine =
-    cardReserve && !chargeNow
-      ? "We're filling spots before launch"
+    !chargeNow
+      ? displayIn > 0
+        ? `${displayIn.toLocaleString("en-US")} in · filling ${spotCap.toLocaleString("en-US")} spots`
+        : `We're filling ${spotCap.toLocaleString("en-US")} spots before launch`
       : clientsHelped != null && clientsHelped >= 20
         ? `Join ${clientsHelped.toLocaleString()}+ more rn`
         : "Join 20+ more rn";
@@ -410,6 +425,21 @@ export function PresaleLanding({
                 <p className="mt-2 text-[13px] font-semibold text-text-secondary">
                   {helpingLine}
                 </p>
+                {!chargeNow ? (
+                  <div className="mt-3">
+                    <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className="h-full rounded-full bg-primary transition-[width] duration-500"
+                        style={{ width: `${Math.max(fillPct, inCount > 0 ? 4 : 0)}%` }}
+                      />
+                    </div>
+                    <p className="mt-1.5 text-[11px] font-medium tabular-nums text-text-muted">
+                      {inCount > 0
+                        ? `${inCount.toLocaleString("en-US")} in · ${spotCap.toLocaleString("en-US")} this wave`
+                        : `${spotCap.toLocaleString("en-US")} spots this wave`}
+                    </p>
+                  </div>
+                ) : null}
                 <p className="mt-3 text-[14.5px] leading-relaxed text-text-secondary">
                   {chargeNow
                     ? `${launchSubject} ${launchVerb} live. Read what's included, then join${founding ? ` at ${founding}` : ""}. Charged today.`

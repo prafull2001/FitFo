@@ -21,6 +21,8 @@ class FetchCommunityPresaleLeadsTests(unittest.TestCase):
         table.in_.return_value = table
         table.order.return_value = table
         table.execute.side_effect = [
+            Exception('column coaching_presale_leads.card_saved_at does not exist'),
+            Exception('column coaching_presale_leads.card_saved_at does not exist'),
             Exception('column coaching_presale_leads.audience_quiz does not exist'),
             MagicMock(data=[lead]),
         ]
@@ -37,7 +39,7 @@ class FetchCommunityPresaleLeadsTests(unittest.TestCase):
             rows = coaching_public.fetch_community_presale_leads("coach-1")
 
         self.assertEqual(rows, [lead])
-        self.assertEqual(table.select.call_count, 2)
+        self.assertEqual(table.select.call_count, 4)
         self.assertIn("audience_quiz", table.select.call_args_list[0].args[0])
         self.assertNotIn("audience_quiz", table.select.call_args_list[1].args[0])
 

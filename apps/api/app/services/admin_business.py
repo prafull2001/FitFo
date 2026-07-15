@@ -494,7 +494,7 @@ def get_business_overview() -> Dict[str, Any]:
             if r.get("card_saved_at") and not r.get("launch_paid_at")
         ),
     }
-    jn_open = jn_stats["total"] - jn_stats["paid"]
+    jn_open = max(0, jn_stats["total"] - jn_stats["paid"] - jn_stats["card_down"])
 
     jn_members = _build_jn_members(
         coaches,
@@ -527,7 +527,8 @@ def get_business_overview() -> Dict[str, Any]:
                 "signups": pl,
                 "paid": coach_paid,
                 "card_down": coach_card_down,
-                "open": max(0, pl - coach_paid),
+                # Open = still need a card. Reserved ($1 / card down) are not open.
+                "open": max(0, pl - coach_paid - coach_card_down),
                 "active_clients": active_clients,
                 "gross_cents": gross,
                 "transaction_count": txn_count_by_coach.get(cid, 0),

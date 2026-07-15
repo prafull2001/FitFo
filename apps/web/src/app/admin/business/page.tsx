@@ -237,7 +237,7 @@ const STAGE_META: Record<string, { label: string }> = {
   needs_help: { label: "Needs help" },
   new: { label: "New lead" },
   notified: { label: "Texted" },
-  card_saved: { label: "Card down" },
+  card_saved: { label: "Reserved" },
   texted_in: { label: "Texted in" },
   sent_link: { label: "Link sent" },
   ready: { label: "Ready" },
@@ -906,9 +906,9 @@ export default function AdminBusinessPage() {
                 sub={`${totals.needs_help} need help · ${totals.in_conversation} in conversation`}
               />
               <MetricStat
-                label="Card down"
+                label="Reserved"
                 value={String(totals.card_down)}
-                sub="Stripe card on file"
+                sub="$1 / card on file · charged at launch"
               />
             </MetricGroup>
 
@@ -958,7 +958,7 @@ export default function AdminBusinessPage() {
                     <th className="px-5 py-3">Creator</th>
                     <th className="px-5 py-3">Signups</th>
                     <th className="px-5 py-3">Paid</th>
-                    <th className="px-5 py-3">Card down</th>
+                    <th className="px-5 py-3">Reserved</th>
                     <th className="px-5 py-3">Open</th>
                     <th className="px-5 py-3">Active clients</th>
                     <th className="px-5 py-3">GMV</th>
@@ -1218,7 +1218,7 @@ export default function AdminBusinessPage() {
               {(
                 [
                   ["open", "Open"],
-                  ["card_down", "Card down"],
+                  ["card_down", "Reserved"],
                   ["needs_help", "Needs help"],
                   ["new", "New"],
                   ["paid", "Paid"],
@@ -1760,7 +1760,7 @@ function DuoCreatorModal({
         <div className="mb-4 grid grid-cols-3 gap-2 text-center">
           <div className="rounded-xl border border-border-soft bg-surface-muted/60 px-2 py-2">
             <p className="text-lg font-bold text-indigo-300">{creator.card_down}</p>
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">Card down</p>
+            <p className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">Reserved</p>
           </div>
           <div className="rounded-xl border border-border-soft bg-surface-muted/60 px-2 py-2">
             <p className="text-lg font-bold text-emerald-300">{creator.paid}</p>

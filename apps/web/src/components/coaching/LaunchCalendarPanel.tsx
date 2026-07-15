@@ -32,7 +32,7 @@ function statusBadge(status: LaunchCalendarTask["status"]): {
       };
     case "due_today":
       return {
-        label: "Due today",
+        label: "Today",
         className: "border-primary/35 bg-primary/15 text-primary",
       };
     case "overdue":
@@ -42,7 +42,7 @@ function statusBadge(status: LaunchCalendarTask["status"]): {
       };
     default:
       return {
-        label: "Upcoming",
+        label: "Soon",
         className: "border-border-soft bg-surface-muted text-text-muted",
       };
   }
@@ -57,108 +57,116 @@ function TaskRow({
   busy: boolean;
   onToggle: (task: LaunchCalendarTask) => void;
 }) {
-  const [open, setOpen] = useState(task.status === "due_today" || task.status === "overdue");
+  const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const badge = statusBadge(task.status);
   const done = task.status === "done";
+  const hasDetails = Boolean(task.examples || task.caption || task.notes);
 
   return (
     <div
-      className={`rounded-xl border px-4 py-3.5 transition ${
-        task.status === "due_today"
-          ? "border-primary/35 bg-primary/5"
-          : task.status === "overdue"
-            ? "border-red-500/25 bg-red-500/5"
-            : "border-border-soft bg-surface"
+      className={`border-b border-border-soft/60 last:border-0 ${
+        task.status === "overdue"
+          ? "bg-red-500/[0.04]"
+          : task.status === "due_today"
+            ? "bg-primary/[0.04]"
+            : ""
       }`}
     >
-      <div className="flex items-start gap-3">
+      <div className="flex items-center gap-2.5 px-3 py-2 sm:px-3.5">
         <button
           type="button"
           disabled={busy}
           onClick={() => onToggle(task)}
           aria-label={done ? `Mark ${task.title} incomplete` : `Mark ${task.title} done`}
-          className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border transition ${
+          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border transition ${
             done
               ? "border-emerald-500/40 bg-emerald-500 text-black"
               : "border-border-soft bg-surface-muted text-transparent hover:border-primary/50"
           } ${busy ? "opacity-50" : ""}`}
         >
-          <Check size={14} strokeWidth={3} />
+          <Check size={12} strokeWidth={3} />
         </button>
 
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => hasDetails && setOpen((v) => !v)}
+          className={`min-w-0 flex-1 text-left ${hasDetails ? "cursor-pointer" : "cursor-default"}`}
+        >
+          <div className="flex items-center gap-2">
             <p
-              className={`text-sm font-semibold ${done ? "text-text-muted line-through" : "text-text-primary"}`}
+              className={`min-w-0 truncate text-[13px] font-medium ${
+                done ? "text-text-muted line-through" : "text-text-primary"
+              }`}
             >
               {task.title}
             </p>
             <span
-              className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${badge.className}`}
+              className={`shrink-0 rounded-full border px-1.5 py-px text-[10px] font-medium ${badge.className}`}
             >
               {badge.label}
             </span>
-            <span className="text-[12px] text-text-muted">{formatTaskDate(task.date)}</span>
+            <span className="ml-auto shrink-0 text-[11px] tabular-nums text-text-muted">
+              {formatTaskDate(task.date)}
+            </span>
+            {hasDetails ? (
+              open ? (
+                <ChevronUp size={14} className="shrink-0 text-text-muted" />
+              ) : (
+                <ChevronDown size={14} className="shrink-0 text-text-muted" />
+              )
+            ) : null}
           </div>
-          <p className="mt-1 text-[13px] leading-relaxed text-text-secondary">{task.summary}</p>
+          {!open && task.summary ? (
+            <p className="mt-0.5 truncate text-[11px] text-text-muted">{task.summary}</p>
+          ) : null}
+        </button>
+      </div>
 
-          <button
-            type="button"
-            onClick={() => setOpen((v) => !v)}
-            className="mt-2 inline-flex items-center gap-1 text-[12px] font-medium text-text-muted transition hover:text-text-primary"
-          >
-            {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-            {open ? "Hide details" : "Caption & examples"}
-          </button>
-
-          {open ? (
-            <div className="mt-3 space-y-3 border-t border-border-soft/70 pt-3">
-              {task.examples ? (
-                <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
-                    Examples
-                  </p>
-                  <p className="mt-1 text-[13px] leading-relaxed text-text-secondary">
-                    {task.examples}
-                  </p>
-                </div>
-              ) : null}
-              {task.caption ? (
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
-                      Caption
-                    </p>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          await navigator.clipboard.writeText(task.caption!);
-                          setCopied(true);
-                          window.setTimeout(() => setCopied(false), 1500);
-                        } catch {
-                          /* ignore */
-                        }
-                      }}
-                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-text-muted transition hover:bg-surface-muted hover:text-text-primary"
-                    >
-                      <Copy size={12} />
-                      {copied ? "Copied" : "Copy"}
-                    </button>
-                  </div>
-                  <p className="mt-1 whitespace-pre-wrap rounded-lg border border-border-soft bg-bg/60 px-3 py-2.5 text-[13px] leading-relaxed text-text-secondary">
-                    {task.caption}
-                  </p>
-                </div>
-              ) : null}
-              {task.notes ? (
-                <p className="text-[12px] italic leading-relaxed text-text-muted">{task.notes}</p>
-              ) : null}
+      {open && hasDetails ? (
+        <div className="space-y-2 border-t border-border-soft/50 px-3 pb-2.5 pt-2 sm:pl-10 sm:pr-3.5">
+          {task.summary ? (
+            <p className="text-[12px] leading-snug text-text-secondary">{task.summary}</p>
+          ) : null}
+          {task.examples ? (
+            <p className="text-[12px] leading-snug text-text-secondary">
+              <span className="font-semibold text-text-muted">Examples · </span>
+              {task.examples}
+            </p>
+          ) : null}
+          {task.caption ? (
+            <div>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+                  Caption
+                </p>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(task.caption!);
+                      setCopied(true);
+                      window.setTimeout(() => setCopied(false), 1500);
+                    } catch {
+                      /* ignore */
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-text-muted transition hover:text-text-primary"
+                >
+                  <Copy size={11} />
+                  {copied ? "Copied" : "Copy"}
+                </button>
+              </div>
+              <p className="whitespace-pre-wrap rounded-md border border-border-soft bg-bg/50 px-2.5 py-2 text-[12px] leading-snug text-text-secondary">
+                {task.caption}
+              </p>
             </div>
           ) : null}
+          {task.notes ? (
+            <p className="text-[11px] italic leading-snug text-text-muted">{task.notes}</p>
+          ) : null}
         </div>
-      </div>
+      ) : null}
     </div>
   );
 }
@@ -202,44 +210,47 @@ export function LaunchCalendarPanel({
   }
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-primary/30 bg-linear-to-b from-primary/10 to-surface">
-      <div className="border-b border-primary/20 px-5 py-4 sm:px-6">
-        <div className="flex items-start gap-3">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
-            <CalendarDays size={20} />
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-semibold text-text-primary">{calendar.title}</h2>
-              <span className="text-[13px] font-medium text-text-secondary">
-                {calendar.completed_count}/{calendar.total_count} done
-              </span>
-            </div>
-            <p className="mt-0.5 text-[13px] text-text-secondary">{calendar.subtitle}</p>
-            <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-surface-muted">
+    <section className="overflow-hidden rounded-xl border border-border-soft bg-surface/60">
+      <div className="flex items-center gap-2.5 border-b border-border-soft px-3 py-2.5 sm:px-3.5">
+        <CalendarDays size={16} className="shrink-0 text-primary" />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 className="truncate text-[13px] font-semibold text-text-primary">
+              {calendar.title}
+            </h2>
+            <span className="shrink-0 text-[11px] tabular-nums text-text-muted">
+              {calendar.completed_count}/{calendar.total_count}
+            </span>
+          </div>
+          <div className="mt-1.5 flex items-center gap-2">
+            <div className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-surface-muted">
               <div
                 className="h-full rounded-full bg-primary transition-all"
                 style={{ width: `${pct}%` }}
               />
             </div>
             {calendar.all_done ? (
-              <p className="mt-2 text-[13px] font-medium text-emerald-300">
-                All posts checked off — you&apos;re ready for launch day.
-              </p>
+              <span className="shrink-0 text-[11px] font-medium text-emerald-300">Ready</span>
             ) : calendar.next_due ? (
-              <p className="mt-2 text-[13px] text-text-secondary">
-                Next up:{" "}
-                <span className="font-semibold text-text-primary">
+              <span className="max-w-[55%] truncate text-[11px] text-text-muted">
+                Next:{" "}
+                <span
+                  className={
+                    calendar.next_due.status === "overdue"
+                      ? "font-medium text-red-300"
+                      : "font-medium text-text-secondary"
+                  }
+                >
                   {calendar.next_due.title}
+                  {calendar.next_due.status === "overdue" ? " · overdue" : ""}
                 </span>
-                {calendar.next_due.status === "overdue" ? " (overdue)" : null}
-              </p>
+              </span>
             ) : null}
           </div>
         </div>
       </div>
 
-      <div className="space-y-2.5 px-5 py-4 sm:px-6">
+      <div>
         {calendar.tasks.map((task) => (
           <TaskRow
             key={task.id}
@@ -248,31 +259,33 @@ export function LaunchCalendarPanel({
             onToggle={toggle}
           />
         ))}
-
-        {calendar.tips.length > 0 ? (
-          <div className="pt-1">
-            <button
-              type="button"
-              onClick={() => setTipsOpen((v) => !v)}
-              className="inline-flex items-center gap-1 text-[12px] font-medium text-text-muted transition hover:text-text-primary"
-            >
-              {tipsOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-              In-between day ideas
-            </button>
-            {tipsOpen ? (
-              <ul className="mt-2 space-y-1.5 rounded-xl border border-border-soft bg-bg/40 px-4 py-3">
-                {calendar.tips.map((tip) => (
-                  <li key={tip} className="text-[13px] leading-relaxed text-text-secondary">
-                    · {tip}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
-        ) : null}
-
-        {error ? <p className="text-[13px] text-red-300">{error}</p> : null}
       </div>
+
+      {calendar.tips.length > 0 ? (
+        <div className="border-t border-border-soft px-3 py-2 sm:px-3.5">
+          <button
+            type="button"
+            onClick={() => setTipsOpen((v) => !v)}
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-text-muted transition hover:text-text-primary"
+          >
+            {tipsOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+            In-between ideas
+          </button>
+          {tipsOpen ? (
+            <ul className="mt-1.5 space-y-1 text-[12px] leading-snug text-text-secondary">
+              {calendar.tips.map((tip) => (
+                <li key={tip}>· {tip}</li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+
+      {error ? (
+        <p className="border-t border-border-soft px-3 py-2 text-[12px] text-red-300 sm:px-3.5">
+          {error}
+        </p>
+      ) : null}
     </section>
   );
 }

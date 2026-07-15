@@ -770,10 +770,75 @@ def public_member_count(coach_id: str) -> int:
     return client_count + lead_count
 
 
+# Solo / coach storefront presale scarcity — start at 50, then 100, then +100.
+# Displayed "in" rounds to those buckets so the meter only ticks in big steps.
+PRESALE_SPOT_FLOOR = 50
+PRESALE_SPOT_MID = 100
+PRESALE_SPOT_STEP = 100
+
+
+def public_presale_in_count(coach_id: str) -> int:
+    """People "in" for storefront scarcity — prefer card-down, else waitlist size."""
+    try:
+        leads = fetch_community_presale_leads(coach_id)
+    except Exception:
+        return 0
+    carded = sum(
+        1
+        for lead in leads
+        if lead.get("card_saved_at") or lead.get("stripe_customer_id")
+    )
+    # Card-down grows slower (better scarcity). Fall back to waitlist so the
+    # meter isn't stuck at 0 before anyone reserves.
+    return carded if carded > 0 else len(leads)
+
+
+def marketing_presale_in_display(count: int) -> int:
+    """Round the public 'in' number to the closest 50 / 100 bucket.
+
+    Under 75 → 50; otherwise nearest 100. Zero stays zero so empty pages
+    don't claim "50 in".
+    """
+    if count <= 0:
+        return 0
+    if count < 75:
+        return PRESALE_SPOT_FLOOR
+    return max(PRESALE_SPOT_MID, int(round(count / float(PRESALE_SPOT_STEP)) * PRESALE_SPOT_STEP))
+
+
+def effective_presale_spot_cap(count: int) -> int:
+    """Soft fill target — always one wave ahead of the marketing 'in' bucket.
+
+    Empty → 50. Claiming ~50 in → filling 100. Claiming ~100+ → next +100.
+    """
+    shown = marketing_presale_in_display(count)
+    if shown <= 0:
+        return PRESALE_SPOT_FLOOR
+    if shown <= PRESALE_SPOT_FLOOR:
+        return PRESALE_SPOT_MID
+    return shown + PRESALE_SPOT_STEP
+
+
+def public_presale_scarcity(coach_id: str) -> Dict[str, int]:
+    """Storefront scarcity payload: real count, marketing 'in', soft spot cap."""
+    count = public_presale_in_count(coach_id)
+    return {
+        "presale_in_count": count,
+        "presale_display_in": marketing_presale_in_display(count),
+        "presale_spot_cap": effective_presale_spot_cap(count),
+    }
+
+
 _PRESALE_LEAD_SELECT_BASE = (
     "id, name, phone, email, source, notified_at, email_notified_at, created_at"
 )
 _PRESALE_LEAD_SELECT_WITH_QUIZ = f"{_PRESALE_LEAD_SELECT_BASE}, audience_quiz"
+_PRESALE_LEAD_SELECT_WITH_CARD = (
+    f"{_PRESALE_LEAD_SELECT_WITH_QUIZ}, card_saved_at, stripe_customer_id"
+)
+_PRESALE_LEAD_SELECT_CARD_NO_QUIZ = (
+    f"{_PRESALE_LEAD_SELECT_BASE}, card_saved_at, stripe_customer_id"
+)
 
 
 def fetch_community_presale_leads(coach_id: str) -> list:
@@ -785,7 +850,12 @@ def fetch_community_presale_leads(coach_id: str) -> list:
     if not ids:
         return []
     rows: list = []
-    for cols in (_PRESALE_LEAD_SELECT_WITH_QUIZ, _PRESALE_LEAD_SELECT_BASE):
+    for cols in (
+        _PRESALE_LEAD_SELECT_WITH_CARD,
+        _PRESALE_LEAD_SELECT_CARD_NO_QUIZ,
+        _PRESALE_LEAD_SELECT_WITH_QUIZ,
+        _PRESALE_LEAD_SELECT_BASE,
+    ):
         try:
             rows = (
                 supa.table("coaching_presale_leads")
@@ -969,6 +1039,23 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
             pass
         coaching_duo = own_duo
 
+    try:
+        scarcity = (
+            public_presale_scarcity(coach_id)
+            if coach.get("presale_enabled")
+            else {
+                "presale_in_count": 0,
+                "presale_display_in": 0,
+                "presale_spot_cap": PRESALE_SPOT_FLOOR,
+            }
+        )
+    except Exception:
+        scarcity = {
+            "presale_in_count": 0,
+            "presale_display_in": 0,
+            "presale_spot_cap": PRESALE_SPOT_FLOOR,
+        }
+
     return _finalize_storefront_for_route(
         {
             "coach_id": coach_id,
@@ -987,6 +1074,7 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
             ),
             "coaching_duo": coaching_duo,
             "share_photo_url": public_profile.get("profile_photo_url"),
+            **scarcity,
         },
         coach_id=coach_id,
         handle=explicit,

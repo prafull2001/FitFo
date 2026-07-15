@@ -349,6 +349,12 @@ export interface CoachStorefront {
    * own photo, even when the page mirrors another coach's community.
    */
   share_photo_url?: string | null;
+  /** Real reserved / waitlist count (server). */
+  presale_in_count?: number;
+  /** Marketing "in" — rounded to 50 / 100 so scarcity ticks slowly. */
+  presale_display_in?: number;
+  /** Soft fill target (50 → 100 → +100). */
+  presale_spot_cap?: number;
 }
 
 /** One coach shown in a storefront duo/community (render-time snapshot). */
@@ -2096,6 +2102,7 @@ export interface CohortLead {
   last_inbound_intent?: string | null;
   launch_paid_at?: string | null;
   card_saved_at?: string | null;
+  stripe_customer_id?: string | null;
   launch_subscription_id?: string | null;
   launch_opened_at?: string | null;
   ios_clicked_at?: string | null;

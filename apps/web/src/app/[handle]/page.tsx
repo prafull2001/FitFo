@@ -161,6 +161,9 @@ export default async function CoachStorefrontPage({
           depositCents={store.presale_deposit_cents ?? 0}
           clientsHelped={profile.clients_helped}
           coachingDuo={coachingDuo}
+          presaleInCount={store.presale_in_count ?? 0}
+          presaleDisplayIn={store.presale_display_in ?? 0}
+          presaleSpotCap={store.presale_spot_cap ?? 50}
           vslVideoUrl={vsl.vslVideoUrl}
           vslPoster={vsl.vslPoster}
           vslTitle={vsl.vslTitle}
@@ -191,6 +194,10 @@ export default async function CoachStorefrontPage({
         bundledCreators={bundledCreatorsFor(handle)}
         coachingDuo={coachingDuo}
         launchAt={store.launch_at}
+        clientsHelped={profile.clients_helped}
+        presaleInCount={store.presale_in_count ?? 0}
+        presaleDisplayIn={store.presale_display_in ?? 0}
+        presaleSpotCap={store.presale_spot_cap ?? 50}
         vslVideoUrl={vsl.vslVideoUrl}
         vslPoster={vsl.vslPoster}
         vslTitle={vsl.vslTitle}

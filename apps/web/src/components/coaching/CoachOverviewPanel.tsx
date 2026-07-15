@@ -706,6 +706,9 @@ export function CoachOverviewPanel({
                       );
                     }
                     const name = leadLabel(lead);
+                    const hasCard =
+                      Boolean(lead.card_saved_at) || Boolean(lead.stripe_customer_id);
+                    const isPaid = Boolean(lead.launch_paid_at);
                     return (
                       <tr
                         key={`lead-${lead.id}`}
@@ -738,10 +741,22 @@ export function CoachOverviewPanel({
                           {formatCheckInTime(lead.created_at)}
                         </td>
                         <td className="px-5 py-5">
-                          <span className="inline-flex items-center gap-2 rounded-full border border-sky-500/20 bg-sky-500/10 px-2.5 py-1 text-xs font-medium text-sky-300">
-                            <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
-                            Lead
-                          </span>
+                          {isPaid ? (
+                            <span className="inline-flex items-center gap-2 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-300">
+                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                              Paid
+                            </span>
+                          ) : hasCard ? (
+                            <span className="inline-flex items-center gap-2 rounded-full border border-violet-500/20 bg-violet-500/10 px-2.5 py-1 text-xs font-medium text-violet-300">
+                              <span className="h-1.5 w-1.5 rounded-full bg-violet-400" />
+                              Card down
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-2 rounded-full border border-sky-500/20 bg-sky-500/10 px-2.5 py-1 text-xs font-medium text-sky-300">
+                              <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
+                              Lead
+                            </span>
+                          )}
                         </td>
                       </tr>
                     );
