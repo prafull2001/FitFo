@@ -1,19 +1,23 @@
-"""Admin tools to inspect and manually adjust workout streaks."""
+"""Admin tools to inspect and restore workout streaks for a user."""
 
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Set
+from datetime import date, datetime, time, timedelta, timezone
+from typing import Any
+from zoneinfo import ZoneInfo
 
-from app.services.supabase_db import create_completed_workout, fetch_streak_leaderboard, get_supabase
-from app.services.user_activity import local_calendar_date
+from app.services.supabase_db import (
+    ProfileNotFoundError,
+    create_completed_workout,
+    get_profile_timezone,
+    get_supabase,
+)
 
 _LOG = logging.getLogger(__name__)
 
-ADMIN_STREAK_NOTE = "admin_streak_adjust"
-ADMIN_STREAK_TITLE = "Streak adjustment (admin)"
-MAX_TARGET_STREAK_DAYS = 730
+ADMIN_STREAK_TAG = "admin_streak_restore"
+ADMIN_STREAK_TITLE = "Streak restore (admin)"
 
 
 class AdminStreakError(Exception):
@@ -22,219 +26,235 @@ class AdminStreakError(Exception):
         self.code = code
 
 
-def _resolve_timezone_name(profile: dict[str, Any]) -> str:
-    raw = str(profile.get("timezone") or "").strip()
-    return raw or "UTC"
+def _resolve_zone(tz_name: str | None) -> ZoneInfo:
+    cleaned = (tz_name or "").strip() or "UTC"
+    try:
+        return ZoneInfo(cleaned)
+    except Exception:
+        return ZoneInfo("UTC")
 
 
-def _streak_entry_for_user(user_id: str) -> dict[str, Any]:
-    rows = fetch_streak_leaderboard(user_id, limit=1)
+def _parse_completed_at(value: Any) -> datetime | None:
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    if raw.endswith("Z"):
+        raw = f"{raw[:-1]}+00:00"
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _local_day_from_completed_at(value: Any, tz: ZoneInfo) -> date | None:
+    moment = _parse_completed_at(value)
+    if moment is None:
+        return None
+    return moment.astimezone(tz).date()
+
+
+def _local_now(tz: ZoneInfo) -> datetime:
+    return datetime.now(timezone.utc).astimezone(tz)
+
+
+def workout_days_from_rows(
+    rows: list[dict[str, Any]],
+    tz: ZoneInfo,
+) -> set[date]:
+    days: set[date] = set()
     for row in rows:
-        if str(row.get("user_id") or "") == user_id:
-            return row
-    return {
-        "current_streak_days": 0,
-        "longest_streak_days": 0,
-        "total_workouts": 0,
-    }
-
-
-def _workout_days_in_timezone(user_id: str, timezone_name: str) -> Set[date]:
-    supa = get_supabase()
-    result = (
-        supa.table("completed_workouts")
-        .select("completed_at")
-        .eq("user_id", user_id)
-        .not_.is_("completed_at", "null")
-        .order("completed_at", desc=False)
-        .limit(2000)
-        .execute()
-    )
-    days: Set[date] = set()
-    for row in result.data or []:
-        if not isinstance(row, dict):
-            continue
-        moment_raw = row.get("completed_at")
-        if not moment_raw:
-            continue
-        moment = datetime.fromisoformat(str(moment_raw).replace("Z", "+00:00"))
-        if moment.tzinfo is None:
-            moment = moment.replace(tzinfo=timezone.utc)
-        days.add(local_calendar_date(moment=moment, timezone_name=timezone_name))
+        local_day = _local_day_from_completed_at(row.get("completed_at"), tz)
+        if local_day is not None:
+            days.add(local_day)
     return days
 
 
-def compute_active_streak_days(workout_days: Set[date], today: date) -> List[date]:
-    """Consecutive workout days ending today or yesterday (matches streak_leaderboard)."""
+def streak_stats(workout_days: set[date], today: date) -> dict[str, int]:
     if not workout_days:
-        return []
-    last_day = max(workout_days)
-    if last_day < today - timedelta(days=1):
-        return []
-    chain: List[date] = []
-    cursor = last_day
-    while cursor in workout_days:
-        chain.append(cursor)
-        cursor -= timedelta(days=1)
-    return list(reversed(chain))
+        return {"current_days": 0, "longest_days": 0}
+
+    sorted_days = sorted(workout_days)
+    longest = 1
+    run = 1
+    for index in range(1, len(sorted_days)):
+        if (sorted_days[index] - sorted_days[index - 1]).days == 1:
+            run += 1
+        else:
+            longest = max(longest, run)
+            run = 1
+    longest = max(longest, run)
+
+    current = 0
+    if sorted_days[-1] >= today - timedelta(days=1):
+        cursor = sorted_days[-1]
+        while cursor in workout_days:
+            current += 1
+            cursor = cursor - timedelta(days=1)
+
+    return {"current_days": current, "longest_days": longest}
 
 
-def dates_for_target_streak(end_day: date, target_days: int) -> List[date]:
+def missing_days_for_target_streak(
+    workout_days: set[date],
+    *,
+    target_days: int,
+    anchor_day: date,
+) -> list[date]:
     if target_days <= 0:
         return []
-    return [end_day - timedelta(days=offset) for offset in range(target_days - 1, -1, -1)]
+    required = {
+        anchor_day - timedelta(days=offset) for offset in range(target_days)
+    }
+    missing = sorted(day for day in required if day not in workout_days)
+    return missing
 
 
-def _completed_at_for_local_day(day: date, timezone_name: str) -> str:
-    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-
-    raw = (timezone_name or "").strip() or "UTC"
-    try:
-        tz = ZoneInfo(raw)
-    except (ZoneInfoNotFoundError, KeyError):
-        tz = ZoneInfo("UTC")
-    local_noon = datetime(day.year, day.month, day.day, 12, 0, 0, tzinfo=tz)
+def _completed_at_for_local_day(day: date, tz: ZoneInfo) -> str:
+    local_noon = datetime.combine(day, time(hour=12, minute=0), tzinfo=tz)
     return local_noon.astimezone(timezone.utc).isoformat()
 
 
-def _list_admin_streak_rows(user_id: str) -> List[dict[str, Any]]:
+def _load_profile_row(user_id: str) -> dict[str, Any]:
     supa = get_supabase()
     result = (
-        supa.table("completed_workouts")
-        .select("id, completed_at, notes")
-        .eq("user_id", user_id)
-        .ilike("notes", f"%{ADMIN_STREAK_NOTE}%")
-        .order("completed_at", desc=True)
-        .limit(500)
-        .execute()
-    )
-    return [row for row in (result.data or []) if isinstance(row, dict)]
-
-
-def get_streak_overview(user_id: str) -> Dict[str, Any]:
-    supa = get_supabase()
-    profile_result = (
         supa.table("profiles")
         .select("id, username, full_name, timezone")
         .eq("id", user_id)
         .limit(1)
         .execute()
     )
-    profile_rows = profile_result.data or []
-    if not profile_rows:
-        raise AdminStreakError("user_not_found")
-    profile = profile_rows[0]
-    timezone_name = _resolve_timezone_name(profile)
-    today = local_calendar_date(timezone_name=timezone_name)
-    workout_days = _workout_days_in_timezone(user_id, timezone_name)
-    streak_entry = _streak_entry_for_user(user_id)
-    admin_rows = _list_admin_streak_rows(user_id)
+    if not result.data:
+        raise ProfileNotFoundError(user_id)
+    return result.data[0]
+
+
+def _load_completed_workout_rows(user_id: str) -> list[dict[str, Any]]:
+    supa = get_supabase()
+    result = (
+        supa.table("completed_workouts")
+        .select("id, completed_at, title, notes, tags")
+        .eq("user_id", user_id)
+        .order("completed_at", desc=False)
+        .limit(1000)
+        .execute()
+    )
+    return result.data or []
+
+
+def get_streak_overview(user_id: str) -> dict[str, Any]:
+    profile = _load_profile_row(user_id)
+    tz = _resolve_zone(profile.get("timezone") or get_profile_timezone(user_id))
+    rows = _load_completed_workout_rows(user_id)
+    workout_days = workout_days_from_rows(rows, tz)
+    today = _local_now(tz).date()
+    streak = streak_stats(workout_days, today)
+    suggested_target = max(streak["longest_days"], streak["current_days"], 1)
 
     return {
         "user_id": user_id,
-        "username": profile.get("username"),
-        "full_name": profile.get("full_name"),
-        "timezone": timezone_name,
-        "local_today": today.isoformat(),
-        "current_streak_days": int(streak_entry.get("current_streak_days") or 0),
-        "longest_streak_days": int(streak_entry.get("longest_streak_days") or 0),
-        "total_workouts": int(streak_entry.get("total_workouts") or 0),
-        "admin_adjustment_count": len(admin_rows),
-        "active_streak_days": [day.isoformat() for day in compute_active_streak_days(workout_days, today)],
+        "timezone": str(tz.key),
+        "today_local": today.isoformat(),
+        "streak": streak,
+        "workout_day_count": len(workout_days),
+        "suggested_target_days": suggested_target,
+        "recent_workout_days": sorted(workout_days)[-14:],
     }
 
 
-def adjust_streak(
-    user_id: str,
-    *,
-    target_current_days: int,
-    reason: Optional[str] = None,
-) -> Dict[str, Any]:
-    if target_current_days < 0 or target_current_days > MAX_TARGET_STREAK_DAYS:
+def preview_streak_restore(user_id: str, *, target_days: int) -> dict[str, Any]:
+    if target_days < 1 or target_days > 365:
         raise AdminStreakError(
-            "invalid_target",
-            f"target_current_days must be between 0 and {MAX_TARGET_STREAK_DAYS}",
+            "invalid_target_days",
+            "target_days must be between 1 and 365.",
         )
 
-    overview_before = get_streak_overview(user_id)
-    current = int(overview_before["current_streak_days"])
-    timezone_name = str(overview_before["timezone"])
-    today = date.fromisoformat(str(overview_before["local_today"]))
-    workout_days = _workout_days_in_timezone(user_id, timezone_name)
+    profile = _load_profile_row(user_id)
+    tz = _resolve_zone(profile.get("timezone") or get_profile_timezone(user_id))
+    rows = _load_completed_workout_rows(user_id)
+    workout_days = workout_days_from_rows(rows, tz)
+    today = _local_now(tz).date()
+    before = streak_stats(workout_days, today)
+    missing_days = missing_days_for_target_streak(
+        workout_days,
+        target_days=target_days,
+        anchor_day=today,
+    )
+    after_days = set(workout_days)
+    after_days.update(missing_days)
+    after = streak_stats(after_days, today)
 
-    if target_current_days == current:
+    return {
+        "user_id": user_id,
+        "timezone": str(tz.key),
+        "target_days": target_days,
+        "before": before,
+        "after": after,
+        "days_to_backfill": [day.isoformat() for day in missing_days],
+        "backfill_count": len(missing_days),
+    }
+
+
+def restore_streak(
+    user_id: str,
+    *,
+    target_days: int,
+    note: str | None = None,
+) -> dict[str, Any]:
+    preview = preview_streak_restore(user_id, target_days=target_days)
+    missing_iso = preview.get("days_to_backfill") or []
+    if not missing_iso:
         return {
-            **overview_before,
-            "previous_current_streak_days": current,
-            "adjusted_dates": [],
-            "removed_workout_ids": [],
-            "changed": False,
+            **preview,
+            "restored": False,
+            "message": "No backfill needed — streak already meets that target.",
+            "created_workout_ids": [],
         }
 
-    note = ADMIN_STREAK_NOTE if not reason else f"{ADMIN_STREAK_NOTE}: {reason.strip()}"
-    inserted_dates: List[str] = []
-    removed_ids: List[str] = []
+    profile = _load_profile_row(user_id)
+    tz = _resolve_zone(profile.get("timezone") or get_profile_timezone(user_id))
+    admin_note = (note or "").strip()
+    notes = ADMIN_STREAK_TAG
+    if admin_note:
+        notes = f"{ADMIN_STREAK_TAG}: {admin_note}"
 
-    if target_current_days > current:
-        active = compute_active_streak_days(workout_days, today)
-        end_day = active[-1] if active else today
-        required = set(dates_for_target_streak(end_day, target_current_days))
-        missing = sorted(required - workout_days)
-        for day in missing:
-            create_completed_workout(
-                user_id,
-                title=ADMIN_STREAK_TITLE,
-                exercises=[],
-                notes=note,
-                completed_at=_completed_at_for_local_day(day, timezone_name),
-            )
-            inserted_dates.append(day.isoformat())
-            workout_days.add(day)
-    else:
-        active = compute_active_streak_days(workout_days, today)
-        if target_current_days == 0:
-            drop_days = set(active)
-        else:
-            keep_days = set(active[-target_current_days:])
-            drop_days = {day for day in active if day not in keep_days}
+    created_ids: list[str] = []
+    for day_str in missing_iso:
+        day = date.fromisoformat(day_str)
+        completed_at = _completed_at_for_local_day(day, tz)
+        row = create_completed_workout(
+            user_id,
+            title=ADMIN_STREAK_TITLE,
+            description="Backfilled by FitFo admin to restore a workout streak.",
+            summary="Admin streak restore",
+            exercises=[],
+            workout_plan={"workout_type": "admin_streak_restore"},
+            notes=notes,
+            tags=[ADMIN_STREAK_TAG],
+            started_at=completed_at,
+            completed_at=completed_at,
+        )
+        workout_id = str(row.get("id") or "").strip()
+        if workout_id:
+            created_ids.append(workout_id)
 
-        if not drop_days:
-            raise AdminStreakError(
-                "cannot_reduce",
-                "No admin streak adjustments to remove for this target.",
-            )
+    after_preview = preview_streak_restore(user_id, target_days=target_days)
+    _LOG.info(
+        "admin streak restore user=%s target_days=%s backfilled=%s",
+        user_id,
+        target_days,
+        len(created_ids),
+    )
 
-        admin_rows = _list_admin_streak_rows(user_id)
-        for row in admin_rows:
-            if len(drop_days) <= 0:
-                break
-            completed_raw = row.get("completed_at")
-            if not completed_raw:
-                continue
-            moment = datetime.fromisoformat(str(completed_raw).replace("Z", "+00:00"))
-            if moment.tzinfo is None:
-                moment = moment.replace(tzinfo=timezone.utc)
-            row_day = local_calendar_date(moment=moment, timezone_name=timezone_name)
-            if row_day not in drop_days:
-                continue
-            workout_id = str(row.get("id") or "")
-            if not workout_id:
-                continue
-            get_supabase().table("completed_workouts").delete().eq("id", workout_id).execute()
-            removed_ids.append(workout_id)
-            drop_days.discard(row_day)
-
-        if removed_ids == []:
-            raise AdminStreakError(
-                "cannot_reduce",
-                "Cannot lower streak: missing days are real workouts, not admin adjustments.",
-            )
-
-    overview_after = get_streak_overview(user_id)
     return {
-        **overview_after,
-        "previous_current_streak_days": current,
-        "adjusted_dates": inserted_dates,
-        "removed_workout_ids": removed_ids,
-        "changed": True,
+        **after_preview,
+        "restored": True,
+        "message": (
+            f"Restored streak to {after_preview['after']['current_days']} days "
+            f"by backfilling {len(created_ids)} day"
+            f"{'' if len(created_ids) == 1 else 's'}."
+        ),
+        "created_workout_ids": created_ids,
     }

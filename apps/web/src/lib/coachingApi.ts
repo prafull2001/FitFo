@@ -335,6 +335,11 @@ export interface CoachStorefront {
    */
   launch_at?: string | null;
   /**
+   * One-time deposit charged today on card-reserve (cents). 0 / absent = $0
+   * today setup mode. Jesse uses 100 ($1).
+   */
+  presale_deposit_cents?: number | null;
+  /**
    * Self-serve 2-on-1 / community config (JSON snapshot the coach built in their
    * dashboard). Null/absent for solo storefronts. Presentational only.
    */
@@ -344,6 +349,12 @@ export interface CoachStorefront {
    * own photo, even when the page mirrors another coach's community.
    */
   share_photo_url?: string | null;
+  /** Real reserved / waitlist count (server). */
+  presale_in_count?: number;
+  /** Marketing "in" — rounded to 50 / 100 so scarcity ticks slowly. */
+  presale_display_in?: number;
+  /** Soft fill target (50 → 100 → +100). */
+  presale_spot_cap?: number;
 }
 
 /** One coach shown in a storefront duo/community (render-time snapshot). */
@@ -510,6 +521,35 @@ export type TwoOnOnePresaleStats = {
   full: boolean;
 };
 
+export type PresaleSpotStats = {
+  count: number;
+  cap: number;
+  full: boolean;
+};
+
+/** Live signup counter for a coach presale page (e.g. 56 / 100). */
+export async function fetchPresaleStats(handle: string): Promise<PresaleSpotStats> {
+  const encoded = encodeURIComponent(handle);
+  const urls =
+    typeof window !== "undefined"
+      ? [
+          `/api/coaching/presale/stats/${encoded}`,
+          `${COACHING_API_BASE}/presale/stats/${encoded}`,
+        ]
+      : [`${COACHING_API_BASE}/presale/stats/${encoded}`];
+
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) continue;
+      return (await res.json()) as PresaleSpotStats;
+    } catch {
+      /* try next URL */
+    }
+  }
+  throw new CoachingApiError(502, "stats_failed");
+}
+
 /** Live signup count for the 2:1 presale (e.g. 391 people in). */
 export async function fetch2on1PresaleStats(): Promise<TwoOnOnePresaleStats> {
   const urls =
@@ -661,7 +701,14 @@ export async function startCheckout(
  */
 export async function startCoachingCheckout(
   handle: string,
-  opts?: { email?: string; fitfoUsername?: string; referralCode?: string },
+  opts?: {
+    email?: string;
+    phone?: string;
+    name?: string;
+    fitfoUsername?: string;
+    referralCode?: string;
+    audienceQuiz?: Partial<Record<string, string>>;
+  },
 ): Promise<{ session_id: string; client_secret: string; publishable_key: string }> {
   return request<{ session_id: string; client_secret: string; publishable_key: string }>(
     "/checkout/coaching",
@@ -670,8 +717,11 @@ export async function startCoachingCheckout(
       body: {
         handle,
         email: opts?.email,
+        phone: opts?.phone,
+        name: opts?.name,
         fitfo_username: opts?.fitfoUsername,
         referral_code: opts?.referralCode,
+        audience_quiz: opts?.audienceQuiz,
       },
     },
   );
@@ -1100,10 +1150,15 @@ export interface CreatorBrainSection {
 export interface CreatorBrain {
   status: "idle" | "running" | "active" | "completed" | "failed";
   sync_enabled?: boolean;
+  /** Videos processed per Connect / Learn-more click (default 10). */
+  batch_size?: number;
+  /** True when the brain is active and another batch can be started. */
+  can_learn_more?: boolean;
   source_handle?: string | null;
   source_stats?: {
     stage?: string;
     sync_mode?: "initial" | "incremental";
+    batch_size?: number;
     videos_found?: number;
     new_items?: number;
     total_ingested?: number;
@@ -1138,7 +1193,7 @@ export function getCreatorBrain(): Promise<CreatorBrainState> {
   return request<CreatorBrainState>("/creator-brain", { auth: "coach" });
 }
 
-/** One click: enable TikTok sync for the coach's Creator Brain. */
+/** Start a 10-video learning batch (first Connect or Learn 10 more). */
 export function buildCreatorBrain(tiktokHandle?: string): Promise<CreatorBrainState> {
   return request<CreatorBrainState>("/creator-brain/build", {
     method: "POST",
@@ -1965,14 +2020,19 @@ export function importLinkInBio(url: string): Promise<LinkInBioResult> {
   });
 }
 
-/** Sign a coach in with email + password; stores the session token. */
+/** Sign a coach in with email or username + password; stores the session token. */
 export async function coachLogin(
-  email: string,
+  emailOrUsername: string,
   password: string,
 ): Promise<CoachProfile> {
+  const identifier = emailOrUsername.trim();
+  const body =
+    identifier.includes("@")
+      ? { email: identifier, password }
+      : { username: identifier.replace(/^@+/, ""), password };
   const res = await request<{ token: string; coach: CoachProfile }>("/coach-login", {
     method: "POST",
-    body: { email, password },
+    body,
   });
   await persistCoachSession(res.token);
   return res.coach;
@@ -2081,6 +2141,7 @@ export interface CohortLead {
   last_inbound_intent?: string | null;
   launch_paid_at?: string | null;
   card_saved_at?: string | null;
+  stripe_customer_id?: string | null;
   launch_subscription_id?: string | null;
   launch_opened_at?: string | null;
   ios_clicked_at?: string | null;
@@ -3075,6 +3136,8 @@ export interface ClientNutritionPlan {
   status: ClientNutritionStatus;
   constraints: Record<string, unknown>;
   enrichment_status?: NutritionEnrichmentStatus;
+  /** True while a background meal-recipe prefetch is running. */
+  meal_plan_generating?: boolean;
 }
 
 export interface ClientNutritionPlanPatch {
@@ -3528,7 +3591,10 @@ export function regeneratePlanReview(
   overrides?: Record<string, unknown>,
 ): Promise<PlanReviewDetail> {
   return request<PlanReviewDetail>(`/me/plan-reviews/${encodeURIComponent(jobId)}/regenerate`, {
-    auth: "coach", method: "POST", body: { overrides }, timeoutMs: AI_REQUEST_TIMEOUT_MS,
+    auth: "coach",
+    method: "POST",
+    body: overrides ? { overrides } : {},
+    timeoutMs: AI_REQUEST_TIMEOUT_MS,
   });
 }
 

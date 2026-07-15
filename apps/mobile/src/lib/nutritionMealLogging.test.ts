@@ -179,7 +179,7 @@ describe("nutrition meal logging helpers", () => {
     expect(payload.notes).toContain("Oikos yogurt (2 cups)");
   });
 
-  it("emits one log row per food item for multi-item meals", () => {
+  it("emits one aggregated log row for multi-item meals", () => {
     const meal = buildParsedMealFromAiResult(
       {
         meal_name: "Lunch",
@@ -211,17 +211,20 @@ describe("nutrition meal logging helpers", () => {
     );
     meal.mealType = "lunch";
     const rows = toNutritionLogInputs(meal, { date: "2026-07-10" });
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       meal_name: "Lunch",
       meal_type: "lunch",
-      food_name: "Chicken",
-      calories: 250,
+      food_name: "Chicken, Rice",
+      portion_label: "2 items",
+      calories: 380,
+      protein_g: 48,
+      carbs_g: 28,
+      fat_g: 5,
       date: "2026-07-10",
     });
-    expect(rows[1].food_name).toBe("Rice");
-    expect(rows[1].food_id).toBeUndefined();
-    expect(rows.reduce((sum, row) => sum + (row.calories ?? 0), 0)).toBe(380);
+    expect(rows[0].notes).toContain("Chicken (150 g)");
+    expect(rows[0].notes).toContain("Rice (100 g)");
   });
 
   it("preserves food_id when rebuilding from a log entry", () => {
@@ -451,7 +454,8 @@ describe("nutrition meal logging helpers", () => {
     expect(rebuilt.items).toHaveLength(2);
     expect(rebuilt.items[0].foodId).toBe("fdc:1");
     expect(rebuilt.totalMacros.calories).toBe(380);
-    expect(toNutritionLogInputs(rebuilt)).toHaveLength(2);
+    expect(toNutritionLogInputs(rebuilt)).toHaveLength(1);
+    expect(toNutritionLogInputs(rebuilt)[0].calories).toBe(380);
   });
 
   it("saves recent meals with updated edited macros", async () => {
@@ -503,7 +507,7 @@ describe("nutrition meal logging helpers", () => {
     expect(macroProgressRatio(50, 0)).toBe(0);
   });
 
-  it("stress: 20-item meal emits 20 log rows with stable meal_type and summed macros", () => {
+  it("stress: 20-item meal emits one aggregated log row with stable meal_type and summed macros", () => {
     const meal = buildParsedMealFromAiResult(
       {
         meal_name: "Stress bowl",
@@ -523,10 +527,11 @@ describe("nutrition meal logging helpers", () => {
     );
     meal.mealType = "dinner";
     const rows = toNutritionLogInputs(meal, { date: "2026-07-11" });
-    expect(rows).toHaveLength(20);
-    expect(rows.every((row) => row.meal_type === "dinner")).toBe(true);
-    expect(rows.every((row) => row.date === "2026-07-11")).toBe(true);
-    expect(rows.reduce((sum, row) => sum + (row.calories ?? 0), 0)).toBe(meal.totalMacros.calories);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].meal_type).toBe("dinner");
+    expect(rows[0].date).toBe("2026-07-11");
+    expect(rows[0].portion_label).toBe("20 items");
+    expect(rows[0].calories).toBe(meal.totalMacros.calories);
   });
 
   it("stress: repeated amount edits stay proportional from original baseline", () => {

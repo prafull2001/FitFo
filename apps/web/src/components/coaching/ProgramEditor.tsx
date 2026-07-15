@@ -832,10 +832,13 @@ export function AiProgramEditBox({
   source,
   applyScope = "all_weeks",
   onApply,
+  variant = "panel",
 }: {
   source: AiEditSource;
   applyScope?: string;
   onApply: (weeks: ProgramWeek[]) => void;
+  /** `dock` = sticky bottom chat composer. */
+  variant?: "panel" | "dock";
 }) {
   const [instruction, setInstruction] = useState("");
   const [loading, setLoading] = useState(false);
@@ -940,6 +943,147 @@ export function AiProgramEditBox({
     setPhotos([]);
   };
 
+  const fileInput = (
+    <input
+      ref={fileInputRef}
+      type="file"
+      accept={IMPORT_ACCEPT}
+      multiple
+      className="hidden"
+      onChange={(e) => {
+        addPhotos(e.target.files);
+        e.target.value = "";
+      }}
+    />
+  );
+
+  const photoChips =
+    photos.length > 0 ? (
+      <div className="flex flex-wrap gap-2">
+        {photos.map((file, i) => (
+          <span
+            key={`${file.name}-${i}`}
+            className="inline-flex items-center gap-1.5 rounded-full border border-border-soft bg-surface-muted px-3 py-1.5 text-[12px] text-text-secondary"
+          >
+            <ImagePlus size={13} className="shrink-0 text-primary-bright" />
+            <span className="max-w-[140px] truncate">{file.name}</span>
+            <button
+              type="button"
+              onClick={() => removePhoto(i)}
+              aria-label={`Remove ${file.name}`}
+              className="text-text-muted hover:text-text-primary"
+            >
+              <X size={13} />
+            </button>
+          </span>
+        ))}
+      </div>
+    ) : null;
+
+  if (variant === "dock") {
+    return (
+      <div className="space-y-3">
+        {preview ? (
+          <div className="max-h-[40vh] space-y-3 overflow-y-auto rounded-2xl border border-border-soft bg-surface p-4">
+            <ProgramDiffPreview preview={preview} />
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" onClick={apply} className={primaryBtn}>
+                <Check size={16} /> Apply changes
+              </button>
+              <button type="button" onClick={() => setPreview(null)} className={ghostBtn}>
+                <RotateCcw size={15} /> Try again
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPreview(null);
+                  setInstruction("");
+                  setPhotos([]);
+                }}
+                className={ghostBtn}
+              >
+                <X size={15} /> Cancel
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {error ? (
+          <div className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+            <span className="shrink-0 text-red-400">!</span>
+            {error}
+          </div>
+        ) : null}
+
+        {photoChips}
+
+        {fileInput}
+
+        <div className="flex items-end gap-2 rounded-2xl border border-border-soft bg-surface p-2 shadow-[0_-8px_30px_rgba(0,0,0,0.35)]">
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={loading || photos.length >= IMPORT_MAX_FILES}
+            className="mb-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border-soft text-text-muted transition hover:text-text-primary disabled:opacity-40"
+            aria-label="Upload photos"
+            title="Upload photos"
+          >
+            <ImagePlus size={16} />
+          </button>
+          <textarea
+            value={instruction}
+            onChange={(e) => setInstruction(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                void runPreview();
+              }
+            }}
+            placeholder={
+              photos.length > 0
+                ? "Optional note for these photos…"
+                : "Ask FitFo to change this program…"
+            }
+            rows={2}
+            className="min-h-[44px] max-h-28 flex-1 resize-none bg-transparent px-2 py-2.5 text-[14px] text-text-primary outline-none placeholder:text-text-muted/60"
+          />
+          {speechSupported ? (
+            <button
+              type="button"
+              onClick={toggleMic}
+              aria-label={listening ? "Stop dictation" : "Dictate"}
+              className={`mb-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition ${
+                listening
+                  ? "border-red-500/40 bg-red-500/15 text-red-300 animate-pulse"
+                  : "border-border-soft text-text-muted hover:text-text-primary"
+              }`}
+            >
+              <Mic size={16} />
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => void runPreview()}
+            disabled={loading || !canPreview}
+            className="mb-0.5 inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-[13px] font-semibold text-black transition hover:bg-primary-bright disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {loading ? (
+              <Loader2 size={15} className="animate-spin" />
+            ) : (
+              <Sparkles size={15} />
+            )}
+            {loading ? "…" : photos.length > 0 ? "Import" : "Send"}
+          </button>
+        </div>
+        {loading ? (
+          <p className="text-center text-[12px] text-text-muted">
+            Working on it — this can take up to a minute.
+          </p>
+        ) : null}
+      </div>
+    );
+  }
+
   return (
     <div className={`${panelCard} space-y-4`}>
       <div className="flex items-center gap-2.5">
@@ -1008,39 +1152,8 @@ export function AiProgramEditBox({
             ) : null}
           </div>
 
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept={IMPORT_ACCEPT}
-            multiple
-            className="hidden"
-            onChange={(e) => {
-              addPhotos(e.target.files);
-              e.target.value = "";
-            }}
-          />
-
-          {photos.length > 0 ? (
-            <div className="flex flex-wrap gap-2">
-              {photos.map((file, i) => (
-                <span
-                  key={`${file.name}-${i}`}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-border-soft bg-surface-muted px-3 py-1.5 text-[12px] text-text-secondary"
-                >
-                  <ImagePlus size={13} className="shrink-0 text-primary-bright" />
-                  <span className="max-w-[140px] truncate">{file.name}</span>
-                  <button
-                    type="button"
-                    onClick={() => removePhoto(i)}
-                    aria-label={`Remove ${file.name}`}
-                    className="text-text-muted hover:text-text-primary"
-                  >
-                    <X size={13} />
-                  </button>
-                </span>
-              ))}
-            </div>
-          ) : null}
+          {fileInput}
+          {photoChips}
 
           {error ? (
             <div className="flex items-center gap-2 rounded-[12px] border border-red-500/30 bg-red-500/10 px-3 py-2.5 text-sm text-red-300">

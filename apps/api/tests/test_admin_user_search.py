@@ -27,6 +27,26 @@ def test_search_tokens_splits_names() -> None:
     assert search.search_tokens("Nathan Encinias") == ["nathan", "encinias"]
 
 
+def test_email_search_keeps_address_intact() -> None:
+    needle = "westnolan01@gmail.com"
+    assert search.search_tokens(needle) == ["westnolan01@gmail.com"]
+    assert search.search_terms(needle) == ["westnolan01@gmail.com", "westnolan01"]
+
+
+def test_email_search_does_not_match_other_gmail_users() -> None:
+    needle = "westnolan01@gmail.com"
+    tokens = search.search_tokens(needle)
+    other = {"email": "segundozen88@gmail.com", "username": "hshsjaja"}
+    target = {"email": "westnolan01@gmail.com", "username": "nwest_01"}
+    assert search.profile_matches_search(other, needle=needle, tokens=tokens) is False
+    assert search.profile_matches_search(target, needle=needle, tokens=tokens) is True
+
+
+def test_instagram_handle_still_strips_at() -> None:
+    assert search.search_tokens("@nwest_01") == ["nwest_01"]
+    assert "gmail.com" not in search.search_terms("someone@yahoo.com")
+
+
 def test_profile_matches_any_token() -> None:
     profile = {"full_name": "Nate Encinias", "username": "naenae_nate"}
     assert search.profile_matches_search(

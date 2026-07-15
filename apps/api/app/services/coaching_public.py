@@ -770,10 +770,106 @@ def public_member_count(coach_id: str) -> int:
     return client_count + lead_count
 
 
+# Solo / coach storefront presale scarcity — start at 50, then 100, then +100.
+# Displayed "in" rounds to those buckets so the meter only ticks in big steps.
+PRESALE_SPOT_FLOOR = 50
+PRESALE_SPOT_MID = 100
+PRESALE_SPOT_STEP = 100
+
+
+def public_presale_in_count(coach_id: str) -> int:
+    """People reserved / on the waitlist for storefront scarcity (deduped by phone)."""
+    try:
+        leads = fetch_community_presale_leads(coach_id)
+    except Exception:
+        return 0
+    return len(leads)
+
+
+def marketing_presale_in_display(count: int) -> int:
+    """Round the public 'in' number to the closest 50 / 100 bucket.
+
+    Under 75 → 50; otherwise nearest 100. Zero stays zero so empty pages
+    don't claim "50 in".
+    """
+    if count <= 0:
+        return 0
+    if count < 75:
+        return PRESALE_SPOT_FLOOR
+    return max(PRESALE_SPOT_MID, int(round(count / float(PRESALE_SPOT_STEP)) * PRESALE_SPOT_STEP))
+
+
+def effective_presale_spot_cap(count: int) -> int:
+    """Soft fill target — always one wave ahead of the marketing 'in' bucket.
+
+    Empty → 50. Claiming ~50 in → filling 100. Claiming ~100+ → next +100.
+    """
+    shown = marketing_presale_in_display(count)
+    if shown <= 0:
+        return PRESALE_SPOT_FLOOR
+    if shown <= PRESALE_SPOT_FLOOR:
+        return PRESALE_SPOT_MID
+    return shown + PRESALE_SPOT_STEP
+
+
+def public_presale_scarcity(coach_id: str) -> Dict[str, int]:
+    """Storefront scarcity payload: real count, marketing 'in', soft spot cap."""
+    count = public_presale_in_count(coach_id)
+    return {
+        "presale_in_count": count,
+        "presale_display_in": marketing_presale_in_display(count),
+        "presale_spot_cap": effective_presale_spot_cap(count),
+    }
+
+
+def get_presale_stats(handle: str) -> Optional[Dict[str, Any]]:
+    """Lightweight public counter for a coach presale page (e.g. 56 / 100)."""
+    explicit = (handle or "").strip().lower()
+    if not explicit or not _HANDLE_RE.match(explicit):
+        return None
+
+    supa = get_coaching_supabase()
+    try:
+        coach = _first_row(
+            supa.table("coaching_coaches")
+            .select("id, presale_enabled")
+            .eq("handle", explicit)
+            .eq("active", True)
+            .limit(1)
+            .execute()
+        )
+    except Exception:
+        coach = _first_row(
+            supa.table("coaching_coaches")
+            .select("id")
+            .eq("handle", explicit)
+            .eq("active", True)
+            .limit(1)
+            .execute()
+        )
+    if coach is None or not coach.get("presale_enabled"):
+        return None
+
+    scarcity = public_presale_scarcity(coach["id"])
+    count = scarcity["presale_in_count"]
+    cap = scarcity["presale_spot_cap"]
+    return {
+        "count": count,
+        "cap": cap,
+        "full": count >= cap,
+    }
+
+
 _PRESALE_LEAD_SELECT_BASE = (
     "id, name, phone, email, source, notified_at, email_notified_at, created_at"
 )
 _PRESALE_LEAD_SELECT_WITH_QUIZ = f"{_PRESALE_LEAD_SELECT_BASE}, audience_quiz"
+_PRESALE_LEAD_SELECT_WITH_CARD = (
+    f"{_PRESALE_LEAD_SELECT_WITH_QUIZ}, card_saved_at, stripe_customer_id"
+)
+_PRESALE_LEAD_SELECT_CARD_NO_QUIZ = (
+    f"{_PRESALE_LEAD_SELECT_BASE}, card_saved_at, stripe_customer_id"
+)
 
 
 def fetch_community_presale_leads(coach_id: str) -> list:
@@ -785,7 +881,12 @@ def fetch_community_presale_leads(coach_id: str) -> list:
     if not ids:
         return []
     rows: list = []
-    for cols in (_PRESALE_LEAD_SELECT_WITH_QUIZ, _PRESALE_LEAD_SELECT_BASE):
+    for cols in (
+        _PRESALE_LEAD_SELECT_WITH_CARD,
+        _PRESALE_LEAD_SELECT_CARD_NO_QUIZ,
+        _PRESALE_LEAD_SELECT_WITH_QUIZ,
+        _PRESALE_LEAD_SELECT_BASE,
+    ):
         try:
             rows = (
                 supa.table("coaching_presale_leads")
@@ -969,6 +1070,23 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
             pass
         coaching_duo = own_duo
 
+    try:
+        scarcity = (
+            public_presale_scarcity(coach_id)
+            if coach.get("presale_enabled")
+            else {
+                "presale_in_count": 0,
+                "presale_display_in": 0,
+                "presale_spot_cap": PRESALE_SPOT_FLOOR,
+            }
+        )
+    except Exception:
+        scarcity = {
+            "presale_in_count": 0,
+            "presale_display_in": 0,
+            "presale_spot_cap": PRESALE_SPOT_FLOOR,
+        }
+
     return _finalize_storefront_for_route(
         {
             "coach_id": coach_id,
@@ -982,8 +1100,12 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
             "coaching_currency": coaching_currency,
             "presale_enabled": bool(coach.get("presale_enabled")),
             "launch_at": coach.get("launch_at"),
+            "presale_deposit_cents": stripe_billing.presale_deposit_cents_for_handle(
+                coach.get("handle")
+            ),
             "coaching_duo": coaching_duo,
             "share_photo_url": public_profile.get("profile_photo_url"),
+            **scarcity,
         },
         coach_id=coach_id,
         handle=explicit,
@@ -1682,6 +1804,103 @@ def _maybe_send_2on1_presale_confirmation_email(
     except Exception:
         _LOG.warning("2on1 email: could not stamp email_confirmation_sent_at", exc_info=True)
     return True
+
+
+def fulfill_solo_presale_card_saved(session: Mapping[str, Any]) -> None:
+    """Upsert the waitlist lead after card-reserve Checkout completes.
+
+    Signup = card on file + launch subscription. Phone/name come from Checkout
+    metadata (set when starting reserve checkout). Upserts on (coach_id, phone).
+
+    If ``card_saved_at`` / ``stripe_customer_id`` columns are missing (migration
+    142 not applied), still upsert email/name so roster enrichment can mark
+    Card down from the reserved entitlement.
+    """
+    import json
+
+    metadata = session.get("metadata") or {}
+    if str(metadata.get("reserve")) != "true":
+        return
+    if str(metadata.get("2on1_presale")) == "true":
+        return
+
+    coach_id = (metadata.get("coach_id") or "").strip()
+    phone = (metadata.get("phone") or "").strip()
+    if not coach_id or len(phone) < 7:
+        _LOG.warning(
+            "solo presale card stamp missing coach/phone session=%s",
+            session.get("id"),
+        )
+        return
+
+    email = (
+        (session.get("customer_details") or {}).get("email")
+        or session.get("customer_email")
+        or metadata.get("buyer_email")
+    )
+    cleaned_email = str(email).strip().lower() if email else None
+    name = (metadata.get("name") or "").strip() or None
+    source = (metadata.get("source") or "").strip() or "storefront_reserve"
+    customer_id = stripe_billing.normalize_stripe_customer_id(session.get("customer"))
+    now = datetime.now(timezone.utc).isoformat()
+    payload: Dict[str, Any] = {
+        "coach_id": coach_id,
+        "phone": phone,
+        "name": name,
+        "email": cleaned_email,
+        "source": source,
+        "card_saved_at": now,
+    }
+    if customer_id:
+        payload["stripe_customer_id"] = customer_id
+    quiz_raw = metadata.get("audience_quiz")
+    if quiz_raw:
+        try:
+            quiz = _normalize_presale_audience_quiz(
+                json.loads(quiz_raw) if isinstance(quiz_raw, str) else quiz_raw
+            )
+            if quiz:
+                payload["audience_quiz"] = quiz
+        except Exception:
+            pass
+
+    supa = get_coaching_supabase()
+    try:
+        supa.table("coaching_presale_leads").upsert(
+            payload, on_conflict="coach_id,phone"
+        ).execute()
+        return
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning(
+            "solo presale card stamp full upsert failed coach=%s phone=%s: %s",
+            coach_id,
+            phone,
+            exc,
+        )
+
+    # Migration 142 may not be applied — drop card columns and still save the
+    # lead identity so email-based Card-down enrichment can work.
+    fallback = {
+        k: v
+        for k, v in payload.items()
+        if k not in {"card_saved_at", "stripe_customer_id"}
+    }
+    try:
+        supa.table("coaching_presale_leads").upsert(
+            fallback, on_conflict="coach_id,phone"
+        ).execute()
+        _LOG.error(
+            "solo presale card stamp wrote lead without card_saved_at — "
+            "run sql/142_coaching_presale_card_saved.sql coach=%s",
+            coach_id,
+        )
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info(
+            "solo presale card stamp skipped coach=%s phone=%s: %s",
+            coach_id,
+            phone,
+            exc,
+        )
 
 
 def fulfill_2on1_presale_card_saved(session: Mapping[str, Any]) -> None:

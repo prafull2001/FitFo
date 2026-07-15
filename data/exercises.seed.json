@@ -53,7 +53,17 @@
       "equipment": ["dumbbell", "bench"],
       "primary_muscles": ["upper chest", "front delts"],
       "secondary_muscles": ["triceps"],
-      "aliases": ["incline dumbbell bench", "incline db press", "incline db bench press", "incline dumbbell chest press"],
+      "aliases": [
+        "incline dumbbell bench",
+        "incline db press",
+        "incline db bench press",
+        "incline dumbbell chest press",
+        "low incline db press",
+        "low-incline db press",
+        "low incline dumbbell press",
+        "high incline db press",
+        "high-incline db press"
+      ],
       "video_key": null,
       "fallback_ids": ["dumbbell_incline_bench_press", "barbell_incline_bench_press", "incline_bb_press"]
     },

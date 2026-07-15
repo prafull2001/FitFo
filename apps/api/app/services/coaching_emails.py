@@ -669,6 +669,7 @@ def send_reservation_confirmation(
     amount_cents: int,
     currency: str,
     launch_at: Optional[str],
+    deposit_cents: Optional[int] = None,
 ) -> None:
     """Email a presale reservation confirmation: card saved, charged at launch.
 
@@ -689,6 +690,19 @@ def send_reservation_confirmation(
     charge_line = (
         f"on <strong>{_html.escape(when)}</strong>" if when else "when coaching opens"
     )
+    deposit = int(deposit_cents or 0)
+    if deposit > 0:
+        deposit_label = _html.escape(_money(deposit, currency))
+        charge_html = _fitfo_body_html(
+            f"We charged a <strong style=\"color:{_BRAND_TEXT};\">{deposit_label}</strong> "
+            f"reservation deposit today. We'll bill <strong style=\"color:{_BRAND_TEXT};\">{amount}</strong> "
+            f"{charge_line}, and your coaching unlocks the moment that payment goes through. No action needed."
+        )
+    else:
+        charge_html = _fitfo_body_html(
+            f"You won't be charged today. We'll bill <strong style=\"color:{_BRAND_TEXT};\">{amount}</strong> "
+            f"{charge_line}, and your coaching unlocks the moment that payment goes through. No action needed."
+        )
 
     html = _fitfo_email_shell(
         eyebrow="Spot reserved",
@@ -698,10 +712,7 @@ def send_reservation_confirmation(
                 f"Your spot in {coach_esc}'s coaching group is reserved. Next steps coming "
                 "soon — your FitFo account and onboarding instructions will be sent before launch."
             )
-            + _fitfo_body_html(
-                f"You won't be charged today. We'll bill <strong style=\"color:{_BRAND_TEXT};\">{amount}</strong> "
-                f"{charge_line}, and your coaching unlocks the moment that payment goes through. No action needed."
-            )
+            + charge_html
             + _fitfo_body_html(
                 "Need to cancel? You can cancel anytime before launch by emailing "
                 f'<a href="mailto:support@fitfo.app" style="color:{_BRAND_ORANGE_BRIGHT};text-decoration:none;">support@fitfo.app</a>.'
@@ -1062,6 +1073,79 @@ def send_coach_presale_launch_blast(
         return True
     except Exception as exc:  # noqa: BLE001
         _LOG.warning("coach presale launch email failed (%s): %s", buyer_email, exc)
+        return False
+
+
+def send_coach_presale_reserve_retry(
+    *,
+    buyer_email: str,
+    coach_label: str,
+    reserve_url: str,
+    name: Optional[str] = None,
+) -> bool:
+    """Email a waitlist lead whose card reserve never landed — ask them to save again."""
+    if not buyer_email or "@" not in buyer_email:
+        return False
+    if not email_send.email_configured():
+        _LOG.info("presale reserve-retry email skipped: RESEND_API_KEY not configured")
+        return False
+
+    coach = (coach_label or "your coach").strip() or "your coach"
+    coach_esc = _html.escape(coach)
+    first = (name or "").strip().split(" ")[0] if name else ""
+    greeting = f"Hey {_html.escape(first)}," if first else "Hey,"
+    url = (reserve_url or "").strip() or _BRAND_SITE
+    url_esc = _html.escape(url)
+
+    html = _fitfo_email_shell(
+        eyebrow="Quick fix needed",
+        title="Your spot didn't save.",
+        body_html=(
+            _fitfo_body_paragraph(greeting)
+            + _fitfo_body_paragraph(
+                f"This is Jesse via FitFo — sorry about this. Your spot with {coach_esc} "
+                "didn't fully save on our side, so you're not locked in for launch yet."
+            )
+            + _fitfo_body_paragraph(
+                "Tap below to save your card now ($1 today). You'll be charged the "
+                "founding rate when coaching opens — no extra steps."
+            )
+            + _fitfo_body_html(
+                f'Link: <a href="{url_esc}" style="color:{_BRAND_ORANGE_BRIGHT};'
+                f'text-decoration:none;">{url_esc}</a>'
+            )
+        ),
+        cta_href=url,
+        cta_label="Save my spot",
+        footer=f"FitFo · Coaching with {coach}",
+    )
+
+    text = "\n".join(
+        [
+            greeting.replace(",", "").strip() + ",",
+            "",
+            f"This is Jesse via FitFo — sorry about this. Your spot with {coach} didn't fully save.",
+            "",
+            f"Save it now ($1 today): {url}",
+            "",
+            "You'll be charged the founding rate when coaching opens.",
+            "",
+            "— Jesse / FitFo",
+        ]
+    )
+
+    try:
+        email_send.send_email(
+            to=buyer_email.strip().lower(),
+            subject=f"Quick fix — your spot with {coach} didn't save",
+            html=html,
+            text=text,
+            reply_to="support@fitfo.app",
+        )
+        _LOG.info("presale reserve-retry email sent to %s", buyer_email)
+        return True
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning("presale reserve-retry email failed (%s): %s", buyer_email, exc)
         return False
 
 

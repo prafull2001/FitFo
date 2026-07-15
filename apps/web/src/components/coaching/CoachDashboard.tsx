@@ -23,6 +23,7 @@ import {
   MessageSquare,
   Pencil,
   Search,
+  Trash2,
   UserRound,
   Users,
   Video,
@@ -36,7 +37,7 @@ import { CoachCommunityDuoPanel, type DuoPanelCoach } from "./CoachCommunityDuoP
 import { CoachLoginScreen } from "./CoachLoginScreen";
 import { PersonalWelcomeCard } from "./PersonalWelcomeCard";
 import { findRosterClientMatch, applyWelcomeSentToClients } from "@/lib/coachPersonalWelcome";
-import { inactivityReasonsForClient } from "@/lib/coachClientActivity";
+import { inactivityReasonLabel, inactivityReasonsForClient } from "@/lib/coachClientActivity";
 import {
   buildClientWorkoutActivity,
   resolveClientWorkoutDetail,
@@ -62,6 +63,7 @@ import {
   getCoachToken,
   syncCoachSessionCookie,
   deleteCoachLiveChat,
+  deletePresaleLead,
   fetchCoachLiveChatMutes,
   muteCoachLiveChatParticipant,
   unmuteCoachLiveChatParticipant,
@@ -475,7 +477,7 @@ export function CoachDashboard() {
     } catch (err) {
       setError(
         err instanceof CoachingApiError && err.status === 401
-          ? "Wrong email or password."
+          ? "Wrong email, username, or password."
           : err instanceof Error
             ? err.message
             : "Sign in failed.",
@@ -693,8 +695,13 @@ export function CoachDashboard() {
   const programsAttentionCount =
     (stats?.pending_programs ?? 0) + (stats?.nutrition_plans_needed ?? 0);
 
-  const navItems: { key: View; label: string; icon: typeof Users; count?: number }[] = [
+  type NavItem = { key: View; label: string; icon: typeof Users; count?: number };
+  type NavSection = { id: string; label?: string; items: NavItem[] };
+
+  const homeItems: NavItem[] = [
     { key: "overview", label: "Overview", icon: LayoutDashboard },
+  ];
+  const coachingItems: NavItem[] = [
     { key: "clients", label: "Clients", icon: Users, count: clientCount },
     {
       key: "programs",
@@ -702,14 +709,30 @@ export function CoachDashboard() {
       icon: Dumbbell,
       count: programsAttentionCount,
     },
-    { key: "messages", label: "Messages", icon: MessageSquare, count: stats?.unread_messages ?? 0 },
+    {
+      key: "messages",
+      label: "Messages",
+      icon: MessageSquare,
+      count: stats?.unread_messages ?? 0,
+    },
     { key: "calls", label: "Calls", icon: Video },
+  ];
+  const toolsItems: NavItem[] = [
     ...(creatorBrainEnabled
-      ? [{ key: "brain" as View, label: "Brain", icon: Brain }]
+      ? ([{ key: "brain", label: "Brain", icon: Brain }] satisfies NavItem[])
       : []),
     { key: "referrals", label: "Referrals", icon: TrendingUp },
+  ];
+  const accountItems: NavItem[] = [
     { key: "settings", label: "Profile", icon: UserRound },
   ];
+
+  const navSections: NavSection[] = [
+    { id: "home", items: homeItems },
+    { id: "coaching", label: "Coaching", items: coachingItems },
+    { id: "tools", label: "Tools", items: toolsItems },
+    { id: "account", label: "Account", items: accountItems },
+  ].filter((section) => section.items.length > 0);
 
   const navLabels: Record<View, string> = {
     overview: "Overview",
@@ -722,64 +745,76 @@ export function CoachDashboard() {
     settings: "Profile",
   };
 
-  const Sidebar = (
-    <div className="flex h-full w-64 flex-col border-r border-border-soft bg-surface">
-      <div className="flex items-center justify-between px-5 py-5">
-        <div>
-          <div className="flex items-center gap-2.5">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/vector-no-bg.png" alt="FitFo" className="h-7 w-7" />
-            <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-primary">
-              FitFo coaching
-            </p>
-          </div>
+  const renderSidebar = ({ showClose }: { showClose: boolean }) => (
+    <div className="flex h-full w-56 flex-col border-r border-border-soft bg-surface">
+      <div className="flex items-center justify-between gap-2 px-4 pb-4 pt-5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/vector-no-bg.png"
+            alt=""
+            className="h-6 w-6 shrink-0 opacity-90"
+          />
           <p
-            className="mt-2 truncate text-[26px] font-bold leading-tight tracking-[-0.5px] text-text-primary"
+            className="truncate text-[15px] font-semibold text-text-primary"
             style={{ fontFamily: "var(--font-display)" }}
+            title={coachName}
           >
             {coachName}
           </p>
         </div>
-        <button
-          onClick={() => setNavOpen(false)}
-          className="rounded-md p-1 text-text-muted hover:text-text-primary md:hidden"
-          aria-label="Close menu"
-        >
-          <X size={18} />
-        </button>
+        {showClose ? (
+          <button
+            onClick={() => setNavOpen(false)}
+            className="shrink-0 rounded-md p-1.5 text-text-muted hover:text-text-primary"
+            aria-label="Close menu"
+          >
+            <X size={18} />
+          </button>
+        ) : null}
       </div>
 
-      <nav className="flex-1 space-y-1 px-3">
-        {navItems.map((item) => {
-          const active = view === item.key;
-          const Icon = item.icon;
-          return (
-            <button
-              key={item.key}
-              onClick={() => {
-                setView(item.key);
-                setNavOpen(false);
-              }}
-              className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${
-                active
-                  ? "bg-primary-soft text-primary-soft-text"
-                  : "text-text-secondary hover:bg-surface-muted hover:text-text-primary"
-              }`}
-            >
-              <Icon size={18} className={active ? "text-primary" : ""} />
-              <span className="flex-1 text-left">{item.label}</span>
-              {item.count != null && item.count > 0 ? (
-                <span
-                  className={`rounded-full px-2 py-0.5 text-xs ${
-                    active ? "bg-primary/20 text-primary" : "bg-surface-muted text-text-muted"
+      <nav className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 pb-5">
+        {navSections.map((section) => (
+          <div key={section.id} className="space-y-1">
+            {section.label ? (
+              <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">
+                {section.label}
+              </p>
+            ) : null}
+            {section.items.map((item) => {
+              const active = view === item.key;
+              const Icon = item.icon;
+              const count = item.count != null && item.count > 0 ? item.count : null;
+              return (
+                <button
+                  key={item.key}
+                  aria-label={count ? `${item.label}, ${count}` : item.label}
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => {
+                    setView(item.key);
+                    setNavOpen(false);
+                  }}
+                  className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-2.5 text-[14px] font-medium transition ${
+                    active
+                      ? "bg-surface-muted text-text-primary"
+                      : "text-text-muted hover:bg-surface-muted/50 hover:text-text-secondary"
                   }`}
                 >
-                  {item.count}
-                </span>
-              ) : null}
-            </button>
-          );
-        })}
+                  <Icon
+                    size={18}
+                    strokeWidth={active ? 2.25 : 1.75}
+                    className={active ? "text-primary" : "text-text-muted"}
+                  />
+                  <span className="flex-1 truncate text-left">{item.label}</span>
+                  {count != null ? (
+                    <span className="text-[12px] tabular-nums text-text-muted">{count}</span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        ))}
       </nav>
     </div>
   );
@@ -787,13 +822,13 @@ export function CoachDashboard() {
   return (
     <div className="flex min-h-0 flex-1 bg-bg text-text-primary">
       {/* Desktop sidebar */}
-      <aside className="hidden md:block">{Sidebar}</aside>
+      <aside className="hidden md:block">{renderSidebar({ showClose: false })}</aside>
 
       {/* Mobile drawer */}
       {navOpen ? (
         <div className="fixed inset-0 z-40 flex md:hidden">
           <div className="absolute inset-0 bg-black/60" onClick={() => setNavOpen(false)} />
-          <div className="relative">{Sidebar}</div>
+          <div className="relative">{renderSidebar({ showClose: true })}</div>
         </div>
       ) : null}
 
@@ -932,8 +967,8 @@ export function CoachDashboard() {
           </div>
         ) : null}
 
-        <main className={`flex-1 py-5 ${view === "programs" ? "px-2 sm:px-4" : "px-3 sm:px-5"}`}>
-          <div className={`mx-auto w-full ${view === "programs" ? "max-w-none" : "max-w-6xl"}`}>
+        <main className={`flex-1 py-5 ${view === "programs" ? "px-2 sm:px-4" : "px-4 sm:px-6"}`}>
+          <div className={`mx-auto w-full ${view === "programs" || view === "brain" ? "max-w-none" : "max-w-6xl"}`}>
             {selected ? (
               <ClientProfileScreen
                 client={selected}
@@ -953,6 +988,22 @@ export function CoachDashboard() {
               <LeadProfileScreen
                 lead={selectedLead}
                 onBack={() => setSelectedLead(null)}
+                onDeleted={(leadId) => {
+                  setSelectedLead(null);
+                  setOverview((prev) => {
+                    if (!prev) return prev;
+                    const leads = (prev.leads || []).filter((l) => l.id !== leadId);
+                    return {
+                      ...prev,
+                      leads,
+                      stats: {
+                        ...prev.stats,
+                        leads: { total: leads.length },
+                      },
+                    };
+                  });
+                  void load("refresh");
+                }}
               />
             ) : loading && !overview ? (
               <div className="flex flex-col items-center justify-center gap-3 py-24">
@@ -1047,7 +1098,6 @@ export function CoachDashboard() {
               <CoachSettingsPanel
                 coach={overview.coach}
                 creator={overview.creator}
-                onOpenReferrals={() => setView("referrals")}
                 onSaved={(updated) =>
                   setOverview((prev) =>
                     prev
@@ -1241,10 +1291,12 @@ function ClientsTable({
   onLoadMoreClients?: () => void;
 }) {
   const clientSummary =
-    totalClients > 0
+    clients.length > 0
       ? hasMoreClients
         ? `Showing ${clients.length} of ${totalClients}`
-        : `${totalClients} total`
+        : // Prefer the loaded roster length when pagination says "complete" —
+          // avoids "3 total" with only 2 rows if totals drift.
+          `${clients.length} total`
       : null;
 
   return (
@@ -1287,7 +1339,7 @@ function ClientsTable({
                       <span className="mt-1 block text-xs text-primary">● active yesterday</span>
                     ) : needsNudge ? (
                       <span className="mt-1 block text-xs font-medium text-amber-300/90">
-                        ● needs workout nudge
+                        ● {inactivityReasonLabel(slipReasons[0]!)}
                       </span>
                     ) : null}
                   </td>
@@ -1403,7 +1455,15 @@ function checkinPhotoUrls(row: unknown): string[] {
 }
 
 /** Presale / pipeline lead — not yet a full coaching client. */
-function LeadProfileScreen({ lead, onBack }: { lead: CohortLead; onBack: () => void }) {
+function LeadProfileScreen({
+  lead,
+  onBack,
+  onDeleted,
+}: {
+  lead: CohortLead;
+  onBack: () => void;
+  onDeleted?: (leadId: string) => void;
+}) {
   const name = leadLabel(lead);
   const pipeline = (lead.pipeline_status || "").trim();
   const pipelineMeta = pipeline ? LAUNCH_PIPELINE_META[pipeline] : null;
@@ -1413,15 +1473,83 @@ function LeadProfileScreen({ lead, onBack }: { lead: CohortLead; onBack: () => v
       : lead.kind === "pipeline"
         ? "Pipeline lead"
         : "Presale waitlist";
+  const canDelete = lead.kind !== "2on1_presale" && lead.kind !== "pipeline";
+  const [deleting, setDeleting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const removeLead = async () => {
+    if (!canDelete || deleting) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await deletePresaleLead(lead.id);
+      onDeleted?.(lead.id);
+      onBack();
+    } catch (e) {
+      setDeleteError(
+        e instanceof CoachingApiError
+          ? e.message
+          : e instanceof Error
+            ? e.message
+            : "Could not delete lead.",
+      );
+      setConfirmDelete(false);
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   return (
     <div>
-      <button
-        onClick={onBack}
-        className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-text-secondary transition hover:text-text-primary"
-      >
-        ← Back to overview
-      </button>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-text-secondary transition hover:text-text-primary"
+        >
+          ← Back to overview
+        </button>
+        {canDelete ? (
+          confirmDelete ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-text-muted">Remove from waitlist?</span>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void removeLead()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-red-500/15 px-3 py-1.5 text-xs font-semibold text-red-300 transition hover:bg-red-500/25 disabled:opacity-50"
+              >
+                <Trash2 size={14} />
+                {deleting ? "Deleting…" : "Yes, delete"}
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setConfirmDelete(false)}
+                className="rounded-lg border border-border-soft px-3 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary disabled:opacity-50"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border-soft px-3 py-1.5 text-xs font-medium text-text-secondary transition hover:border-red-500/40 hover:text-red-300"
+            >
+              <Trash2 size={14} />
+              Delete lead
+            </button>
+          )
+        ) : null}
+      </div>
+
+      {deleteError ? (
+        <p className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+          {deleteError}
+        </p>
+      ) : null}
 
       <div className="flex items-center gap-4">
         <div className="flex h-14 w-14 items-center justify-center rounded-full bg-sky-500/15 text-lg font-bold text-sky-300">
@@ -3617,7 +3745,6 @@ type CoachSettingsPanelProps = {
   creator?: LinkedCreatorProfile | null;
   onSaved: (updated: CoachProfile) => void;
   communityCoach?: DuoPanelCoach | null;
-  onOpenReferrals?: () => void;
 };
 
 function applyCreatorFallbacks(
@@ -3649,7 +3776,6 @@ function CoachSettingsPanel({
   creator = null,
   onSaved,
   communityCoach = null,
-  onOpenReferrals,
 }: CoachSettingsPanelProps) {
   const fallbacks = applyCreatorFallbacks(coach, creator);
   const [name, setName] = useState(fallbacks.name);
@@ -3783,10 +3909,7 @@ function CoachSettingsPanel({
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px] xl:items-start">
       <div className="space-y-4">
-        <CoachShareLink
-          handle={coachField(coach.handle)}
-          onOpenReferrals={onOpenReferrals}
-        />
+        <CoachShareLink handle={coachField(coach.handle)} />
 
         {!editing ? (
           <>

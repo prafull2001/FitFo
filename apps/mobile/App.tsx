@@ -7417,13 +7417,18 @@ export default function App() {
     [finalizeAuthSession],
   );
 
-  const handleRequestPasswordReset = useCallback(async (email: string) => {
+  const handleRequestPasswordReset = useCallback(async (emailOrUsername: string) => {
     setAuthSubmittingMode("password_reset_request");
     setAuthError(null);
     setAuthNotice(null);
 
     try {
-      const response = await requestPasswordReset({ email });
+      const cleaned = emailOrUsername.trim().toLowerCase();
+      const response = await requestPasswordReset(
+        cleaned.includes("@")
+          ? { email: cleaned }
+          : { username: cleaned.replace(/^@/, "") },
+      );
       setAuthNotice(response.message);
     } catch (error) {
       reportAuthError(

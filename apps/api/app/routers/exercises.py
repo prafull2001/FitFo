@@ -109,18 +109,36 @@ def _apply_video_fallback(row: dict) -> dict:
 
 
 @router.get("/resolve", response_model=ExerciseResponse)
-def resolve_exercise(name: str = Query(..., description="Exercise display name")) -> ExerciseResponse:
+def resolve_exercise(
+    name: str = Query(..., description="Exercise display name"),
+    notes: Optional[str] = Query(default=None, description="Optional cue/notes to improve matching"),
+) -> ExerciseResponse:
     """Resolve an exercise by display name or alias. Used by mobile when only name is available."""
     resolver = get_resolver()
-    resolved = resolver.resolve_exercise(name, source="exercise_router")
+    queries: list[str] = []
+    note = (notes or "").strip()
+    clean_name = (name or "").strip()
+    if note and clean_name:
+        queries.append(f"{note} {clean_name}")
+    if clean_name:
+        queries.append(clean_name)
+
+    resolved = None
+    for query in queries:
+        resolved = resolver.resolve_exercise(query, source="exercise_router")
+        if resolved is not None and not resolved.is_fallback:
+            break
+        resolved = None
+
     if resolved is None:
-        resolved = resolver.resolve_closest_media_exercise(name)
-        if resolved is None:
-            raise HTTPException(status_code=404, detail="Exercise not found.")
-        row = exercise_catalog_db.get_exercise_by_id(resolved.exercise_id)
-        if row is None:
-            raise HTTPException(status_code=404, detail="Exercise not found.")
-        return ExerciseResponse(**_mark_as_closest_demo(_apply_video_fallback(row)))
+        for query in queries:
+            resolved = resolver.resolve_closest_media_exercise(query)
+            if resolved is not None:
+                row = exercise_catalog_db.get_exercise_by_id(resolved.exercise_id)
+                if row is None:
+                    raise HTTPException(status_code=404, detail="Exercise not found.")
+                return ExerciseResponse(**_mark_as_closest_demo(_apply_video_fallback(row)))
+        raise HTTPException(status_code=404, detail="Exercise not found.")
 
     row = exercise_catalog_db.get_exercise_by_id(resolved.exercise_id)
     if row is None:

@@ -308,7 +308,10 @@ class EmailLoginRequest(BaseModel):
 
 
 class RequestPasswordResetRequest(BaseModel):
-    email: str = Field(..., min_length=3, max_length=320)
+    """Email and/or username — either is enough to locate an account with mail."""
+
+    email: Optional[str] = Field(default=None, max_length=320)
+    username: Optional[str] = Field(default=None, max_length=64)
 
 
 class RequestPasswordResetResponse(BaseModel):

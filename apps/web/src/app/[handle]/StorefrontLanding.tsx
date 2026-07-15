@@ -3,7 +3,7 @@ import { Check } from "lucide-react";
 import { CoachBrandPanel, CoachRightPanel, formatMoney, type SocialLinks } from "./coachBrand";
 import { CoachVslPlayer } from "./CoachVslPlayer";
 import { CoachingStickyBuy } from "./CoachingStickyBuy";
-import { communityNameFor, type CoachingDuo } from "./coachingDuos";
+import { communityNameFor, duoPricingOutcomes, type CoachingDuo } from "./coachingDuos";
 
 const STEPS = [
   "Check out securely.",
@@ -121,6 +121,11 @@ export function StorefrontLanding({
   primaryResult,
   coachingDuo = null,
   vslVideoUrl = null,
+  vslPoster = null,
+  vslTitle = null,
+  vslDurationLabel = null,
+  vslCaption = null,
+  vslAspectRatio = "16/9",
 }: {
   handle: string;
   coachId?: string | null;
@@ -140,6 +145,11 @@ export function StorefrontLanding({
   coachingDuo?: CoachingDuo | null;
   /** Optional sales/VSL video — only rendered when set. */
   vslVideoUrl?: string | null;
+  vslPoster?: string | null;
+  vslTitle?: string | null;
+  vslDurationLabel?: string | null;
+  vslCaption?: string | null;
+  vslAspectRatio?: "16/9" | "9/16";
 }) {
   const isDuo = Boolean(coachingDuo && coachingDuo.coaches.length >= 1);
   const duoLayout = coachingDuo?.layout ?? "equal";
@@ -149,17 +159,20 @@ export function StorefrontLanding({
   const communityName =
     isDuo && duoLayout === "equal" ? communityNameFor(coachingDuo!) : null;
   const heroName = communityName ?? brandName;
-  const heroMotto = isDuo ? toCommunityVoice(motto) : motto;
+  // Only pluralize when both coaches share top billing (equal co-hosts).
+  const heroMotto = communityName ? toCommunityVoice(motto) : motto;
   const firstName = (displayName || brandName).trim().split(/\s+/)[0] || brandName;
   const headlineName = communityName ?? firstName;
   const price = formatMoney(priceCents, currency);
-  const benefits = buildBenefits({
-    firstName,
-    specialties,
-    bestFor,
-    primaryResult,
-    isDuo,
-  });
+  const benefits = isDuo
+    ? [...duoPricingOutcomes(coachingDuo)]
+    : buildBenefits({
+        firstName,
+        specialties,
+        bestFor,
+        primaryResult,
+        isDuo: false,
+      });
 
   return (
     <main className="flex min-h-screen w-full flex-col bg-bg pb-[calc(7rem+env(safe-area-inset-bottom))] lg:h-screen lg:flex-row lg:overflow-hidden lg:pb-0">
@@ -178,23 +191,40 @@ export function StorefrontLanding({
 
       <CoachRightPanel fitViewport>
         <div className="fo-presale-rise">
-          <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
-            {isDuo ? "Coaching community" : "Online coaching"}
-          </p>
-          <h2
-            className="mt-2 text-[32px] font-bold leading-[1.04] tracking-[-0.02em] text-text-primary sm:text-[36px]"
-            style={{ fontFamily: "var(--font-display)" }}
-          >
-            {isDuo ? `Train with ${headlineName}.` : `Train with ${firstName}.`}
-          </h2>
-          <p className="mt-3 text-[14.5px] leading-relaxed text-text-secondary">
-            {isDuo
-              ? coachingDuo?.tagline ||
-                "Custom programming and direct coaching from both coaches, inside the FitFo app."
-              : "Custom programming and direct coaching, inside the FitFo app."}
-          </p>
+          {/* Phone: video first. Desktop: copy first, video under the pitch. */}
+          <div className="flex flex-col">
+            <CoachVslPlayer
+              url={vslVideoUrl}
+              poster={vslPoster}
+              title={vslTitle ?? undefined}
+              durationLabel={vslDurationLabel}
+              caption={vslCaption}
+              aspectRatio={vslAspectRatio}
+              className="order-1 mt-0 lg:order-2 lg:mt-7"
+            />
 
-          <CoachVslPlayer url={vslVideoUrl} />
+            <div
+              className={`order-2 lg:order-1 ${
+                vslVideoUrl ? "mt-7 lg:mt-0" : ""
+              }`}
+            >
+              <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
+                {isDuo ? "Coaching community" : "Online coaching"}
+              </p>
+              <h2
+                className="mt-2 text-[32px] font-bold leading-[1.04] tracking-[-0.02em] text-text-primary sm:text-[36px]"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                {isDuo ? `Train with ${headlineName}.` : `Train with ${firstName}.`}
+              </h2>
+              <p className="mt-3 text-[14.5px] leading-relaxed text-text-secondary">
+                {isDuo
+                  ? coachingDuo?.tagline ||
+                    "Custom programming and direct coaching from both coaches, inside the FitFo app."
+                  : "Custom programming and direct coaching, inside the FitFo app."}
+              </p>
+            </div>
+          </div>
 
           <div className="mt-7 flex items-baseline gap-2">
             <span

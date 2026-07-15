@@ -186,27 +186,6 @@ function formatMoney(cents: number): string {
   }).format(Math.round(cents / 100));
 }
 
-/** Decorative trend line for the default overview cards. */
-function Sparkline({ tall = false }: { tall?: boolean }) {
-  return (
-    <svg
-      viewBox="0 0 100 20"
-      preserveAspectRatio="none"
-      className={`w-full text-white/10 ${tall ? "mt-auto h-10" : "mt-3 h-5"}`}
-      aria-hidden
-    >
-      <path
-        d="M0 16 L20 14 L40 15 L60 10 L80 11 L100 7"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
 function LaunchMetricTile({
   label,
   value,
@@ -350,17 +329,6 @@ function LaunchBentoStats({
         />
       </div>
     </section>
-  );
-}
-
-function ProgressBar({ pct }: { pct: number }) {
-  return (
-    <div className="mt-4 h-2 overflow-hidden rounded-full bg-white/8">
-      <div
-        className="h-full rounded-full bg-emerald-500 transition-all duration-500"
-        style={{ width: `${Math.max(0, Math.min(100, pct))}%` }}
-      />
-    </div>
   );
 }
 
@@ -530,70 +498,60 @@ export function CoachOverviewPanel({
           }}
         />
       ) : (
-        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          label="Active clients"
-          value={String(activeCount)}
-          topRight={
-            pausedCount > 0 ? (
-              <span className="text-xs text-text-muted">{pausedCount} paused</span>
-            ) : null
-          }
-          sub={
-            leadCount > 0
-              ? `of ${totalClients} total client${totalClients === 1 ? "" : "s"} · ${leadCount} lead${leadCount === 1 ? "" : "s"}`
-              : `of ${totalClients} total client${totalClients === 1 ? "" : "s"}`
-          }
-          footer={<Sparkline />}
-        />
+        <section className="grid grid-cols-2 gap-x-6 gap-y-5 border-b border-border-soft pb-5 xl:grid-cols-4">
+          <StatCard
+            label="Active clients"
+            value={String(activeCount)}
+            topRight={
+              pausedCount > 0 ? (
+                <span className="text-xs text-text-muted">{pausedCount} paused</span>
+              ) : null
+            }
+            sub={
+              leadCount > 0
+                ? `of ${totalClients} total · ${leadCount} lead${leadCount === 1 ? "" : "s"}`
+                : `of ${totalClients} total`
+            }
+          />
 
-        <StatCard
-          label="Checked in today"
-          value={String(checkedToday)}
-          topRight={
-            activeCount > 0 ? (
-              <span className="text-xs font-semibold text-emerald-300">{checkedTodayPct}%</span>
-            ) : null
-          }
-          sub={`of ${activeCount} active client${activeCount === 1 ? "" : "s"}`}
-          footer={
-            activeCount > 0 ? (
-              <ProgressBar pct={checkedTodayPct} />
-            ) : (
-              <Sparkline />
-            )
-          }
-        />
+          <StatCard
+            label="Checked in today"
+            value={String(checkedToday)}
+            topRight={
+              activeCount > 0 ? (
+                <span className="text-xs tabular-nums text-text-muted">{checkedTodayPct}%</span>
+              ) : null
+            }
+            sub={`of ${activeCount} active`}
+          />
 
-        <StatCard
-          label="Annual rev"
-          value={
-            annualRevCents != null && coachingPriceCents != null
-              ? formatMoney(annualRevCents)
-              : "-"
-          }
-          sub={
-            coachingPriceCents != null && projectedSalesCents != null
-              ? `${formatMoney(projectedSalesCents)} / mo × 12 · ${projectedClientCount} client${projectedClientCount === 1 ? "" : "s"}`
-              : "Set your coaching price"
-          }
-          footer={<Sparkline />}
-        />
+          <StatCard
+            label="Annual rev"
+            value={
+              annualRevCents != null && coachingPriceCents != null
+                ? formatMoney(annualRevCents)
+                : "-"
+            }
+            sub={
+              coachingPriceCents != null && projectedSalesCents != null
+                ? `${formatMoney(projectedSalesCents)} / mo × 12`
+                : "Set coaching price"
+            }
+          />
 
-        <StatCard
-          label="Projected sales rev"
-          value={
-            projectedSalesCents != null && coachingPriceCents != null
-              ? formatMoney(projectedSalesCents)
-              : "-"
-          }
-          sub={
-            coachingPriceCents != null
-              ? `${formatMoney(coachingPriceCents)} / mo × ${projectedClientCount} client${projectedClientCount === 1 ? "" : "s"}`
-              : "Set your coaching price"
-          }
-          footer={<Sparkline />}
-        />
+          <StatCard
+            label="Projected sales"
+            value={
+              projectedSalesCents != null && coachingPriceCents != null
+                ? formatMoney(projectedSalesCents)
+                : "-"
+            }
+            sub={
+              coachingPriceCents != null
+                ? `${formatMoney(coachingPriceCents)} / mo × ${projectedClientCount}`
+                : "Set coaching price"
+            }
+          />
         </section>
       )}
 
@@ -706,6 +664,9 @@ export function CoachOverviewPanel({
                       );
                     }
                     const name = leadLabel(lead);
+                    const hasCard =
+                      Boolean(lead.card_saved_at) || Boolean(lead.stripe_customer_id);
+                    const isPaid = Boolean(lead.launch_paid_at);
                     return (
                       <tr
                         key={`lead-${lead.id}`}
@@ -738,10 +699,22 @@ export function CoachOverviewPanel({
                           {formatCheckInTime(lead.created_at)}
                         </td>
                         <td className="px-5 py-5">
-                          <span className="inline-flex items-center gap-2 rounded-full border border-sky-500/20 bg-sky-500/10 px-2.5 py-1 text-xs font-medium text-sky-300">
-                            <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
-                            Lead
-                          </span>
+                          {isPaid ? (
+                            <span className="inline-flex items-center gap-2 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-300">
+                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                              Paid
+                            </span>
+                          ) : hasCard ? (
+                            <span className="inline-flex items-center gap-2 rounded-full border border-violet-500/20 bg-violet-500/10 px-2.5 py-1 text-xs font-medium text-violet-300">
+                              <span className="h-1.5 w-1.5 rounded-full bg-violet-400" />
+                              Card down
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-2 rounded-full border border-sky-500/20 bg-sky-500/10 px-2.5 py-1 text-xs font-medium text-sky-300">
+                              <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
+                              Lead
+                            </span>
+                          )}
                         </td>
                       </tr>
                     );
@@ -1044,18 +1017,20 @@ function StatCard({
   sub?: string;
 }) {
   return (
-    <div className="rounded-[24px] border border-border-soft bg-surface p-5">
-      <div className="flex items-start justify-between gap-3">
-        <p className="text-sm text-text-muted">{label}</p>
+    <div className="min-w-0">
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-text-muted">
+          {label}
+        </p>
         {topRight}
       </div>
       <p
-        className="mt-3 text-[34px] font-bold leading-none tracking-[-0.5px] text-text-primary"
+        className="mt-1.5 text-[28px] font-semibold leading-none tracking-[-0.03em] text-text-primary"
         style={{ fontFamily: "var(--font-display)" }}
       >
         {value}
       </p>
-      {sub ? <p className="mt-1.5 text-xs text-text-muted">{sub}</p> : null}
+      {sub ? <p className="mt-1 text-xs text-text-muted">{sub}</p> : null}
       {footer}
     </div>
   );

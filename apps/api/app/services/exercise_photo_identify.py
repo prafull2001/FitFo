@@ -149,13 +149,16 @@ async def identify_exercise_from_photo(image_bytes: bytes, content_type: str) ->
                     },
                     {
                         "type": "image_url",
-                        "image_url": {"url": f"data:{mime};base64,{encoded}"},
+                        "image_url": {
+                            "url": f"data:{mime};base64,{encoded}",
+                            "detail": "low",
+                        },
                     },
                 ],
             },
         ],
         "temperature": 0,
-        "max_tokens": 400,
+        "max_tokens": 180,
     }
     headers = {
         "Authorization": f"Bearer {_openai_api_key()}",

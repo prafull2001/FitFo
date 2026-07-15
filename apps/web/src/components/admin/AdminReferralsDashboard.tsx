@@ -574,7 +574,7 @@ export function AdminReferralsDashboard({ embedded = false }: { embedded?: boole
           to enroll and submit a payout CSV. Coach-owned links use the ~70% ARR share model instead.
         </div>
 
-        {payoutCreatorEmail ? (
+        {scope.kind === "creator" ? (
           <div
             className={`rounded-xl border px-4 py-3 text-sm ${
               publicPayoutEligible

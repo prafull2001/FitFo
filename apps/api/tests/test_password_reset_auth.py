@@ -21,7 +21,7 @@ PROFILE = {
 class RequestPasswordResetTests(unittest.TestCase):
     def test_always_returns_ok_for_unknown_email(self) -> None:
         with patch(
-            "app.services.profile_login_credentials.resolve_profile_id_for_password_reset",
+            "app.services.profile_login_credentials.resolve_password_reset_target",
             return_value=None,
         ):
             res = email_request_password_reset(
@@ -33,8 +33,8 @@ class RequestPasswordResetTests(unittest.TestCase):
     def test_sends_reset_for_existing_account(self) -> None:
         with (
             patch(
-                "app.services.profile_login_credentials.resolve_profile_id_for_password_reset",
-                return_value="prof-1",
+                "app.services.profile_login_credentials.resolve_password_reset_target",
+                return_value={"profile_id": "prof-1", "email": "alex@example.com"},
             ),
             patch(
                 "app.services.supabase_db.get_profile_by_id",
@@ -61,6 +61,32 @@ class RequestPasswordResetTests(unittest.TestCase):
         send_mail.assert_called_once()
         self.assertTrue(res.ok)
 
+    def test_username_without_at_resolves_via_username(self) -> None:
+        with (
+            patch(
+                "app.services.profile_login_credentials.resolve_password_reset_target",
+                return_value={"profile_id": "prof-1", "email": "alex@example.com"},
+            ) as resolve,
+            patch(
+                "app.services.supabase_db.get_profile_by_id",
+                return_value=PROFILE,
+            ),
+            patch("app.services.supabase_db.stamp_profile_password_reset"),
+            patch(
+                "app.services.jwt_auth.create_password_reset_token",
+                return_value="reset-token",
+            ),
+            patch(
+                "app.services.athlete_emails.send_password_reset_email",
+                return_value=True,
+            ),
+        ):
+            res = email_request_password_reset(
+                RequestPasswordResetRequest(email="nwest01")
+            )
+        resolve.assert_called_once_with(email=None, username="nwest01")
+        self.assertTrue(res.ok)
+
 
 class ResetPasswordTests(unittest.TestCase):
     def test_resets_password_and_signs_in(self) -> None:
@@ -77,6 +103,10 @@ class ResetPasswordTests(unittest.TestCase):
             patch(
                 "app.services.supabase_db.get_profile_by_id",
                 return_value=PROFILE,
+            ),
+            patch(
+                "app.services.profile_login_credentials.profile_owns_reset_email",
+                return_value=True,
             ),
             patch(
                 "app.services.supabase_db.set_profile_password",

@@ -24,6 +24,7 @@ import { useScreenTopInset } from "../lib/appInsets";
 import CoachSheet from "../components/CoachSheet";
 import { useHardwareBackHandler } from "../hooks/useHardwareBackHandler";
 import { useEntitlements } from "../context/EntitlementsContext";
+import { useAiCoachSelection } from "../hooks/useAiCoachSelection";
 import { canAddWorkoutExercise } from "../lib/freemium";
 import type { CoachChatMessage } from "../types";
 import { ExercisePickerSheet } from "../components/ExercisePickerSheet";
@@ -34,8 +35,6 @@ import { LiveWorkoutActivity } from "../lib/liveWorkoutActivity";
 import { hapticSelection, hapticSetLogged } from "../lib/haptics";
 import {
   pickExerciseMachinePhotoFromCamera,
-  pickExerciseMachinePhotoFromLibrary,
-  type ExerciseMachinePhotoSource,
 } from "../lib/pickExerciseMachinePhoto";
 import {
   formatScannedWeightForDisplay,
@@ -301,6 +300,8 @@ export function ActiveWorkoutScreen({
 }: ActiveWorkoutScreenProps) {
   const insets = useSafeAreaInsets();
   const { isPro, promptUpgrade } = useEntitlements();
+  const { selection: aiCoachSelection } = useAiCoachSelection(accessToken, isPro);
+  const coachDisplayName = aiCoachSelection?.coach_name ?? "Coach";
   const topInset = useScreenTopInset(0);
   // Android draws under the system nav bar (OS-enforced edge-to-edge on API 35+),
   // so reserve that strip as dead space here — otherwise the card's Log/Skip/Back
@@ -735,11 +736,12 @@ export function ActiveWorkoutScreen({
     (
       exercise: ActiveExercisePreview,
       setIndex: number,
+      displayUnit: "lb" | "kg" = preferredWeightUnit,
     ): SuggestedNextSet | null =>
       resolveSuggestedNextSetForWorkoutSet({
         exercise,
         setIndex,
-        displayUnit: preferredWeightUnit,
+        displayUnit,
         workoutType: session.workoutPlan?.workout_type,
         historicalSet:
           resolveHistoricalLiftSetSnapshot?.(exercise.name, setIndex + 1) ??
@@ -752,8 +754,7 @@ export function ActiveWorkoutScreen({
     ],
   );
 
-  const handleWeightScanSource = useCallback(
-    async (source: ExerciseMachinePhotoSource) => {
+  const handleTakeWeightScanPhoto = useCallback(async () => {
       if (!accessToken) {
         Alert.alert("Sign in required", "Sign in to scan weights from photos.");
         return;
@@ -762,10 +763,7 @@ export function ActiveWorkoutScreen({
       setWeightScanVisible(false);
 
       try {
-        const picked =
-          source === "camera"
-            ? await pickExerciseMachinePhotoFromCamera()
-            : await pickExerciseMachinePhotoFromLibrary();
+        const picked = await pickExerciseMachinePhotoFromCamera();
         if (!picked) {
           return;
         }
@@ -1145,6 +1143,37 @@ export function ActiveWorkoutScreen({
     setSwappingExerciseId(exerciseId);
   }, []);
 
+  const handleRemoveExercise = useCallback((exerciseId: string) => {
+    hapticSelection();
+    setViewCursor(null);
+    setExerciseMenuExerciseId(null);
+    setEditingExerciseId(null);
+    setExercises((prev) => prev.filter((exercise) => exercise.id !== exerciseId));
+  }, []);
+
+  const handleRemoveExerciseAtIndex = useCallback(
+    (exerciseIndex: number) => {
+      const exercise = exercises[exerciseIndex];
+      if (!exercise) {
+        return;
+      }
+      handleRemoveExercise(exercise.id);
+    },
+    [exercises, handleRemoveExercise],
+  );
+
+  const handleChangeExerciseAtIndex = useCallback(
+    (exerciseIndex: number) => {
+      const exercise = exercises[exerciseIndex];
+      if (!exercise) {
+        return;
+      }
+      hapticSelection();
+      openSwapSheet(exercise.id);
+    },
+    [exercises, openSwapSheet],
+  );
+
   const handleDislikeExercise = useCallback(
     (exerciseId: string) => {
       const exercise = exercises.find((item) => item.id === exerciseId);
@@ -1345,11 +1374,10 @@ export function ActiveWorkoutScreen({
             exercises={exercises}
             currentExerciseIndex={cursor?.exerciseIndex ?? exercises.length - 1}
             currentSetIndex={cursor?.setIndex ?? 0}
-            onReorder={(data) => {
-              setViewCursor(null);
-              setExercises(data);
-            }}
+            onReorder={setExercises}
             onSelectExercise={handleSelectExercise}
+            onChangeExercise={handleChangeExerciseAtIndex}
+            onRemoveExercise={handleRemoveExerciseAtIndex}
             onAddExercise={handleBrowseExercises}
           />
         </View>
@@ -1371,9 +1399,11 @@ export function ActiveWorkoutScreen({
               .map((item, revIdx) => {
                 const stackIdx = stack.length - 1 - revIdx;
                 const isTop = stackIdx === 0;
+                const setDisplayUnit = item.set.weightUnit ?? preferredWeightUnit;
                 const suggestedNextSet = resolveSetSuggestion(
                   item.exercise,
                   item.setIndex,
+                  setDisplayUnit,
                 );
                 const historicalSet =
                   resolveHistoricalLiftSetSnapshot?.(
@@ -1512,13 +1542,12 @@ export function ActiveWorkoutScreen({
       <ExerciseMachineScanModal
         visible={weightScanVisible}
         onClose={() => setWeightScanVisible(false)}
-        onSelectSource={handleWeightScanSource}
+        onTakePhoto={handleTakeWeightScanPhoto}
         themeMode={themeMode}
         eyebrow="WEIGHT SCAN"
         title="Snap the weight"
         body="Photograph the stack pin, digital readout, or loaded bar and we'll fill in the weight."
         primaryLabel="Take photo"
-        secondaryLabel="Choose from library"
       />
 
       <ExerciseOptionsSheet
@@ -1549,23 +1578,7 @@ export function ActiveWorkoutScreen({
         onRemove={() => {
           const exerciseId = exerciseMenuExerciseId;
           if (!exerciseId) return;
-          const exercise = exercises.find((item) => item.id === exerciseId);
-          if (!exercise) return;
-          Alert.alert(
-            "Remove exercise?",
-            `Remove "${exercise.name}" from this workout?`,
-            [
-              { text: "Cancel", style: "cancel" },
-              {
-                text: "Remove",
-                style: "destructive",
-                onPress: () => {
-                  setExercises((prev) => prev.filter((e) => e.id !== exerciseId));
-                  setExerciseMenuExerciseId(null);
-                },
-              },
-            ],
-          );
+          handleRemoveExercise(exerciseId);
         }}
       />
 
@@ -1720,6 +1733,7 @@ export function ActiveWorkoutScreen({
         themeMode={themeMode}
         userId={userId}
         accessToken={accessToken}
+        coachName={coachDisplayName}
         onOpenSuggestFeatures={onOpenSuggestFeatures}
         onApplySwap={handleCoachApplySwap}
       />

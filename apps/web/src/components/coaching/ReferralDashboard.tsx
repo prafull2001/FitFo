@@ -85,21 +85,21 @@ function StatCard({
     <div
       className={
         accent
-          ? "rounded-2xl border border-primary/30 bg-linear-to-br from-primary/15 via-primary/5 to-transparent p-5"
-          : "rounded-2xl border border-border-soft bg-surface p-5"
+          ? "rounded-xl border border-primary/30 bg-linear-to-br from-primary/15 via-primary/5 to-transparent px-3.5 py-3"
+          : "rounded-xl border border-border-soft bg-surface px-3.5 py-3"
       }
     >
-      <p className="text-[11px] font-medium uppercase tracking-wide text-text-muted">{label}</p>
+      <p className="text-[10px] font-medium uppercase tracking-wide text-text-muted">{label}</p>
       <p
         className={
           accent
-            ? "mt-2 text-3xl font-bold tabular-nums tracking-tight text-primary"
-            : "mt-2 text-2xl font-semibold tabular-nums tracking-tight text-text-primary"
+            ? "mt-1 text-xl font-bold tabular-nums tracking-tight text-primary"
+            : "mt-1 text-lg font-semibold tabular-nums tracking-tight text-text-primary"
         }
       >
         {value}
       </p>
-      {sub ? <p className="mt-1.5 text-sm text-text-muted">{sub}</p> : null}
+      {sub ? <p className="mt-0.5 text-[11px] text-text-muted">{sub}</p> : null}
     </div>
   );
 }
@@ -135,27 +135,18 @@ function CopyableLinkStrip({
   };
 
   return (
-    <div className="rounded-xl border border-border-soft bg-surface-muted p-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+    <div className="rounded-lg border border-border-soft bg-surface-muted p-3">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-text-primary">{link.label}</p>
-          <p className="mt-0.5 text-xs text-text-muted">
-            {sublabel ?? (
-              <>
-                @{link.coach_handle} · <span className="font-mono">{link.code}</span>
-              </>
-            )}
-          </p>
-          <p className="mt-2 break-all font-mono text-sm leading-relaxed text-primary select-all">
-            {link.url}
-          </p>
+          <p className="truncate text-[13px] font-semibold text-text-primary">{link.label}</p>
+          <p className="mt-0.5 truncate font-mono text-[11px] text-primary">{link.url}</p>
         </div>
         <button
           type="button"
           onClick={copy}
-          className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-black transition hover:bg-primary-bright"
+          className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-[12px] font-semibold text-black transition hover:bg-primary-bright"
         >
-          {copied ? <Check size={15} /> : <Copy size={15} />}
+          {copied ? <Check size={13} /> : <Copy size={13} />}
           {copied ? "Copied" : "Copy"}
         </button>
       </div>
@@ -178,26 +169,26 @@ function ReferralLinksFooter({
 
   if (!ownLinks.length && !hasPartner) {
     return (
-      <section className="mt-10 rounded-2xl border border-border-soft bg-surface p-6">
-        <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-text-primary">
-          <Link2 size={16} className="text-primary" />
+      <section className="rounded-xl border border-border-soft bg-surface p-4">
+        <div className="mb-1 flex items-center gap-2 text-[13px] font-semibold text-text-primary">
+          <Link2 size={15} className="text-primary" />
           {title}
         </div>
-        <p className="text-sm text-text-muted">{description}</p>
-        <p className="mt-4 rounded-xl border border-dashed border-border-soft p-6 text-center text-sm text-text-muted">
-          No links yet. Create one above, then copy it from here.
+        <p className="text-[12px] text-text-muted">{description}</p>
+        <p className="mt-3 rounded-lg border border-dashed border-border-soft px-3 py-4 text-center text-[12px] text-text-muted">
+          No links yet. Tap New link to create one.
         </p>
       </section>
     );
   }
 
   return (
-    <section className="mt-10 rounded-2xl border border-border-soft bg-surface p-6">
-      <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-text-primary">
-        <Link2 size={16} className="text-primary" />
+    <section className="rounded-xl border border-border-soft bg-surface p-4">
+      <div className="mb-1 flex items-center gap-2 text-[13px] font-semibold text-text-primary">
+        <Link2 size={15} className="text-primary" />
         {title}
       </div>
-      <p className="mb-5 text-sm text-text-muted">{description}</p>
+      <p className="mb-3 text-[12px] text-text-muted">{description}</p>
 
       {ownLinks.length ? (
         <div className="space-y-3">
@@ -459,7 +450,7 @@ function TotalsGrid({
   showCut?: boolean;
 }) {
   return (
-    <div className={`mb-8 grid gap-4 sm:grid-cols-2 ${showCut ? "lg:grid-cols-3 xl:grid-cols-6" : "lg:grid-cols-2 xl:grid-cols-5"}`}>
+    <div className={`grid gap-2.5 sm:grid-cols-2 ${showCut ? "lg:grid-cols-3 xl:grid-cols-6" : "lg:grid-cols-2 xl:grid-cols-5"}`}>
       <StatCard
         label="Link clicks"
         value={String(totals.clicks)}
@@ -526,6 +517,7 @@ export function ReferralDashboard({
   const [selectedScope, setSelectedScope] = useState<"all" | string>("all");
   const [csvModal, setCsvModal] = useState<"payout" | "master" | null>(null);
   const [interactionsOpen, setInteractionsOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(!embedded);
 
   const loadCreatorDashboard = useCallback(
     async (creatorEmail: string, linkId?: string) => {
@@ -703,6 +695,7 @@ export function ReferralDashboard({
       saveCode(link.code);
       setCreatedLink(link);
       setLabel("");
+      if (embedded) setCreateOpen(false);
       const lookupEmail = (createEmail || email).trim().toLowerCase();
       if (embedded && defaultCoachHandle && lookupEmail) {
         await loadCoachDashboard(defaultCoachHandle, lookupEmail, selectedScope === "all" ? undefined : selectedScope);
@@ -810,42 +803,48 @@ export function ReferralDashboard({
   };
 
   return (
-    <div className={embedded ? "w-full" : "mx-auto w-full max-w-5xl px-4 py-10 sm:px-6"}>
-      <header className={embedded ? "mb-6" : "mb-10"}>
+    <div className={embedded ? "w-full space-y-4" : "mx-auto w-full max-w-5xl space-y-6 px-4 py-10 sm:px-6"}>
+      <header>
         {!embedded ? (
-          <div className="inline-flex items-center gap-2 rounded-full border border-primary/25 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-primary">
+          <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-primary/25 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-primary">
             <TrendingUp size={14} />
             Coaching referrals · Beta
           </div>
         ) : null}
-        <h1
-          className={
-            embedded
-              ? "text-xl font-bold tracking-tight text-text-primary"
-              : "mt-4 text-3xl font-bold tracking-tight text-text-primary sm:text-4xl"
-          }
-        >
-          {embedded
-            ? "Referral performance for your page"
-            : "Track what each post earns you"}
-        </h1>
-        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-text-muted">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="min-w-0">
+            <h1
+              className={
+                embedded
+                  ? "text-lg font-bold tracking-tight text-text-primary"
+                  : "text-3xl font-bold tracking-tight text-text-primary sm:text-4xl"
+              }
+            >
+              {embedded ? "Referrals" : "Track what each post earns you"}
+            </h1>
+            {!embedded ? (
+              <p className="mt-2 max-w-2xl text-sm leading-relaxed text-text-muted">
+                Create a link for every video or story you post. Each paid conversion through your
+                link earns <span className="font-semibold text-primary">$20</span> during the beta
+                program. Export your CSV to get paid.
+              </p>
+            ) : (
+              <p className="mt-0.5 text-[12px] text-text-muted">
+                ~70% of ARR from links to @{defaultCoachHandle || coachHandle}
+              </p>
+            )}
+          </div>
           {embedded ? (
-            <>
-              Links you create keep ~70% of ARR they drive (after an approximate 0–5% processing
-              fee for admin and card costs — talk to the team for your exact rate). Other
-              creators&apos; links to{" "}
-              <span className="font-semibold text-text-primary">@{defaultCoachHandle || coachHandle}</span>{" "}
-              are tracked separately below.
-            </>
-          ) : (
-            <>
-              Create a link for every video or story you post. Each paid conversion through your
-              link earns <span className="font-semibold text-primary">$20</span> during the beta
-              program. Export your CSV to get paid.
-            </>
-          )}
-        </p>
+            <button
+              type="button"
+              onClick={() => setCreateOpen((v) => !v)}
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 text-[13px] font-semibold text-black transition hover:bg-primary-bright"
+            >
+              <Plus size={15} />
+              {createOpen ? "Close" : "New link"}
+            </button>
+          ) : null}
+        </div>
         {isPublicView ? (
           <div className="mt-4 max-w-2xl rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-text-secondary">
             <span className="font-semibold text-text-primary">Beta program.</span> Referral payouts
@@ -860,175 +859,198 @@ export function ReferralDashboard({
         ) : null}
       </header>
 
-      <section className="mb-10 rounded-2xl border border-border-soft bg-surface p-6">
-        <div className="flex items-center gap-2 text-sm font-semibold text-text-primary">
-          <Plus size={16} className="text-primary" />
-          Create a trackable link
-        </div>
-        <p className="mt-1 text-sm text-text-muted">
-          Name the post (e.g. &quot;IG Reel — leg day tips&quot;), pick the coach page, and share the link in your bio or caption.
-        </p>
+      {createOpen ? (
+        <section className="rounded-xl border border-border-soft bg-surface p-3.5 sm:p-4">
+          {!embedded ? (
+            <>
+              <div className="flex items-center gap-2 text-sm font-semibold text-text-primary">
+                <Plus size={16} className="text-primary" />
+                Create a trackable link
+              </div>
+              <p className="mt-1 text-sm text-text-muted">
+                Name the post, pick the coach page, and share the link.
+              </p>
+            </>
+          ) : (
+            <p className="mb-2.5 text-[12px] font-medium text-text-secondary">
+              Name this post, then paste the link in your bio or caption.
+            </p>
+          )}
 
-        <form onSubmit={onCreate} className="mt-5 grid gap-4 sm:grid-cols-2">
-          <label className="block sm:col-span-2">
-            <span className="text-xs font-medium text-text-muted">Post / video name</span>
-            <input
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder="IG Reel — why I switched to FitFo coaching"
-              required
-              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-sm text-text-primary outline-none focus:border-primary/50"
-            />
-          </label>
-          <label className="block">
-            <span className="text-xs font-medium text-text-muted">Your name</span>
-            <input
-              value={creatorName}
-              onChange={(e) => setCreatorName(e.target.value)}
-              placeholder="Jacob"
-              required
-              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-sm text-text-primary outline-none focus:border-primary/50"
-            />
-          </label>
-          <label className="block">
-            <span className="text-xs font-medium text-text-muted">Coach page</span>
-            <select
-              value={coachHandle}
-              onChange={(e) => setCoachHandle(e.target.value)}
-              required
-              disabled={coachHandleLocked || coachesLoading || coachOptions.length === 0}
-              className={`mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-sm text-text-primary outline-none focus:border-primary/50 disabled:opacity-70 ${
-                coachHandleLocked ? "cursor-default" : ""
-              }`}
-            >
-              {!coachHandle ? (
-                <option value="">
-                  {coachesLoading ? "Loading coaches…" : "Select a coach page"}
-                </option>
-              ) : null}
-              {coachHandle &&
-              !coachOptions.some((c) => c.handle === coachHandle) ? (
-                <option value={coachHandle}>{selectedCoachLabel}</option>
-              ) : null}
-              {coachOptions.map((coach) => (
-                <option key={coach.id} value={coach.handle ?? ""}>
-                  {(coach.brand_name || coach.name || coach.handle) ?? "Coach"} (@{coach.handle})
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="block sm:col-span-2">
-            <span className="text-xs font-medium text-text-muted">Your email (to view stats later)</span>
-            <input
-              type="email"
-              value={createEmail}
-              onChange={(e) => setCreateEmail(e.target.value)}
-              placeholder="you@email.com"
-              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-sm text-text-primary outline-none focus:border-primary/50"
-            />
-          </label>
+          <form
+            onSubmit={onCreate}
+            className={embedded ? "grid gap-2.5" : "mt-5 grid gap-4 sm:grid-cols-2"}
+          >
+            <label className={embedded ? "block" : "block sm:col-span-2"}>
+              <span className="text-[11px] font-medium text-text-muted">Post / video name</span>
+              <input
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                placeholder="IG Reel — leg day tips"
+                required
+                className="mt-1 w-full rounded-lg border border-border-soft bg-surface-muted px-3 py-2 text-sm text-text-primary outline-none focus:border-primary/50"
+              />
+            </label>
+            {!embedded ? (
+              <>
+                <label className="block">
+                  <span className="text-[11px] font-medium text-text-muted">Your name</span>
+                  <input
+                    value={creatorName}
+                    onChange={(e) => setCreatorName(e.target.value)}
+                    placeholder="Jacob"
+                    required
+                    className="mt-1 w-full rounded-lg border border-border-soft bg-surface-muted px-3 py-2 text-sm text-text-primary outline-none focus:border-primary/50"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[11px] font-medium text-text-muted">Coach page</span>
+                  <select
+                    value={coachHandle}
+                    onChange={(e) => setCoachHandle(e.target.value)}
+                    required
+                    disabled={coachHandleLocked || coachesLoading || coachOptions.length === 0}
+                    className={`mt-1 w-full rounded-lg border border-border-soft bg-surface-muted px-3 py-2 text-sm text-text-primary outline-none focus:border-primary/50 disabled:opacity-70 ${
+                      coachHandleLocked ? "cursor-default" : ""
+                    }`}
+                  >
+                    {!coachHandle ? (
+                      <option value="">
+                        {coachesLoading ? "Loading coaches…" : "Select a coach page"}
+                      </option>
+                    ) : null}
+                    {coachHandle &&
+                    !coachOptions.some((c) => c.handle === coachHandle) ? (
+                      <option value={coachHandle}>{selectedCoachLabel}</option>
+                    ) : null}
+                    {coachOptions.map((coach) => (
+                      <option key={coach.id} value={coach.handle ?? ""}>
+                        {(coach.brand_name || coach.name || coach.handle) ?? "Coach"} (@
+                        {coach.handle})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block sm:col-span-2">
+                  <span className="text-[11px] font-medium text-text-muted">
+                    Your email (to view stats later)
+                  </span>
+                  <input
+                    type="email"
+                    value={createEmail}
+                    onChange={(e) => setCreateEmail(e.target.value)}
+                    placeholder="you@email.com"
+                    className="mt-1 w-full rounded-lg border border-border-soft bg-surface-muted px-3 py-2 text-sm text-text-primary outline-none focus:border-primary/50"
+                  />
+                </label>
+              </>
+            ) : null}
 
-          {createError ? (
-            <p className="text-sm text-red-400 sm:col-span-2">{createError}</p>
+            {createError ? (
+              <p className="text-sm text-red-400 sm:col-span-2">{createError}</p>
+            ) : null}
+
+            <div className={embedded ? "" : "sm:col-span-2"}>
+              <button
+                type="submit"
+                disabled={creating}
+                className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-[13px] font-semibold text-black transition hover:bg-primary-bright disabled:opacity-60"
+              >
+                {creating ? <Loader2 size={15} className="animate-spin" /> : <Link2 size={15} />}
+                Create link
+              </button>
+            </div>
+          </form>
+
+          {createdLink ? (
+            <div className="mt-3 flex flex-col gap-2 rounded-lg border border-primary/25 bg-primary/5 p-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="min-w-0 break-all font-mono text-[12px] text-primary">{createdLink.url}</p>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(createdLink.url);
+                  } catch {
+                    window.prompt("Copy your link:", createdLink.url);
+                  }
+                }}
+                className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-[12px] font-semibold text-black"
+              >
+                <Copy size={13} />
+                Copy
+              </button>
+            </div>
           ) : null}
-
-          <div className="sm:col-span-2">
-            <button
-              type="submit"
-              disabled={creating}
-              className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:opacity-60"
-            >
-              {creating ? <Loader2 size={16} className="animate-spin" /> : <Link2 size={16} />}
-              Create referral link
-            </button>
-          </div>
-        </form>
-
-        {createdLink ? (
-          <div className="mt-5 rounded-xl border border-primary/25 bg-primary/5 p-4">
-            <p className="text-sm font-semibold text-text-primary">Link created — drop this in your post</p>
-            <p className="mt-1 break-all font-mono text-sm text-primary">{createdLink.url}</p>
-          </div>
-        ) : null}
-      </section>
+        </section>
+      ) : null}
 
       {!embedded ? (
-        <section className="mb-8 rounded-2xl border border-border-soft bg-surface p-6">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
+        <section className="rounded-xl border border-border-soft bg-surface p-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
             <label className="block min-w-0 flex-1">
-              <span className="text-xs font-medium text-text-muted">View your dashboard</span>
+              <span className="text-[11px] font-medium text-text-muted">View your dashboard</span>
               <input
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@email.com"
-                className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-sm text-text-primary outline-none focus:border-primary/50"
+                className="mt-1 w-full rounded-lg border border-border-soft bg-surface-muted px-3 py-2 text-sm text-text-primary outline-none focus:border-primary/50"
               />
             </label>
             <button
               type="button"
               onClick={() => void loadCreatorDashboard(email)}
               disabled={loading}
-              className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-border-soft px-5 text-sm font-semibold text-text-primary transition hover:border-primary/40 hover:text-primary disabled:opacity-60"
+              className="inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-lg border border-border-soft px-4 text-[13px] font-semibold text-text-primary transition hover:border-primary/40 hover:text-primary disabled:opacity-60"
             >
-              {loading ? <Loader2 size={16} className="animate-spin" /> : <ArrowRight size={16} />}
+              {loading ? <Loader2 size={15} className="animate-spin" /> : <ArrowRight size={15} />}
               Load earnings
             </button>
           </div>
           {error ? <p className="mt-3 text-sm text-red-400">{error}</p> : null}
         </section>
       ) : error ? (
-        <p className="mb-6 text-sm text-red-400">{error}</p>
+        <p className="text-sm text-red-400">{error}</p>
       ) : null}
 
       {totals ? (
         <>
           {scopeLinks.length > 0 ? (
-            <section className="mb-6 rounded-2xl border border-border-soft bg-surface p-4">
-              <p className="mb-3 text-xs font-medium uppercase tracking-wide text-text-muted">
-                View data for
-              </p>
-              <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleScopeChange("all")}
+                disabled={loading}
+                className={`rounded-full px-3 py-1 text-[12px] font-semibold transition ${
+                  selectedScope === "all"
+                    ? "bg-primary text-black"
+                    : "border border-border-soft bg-surface-muted text-text-secondary hover:border-primary/40 hover:text-primary"
+                }`}
+              >
+                All links
+              </button>
+              {scopeLinks.map((link) => (
                 <button
+                  key={link.id}
                   type="button"
-                  onClick={() => handleScopeChange("all")}
+                  onClick={() => handleScopeChange(link.id)}
                   disabled={loading}
-                  className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
-                    selectedScope === "all"
+                  className={`max-w-[10rem] truncate rounded-full px-3 py-1 text-[12px] font-semibold transition ${
+                    selectedScope === link.id
                       ? "bg-primary text-black"
                       : "border border-border-soft bg-surface-muted text-text-secondary hover:border-primary/40 hover:text-primary"
                   }`}
+                  title={link.label}
                 >
-                  Master · All links
+                  {link.label}
                 </button>
-                {scopeLinks.map((link) => (
-                  <button
-                    key={link.id}
-                    type="button"
-                    onClick={() => handleScopeChange(link.id)}
-                    disabled={loading}
-                    className={`max-w-full truncate rounded-full px-4 py-2 text-sm font-semibold transition ${
-                      selectedScope === link.id
-                        ? "bg-primary text-black"
-                        : "border border-border-soft bg-surface-muted text-text-secondary hover:border-primary/40 hover:text-primary"
-                    }`}
-                    title={link.label}
-                  >
-                    {link.label}
-                  </button>
-                ))}
-              </div>
-              {isScopedLink ? (
-                <p className="mt-3 text-xs text-text-muted">
-                  Showing stats for <span className="font-medium text-text-primary">{selectedScopeLabel}</span> only.
-                </p>
-              ) : null}
-            </section>
+              ))}
+            </div>
           ) : null}
 
-          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2 text-sm font-semibold text-text-primary">
-              <DollarSign size={16} className="text-primary" />
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2 text-[13px] font-semibold text-text-primary">
+              <DollarSign size={15} className="text-primary" />
               {isCoachView
                 ? isScopedLink
                   ? selectedScopeLabel
@@ -1039,35 +1061,35 @@ export function ReferralDashboard({
                     : "Your referral earnings"
                   : "Performance overview"}
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5">
               {exportEmail && interactionsFetchInput ? (
                 <button
                   type="button"
                   onClick={() => setInteractionsOpen(true)}
-                  className="inline-flex h-10 items-center gap-2 rounded-xl border border-border-soft px-4 text-sm font-semibold text-text-primary transition hover:border-primary/40 hover:text-primary"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border-soft px-3 text-[12px] font-semibold text-text-primary transition hover:border-primary/40 hover:text-primary"
                 >
-                  <List size={15} />
-                  View clicks
+                  <List size={14} />
+                  Clicks
                 </button>
               ) : null}
               {isPublicView && exportEmail ? (
                 <button
                   type="button"
                   onClick={() => setCsvModal("payout")}
-                  className="inline-flex h-10 items-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-4 text-sm font-semibold text-primary transition hover:bg-primary/15"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 text-[12px] font-semibold text-primary transition hover:bg-primary/15"
                 >
-                  <Download size={15} />
-                  Export payout CSV
+                  <Download size={14} />
+                  Payout CSV
                 </button>
               ) : null}
               {exportEmail && (isPublicView || (isCoachView && defaultCoachHandle)) ? (
                 <button
                   type="button"
                   onClick={() => setCsvModal("master")}
-                  className="inline-flex h-10 items-center gap-2 rounded-xl border border-border-soft px-4 text-sm font-semibold text-text-primary transition hover:border-primary/40 hover:text-primary"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border-soft px-3 text-[12px] font-semibold text-text-primary transition hover:border-primary/40 hover:text-primary"
                 >
-                  <Download size={15} />
-                  Master CSV
+                  <Download size={14} />
+                  CSV
                 </button>
               ) : null}
             </div>

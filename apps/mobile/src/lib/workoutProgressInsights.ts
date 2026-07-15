@@ -2,7 +2,6 @@ import {
   getCompletedWorkoutVolume,
   normalizeExerciseKeyForLiftHistory,
 } from "./fitfo";
-import { sessionHasNewPersonalRecord } from "./workoutShareStats";
 import type {
   ActiveExercisePreview,
   CompletedWorkoutRecord,
@@ -184,11 +183,196 @@ function parseLoggedNumber(value: string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-export function countLoggedSets(exercises: ActiveExercisePreview[]): number {
-  return exercises.reduce(
+function toWeightLbs(weight: number, unit: "lb" | "kg" | null | undefined): number {
+  return unit === "kg" ? weight * 2.20462 : weight;
+}
+
+function formatLoggedWeight(weight: number, unit: "lb" | "kg" | null | undefined): string {
+  const safeUnit = unit ?? "lb";
+  const displayWeight =
+    safeUnit === "kg" ? Math.round(weight * 10) / 10 : Math.round(weight);
+  return `${displayWeight} ${safeUnit}`;
+}
+
+function buildSnapshotLookup(
+  snapshots: readonly LiftLatestSetSnapshot[],
+): Map<string, LiftLatestSetSnapshot> {
+  const lookup = new Map<string, LiftLatestSetSnapshot>();
+  for (const row of snapshots) {
+    lookup.set(`${row.exercise_key}:${row.set_position}`, row);
+  }
+  return lookup;
+}
+
+export interface SessionRepPrDetail {
+  exerciseName: string;
+  displayWeight: number;
+  weightUnit: "lb" | "kg";
+  reps: number;
+  priorMaxReps: number;
+}
+
+export interface SessionWeightPrDetail {
+  exerciseName: string;
+  displayWeight: number;
+  weightUnit: "lb" | "kg";
+  reps: number;
+  priorMaxWeightLbs: number;
+}
+
+export function findSessionRepPr(
+  exercises: ActiveExercisePreview[],
+  priorWorkouts: readonly CompletedWorkoutRecord[],
+  liftSnapshots: readonly LiftLatestSetSnapshot[],
+): SessionRepPrDetail | null {
+  const maxReps = buildExerciseMaxRepsMap(priorWorkouts, liftSnapshots);
+  let best: (SessionRepPrDetail & { repDelta: number }) | null = null;
+
+  for (const exercise of exercises ?? []) {
+    const exerciseKey = normalizeExerciseKeyForLiftHistory(exercise.name);
+    if (!exerciseKey) {
+      continue;
+    }
+
+    for (const set of exercise.sets ?? []) {
+      if (!set.completed || set.skipped) {
+        continue;
+      }
+
+      const reps = parseLoggedNumber(set.loggedReps);
+      if (reps == null || reps <= 0) {
+        continue;
+      }
+
+      const rounded = Math.round(reps);
+      const priorMax = maxReps.get(exerciseKey) ?? 0;
+      if (rounded <= priorMax) {
+        continue;
+      }
+
+      const weight = parseLoggedNumber(set.loggedWeight);
+      const candidate: SessionRepPrDetail & { repDelta: number } = {
+        exerciseName: exercise.name,
+        displayWeight: weight != null && weight > 0 ? weight : 0,
+        weightUnit: set.weightUnit ?? "lb",
+        reps: rounded,
+        priorMaxReps: priorMax,
+        repDelta: rounded - priorMax,
+      };
+
+      if (!best || candidate.repDelta > best.repDelta) {
+        best = candidate;
+      }
+      maxReps.set(exerciseKey, Math.max(priorMax, rounded));
+    }
+  }
+
+  if (!best) {
+    return null;
+  }
+
+  const { repDelta: _repDelta, ...detail } = best;
+  return detail;
+}
+
+export function findSessionWeightPr(
+  exercises: ActiveExercisePreview[],
+  liftSnapshots: readonly LiftLatestSetSnapshot[],
+): SessionWeightPrDetail | null {
+  const lookup = buildSnapshotLookup(liftSnapshots);
+  let best: (SessionWeightPrDetail & { weightDelta: number }) | null = null;
+
+  for (const exercise of exercises ?? []) {
+    const exerciseKey = normalizeExerciseKeyForLiftHistory(exercise.name);
+    if (!exerciseKey) {
+      continue;
+    }
+
+    for (let setIndex = 0; setIndex < (exercise.sets ?? []).length; setIndex += 1) {
+      const set = exercise.sets?.[setIndex];
+      if (!set || !set.completed || set.skipped) {
+        continue;
+      }
+
+      const weight = parseLoggedNumber(set.loggedWeight);
+      const reps = parseLoggedNumber(set.loggedReps);
+      if (weight == null || weight <= 0) {
+        continue;
+      }
+
+      const weightLbs = toWeightLbs(weight, set.weightUnit);
+      const snapshot = lookup.get(`${exerciseKey}:${setIndex + 1}`);
+      const priorMaxWeightLbs = snapshot?.personal_record_weight_lbs ?? 0;
+      if (weightLbs <= priorMaxWeightLbs) {
+        continue;
+      }
+
+      const roundedReps = reps != null && reps > 0 ? Math.round(reps) : set.targetReps ?? 0;
+      const candidate: SessionWeightPrDetail & { weightDelta: number } = {
+        exerciseName: exercise.name,
+        displayWeight: weight,
+        weightUnit: set.weightUnit ?? "lb",
+        reps: Math.max(0, roundedReps),
+        priorMaxWeightLbs,
+        weightDelta: weightLbs - priorMaxWeightLbs,
+      };
+
+      if (!best || candidate.weightDelta > best.weightDelta) {
+        best = candidate;
+      }
+    }
+  }
+
+  if (!best) {
+    return null;
+  }
+
+  const { weightDelta: _weightDelta, ...detail } = best;
+  return detail;
+}
+
+export function formatRepPrMessage(detail: SessionRepPrDetail): string {
+  const weightLabel =
+    detail.displayWeight > 0
+      ? formatLoggedWeight(detail.displayWeight, detail.weightUnit)
+      : null;
+
+  if (detail.priorMaxReps <= 0) {
+    if (weightLabel) {
+      return `You logged ${detail.reps} reps on ${detail.exerciseName} at ${weightLabel} — your first rep PR on this lift.`;
+    }
+    return `You logged ${detail.reps} reps on ${detail.exerciseName} — your first rep PR on this lift.`;
+  }
+
+  const delta = detail.reps - detail.priorMaxReps;
+  if (weightLabel) {
+    return `New rep PR on ${detail.exerciseName}: ${weightLabel} × ${detail.reps} reps — ${delta} more than your previous best of ${detail.priorMaxReps}.`;
+  }
+  return `New rep PR on ${detail.exerciseName}: ${detail.reps} reps — ${delta} more than your previous best of ${detail.priorMaxReps}.`;
+}
+
+export function formatWeightPrMessage(detail: SessionWeightPrDetail): string {
+  const weightLabel = formatLoggedWeight(detail.displayWeight, detail.weightUnit);
+  const priorWeight =
+    detail.weightUnit === "kg"
+      ? Math.round((detail.priorMaxWeightLbs / 2.20462) * 10) / 10
+      : Math.round(detail.priorMaxWeightLbs);
+  const priorLabel = formatLoggedWeight(priorWeight, detail.weightUnit);
+  const repSuffix =
+    detail.reps > 0 ? ` × ${detail.reps} ${detail.reps === 1 ? "rep" : "reps"}` : "";
+
+  if (detail.priorMaxWeightLbs <= 0) {
+    return `New weight PR on ${detail.exerciseName}: ${weightLabel}${repSuffix} — your heaviest logged set on this lift.`;
+  }
+
+  return `New weight PR on ${detail.exerciseName}: ${weightLabel}${repSuffix} — up from ${priorLabel}.`;
+}
+
+export function countLoggedSets(exercises: ActiveExercisePreview[] | null | undefined): number {
+  return (exercises ?? []).reduce(
     (count, exercise) =>
       count +
-      exercise.sets.filter((set) => set.completed && !set.skipped).length,
+      (exercise.sets ?? []).filter((set) => set.completed && !set.skipped).length,
     0,
   );
 }
@@ -305,12 +489,12 @@ function buildExerciseMaxRepsMap(
   };
 
   for (const workout of priorWorkouts) {
-    for (const exercise of workout.exercises) {
+    for (const exercise of workout.exercises ?? []) {
       const exerciseKey = normalizeExerciseKeyForLiftHistory(exercise.name);
       if (!exerciseKey) {
         continue;
       }
-      for (const set of exercise.sets) {
+      for (const set of exercise.sets ?? []) {
         if (!set.completed || set.skipped) {
           continue;
         }
@@ -341,13 +525,13 @@ export function sessionHasNewRepRecord(
 ): boolean {
   const maxReps = buildExerciseMaxRepsMap(priorWorkouts, liftSnapshots);
 
-  for (const exercise of exercises) {
+  for (const exercise of exercises ?? []) {
     const exerciseKey = normalizeExerciseKeyForLiftHistory(exercise.name);
     if (!exerciseKey) {
       continue;
     }
 
-    for (const set of exercise.sets) {
+    for (const set of exercise.sets ?? []) {
       if (!set.completed || set.skipped) {
         continue;
       }
@@ -402,26 +586,19 @@ export function buildWorkoutProgressInsights(args: {
     }
   }
 
-  const hasWeightPr = sessionHasNewPersonalRecord(
-    workout.exercises,
-    liftSnapshots,
-  );
-  const hasRepPr = sessionHasNewRepRecord(
-    workout.exercises,
-    priorWorkouts,
-    liftSnapshots,
-  );
+  const repPr = findSessionRepPr(workout.exercises, priorWorkouts, liftSnapshots);
+  const weightPr = findSessionWeightPr(workout.exercises, liftSnapshots);
 
-  if (hasRepPr) {
+  if (repPr) {
     insights.push({
       kind: "rep_pr",
-      message: "You hit a new rep PR.",
+      message: formatRepPrMessage(repPr),
     });
   }
-  if (hasWeightPr) {
+  if (weightPr) {
     insights.push({
       kind: "weight_pr",
-      message: "You hit a new weight PR.",
+      message: formatWeightPrMessage(weightPr),
     });
   }
 

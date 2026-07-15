@@ -22,7 +22,7 @@ export interface AdminReferralPerson {
   creator_count?: number;
 }
 
-export interface AdminReferralsMaster extends CoachingReferralDashboard {
+export interface AdminReferralsMaster extends Omit<CoachingReferralDashboard, "view"> {
   view: "admin_master" | "admin_creator" | "admin_coach" | "admin_coach_viewer";
   creators?: AdminReferralPerson[];
   coaches?: AdminReferralPerson[];

@@ -84,22 +84,42 @@ def verify_coach_token(token: Optional[str]) -> Optional[str]:
     return coach_id if hmac.compare_digest(sig, _coach_token_sig(coach_id)) else None
 
 
-def authenticate_coach(email: str, password: str) -> Optional[Dict[str, Any]]:
-    """Verify a coach's email + password. Returns the coach row (incl. token) or None."""
-    email = (email or "").strip().lower()
-    if not email or not password:
+def authenticate_coach(identifier: str, password: str) -> Optional[Dict[str, Any]]:
+    """Verify a coach by email or handle + password. Returns the coach row or None."""
+    raw = (identifier or "").strip()
+    if not raw or not password:
         return None
+
+    select_cols = "id, name, handle, email, brand_name, password_hash, active"
     try:
-        res = (
-            get_coaching_supabase()
-            .table("coaching_coaches")
-            .select("id, name, handle, email, brand_name, password_hash, active")
-            .eq("active", True)
-            .ilike("email", email)
-            .limit(1)
-            .execute()
-        )
-        rows = res.data or []
+        supa = get_coaching_supabase()
+        rows: list = []
+        if "@" in raw:
+            res = (
+                supa.table("coaching_coaches")
+                .select(select_cols)
+                .eq("active", True)
+                .ilike("email", raw.lower())
+                .limit(1)
+                .execute()
+            )
+            rows = res.data or []
+        else:
+            # Same normalization as storefront / signup handles.
+            from app.services.coaching_public import normalize_handle
+
+            handle = normalize_handle(raw)
+            if not handle:
+                return None
+            res = (
+                supa.table("coaching_coaches")
+                .select(select_cols)
+                .eq("active", True)
+                .eq("handle", handle)
+                .limit(1)
+                .execute()
+            )
+            rows = res.data or []
     except Exception:
         return None
     if not rows:

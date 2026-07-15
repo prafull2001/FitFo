@@ -368,6 +368,105 @@ def _expanded_rollup_client_ids(
     return sorted(ids)
 
 
+def _enrich_solo_presale_card_holds(
+    coach_id: str, leads: List[Dict[str, Any]]
+) -> None:
+    """Stamp ``card_saved_at`` from reserved entitlements when the lead row lacks it.
+
+    Solo storefront reserves create a reserved entitlement (+ optional lead stamp).
+    Older rows / email mismatches still need the entitlement lookup so the coach
+    roster can show Card down instead of a generic Lead badge.
+
+    Match by email, stripe_customer_id, then buyer_phone (migration 143).
+    """
+    need = [
+        l
+        for l in leads
+        if l.get("kind") == "presale"
+        and not l.get("card_saved_at")
+        and not l.get("stripe_customer_id")
+    ]
+    if not need:
+        return
+    try:
+        from app.services.coaching_public import community_member_coach_ids
+
+        coach_ids = community_member_coach_ids(coach_id) or [coach_id]
+    except Exception:
+        coach_ids = [coach_id]
+
+    def _fetch_ents(cols: str):
+        return _safe_rows(
+            lambda: get_coaching_supabase()
+            .table("coaching_entitlements")
+            .select(cols)
+            .in_("coach_id", coach_ids)
+            .in_("status", ["reserved", "active"])
+            .execute()
+        )
+
+    ents = _fetch_ents(
+        "email, status, granted_at, created_at, stripe_customer_id, buyer_phone"
+    )
+    if not ents:
+        # buyer_phone column may be missing pre-migration 143.
+        ents = _fetch_ents(
+            "email, status, granted_at, created_at, stripe_customer_id"
+        )
+
+    by_email: Dict[str, Dict[str, Any]] = {}
+    by_customer: Dict[str, Dict[str, Any]] = {}
+    by_phone: Dict[str, Dict[str, Any]] = {}
+    for ent in ents:
+        status = (ent.get("status") or "").strip()
+        is_hold = status == "reserved" or (
+            status == "active" and not ent.get("granted_at")
+        )
+        if not is_hold:
+            continue
+        email = str(ent.get("email") or "").strip().lower()
+        if email:
+            by_email[email] = ent
+        customer_id = str(ent.get("stripe_customer_id") or "").strip()
+        if customer_id:
+            by_customer[customer_id] = ent
+        phone = str(ent.get("buyer_phone") or "").strip()
+        if len(phone) >= 7:
+            by_phone[phone] = ent
+            digits = "".join(c for c in phone if c.isdigit())
+            if digits:
+                by_phone[digits] = ent
+                if len(digits) == 11 and digits.startswith("1"):
+                    by_phone[digits[1:]] = ent
+    if not by_email and not by_customer and not by_phone:
+        return
+
+    for lead in need:
+        email = str(lead.get("email") or "").strip().lower()
+        ent = by_email.get(email) if email else None
+        if not ent:
+            customer_id = str(lead.get("stripe_customer_id") or "").strip()
+            ent = by_customer.get(customer_id) if customer_id else None
+        if not ent:
+            phone = str(lead.get("phone") or "").strip()
+            if phone:
+                ent = by_phone.get(phone)
+                if not ent:
+                    digits = "".join(c for c in phone if c.isdigit())
+                    ent = by_phone.get(digits) if digits else None
+                    if not ent and len(digits) == 11 and digits.startswith("1"):
+                        ent = by_phone.get(digits[1:])
+                    elif not ent and len(digits) == 10:
+                        ent = by_phone.get(f"1{digits}")
+        if not ent:
+            continue
+        lead["card_saved_at"] = ent.get("created_at")
+        if ent.get("stripe_customer_id"):
+            lead["stripe_customer_id"] = ent.get("stripe_customer_id")
+        if not lead.get("email") and ent.get("email"):
+            lead["email"] = ent.get("email")
+
+
 def _presale_leads_count(coach_id: str) -> int:
     try:
         from app.services.coaching_public import community_member_coach_ids
@@ -1205,6 +1304,7 @@ def get_cohort_overview(
             }
             for row in presale_rows
         ]
+        _enrich_solo_presale_card_holds(coach["id"], leads)
     else:
         presale_lead_count = _presale_leads_count(coach["id"])
         leads = []

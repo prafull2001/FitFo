@@ -86,16 +86,23 @@ class StartBuildTests(unittest.TestCase):
             result = brain.start_build({"id": "c1"}, "@JacobCoach")
         self.assertEqual(result["source_handle"], "JacobCoach")
 
-    def test_rejects_double_start_while_running(self):
+    def test_running_batch_returns_existing_status(self):
         from datetime import datetime, timezone
 
         running_row = {
             "status": "running",
+            "sync_enabled": False,
+            "source_handle": "jacob",
             "started_at": datetime.now(timezone.utc).isoformat(),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+            "source_stats": {"stage": "scraping", "batch_size": 10},
         }
-        with mock.patch.object(brain, "_row", return_value=running_row):
-            with self.assertRaises(brain.CreatorBrainError):
-                brain.start_build({"id": "c1"}, "jacob")
+        with mock.patch.object(brain, "_row", return_value=running_row), mock.patch.object(
+            brain, "_upsert"
+        ) as upsert:
+            result = brain.start_build({"id": "c1"}, "jacob")
+        self.assertEqual(result["status"], "running")
+        upsert.assert_not_called()
 
     def test_stale_running_row_can_restart(self):
         stale_row = {"status": "running", "started_at": "2026-01-01T00:00:00+00:00"}
@@ -131,21 +138,51 @@ class StartBuildTests(unittest.TestCase):
         }
         self.assertFalse(brain.needs_build_resume(row))
 
-    def test_already_enabled_returns_existing_brain(self):
+    def test_learn_more_starts_incremental_batch(self):
         active_row = {
             "status": "active",
-            "sync_enabled": True,
+            "sync_enabled": False,
             "source_handle": "jacob",
-            "sections": {"programming_philosophy": {"title": "Programming philosophy", "summary": "s", "points": ["p"], "evidence": [], "confidence": "high"}},
+            "sections": {
+                "programming_philosophy": {
+                    "title": "Programming philosophy",
+                    "summary": "s",
+                    "points": ["p"],
+                    "evidence": [],
+                    "confidence": "high",
+                }
+            },
             "ingestion_state": {"ingested_video_ids": ["1"], "total_ingested": 1},
         }
         with mock.patch.object(brain, "_row", return_value=active_row), mock.patch.object(
-            brain, "_upsert"
+            brain, "_upsert", side_effect=lambda cid, patch: {"coach_id": cid, **patch}
         ) as upsert:
             result = brain.start_build({"id": "c1"}, "jacob")
-        self.assertEqual(result["status"], "active")
-        self.assertTrue(result["sync_enabled"])
-        upsert.assert_not_called()
+        self.assertEqual(result["status"], "running")
+        self.assertFalse(result["sync_enabled"])
+        self.assertEqual(result["batch_size"], 10)
+        self.assertEqual(upsert.call_args.args[1]["source_stats"]["sync_mode"], "incremental")
+        self.assertEqual(upsert.call_args.args[1]["source_stats"]["batch_size"], 10)
+
+    def test_rejects_handle_change_after_brain_exists(self):
+        active_row = {
+            "status": "active",
+            "sync_enabled": False,
+            "source_handle": "jacob",
+            "sections": {
+                "programming_philosophy": {
+                    "title": "Programming philosophy",
+                    "summary": "s",
+                    "points": ["p"],
+                    "evidence": [],
+                    "confidence": "high",
+                }
+            },
+        }
+        with mock.patch.object(brain, "_row", return_value=active_row):
+            with self.assertRaises(brain.CreatorBrainError) as ctx:
+                brain.start_build({"id": "c1"}, "nunoliftz")
+        self.assertEqual(str(ctx.exception), "brain_already_enabled")
 
 
 class RunBuildTests(unittest.IsolatedAsyncioTestCase):
@@ -245,6 +282,9 @@ class RouterImportTests(unittest.TestCase):
 class IsEnabledForTests(unittest.TestCase):
     def test_handle_allowlist(self):
         self.assertTrue(brain.is_enabled_for({"id": "c1", "handle": "jacob"}))
+
+    def test_jesse_allowlist(self):
+        self.assertTrue(brain.is_enabled_for({"id": "c1", "handle": "jesse", "email": "j@x.com"}))
 
     def test_email_allowlist_on_slim_coach_row(self):
         self.assertTrue(

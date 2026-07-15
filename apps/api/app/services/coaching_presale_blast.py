@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any, List, Mapping, Optional
 
 from app.services import twilio_sms
@@ -148,6 +149,141 @@ def count_email_candidates(
     coach_id: str, *, only_pending: bool, limit: Optional[int]
 ) -> int:
     return len(_fetch_email_leads(coach_id, only_pending=only_pending, limit=limit))
+
+
+def _lead_has_card(lead: Mapping[str, Any]) -> bool:
+    return bool(lead.get("card_saved_at") or lead.get("stripe_customer_id"))
+
+
+def _fetch_no_card_leads(
+    coach_id: str, *, limit: Optional[int]
+) -> List[Mapping[str, Any]]:
+    rows = [
+        r
+        for r in fetch_community_presale_leads(coach_id)
+        if not _lead_has_card(r)
+    ]
+    if limit is not None:
+        rows = rows[:limit]
+    return rows
+
+
+def count_no_card_candidates(coach_id: str, *, limit: Optional[int] = None) -> int:
+    return len(_fetch_no_card_leads(coach_id, limit=limit))
+
+
+def no_card_channel_counts(
+    coach_id: str, *, limit: Optional[int] = None
+) -> Mapping[str, int]:
+    leads = _fetch_no_card_leads(coach_id, limit=limit)
+    with_phone = sum(1 for r in leads if len(str(r.get("phone") or "").strip()) >= 7)
+    with_email = sum(1 for r in leads if "@" in str(r.get("email") or "").strip())
+    return {
+        "candidates": len(leads),
+        "with_phone": with_phone,
+        "with_email": with_email,
+    }
+
+
+def default_reserve_retry_sms(*, coach_label: str, reserve_url: str) -> str:
+    label = (coach_label or "your coach").strip() or "your coach"
+    url = (reserve_url or "").strip()
+    return (
+        f"{{name}} — Jesse here via FitFo. Your spot with {label} didn't fully save "
+        f"(sorry). Lock it in now ($1 today): {url}\n\nreply STOP to opt out."
+    )
+
+
+def run_reserve_retry_blast(
+    coach_id: str,
+    *,
+    coach_label: str,
+    reserve_url: str,
+    sms_message: Optional[str] = None,
+    limit: Optional[int] = None,
+) -> Mapping[str, Any]:
+    """SMS + email leads who never got card-down. Best-effort; never raises."""
+    from app.services import coaching_emails
+
+    leads = _fetch_no_card_leads(coach_id, limit=limit)
+    if not leads:
+        _LOG.info("presale reserve-retry: no no-card leads coach=%s", coach_id)
+        return {
+            "candidates": 0,
+            "sms_sent": 0,
+            "sms_failed": 0,
+            "email_sent": 0,
+            "email_failed": 0,
+        }
+
+    message = (sms_message or "").strip() or default_reserve_retry_sms(
+        coach_label=coach_label, reserve_url=reserve_url
+    )
+    supa = get_coaching_supabase()
+    sms_sent = sms_failed = email_sent = email_failed = 0
+
+    for lead in leads:
+        phone = (lead.get("phone") or "").strip()
+        if len(phone) >= 7:
+            try:
+                twilio_sms.send_sms(
+                    to=phone, body=_personalize(message, lead.get("name"))
+                )
+                sms_sent += 1
+                try:
+                    # Use ISO timestamp — PostgREST rejects the SQL literal ``now()``
+                    # inside a JSON body.
+                    supa.table(_TABLE).update(
+                        {"notified_at": datetime.now(timezone.utc).isoformat()}
+                    ).eq("id", lead["id"]).execute()
+                except Exception:
+                    _LOG.warning(
+                        "presale reserve-retry: mark sms notified failed lead=%s",
+                        lead.get("id"),
+                    )
+            except Exception:
+                sms_failed += 1
+                _LOG.warning(
+                    "presale reserve-retry: sms failed lead=%s", lead.get("id")
+                )
+
+        addr = str(lead.get("email") or "").strip().lower()
+        if "@" in addr:
+            if coaching_emails.send_coach_presale_reserve_retry(
+                buyer_email=addr,
+                coach_label=coach_label,
+                reserve_url=reserve_url,
+                name=lead.get("name"),
+            ):
+                email_sent += 1
+                try:
+                    supa.table(_TABLE).update(
+                        {"email_notified_at": datetime.now(timezone.utc).isoformat()}
+                    ).eq("id", lead["id"]).execute()
+                except Exception:
+                    _LOG.warning(
+                        "presale reserve-retry: mark email notified failed lead=%s",
+                        lead.get("id"),
+                    )
+            else:
+                email_failed += 1
+
+    _LOG.info(
+        "presale reserve-retry: coach=%s candidates=%s sms=%s/%s email=%s/%s",
+        coach_id,
+        len(leads),
+        sms_sent,
+        sms_failed,
+        email_sent,
+        email_failed,
+    )
+    return {
+        "candidates": len(leads),
+        "sms_sent": sms_sent,
+        "sms_failed": sms_failed,
+        "email_sent": email_sent,
+        "email_failed": email_failed,
+    }
 
 
 def run_email_blast(

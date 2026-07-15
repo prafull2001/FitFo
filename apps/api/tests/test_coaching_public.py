@@ -223,6 +223,67 @@ class TwoOnOnePresaleCapacityTests(unittest.TestCase):
         self.assertEqual(stats["max"], 220)
         self.assertFalse(stats["full"])
 
+
+class SoloPresaleScarcityTests(unittest.TestCase):
+    def test_display_in_rounds_to_50_or_100(self):
+        from app.services.coaching_public import marketing_presale_in_display
+
+        self.assertEqual(marketing_presale_in_display(0), 0)
+        self.assertEqual(marketing_presale_in_display(1), 50)
+        self.assertEqual(marketing_presale_in_display(49), 50)
+        self.assertEqual(marketing_presale_in_display(74), 50)
+        self.assertEqual(marketing_presale_in_display(75), 100)
+        self.assertEqual(marketing_presale_in_display(140), 100)
+        self.assertEqual(marketing_presale_in_display(160), 200)
+
+    def test_spot_cap_fills_slowly(self):
+        from app.services.coaching_public import effective_presale_spot_cap
+
+        # Empty page fills toward 50; once we claim ~50 in, wave expands to 100.
+        self.assertEqual(effective_presale_spot_cap(0), 50)
+        self.assertEqual(effective_presale_spot_cap(1), 100)
+        self.assertEqual(effective_presale_spot_cap(49), 100)
+        self.assertEqual(effective_presale_spot_cap(74), 100)
+        self.assertEqual(effective_presale_spot_cap(75), 200)
+        self.assertEqual(effective_presale_spot_cap(160), 300)
+
+    def test_presale_in_count_uses_all_waitlist_leads(self):
+        from app.services.coaching_public import public_presale_in_count
+
+        leads = [
+            {
+                "id": f"lead-{i}",
+                "coach_id": "coach-jesse",
+                "phone": f"+1555000{i:04d}",
+            }
+            for i in range(58)
+        ] + [
+            {
+                "id": "lead-card-1",
+                "coach_id": "coach-jesse",
+                "phone": "+15559999001",
+                "card_saved_at": "2026-07-01T00:00:00Z",
+            },
+            {
+                "id": "lead-card-2",
+                "coach_id": "coach-jesse",
+                "phone": "+15559999002",
+                "card_saved_at": "2026-07-02T00:00:00Z",
+            },
+        ]
+        with patch(
+            "app.services.coaching_public.fetch_community_presale_leads",
+            return_value=leads,
+        ):
+            self.assertEqual(public_presale_in_count("coach-jesse"), 60)
+
+    def test_presale_stats_returns_none_for_unknown_handle(self):
+        from app.services.coaching_public import get_presale_stats
+
+        with _patch_db({"coaching_coaches": []}):
+            stats = get_presale_stats("nobody")
+        self.assertIsNone(stats)
+
     def test_capture_requires_card_for_jacob_nuno(self):
         from app.services import coaching_public
 

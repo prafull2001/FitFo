@@ -595,7 +595,8 @@ export interface EmailLoginRequest {
 }
 
 export interface RequestPasswordResetRequest {
-  email: string;
+  email?: string;
+  username?: string;
 }
 
 export interface RequestPasswordResetResponse {

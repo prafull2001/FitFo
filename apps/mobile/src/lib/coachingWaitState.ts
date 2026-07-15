@@ -62,13 +62,9 @@ export function coachWaitModalTitle(
 ): string {
   const isDuo = /&/.test(coachName);
   if (planDelivery?.status === "pending_review") {
-    return isDuo
-      ? "Your coaches are reviewing your plan"
-      : "Your coach is reviewing your plan";
+    return isDuo ? "Your coaches are reviewing" : "Your coach is reviewing";
   }
-  return isDuo
-    ? `${coachName} are building your plan`
-    : `${coachName} is building your plan`;
+  return "Building your plan";
 }
 
 export function coachWaitModalBody(
@@ -77,11 +73,9 @@ export function coachWaitModalBody(
 ): string {
   const isDuo = /&/.test(coachName);
   if (planDelivery?.status === "pending_review") {
-    return isDuo
-      ? `${coachName} are reviewing your program now. You'll get a notification when it's ready to train.`
-      : `${coachName} is reviewing your program now. You'll get a notification when it's ready to train.`;
+    return "We'll notify you when it's ready.";
   }
   return isDuo
-    ? `${coachName} are putting together your training and nutrition from your questionnaire. Check back soon — we'll notify you when it's live.`
-    : `${coachName} is putting together your training and nutrition from your questionnaire. Check back soon — we'll notify you when it's live.`;
+    ? `${coachName} are on it. We'll notify you when it's ready.`
+    : `${coachName} is on it. We'll notify you when it's ready.`;
 }

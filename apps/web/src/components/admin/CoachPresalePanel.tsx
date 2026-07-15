@@ -39,6 +39,12 @@ interface BlastResult {
   failed: number;
   dry_run: boolean;
   queued: boolean;
+  with_phone?: number;
+  with_email?: number;
+  sms_sent?: number;
+  sms_failed?: number;
+  email_sent?: number;
+  email_failed?: number;
 }
 
 const MESSAGE_MAX = 1200;
@@ -70,6 +76,15 @@ function defaultEmailBlastMessage(coachName: string, handle: string | null | und
   const label = coachName.trim() || "your coach";
   const url = storefrontUrl(handle);
   return `{name}, it's started — join ${label} now: ${url}`;
+}
+
+function defaultReserveRetrySms(coachName: string, handle: string | null | undefined): string {
+  const label = coachName.trim() || "your coach";
+  const url = storefrontUrl(handle);
+  return (
+    `{name} — Jesse here via FitFo. Your spot with ${label} didn't fully save ` +
+    `(sorry). Lock it in now ($1 today): ${url}\n\nreply STOP to opt out.`
+  );
 }
 
 function manualTextMessage(
@@ -130,14 +145,20 @@ export function CoachPresalePanel({
   const [emailMessage, setEmailMessage] = useState(() =>
     defaultEmailBlastMessage(displayName, coachHandle),
   );
+  const [retryMessage, setRetryMessage] = useState(() =>
+    defaultReserveRetrySms(displayName, coachHandle),
+  );
   const [onlyPending, setOnlyPending] = useState(true);
   const [emailOnlyPending, setEmailOnlyPending] = useState(true);
   const [blastBusy, setBlastBusy] = useState(false);
   const [emailBusy, setEmailBusy] = useState(false);
+  const [retryBusy, setRetryBusy] = useState(false);
   const [blastError, setBlastError] = useState<string | null>(null);
   const [emailError, setEmailError] = useState<string | null>(null);
+  const [retryError, setRetryError] = useState<string | null>(null);
   const [blastResult, setBlastResult] = useState<BlastResult | null>(null);
   const [emailResult, setEmailResult] = useState<BlastResult | null>(null);
+  const [retryResult, setRetryResult] = useState<BlastResult | null>(null);
 
   const pending = useMemo(
     () => data?.pending ?? (data ? data.total - data.notified : 0),
@@ -175,6 +196,7 @@ export function CoachPresalePanel({
   useEffect(() => {
     setMessage(defaultBlastMessage(displayName, coachHandle));
     setEmailMessage(defaultEmailBlastMessage(displayName, coachHandle));
+    setRetryMessage(defaultReserveRetrySms(displayName, coachHandle));
   }, [displayName, coachHandle]);
 
   const toggle = useCallback(async () => {
@@ -272,9 +294,44 @@ export function CoachPresalePanel({
     [coachId, emailMessage, emailOnlyPending, emailPending, emailTotal, load],
   );
 
+  const submitReserveRetry = useCallback(
+    async (dryRun: boolean) => {
+      if (!dryRun) {
+        const ok = window.confirm(
+          "Send the “spot didn't save” SMS + email to every lead without a card down? This cannot be undone.",
+        );
+        if (!ok) return;
+      }
+      setRetryBusy(true);
+      setRetryError(null);
+      setRetryResult(null);
+      try {
+        const res = await coachAdminApi<BlastResult & { detail?: string }>(
+          `/api/admin/coaching/coaches/${coachId}/presale/reserve-retry-blast`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              message: retryMessage.trim() || null,
+              dry_run: dryRun,
+            }),
+          },
+        );
+        setRetryResult(res);
+        if (!dryRun) void load();
+      } catch (e) {
+        setRetryError(e instanceof Error ? e.message : "Reserve-retry blast failed.");
+      } finally {
+        setRetryBusy(false);
+      }
+    },
+    [coachId, retryMessage, load],
+  );
+
   const canBlast = !blastBusy && message.trim().length > 0;
   const canEmailBlast = !emailBusy && emailMessage.trim().length > 0;
+  const canRetry = !retryBusy && retryMessage.trim().length > 0;
   const seg = segmentEstimate(message);
+  const retrySeg = segmentEstimate(retryMessage);
 
   return (
     <section className="mt-8 rounded-2xl border border-border-soft bg-surface p-6">
@@ -335,6 +392,110 @@ export function CoachPresalePanel({
 
           {data.leads.length > 0 ? (
             <>
+            <div className="mt-6 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 sm:p-5">
+              <p className="text-xs font-semibold uppercase tracking-[0.22em] text-amber-300">
+                Card never saved
+              </p>
+              <h3 className="mt-1 text-base font-bold text-text-primary">
+                Spot didn&apos;t save — SMS + email
+              </h3>
+              <p className="mt-1 text-sm text-text-muted">
+                Targets leads without card-down in Stripe. Copy is from Jesse — sorry,
+                save spot now ($1). Most waitlist people are phone-only, so SMS matters.
+              </p>
+
+              {data.sms_configured === false && data.email_configured === false ? (
+                <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+                  Configure Twilio and/or Resend on the API before sending.
+                </div>
+              ) : null}
+
+              <div className="mt-4">
+                <div className="flex items-baseline justify-between">
+                  <label
+                    htmlFor="presale-reserve-retry-message"
+                    className="text-sm font-semibold text-text-primary"
+                  >
+                    SMS message
+                  </label>
+                  <span className="text-xs text-text-muted">
+                    {retryMessage.length}/{MESSAGE_MAX} · ~{retrySeg.segments} SMS (
+                    {retrySeg.encoding})
+                  </span>
+                </div>
+                <textarea
+                  id="presale-reserve-retry-message"
+                  value={retryMessage}
+                  maxLength={MESSAGE_MAX}
+                  onChange={(e) => setRetryMessage(e.target.value)}
+                  rows={4}
+                  className="mt-2 w-full resize-none rounded-xl border border-border bg-surface px-4 py-3 text-sm text-text-primary outline-none focus:border-primary/50"
+                />
+                <p className="mt-1.5 text-xs text-text-muted">
+                  Email uses a fixed Jesse template. SMS uses this text (
+                  <code className="font-mono">{"{name}"}</code> = first name).
+                </p>
+              </div>
+
+              <div className="mt-4 flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  disabled={!canRetry}
+                  onClick={() => void submitReserveRetry(true)}
+                  className="rounded-full border border-border-soft bg-surface px-4 py-2 text-xs font-semibold text-text-primary transition hover:border-primary/40 disabled:opacity-50"
+                >
+                  {retryBusy ? "Working…" : "Preview audience"}
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    !canRetry ||
+                    (data.sms_configured === false && data.email_configured === false)
+                  }
+                  onClick={() => void submitReserveRetry(false)}
+                  className="rounded-full bg-amber-500 px-4 py-2 text-xs font-semibold text-black transition hover:bg-amber-400 disabled:opacity-50"
+                >
+                  {retryBusy ? "Working…" : "Send SMS + email now"}
+                </button>
+              </div>
+
+              {retryError ? (
+                <p className="mt-3 text-sm text-red-300">{retryError}</p>
+              ) : null}
+
+              {retryResult ? (
+                <div
+                  className={`mt-3 rounded-lg border px-3 py-3 text-sm ${
+                    retryResult.dry_run
+                      ? "border-border-soft bg-surface text-text-secondary"
+                      : "border-amber-500/30 bg-amber-500/10 text-text-primary"
+                  }`}
+                >
+                  <p className="font-semibold">
+                    {retryResult.dry_run
+                      ? "Preview — nothing was sent"
+                      : "Queued ✓ — sending in the background"}
+                  </p>
+                  <p className="mt-1">
+                    No-card leads: <strong>{retryResult.candidates}</strong>
+                    {typeof retryResult.with_phone === "number" ? (
+                      <>
+                        {" "}
+                        · phone {retryResult.with_phone} · email{" "}
+                        {retryResult.with_email ?? 0}
+                      </>
+                    ) : null}
+                  </p>
+                  {!retryResult.dry_run ? (
+                    <p className="mt-1 text-xs text-text-muted">
+                      Refresh in a moment. Only people with a phone get SMS; only those
+                      with email get the Jesse email.
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+
             <div className="mt-6 rounded-xl border border-border-soft bg-surface-muted/40 p-4 sm:p-5">
               <p className="text-xs font-semibold uppercase tracking-[0.22em] text-primary">
                 Twilio SMS

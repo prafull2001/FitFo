@@ -23,8 +23,9 @@ import {
 } from "./coachBrand";
 import { BundledCreators } from "./BundledCreators";
 import { CoachVslPlayer } from "./CoachVslPlayer";
+import { PresaleSpotCounter } from "@/components/coaching/PresaleSpotCounter";
 import type { BundledCreator } from "./creatorBundles";
-import { communityNameFor, type CoachingDuo } from "./coachingDuos";
+import { communityNameFor, duoPricingOutcomes, type CoachingDuo } from "./coachingDuos";
 import {
   CountryPicker,
   countryByCode,
@@ -52,10 +53,18 @@ export type PresaleLandingProps = {
   launchAt?: string | null;
   /** Card-on-file reserve flow — same landing page, checkout opens in a modal. */
   cardReserve?: boolean;
-  /** Shown in hero copy, e.g. "Helping 24+ people right now". */
-  clientsHelped?: number | null;
+  /** One-time deposit charged today on reserve (cents). 0 = $0 today. */
+  depositCents?: number;
   /** Optional sales/VSL video — only rendered when set. */
   vslVideoUrl?: string | null;
+  vslPoster?: string | null;
+  vslTitle?: string | null;
+  vslDurationLabel?: string | null;
+  vslCaption?: string | null;
+  vslAspectRatio?: "16/9" | "9/16";
+  /** SSR seed for the public spot counter (e.g. 56 / 100). */
+  presaleInCount?: number | null;
+  presaleSpotCap?: number | null;
 };
 
 function formatLaunchDate(iso: string): string | null {
@@ -68,10 +77,23 @@ function formatLaunchDate(iso: string): string | null {
   });
 }
 
+function formatDepositToday(depositCents: number): string {
+  if (depositCents <= 0) return "$0 today";
+  if (depositCents % 100 === 0) return `$${depositCents / 100} today`;
+  return `$${(depositCents / 100).toFixed(2)} today`;
+}
+
+function formatDepositAmount(depositCents: number): string {
+  if (depositCents <= 0) return "$0";
+  if (depositCents % 100 === 0) return `$${depositCents / 100}`;
+  return `$${(depositCents / 100).toFixed(2)}`;
+}
+
 function presaleSteps(
   launchWhen: string | null,
   cardReserve = false,
   chargeNow = false,
+  depositCents = 0,
 ) {
   if (cardReserve && chargeNow) {
     return [
@@ -90,10 +112,14 @@ function presaleSteps(
     ];
   }
   if (cardReserve && launchWhen) {
+    const todayLabel = formatDepositToday(depositCents);
     return [
       {
-        title: "Save your card",
-        body: "$0 today. Lock in the founding rate and reserve your spot.",
+        title: depositCents > 0 ? `Pay ${formatDepositAmount(depositCents)} today` : "Save your card",
+        body:
+          depositCents > 0
+            ? `${todayLabel}. Lock in the founding rate and reserve your spot.`
+            : "$0 today. Lock in the founding rate and reserve your spot.",
       },
       {
         title: `Charged ${launchWhen}`,
@@ -179,8 +205,15 @@ export function PresaleLanding({
   coachingDuo = null,
   launchAt,
   cardReserve = false,
-  clientsHelped = null,
+  depositCents = 0,
   vslVideoUrl = null,
+  vslPoster = null,
+  vslTitle = null,
+  vslDurationLabel = null,
+  vslCaption = null,
+  vslAspectRatio = "16/9",
+  presaleInCount = null,
+  presaleSpotCap = null,
 }: PresaleLandingProps) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -246,13 +279,7 @@ export function PresaleLanding({
         Number.isNaN(launchInstant.getTime()) ||
         launchInstant.getTime() <= Date.now()),
   );
-  const helpingLine =
-    cardReserve && !chargeNow
-      ? "We're filling spots before launch"
-      : clientsHelped != null && clientsHelped >= 20
-        ? `Join ${clientsHelped.toLocaleString()}+ more rn`
-        : "Join 20+ more rn";
-  const steps = presaleSteps(launchWhen, cardReserve, chargeNow);
+  const todayLabel = formatDepositToday(depositCents);
   const isDuo = Boolean(coachingDuo && coachingDuo.coaches.length >= 1);
   const duoLayout = coachingDuo?.layout ?? "equal";
   const duoPhotos = isDuo
@@ -262,17 +289,16 @@ export function PresaleLanding({
   const communityName =
     isDuo && duoLayout === "equal" ? communityNameFor(coachingDuo!) : null;
   const heroName = communityName ?? brandName;
-  const heroMotto = isDuo ? toCommunityVoice(motto) : motto;
+  // Only pluralize the motto when both coaches share top billing. A host +
+  // squad layout still centers one coach ("I'm…"), not the community ("We're…").
+  const heroMotto = communityName ? toCommunityVoice(motto) : motto;
   // Community pages announce both coaches by name (and read in the plural).
   const launchSubject = communityName ?? (displayName || brandName).trim();
-  const launchVerb = communityName ? "are" : "is";
   const planTitle = isDuo ? "Coaching Community" : "Monthly Coaching";
   const planSubtitle = isDuo
-    ? "Two coaches, one community, all in the FitFo app"
+    ? coachingDuo?.headline ?? "Train with certainty — not guesswork."
     : "Full online coaching in the FitFo app";
-  const pricingFeatures = isDuo
-    ? ["Two coaches in your corner", ...PRICING_FEATURES.slice(1)]
-    : PRICING_FEATURES;
+  const pricingFeatures = isDuo ? [...duoPricingOutcomes(coachingDuo)] : PRICING_FEATURES;
 
   async function onSubmit(
     e: FormEvent,
@@ -348,29 +374,41 @@ export function PresaleLanding({
           />
         ) : (
           <div className="fo-presale-rise">
-            <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
-              {chargeNow ? "Open now" : launchWhen ? `Opens ${launchWhen}` : "Coming soon"}
-            </p>
-            <h2
-              className="mt-2 text-[30px] font-bold leading-[1.05] tracking-[-0.02em] text-text-primary sm:text-[34px]"
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              {chargeNow ? "Join now" : cardReserve ? "Reserve your spot" : "Get early access"}
-            </h2>
-            <p className="mt-2 text-[13px] font-semibold text-text-secondary">
-              {helpingLine}
-            </p>
-            <p className="mt-3 text-[14.5px] leading-relaxed text-text-secondary">
-              {chargeNow
-                ? `${launchSubject} ${launchVerb} live. Read what's included, then join${founding ? ` at ${founding}` : ""}. Charged today.`
-                : launchWhen
-                  ? cardReserve
-                    ? `${launchSubject} opens ${launchWhen}. Save your card to lock your spot${founding ? ` at ${founding}` : ""}. $0 today — you're charged ${launchWhen}.`
-                    : `${launchSubject} ${launchVerb} launching ${launchWhen}. Join the waitlist now. It's free today${founding ? `, and founding coaching is ${founding} starting that day` : ""}.`
-                  : `${launchSubject} ${launchVerb} launching soon. Read what's included, then leave your number and we'll text you the second it opens.`}
-            </p>
+            {/* Phone: video first. Desktop: copy first, video under the pitch. */}
+            <div className="flex flex-col">
+              <CoachVslPlayer
+                url={vslVideoUrl}
+                poster={vslPoster}
+                title={vslTitle ?? undefined}
+                durationLabel={vslDurationLabel}
+                caption={vslCaption}
+                aspectRatio={vslAspectRatio}
+                className="order-1 mt-0 lg:order-2 lg:mt-7"
+              />
 
-            <CoachVslPlayer url={vslVideoUrl} />
+              <div
+                className={`order-2 lg:order-1 ${
+                  vslVideoUrl ? "mt-7 lg:mt-0" : ""
+                }`}
+              >
+                <PresaleSpotCounter
+                  handle={handle}
+                  coachFirstName={firstName}
+                  initialCount={presaleInCount}
+                  initialCap={presaleSpotCap}
+                  className="mb-5"
+                />
+                <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
+                  {chargeNow ? "Open now" : launchWhen ? `Opens ${launchWhen}` : "Coming soon"}
+                </p>
+                <h2
+                  className="mt-2 text-[30px] font-bold leading-[1.05] tracking-[-0.02em] text-text-primary sm:text-[34px]"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
+                  {chargeNow ? "Join now" : cardReserve ? "Reserve your spot" : "Get early access"}
+                </h2>
+              </div>
+            </div>
 
             {/* Bonus: bundled creator access */}
             {bundledCreators.length > 0 ? (
@@ -412,13 +450,13 @@ export function PresaleLanding({
                     </div>
                   </div>
 
-                  <div className="mt-4 grid grid-cols-1 gap-x-4 gap-y-2.5 sm:grid-cols-2">
+                  <div className="mt-4 grid grid-cols-1 gap-y-3">
                     {pricingFeatures.map((f) => (
                       <div
                         key={f}
-                        className="flex items-center gap-2 text-[13px] text-text-secondary"
+                        className="flex items-start gap-2.5 text-[13px] leading-snug text-text-secondary"
                       >
-                        <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
+                        <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
                           <Check size={11} strokeWidth={3} />
                         </span>
                         {f}
@@ -426,40 +464,8 @@ export function PresaleLanding({
                     ))}
                   </div>
                 </div>
-                <p className="mt-2.5 flex items-center gap-1.5 text-[12px] text-text-muted">
-                  <Lock size={12} />{" "}
-                  {chargeNow
-                    ? `Founding rate · ${founding} billed today`
-                    : launchWhen
-                      ? `$0 today · you're charged ${launchWhen} · lock in this rate for life`
-                      : "Lock in this rate for life."}
-                </p>
               </div>
             ) : null}
-
-            {/* How it works */}
-            <div className="mt-9 border-t border-border-soft pt-7">
-              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-text-muted">
-                How it works
-              </p>
-              <ol className="mt-4 grid gap-4">
-                {steps.map((step, i) => (
-                  <li key={step.title} className="flex gap-3.5">
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-primary/40 bg-primary/10 text-[12px] font-bold text-primary">
-                      {i + 1}
-                    </span>
-                    <div>
-                      <p className="text-[14px] font-semibold text-text-primary">
-                        {step.title}
-                      </p>
-                      <p className="mt-0.5 text-[13px] leading-relaxed text-text-secondary">
-                        {step.body}
-                      </p>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </div>
           </div>
         )}
       </CoachRightPanel>
@@ -506,7 +512,7 @@ export function PresaleLanding({
                 </>
               ) : cardReserve && launchWhen ? (
                 <>
-                  $0 today.{" "}
+                  {todayLabel}.{" "}
                   <span className="font-semibold text-text-secondary">
                     {founding
                       ? `You're charged ${launchWhen} · ${founding} after.`
@@ -541,6 +547,7 @@ export function PresaleLanding({
             coachId={coachId}
             coachName={launchSubject}
             chargeNow={chargeNow}
+            depositCents={depositCents}
             founding={founding}
             launchWhen={launchWhen}
             onClose={closeModal}
@@ -574,6 +581,7 @@ function PresaleReserveModal({
   coachId,
   coachName,
   chargeNow,
+  depositCents = 0,
   launchWhen,
   founding,
   onClose,
@@ -582,6 +590,7 @@ function PresaleReserveModal({
   coachId?: string | null;
   coachName?: string | null;
   chargeNow: boolean;
+  depositCents?: number;
   launchWhen: string | null;
   founding: string | null;
   onClose: () => void;
@@ -590,6 +599,7 @@ function PresaleReserveModal({
     PresaleQuizQuestionId,
     string
   > | null>(null);
+  const todayLabel = formatDepositToday(depositCents);
 
   return (
     <div
@@ -624,8 +634,12 @@ function PresaleReserveModal({
             {chargeNow
               ? `Pay${founding ? ` ${founding}` : ""} today to lock in the founding rate and start coaching right away.`
               : launchWhen
-                ? `Save your card to lock in the founding rate${founding ? ` (${founding})` : ""}. $0 today. You're charged ${launchWhen}.`
-                : "Save your card to lock in the founding rate. You won't be charged today."}
+                ? depositCents > 0
+                  ? `Pay ${formatDepositAmount(depositCents)} today to lock in the founding rate${founding ? ` (${founding})` : ""}. You're charged ${launchWhen}.`
+                  : `Save your card to lock in the founding rate${founding ? ` (${founding})` : ""}. ${todayLabel}. You're charged ${launchWhen}.`
+                : depositCents > 0
+                  ? `Pay ${formatDepositAmount(depositCents)} today to lock in the founding rate.`
+                  : "Save your card to lock in the founding rate. You won't be charged today."}
           </p>
         </div>
 
@@ -650,6 +664,7 @@ function PresaleReserveModal({
               coachId={coachId}
               coachName={coachName}
               chargeNow={chargeNow}
+              depositCents={depositCents}
               launchWhen={launchWhen}
               audienceQuiz={audienceQuiz}
               onBackToQuiz={() => setAudienceQuiz(null)}

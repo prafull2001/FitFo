@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import {
+  ActivityIndicator,
   FlatList,
   KeyboardAvoidingView,
   Platform,
@@ -15,9 +16,11 @@ import { usePostHog } from "posthog-react-native";
 import { useScreenTopInset } from "../lib/appInsets";
 
 import CoachChatView from "../components/CoachChatView";
+import { AiCoachPicker } from "../components/coaching/AiCoachPicker";
 import { DeleteChatConfirmModal } from "../components/DeleteChatConfirmModal";
 import { ProLock } from "../components/ProLock";
 import { useEntitlements } from "../context/EntitlementsContext";
+import { useAiCoachSelection } from "../hooks/useAiCoachSelection";
 import { useHardwareBackHandler } from "../hooks/useHardwareBackHandler";
 import { getProPitch } from "../lib/fitfoProContent";
 import {
@@ -71,6 +74,14 @@ export function CoachScreen({
   const topInset = useScreenTopInset(0);
   const tabBarScrollPad = useTabBarScrollPadding();
   const styles = useMemo(() => createStyles(theme), [theme]);
+  const {
+    selection: aiCoachSelection,
+    setSelection: setAiCoachSelection,
+    loading: aiCoachLoading,
+    hasSelection: hasAiCoachSelection,
+  } = useAiCoachSelection(accessToken, isPro);
+
+  const coachDisplayName = aiCoachSelection?.coach_name ?? "Coach";
 
   const openDetail = useCallback(
     (target: DetailTarget) => {
@@ -78,13 +89,17 @@ export function CoachScreen({
         promptUpgrade("coach");
         return;
       }
+      if (!hasAiCoachSelection) {
+        return;
+      }
       setDetail(target);
     },
-    [isPro, promptUpgrade],
+    [hasAiCoachSelection, isPro, promptUpgrade],
   );
 
   const [detail, setDetail] = useState<DetailTarget | null>(null);
   const [pendingDelete, setPendingDelete] = useState<CoachConversation | null>(null);
+  const [showCoachPicker, setShowCoachPicker] = useState(false);
 
   const selectedConversation = useMemo(() => {
     if (!detail || detail.kind !== "conversation") return null;
@@ -132,6 +147,9 @@ export function CoachScreen({
       promptUpgrade("coach");
       return;
     }
+    if (!hasAiCoachSelection) {
+      return;
+    }
     const id = `general-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const now = new Date().toISOString();
     const newConv: CoachConversation = {
@@ -145,7 +163,7 @@ export function CoachScreen({
     onConversationsChange([newConv, ...conversations]);
     posthog.capture("coach_new_chat_started");
     openDetail({ kind: "conversation", id });
-  }, [conversations, isPro, onConversationsChange, openDetail, posthog, promptUpgrade]);
+  }, [conversations, hasAiCoachSelection, isPro, onConversationsChange, openDetail, posthog, promptUpgrade]);
 
   const handleMessagesChange: Dispatch<SetStateAction<CoachChatMessage[]>> = useCallback(
     (update: SetStateAction<CoachChatMessage[]>) => {
@@ -177,7 +195,7 @@ export function CoachScreen({
   );
 
   // --- Detail view ---
-  if (detail && isPro) {
+  if (detail && isPro && hasAiCoachSelection) {
     const isActiveWorkout = detail.kind === "active_workout";
     const detailMessages = isActiveWorkout
       ? (activeWorkoutMessages ?? [])
@@ -218,6 +236,7 @@ export function CoachScreen({
             themeMode={themeMode}
             userId={userId}
             accessToken={accessToken}
+            coachName={coachDisplayName}
             onOpenSuggestFeatures={onOpenSuggestFeatures}
             composerBottomInsetOverride={tabBarScrollPad}
           />
@@ -247,18 +266,24 @@ export function CoachScreen({
         ) : (
           <View style={styles.navSideButton} />
         )}
-        <Text style={styles.navTitle}>Coach</Text>
+        <Text style={styles.navTitle}>
+          {hasAiCoachSelection ? coachDisplayName : "Coach"}
+        </Text>
         <Pressable
-          accessibilityLabel="New chat"
+          accessibilityLabel={hasAiCoachSelection ? "New chat" : "Pick AI coach"}
           accessibilityRole="button"
           hitSlop={10}
-          onPress={handleNewChat}
+          onPress={hasAiCoachSelection ? handleNewChat : undefined}
           style={({ pressed }) => [
             styles.navSideButton,
-            pressed && styles.navSideButtonPressed,
+            pressed && hasAiCoachSelection && styles.navSideButtonPressed,
           ]}
         >
-          <Ionicons color={accent} name="create-outline" size={22} />
+          {hasAiCoachSelection ? (
+            <Ionicons color={accent} name="create-outline" size={22} />
+          ) : (
+            <View style={styles.navSideButton} />
+          )}
         </Pressable>
       </View>
 
@@ -271,6 +296,26 @@ export function CoachScreen({
         themeMode={themeMode}
         title={proPitch.title}
       >
+      {isPro && aiCoachLoading ? (
+        <View style={styles.selectionLoading}>
+          <ActivityIndicator color={accent} size="small" />
+        </View>
+      ) : isPro && (!hasAiCoachSelection || showCoachPicker) ? (
+        <AiCoachPicker
+          accessToken={accessToken}
+          currentSelection={aiCoachSelection}
+          themeMode={themeMode}
+          onSelected={(next) => {
+            setAiCoachSelection(next);
+            setShowCoachPicker(false);
+            posthog.capture("ai_coach_selected", {
+              coach_id: next.coach_id,
+              creator_id: next.creator_id,
+              coach_name: next.coach_name,
+            });
+          }}
+        />
+      ) : (
       <FlatList
         data={conversations}
         keyExtractor={(item) => item.id}
@@ -279,7 +324,17 @@ export function CoachScreen({
           { paddingBottom: insets.bottom + 100 },
         ]}
         ListHeaderComponent={
-          hasActiveWorkout ? (
+          <>
+            {aiCoachSelection?.can_switch ? (
+              <Pressable
+                onPress={() => setShowCoachPicker(true)}
+                style={({ pressed }) => [styles.switchCoachRow, pressed && styles.rowPressed]}
+              >
+                <Ionicons color={accent} name="swap-horizontal" size={16} />
+                <Text style={styles.switchCoachText}>Switch coach</Text>
+              </Pressable>
+            ) : null}
+            {hasActiveWorkout ? (
             <Pressable
               onPress={() => openDetail({ kind: "active_workout" })}
               style={({ pressed }) => [styles.activeRow, pressed && styles.rowPressed]}
@@ -295,7 +350,8 @@ export function CoachScreen({
               </View>
               <Ionicons name="chevron-forward" size={16} color={theme.colors.textMuted} />
             </Pressable>
-          ) : null
+            ) : null}
+          </>
         }
         renderItem={({ item }) => {
           const title = normalizeConversationTitle(item.title);
@@ -350,6 +406,7 @@ export function CoachScreen({
         }
         ItemSeparatorComponent={() => <View style={styles.separator} />}
       />
+      )}
       </ProLock>
       </View>
 
@@ -371,6 +428,25 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
     flex: { flex: 1 },
+    selectionLoading: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      minHeight: 240,
+    },
+    switchCoachRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      paddingVertical: 10,
+      paddingHorizontal: 4,
+      marginBottom: 4,
+    },
+    switchCoachText: {
+      fontFamily: F.medium,
+      fontSize: 14,
+      color: colors.primary,
+    },
     navHeader: {
       minHeight: 44,
       flexDirection: "row",

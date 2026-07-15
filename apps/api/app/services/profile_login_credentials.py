@@ -184,6 +184,104 @@ def find_profile_by_login_credential(email: str, password: str) -> Optional[Dict
     return None
 
 
+def resolve_profile_id_for_password_reset(email: str) -> Optional[str]:
+    """Find a profile that can receive a password reset at ``email``.
+
+    Checks primary ``profiles.email`` first, then active login credentials.
+    Returns None when unknown (callers keep the anti-enumeration response).
+    """
+    clean = _normalize_email(email)
+    if not clean or "@" not in clean:
+        return None
+
+    from app.services.supabase_db import get_profile_by_email
+
+    profile = get_profile_by_email(clean)
+    if profile and profile.get("id"):
+        return str(profile["id"])
+
+    try:
+        rows = (
+            get_supabase()
+            .table("profile_login_credentials")
+            .select("profile_id")
+            .eq("email", clean)
+            .is_("consumed_at", "null")
+            .order("created_at", desc=False)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        rows = []
+    if rows and rows[0].get("profile_id"):
+        return str(rows[0]["profile_id"])
+    return None
+
+
+def resolve_password_reset_target(
+    *,
+    email: Optional[str] = None,
+    username: Optional[str] = None,
+) -> Optional[Dict[str, str]]:
+    """Resolve ``{profile_id, email}`` for a reset request.
+
+    Accepts a primary/credential email, or a username/alias that has an email
+    on file. Returns None when nothing can be emailed (anti-enumeration).
+    """
+    clean_email = _normalize_email(email or "")
+    clean_username = _normalize_alias(username or "")
+
+    if clean_email and "@" in clean_email:
+        profile_id = resolve_profile_id_for_password_reset(clean_email)
+        if not profile_id:
+            return None
+        return {"profile_id": profile_id, "email": clean_email}
+
+    if not clean_username:
+        return None
+
+    from app.services.supabase_db import resolve_profile_id_by_username_or_alias
+
+    profile_id = resolve_profile_id_by_username_or_alias(clean_username)
+    if not profile_id:
+        return None
+    profile = get_profile_by_id(profile_id)
+    if profile is None:
+        return None
+
+    primary = _normalize_email(str(profile.get("email") or ""))
+    if primary and "@" in primary:
+        return {"profile_id": profile_id, "email": primary}
+
+    for cred in list_login_credentials(profile_id):
+        if cred.get("consumed"):
+            continue
+        cred_email = _normalize_email(str(cred.get("email") or ""))
+        if cred_email and "@" in cred_email:
+            return {"profile_id": profile_id, "email": cred_email}
+    return None
+
+
+def profile_owns_reset_email(profile_id: str, email: str) -> bool:
+    """True when ``email`` is the profile's primary email or a login credential."""
+    clean = _normalize_email(email)
+    if not clean or "@" not in clean or not profile_id:
+        return False
+    profile = get_profile_by_id(profile_id)
+    if profile is None:
+        return False
+    if _normalize_email(str(profile.get("email") or "")) == clean:
+        return True
+    for cred in list_login_credentials(profile_id):
+        if cred.get("consumed"):
+            continue
+        if _normalize_email(str(cred.get("email") or "")) == clean:
+            return True
+    return False
+
+
 def consume_login_credential(credential_id: str) -> None:
     try:
         get_supabase().table("profile_login_credentials").update(

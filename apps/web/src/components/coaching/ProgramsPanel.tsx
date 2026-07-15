@@ -6,6 +6,7 @@ import {
   ArrowRight,
   AlertTriangle,
   Check,
+  ChevronRight,
   GripVertical,
   ImagePlus,
   Loader2,
@@ -53,6 +54,7 @@ import {
 } from "@/lib/coachingApi";
 import { ExerciseCombobox } from "./ExerciseCombobox";
 import { cueForCatalogExercise } from "@/lib/exerciseCues";
+import { loadExerciseCatalog, matchCatalogExercise } from "@/lib/exercisesApi";
 import {
   AiProgramEditBox,
   ClientContextPanel,
@@ -149,6 +151,49 @@ function draftToWeeks(d: Draft): ProgramWeek[] {
   }));
 }
 
+/** Relink free-text rows (e.g. "DB Press" + "Low incline") to catalog names/media. */
+async function linkDraftExercisesToCatalog(draft: Draft): Promise<Draft> {
+  try {
+    const catalog = await loadExerciseCatalog();
+    if (!catalog.length) return draft;
+    return {
+      ...draft,
+      weeks: draft.weeks.map((week) => ({
+        ...week,
+        workouts: week.workouts.map((day) => ({
+          ...day,
+          exercises: day.exercises.map((ex) => {
+            if (!ex.name.trim()) return ex;
+            const found = matchCatalogExercise(catalog, ex.name, ex.notes);
+            if (!found) return ex;
+            if (ex.exerciseId === found.id) {
+              return {
+                ...ex,
+                name: found.name,
+                posterUrl: ex.posterUrl ?? found.poster_url ?? undefined,
+              };
+            }
+            const notesHint = /incline|decline|\bflat\b/i.test(ex.notes || "");
+            const nameLacksAngle = !/incline|decline/i.test(ex.name);
+            // Relink unlinked rows, or rows whose notes carry angle cues the title lost.
+            if (!ex.exerciseId || (notesHint && nameLacksAngle)) {
+              return {
+                ...ex,
+                name: found.name,
+                exerciseId: found.id,
+                posterUrl: found.poster_url ?? undefined,
+              };
+            }
+            return ex;
+          }),
+        })),
+      })),
+    };
+  } catch {
+    return draft;
+  }
+}
+
 function countTotals(d: Draft) {
   let workouts = 0;
   let exercises = 0;
@@ -173,6 +218,31 @@ function loadExistingProgramDraft(
     description: String(program.description ?? ""),
     weeks: programToWeeks({ weeks: program.weeks as unknown as ProgramWeek[] }),
   };
+}
+
+function coachProgramToDraft(program: CoachProgram): Draft {
+  return {
+    id: program.id,
+    name: program.name || "Program",
+    description: String(program.description ?? ""),
+    weeks: programToWeeks(program),
+  };
+}
+
+function findLibraryProgram(
+  library: CoachProgramLibrary | null,
+  programId: string,
+): CoachProgram | null {
+  if (!library) return null;
+  for (const program of library.community) {
+    if (program.id === programId) return program;
+  }
+  for (const section of library.clients) {
+    for (const program of section.programs) {
+      if (program.id === programId) return program;
+    }
+  }
+  return null;
 }
 
 function clampNum(value: number, min: number, max: number): number {
@@ -397,9 +467,9 @@ export function ProgramsPanel({
   const [libraryLoading, setLibraryLoading] = useState(false);
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const [nutritionClient, setNutritionClient] = useState<{ id: string; name: string } | null>(null);
-  const [catalogTab, setCatalogTab] = useState<"workouts" | "nutrition">("workouts");
   const [reviews, setReviews] = useState<PlanReviewCard[]>([]);
   const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [regeneratingJobId, setRegeneratingJobId] = useState<string | null>(null);
   const [reviewingJobId, setReviewingJobId] = useState<string | null>(null);
   const [reviewClientName, setReviewClientName] = useState<string | null>(null);
   const [showScratch, setShowScratch] = useState(false);
@@ -649,12 +719,13 @@ export function ProgramsPanel({
       setShowScratch(false);
       setProgramTarget("client");
       setSelectedClientId(detail.client_id);
-      setDraft({
+      const linked = await linkDraftExercisesToCatalog({
         id: detail.program.id,
         name: detail.program.name,
         description: detail.program.description ?? "",
         weeks: programToWeeks({ weeks: detail.program.weeks }),
       });
+      setDraft(linked);
       setGenWarnings([]);
       setActiveWeek(0);
       setStep("build");
@@ -671,6 +742,37 @@ export function ProgramsPanel({
       setError(e instanceof Error ? e.message : "Couldn't open the plan.");
     }
   };
+
+  const refreshPlanReviewNutrition = async () => {
+    if (!reviewingJobId) return;
+    try {
+      const detail = await fetchPlanReview(reviewingJobId);
+      setNutritionMarkdown(detail.nutrition_markdown ?? "");
+      setNutritionPlan(detail.nutrition_plan ?? null);
+      setNutritionSkeleton(detail.nutrition_skeleton ?? null);
+      setMealPlan(detail.meal_plan ?? null);
+      setMealPlanDirty(Boolean(detail.meal_plan_dirty ?? true));
+      setMealPlanFingerprint(detail.meal_plan_fingerprint ?? null);
+      setNutritionDocument(
+        resolveNutritionDocument(
+          null,
+          detail.nutrition_markdown ?? "",
+          detail.client_name || reviewClientName || "Client",
+          detail.nutrition_plan ?? null,
+        ),
+      );
+    } catch {
+      // Keep existing nutrition state if a quiet poll fails.
+    }
+  };
+
+  useEffect(() => {
+    if (!reviewingJobId || !mealPlanDirty) return;
+    const id = window.setInterval(() => {
+      void refreshPlanReviewNutrition();
+    }, 3000);
+    return () => window.clearInterval(id);
+  }, [reviewingJobId, mealPlanDirty]);
 
   const openReviewRef = useRef(openReview);
   openReviewRef.current = openReview;
@@ -703,6 +805,12 @@ export function ProgramsPanel({
     if (!draft.name.trim()) {
       setError("Give the program a name.");
       setStep("build");
+      setEditorTab("workout");
+      return;
+    }
+    if (mealPlanDirty || !mealPlan?.days?.length) {
+      setError("Finish the nutrition step first — wait for suggested meals to finish generating.");
+      setEditorTab("nutrition");
       return;
     }
     setSaving(true);
@@ -719,11 +827,7 @@ export function ProgramsPanel({
         meal_plan: mealPlan ?? undefined,
         meal_plan_fingerprint: mealPlanFingerprint ?? undefined,
       });
-      setSavingPhase(
-        mealPlanDirty || !mealPlan?.days?.length
-          ? "Generating meal plan, then sending…"
-          : "Sending Week 1 + nutrition to client…",
-      );
+      setSavingPhase("Sending Week 1 + nutrition to client…");
       await approvePlanReview(reviewingJobId);
       onPlanReviewResolved?.();
       setBulkResult(null);
@@ -731,10 +835,22 @@ export function ProgramsPanel({
       setStep("done");
       setReviewingJobId(null);
       setReviewClientName(null);
+      setEditorTab("workout");
       void loadReviews();
       void loadLibrary();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't approve the plan.");
+      const raw = e instanceof Error ? e.message : "Couldn't approve the plan.";
+      if (/meal_plan_required_before_send/i.test(raw)) {
+        setError("Meals aren't ready yet. Stay on Nutrition until recipes finish, then send.");
+        setEditorTab("nutrition");
+      } else if (/not pending review/i.test(raw)) {
+        setError("This plan was already sent or left review. Refresh the queue and open it again if needed.");
+        setReviewingJobId(null);
+        setEditorTab("workout");
+        void loadReviews();
+      } else {
+        setError(raw);
+      }
     } finally {
       setSaving(false);
       setSavingPhase(null);
@@ -742,12 +858,26 @@ export function ProgramsPanel({
   };
 
   const regenerateReview = async (jobId: string) => {
+    if (regeneratingJobId) return;
     setError(null);
+    setRegeneratingJobId(jobId);
+    // Let React paint the busy UI before the (often long) network call.
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    });
+    const startedAt = Date.now();
     try {
       await regeneratePlanReview(jobId);
       void loadReviews();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't regenerate the plan.");
+    } finally {
+      const elapsed = Date.now() - startedAt;
+      const minVisibleMs = 900;
+      if (elapsed < minVisibleMs) {
+        await new Promise((resolve) => setTimeout(resolve, minVisibleMs - elapsed));
+      }
+      setRegeneratingJobId(null);
     }
   };
 
@@ -766,6 +896,55 @@ export function ProgramsPanel({
       void loadLibrary();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't delete the plan.");
+    }
+  };
+
+  const openLibraryProgram = async (programId: string) => {
+    const program = findLibraryProgram(library, programId);
+    if (!program) {
+      setError("Couldn't find that program. Refresh and try again.");
+      return;
+    }
+    if (!program.weeks?.length) {
+      setError("This program has no workouts to edit yet.");
+      return;
+    }
+
+    setError(null);
+    setReviewingJobId(null);
+    setGenWarnings([]);
+    setBulkResult(null);
+    setLastSaveMode(null);
+    setEditorTab("workout");
+    setActiveWeek(0);
+    setDraft(coachProgramToDraft(program));
+    setShowScratch(true);
+    setStep("build");
+
+    const clientId = program.client_id ? String(program.client_id) : null;
+    if (clientId) {
+      setProgramTarget("client");
+      setSelectedClientId(clientId);
+      lastLoadedClientRef.current = clientId;
+      setLoadingClient(true);
+      setProgramNotes([]);
+      void loadProgramNotes(clientId);
+      try {
+        const deep = await fetchClientDeepDive(clientId);
+        if (lastLoadedClientRef.current === clientId) {
+          setClientDeep(deep);
+        }
+      } catch {
+        // Editor still works without deep-dive context.
+      } finally {
+        if (lastLoadedClientRef.current === clientId) setLoadingClient(false);
+      }
+    } else {
+      lastLoadedClientRef.current = null;
+      setProgramTarget("community");
+      setSelectedClientId(null);
+      setClientDeep(null);
+      setProgramNotes([]);
     }
   };
 
@@ -845,7 +1024,7 @@ export function ProgramsPanel({
     setError(null);
     try {
       const weeks = draftToWeeks(draft);
-      if (draft.id && selectedClientId) {
+      if (draft.id) {
         await updateProgram(draft.id, {
           name: draft.name.trim(),
           description: draft.description.trim(),
@@ -919,8 +1098,10 @@ export function ProgramsPanel({
   };
 
   const publishLabel =
-    draft.id && selectedClient
-      ? `Save changes for ${clientDisplayName(selectedClient)}`
+    draft.id
+      ? selectedClient
+        ? `Save changes for ${clientDisplayName(selectedClient)}`
+        : "Save changes"
       : programTarget === "client" && selectedClient && communitySize > 0
         ? `Approve & send to ${clientDisplayName(selectedClient)}`
         : communitySize > 0
@@ -929,12 +1110,11 @@ export function ProgramsPanel({
 
   const totals = useMemo(() => countTotals(draft), [draft]);
 
-  const workoutLibraryRows = useMemo(() => buildProgramLibraryRows(library), [library]);
-  const nutritionLibraryRows = useMemo(() => buildNutritionLibraryRows(library), [library]);
-  const nutritionNeedsCount = useMemo(
-    () => nutritionLibraryRows.filter((row) => row.nutrition.status === "none").length,
-    [nutritionLibraryRows],
-  );
+  const editorNutritionStatus = useMemo(() => {
+    if (!selectedClientId || !library) return null;
+    const section = library.clients.find((row) => row.client_id === selectedClientId);
+    return section?.nutrition ?? EMPTY_NUTRITION_STATUS;
+  }, [library, selectedClientId]);
 
   return (
     <div className="w-full space-y-4">
@@ -958,83 +1138,66 @@ export function ProgramsPanel({
           />
         ) : (
         <div className="space-y-4">
-          <ProgramsCatalogTabs
-            tab={catalogTab}
-            onTabChange={setCatalogTab}
-            reviewCount={reviews.length}
-            workoutCount={workoutLibraryRows.length}
-            nutritionCount={nutritionLibraryRows.length}
-            nutritionNeedsCount={nutritionNeedsCount}
+          <PlanReviewQueue
+            reviews={reviews}
+            loading={reviewsLoading}
+            regeneratingJobId={regeneratingJobId}
+            onReview={(jobId) => void openReview(jobId)}
+            onRegenerate={(jobId) => void regenerateReview(jobId)}
+            onDismiss={(jobId) => void dismissReview(jobId)}
           />
-
-          {catalogTab === "workouts" ? (
-            <>
-              <PlanReviewQueue
-                reviews={reviews}
-                loading={reviewsLoading}
-                onReview={(jobId) => void openReview(jobId)}
-                onRegenerate={(jobId) => void regenerateReview(jobId)}
-                onDismiss={(jobId) => void dismissReview(jobId)}
-              />
-              <WorkoutLibrarySection
-                error={libraryError}
-                library={library}
-                loading={libraryLoading}
-                onRetry={() => void loadLibrary()}
-                onDeleteProgram={(programId, programName) => void deleteProgram(programId, programName)}
-                onRemoveClient={(clientId, clientName) => void removeClient(clientId, clientName)}
-              />
-              <div className="flex flex-wrap items-center justify-center gap-3 border-t border-border-soft pt-5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    resetFlow();
-                    setShowScratch(true);
-                  }}
-                  className={ghostBtn}
-                >
-                  <Plus size={16} /> Build from scratch
-                </button>
-                <input
-                  ref={importInputRef}
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp,image/heic,application/pdf"
-                  multiple
-                  className="hidden"
-                  onChange={(e) => {
-                    const files = e.target.files ? Array.from(e.target.files) : [];
-                    e.target.value = "";
-                    if (files.length) void importFromPhotos(files);
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => importInputRef.current?.click()}
-                  disabled={importing}
-                  className={ghostBtn}
-                >
-                  {importing ? (
-                    <>
-                      <Loader2 size={16} className="animate-spin" /> Importing…
-                    </>
-                  ) : (
-                    <>
-                      <ImagePlus size={16} /> Import from photos
-                    </>
-                  )}
-                </button>
-              </div>
-            </>
-          ) : (
-            <NutritionLibrarySection
-              error={libraryError}
-              library={library}
-              loading={libraryLoading}
-              rows={nutritionLibraryRows}
-              onRetry={() => void loadLibrary()}
-              onOpenNutrition={(clientId, clientName) => setNutritionClient({ id: clientId, name: clientName })}
+          <CoachingPlansLibrary
+            error={libraryError}
+            library={library}
+            loading={libraryLoading}
+            onRetry={() => void loadLibrary()}
+            onOpenProgram={(programId) => void openLibraryProgram(programId)}
+            onOpenNutrition={(clientId, clientName) =>
+              setNutritionClient({ id: clientId, name: clientName })
+            }
+            onDeleteProgram={(programId, programName) => void deleteProgram(programId, programName)}
+            onRemoveClient={(clientId, clientName) => void removeClient(clientId, clientName)}
+          />
+          <div className="flex flex-wrap items-center justify-center gap-3 border-t border-border-soft pt-5">
+            <button
+              type="button"
+              onClick={() => {
+                resetFlow();
+                setShowScratch(true);
+              }}
+              className={ghostBtn}
+            >
+              <Plus size={16} /> Build from scratch
+            </button>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/heic,application/pdf"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                const files = e.target.files ? Array.from(e.target.files) : [];
+                e.target.value = "";
+                if (files.length) void importFromPhotos(files);
+              }}
             />
-          )}
+            <button
+              type="button"
+              onClick={() => importInputRef.current?.click()}
+              disabled={importing}
+              className={ghostBtn}
+            >
+              {importing ? (
+                <>
+                  <Loader2 size={16} className="animate-spin" /> Importing…
+                </>
+              ) : (
+                <>
+                  <ImagePlus size={16} /> Import from photos
+                </>
+              )}
+            </button>
+          </div>
         </div>
         )
       ) : step === "start" ? (
@@ -1072,13 +1235,28 @@ export function ProgramsPanel({
           reviewProgramLogic={reviewProgramLogic}
           reviewClientContext={reviewClientContext}
           selectedClientId={selectedClientId}
+          nutritionStatus={editorNutritionStatus}
+          onOpenNutrition={
+            selectedClientId
+              ? () => {
+                  setShowScratch(false);
+                  setStep("start");
+                  setNutritionClient({
+                    id: selectedClientId,
+                    name: selectedClient
+                      ? clientDisplayName(selectedClient)
+                      : reviewClientName || "Client",
+                  });
+                }
+              : undefined
+          }
           onApplyAiWeeks={applyAiWeeks}
           onBack={() => {
             if (reviewingJobId) {
               setReviewingJobId(null);
               setReviewClientName(null);
-              setShowScratch(false);
             }
+            setShowScratch(false);
             setStep("start");
           }}
           onSaveExisting={
@@ -1142,6 +1320,7 @@ export function ProgramsPanel({
               ),
             );
           }}
+          onPollNutritionRefresh={() => void refreshPlanReviewNutrition()}
           onReview={() => {
             if (!draft.name.trim()) {
               setError("Give the program a name.");
@@ -1179,74 +1358,23 @@ export function ProgramsPanel({
   );
 }
 
-function ProgramsCatalogTabs({
-  tab,
-  onTabChange,
-  reviewCount,
-  workoutCount,
-  nutritionCount,
-  nutritionNeedsCount,
-}: {
-  tab: "workouts" | "nutrition";
-  onTabChange: (tab: "workouts" | "nutrition") => void;
-  reviewCount: number;
-  workoutCount: number;
-  nutritionCount: number;
-  nutritionNeedsCount: number;
-}) {
-  return (
-    <div className="flex items-center gap-6 border-b border-border-soft">
-      <button
-        type="button"
-        onClick={() => onTabChange("workouts")}
-        className={`flex items-center gap-2 border-b-2 pb-3 text-sm font-medium transition ${
-          tab === "workouts"
-            ? "border-text-primary text-text-primary"
-            : "border-transparent text-text-muted hover:text-text-secondary"
-        }`}
-      >
-        Workouts
-        <span className="tabular-nums text-text-muted">{workoutCount}</span>
-        {reviewCount > 0 ? (
-          <span className="rounded-md bg-surface-muted px-1.5 py-0.5 text-[11px] font-medium text-text-primary">
-            {reviewCount} to review
-          </span>
-        ) : null}
-      </button>
-      <button
-        type="button"
-        onClick={() => onTabChange("nutrition")}
-        className={`flex items-center gap-2 border-b-2 pb-3 text-sm font-medium transition ${
-          tab === "nutrition"
-            ? "border-text-primary text-text-primary"
-            : "border-transparent text-text-muted hover:text-text-secondary"
-        }`}
-      >
-        Nutrition
-        <span className="tabular-nums text-text-muted">{nutritionCount}</span>
-        {nutritionNeedsCount > 0 ? (
-          <span className="rounded-md bg-surface-muted px-1.5 py-0.5 text-[11px] font-medium text-text-primary">
-            {nutritionNeedsCount} need plan
-          </span>
-        ) : null}
-      </button>
-    </div>
-  );
-}
-
 function PlanReviewQueue({
   reviews,
   loading,
+  regeneratingJobId,
   onReview,
   onRegenerate,
   onDismiss,
 }: {
   reviews: PlanReviewCard[];
   loading: boolean;
+  regeneratingJobId: string | null;
   onReview: (jobId: string) => void;
   onRegenerate: (jobId: string) => void;
   onDismiss: (jobId: string) => void;
 }) {
+  if (!loading && reviews.length === 0) return null;
+
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1270,17 +1398,34 @@ function PlanReviewQueue({
           <Loader2 size={16} className="animate-spin" />
           Loading review queue…
         </div>
-      ) : reviews.length === 0 ? (
-        <div className={`${panelCard} px-4 py-3 text-sm text-text-muted`}>
-          No plans waiting for review.
-        </div>
       ) : (
         <div className="space-y-2">
-          {reviews.map((review) => (
+          {reviews.map((review) => {
+            const regenerating = regeneratingJobId === review.job_id;
+            const actionsLocked = regeneratingJobId != null;
+            return (
             <div
               key={review.job_id}
-              className={`${panelCard} flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5`}
+              className={`${panelCard} relative overflow-hidden px-4 py-3 sm:px-5 ${
+                regenerating
+                  ? "border-primary ring-2 ring-primary/40"
+                  : ""
+              }`}
             >
+              {regenerating ? (
+                <div
+                  className="absolute inset-0 z-10 flex items-center justify-center gap-3 bg-surface/90 backdrop-blur-[2px]"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <Loader2 size={22} className="animate-spin text-primary" />
+                  <div className="text-left">
+                    <p className="text-sm font-semibold text-text-primary">Regenerating plan…</p>
+                    <p className="text-xs text-text-muted">Building a new Week 1 draft</p>
+                  </div>
+                </div>
+              ) : null}
+              <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-text-primary">
                   {review.client_name}
@@ -1291,38 +1436,162 @@ function PlanReviewQueue({
                   ) : null}
                 </p>
                 <p className="mt-0.5 text-xs text-text-muted">
-                  {review.program_name} · Week 1 of {Math.max(review.weeks, 1)} · {review.workouts} workouts
+                  {`${review.program_name} · Week 1 of ${Math.max(review.weeks, 1)} · ${review.workouts} workouts`}
                 </p>
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  disabled={actionsLocked}
                   onClick={() => onDismiss(review.job_id)}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border-soft text-text-muted transition hover:text-red-300"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border-soft text-text-muted transition hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-40"
                   aria-label={`Delete ${review.client_name}'s plan`}
                 >
                   <Trash2 size={14} />
                 </button>
-                <button type="button" onClick={() => onRegenerate(review.job_id)} className={ghostBtn}>
-                  Regenerate
+                <button
+                  type="button"
+                  disabled={actionsLocked}
+                  onClick={() => onRegenerate(review.job_id)}
+                  aria-busy={regenerating}
+                  className={
+                    regenerating
+                      ? "inline-flex min-w-[10rem] items-center justify-center gap-2 rounded-[13px] bg-primary px-5 py-3 text-sm font-bold text-black shadow-[0_8px_24px_rgba(255,90,20,0.35)]"
+                      : `${ghostBtn} min-w-[8.5rem] justify-center transition active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50`
+                  }
+                >
+                  {regenerating ? (
+                    <>
+                      <Loader2 size={16} className="animate-spin" />
+                      Regenerating…
+                    </>
+                  ) : (
+                    "Regenerate"
+                  )}
                 </button>
-                <button type="button" onClick={() => onReview(review.job_id)} className={primaryBtn}>
+                <button
+                  type="button"
+                  disabled={actionsLocked}
+                  onClick={() => onReview(review.job_id)}
+                  className={`${primaryBtn} disabled:cursor-not-allowed disabled:opacity-50`}
+                >
                   Review & send
                 </button>
               </div>
+              </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </section>
   );
 }
 
-function WorkoutLibrarySection({
+function PlanStatusOverview({
+  draft,
+  nutritionStatus,
+  onOpenNutrition,
+  isPlanReview,
+  mealPlanReady,
+  onJumpToNutrition,
+}: {
+  draft: Draft;
+  nutritionStatus: ClientNutritionStatus | null;
+  onOpenNutrition?: () => void;
+  isPlanReview: boolean;
+  mealPlanReady: boolean;
+  onJumpToNutrition?: () => void;
+}) {
+  const totals = countTotals(draft);
+  const daysThisWeek = draft.weeks[0]?.workouts.length ?? 0;
+  const nutritionLabel = !nutritionStatus
+    ? isPlanReview
+      ? mealPlanReady
+        ? "Meal plan ready"
+        : "Building meals…"
+      : "No client linked"
+    : nutritionStatus.status === "meal_plan"
+      ? `Meal plan · ${nutritionStatus.meal_plan_days}d`
+      : nutritionStatus.status === "guidance"
+        ? "Guidance ready"
+        : nutritionStatus.status === "targets"
+          ? "Macros set"
+          : "Needs plan";
+  const nutritionTone =
+    nutritionStatus?.status === "none" || (!nutritionStatus && !isPlanReview)
+      ? "warn"
+      : nutritionStatus || (isPlanReview && mealPlanReady)
+        ? "ok"
+        : "muted";
+
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <div className="rounded-2xl border border-border-soft bg-surface px-4 py-3.5">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-text-muted">
+          Workout
+        </p>
+        <p className="mt-1.5 text-[15px] font-semibold text-text-primary">
+          {totals.weeks} week{totals.weeks === 1 ? "" : "s"} · {daysThisWeek || "—"} day
+          {(daysThisWeek || 0) === 1 ? "" : "s"}/wk
+        </p>
+        <p className="mt-1 text-[12px] text-text-secondary">
+          {totals.workouts} workouts · {totals.exercises} exercises
+          {draft.id ? " · Saved program" : " · Draft"}
+        </p>
+      </div>
+
+      <div className="rounded-2xl border border-border-soft bg-surface px-4 py-3.5">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-text-muted">
+          Nutrition
+        </p>
+        <p
+          className={`mt-1.5 text-[15px] font-semibold ${
+            nutritionTone === "warn"
+              ? "text-amber-200"
+              : nutritionTone === "ok"
+                ? "text-text-primary"
+                : "text-text-secondary"
+          }`}
+        >
+          {nutritionLabel}
+        </p>
+        <div className="mt-1.5 flex flex-wrap items-center gap-2">
+          {nutritionStatus ? (
+            <NutritionStatusBadge status={nutritionStatus} />
+          ) : null}
+          {onJumpToNutrition ? (
+            <button
+              type="button"
+              onClick={onJumpToNutrition}
+              className="text-[12px] font-medium text-primary transition hover:text-primary-bright"
+            >
+              Open nutrition
+            </button>
+          ) : onOpenNutrition ? (
+            <button
+              type="button"
+              onClick={onOpenNutrition}
+              className="text-[12px] font-medium text-primary transition hover:text-primary-bright"
+            >
+              {nutritionStatus?.status === "none" ? "Add nutrition" : "Edit nutrition"}
+            </button>
+          ) : (
+            <p className="text-[12px] text-text-muted">Link a client to manage nutrition</p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CoachingPlansLibrary({
   library,
   loading,
   error,
   onRetry,
+  onOpenProgram,
+  onOpenNutrition,
   onDeleteProgram,
   onRemoveClient,
 }: {
@@ -1330,6 +1599,8 @@ function WorkoutLibrarySection({
   loading: boolean;
   error: string | null;
   onRetry: () => void;
+  onOpenProgram: (programId: string) => void;
+  onOpenNutrition: (clientId: string, clientName: string) => void;
   onDeleteProgram: (programId: string, programName: string) => void;
   onRemoveClient: (clientId: string, clientName: string) => void;
 }) {
@@ -1348,7 +1619,8 @@ function WorkoutLibrarySection({
       if (!needle) return true;
       return (
         row.programName.toLowerCase().includes(needle) ||
-        row.assigneeLabel.toLowerCase().includes(needle)
+        row.assigneeLabel.toLowerCase().includes(needle) ||
+        (row.clientName ?? "").toLowerCase().includes(needle)
       );
     });
   }, [query, rows, scope]);
@@ -1356,16 +1628,16 @@ function WorkoutLibrarySection({
   return (
     <section className="space-y-3">
       <div>
-        <h2 className="text-sm font-semibold text-text-primary">Workout programs</h2>
+        <h2 className="text-sm font-semibold text-text-primary">Coaching plans</h2>
         <p className="mt-0.5 text-xs text-text-muted">
-          Community templates and client-assigned programs.
+          Workout + nutrition for each client. Templates live under Community.
         </p>
       </div>
 
       {loading && !library ? (
         <div className={`${panelCard} flex items-center gap-3 px-4 py-3 text-sm text-text-muted`}>
           <Loader2 size={16} className="animate-spin" />
-          Loading programs…
+          Loading plans…
         </div>
       ) : error ? (
         <div className={`${panelCard} flex flex-wrap items-center justify-between gap-3 px-4 py-3`}>
@@ -1376,7 +1648,7 @@ function WorkoutLibrarySection({
         </div>
       ) : rows.length === 0 ? (
         <div className={`${panelCard} px-4 py-3 text-sm text-text-muted`}>
-          No workout programs yet.
+          No coaching plans yet.
         </div>
       ) : (
         <section className="overflow-hidden rounded-lg border border-border-soft bg-border-soft">
@@ -1414,7 +1686,7 @@ function WorkoutLibrarySection({
                 type="search"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search programs or clients"
+                placeholder="Search clients or programs"
                 className="w-full rounded-md border border-border-soft bg-bg py-2 pl-8 pr-3 text-sm text-text-primary outline-none placeholder:text-text-muted focus:border-primary/40"
               />
             </div>
@@ -1422,23 +1694,23 @@ function WorkoutLibrarySection({
 
           <div className={libraryTableScroll}>
             {filteredRows.length === 0 ? (
-              <p className="px-4 py-8 text-center text-sm text-text-muted">No programs match this filter.</p>
+              <p className="px-4 py-8 text-center text-sm text-text-muted">No plans match this filter.</p>
             ) : (
               <table className="w-full table-fixed text-left text-sm">
                 <colgroup>
-                  <col className="w-[28%]" />
-                  <col className="w-[24%]" />
+                  <col className="w-[26%]" />
+                  <col className="w-[18%]" />
+                  <col className="w-[16%]" />
                   <col className="w-[8%]" />
-                  <col className="w-[14%]" />
                   <col className="w-[12%]" />
-                  <col className="w-[14%]" />
+                  <col className="w-[20%]" />
                 </colgroup>
                 <thead className="sticky top-0 z-10 bg-surface text-[11px] font-medium text-text-muted">
                   <tr className="border-b border-border-soft">
-                    <th className="bg-surface px-4 py-3">Program</th>
-                    <th className="bg-surface px-4 py-3">Assigned to</th>
+                    <th className="bg-surface px-4 py-3">Workout</th>
+                    <th className="bg-surface px-4 py-3">Client</th>
+                    <th className="bg-surface px-4 py-3">Nutrition</th>
                     <th className="hidden bg-surface px-4 py-3 sm:table-cell">Weeks</th>
-                    <th className="hidden bg-surface px-4 py-3 md:table-cell">Created</th>
                     <th className="bg-surface px-4 py-3">Status</th>
                     <th className="bg-surface px-4 py-3 text-right">
                       <span className="sr-only">Actions</span>
@@ -1449,10 +1721,16 @@ function WorkoutLibrarySection({
                   {filteredRows.map((row) => (
                     <tr
                       key={row.programId}
-                      className="border-b border-border-soft/60 last:border-0 hover:bg-surface-muted/40"
+                      className="group border-b border-border-soft/60 last:border-0 hover:bg-surface-muted/40"
                     >
                       <td className="px-4 py-3">
-                        <p className="font-medium text-text-primary">{row.programName}</p>
+                        <button
+                          type="button"
+                          onClick={() => onOpenProgram(row.programId)}
+                          className="text-left font-medium text-text-primary transition hover:text-primary"
+                        >
+                          {row.programName}
+                        </button>
                         <p className="mt-0.5 text-xs text-text-muted sm:hidden">
                           {row.weeks} week{row.weeks === 1 ? "" : "s"}
                           {row.createdLabel ? ` · ${row.createdLabel}` : ""}
@@ -1472,22 +1750,45 @@ function WorkoutLibrarySection({
                           ) : null}
                         </div>
                       </td>
-                      <td className="hidden px-4 py-3 text-text-secondary sm:table-cell">{row.weeks}</td>
-                      <td className="hidden px-4 py-3 text-text-secondary md:table-cell">
-                        {row.createdLabel ?? "—"}
+                      <td className="px-4 py-3">
+                        {row.scope === "client" && row.clientId && row.clientName ? (
+                          <div className="flex flex-col items-start gap-1.5">
+                            <NutritionStatusBadge status={row.nutrition} />
+                            <button
+                              type="button"
+                              onClick={() => onOpenNutrition(row.clientId!, row.clientName!)}
+                              className="text-xs font-medium text-text-primary transition hover:text-primary"
+                            >
+                              {row.nutrition.status === "none" ? "Add nutrition" : "Edit nutrition"}
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-text-muted">—</span>
+                        )}
                       </td>
+                      <td className="hidden px-4 py-3 text-text-secondary sm:table-cell">{row.weeks}</td>
                       <td className="px-4 py-3">
                         <ProgramStatusBadge status={row.status} />
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => onDeleteProgram(row.programId, row.programName)}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border-soft text-text-muted transition hover:text-red-300"
-                          aria-label={`Delete ${row.programName}`}
-                        >
-                          <Trash2 size={14} />
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onOpenProgram(row.programId)}
+                            className="inline-flex items-center gap-0.5 rounded-md px-2 py-1.5 text-xs font-medium text-text-muted transition hover:bg-surface-muted hover:text-primary"
+                          >
+                            Open
+                            <ChevronRight size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteProgram(row.programId, row.programName)}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border-soft text-text-muted transition hover:text-red-300"
+                            aria-label={`Delete ${row.programName}`}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -1500,176 +1801,6 @@ function WorkoutLibrarySection({
     </section>
   );
 }
-
-function NutritionLibrarySection({
-  library,
-  loading,
-  error,
-  rows,
-  onRetry,
-  onOpenNutrition,
-}: {
-  library: CoachProgramLibrary | null;
-  loading: boolean;
-  error: string | null;
-  rows: NutritionLibraryRow[];
-  onRetry: () => void;
-  onOpenNutrition: (clientId: string, clientName: string) => void;
-}) {
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<"all" | "needs_plan" | "ready">("all");
-
-  const filteredRows = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return rows.filter((row) => {
-      if (filter === "needs_plan" && row.nutrition.status !== "none") return false;
-      if (filter === "ready" && row.nutrition.status === "none") return false;
-      if (!needle) return true;
-      return (
-        row.clientName.toLowerCase().includes(needle) ||
-        row.programName.toLowerCase().includes(needle)
-      );
-    });
-  }, [filter, query, rows]);
-
-  const needsCount = rows.filter((row) => row.nutrition.status === "none").length;
-  const readyCount = rows.length - needsCount;
-
-  return (
-    <section className="space-y-3">
-      <div>
-        <h2 className="text-sm font-semibold text-text-primary">Nutrition plans</h2>
-        <p className="mt-0.5 text-xs text-text-muted">
-          One plan per client with an active workout program.
-        </p>
-      </div>
-
-      {loading && !library ? (
-        <div className={`${panelCard} flex items-center gap-3 px-4 py-3 text-sm text-text-muted`}>
-          <Loader2 size={16} className="animate-spin" />
-          Loading nutrition…
-        </div>
-      ) : error ? (
-        <div className={`${panelCard} flex flex-wrap items-center justify-between gap-3 px-4 py-3`}>
-          <p className="text-sm text-red-300">{error}</p>
-          <button type="button" onClick={onRetry} className={ghostBtn}>
-            Try again
-          </button>
-        </div>
-      ) : rows.length === 0 ? (
-        <div className={`${panelCard} px-4 py-3 text-sm text-text-muted`}>
-          No clients with active workout programs yet.
-        </div>
-      ) : (
-        <section className="overflow-hidden rounded-lg border border-border-soft bg-border-soft">
-          <div className="flex border-b border-border-soft bg-surface">
-            {(
-              [
-                ["all", "All", rows.length],
-                ["needs_plan", "Needs plan", needsCount],
-                ["ready", "Ready", readyCount],
-              ] as const
-            ).map(([key, label, count]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setFilter(key)}
-                className={`flex flex-1 items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-medium transition ${
-                  filter === key
-                    ? "bg-surface-muted text-text-primary"
-                    : "bg-surface text-text-muted hover:text-text-secondary"
-                }`}
-              >
-                {label}
-                <span className="tabular-nums text-text-muted">{count}</span>
-              </button>
-            ))}
-          </div>
-
-          <div className="border-b border-border-soft bg-surface px-4 py-2.5">
-            <div className="relative">
-              <Search
-                size={15}
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-muted"
-              />
-              <input
-                type="search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search clients"
-                className="w-full rounded-md border border-border-soft bg-bg py-2 pl-8 pr-3 text-sm text-text-primary outline-none placeholder:text-text-muted focus:border-primary/40"
-              />
-            </div>
-          </div>
-
-          <div className={libraryTableScroll}>
-            {filteredRows.length === 0 ? (
-              <p className="px-4 py-8 text-center text-sm text-text-muted">No clients match this filter.</p>
-            ) : (
-              <table className="w-full table-fixed text-left text-sm">
-                <colgroup>
-                  <col className="w-[16%]" />
-                  <col className="w-[48%]" />
-                  <col className="w-[18%]" />
-                  <col className="w-[18%]" />
-                </colgroup>
-                <thead className="sticky top-0 z-10 bg-surface text-[11px] font-medium text-text-muted">
-                  <tr className="border-b border-border-soft">
-                    <th className="bg-surface px-4 py-3">Client</th>
-                    <th className="hidden bg-surface px-4 py-3 sm:table-cell">Workout program</th>
-                    <th className="bg-surface px-4 py-3">Status</th>
-                    <th className="bg-surface px-4 py-3 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredRows.map((row) => (
-                    <tr
-                      key={row.clientId}
-                      className="border-b border-border-soft/60 last:border-0 hover:bg-surface-muted/40"
-                    >
-                      <td className="px-4 py-3 align-top">
-                        <p className="font-medium text-text-primary">{row.clientName}</p>
-                        <p className="mt-1 text-xs leading-snug text-text-muted sm:hidden">
-                          {row.programName}
-                        </p>
-                      </td>
-                      <td className="hidden px-4 py-3 align-top text-text-secondary sm:table-cell">
-                        <p className="leading-snug">{row.programName}</p>
-                        {row.programCount > 1 ? (
-                          <p className="mt-1 text-xs text-text-muted">{row.programCount} programs</p>
-                        ) : null}
-                      </td>
-                      <td className="px-4 py-3 align-top">
-                        <NutritionStatusBadge status={row.nutrition} />
-                      </td>
-                      <td className="px-4 py-3 align-top text-right">
-                        <button
-                          type="button"
-                          onClick={() => onOpenNutrition(row.clientId, row.clientName)}
-                          className="text-xs font-medium text-text-primary transition hover:text-primary"
-                        >
-                          {row.nutrition.status === "none" ? "Create plan" : "Edit plan"}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </section>
-      )}
-    </section>
-  );
-}
-
-type NutritionLibraryRow = {
-  clientId: string;
-  clientName: string;
-  programName: string;
-  programCount: number;
-  nutrition: ClientNutritionStatus;
-};
 
 type ProgramLibraryTableRow = {
   programId: string;
@@ -1744,32 +1875,6 @@ function buildProgramLibraryRows(
     if (aTime !== bTime) return bTime - aTime;
     return a.programName.localeCompare(b.programName);
   });
-}
-
-function buildNutritionLibraryRows(
-  library: CoachProgramLibrary | null,
-): NutritionLibraryRow[] {
-  if (!library) return [];
-
-  return library.clients
-    .map((section) => {
-      const activeProgram =
-        section.programs.find((program) => (program.status || "").toLowerCase() === "active") ??
-        section.programs[0];
-      return {
-        clientId: section.client_id,
-        clientName: section.client_name,
-        programName: activeProgram?.name ?? "Active program",
-        programCount: section.programs.length,
-        nutrition: section.nutrition ?? EMPTY_NUTRITION_STATUS,
-      };
-    })
-    .sort((a, b) => {
-      const aNeeds = a.nutrition.status === "none" ? 0 : 1;
-      const bNeeds = b.nutrition.status === "none" ? 0 : 1;
-      if (aNeeds !== bNeeds) return aNeeds - bNeeds;
-      return a.clientName.localeCompare(b.clientName);
-    });
 }
 
 function NutritionStatusBadge({ status }: { status: ClientNutritionStatus }) {
@@ -2662,12 +2767,16 @@ function NutritionEditorStep({
   }, [clientId]);
 
   useEffect(() => {
-    if (plan?.enrichment_status !== "running") return;
+    const shouldPoll =
+      plan?.enrichment_status === "running" ||
+      Boolean(plan?.meal_plan_dirty) ||
+      Boolean(plan?.meal_plan_generating);
+    if (!shouldPoll) return;
     const id = window.setInterval(() => {
       void refresh({ quiet: true });
-    }, 4000);
+    }, 3000);
     return () => window.clearInterval(id);
-  }, [plan?.enrichment_status, clientId]);
+  }, [plan?.enrichment_status, plan?.meal_plan_dirty, plan?.meal_plan_generating, clientId]);
 
   const run = async (label: string, fn: () => Promise<void>) => {
     setBusy(label);
@@ -2800,6 +2909,8 @@ function NutritionEditorStep({
               mealPlan={plan?.meal_plan ?? null}
               mealPlanDirty={Boolean(plan?.meal_plan_dirty ?? true)}
               mealPlanFingerprint={plan?.meal_plan_fingerprint ?? null}
+              enrichmentRunning={enriching}
+              onPollRefresh={() => refresh({ quiet: true })}
               onStateChange={(next) => {
                 setMarkdown(next.nutritionMarkdown);
                 setPlan((current) =>
@@ -2830,6 +2941,11 @@ function NutritionEditorStep({
             <div className="flex items-center gap-2 text-sm text-text-muted">
               <Loader2 size={16} className="animate-spin text-primary" />
               Refining nutrition plan…
+            </div>
+          ) : plan?.meal_plan_dirty || plan?.meal_plan_generating ? (
+            <div className="flex items-center gap-2 text-sm text-text-muted">
+              <Loader2 size={16} className="animate-spin text-primary" />
+              Generating meal plan in the background…
             </div>
           ) : null}
         </>
@@ -2914,6 +3030,8 @@ function BuildStep(props: {
   reviewProgramLogic: PlanReviewDetail["program_logic"] | null;
   reviewClientContext: PlanReviewDetail["client_context"] | null;
   selectedClientId: string | null;
+  nutritionStatus?: ClientNutritionStatus | null;
+  onOpenNutrition?: () => void;
   onApplyAiWeeks: (weeks: ProgramWeek[]) => void;
   onBack: () => void;
   onReview: () => void;
@@ -2936,6 +3054,7 @@ function BuildStep(props: {
   nutritionClientName: string;
   onNutritionStateChange?: (next: NutritionAgentStateChange) => void;
   onNutritionMarkdownChange: (value: string) => void;
+  onPollNutritionRefresh?: () => void;
 }) {
   const {
     draft,
@@ -2952,6 +3071,8 @@ function BuildStep(props: {
     reviewProgramLogic,
     reviewClientContext,
     selectedClientId,
+    nutritionStatus = null,
+    onOpenNutrition,
     onApplyAiWeeks,
     onBack,
     onReview,
@@ -2973,13 +3094,17 @@ function BuildStep(props: {
     nutritionClientName,
     onNutritionStateChange,
     onNutritionMarkdownChange,
+    onPollNutritionRefresh,
   } = props;
   const wi = Math.min(activeWeek, Math.max(0, draft.weeks.length - 1));
   const week = draft.weeks[wi];
-  const hasClientContext = clientDeepLoading || Boolean(clientDeep);
+  const isNutritionEditor = showNutritionTab && editorTab === "nutrition";
+  const hasClientContext = clientDeepLoading || Boolean(clientDeep) || Boolean(reviewClientContext);
   // Program message notes only make sense in the live editor, not plan review.
   const hasProgramNotes = !reviewingJobId && (programNotesLoading || programNotes.length > 0);
-  const hasRightColumn = !reviewingJobId && (hasClientContext || hasProgramNotes);
+  const hasSideInfo =
+    !isNutritionEditor &&
+    (hasClientContext || hasProgramNotes || Boolean(reviewProgramLogic));
   const exerciseConflictCtx = useMemo(
     () => deriveExerciseConflictContext(clientDeep, reviewClientContext),
     [clientDeep, reviewClientContext],
@@ -2989,29 +3114,60 @@ function BuildStep(props: {
   // Exercise currently being dragged by its grip handle (reordered live on dragover).
   const exerciseDragRef = useRef<{ wi: number; di: number; ei: number } | null>(null);
 
-  const isNutritionEditor = showNutritionTab && editorTab === "nutrition";
+  const mealPlanReady = Boolean(mealPlan?.days?.length) && !mealPlanDirty;
+  const canSendReview = isPlanReview && mealPlanReady && !saving;
 
   return (
-    <div className="space-y-3">
+    <div className={`space-y-3 ${isNutritionEditor ? "" : "pb-4"}`}>
       {showNutritionTab ? (
-        <div className="flex gap-1 border-b border-border-soft">
-          {(["workout", "nutrition"] as const).map((tab) => {
-            const active = editorTab === tab;
+        <div className="flex flex-wrap items-center gap-3 rounded-[14px] border border-border-soft/70 bg-surface-muted/25 px-4 py-3">
+          {(
+            [
+              { id: "workout" as const, n: 1, label: "Program" },
+              { id: "nutrition" as const, n: 2, label: "Nutrition" },
+            ] as const
+          ).map((step, idx) => {
+            const active = editorTab === step.id;
+            const done = step.id === "workout" && editorTab === "nutrition";
             return (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => onEditorTabChange(tab)}
-                className={`border-b-2 px-4 py-2.5 text-sm font-semibold capitalize transition ${
-                  active
-                    ? "border-primary text-text-primary"
-                    : "border-transparent text-text-muted hover:text-text-secondary"
-                }`}
-              >
-                {tab}
-              </button>
+              <div key={step.id} className="flex items-center gap-3">
+                {idx > 0 ? (
+                  <span className="hidden h-px w-8 bg-border-soft sm:block" aria-hidden />
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => onEditorTabChange(step.id)}
+                  className={`flex items-center gap-2.5 rounded-full px-2.5 py-1.5 text-left transition ${
+                    active ? "bg-primary/15" : "hover:bg-white/[0.04]"
+                  }`}
+                >
+                  <span
+                    className={`flex h-7 w-7 items-center justify-center rounded-full text-[12px] font-bold ${
+                      active
+                        ? "bg-primary text-black"
+                        : done
+                          ? "bg-primary/25 text-primary-bright"
+                          : "bg-white/10 text-text-muted"
+                    }`}
+                  >
+                    {done ? "✓" : step.n}
+                  </span>
+                  <span
+                    className={`text-[13px] font-semibold ${
+                      active ? "text-text-primary" : "text-text-muted"
+                    }`}
+                  >
+                    {step.label}
+                  </span>
+                </button>
+              </div>
             );
           })}
+          <p className="ml-auto hidden text-[12px] text-text-muted sm:block">
+            {editorTab === "workout"
+              ? "Build the training week, then continue to nutrition."
+              : "Confirm macros & meals, then send both together."}
+          </p>
         </div>
       ) : null}
 
@@ -3027,6 +3183,7 @@ function BuildStep(props: {
               mealPlan={mealPlan ?? null}
               mealPlanDirty={mealPlanDirty}
               mealPlanFingerprint={mealPlanFingerprint}
+              onPollRefresh={onPollNutritionRefresh}
               onStateChange={onNutritionStateChange}
             />
           ) : (
@@ -3040,87 +3197,90 @@ function BuildStep(props: {
           )}
           <div className="rounded-[12px] border border-border-soft/60 bg-surface-muted/20 px-3 py-2 text-[12px] text-text-muted">
             {isPlanReview
-              ? "Preview changes, then send Week 1 and nutrition together."
+              ? mealPlanReady
+                ? "Meals look ready — send Week 1 and nutrition together."
+                : "Wait for suggested meals to finish generating before you send."
               : "Edit raw notes only when you need to change the underlying text."}
           </div>
         </>
       ) : null}
 
-      {!isNutritionEditor && reviewingJobId && (reviewClientContext || reviewProgramLogic || hasClientContext) ? (
-        <div className="grid gap-4 lg:grid-cols-2">
-          {reviewClientContext || hasClientContext ? (
-            <ClientContextPanel deep={clientDeep} review={reviewClientContext} loading={clientDeepLoading} />
-          ) : null}
-          {reviewProgramLogic ? <ProgramLogicPanel logic={reviewProgramLogic} /> : null}
-        </div>
-      ) : null}
       {!isNutritionEditor ? (
-      <div className={`grid gap-4 ${hasRightColumn ? "lg:grid-cols-[1fr_340px]" : ""}`}>
-        <AiProgramEditBox
-          source={{
-            programId: reviewingJobId ? undefined : draft.id ?? undefined,
-            planReviewJobId: reviewingJobId ?? undefined,
-            clientId: selectedClientId,
-            weeks: draftToWeeks(draft),
-          }}
-          onApply={onApplyAiWeeks}
-        />
-        {hasRightColumn ? (
-          <div className="space-y-4">
-            {hasProgramNotes ? (
-              <ProgramMessageNotes
-                notes={programNotes}
-                loading={programNotesLoading}
-                onOpenMessage={onOpenMessage}
+        <div
+          className={`grid items-start gap-4 ${
+            hasSideInfo ? "lg:grid-cols-[minmax(0,1fr)_300px]" : ""
+          }`}
+        >
+          <div className="min-w-0 space-y-3">
+            <div>
+              <input
+                value={draft.name}
+                onChange={(e) => mutate((d) => void (d.name = e.target.value))}
+                placeholder="Untitled program"
+                className="w-full border-none bg-transparent text-[28px] font-semibold leading-tight tracking-[-0.6px] text-text-primary outline-none placeholder:text-text-muted/60"
+                style={{ fontFamily: "var(--font-display)" }}
               />
+              <textarea
+                value={draft.description}
+                onChange={(e) => mutate((d) => void (d.description = e.target.value))}
+                placeholder="Program description & coaching notes…"
+                rows={2}
+                className="mt-0.5 w-full resize-none border-none bg-transparent text-[14.5px] leading-snug text-text-secondary outline-none placeholder:text-text-muted/60"
+              />
+            </div>
+
+            <div className="rounded-[14px] border border-primary/25 bg-primary/10 px-4 py-2.5 text-[13.5px] text-text-secondary">
+              {isPlanReview
+                ? editorTab === "nutrition"
+                  ? "FitFo drafted this nutrition plan from the client's intake. Edit anything you want, then send Week 1 and the nutrition plan together."
+                  : "This is Week 1 only. Edit anything you want, then send it live. Later weeks unlock after their check-ins."
+                : isExistingProgram
+                  ? "Edit exercises below, or use the chat at the bottom to ask FitFo for changes. Save when you're ready."
+                  : "FitFo drafted this from your brief. Review and edit anything, then approve it."}
+            </div>
+
+            {warnings.length ? (
+              <div className="rounded-[14px] border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-[13px] text-amber-200/90">
+                <ul className="list-disc space-y-1 pl-4">
+                  {warnings.map((w, i) => (
+                    <li key={i}>{w}</li>
+                  ))}
+                </ul>
+              </div>
             ) : null}
-            {hasClientContext ? (
-              <ClientContextPanel deep={clientDeep} loading={clientDeepLoading} />
-            ) : null}
+
+            <PlanStatusOverview
+              draft={draft}
+              nutritionStatus={nutritionStatus}
+              onOpenNutrition={onOpenNutrition}
+              isPlanReview={isPlanReview}
+              mealPlanReady={mealPlanReady}
+              onJumpToNutrition={
+                showNutritionTab ? () => onEditorTabChange("nutrition") : undefined
+              }
+            />
           </div>
-        ) : null}
-      </div>
-      ) : null}
 
-      {!isNutritionEditor ? (
-      <div className="rounded-[14px] border border-primary/25 bg-primary/10 px-4 py-2.5 text-[13.5px] text-text-secondary">
-        {isPlanReview
-          ? editorTab === "nutrition"
-            ? "FitFo drafted this nutrition plan from the client's intake. Edit anything you want, then send Week 1 and the nutrition plan together."
-            : "This is Week 1 only. Edit anything you want, then send it live. Later weeks unlock after their check-ins."
-          : isExistingProgram
-            ? "Describe changes in plain English above, or edit exercises directly. Save when you're ready — they'll see the update in their app."
-            : "FitFo drafted this from your brief. Review and edit anything, then approve it."}
-      </div>
-      ) : null}
-
-      {!isNutritionEditor && warnings.length ? (
-        <div className="rounded-[14px] border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-[13px] text-amber-200/90">
-          <ul className="list-disc space-y-1 pl-4">
-            {warnings.map((w, i) => (
-              <li key={i}>{w}</li>
-            ))}
-          </ul>
+          {hasSideInfo ? (
+            <aside className="space-y-3 lg:sticky lg:top-20">
+              {hasClientContext ? (
+                <ClientContextPanel
+                  deep={clientDeep}
+                  review={reviewClientContext}
+                  loading={clientDeepLoading}
+                />
+              ) : null}
+              {reviewProgramLogic ? <ProgramLogicPanel logic={reviewProgramLogic} /> : null}
+              {hasProgramNotes ? (
+                <ProgramMessageNotes
+                  notes={programNotes}
+                  loading={programNotesLoading}
+                  onOpenMessage={onOpenMessage}
+                />
+              ) : null}
+            </aside>
+          ) : null}
         </div>
-      ) : null}
-
-      {!isNutritionEditor ? (
-      <div>
-        <input
-          value={draft.name}
-          onChange={(e) => mutate((d) => void (d.name = e.target.value))}
-          placeholder="Untitled program"
-          className="w-full border-none bg-transparent text-[28px] font-semibold leading-tight tracking-[-0.6px] text-text-primary outline-none placeholder:text-text-muted/60"
-          style={{ fontFamily: "var(--font-display)" }}
-        />
-        <textarea
-          value={draft.description}
-          onChange={(e) => mutate((d) => void (d.description = e.target.value))}
-          placeholder="Program description & coaching notes…"
-          rows={2}
-          className="mt-0.5 w-full resize-none border-none bg-transparent text-[14.5px] leading-snug text-text-secondary outline-none placeholder:text-text-muted/60"
-        />
-      </div>
       ) : null}
 
       {!isNutritionEditor ? (
@@ -3384,15 +3544,44 @@ function BuildStep(props: {
       ) : null}
 
       <div className="flex items-center justify-between gap-3 pt-2">
-        <button type="button" onClick={onBack} className={ghostBtn}>
-          <ArrowLeft size={16} /> {isPlanReview || isExistingProgram ? "Back" : "Back to brief"}
+        <button
+          type="button"
+          onClick={() => {
+            if (isPlanReview && isNutritionEditor) {
+              onEditorTabChange("workout");
+              return;
+            }
+            onBack();
+          }}
+          className={ghostBtn}
+        >
+          <ArrowLeft size={16} />{" "}
+          {isPlanReview && isNutritionEditor
+            ? "Back to Program"
+            : isPlanReview || isExistingProgram
+              ? "Back"
+              : "Back to brief"}
         </button>
-        {isPlanReview ? (
+        {isPlanReview && !isNutritionEditor ? (
           <button
             type="button"
-            disabled={saving}
-            onClick={onSendReview}
+            onClick={() => onEditorTabChange("nutrition")}
             className={primaryBtn}
+          >
+            Next: Nutrition
+            <ArrowRight size={18} strokeWidth={2.2} />
+          </button>
+        ) : isPlanReview ? (
+          <button
+            type="button"
+            disabled={!canSendReview}
+            onClick={onSendReview}
+            className={`${primaryBtn} disabled:cursor-not-allowed disabled:opacity-45`}
+            title={
+              mealPlanReady
+                ? undefined
+                : "Wait for meal recipes to finish generating before sending"
+            }
           >
             {saving ? (
               <>
@@ -3427,6 +3616,21 @@ function BuildStep(props: {
           </button>
         )}
       </div>
+
+      {!isNutritionEditor ? (
+        <div className="sticky bottom-0 z-30 -mx-1 border-t border-border-soft bg-bg/95 px-1 pt-3 backdrop-blur supports-[backdrop-filter]:bg-bg/85">
+          <AiProgramEditBox
+            variant="dock"
+            source={{
+              programId: reviewingJobId ? undefined : draft.id ?? undefined,
+              planReviewJobId: reviewingJobId ?? undefined,
+              clientId: selectedClientId,
+              weeks: draftToWeeks(draft),
+            }}
+            onApply={onApplyAiWeeks}
+          />
+        </div>
+      ) : null}
     </div>
   );
 }

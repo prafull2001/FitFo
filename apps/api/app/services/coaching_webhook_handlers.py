@@ -285,6 +285,71 @@ def _auto_link_purchase(
         _LOG.warning("auto-link after checkout failed (%s): %s", entitlement_id, exc)
 
 
+def ensure_presale_reserve_subscription(session: Mapping[str, Any]) -> Optional[str]:
+    """Create the launch-day trialing subscription if Checkout did not.
+
+    Setup/payment Checkout saves the card but does not create the subscription.
+    Without this row Stripe will never charge on launch — every completed signup
+    must end with a ``stripe_subscription_id`` on the entitlement.
+    """
+    metadata = session.get("metadata") or {}
+    if str(metadata.get("reserve")) != "true":
+        return stripe_billing.normalize_stripe_subscription_id(session.get("subscription"))
+
+    existing = stripe_billing.normalize_stripe_subscription_id(session.get("subscription"))
+    if existing:
+        return existing
+
+    session_id = str(session.get("id") or "")
+    if session_id:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_entitlements")
+            .select("stripe_subscription_id")
+            .eq("stripe_checkout_session_id", session_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if rows:
+            found = stripe_billing.normalize_stripe_subscription_id(
+                rows[0].get("stripe_subscription_id")
+            )
+            if found:
+                return found
+
+    customer_id = stripe_billing.normalize_stripe_customer_id(session.get("customer"))
+    trial_end_raw = metadata.get("trial_end")
+    amount_raw = metadata.get("reserve_amount_cents")
+    if not (customer_id and trial_end_raw and amount_raw):
+        _LOG.warning(
+            "presale reserve missing billing fields session=%s customer=%s",
+            session.get("id"),
+            customer_id,
+        )
+        return None
+
+    try:
+        return stripe_billing.create_presale_reserve_subscription(
+            customer_id=customer_id,
+            checkout_session_id=str(session.get("id") or ""),
+            trial_end=int(trial_end_raw),
+            amount_cents=int(amount_raw),
+            currency=str(metadata.get("reserve_currency") or "usd"),
+            billing_interval=str(metadata.get("reserve_interval") or "month"),
+            product_name=str(metadata.get("reserve_product_name") or "Coaching"),
+            metadata=metadata,
+        )
+    except Exception as exc:  # noqa: BLE001
+        _LOG.exception(
+            "presale reserve subscription create failed session=%s: %s",
+            session.get("id"),
+            exc,
+        )
+        return None
+
+
 def _grant_from_session(session: Mapping[str, Any]) -> None:
     metadata = session.get("metadata") or {}
     coach_id = metadata.get("coach_id")
@@ -293,44 +358,33 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
         _LOG.warning("checkout.session.completed missing coach_id: %s", session.get("id"))
         return
 
-    # Presale reservation: card saved now, $0 charged, full charge auto-runs on
-    # the coach's launch date. The buyer gets NO access and NO receipt yet — the
-    # entitlement stays 'reserved' until the launch-day invoice clears (handled in
-    # _fulfill_subscription_payment). granted_at is left null as the "not yet
-    # charged" marker so activation happens exactly once, race-free.
+    # Presale reservation: card saved now (optional small deposit), full charge
+    # auto-runs on the coach's launch date. The buyer gets NO coaching access yet —
+    # the entitlement stays 'reserved' until the launch-day invoice clears (handled
+    # in _fulfill_subscription_payment). granted_at is left null as the "not yet
+    # charged for access" marker so activation happens exactly once, race-free.
     is_reserve = str(metadata.get("reserve")) == "true"
+    try:
+        deposit_cents = int(metadata.get("deposit_cents") or 0)
+    except (TypeError, ValueError):
+        deposit_cents = 0
 
-    subscription_id = stripe_billing.normalize_stripe_subscription_id(
-        session.get("subscription")
-    )
-    if is_reserve and not subscription_id:
-        customer_id = stripe_billing.normalize_stripe_customer_id(session.get("customer"))
-        trial_end_raw = metadata.get("trial_end")
-        amount_raw = metadata.get("reserve_amount_cents")
-        if customer_id and trial_end_raw and amount_raw:
-            try:
-                subscription_id = stripe_billing.create_presale_reserve_subscription(
-                    customer_id=customer_id,
-                    checkout_session_id=str(session.get("id") or ""),
-                    trial_end=int(trial_end_raw),
-                    amount_cents=int(amount_raw),
-                    currency=str(metadata.get("reserve_currency") or "usd"),
-                    billing_interval=str(metadata.get("reserve_interval") or "month"),
-                    product_name=str(metadata.get("reserve_product_name") or "Coaching"),
-                    metadata=metadata,
-                )
-            except Exception as exc:  # noqa: BLE001
-                _LOG.exception(
-                    "presale reserve subscription create failed session=%s: %s",
-                    session.get("id"),
-                    exc,
-                )
-        else:
-            _LOG.warning(
-                "presale reserve missing billing fields session=%s customer=%s",
+    subscription_id = None
+    if is_reserve:
+        subscription_id = ensure_presale_reserve_subscription(session)
+        if not subscription_id:
+            # One immediate retry — PM attach can race right after Checkout.
+            subscription_id = ensure_presale_reserve_subscription(session)
+        if not subscription_id:
+            _LOG.error(
+                "presale reserve has card but no launch subscription session=%s — "
+                "buyer will not be charged on launch until this is repaired",
                 session.get("id"),
-                customer_id,
             )
+    else:
+        subscription_id = stripe_billing.normalize_stripe_subscription_id(
+            session.get("subscription")
+        )
 
     # Email is captured for receipts/support only — it is NOT the link key.
     # The buyer attaches their FitFo profile later via the claim code.
@@ -372,23 +426,42 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
         "revoked_at": None,
         "updated_at": now,
     }
+    buyer_phone = (metadata.get("phone") or "").strip()
+    if len(buyer_phone) >= 7:
+        payload["buyer_phone"] = buyer_phone
 
     # First fulfillment = brand-new row, or an existing one that hadn't minted a
     # code yet. Used to dedupe the confirmation email so the webhook AND the
     # success-page fallback (whichever runs second) don't both email the buyer.
     first_fulfillment = not existing or not existing[0].get("claim_code")
 
-    if existing:
-        # Preserve an already-minted code so a webhook retry keeps the same code.
-        if not existing[0].get("claim_code"):
-            payload["claim_code"] = _unique_claim_code()
-        supa.table("coaching_entitlements").update(payload).eq("id", existing[0]["id"]).execute()
-        entitlement_id = existing[0]["id"]
-    else:
-        payload["claim_code"] = _unique_claim_code()
-        payload["created_at"] = now
-        inserted = supa.table("coaching_entitlements").insert(payload).execute().data
-        entitlement_id = inserted[0]["id"] if inserted else None
+    def _write_entitlement(body: Dict[str, Any]) -> Optional[str]:
+        if existing:
+            patch = dict(body)
+            if not existing[0].get("claim_code"):
+                patch["claim_code"] = _unique_claim_code()
+            supa.table("coaching_entitlements").update(patch).eq(
+                "id", existing[0]["id"]
+            ).execute()
+            return existing[0]["id"]
+        insert_body = dict(body)
+        insert_body["claim_code"] = _unique_claim_code()
+        insert_body["created_at"] = now
+        inserted = supa.table("coaching_entitlements").insert(insert_body).execute().data
+        return inserted[0]["id"] if inserted else None
+
+    try:
+        entitlement_id = _write_entitlement(payload)
+    except Exception as exc:
+        if "buyer_phone" not in payload:
+            raise
+        _LOG.warning(
+            "entitlement write with buyer_phone failed session=%s: %s — retrying without",
+            session_id,
+            exc,
+        )
+        payload.pop("buyer_phone", None)
+        entitlement_id = _write_entitlement(payload)
 
     # Two-path web checkout: when the buyer told us they already have a FitFo
     # account (entered their @username), link the purchase to their profile
@@ -409,9 +482,37 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
             referral_code=metadata.get("referral_code"),
         )
 
-    # A reservation has taken no money yet — skip the ledger + receipt entirely.
-    # Both happen on the launch-day charge in _fulfill_subscription_payment.
+    # A reservation has not unlocked coaching yet — skip the launch receipt.
+    # Optional deposit is ledgered below; monthly coaching money lands on launch.
     if is_reserve:
+        if first_fulfillment:
+            try:
+                from app.services import coaching_public
+
+                coaching_public.fulfill_solo_presale_card_saved(session)
+            except Exception as exc:  # noqa: BLE001
+                _LOG.warning(
+                    "solo presale card stamp failed session=%s: %s",
+                    session_id,
+                    exc,
+                )
+        if deposit_cents > 0 and first_fulfillment:
+            _record_transaction(
+                coach_id=coach_id,
+                gross_cents=int(session.get("amount_total") or deposit_cents),
+                currency=str(
+                    metadata.get("reserve_currency")
+                    or session.get("currency")
+                    or "usd"
+                ),
+                kind="one_time",
+                entitlement_id=entitlement_id,
+                offer_id=offer_id,
+                buyer_email=payload["email"] or None,
+                stripe_checkout_session_id=session_id,
+                stripe_payment_intent_id=session.get("payment_intent"),
+                stripe_subscription_id=subscription_id,
+            )
         if payload["email"] and first_fulfillment:
             coaching_emails.send_reservation_confirmation(
                 buyer_email=payload["email"],
@@ -423,6 +524,7 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
                 ),
                 currency=str(metadata.get("reserve_currency") or session.get("currency") or "usd"),
                 launch_at=str(metadata.get("launch_at") or "") or None,
+                deposit_cents=deposit_cents if deposit_cents > 0 else None,
             )
         return
 
@@ -573,9 +675,29 @@ def _update_by_subscription(
     if not sub_id:
         return
     now = _now_iso()
+    # Presale holds stay 'reserved' until the launch invoice sets granted_at.
+    # Stripe may report the sub as 'active' early (trial edge cases); never
+    # promote those rows here or they disappear from Card down and look Paid.
+    effective_status = status
+    effective_access = access_active
+    if status == "active":
+        existing = (
+            get_coaching_supabase()
+            .table("coaching_entitlements")
+            .select("id, granted_at, status")
+            .eq("stripe_subscription_id", sub_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if existing and not existing[0].get("granted_at"):
+            effective_status = "reserved"
+            effective_access = False
+
     patch: Dict[str, Any] = {
-        "status": status,
-        "access_active": access_active,
+        "status": effective_status,
+        "access_active": effective_access,
         "cancel_at_period_end": bool(subscription.get("cancel_at_period_end")),
         "updated_at": now,
     }
@@ -584,11 +706,17 @@ def _update_by_subscription(
         patch["current_period_end"] = datetime.fromtimestamp(
             int(period_end), tz=timezone.utc
         ).isoformat()
-    patch["revoked_at"] = None if access_active else now
+    # Reserved holds are not revocations — only cancelled / lapsed clear access.
+    if effective_access:
+        patch["revoked_at"] = None
+    elif effective_status == "reserved":
+        patch["revoked_at"] = None
+    else:
+        patch["revoked_at"] = now
     get_coaching_supabase().table("coaching_entitlements").update(patch).eq(
         "stripe_subscription_id", sub_id
     ).execute()
-    if not access_active and status == "cancelled":
+    if not effective_access and effective_status == "cancelled":
         _release_roster_for_lapsed_subscription(str(sub_id))
 
 
@@ -625,6 +753,11 @@ def _record_renewal(invoice: Mapping[str, Any], *, event_id: str) -> None:
     )
 
 
+# Deposits (e.g. Jesse $1) are ledgered on checkout.session.completed. Never treat
+# a small invoice as the launch-day coaching charge that unlocks access.
+_MIN_LAUNCH_ACTIVATION_CENTS = 500
+
+
 def _fulfill_subscription_payment(invoice: Mapping[str, Any]) -> bool:
     """Activate a presale reservation on its first real charge.
 
@@ -641,6 +774,13 @@ def _fulfill_subscription_payment(invoice: Mapping[str, Any]) -> bool:
     sub_id = invoice.get("subscription")
     amount_paid = int(invoice.get("amount_paid") or 0)
     if not sub_id or amount_paid <= 0:
+        return False
+    if amount_paid < _MIN_LAUNCH_ACTIVATION_CENTS:
+        _LOG.info(
+            "skipping launch activation for small invoice sub=%s amount=%s",
+            sub_id,
+            amount_paid,
+        )
         return False
 
     supa = get_coaching_supabase()

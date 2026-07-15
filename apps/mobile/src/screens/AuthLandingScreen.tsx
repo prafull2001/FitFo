@@ -743,7 +743,7 @@ export function AuthLandingScreen({
   const canSubmit = isReviewMode && !isReviewAuthSlide
     ? !isSubmitting
     : showEmailForgot
-      ? Boolean(EMAIL_RE.test(authEmail.trim().toLowerCase())) &&
+      ? Boolean(authEmail.trim().length >= 3) &&
         !isSubmitting &&
         !isPasswordResetSubmitting
       : showEmailReset
@@ -1101,7 +1101,7 @@ export function AuthLandingScreen({
       onCompleteReview();
       return;
     }
-    if (showEmailForgot) {
+                if (showEmailForgot) {
       onRequestPasswordReset?.(authEmail.trim().toLowerCase());
       return;
     }
@@ -1680,7 +1680,7 @@ export function AuthLandingScreen({
                     : showEmailReset
                       ? "Enter a new password for your account."
                       : showEmailForgot
-                        ? "We'll email you a link to choose a new password."
+                        ? "Enter your email or username. If we find an account with email on file, we'll send a reset link."
                         : authMode === "login"
                           ? "Log in to pick up where you left off."
                           : "Create an account so your progress syncs."}
@@ -1774,14 +1774,16 @@ export function AuthLandingScreen({
                     <>
                       <Field
                         autoCapitalize="none"
-                        autoComplete="email"
+                        autoComplete={showEmailForgot ? "username" : "email"}
                         autoCorrect={false}
-                        icon="mail-outline"
+                        icon={showEmailForgot ? "person-outline" : "mail-outline"}
                         keyboardAppearance={colors.isDark ? "dark" : "light"}
-                        keyboardType="email-address"
-                        label="Email"
+                        keyboardType={showEmailForgot ? "default" : "email-address"}
+                        label={showEmailForgot ? "Email or username" : "Email"}
                         onChangeText={(value) => setAuthEmail(value.trim())}
-                        placeholder="you@example.com"
+                        placeholder={
+                          showEmailForgot ? "you@example.com or nwest01" : "you@example.com"
+                        }
                         translatePlaceholder={false}
                         value={authEmail}
                       />

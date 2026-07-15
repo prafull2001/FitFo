@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   Ban,
@@ -99,7 +99,7 @@ function brainIsSyncing(brain: CreatorBrain | null | undefined): boolean {
 function brainIsLive(brain: CreatorBrain | null | undefined): boolean {
   if (!brain) return false;
   const status = brain.status === "completed" ? "active" : brain.status;
-  return Boolean(brain.sync_enabled && status === "active" && brain.sections);
+  return Boolean(status === "active" && brain.sections);
 }
 
 function hasSectionContent(brain: CreatorBrain | null | undefined): boolean {
@@ -179,49 +179,150 @@ function ConfidenceBadge({ level }: { level: CreatorBrainSection["confidence"] }
   );
 }
 
-function FlowSteps({ phase }: { phase: FlowPhase }) {
-  const steps = [
-    { key: "connect", label: "Connect" },
-    { key: "learn", label: "Learn" },
-    { key: "live", label: "Live" },
-  ] as const;
-  const activeIndex = phase === "setup" ? 0 : phase === "building" ? 1 : 2;
-
+function AgentOrb({ busy = false }: { busy?: boolean }) {
   return (
-    <ol className="flex items-center gap-2">
-      {steps.map((step, index) => {
-        const done = index < activeIndex;
-        const active = index === activeIndex;
-        return (
-          <li key={step.key} className="flex items-center gap-2">
-            <div className="flex items-center gap-2">
-              <span
-                className={`flex h-7 w-7 items-center justify-center rounded-full text-[12px] font-bold ${
-                  done
-                    ? "bg-primary text-black"
-                    : active
-                      ? "border border-primary bg-primary/10 text-primary"
-                      : "border border-border-soft bg-surface-muted text-text-muted"
-                }`}
-              >
-                {done ? "✓" : index + 1}
-              </span>
-              <span
-                className={`text-[13px] font-semibold ${
-                  active ? "text-text-primary" : done ? "text-text-secondary" : "text-text-muted"
-                }`}
-              >
-                {step.label}
-              </span>
-            </div>
-            {index < steps.length - 1 ? (
-              <span className="mx-1 hidden h-px w-8 bg-border-soft sm:block" aria-hidden />
-            ) : null}
-          </li>
-        );
-      })}
-    </ol>
+    <div className="relative flex h-10 w-10 shrink-0 items-center justify-center">
+      <span
+        aria-hidden
+        className={`creator-brain-orb-ring absolute inset-0 rounded-full border border-primary/30 bg-primary/8 ${
+          busy ? "creator-brain-orb-busy" : ""
+        }`}
+      />
+      <Brain size={17} className="relative text-primary" />
+    </div>
   );
+}
+
+function TypingDots() {
+  return (
+    <div className="creator-brain-msg flex gap-3" aria-hidden>
+      <AgentOrb busy />
+      <div className="flex items-center gap-1.5 pt-3">
+        <span className="creator-brain-dot h-1.5 w-1.5 rounded-full bg-text-muted" />
+        <span className="creator-brain-dot h-1.5 w-1.5 rounded-full bg-text-muted" />
+        <span className="creator-brain-dot h-1.5 w-1.5 rounded-full bg-text-muted" />
+      </div>
+    </div>
+  );
+}
+
+function AgentMessage({
+  children,
+  delayMs = 0,
+  showOrb = true,
+  busy = false,
+  animate = true,
+}: {
+  children: ReactNode;
+  delayMs?: number;
+  showOrb?: boolean;
+  busy?: boolean;
+  animate?: boolean;
+}) {
+  return (
+    <div
+      className={`flex gap-3 ${animate ? "creator-brain-msg" : ""}`}
+      style={animate ? { animationDelay: `${delayMs}ms` } : undefined}
+    >
+      {showOrb ? <AgentOrb busy={busy} /> : <div className="w-10 shrink-0" aria-hidden />}
+      <div className="min-w-0 flex-1 pt-1 text-[15px] leading-relaxed text-text-secondary">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function CreatorBrainMotionStyles() {
+  return (
+    <style>{`
+      @keyframes creator-brain-fade-up {
+        from { opacity: 0; transform: translateY(14px); filter: blur(4px); }
+        to { opacity: 1; transform: translateY(0); filter: blur(0); }
+      }
+      @keyframes creator-brain-chip {
+        from { opacity: 0; transform: translateY(8px) scale(0.96); }
+        to { opacity: 1; transform: translateY(0) scale(1); }
+      }
+      @keyframes creator-brain-orb {
+        0%, 100% { transform: scale(1); border-color: rgba(255,90,20,0.28); }
+        50% { transform: scale(1.06); border-color: rgba(255,90,20,0.5); }
+      }
+      @keyframes creator-brain-dot {
+        0%, 80%, 100% { opacity: 0.28; transform: translateY(0); }
+        40% { opacity: 1; transform: translateY(-2px); }
+      }
+      @keyframes creator-brain-sheen {
+        0% { transform: translateX(-120%); }
+        100% { transform: translateX(120%); }
+      }
+      .creator-brain-msg {
+        animation: creator-brain-fade-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+      .creator-brain-chip {
+        animation: creator-brain-chip 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+      .creator-brain-orb-ring {
+        animation: creator-brain-orb 4.5s ease-in-out infinite;
+      }
+      .creator-brain-orb-busy {
+        animation: creator-brain-orb 1.4s ease-in-out infinite;
+      }
+      .creator-brain-dot {
+        animation: creator-brain-dot 1.2s ease-in-out infinite;
+      }
+      .creator-brain-dot:nth-child(2) { animation-delay: 0.15s; }
+      .creator-brain-dot:nth-child(3) { animation-delay: 0.3s; }
+      .creator-brain-cta {
+        position: relative;
+        overflow: hidden;
+      }
+      .creator-brain-cta::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(105deg, transparent 35%, rgba(255,255,255,0.35) 50%, transparent 65%);
+        transform: translateX(-120%);
+        pointer-events: none;
+      }
+      .creator-brain-cta:not(:disabled):hover::after {
+        animation: creator-brain-sheen 0.85s ease;
+      }
+      .creator-brain-input:focus-within {
+        border-color: rgba(255,90,20,0.45);
+        box-shadow: 0 0 0 3px rgba(255,90,20,0.08);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .creator-brain-msg,
+        .creator-brain-chip,
+        .creator-brain-orb-ring,
+        .creator-brain-orb-busy,
+        .creator-brain-dot,
+        .creator-brain-cta:not(:disabled):hover::after {
+          animation: none !important;
+        }
+      }
+    `}</style>
+  );
+}
+
+const INTRO_SEEN_KEY = "fitfo.creator-brain.intro-seen";
+
+function hasSeenCreatorBrainIntro(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.sessionStorage.getItem(INTRO_SEEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function markCreatorBrainIntroSeen(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(INTRO_SEEN_KEY, "1");
+  } catch {
+    // ignore quota / private mode
+  }
 }
 
 function SetupPhase({
@@ -244,84 +345,142 @@ function SetupPhase({
   onBuild: () => void;
 }) {
   const failed = brain?.status === "failed";
+  const canSubmit = Boolean(handle.trim()) && !running && !starting;
+  const [mode, setMode] = useState<"pending" | "animate" | "static">("pending");
+  const [beat, setBeat] = useState(0);
+  const animateIntro = mode === "animate";
+
+  useEffect(() => {
+    if (hasSeenCreatorBrainIntro()) {
+      setBeat(3);
+      setMode("static");
+      return;
+    }
+    if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setBeat(3);
+      setMode("static");
+      markCreatorBrainIntroSeen();
+      return;
+    }
+    setMode("animate");
+    const timers = [
+      window.setTimeout(() => setBeat(1), 420),
+      window.setTimeout(() => setBeat(2), 1100),
+      window.setTimeout(() => {
+        setBeat(3);
+        markCreatorBrainIntroSeen();
+      }, 1780),
+    ];
+    return () => timers.forEach((id) => window.clearTimeout(id));
+  }, []);
+
+  if (mode === "pending") {
+    return (
+      <div className="relative w-full max-w-3xl py-8">
+        <div className="h-24 rounded-2xl bg-surface/40" aria-hidden />
+      </div>
+    );
+  }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
-      <div className="rounded-2xl border border-border-soft bg-surface p-6 sm:p-8">
-        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-          <Brain size={22} />
-        </div>
-        <h2
-          className="mt-4 text-[26px] font-bold tracking-[-0.4px] text-text-primary"
-          style={{ fontFamily: "var(--font-display)" }}
-        >
-          Teach FitFo how you coach
-        </h2>
-        <p className="mt-2 max-w-lg text-[14px] leading-relaxed text-text-secondary">
-          Connect your TikTok once. FitFo learns how you coach from your posts and keeps
-          updating in the background as you publish — no rebuilds.
-        </p>
+    <div className="relative w-full">
+      <CreatorBrainMotionStyles />
 
-        <label className="mt-6 block text-[11px] font-bold uppercase tracking-wide text-text-muted">
-          TikTok handle
-        </label>
-        <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-          <div className="flex flex-1 items-center rounded-xl border border-border-soft bg-bg px-3">
-            <span className="text-[14px] text-text-muted">@</span>
-            <input
-              value={handle}
-              onChange={(e) => {
-                setHandle(e.target.value.replace(/^@/, ""));
-                setHandleTouched(true);
+      <div className="relative w-full max-w-3xl space-y-8">
+        {animateIntro && beat < 1 ? <TypingDots /> : null}
+
+        {beat >= 1 ? (
+          <AgentMessage animate={animateIntro}>
+            <p className="text-[18px] font-semibold tracking-[-0.03em] text-text-primary">
+              I&apos;m your Creator Brain.
+            </p>
+            <p className="mt-2 max-w-2xl text-[15px] leading-relaxed">
+              Drop your TikTok once — I&apos;ll learn from 10 of your videos, distill your rules,
+              then you can teach me 10 more whenever you want.
+            </p>
+          </AgentMessage>
+        ) : null}
+
+        {beat >= 2 ? (
+          <AgentMessage animate={animateIntro}>
+            <p>I&apos;ll pull these from your content:</p>
+            <div className="mt-3.5 flex flex-wrap gap-2">
+              {SECTION_ORDER.map((key, index) => {
+                const meta = SECTION_META[key];
+                const Icon = meta.icon;
+                return (
+                  <span
+                    key={key}
+                    className={`inline-flex items-center gap-1.5 rounded-full border border-border-soft/80 bg-surface/70 px-2.5 py-1.5 text-[12px] text-text-secondary transition hover:border-primary/30 hover:text-text-primary ${
+                      animateIntro ? "creator-brain-chip" : ""
+                    }`}
+                    style={animateIntro ? { animationDelay: `${index * 55}ms` } : undefined}
+                    title={meta.blurb}
+                  >
+                    <Icon size={12} className="text-primary" />
+                    {meta.label}
+                  </span>
+                );
+              })}
+            </div>
+          </AgentMessage>
+        ) : null}
+
+        {beat >= 3 ? (
+          <AgentMessage animate={animateIntro}>
+            <p className="font-medium text-text-primary">What&apos;s your TikTok?</p>
+            <form
+              className="mt-3.5 max-w-xl"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (canSubmit) onBuild();
               }}
-              placeholder="yourhandle"
-              disabled={running || starting}
-              className="w-full bg-transparent px-1.5 py-3 text-[15px] text-text-primary outline-none disabled:opacity-60"
-            />
-          </div>
-          <button
-            type="button"
-            disabled={running || starting || !handle.trim()}
-            onClick={onBuild}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-[14px] font-semibold text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {starting ? <Loader2 className="animate-spin" size={16} /> : <Sparkles size={16} />}
-            {failed ? "Try again" : "Connect TikTok"}
-          </button>
-        </div>
-
-        {failed ? (
-          <p className="mt-4 flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-[13px] text-red-200">
-            <AlertTriangle size={15} className="mt-0.5 shrink-0" />
-            Last build failed: {brain?.error || "unknown error"}. Check the handle and try again.
-          </p>
-        ) : null}
-        {error ? (
-          <p className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-[13px] text-red-200">
-            {error}
-          </p>
-        ) : null}
-      </div>
-
-      <div className="rounded-2xl border border-border-soft bg-surface-muted/40 p-5">
-        <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">
-          What we extract
-        </p>
-        <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          {SECTION_ORDER.map((key) => {
-            const meta = SECTION_META[key];
-            const Icon = meta.icon;
-            return (
-              <div key={key} className="flex items-start gap-2.5 rounded-xl border border-border-soft/80 bg-surface px-3 py-2.5">
-                <Icon size={15} className="mt-0.5 shrink-0 text-primary" />
-                <div>
-                  <p className="text-[13px] font-semibold text-text-primary">{meta.label}</p>
-                  <p className="text-[12px] text-text-muted">{meta.blurb}</p>
+            >
+              <div className="creator-brain-input flex items-center gap-2 rounded-2xl border border-border-soft bg-surface p-1.5 transition duration-300">
+                <div className="flex min-w-0 flex-1 items-center px-3">
+                  <span className="text-[15px] text-text-muted">@</span>
+                  <input
+                    value={handle}
+                    onChange={(e) => {
+                      setHandle(e.target.value.replace(/^@/, ""));
+                      setHandleTouched(true);
+                    }}
+                    placeholder="jesse_wilson7"
+                    disabled={running || starting}
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    autoFocus
+                    className="w-full bg-transparent px-1.5 py-2.5 text-[15px] text-text-primary outline-none placeholder:text-text-muted/55 disabled:opacity-60"
+                  />
                 </div>
+                <button
+                  type="submit"
+                  disabled={!canSubmit}
+                  className="creator-brain-cta inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-[13px] font-semibold text-black transition duration-200 hover:-translate-y-px hover:shadow-[0_12px_28px_-12px_rgba(255,90,20,0.75)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0 disabled:hover:shadow-none"
+                >
+                  {starting ? (
+                    <Loader2 className="animate-spin" size={15} />
+                  ) : (
+                    <Sparkles size={15} />
+                  )}
+                  {failed ? "Try again" : starting ? "Connecting…" : "Connect"}
+                </button>
               </div>
-            );
-          })}
-        </div>
+            </form>
+
+            {failed ? (
+              <p className="mt-3 flex items-start gap-2 text-[13px] text-red-300">
+                <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+                That build failed{brain?.error ? `: ${brain.error}` : ""}. Check the handle and try
+                again.
+              </p>
+            ) : null}
+            {error ? (
+              <p className="mt-3 text-[13px] text-red-300">{error}</p>
+            ) : null}
+          </AgentMessage>
+        ) : null}
       </div>
     </div>
   );
@@ -334,69 +493,72 @@ function SyncProgressCard({ brain }: { brain: CreatorBrain | null }) {
   const scraped = brain?.source_stats?.scraped_samples ?? [];
 
   return (
-    <div className="space-y-3 rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3">
+    <div className="space-y-4 rounded-2xl border border-primary/20 bg-primary/4 px-5 py-5 sm:px-6 sm:py-6">
       <div className="flex items-start gap-3">
-        <Loader2 className="mt-0.5 shrink-0 animate-spin text-primary" size={16} />
-        <div className="min-w-0 flex-1">
-          <p className="text-[14px] font-semibold text-text-primary">{stageLabel(brain)}</p>
-          <p className="mt-0.5 text-[12px] text-text-secondary">
-            We learn in small batches — newer posts keep getting picked up in the background.
+        <AgentOrb busy />
+        <div className="min-w-0 flex-1 pt-1">
+          <p className="text-[15px] font-semibold text-text-primary">{stageLabel(brain)}</p>
+          <p className="mt-1 text-[13px] leading-relaxed text-text-secondary">
+            Learning from up to {brain?.batch_size ?? 10} videos in this pass.
           </p>
         </div>
       </div>
 
-      <ol className="grid gap-2 sm:grid-cols-3">
+      <ol className="space-y-2.5">
         {steps.map((step) => (
-          <li
-            key={step.key}
-            className={`rounded-xl border px-3 py-2.5 ${
-              step.active
-                ? "border-primary/35 bg-primary/10"
-                : step.done
-                  ? "border-border-soft bg-surface/60"
-                  : "border-border-soft/70 bg-surface/30"
-            }`}
-          >
-            <p
-              className={`text-[12px] font-semibold ${
-                step.active || step.done ? "text-text-primary" : "text-text-muted"
+          <li key={step.key} className="flex items-start gap-3 px-0.5 py-1.5">
+            <span
+              className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${
+                step.active
+                  ? "animate-pulse bg-primary"
+                  : step.done
+                    ? "bg-primary/70"
+                    : "bg-border-soft"
               }`}
-            >
-              {step.label}
-            </p>
-            <p className="mt-0.5 text-[11px] text-text-muted">{step.detail}</p>
+            />
+            <div className="min-w-0">
+              <p
+                className={`text-[13px] font-semibold ${
+                  step.active || step.done ? "text-text-primary" : "text-text-muted"
+                }`}
+              >
+                {step.label}
+              </p>
+              <p className="text-[12px] text-text-muted">{step.detail}</p>
+            </div>
           </li>
         ))}
       </ol>
 
       {scraped.length ? (
-        <div className="rounded-xl border border-border-soft/80 bg-surface/50 px-3.5 py-3">
+        <div className="border-t border-border-soft/70 pt-3">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-[10px] font-bold uppercase tracking-wide text-text-muted">
-              What we&apos;re scraping
+            <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-text-muted">
+              Reading now
             </p>
-            <p className="text-[10px] font-semibold text-text-muted">
+            <p className="text-[11px] text-text-muted">
               {captions} caption{captions === 1 ? "" : "s"}
               {brain?.source_stats?.transcribed
                 ? ` · ${brain.source_stats.transcribed} transcribed`
                 : ""}
             </p>
           </div>
-          <ul className="mt-2 max-h-44 space-y-1.5 overflow-y-auto">
+          <ul className="mt-2 max-h-40 space-y-2 overflow-y-auto">
             {scraped.map((caption, index) => (
               <li
                 key={`${index}-${caption.slice(0, 24)}`}
-                className="flex gap-2 text-[12px] leading-relaxed text-text-secondary"
+                className="text-[13px] leading-relaxed text-text-secondary"
               >
-                <span className="mt-0.5 h-1.5 w-1.5 shrink-0 rounded-full bg-primary/60" />
+                <span className="text-text-muted">“</span>
                 <span className="line-clamp-2">{caption}</span>
+                <span className="text-text-muted">”</span>
               </li>
             ))}
           </ul>
         </div>
       ) : captions || snippets.length ? (
-        <div className="rounded-xl border border-border-soft/80 bg-surface/50 px-3.5 py-3">
-          <p className="text-[10px] font-bold uppercase tracking-wide text-text-muted">
+        <div className="border-t border-border-soft/70 pt-3">
+          <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-text-muted">
             Latest from TikTok
           </p>
           {captions ? (
@@ -410,10 +572,7 @@ function SyncProgressCard({ brain }: { brain: CreatorBrain | null }) {
           {snippets.length ? (
             <div className="mt-2 space-y-1.5">
               {snippets.slice(-2).map((snippet) => (
-                <p
-                  key={snippet}
-                  className="text-[12px] italic leading-relaxed text-text-secondary"
-                >
+                <p key={snippet} className="text-[13px] italic leading-relaxed text-text-secondary">
                   &ldquo;{snippet}&rdquo;
                 </p>
               ))}
@@ -427,28 +586,22 @@ function SyncProgressCard({ brain }: { brain: CreatorBrain | null }) {
 
 function BuildingPhase({ brain }: { brain: CreatorBrain | null }) {
   return (
-    <div className="mx-auto max-w-xl space-y-6 py-8">
-      <div className="text-center">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10">
-          <Loader2 className="animate-spin text-primary" size={26} />
-        </div>
-        <h2
-          className="mt-4 text-[24px] font-bold text-text-primary"
-          style={{ fontFamily: "var(--font-display)" }}
-        >
-          {stageLabel(brain)}
-        </h2>
-        <p className="mt-2 text-[14px] text-text-secondary">
-          Results appear below as we learn — you can leave this page and we&apos;ll keep working.
-        </p>
-        {brain?.source_handle ? (
-          <p className="mt-3 break-all text-[14px] font-medium text-text-primary">
-            @{brain.source_handle}
+    <div className="relative w-full space-y-6 py-4 sm:py-5">
+      <CreatorBrainMotionStyles />
+      <div className="relative w-full max-w-3xl space-y-6">
+        <AgentMessage busy>
+          <p className="text-[18px] font-semibold tracking-[-0.03em] text-text-primary">
+            On it{brain?.source_handle ? ` — @${brain.source_handle}` : ""}.
           </p>
-        ) : null}
+          <p className="mt-2">
+            I&apos;m reading up to {brain?.batch_size ?? 10} videos now. Hang tight — when this
+            batch finishes, you can teach me 10 more.
+          </p>
+        </AgentMessage>
+        <div className="creator-brain-msg" style={{ animationDelay: "180ms" }}>
+          <SyncProgressCard brain={brain} />
+        </div>
       </div>
-
-      <SyncProgressCard brain={brain} />
     </div>
   );
 }
@@ -489,7 +642,8 @@ function SectionDetail({ section }: { section: CreatorBrainSection }) {
           </div>
         ) : (
           <p className="rounded-xl border border-dashed border-border-soft bg-surface-muted/40 px-4 py-8 text-center text-[13px] text-text-muted">
-            Not enough source material for this area yet. Post more TikTok content and FitFo will pick it up automatically.
+            Not enough source material for this area yet. Hit Learn 10 more to pull in more of your
+            content.
           </p>
         )}
 
@@ -529,13 +683,18 @@ function ActivePhase({
   entries,
   brain,
   stillBuilding = false,
+  learningMore = false,
+  onLearnMore,
 }: {
   entries: { key: SectionKey; section: CreatorBrainSection }[];
   brain: CreatorBrain;
   stillBuilding?: boolean;
+  learningMore?: boolean;
+  onLearnMore?: () => void;
 }) {
   const sectionsDone = brain.source_stats?.sections_done ?? 0;
   const distilling = brain.source_stats?.stage === "distilling";
+  const batchSize = brain.batch_size ?? 10;
   const defaultKey =
     entries.find((entry, index) => {
       if (distilling && index === sectionsDone) return true;
@@ -560,13 +719,14 @@ function ActivePhase({
   const totalIngested =
     brain.ingestion?.total_ingested ?? brain.source_stats?.total_ingested ?? 0;
   const lastSynced = brain.last_synced_at || brain.generated_at;
+  const canLearnMore = Boolean(brain.can_learn_more ?? true) && !stillBuilding && !learningMore;
 
   return (
     <div className="space-y-4">
       {stillBuilding ? <SyncProgressCard brain={brain} /> : null}
       <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-border-soft bg-surface px-4 py-3 sm:px-5">
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-primary">Always learning</p>
+          <p className="text-[11px] font-bold uppercase tracking-wide text-primary">I&apos;m live</p>
           {brain.source_handle ? (
             <p className="mt-1 break-all text-[15px] font-semibold text-text-primary">
               @{brain.source_handle}
@@ -582,13 +742,28 @@ function ActivePhase({
               : ""}
           </p>
           <p className="text-[12px] text-text-muted">
-            {totalIngested ? `${totalIngested} posts ingested` : "Syncing your content"}
+            {totalIngested ? `${totalIngested} posts ingested` : "Ready for your next batch"}
             {brain.source_stats?.transcribed ? ` · ${brain.source_stats.transcribed} transcripts` : ""}
           </p>
           <p className="mt-1 text-[12px] text-text-secondary">
-            New TikTok posts are picked up automatically in the background.
+            I only learn when you ask — each pass digests up to {batchSize} more videos.
           </p>
         </div>
+        {onLearnMore ? (
+          <button
+            type="button"
+            onClick={onLearnMore}
+            disabled={!canLearnMore}
+            className="creator-brain-cta inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-[13px] font-semibold text-black transition duration-200 hover:-translate-y-px hover:shadow-[0_12px_28px_-12px_rgba(255,90,20,0.75)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0 disabled:hover:shadow-none"
+          >
+            {stillBuilding || learningMore ? (
+              <Loader2 className="animate-spin" size={15} />
+            ) : (
+              <Sparkles size={15} />
+            )}
+            {stillBuilding || learningMore ? "Learning…" : `Learn ${batchSize} more`}
+          </button>
+        ) : null}
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-border-soft bg-surface">
@@ -647,10 +822,10 @@ function ActivePhase({
         </div>
       </div>
 
-      <p className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-[13px] leading-relaxed text-text-secondary">
-        <span className="font-semibold text-text-primary">How FitFo uses this:</span> program AI,
-        nutrition drafts, and client reply suggestions read from these approved rules — so agents
-        coach the way you actually coach.
+      <p className="text-[13px] leading-relaxed text-text-secondary">
+        <span className="font-semibold text-text-primary">How I use this:</span> program AI,
+        nutrition drafts, and reply suggestions read these rules — so FitFo coaches the way you
+        actually coach.
       </p>
     </div>
   );
@@ -706,7 +881,7 @@ export function CreatorBrainPanel() {
     setStarting(true);
     setError(null);
     try {
-      const next = await buildCreatorBrain(handle);
+      const next = await buildCreatorBrain(handle || brain?.source_handle || undefined);
       setState((prev) => ({ ...(prev ?? { enabled: true }), ...next }));
     } catch (e) {
       setError(e instanceof CoachingApiError ? e.message : "Couldn't start the build.");
@@ -751,27 +926,24 @@ export function CreatorBrainPanel() {
   }
 
   return (
-    <div className="space-y-6">
-      <header className="space-y-4">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-wide text-primary">
-              <Brain size={14} />
-              Creator Brain
-            </p>
-            <h1
-              className="mt-1 text-[22px] font-bold text-text-primary sm:text-[26px]"
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              {flowPhase === "active"
-                ? "Your coaching brain"
-                : flowPhase === "building"
-                  ? "Learning from your content"
-                  : "Connect your TikTok once"}
-            </h1>
-          </div>
+    <div className="space-y-8 px-1 py-2 sm:px-2 sm:py-3">
+      <CreatorBrainMotionStyles />
+      <header className="space-y-2.5">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-primary">
+          Creator Brain
+        </p>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <h1
+            className="text-[22px] font-bold tracking-[-0.03em] text-text-primary sm:text-[26px]"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            {flowPhase === "active"
+              ? "Your coaching brain"
+              : flowPhase === "building"
+                ? "Learning how you coach"
+                : "Meet your coaching agent"}
+          </h1>
         </div>
-        <FlowSteps phase={flowPhase} />
       </header>
 
       {flowPhase === "setup" ? (
@@ -790,7 +962,13 @@ export function CreatorBrainPanel() {
       {syncing && !showPartialBrain ? <BuildingPhase brain={brain} /> : null}
 
       {showBrainContent && brain ? (
-        <ActivePhase brain={brain} entries={entries} stillBuilding={syncing} />
+        <ActivePhase
+          brain={brain}
+          entries={entries}
+          learningMore={starting}
+          onLearnMore={() => void startBuild()}
+          stillBuilding={syncing}
+        />
       ) : null}
     </div>
   );

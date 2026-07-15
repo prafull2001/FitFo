@@ -9,6 +9,8 @@ import {
   buildWeeklyProgressInsights,
   buildWorkoutProgressInsights,
   findPriorComparableWorkout,
+  formatRepPrMessage,
+  formatWeightPrMessage,
   getComparisonDayLabel,
   getWeeklyProgressSnapshot,
   getWorkoutComparisonKey,
@@ -106,6 +108,36 @@ describe("findPriorComparableWorkout", () => {
   });
 });
 
+describe("formatRepPrMessage", () => {
+  it("names the lift, weight, reps, and prior best", () => {
+    expect(
+      formatRepPrMessage({
+        exerciseName: "Bench Press",
+        displayWeight: 185,
+        weightUnit: "lb",
+        reps: 8,
+        priorMaxReps: 6,
+      }),
+    ).toBe(
+      "New rep PR on Bench Press: 185 lb × 8 reps — 2 more than your previous best of 6.",
+    );
+  });
+});
+
+describe("formatWeightPrMessage", () => {
+  it("names the lift, load, and prior best", () => {
+    expect(
+      formatWeightPrMessage({
+        exerciseName: "Lat Pulldown",
+        displayWeight: 112,
+        weightUnit: "lb",
+        reps: 10,
+        priorMaxWeightLbs: 100,
+      }),
+    ).toBe("New weight PR on Lat Pulldown: 112 lb × 10 reps — up from 100 lb.");
+  });
+});
+
 describe("buildWorkoutProgressInsights", () => {
   it("builds set count, volume delta, and rep PR insights", () => {
     const prior = makeWorkout({
@@ -176,6 +208,10 @@ describe("buildWorkoutProgressInsights", () => {
     });
 
     expect(insights.some((row) => row.kind === "rep_pr")).toBe(true);
+    const repPr = insights.find((row) => row.kind === "rep_pr");
+    expect(repPr?.message).toContain("Row");
+    expect(repPr?.message).toContain("12");
+    expect(repPr?.message).toContain("10");
   });
 
   it("detects rep PRs against lift snapshots", () => {

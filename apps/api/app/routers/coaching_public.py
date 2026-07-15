@@ -28,8 +28,19 @@ _LOG = logging.getLogger(__name__)
 
 
 class CoachLoginRequest(BaseModel):
-    email: str = Field(..., min_length=3, max_length=320)
+    """Email or coach username (handle) + password.
+
+    ``email`` remains the primary field for backwards compatibility — clients may
+    put a handle there too. ``username`` is an optional alias for the same
+    identifier.
+    """
+
     password: str = Field(..., min_length=1, max_length=256)
+    email: Optional[str] = Field(default=None, max_length=320)
+    username: Optional[str] = Field(default=None, max_length=60)
+
+    def identifier(self) -> str:
+        return (self.email or self.username or "").strip()
 
 
 class CoachSignupRequest(BaseModel):
@@ -92,9 +103,12 @@ def coach_signup(body: CoachSignupRequest) -> Dict[str, Any]:
 
 @router.post("/coach-login")
 def coach_login(body: CoachLoginRequest) -> Dict[str, Any]:
-    """Authenticate a coach by email + password; return a session token + profile."""
+    """Authenticate a coach by email or username + password; return a session token."""
+    identifier = body.identifier()
+    if len(identifier) < 2:
+        raise HTTPException(status_code=422, detail="email_or_username_required")
     try:
-        coach = coaching_auth.authenticate_coach(body.email, body.password)
+        coach = coaching_auth.authenticate_coach(identifier, body.password)
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     if not coach:
@@ -253,6 +267,20 @@ class TwoOnOnePresaleCheckoutRequest(BaseModel):
     email: str = Field(..., min_length=3, max_length=320)
     source: Optional[str] = Field(default=None, max_length=80)
     audience_quiz: Optional[Dict[str, str]] = None
+
+
+@router.get("/presale/stats/{handle}")
+def get_presale_stats(handle: str) -> JSONResponse:
+    """Public signup counter for a coach presale page (e.g. 56 / 100)."""
+    try:
+        stats = coaching_public.get_presale_stats(handle)
+    except SupabaseNotConfiguredError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=503)
+    except Exception:
+        return JSONResponse({"error": "stats_failed"}, status_code=500)
+    if stats is None:
+        return JSONResponse({"error": "not_found", "handle": handle}, status_code=404)
+    return JSONResponse(stats, status_code=200)
 
 
 @router.get("/2on1-presale/stats")

@@ -71,6 +71,14 @@ import type {
 
 type LogMode = "menu" | "scan" | "describe" | "search" | "portion" | "saved" | "review";
 
+export type FoodLoggingInitialMode =
+  | "scan"
+  | "describe"
+  | "search"
+  | "saved"
+  | "barcode"
+  | "quick_add";
+
 const SPEECH_RECORDING_OPTIONS = {
   ...RecordingPresets.HIGH_QUALITY,
   sampleRate: 16000,
@@ -108,6 +116,8 @@ interface FoodLoggingModalProps {
   quickFoods?: NutritionFoodItem[];
   /** Prefill review when opening from hub recent / plan slot edit. */
   initialMeal?: ParsedMeal | null;
+  /** Jump straight into a logging path (from the nutrition FAB menu). */
+  initialMode?: FoodLoggingInitialMode | null;
   /** When set, submit PATCHes this log instead of creating new rows. */
   editingLogId?: string | null;
   /** ISO date to attach to the log (defaults to today on the server). */
@@ -132,6 +142,7 @@ export function FoodLoggingModal({
   commonFoods = [],
   quickFoods = [],
   initialMeal = null,
+  initialMode = null,
   editingLogId = null,
   logDate = null,
   themeMode = "dark",
@@ -171,6 +182,7 @@ export function FoodLoggingModal({
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchReqId = useRef(0);
   const appliedInitialKey = useRef<string | null>(null);
+  const appliedInitialModeKey = useRef<string | null>(null);
 
   const refreshRecentMeals = useCallback(async () => {
     setRecentMeals(await loadRecentParsedMeals(clientId));
@@ -191,6 +203,7 @@ export function FoodLoggingModal({
       void refreshSavedMeals();
     } else {
       appliedInitialKey.current = null;
+      appliedInitialModeKey.current = null;
     }
   }, [refreshRecentMeals, refreshSavedMeals, visible]);
 
@@ -218,6 +231,37 @@ export function FoodLoggingModal({
     setMode("review");
     setParseError(null);
   }, [initialMeal, visible]);
+
+  useEffect(() => {
+    if (!visible || initialMeal || !initialMode) return;
+    const key = initialMode;
+    if (appliedInitialModeKey.current === key) return;
+    appliedInitialModeKey.current = key;
+
+    setParseError(null);
+    setSavedNotice(null);
+    setAnalyzing(false);
+
+    if (key === "barcode") {
+      setMode("menu");
+      setBarcodeScanVisible(true);
+      return;
+    }
+    if (key === "quick_add") {
+      const quick = buildQuickAddMeal({ name: "" });
+      setMeal(cloneMealForReuse(quick));
+      setMealText("");
+      setMode("review");
+      return;
+    }
+    if (key === "search") {
+      setSearchQuery("");
+      setSearchResults([]);
+      setSearching(false);
+      setSearchError(false);
+    }
+    setMode(key);
+  }, [initialMeal, initialMode, visible]);
 
   useEffect(() => {
     if (!visible || mode !== "search") return;
@@ -875,8 +919,12 @@ function DescribeScreenWithVoice({
 
   useEffect(() => {
     return () => {
-      if (recorder.getStatus().isRecording) {
-        void recorder.stop().catch(() => undefined);
+      try {
+        if (recorder.getStatus().isRecording) {
+          void recorder.stop().catch(() => undefined);
+        }
+      } catch {
+        // Native recorder may already be gone on unmount (Expo Go shared-object race).
       }
     };
   }, [recorder]);

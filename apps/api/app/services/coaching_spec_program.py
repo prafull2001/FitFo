@@ -17,9 +17,12 @@ Design rules honored from the spec:
 - Main slots (slot_order 1) keep their exercise stable for 4-week blocks;
   accessories rotate weekly.
 - Required slots always survive; Optional slots are dropped first when the
-  session budget (5-8 exercises, 4-6 for beginners) is tight.
+  session budget is tight (short days 5–6, long days 7–8; under_45 −1;
+  beginners capped at 6).
 - Equipment, avoid-list, and injury filters run at pick time so the week is
   executable as generated; the validator then enforces weekly coverage.
+- Soft implement diversity prefers a different equipment class when the same
+  movement pattern already appears that day (never fails generation).
 
 Output shape matches ``coaching_dynamic_program.build_dynamic_program`` exactly
 (payload envelope, weeks/workouts/exercise rows, rolling placeholder weeks) so
@@ -197,24 +200,37 @@ _SESSION_MINUTES: Dict[str, int] = {
     "seventyfive_to_90": 85,
 }
 
+# Focused day types stay shorter; broader compound days get more volume.
+_SHORT_DAY_MARKERS = ("push", "pull", "legs", "chest/back", "shoulders+arms")
+
 
 def _session_minutes(profile: ctp.ClientTrainingProfile) -> int:
     return _SESSION_MINUTES.get(profile.session_length, 60)
 
 
-def _max_exercises(profile: ctp.ClientTrainingProfile) -> int:
-    minutes = _session_minutes(profile)
-    if minutes < 45:
-        cap = 5
-    elif minutes < 62:
-        cap = 6
-    elif minutes < 78:
-        cap = 7
-    else:
+def _day_budget_base(day_type: str) -> int:
+    """Default exercise target for a day type (before session/beginner tweaks)."""
+    text = str(day_type or "").strip().lower()
+    if any(marker in text for marker in _SHORT_DAY_MARKERS):
+        return 6
+    return 7  # Upper / Lower / Full Body / unknown → long band
+
+
+def _max_exercises(
+    profile: ctp.ClientTrainingProfile,
+    day_type: Optional[str] = None,
+) -> int:
+    """Per-day exercise cap from day type, with under_45 −1 and beginner ≤6."""
+    base = _day_budget_base(day_type or "")
+    if profile.session_length == "under_45":
+        cap = base - 1
+    elif profile.session_length == "seventyfive_to_90" and base >= 7:
         cap = 8
+    else:
+        cap = base
     if profile.experience_level in _BEGINNER_LEVELS:
         cap = min(cap, 6)
-    return cap
+    return max(4, cap)
 
 
 _PRIORITY_RANK = {"Required": 0, "Recommended": 1, "Optional": 2}
@@ -378,11 +394,20 @@ def _is_avoided(exercise: Mapping[str, Any], avoid_tokens: Sequence[str]) -> boo
     family = str(exercise.get("exercise_family") or "")
     equipment = str(exercise.get("equipment") or "").lower()
     for token in avoid_tokens:
-        rule = _AVOID_RULES.get(str(token or "").strip().lower())
+        raw = str(token or "").strip().lower()
+        # Intake tokens arrive both as ids ("barbell_squat") and free text
+        # ("barbell squat"), so try the rule table under both spellings.
+        rule = _AVOID_RULES.get(raw) or _AVOID_RULES.get(raw.replace(" ", "_"))
         if rule is None:
-            # Free-text avoid: block by name containment both ways.
-            t = str(token or "").strip().lower().replace("_", " ")
+            # Free-text avoid: blocked when every word appears in the movement's
+            # name+equipment ("barbell squat" → any barbell squat variant), or on
+            # direct containment either way.
+            t = raw.replace("_", " ")
+            words = [w for w in re.split(r"[\s/-]+", t) if w]
+            haystack = f"{name} {equipment}"
             if t and (t in name or name in t):
+                return True
+            if words and all(w in haystack for w in words):
                 return True
             continue
         if "families" in rule and family not in rule["families"]:
@@ -499,6 +524,10 @@ _NICHE_BLOCKLIST = frozenset(name.lower() for name in (
     "Plate Squeeze Press", "Guillotine Cable Curl", "High Cable Curl", "Drag Curl",
     "Behind-Neck Pulldown", "PJR Pullover", "JM Press", "Frog Pump",
     "Copenhagen Plank", "Reverse Nordic Curl", "Terminal Knee Extension",
+    # Reads like gym-bro catalog speak in a client's plan — basics cover all of it.
+    "French Press", "Partial Lateral Raise", "Converging Incline Press",
+    "Converging Machine Chest Press", "Egyptian Lateral Raise",
+    "Cuff Cable Lateral Raise",
 ))
 
 # Proven staples per family. When at least two are usable for a client, the
@@ -508,16 +537,17 @@ _PREFERRED_RAW: Dict[str, tuple[str, ...]] = {
         "CHEST_PRESS_INCLINE": (
             "Incline DB Press", "Low-Incline DB Press", "Incline Barbell Bench Press",
             "Incline Smith Machine Press", "Incline Machine Chest Press",
-            "Plate-Loaded Incline Press", "Incline Cable Press", "Converging Incline Press",
+            "Plate-Loaded Incline Press",
         ),
         "CHEST_PRESS_FLAT": (
             "Barbell Bench Press", "Flat DB Press", "Machine Chest Press",
-            "Smith Machine Bench Press", "Plate-Loaded Chest Press", "Cable Chest Press",
-            "Converging Machine Chest Press", "Neutral-Grip Flat DB Press", "Push-Up",
+            "Smith Machine Bench Press", "Plate-Loaded Chest Press",
+            "Neutral-Grip Flat DB Press", "Push-Up",
         ),
         "CHEST_PRESS_DECLINE_DIP": (
-            "Machine Decline Press", "Decline DB Press", "Decline Barbell Bench Press",
-            "Chest Dip", "Assisted Chest Dip", "Weighted Chest Dip", "High-to-Low Cable Press",
+            # Decline presses are never programmed — dips / high-to-low cable only.
+            "Chest Dip", "Assisted Chest Dip", "Weighted Chest Dip",
+            "High-to-Low Cable Press",
         ),
         "CHEST_FLY": (
             "Cable Chest Fly", "Pec Deck Fly", "Machine Chest Fly", "Incline Cable Fly",
@@ -532,12 +562,11 @@ _PREFERRED_RAW: Dict[str, tuple[str, ...]] = {
         "LATERAL_RAISE": (
             "Cable Lateral Raise", "DB Lateral Raise", "Machine Lateral Raise",
             "Single-Arm Cable Lateral Raise", "Seated DB Lateral Raise",
-            "Leaning Cable Lateral Raise", "Lean-Away Lateral Raise",
         ),
         "REAR_DELT_FACEPULL": (
             "Reverse Pec Deck", "Cable Rear Delt Fly", "Face Pull",
             "Bent-Over DB Rear Delt Raise", "Single-Arm Cable Rear Delt Fly",
-            "Chest-Supported Rear Delt Row", "Rope Face Pull to External Rotation",
+            "Chest-Supported Rear Delt Row",
         ),
         "VERTICAL_PULL": (
             "Wide-Grip Lat Pulldown", "Close-Grip Lat Pulldown", "Neutral-Grip Lat Pulldown",
@@ -667,19 +696,40 @@ def _is_unloadable(exercise: Mapping[str, Any]) -> bool:
     )
 
 
-def _prioritize_pool(pool: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Bias a family pool toward proven staples (FitFo rules 7 & 8).
+def _is_preferred(exercise: Mapping[str, Any]) -> bool:
+    preferred = _PREFERRED_NAMES.get(str(exercise.get("exercise_family") or ""))
+    return bool(preferred) and str(exercise.get("exercise_name") or "").lower() in preferred
 
-    Niche movements are dropped when enough staples remain, and the survivors
-    are sorted staple-first. The sort is stable, so the seeded family-first
-    rotation order is preserved within the staple tier and within the tail.
+
+def _is_decline_press(exercise: Mapping[str, Any]) -> bool:
+    """Any decline press variation — never programmed (dips/flies are fine)."""
+    name = str(exercise.get("exercise_name") or "").lower()
+    return "decline" in name and "press" in name
+
+
+def _prioritize_pool(pool: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Restrict a family pool to proven staples (FitFo rules 7 & 8).
+
+    The rotation picks by hashed index over the whole pool, so merely *sorting*
+    staples first does nothing — the tail gets picked as often as the basics.
+    Instead the pool is cut to the preferred staples whenever at least two of
+    them survive the client's equipment/injury/avoid filters; the long tail is
+    an emergency fallback for constrained clients, never programmed "variety".
     """
     if not pool:
         return pool
-    staples = [e for e in pool if str(e.get("exercise_name") or "").lower()
-               not in _NICHE_BLOCKLIST]
-    # Only drop niche movements when a couple of staples survive; otherwise keep
-    # the full pool so equipment/injury-limited clients still get a valid pick.
+    # Hard ban: decline presses never enter a client's program.
+    pool = [e for e in pool if not _is_decline_press(e)]
+    if not pool:
+        return pool
+    non_niche = [e for e in pool if str(e.get("exercise_name") or "").lower()
+                 not in _NICHE_BLOCKLIST]
+    # Only drop niche movements when a couple of alternatives survive; otherwise
+    # keep the full pool so equipment/injury-limited clients still get a pick.
+    if len(non_niche) >= 2:
+        pool = non_niche
+
+    staples = [e for e in pool if _is_preferred(e)]
     if len(staples) >= 2:
         pool = staples
 
@@ -903,6 +953,146 @@ def _rotation_offset(slot: Mapping[str, Any], week: int) -> int:
     return max(1, week) - 1
 
 
+# Movements that must not repeat within one day even across families — e.g.
+# "Chest Dip" (chest slot) and "Weighted Dip" (triceps slot) reading as two dips
+# in the same session. Keys are matched against the display-title words.
+_SHARED_MOVEMENT_CORES = ("dip",)
+
+# Coarse pattern groups for soft same-day implement diversity (e.g. two chest
+# presses prefer different equipment classes when the pool allows).
+_PATTERN_GROUPS: Dict[str, str] = {
+    "CHEST_PRESS_INCLINE": "chest_press",
+    "CHEST_PRESS_FLAT": "chest_press",
+    "CHEST_PRESS_DECLINE_DIP": "chest_press",
+    "CHEST_FLY": "chest_fly",
+    "HORIZONTAL_ROW": "row",
+    "ROW_LAT_BIAS": "row",
+    "VERTICAL_PULL": "vertical_pull",
+    "BICEP_CURL": "curl",
+    "PREACHER_CURL": "curl",
+    "HAMMER_REVERSE_CURL": "curl",
+    "TRICEP_PRESSDOWN": "tricep",
+    "TRICEP_OVERHEAD": "tricep",
+    "TRICEP_COMPOUND": "tricep",
+    "SHOULDER_PRESS": "shoulder_press",
+    "LATERAL_RAISE": "lateral_raise",
+    "SQUAT": "squat",
+    "LEG_PRESS_HACK": "squat",
+    "HINGE": "hinge",
+}
+
+
+def _movement_keys(name: str) -> set[str]:
+    """Day-scoped dedupe keys: the base movement(s) a title reads as."""
+    words = set(re.split(r"[\s-]+", display_title(name).lower()))
+    return {f"movement:{core}" for core in _SHARED_MOVEMENT_CORES if core in words}
+
+
+def _equipment_class(exercise: Mapping[str, Any]) -> str:
+    """Coarse implement class for soft same-day diversity."""
+    equipment = str(exercise.get("equipment") or "").lower()
+    name = str(exercise.get("exercise_name") or "").lower()
+    text = f"{equipment} {name}"
+    for label, markers in (
+        ("smith", ("smith",)),
+        ("cable", ("cable",)),
+        ("machine", ("machine", "leg press", "hack", "pec deck")),
+        ("dumbbell", ("dumbbell", "db ")),
+        ("barbell", ("barbell", "ez", "trap bar", "ssb")),
+        ("bodyweight", ("bodyweight", "band")),
+    ):
+        if any(m in text for m in markers):
+            return label
+    return "other"
+
+
+def _pattern_group(exercise: Mapping[str, Any]) -> Optional[str]:
+    return _PATTERN_GROUPS.get(str(exercise.get("exercise_family") or ""))
+
+
+def _week_variation_key(exercise: Mapping[str, Any]) -> str:
+    """Signature that should appear at most once per week when alternatives exist.
+
+    Catches near-duplicates like two incline presses (smith + DB), two hip
+    thrusts, or two overhead tricep extensions — even when display titles differ.
+    """
+    fam = str(exercise.get("exercise_family") or "")
+    name = str(exercise.get("exercise_name") or "").lower()
+    title = display_title(exercise.get("exercise_name") or "").lower()
+
+    if fam in {
+        "CHEST_PRESS_INCLINE", "CHEST_PRESS_FLAT", "CHEST_PRESS_DECLINE_DIP", "CHEST_FLY",
+    }:
+        if fam == "CHEST_PRESS_INCLINE" or ("incline" in name and "press" in name):
+            return "chest_incline_press"
+        if fam == "CHEST_FLY" or "fly" in title:
+            if "incline" in name or "low-to-high" in name:
+                return "chest_incline_fly"
+            return "chest_fly"
+        if fam == "CHEST_PRESS_DECLINE_DIP" or "dip" in title:
+            return "chest_dip"
+        return "chest_flat_press"
+
+    if fam == "HIP_THRUST_GLUTE":
+        return "hip_thrust"
+    if fam == "HIP_ABDUCTION_ADDUCTION":
+        if "adduct" in name:
+            return "hip_adduction"
+        return "hip_abduction"
+
+    if fam == "TRICEP_OVERHEAD":
+        return "tricep_overhead"
+    if fam == "TRICEP_PRESSDOWN":
+        return "tricep_pressdown"
+    if fam == "TRICEP_COMPOUND":
+        return "tricep_compound"
+
+    if fam in {"BICEP_CURL", "PREACHER_CURL", "HAMMER_REVERSE_CURL"}:
+        return fam.lower()
+
+    if fam == "SHOULDER_PRESS":
+        return "shoulder_press"
+    if fam == "LATERAL_RAISE":
+        return "lateral_raise"
+    if fam == "REAR_DELT_FACEPULL":
+        return "rear_delt"
+
+    return fam.lower() or title
+
+
+def _is_diverse_vs_day(
+    candidate: Mapping[str, Any],
+    day_exercises: Sequence[Mapping[str, Any]],
+) -> bool:
+    """True when candidate adds a new implement class for its pattern, or no
+    same-pattern work is on the day yet."""
+    group = _pattern_group(candidate)
+    if not group:
+        return True
+    used = {
+        _equipment_class(ex)
+        for ex in day_exercises
+        if _pattern_group(ex) == group
+    }
+    if not used:
+        return True
+    return _equipment_class(candidate) not in used
+
+
+# Patterns that should appear at most once per week whenever the pool has any
+# alternative (e.g. hip thrust → abduction, incline press → flat/shoulder,
+# overhead tricep → pressdown). Flat presses / flies / rows may still repeat
+# across days for frequency — only near-duplicate "same move twice" patterns
+# are gated here.
+_STRICT_WEEK_ONCE = frozenset({
+    "chest_incline_press",
+    "hip_thrust",
+    "tricep_overhead",
+    "tricep_pressdown",
+    "tricep_compound",
+})
+
+
 def _pick_exercise(
     slot: Mapping[str, Any],
     pool: List[Dict[str, Any]],
@@ -910,18 +1100,70 @@ def _pick_exercise(
     seed: str,
     week: int,
     used_names: set[str],
+    day_exercises: Sequence[Mapping[str, Any]] = (),
+    week_exercises: Sequence[Mapping[str, Any]] = (),
 ) -> Optional[Dict[str, Any]]:
     if not pool:
         return None
     base = _stable_index(seed, slot["slot_id"])
     start = (base + _rotation_offset(slot, week)) % len(pool)
+    used_week_keys = {_week_variation_key(ex) for ex in week_exercises}
+    press_n = sum(
+        1 for ex in week_exercises
+        if str(ex.get("exercise_family") or "") in _PRESS_FAMILIES
+    )
+    pull_n = sum(
+        1 for ex in week_exercises
+        if str(ex.get("exercise_family") or "") in _PULL_FAMILIES
+    )
+    # Prefer non-press when adding another press would break the 0.85 pull rule
+    # (count upcoming press). Also avoid a third chest press angle when flat +
+    # incline are already programmed this week — pick a fly instead.
+    chest_angles = {
+        _week_variation_key(ex)
+        for ex in week_exercises
+        if _week_variation_key(ex) in {
+            "chest_incline_press", "chest_flat_press", "chest_dip",
+        }
+    }
+
+    best: Optional[Dict[str, Any]] = None
+    best_score: Optional[tuple] = None
     for i in range(len(pool)):
         candidate = pool[(start + i) % len(pool)]
         # Dedupe on the clean display title so two variants of the same lift
-        # never read as a duplicate in the client's week.
-        if display_title(candidate["exercise_name"]).lower() not in used_names:
-            return candidate
-    return pool[start]  # every option already used — accept the duplicate
+        # never read as a duplicate in the client's week, and on the movement
+        # core so e.g. two kinds of dips never land in the same day.
+        keys = {display_title(candidate["exercise_name"]).lower()}
+        keys |= _movement_keys(candidate["exercise_name"])
+        if keys & used_names:
+            continue
+        key = _week_variation_key(candidate)
+        fam = str(candidate.get("exercise_family") or "")
+        would_break_balance = (
+            fam in _PRESS_FAMILIES
+            and pull_n < (press_n + 1) * 0.85
+        )
+        extra_chest_press = (
+            fam in _PRESS_FAMILIES
+            and fam.startswith("CHEST")
+            and len(chest_angles) >= 2
+            and key in {"chest_incline_press", "chest_flat_press", "chest_dip"}
+        )
+        # Lower score wins. Walk index breaks ties so selection stays deterministic.
+        score = (
+            2 if (key in _STRICT_WEEK_ONCE and key in used_week_keys) else 0,
+            0 if key not in used_week_keys else 1,
+            0 if _is_diverse_vs_day(candidate, day_exercises) else 1,
+            1 if would_break_balance else 0,
+            1 if extra_chest_press else 0,
+            0 if (would_break_balance and fam in _PULL_FAMILIES) else 1,
+            i,
+        )
+        if best_score is None or score < best_score:
+            best = candidate
+            best_score = score
+    return best if best is not None else pool[start]
 
 
 # ── Exercise ordering (FitFo rules 2-5) ──────────────────────────────────────
@@ -1232,8 +1474,17 @@ def _rest_for(role: str) -> int:
     return _ISOLATION_REST_SEC
 
 
+_BODYWEIGHT_PROGRESSION_NOTE = (
+    "Do weighted if too easy. Increase weight at end of the rep range."
+)
+
+
 def _note_for(exercise: Mapping[str, Any], title: str, week_note: str = "") -> str:
-    """App-friendly note: Variation. Target: region. Cue. <Verb> to failure."""
+    """App-friendly note: Variation. Target: region. Cue. <Verb> to failure.
+
+    Bodyweight / band movements also get a short load-progression cue so clients
+    know to add weight once the prescribed range feels easy.
+    """
     variation = _variation_note(exercise, title)
     target = _target_for(exercise)
     cue = _form_cue(exercise)
@@ -1245,6 +1496,7 @@ def _note_for(exercise: Mapping[str, Any], title: str, week_note: str = "") -> s
             f"Target: {target}." if target else "",
             f"{cue}.",
             f"{verb} to failure.",
+            _BODYWEIGHT_PROGRESSION_NOTE if _is_unloadable(exercise) else "",
         ) if p
     ]
     return " ".join(parts)
@@ -1252,11 +1504,51 @@ def _note_for(exercise: Mapping[str, Any], title: str, week_note: str = "") -> s
 
 def _resolve_exercise_id(name: str) -> Optional[str]:
     """Best-effort match to the app's exercise library so media attaches."""
+    entry = _resolve_catalog_entry(name)
+    return entry.id if entry else None
+
+
+def _catalog_query_candidates(full_name: str) -> list[str]:
+    """Queries that recover variation cues stripped into notes (e.g. Low-Incline DB Press)."""
+    raw = str(full_name or "").strip()
+    if not raw:
+        return []
+    title, stripped = _title_and_stripped(raw)
+    candidates = [raw]
+    if stripped:
+        mod = " ".join(_humanize(token) for token in stripped if _humanize(token))
+        if mod and title:
+            candidates.append(f"{mod} {title}".strip())
+    if title and title not in candidates:
+        candidates.append(title)
+    return list(dict.fromkeys(c for c in candidates if c.strip()))
+
+
+def _resolve_catalog_entry(full_name: str) -> Optional[cat.ExerciseEntry]:
+    """Match a spec exercise name to the shared catalog; prefer canonical display names."""
+    for query in _catalog_query_candidates(full_name):
+        try:
+            match = cat.match_exercise(query, threshold=0.75)
+        except Exception:  # noqa: BLE001
+            match = None
+        if match is not None:
+            return match.entry
+
+    # DB-backed resolver (≈200 exercises) when the static catalog misses.
     try:
-        match = cat.match_exercise(name, threshold=0.75)
-    except Exception:  # noqa: BLE001 - resolution must never break generation
+        from app.services.exercise_resolver import get_resolver
+
+        resolver = get_resolver()
+        for query in _catalog_query_candidates(full_name):
+            resolved = resolver.resolve_exercise(query, source="spec_program")
+            if resolved is None or resolved.is_fallback:
+                continue
+            entry = cat.get_by_id(resolved.exercise_id)
+            if entry is not None:
+                return entry
+    except Exception:  # noqa: BLE001
         return None
-    return match.entry.id if match else None
+    return None
 
 
 # ── Incline chest guarantee (FitFo rule 1) ───────────────────────────────────
@@ -1290,17 +1582,22 @@ def _enforce_incline_chest(
     seed: str,
     week: int,
     used_names: set[str],
+    week_exercises: Sequence[Mapping[str, Any]] = (),
 ) -> None:
-    """Ensure a chest-focused day has an incline chest movement (rule 1).
+    """Ensure the week has an incline chest movement when a chest day needs one.
 
     Mutates ``picks`` and ``used_names`` in place. No-op on days without chest
-    work or days that already include an incline chest movement.
+    work, days that already include an incline chest movement, or when the week
+    already has an incline press (avoid stacking smith + DB incline across days).
     """
     chest_idx = [
         i for i, (_, ex) in enumerate(picks)
         if str(ex.get("exercise_family") or "") in _CHEST_FAMILIES
     ]
     if not chest_idx or any(_is_incline_chest(picks[i][1]) for i in chest_idx):
+        return
+    # Week already has an incline press — don't force a second near-duplicate.
+    if any(_week_variation_key(ex) == "chest_incline_press" for ex in week_exercises):
         return
     # Try accessory chest slots (slot_order != 1) before touching the main press.
     for i in sorted(chest_idx, key=lambda idx: (picks[idx][0]["slot_order"] == 1,
@@ -1314,9 +1611,12 @@ def _enforce_incline_chest(
             continue
         old_title = display_title(current["exercise_name"]).lower()
         # Let the replacement reuse the slot's own title but nothing else's.
+        day_others = [ex for j, (_, ex) in enumerate(picks) if j != i]
         replacement = _pick_exercise(
             slot, incline_pool, seed=seed, week=week,
             used_names=used_names - {old_title},
+            day_exercises=day_others,
+            week_exercises=week_exercises,
         )
         if replacement is None:
             continue
@@ -1369,6 +1669,13 @@ def _core_pool(
         and not _is_avoided(ex, profile.exercises_to_avoid)
         and not _is_injury_blocked(ex, profile.pain_flags, profile.pain_severity)
     ]
+    # Same contract as _prioritize_pool: rotate within the common ab staples;
+    # the rehab-flavored tail (dead bugs, bird dogs, Pallof...) is only a
+    # fallback when the client's filters leave fewer than two staples.
+    staples = [e for e in pool if str(e.get("exercise_name") or "").lower()
+               in _AB_STAPLE_ORDER]
+    if len(staples) >= 2:
+        pool = staples
     pool.sort(key=lambda e: _AB_STAPLE_ORDER.get(
         str(e.get("exercise_name") or "").lower(), len(_AB_STAPLE_ORDER)))
     return pool
@@ -1403,7 +1710,21 @@ def _assign_abs(
         if not _is_abs_day(record["day_type"]) or _has_core(record["picks"]):
             continue
         slot = _abs_slot(record["day_number"])
-        pick = _pick_exercise(slot, pool, seed=seed, week=week, used_names=used_names)
+        day_exercises = [ex for _, ex in record["picks"]]
+        week_exercises = [
+            ex
+            for r in records
+            for _, ex in r["picks"]
+        ]
+        pick = _pick_exercise(
+            slot,
+            pool,
+            seed=seed,
+            week=week,
+            used_names=used_names,
+            day_exercises=day_exercises,
+            week_exercises=week_exercises,
+        )
         if pick is None:
             continue
         used_names.add(display_title(pick["exercise_name"]).lower())
@@ -1438,7 +1759,6 @@ def _build_week(
         or str(recovery.get("stress") or "") == "high"
         or profile.recent_consistency in {"zero_per_week", "inconsistent_restart"}
     )
-    cap = _max_exercises(profile)
     minutes = _session_minutes(profile)
     slots = _slots_by_split()[split_code]
 
@@ -1462,7 +1782,10 @@ def _build_week(
 
     # Pass 1: pick each day's exercises (dedupe runs across the whole week).
     records: List[Dict[str, Any]] = []
+    week_exercises: List[Dict[str, Any]] = []
     for di, day_number in enumerate(day_numbers):
+        day_type = days[day_number][0]["day_type"] if days[day_number] else f"Day {day_number}"
+        cap = _max_exercises(profile, day_type)
         day_slots = _budget_day_slots(days[day_number], cap)
         dropped.extend(s for s in days[day_number] if s not in day_slots)
         if simplify:
@@ -1470,18 +1793,30 @@ def _build_week(
             day_slots = [s for s in day_slots if s["priority"] != "Optional"]
 
         picks: List[tuple[Dict[str, Any], Dict[str, Any]]] = []
+        day_keys: set[str] = set()  # movement cores are deduped per day, titles per week
         for slot in day_slots:
             pool = _slot_pool(slot, profile, available, low_fatigue=low_fatigue)
-            picked = _pick_exercise(slot, pool, seed=seed, week=week, used_names=used_names)
+            day_exercises = [ex for _, ex in picks]
+            picked = _pick_exercise(
+                slot,
+                pool,
+                seed=seed,
+                week=week,
+                used_names=used_names | day_keys,
+                day_exercises=day_exercises,
+                week_exercises=week_exercises,
+            )
             if picked is None:
                 dropped.append(slot)
                 continue
             used_names.add(display_title(picked["exercise_name"]).lower())
+            day_keys |= _movement_keys(picked["exercise_name"])
             picks.append((slot, picked))
+            week_exercises.append(picked)
 
         records.append({
             "day_number": day_number,
-            "day_type": day_slots[0]["day_type"] if day_slots else f"Day {day_number}",
+            "day_type": day_type,
             "weekday": training_days[di % len(training_days)] if training_days else di,
             "picks": picks,
             "abs": None,
@@ -1491,27 +1826,34 @@ def _build_week(
     _assign_abs(records, profile, available, seed=seed, week=week, used_names=used_names)
 
     # Pass 2: rule 1 (incline chest), rules 2-5 (ordering), abs finisher, format.
+    confirmed_week: List[Dict[str, Any]] = []
     for record in records:
         picks = record["picks"]
         _enforce_incline_chest(
             picks, profile, available,
             low_fatigue=low_fatigue, seed=seed, week=week, used_names=used_names,
+            week_exercises=confirmed_week,
         )
         ordered = _order_picks(picks, record["day_type"])
         if record["abs"]:
             ordered = list(ordered) + [record["abs"]]  # abs close the session
+        confirmed_week.extend(ex for _, ex in ordered)
 
         ex_rows: List[Dict[str, Any]] = []
         day_muscles: set[str] = set()
         for j, (slot, picked) in enumerate(ordered):
-            title = display_title(picked["exercise_name"])
+            full_name = str(picked.get("exercise_name") or "")
+            entry = _resolve_catalog_entry(full_name)
+            # Prefer the shared catalog label (media + client app) over the stripped
+            # display title — e.g. "Low-Incline DB Press" → "Incline Dumbbell Press".
+            title = entry.name if entry is not None else display_title(full_name)
             role = _role_for(slot, picked)
             note = _note_for(picked, title, week_note if j == 0 else "")
             if j == 0 and notes:
                 note = f"{notes[0]} {note}".strip()
             ex_rows.append({
                 "name": title,
-                "exercise_id": _resolve_exercise_id(picked["exercise_name"]),
+                "exercise_id": entry.id if entry is not None else None,
                 "sets": str(WORKING_SETS),
                 "reps": _reps_for(slot, picked["exercise_family"]),
                 "rest_sec": _rest_for(role),
@@ -1671,17 +2013,19 @@ def validate_week(built: BuiltWeek, profile: ctp.ClientTrainingProfile, split_co
     if duplicates:
         warnings.append(f"Duplicate exercises this week: {', '.join(duplicates)}.")
 
-    # 6. Session length: exercise count within budget. A forced ab finisher
-    # (rule 6) is allowed to push its day one exercise over the normal budget.
-    cap = _max_exercises(profile)
+    # 6. Session length: exercise count within day-type budget. A forced ab
+    # finisher (rule 6) is allowed to push its day one exercise over the budget.
     for wo in built.week_doc["workouts"]:
+        day_cap = _max_exercises(profile, wo.get("name"))
         has_abs_finisher = any(
             str(ex.get("slot_id") or "").startswith("ABS_FINISHER")
             for ex in wo["exercises"]
         )
-        day_cap = cap + 1 if has_abs_finisher else cap
-        if len(wo["exercises"]) > day_cap:
-            warnings.append(f"'{wo['name']}' has {len(wo['exercises'])} exercises (budget {cap}).")
+        allowed = day_cap + 1 if has_abs_finisher else day_cap
+        if len(wo["exercises"]) > allowed:
+            warnings.append(
+                f"'{wo['name']}' has {len(wo['exercises'])} exercises (budget {day_cap})."
+            )
 
     # 7. Bodybuilding bias for CB/SHARMS splits.
     if split_code in _CBS_SPLITS:

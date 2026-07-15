@@ -317,6 +317,25 @@ def ensure_offer_price(
 # ─── Checkout ────────────────────────────────────────────────────────────
 
 
+# Handles that charge a one-time reservation deposit during presale (cents).
+# Everyone else stays on $0-today setup mode. Jesse: $1 to lock the spot.
+_PRESALE_DEPOSIT_CENTS_BY_HANDLE: Dict[str, int] = {
+    "jesse": 100,
+}
+
+
+def presale_deposit_cents_for_handle(handle: Optional[str]) -> int:
+    """One-time deposit charged today on presale reserve, or 0 for $0 setup."""
+    key = (handle or "").strip().lower()
+    return int(_PRESALE_DEPOSIT_CENTS_BY_HANDLE.get(key) or 0)
+
+
+def _format_deposit_dollars(cents: int) -> str:
+    if cents % 100 == 0:
+        return f"${cents // 100}"
+    return f"${cents / 100:.2f}"
+
+
 def create_checkout_session(
     *,
     offer: Mapping[str, Any],
@@ -328,6 +347,7 @@ def create_checkout_session(
     embedded: bool = True,
     trial_end: Optional[int] = None,
     customer: Optional[str] = None,
+    deposit_cents: Optional[int] = None,
 ) -> Dict[str, str]:
     """Create a Checkout Session on FitFo's OWN (platform) Stripe account.
 
@@ -343,11 +363,10 @@ def create_checkout_session(
     so the buyer pays inside FitFo's own UI. When embedded=False, returns a
     hosted checkout url for redirect flows.
 
-    When ``trial_end`` (a unix timestamp) is set on a subscription offer, checkout
-    runs in ``setup`` mode so Stripe shows "save your card" instead of "X days
-    free". The webhook creates a trialing subscription server-side so the first
-    charge still auto-runs on that date — the presale "reserve now, billed at
-    launch" flow.
+    When ``trial_end`` (a unix timestamp) is set on a subscription offer:
+      - deposit_cents == 0 / unset → ``setup`` mode ($0 today, card on file)
+      - deposit_cents > 0 → ``payment`` mode (charge deposit today, save card);
+        webhook still creates a trialing subscription billed at launch.
 
     Managed Payments (merchant of record) is enabled by default for higher
     approval rates / tax handling. Managed Payments only supports ui_mode
@@ -381,8 +400,9 @@ def create_checkout_session(
     if trial_end is not None:
         if not recurring:
             raise ValueError("trial_end requires a subscription offer")
-        # Setup mode: card on file today, subscription queued server-side so
-        # Checkout does not present the subscription as an "X days free" trial.
+        deposit = max(0, int(deposit_cents or 0))
+        # Card on file (+ optional deposit) today; subscription queued server-side
+        # so Checkout does not present an "X days free" trial headline.
         reserve_meta = dict(metadata)
         reserve_meta.update(
             {
@@ -391,16 +411,48 @@ def create_checkout_session(
                 "reserve_currency": offer.get("currency") or "usd",
                 "reserve_interval": recurring.get("interval") or "month",
                 "reserve_product_name": product_data.get("name") or "Coaching",
+                "deposit_cents": str(deposit),
             }
         )
-        common = {
-            "mode": "setup",
-            "metadata": reserve_meta,
-            "billing_address_collection": "required",
-            "custom_text": {
-                "submit": {"message": "Save card · $0 today"},
-            },
-        }
+        if deposit > 0:
+            deposit_product: Dict[str, Any] = {
+                "name": f"{product_data.get('name') or 'Coaching'} — reservation deposit",
+            }
+            if managed_payments_enabled():
+                deposit_product["tax_code"] = managed_payments_tax_code()
+            deposit_label = _format_deposit_dollars(deposit)
+            common = {
+                "mode": "payment",
+                "line_items": [
+                    {
+                        "price_data": {
+                            "currency": offer.get("currency") or "usd",
+                            "unit_amount": deposit,
+                            "product_data": deposit_product,
+                        },
+                        "quantity": 1,
+                    }
+                ],
+                "metadata": reserve_meta,
+                "billing_address_collection": "required",
+            }
+            # Managed Payments rejects custom_text; copy lives on our UI instead.
+            if not managed_payments_enabled():
+                common["custom_text"] = {
+                    "submit": {
+                        "message": f"Pay {deposit_label} today · full rate at launch"
+                    },
+                }
+        else:
+            common = {
+                "mode": "setup",
+                "metadata": reserve_meta,
+                "billing_address_collection": "required",
+            }
+            if not managed_payments_enabled():
+                common["custom_text"] = {
+                    "submit": {"message": "Save card · $0 today"},
+                }
         if managed_payments_enabled():
             common["managed_payments"] = {"enabled": True}
     else:

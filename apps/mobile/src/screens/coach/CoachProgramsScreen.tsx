@@ -47,6 +47,7 @@ import {
   approvePlanReview,
   createProgram,
   fetchPlanReview,
+  generatePlanReviewMealPlan,
   generateProgram,
   getClientDeepDive,
   getCohort,
@@ -115,9 +116,18 @@ export function CoachProgramsScreen({
   const [reviews, setReviews] = useState<PlanReviewCard[]>([]);
   const [reviewsLoading, setReviewsLoading] = useState(false);
   const [reviewingJobId, setReviewingJobId] = useState<string | null>(null);
+  const [reviewEditorStep, setReviewEditorStep] = useState<"program" | "nutrition">("program");
   const [clientDeep, setClientDeep] = useState<ClientDeepDive | null>(null);
   const [clientDeepLoading, setClientDeepLoading] = useState(false);
   const [reviewProgramLogic, setReviewProgramLogic] = useState<Record<string, unknown> | null>(null);
+  const [reviewClientName, setReviewClientName] = useState<string | null>(null);
+  const [nutritionMarkdown, setNutritionMarkdown] = useState("");
+  const [nutritionPlan, setNutritionPlan] = useState<Record<string, unknown> | null>(null);
+  const [nutritionSkeleton, setNutritionSkeleton] = useState<Record<string, unknown> | null>(null);
+  const [mealPlan, setMealPlan] = useState<{ days?: unknown[] } | null>(null);
+  const [mealPlanDirty, setMealPlanDirty] = useState(true);
+  const [mealPlanFingerprint, setMealPlanFingerprint] = useState<string | null>(null);
+  const [generatingMeals, setGeneratingMeals] = useState(false);
 
   const communitySize = clients.length;
   const selectedClient = useMemo(
@@ -291,7 +301,15 @@ export function CoachProgramsScreen({
     try {
       const detail = await fetchPlanReview(session.token, jobId);
       setReviewingJobId(jobId);
+      setReviewClientName(detail.client_name?.trim() || null);
       setReviewProgramLogic((detail.program_logic as Record<string, unknown>) ?? null);
+      setNutritionMarkdown(detail.nutrition_markdown ?? "");
+      setNutritionPlan(detail.nutrition_plan ?? null);
+      setNutritionSkeleton(detail.nutrition_skeleton ?? null);
+      setMealPlan(detail.meal_plan ?? null);
+      setMealPlanDirty(Boolean(detail.meal_plan_dirty ?? true));
+      setMealPlanFingerprint(detail.meal_plan_fingerprint ?? null);
+      setReviewEditorStep("program");
       setShowScratch(false);
       setProgramTarget("client");
       setSelectedClientId(detail.client_id);
@@ -343,11 +361,32 @@ export function CoachProgramsScreen({
     onInitialReviewHandled?.();
   }, [initialReviewClientId, onInitialReviewHandled, reviews, reviewsLoading]);
 
+  const ensureMealPlan = async (jobId: string) => {
+    if (!mealPlanDirty && mealPlan?.days?.length) return;
+    setGeneratingMeals(true);
+    try {
+      const result = await generatePlanReviewMealPlan(session.token, jobId);
+      const review = result.review;
+      setMealPlan(result.meal_plan ?? review?.meal_plan ?? null);
+      setMealPlanDirty(Boolean(result.meal_plan_dirty ?? false));
+      setMealPlanFingerprint(result.meal_plan_fingerprint ?? review?.meal_plan_fingerprint ?? null);
+      if (review?.nutrition_plan) setNutritionPlan(review.nutrition_plan);
+      if (review?.nutrition_skeleton) setNutritionSkeleton(review.nutrition_skeleton);
+      if (review?.nutrition_markdown != null) setNutritionMarkdown(review.nutrition_markdown);
+      if (result.status !== "completed" && !(result.meal_plan?.days?.length || review?.meal_plan?.days?.length)) {
+        throw new Error("meal_plan_required_before_send");
+      }
+    } finally {
+      setGeneratingMeals(false);
+    }
+  };
+
   const approveReview = async () => {
     if (!reviewingJobId || saving) return;
     if (!draft.name.trim()) {
       setError("Give the program a name.");
       setStep("build");
+      setReviewEditorStep("program");
       return;
     }
     setSaving(true);
@@ -357,13 +396,31 @@ export function CoachProgramsScreen({
         name: draft.name.trim(),
         description: draft.description.trim(),
         weeks: draftToWeeks(draft),
+        nutrition_markdown: nutritionMarkdown.trim() || undefined,
+        nutrition_plan: nutritionPlan ?? undefined,
+        nutrition_skeleton: nutritionSkeleton ?? undefined,
+        meal_plan: mealPlan ?? undefined,
+        meal_plan_fingerprint: mealPlanFingerprint ?? undefined,
       });
+      await ensureMealPlan(reviewingJobId);
       await approvePlanReview(session.token, reviewingJobId);
+      setReviewingJobId(null);
+      setReviewEditorStep("program");
       setStep("done");
       void loadLibrary();
       void loadReviews();
     } catch (err) {
-      setError(err instanceof CoachApiError ? err.message : "Couldn't approve the plan.");
+      const raw = err instanceof CoachApiError ? err.message : err instanceof Error ? err.message : "Couldn't approve the plan.";
+      if (/meal_plan_required_before_send/i.test(raw)) {
+        setError("Meals aren't ready yet. Stay on Nutrition until recipes finish, then send.");
+        setReviewEditorStep("nutrition");
+      } else if (/not pending review/i.test(raw)) {
+        setError("This plan was already sent or left review. Refresh the queue and open it again if needed.");
+        setReviewingJobId(null);
+        void loadReviews();
+      } else {
+        setError(raw);
+      }
     } finally {
       setSaving(false);
     }
@@ -416,6 +473,14 @@ export function CoachProgramsScreen({
   const resetFlow = () => {
     setShowScratch(false);
     setReviewingJobId(null);
+    setReviewEditorStep("program");
+    setReviewClientName(null);
+    setNutritionMarkdown("");
+    setNutritionPlan(null);
+    setNutritionSkeleton(null);
+    setMealPlan(null);
+    setMealPlanDirty(true);
+    setMealPlanFingerprint(null);
     setBrief(emptyProgramBrief());
     setDraft(emptyProgramDraft());
     setGenWarnings([]);
@@ -551,17 +616,42 @@ export function CoachProgramsScreen({
             clientDeep={clientDeep}
             clientDeepLoading={clientDeepLoading}
             reviewingJobId={reviewingJobId}
+            reviewEditorStep={reviewEditorStep}
             reviewProgramLogic={reviewProgramLogic}
+            reviewClientName={reviewClientName}
+            nutritionPlan={nutritionPlan}
+            mealPlan={mealPlan}
+            mealPlanDirty={mealPlanDirty}
+            generatingMeals={generatingMeals || saving}
             selectedClientId={selectedClientId}
             onApplyAiWeeks={applyAiWeeks}
             themeMode={themeMode}
             onBack={() => {
+              if (reviewingJobId && reviewEditorStep === "nutrition") {
+                setReviewEditorStep("program");
+                return;
+              }
               if (reviewingJobId) {
                 setReviewingJobId(null);
+                setReviewEditorStep("program");
                 setShowScratch(false);
               }
               setStep("start");
             }}
+            onNextNutrition={() => {
+              if (!draft.name.trim()) {
+                setError("Give the program a name.");
+                return;
+              }
+              setError(null);
+              setReviewEditorStep("nutrition");
+              if (reviewingJobId && (mealPlanDirty || !mealPlan?.days?.length)) {
+                void ensureMealPlan(reviewingJobId).catch((err) => {
+                  setError(err instanceof Error ? err.message : "Couldn't generate meals.");
+                });
+              }
+            }}
+            onSendReview={() => void approveReview()}
             onReview={() => {
               if (!draft.name.trim()) {
                 setError("Give the program a name.");
@@ -576,12 +666,12 @@ export function CoachProgramsScreen({
           />
         ) : null}
 
-        {step === "review" ? (
+        {step === "review" && !reviewingJobId ? (
           <ReviewStep
             draft={draft}
             onBack={() => setStep("build")}
-            onPublish={() => void (reviewingJobId ? approveReview() : publish())}
-            publishLabel={reviewingJobId ? publishLabel.replace("all", "client") : publishLabel}
+            onPublish={() => void publish()}
+            publishLabel={publishLabel}
             saving={saving}
             theme={theme}
             totals={totals}
@@ -1218,12 +1308,20 @@ function BuildStep({
   clientDeep,
   clientDeepLoading,
   reviewingJobId,
+  reviewEditorStep,
   reviewProgramLogic,
+  reviewClientName,
+  nutritionPlan,
+  mealPlan,
+  mealPlanDirty,
+  generatingMeals,
   selectedClientId,
   onApplyAiWeeks,
   themeMode,
   onBack,
   onReview,
+  onNextNutrition,
+  onSendReview,
   theme,
 }: {
   draft: ProgramDraft;
@@ -1235,26 +1333,101 @@ function BuildStep({
   clientDeep: ClientDeepDive | null;
   clientDeepLoading: boolean;
   reviewingJobId: string | null;
+  reviewEditorStep: "program" | "nutrition";
   reviewProgramLogic: Record<string, unknown> | null;
+  reviewClientName: string | null;
+  nutritionPlan: Record<string, unknown> | null;
+  mealPlan: { days?: unknown[] } | null;
+  mealPlanDirty: boolean;
+  generatingMeals: boolean;
   selectedClientId: string | null;
   onApplyAiWeeks: (weeks: ProgramWeek[]) => void;
   themeMode: ThemeMode;
   onBack: () => void;
   onReview: () => void;
+  onNextNutrition: () => void;
+  onSendReview: () => void;
   theme: Theme;
 }) {
   const styles = createStyles(theme);
   const wi = Math.min(activeWeek, Math.max(0, draft.weeks.length - 1));
   const week = draft.weeks[wi];
+  const isPlanReview = Boolean(reviewingJobId);
+  const isNutrition = isPlanReview && reviewEditorStep === "nutrition";
+  const mealReady = Boolean(mealPlan?.days?.length) && !mealPlanDirty;
+  const goalTier = String(nutritionPlan?.goal_tier || "").trim().toLowerCase();
+  const goalReason = String(nutritionPlan?.goal_tier_reason || "").trim();
+  const macro = (key: string) => {
+    const raw = nutritionPlan?.[key];
+    if (typeof raw === "number" && Number.isFinite(raw)) return String(Math.round(raw));
+    if (typeof raw === "string" && raw.trim()) return raw.trim();
+    return "—";
+  };
+
+  if (isNutrition) {
+    return (
+      <View style={styles.sectionBlock}>
+        <View style={styles.reviewBanner}>
+          <Text style={styles.reviewBannerText}>
+            Step 2 of 2 · Nutrition for {reviewClientName || "client"}
+          </Text>
+        </View>
+        {goalTier === "cut" || goalTier === "maintain" || goalTier === "bulk" ? (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>{goalTier.toUpperCase()}</Text>
+            <Text style={styles.mutedText}>
+              Maintenance {macro("maintenance_calories")} → {macro("calories")} kcal
+            </Text>
+            {goalReason ? <Text style={styles.mutedText}>{goalReason}</Text> : null}
+          </View>
+        ) : null}
+        <View style={styles.card}>
+          <Text style={styles.mutedText}>Calories {macro("calories")} · Protein {macro("protein_g")}g</Text>
+          <Text style={styles.mutedText}>Carbs {macro("carbs_g")}g · Fat {macro("fat_g")}g</Text>
+          <Text style={[styles.mutedText, { marginTop: 8 }]}>
+            {generatingMeals
+              ? "Generating suggested meals…"
+              : mealReady
+                ? "Suggested meals ready"
+                : "Meals will generate before you send"}
+          </Text>
+        </View>
+        <View style={styles.wizardNav}>
+          <Pressable onPress={onBack} style={styles.ghostBtn}>
+            <Text style={styles.ghostBtnText}>Back to Program</Text>
+          </Pressable>
+          <Pressable
+            disabled={generatingMeals || !mealReady}
+            onPress={onSendReview}
+            style={[styles.primaryBtn, generatingMeals || !mealReady ? styles.btnDisabled : null]}
+          >
+            {generatingMeals ? (
+              <ActivityIndicator color={theme.colors.background} size="small" />
+            ) : (
+              <Text style={styles.primaryBtnText}>
+                Send Week 1{reviewClientName ? ` to ${reviewClientName}` : ""}
+              </Text>
+            )}
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.sectionBlock}>
-      <View style={styles.reviewBanner}>
-        <Ionicons color="#fbbf24" name="sparkles-outline" size={18} style={styles.reviewBannerIcon} />
-        <Text style={styles.reviewBannerText}>
-          FitFo drafted this from your brief. Review and edit anything, then approve it.
-        </Text>
-      </View>
+      {isPlanReview ? (
+        <View style={styles.reviewBanner}>
+          <Text style={styles.reviewBannerText}>Step 1 of 2 · Program — then nutrition</Text>
+        </View>
+      ) : (
+        <View style={styles.reviewBanner}>
+          <Ionicons color="#fbbf24" name="sparkles-outline" size={18} style={styles.reviewBannerIcon} />
+          <Text style={styles.reviewBannerText}>
+            FitFo drafted this from your brief. Review and edit anything, then approve it.
+          </Text>
+        </View>
+      )}
 
       {reviewingJobId && reviewProgramLogic ? (
         <ProgramLogicPanel logic={reviewProgramLogic} themeMode={themeMode} />
@@ -1398,9 +1571,15 @@ function BuildStep({
         <Pressable onPress={onBack} style={styles.ghostBtn}>
           <Text style={styles.ghostBtnText}>Back</Text>
         </Pressable>
-        <Pressable onPress={onReview} style={styles.primaryBtn}>
-          <Text style={styles.primaryBtnText}>Review & send</Text>
-        </Pressable>
+        {isPlanReview ? (
+          <Pressable onPress={onNextNutrition} style={styles.primaryBtn}>
+            <Text style={styles.primaryBtnText}>Next: Nutrition</Text>
+          </Pressable>
+        ) : (
+          <Pressable onPress={onReview} style={styles.primaryBtn}>
+            <Text style={styles.primaryBtnText}>Review & send</Text>
+          </Pressable>
+        )}
       </View>
     </View>
   );

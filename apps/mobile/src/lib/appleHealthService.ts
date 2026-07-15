@@ -14,6 +14,7 @@
  */
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import Constants, { ExecutionEnvironment } from "expo-constants";
 import { Platform } from "react-native";
 
 import {
@@ -65,13 +66,18 @@ type HealthKitModule = typeof import("@kingstinct/react-native-healthkit");
 
 let cachedModule: HealthKitModule | null | undefined;
 
+function isExpoGo(): boolean {
+  return Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+}
+
 /**
  * Lazily load the HealthKit module. Returns null off-iOS and when the native
  * Nitro module is missing (e.g. running a dev client built before this
  * feature), so a stale binary degrades to "unavailable" instead of crashing.
+ * Also skips Expo Go — NitroModules are not supported there and throw fatally.
  */
 function getHealthKit(): HealthKitModule | null {
-  if (Platform.OS !== "ios") {
+  if (Platform.OS !== "ios" || isExpoGo()) {
     return null;
   }
   if (cachedModule !== undefined) {

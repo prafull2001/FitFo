@@ -644,14 +644,22 @@ def _with_failure_note(note: str, reps: str) -> str:
 
 
 def _resolve_exercise(raw: Mapping[str, Any]) -> Optional[cat.ExerciseEntry]:
-    matched_id = raw.get("exerciseId")
+    matched_id = raw.get("exerciseId") or raw.get("exercise_id")
     if isinstance(matched_id, str) and matched_id.strip():
         entry = cat.get_by_id(matched_id.strip())
         if entry is not None:
             return entry
     name = raw.get("name")
-    if isinstance(name, str) and name.strip():
-        match = cat.match_exercise(name)
+    if not isinstance(name, str) or not name.strip():
+        return None
+    notes = raw.get("notes")
+    note_s = notes.strip() if isinstance(notes, str) else ""
+    queries = [name.strip()]
+    if note_s:
+        # Fold cues like "Low incline" back into the name for catalog matching.
+        queries.insert(0, f"{note_s} {name.strip()}")
+    for query in queries:
+        match = cat.match_exercise(query)
         if match is not None:
             return match.entry
     return None

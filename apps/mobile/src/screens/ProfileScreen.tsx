@@ -17,10 +17,12 @@ import { FollowedCoachesSection } from "../components/profile/FollowedCoachesSec
 import { FriendsSection } from "../components/profile/FriendsSection";
 import { ProfileSection } from "../components/profile/ProfileSection";
 import { ProfileStatsRow } from "../components/profile/ProfileStatsRow";
+import { DailyProfileUpdateCard } from "../components/profile/DailyProfileUpdateCard";
 import { CoachDiscoverCard } from "../components/coaching/CoachDiscoverCard";
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
 import { FeedbackCard } from "../components/WorkoutCard";
 import { buildContributionWeeks } from "../lib/stats";
+import { buildDailyProfileUpdate } from "../lib/dailyProfileUpdate";
 import { useCurrentUserStreak } from "../hooks/useCurrentUserStreak";
 import { USE_DEV_MOCK_DATA } from "../lib/devMockData";
 import { getMockCompletedWorkouts } from "../lib/profileMockData";
@@ -95,11 +97,12 @@ export function ProfileScreen({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
 
-  const hasGenericName = isGenericAppleName(profile.full_name);
+  const safeFullName = profile.full_name?.trim() || profile.username?.trim() || "Member";
+  const hasGenericName = isGenericAppleName(safeFullName);
   const displayName =
-    hasGenericName && profile.username ? `@${profile.username}` : profile.full_name;
+    hasGenericName && profile.username ? `@${profile.username}` : safeFullName;
 
-  const initials = profile.full_name
+  const initials = safeFullName
     .split(" ")
     .map((part) => part[0] || "")
     .join("")
@@ -132,6 +135,17 @@ export function ProfileScreen({
 
     return [{ key: "streak", label: "Streak", value: String(streakDays) }];
   }, [accessToken, effectiveWorkoutsError, streakDays, streakLoading]);
+
+  const dailyUpdate = useMemo(
+    () =>
+      buildDailyProfileUpdate({
+        completedWorkouts: effectiveWorkouts,
+        profile,
+        streakDays,
+        userId,
+      }),
+    [effectiveWorkouts, profile, streakDays, userId],
+  );
 
   const coachingCommunity = useMemo(() => {
     if (!coachingMe?.linked) {
@@ -263,7 +277,11 @@ export function ProfileScreen({
             theme={theme}
             title="Couldn't load workout history"
           />
-        ) : null}
+        ) : (
+          <View style={styles.dailyUpdateWrap}>
+            <DailyProfileUpdateCard themeMode={themeMode} update={dailyUpdate} />
+          </View>
+        )}
 
         <View style={styles.viewTabBar}>
           {PROFILE_VIEW_TABS.map((tab) => {
@@ -413,6 +431,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       gap: 12,
       paddingTop: 4,
+    },
+    dailyUpdateWrap: {
+      marginTop: 14,
     },
     statsWrap: {
       flex: 1,

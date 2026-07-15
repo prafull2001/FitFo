@@ -1,10 +1,10 @@
 """Creator Brain: distill a creator's content into their coaching ruleset.
 
-One-time enable on the coach dashboard turns on continuous background sync:
+Coach-driven batches (default 10 videos per click):
 
-  1. Initial pass scrapes TikTok, transcribes top videos, distills eight sections.
-  2. The in-process scheduler re-scrapes periodically and ingests only NEW posts,
-     merging them into the existing brain without a manual rebuild.
+  1. First Connect scrapes/transcribes up to 10 videos and distills eight sections.
+  2. After each batch finishes, the coach can click "Learn 10 more" for the next
+     unread posts — no infinite background scrape unless CREATOR_BRAIN_AUTO_SYNC=1.
 
 The result lives in ``coaching_creator_brain`` (one row per coach).
 """
@@ -24,11 +24,14 @@ from app.services.coaching_db import get_coaching_supabase
 _LOG = logging.getLogger(__name__)
 
 _TABLE = "coaching_creator_brain"
+# Handles beyond Jacob/Nuno that can open Creator Brain in the coach dashboard.
+# Also extendable via CREATOR_BRAIN_HANDLES=comma,separated,handles
+_EXTRA_BRAIN_HANDLES = frozenset({"jesse"})
 _MAX_CAPTIONS = 100
-# Scrape a small batch per pass instead of the whole profile at once. The
-# background sync keeps ingesting newer posts over time ("a bit at a time").
-_INITIAL_SCRAPE_LIMIT = 24
-_INCREMENTAL_SCRAPE_LIMIT = 30
+# Manual batch size — each Connect / Learn-more click processes this many videos.
+_VIDEO_BATCH = 10
+# When looking for *new* posts, fetch a wider recent window then keep `_VIDEO_BATCH`.
+_INCREMENTAL_FETCH_LIMIT = 40
 _MAX_SCRAPED_SAMPLES = 12
 _CAPTION_CHARS = 220
 _TRANSCRIPT_CHARS = 4000
@@ -120,11 +123,22 @@ class CreatorBrainError(RuntimeError):
     pass
 
 
+def _extra_brain_handles() -> frozenset[str]:
+    raw = (os.environ.get("CREATOR_BRAIN_HANDLES") or "").strip().lower()
+    from_env = {h.strip().lstrip("@") for h in raw.split(",") if h.strip()}
+    return frozenset(_EXTRA_BRAIN_HANDLES | from_env)
+
+
 def is_enabled_for(coach: Mapping[str, Any]) -> bool:
-    """Creator Brain is Jacob & Nuno only for now."""
+    """Creator Brain for Jacob/Nuno plus an allowlisted set of coach handles."""
+    handle = str(coach.get("handle") or "").strip().lower().lstrip("@")
+    if handle and handle in _extra_brain_handles():
+        return True
     if coaching_cohort._is_jacob_nuno_coach(dict(coach)):
         return True
     coach_id = str(coach.get("id") or "")
+    # Slim coach tokens sometimes omit email — refetch to check J&N email allowlist.
+    # If email is already present and they aren't J&N, they're out.
     if not coach_id or coach.get("email"):
         return False
     try:
@@ -142,7 +156,11 @@ def is_enabled_for(coach: Mapping[str, Any]) -> bool:
         return False
     if not rows:
         return False
-    return coaching_cohort._is_jacob_nuno_coach(rows[0])
+    row = rows[0]
+    row_handle = str(row.get("handle") or "").strip().lower().lstrip("@")
+    if row_handle and row_handle in _extra_brain_handles():
+        return True
+    return coaching_cohort._is_jacob_nuno_coach(row)
 
 
 def default_handle(coach: Mapping[str, Any]) -> Optional[str]:
@@ -277,11 +295,19 @@ def _merge_ingestion_state(
 
 def serialize(row: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
     if not row:
-        return {"status": "idle", "sections": None, "sync_enabled": False}
+        return {
+            "status": "idle",
+            "sections": None,
+            "sync_enabled": False,
+            "batch_size": _VIDEO_BATCH,
+            "can_learn_more": False,
+        }
     ingestion = row.get("ingestion_state") if isinstance(row.get("ingestion_state"), Mapping) else {}
     stats = row.get("source_stats") if isinstance(row.get("source_stats"), Mapping) else {}
+    status = _normalize_status(row.get("status"))
+    sections = row.get("sections")
     return {
-        "status": _normalize_status(row.get("status")),
+        "status": status,
         "sync_enabled": bool(row.get("sync_enabled")),
         "source_handle": row.get("source_handle"),
         "source_stats": stats,
@@ -289,11 +315,13 @@ def serialize(row: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
             "total_ingested": int(ingestion.get("total_ingested") or 0),
             "last_new_items": int(ingestion.get("last_new_items") or 0),
         },
-        "sections": row.get("sections"),
+        "sections": sections,
         "error": row.get("error"),
         "started_at": row.get("started_at"),
         "generated_at": row.get("generated_at"),
         "last_synced_at": row.get("last_synced_at"),
+        "batch_size": _VIDEO_BATCH,
+        "can_learn_more": status == "active" and bool(sections),
     }
 
 
@@ -304,7 +332,14 @@ def get_brain(coach_id: str) -> Dict[str, Any]:
         _LOG.warning(
             "creator brain read failed for %s (migration 122 applied?): %s", coach_id, exc
         )
-        return {"status": "idle", "sections": None, "storage_ready": False, "sync_enabled": False}
+        return {
+            "status": "idle",
+            "sections": None,
+            "storage_ready": False,
+            "sync_enabled": False,
+            "batch_size": _VIDEO_BATCH,
+            "can_learn_more": False,
+        }
 
 
 def _running_recently(row: Optional[Mapping[str, Any]]) -> bool:
@@ -336,7 +371,7 @@ def _progress_idle_minutes(row: Mapping[str, Any]) -> Optional[float]:
 
 def needs_build_resume(row: Optional[Mapping[str, Any]]) -> bool:
     """True when a running build likely died or stalled mid-pass."""
-    if not row or row.get("status") != "running" or not row.get("sync_enabled"):
+    if not row or row.get("status") != "running":
         return False
     if not str(row.get("source_handle") or "").strip():
         return False
@@ -387,34 +422,35 @@ def _resolve_handle(coach: Mapping[str, Any], handle: Optional[str]) -> str:
 
 
 def start_build(coach: Mapping[str, Any], handle: Optional[str]) -> Dict[str, Any]:
-    """One-time enable: turn on sync and kick the first ingestion if needed."""
+    """Start a 10-video learning batch (first connect or Learn 10 more)."""
     coach_id = str(coach["id"])
     cleaned = _resolve_handle(coach, handle)
     existing = _row(coach_id)
 
-    if existing and existing.get("sync_enabled"):
+    if existing:
         current_handle = str(existing.get("source_handle") or "").strip()
-        if current_handle and current_handle.lower() != cleaned.lower():
+        if (
+            current_handle
+            and current_handle.lower() != cleaned.lower()
+            and existing.get("sections")
+        ):
             raise CreatorBrainError("brain_already_enabled")
+        # Idempotent: another click while a batch is running just returns status.
         if _running_recently(existing) and not needs_build_resume(existing):
             return serialize(existing)
-        status = _normalize_status(existing.get("status"))
-        if status == "active" and existing.get("sections") and not needs_build_resume(existing):
-            return serialize(existing)
-
-    if _running_recently(existing) and not needs_build_resume(existing):
-        raise CreatorBrainError("build_already_running")
 
     initial = not bool(existing and existing.get("sections"))
     row = _upsert(
         coach_id,
         {
-            "sync_enabled": True,
+            # Manual batches only — background auto-sync is opt-in via env.
+            "sync_enabled": False,
             "status": "running",
             "source_handle": cleaned,
             "source_stats": {
                 "stage": "scraping",
                 "sync_mode": "initial" if initial else "incremental",
+                "batch_size": _VIDEO_BATCH,
                 "videos_found": 0,
                 "transcribed": 0,
             },
@@ -426,29 +462,36 @@ def start_build(coach: Mapping[str, Any], handle: Optional[str]) -> Dict[str, An
 
 
 def _transcribe_target(*, initial: bool) -> int:
-    if initial:
-        try:
-            return max(0, int(os.environ.get("CREATOR_BRAIN_TRANSCRIBE_COUNT") or 8))
-        except ValueError:
-            return 8
-    try:
-        return max(0, int(os.environ.get("CREATOR_BRAIN_INCREMENTAL_TRANSCRIBE_COUNT") or 3))
-    except ValueError:
-        return 3
-
-
-def _scrape_limit(*, initial: bool) -> int:
-    """How many recent posts to pull in a single scrape pass."""
     env = (
-        "CREATOR_BRAIN_INITIAL_SCRAPE_LIMIT"
+        "CREATOR_BRAIN_TRANSCRIBE_COUNT"
         if initial
-        else "CREATOR_BRAIN_INCREMENTAL_SCRAPE_LIMIT"
+        else "CREATOR_BRAIN_INCREMENTAL_TRANSCRIBE_COUNT"
     )
-    default = _INITIAL_SCRAPE_LIMIT if initial else _INCREMENTAL_SCRAPE_LIMIT
     try:
-        return max(4, int(os.environ.get(env) or default))
+        return max(1, min(_VIDEO_BATCH, int(os.environ.get(env) or _VIDEO_BATCH)))
     except ValueError:
-        return default
+        return _VIDEO_BATCH
+
+
+def _fetch_limit(*, initial: bool) -> int:
+    """How many recent profile posts to request from Apify."""
+    if initial:
+        return _VIDEO_BATCH
+    try:
+        return max(
+            _VIDEO_BATCH,
+            int(os.environ.get("CREATOR_BRAIN_INCREMENTAL_FETCH_LIMIT") or _INCREMENTAL_FETCH_LIMIT),
+        )
+    except ValueError:
+        return _INCREMENTAL_FETCH_LIMIT
+
+
+def _process_batch_size() -> int:
+    """How many new videos to ingest in this click."""
+    try:
+        return max(1, min(30, int(os.environ.get("CREATOR_BRAIN_VIDEO_BATCH") or _VIDEO_BATCH)))
+    except ValueError:
+        return _VIDEO_BATCH
 
 
 def _play_count(item: Mapping[str, Any]) -> int:
@@ -585,7 +628,9 @@ async def _gather_new_material(
             _persist_corpus_stats(coach_id, corpus)
             return corpus
 
-    scrape_limit = _scrape_limit(initial=initial)
+    scrape_limit = _fetch_limit(initial=initial)
+    batch_size = _process_batch_size()
+    target = min(target, batch_size)
     videos = await apify_tiktok_profile.fetch_profile_videos(
         handle, results_per_page=scrape_limit
     )
@@ -601,10 +646,10 @@ async def _gather_new_material(
         }
 
     if initial:
-        pool = list(videos)[:scrape_limit]
+        pool = list(videos)[:batch_size]
     else:
         pool = [item for item in videos if (_video_key(item) or "") not in ingested][
-            :scrape_limit
+            :batch_size
         ]
 
     if not initial and not pool:
@@ -639,6 +684,7 @@ async def _gather_new_material(
         {
             "stage": "transcribing",
             "sync_mode": "initial" if initial else "incremental",
+            "batch_size": batch_size,
             "videos_found": len(videos),
             "new_items": len(pool),
             "captions": len(captions),
@@ -1043,7 +1089,14 @@ async def _run_sync_inner(coach_id: str, handle: str) -> None:
 
 
 def process_due_brain_syncs(*, limit: int = _SYNC_BATCH_LIMIT) -> int:
-    """Scheduler entry: incremental sync for coaches with sync enabled."""
+    """Scheduler entry — disabled by default (manual Learn 10 more batches).
+
+    Set CREATOR_BRAIN_AUTO_SYNC=1 to re-enable periodic background scrapes.
+    """
+    flag = (os.environ.get("CREATOR_BRAIN_AUTO_SYNC") or "").strip().lower()
+    if flag not in ("1", "true", "yes", "on"):
+        return 0
+
     try:
         rows = (
             get_coaching_supabase()
@@ -1077,6 +1130,7 @@ def process_due_brain_syncs(*, limit: int = _SYNC_BATCH_LIMIT) -> int:
                 "source_stats": {
                     "stage": "scraping",
                     "sync_mode": "incremental",
+                    "batch_size": _VIDEO_BATCH,
                     "videos_found": 0,
                     "transcribed": 0,
                 },

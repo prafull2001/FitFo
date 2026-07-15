@@ -158,19 +158,23 @@ export function CoachLoginScreen({
             Sign in
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-text-secondary">
-            Use your coach email and password.
+            Use your coach email or username and password.
           </p>
 
           <div className="mt-10 space-y-5">
             <label className="block">
-              <span className="mb-2 block text-xs font-medium text-text-muted">Email</span>
+              <span className="mb-2 block text-xs font-medium text-text-muted">
+                Email or username
+              </span>
               <input
-                type="email"
+                type="text"
                 autoFocus
-                autoComplete="email"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
                 value={email}
                 onChange={(e) => onEmailChange(e.target.value)}
-                placeholder="you@example.com"
+                placeholder="you@example.com or jesse"
                 className="h-12 w-full rounded-2xl border border-white/[0.08] bg-white/[0.03] px-4 text-[15px] text-text-primary outline-none transition placeholder:text-text-muted/70 focus:border-primary/50 focus:bg-white/[0.05] focus:ring-2 focus:ring-primary/20"
               />
             </label>

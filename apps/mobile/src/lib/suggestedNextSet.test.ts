@@ -187,6 +187,51 @@ describe("resolveSuggestedNextSetForWorkoutSet", () => {
       }),
     ).toMatchObject({ weight: 20, reps: 13, source: "current_workout" });
   });
+
+  it("converts the suggestion when the active set display unit changes", () => {
+    const exercise: ActiveExercisePreview = {
+      id: "ex-1",
+      name: "Overhead Press",
+      subtitle: "",
+      blockName: null,
+      notes: null,
+      restSeconds: null,
+      sets: [
+        {
+          id: "set-1",
+          label: "Set 1",
+          targetReps: 6,
+          targetDurationSec: null,
+          loggedWeight: "30",
+          loggedReps: "6",
+          completed: true,
+          weightUnit: "lb",
+        },
+        {
+          id: "set-2",
+          label: "Set 2",
+          targetReps: 6,
+          targetDurationSec: null,
+          loggedWeight: "",
+          loggedReps: "",
+          completed: false,
+          weightUnit: "kg",
+        },
+      ],
+    };
+
+    expect(
+      resolveSuggestedNextSetForWorkoutSet({
+        exercise,
+        setIndex: 1,
+        displayUnit: "kg",
+      }),
+    ).toMatchObject({
+      unit: "kg",
+      weightText: "15",
+      source: "current_workout",
+    });
+  });
 });
 
 describe("selectHistoricalSetSnapshot", () => {

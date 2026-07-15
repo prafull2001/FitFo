@@ -25,10 +25,10 @@ interface CoachAuthScreenProps {
 
 /**
  * The coach sign-in screen — the entry to the coach track, reached from the
- * "I’m a coach" button on the welcome slide. Coaches authenticate with email +
- * password against `/coaching/coach-login`, which is a separate auth model from
- * the athlete phone/OTP flow. Owns its own submit + error state so App.tsx only
- * needs to know when a coach is authenticated.
+ * "I’m a coach" button on the welcome slide. Coaches authenticate with email or
+ * username + password against `/coaching/coach-login`, which is a separate auth
+ * model from the athlete phone/OTP flow. Owns its own submit + error state so
+ * App.tsx only needs to know when a coach is authenticated.
  */
 export function CoachAuthScreen({ onBack, onAuthed, themeMode = "dark" }: CoachAuthScreenProps) {
   const theme = getTheme(themeMode);
@@ -36,19 +36,19 @@ export function CoachAuthScreen({ onBack, onAuthed, themeMode = "dark" }: CoachA
   const insets = useSafeAreaInsets();
   const topInset = useScreenTopInset(8);
 
-  const [email, setEmail] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const canSubmit = email.trim().length > 0 && password.length > 0 && !submitting;
+  const canSubmit = identifier.trim().length > 0 && password.length > 0 && !submitting;
 
   const handleSubmit = async () => {
     if (!canSubmit) return;
     setSubmitting(true);
     setError(null);
     try {
-      const session = await coachLogin(email, password);
+      const session = await coachLogin(identifier, password);
       onAuthed(session);
     } catch (err) {
       setError(
@@ -94,20 +94,21 @@ export function CoachAuthScreen({ onBack, onAuthed, themeMode = "dark" }: CoachA
 
           <View style={styles.field}>
             <Text translate={false} style={styles.fieldLabel}>
-              Email
+              Email or username
             </Text>
             <TextInput
               autoCapitalize="none"
-              autoComplete="email"
+              autoComplete="username"
               autoCorrect={false}
               keyboardAppearance={themeMode === "dark" ? "dark" : "light"}
-              keyboardType="email-address"
-              onChangeText={setEmail}
-              placeholder="you@example.com"
+              keyboardType="default"
+              onChangeText={setIdentifier}
+              placeholder="you@example.com or jesse"
               placeholderTextColor={theme.colors.textMuted}
               returnKeyType="next"
               style={styles.input}
-              value={email}
+              textContentType="username"
+              value={identifier}
             />
           </View>
 
@@ -127,6 +128,7 @@ export function CoachAuthScreen({ onBack, onAuthed, themeMode = "dark" }: CoachA
               returnKeyType="go"
               secureTextEntry
               style={styles.input}
+              textContentType="password"
               value={password}
             />
           </View>

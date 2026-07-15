@@ -9,8 +9,9 @@ import {
   type AuthSummary,
   type UsernameAlias,
 } from "@/components/admin/AccountRecoveryPanel";
-import { StreakAdjustPanel } from "@/components/admin/StreakAdjustPanel";
+import { MergeAccountsPanel } from "@/components/admin/MergeAccountsPanel";
 import { SubscriptionAccessPanel } from "@/components/admin/SubscriptionAccessPanel";
+import { StreakRestorePanel } from "@/components/admin/StreakRestorePanel";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
@@ -1195,8 +1196,13 @@ function UserDetail({
         profile={p}
         onUpdated={onRecoveryUpdated}
       />
+      <MergeAccountsPanel
+        keepUserId={p.id}
+        keepUsername={p.username}
+        onMerged={onRecoveryUpdated}
+      />
       <SubscriptionAccessPanel userId={p.id} onUpdated={onRecoveryUpdated} />
-      <StreakAdjustPanel userId={p.id} onUpdated={onRecoveryUpdated} />
+      <StreakRestorePanel userId={p.id} onUpdated={onRecoveryUpdated} />
       {intel ? <EngagementIntelPanel intel={intel} /> : null}
       <div className="grid gap-5 lg:grid-cols-4">
       <section className="rounded-lg border border-border bg-surface p-5">

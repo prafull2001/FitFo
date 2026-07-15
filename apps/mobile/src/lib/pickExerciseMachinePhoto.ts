@@ -1,5 +1,6 @@
 import { Alert } from "react-native";
 import * as ImagePicker from "expo-image-picker";
+import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 
 export type ExerciseMachinePhotoSource = "camera" | "library";
 
@@ -8,11 +9,40 @@ export interface PickedExerciseMachinePhoto {
   mimeType: string;
 }
 
+/** Keep uploads small — vision only needs enough detail to read the machine. */
+const MAX_SCAN_EDGE_PX = 1280;
+const SCAN_JPEG_QUALITY = 0.72;
+
 const SCAN_PHOTO_OPTIONS: ImagePicker.ImagePickerOptions = {
   allowsEditing: false,
   mediaTypes: ImagePicker.MediaTypeOptions.Images,
-  quality: 0.85,
+  quality: 0.55,
 };
+
+export async function prepareExerciseMachinePhotoForScan(
+  asset: ImagePicker.ImagePickerAsset,
+): Promise<PickedExerciseMachinePhoto> {
+  const width = asset.width ?? 0;
+  const height = asset.height ?? 0;
+  const longestEdge = Math.max(width, height);
+
+  const actions =
+    longestEdge > MAX_SCAN_EDGE_PX
+      ? width >= height
+        ? [{ resize: { width: MAX_SCAN_EDGE_PX } }]
+        : [{ resize: { height: MAX_SCAN_EDGE_PX } }]
+      : [];
+
+  const result = await manipulateAsync(asset.uri, actions, {
+    compress: SCAN_JPEG_QUALITY,
+    format: SaveFormat.JPEG,
+  });
+
+  return {
+    fileUri: result.uri,
+    mimeType: "image/jpeg",
+  };
+}
 
 export async function pickExerciseMachinePhotoFromCamera(): Promise<PickedExerciseMachinePhoto | null> {
   const permission = await ImagePicker.requestCameraPermissionsAsync();
@@ -29,11 +59,12 @@ export async function pickExerciseMachinePhotoFromCamera(): Promise<PickedExerci
     return null;
   }
 
-  const asset = result.assets[0];
-  return {
-    fileUri: asset.uri,
-    mimeType: asset.mimeType?.trim() || "image/jpeg",
-  };
+  try {
+    return await prepareExerciseMachinePhotoForScan(result.assets[0]);
+  } catch {
+    Alert.alert("Couldn't prepare photo", "Try another angle or choose from your library.");
+    return null;
+  }
 }
 
 export async function pickExerciseMachinePhotoFromLibrary(): Promise<PickedExerciseMachinePhoto | null> {
@@ -51,9 +82,10 @@ export async function pickExerciseMachinePhotoFromLibrary(): Promise<PickedExerc
     return null;
   }
 
-  const asset = result.assets[0];
-  return {
-    fileUri: asset.uri,
-    mimeType: asset.mimeType?.trim() || "image/jpeg",
-  };
+  try {
+    return await prepareExerciseMachinePhotoForScan(result.assets[0]);
+  } catch {
+    Alert.alert("Couldn't prepare photo", "Try another photo.");
+    return null;
+  }
 }

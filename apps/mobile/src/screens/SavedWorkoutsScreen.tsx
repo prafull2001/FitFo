@@ -1151,47 +1151,69 @@ function HubPrimaryActions({
                 ) : null}
               </View>
             </View>
-            <View
-              style={[
-                styles.hubPrimaryChevron,
-                isFirstWorkoutActivation ? styles.hubPrimaryChevronCompact : null,
+          </LinearGradient>
+        </Pressable>
+        {onOpenOptions ? (
+          <View
+            pointerEvents="box-none"
+            style={[styles.hubPrimaryRightRail, styles.hubPrimaryRightRailWithMenu]}
+          >
+            <Pressable
+              accessibilityLabel="Workout options"
+              accessibilityRole="button"
+              hitSlop={10}
+              onPress={onOpenOptions}
+              style={({ pressed }) => [
+                styles.hubPrimaryMenuButton,
+                pressed ? styles.hubPrimaryMenuButtonPressed : null,
               ]}
             >
+              <Ionicons color="rgba(255, 255, 255, 0.82)" name="ellipsis-horizontal" size={18} />
+            </Pressable>
+            <View pointerEvents="none" style={styles.hubPrimaryChevronSlot}>
               <Ionicons
                 color="rgba(255, 255, 255, 0.88)"
                 name="chevron-forward"
                 size={20}
               />
             </View>
-          </LinearGradient>
-        </Pressable>
-        {onOpenOptions ? (
-          <Pressable
-            accessibilityLabel="Workout options"
-            accessibilityRole="button"
-            hitSlop={10}
-            onPress={onOpenOptions}
-            style={({ pressed }) => [
-              styles.hubPrimaryMenuButton,
-              pressed ? styles.hubPrimaryMenuButtonPressed : null,
-            ]}
-          >
-            <Ionicons color="rgba(255, 255, 255, 0.82)" name="ellipsis-horizontal" size={18} />
-          </Pressable>
+          </View>
         ) : showInProgressMenu ? (
-          <Pressable
-            accessibilityLabel="Workout options"
-            accessibilityRole="button"
-            hitSlop={10}
-            onPress={handleInProgressMenuPress}
-            style={({ pressed }) => [
-              styles.hubPrimaryMenuButton,
-              pressed ? styles.hubPrimaryMenuButtonPressed : null,
-            ]}
+          <View
+            pointerEvents="box-none"
+            style={[styles.hubPrimaryRightRail, styles.hubPrimaryRightRailWithMenu]}
           >
-            <Ionicons color="rgba(255, 255, 255, 0.82)" name="ellipsis-horizontal" size={18} />
-          </Pressable>
-        ) : null}
+            <Pressable
+              accessibilityLabel="Workout options"
+              accessibilityRole="button"
+              hitSlop={10}
+              onPress={handleInProgressMenuPress}
+              style={({ pressed }) => [
+                styles.hubPrimaryMenuButton,
+                pressed ? styles.hubPrimaryMenuButtonPressed : null,
+              ]}
+            >
+              <Ionicons color="rgba(255, 255, 255, 0.82)" name="ellipsis-horizontal" size={18} />
+            </Pressable>
+            <View pointerEvents="none" style={styles.hubPrimaryChevronSlot}>
+              <Ionicons
+                color="rgba(255, 255, 255, 0.88)"
+                name="chevron-forward"
+                size={20}
+              />
+            </View>
+          </View>
+        ) : (
+          <View pointerEvents="none" style={styles.hubPrimaryRightRail}>
+            <View style={styles.hubPrimaryChevronSlot}>
+              <Ionicons
+                color="rgba(255, 255, 255, 0.88)"
+                name="chevron-forward"
+                size={20}
+              />
+            </View>
+          </View>
+        )}
       </View>
 
       {showAssignedByCoach && assignedByCoachName ? (
@@ -2494,16 +2516,31 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       position: "relative",
     },
     hubPrimaryMenuButton: {
-      position: "absolute",
-      top: 14,
-      right: 14,
-      zIndex: 2,
       alignItems: "center",
       justifyContent: "center",
       padding: 4,
     },
     hubPrimaryMenuButtonPressed: {
       opacity: 0.72,
+    },
+    hubPrimaryRightRail: {
+      position: "absolute",
+      top: 14,
+      right: 14,
+      bottom: 14,
+      zIndex: 2,
+      alignItems: "center",
+      justifyContent: "center",
+      minWidth: 24,
+    },
+    hubPrimaryRightRailWithMenu: {
+      justifyContent: "space-between",
+      gap: 12,
+    },
+    hubPrimaryChevronSlot: {
+      alignItems: "center",
+      justifyContent: "center",
+      padding: 2,
     },
     hubPrimaryGradient: {
       position: "relative",
@@ -2530,18 +2567,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     hubPrimaryBodyCompact: {
       gap: 16,
       paddingRight: 18,
-    },
-    hubPrimaryChevron: {
-      position: "absolute",
-      right: 16,
-      // Span the full card height and center the caret within it.
-      top: 0,
-      bottom: 0,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    hubPrimaryChevronCompact: {
-      right: 18,
     },
     hubPrimaryIconWrap: {
       width: 46,

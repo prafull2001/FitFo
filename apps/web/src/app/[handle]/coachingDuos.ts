@@ -83,9 +83,28 @@ export type CoachingDuo = {
   headline?: string | null;
   /** Short pitch line. */
   tagline?: string | null;
+  /** Transformation outcomes for the pricing card (not feature bullets). */
+  pricingOutcomes?: string[];
   /** Two coaches read best; the system supports more. */
   coaches: DuoCoach[];
 };
+
+/** Default duo pricing bullets — outcomes, not features. */
+export const DEFAULT_DUO_PRICING_OUTCOMES: readonly string[] = [
+  "Certainty in what to train — every session",
+  "A plan that matches where you're at today",
+  "Progress you can feel, not guesswork",
+  "Accountability that keeps you showing up",
+];
+
+export function duoPricingOutcomes(
+  duo: CoachingDuo | null | undefined,
+): readonly string[] {
+  if (duo?.pricingOutcomes?.length) {
+    return duo.pricingOutcomes;
+  }
+  return DEFAULT_DUO_PRICING_OUTCOMES;
+}
 
 /**
  * Mix-and-match communities here. Each key is a storefront handle.
@@ -94,8 +113,15 @@ export const COACHING_DUOS: Record<string, CoachingDuo> = {
   jesse: {
     // Jesse owns this storefront, so he stays the main photo.
     layout: "lead",
+    headline: "Train with Jesse — and finally train with certainty.",
     tagline:
-      "Two coaches in your corner — combined programming, double the accountability, one membership.",
+      "Not another program you'll quit in three weeks. A coached path where you always know what to do next.",
+    pricingOutcomes: [
+      "Certainty every time you walk into the gym",
+      "A plan built for your life, not a template",
+      "Progress you can see week to week",
+      "Coaching that keeps you consistent when life gets messy",
+    ],
     coaches: [
       {
         name: "Nuno",

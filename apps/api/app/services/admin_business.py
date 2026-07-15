@@ -268,8 +268,11 @@ def _counts_paid_gross(txn_rows: List[Mapping[str, Any]]) -> tuple[int, int, int
 
 
 def _fetch_presale_lead_rows(supa) -> List[Mapping[str, Any]]:
-    """Load presale leads; tolerate DBs that have not run sql/102 yet."""
+    """Load presale leads; tolerate DBs that have not run sql/142 yet."""
     for cols in (
+        "id, coach_id, name, phone, email, source, notified_at, created_at, "
+        "community_access_code, code_redeemed_at, redeemed_profile_id, "
+        "card_saved_at, stripe_customer_id",
         "id, coach_id, name, phone, email, source, notified_at, created_at, "
         "community_access_code, code_redeemed_at, redeemed_profile_id",
         "id, coach_id, name, phone, email, source, notified_at, created_at",
@@ -283,6 +286,22 @@ def _fetch_presale_lead_rows(supa) -> List[Mapping[str, Any]]:
         except Exception:
             continue
     return []
+
+
+def _entitlement_is_card_hold(ent: Mapping[str, Any]) -> bool:
+    """Card on file, not yet launch-charged (counts as Card down)."""
+    status = (ent.get("status") or "").strip()
+    if status == "reserved":
+        return True
+    # Stripe may flip the sub to active before granted_at is stamped.
+    if status == "active" and not ent.get("granted_at"):
+        return True
+    return False
+
+
+def _entitlement_is_paid(ent: Mapping[str, Any]) -> bool:
+    status = (ent.get("status") or "").strip()
+    return status == "active" and bool(ent.get("granted_at"))
 
 
 def get_business_overview() -> Dict[str, Any]:
@@ -315,13 +334,12 @@ def get_business_overview() -> Dict[str, Any]:
         if not cid:
             continue
         cid_str = str(cid)
-        status = (ent.get("status") or "").strip()
         email = str(ent.get("email") or "").strip().lower()
-        if status == "reserved":
+        if _entitlement_is_card_hold(ent):
             card_down_by_coach[cid_str] += 1
             if email:
                 reserved_by_coach_email[(cid_str, email)] = ent
-        elif status == "active" and ent.get("granted_at"):
+        elif _entitlement_is_paid(ent):
             paid_by_coach[cid_str] += 1
             if email:
                 active_by_coach_email[(cid_str, email)] = ent
@@ -362,7 +380,8 @@ def get_business_overview() -> Dict[str, Any]:
         if email and coach_id:
             ent = reserved_by_coach_email.get((coach_id, email))
             if ent:
-                enriched["card_saved_at"] = ent.get("created_at")
+                if not enriched.get("card_saved_at"):
+                    enriched["card_saved_at"] = ent.get("created_at")
                 enriched["_entitlement_id"] = ent.get("id")
                 matched_reserved_ent_ids.add(str(ent["id"]))
             active_ent = active_by_coach_email.get((coach_id, email))
@@ -370,11 +389,13 @@ def get_business_overview() -> Dict[str, Any]:
                 enriched["_is_paid"] = True
                 enriched["launch_paid_at"] = active_ent.get("granted_at")
                 matched_active_ent_ids.add(str(active_ent["id"]))
+        # Checkout stamp (sql/142) without a matching entitlement email.
+        if enriched.get("stripe_customer_id") and not enriched.get("card_saved_at"):
+            enriched["card_saved_at"] = enriched.get("created_at")
         leads.append(_lead_row(enriched, kind="presale", coach=coach))
     for ent in entitlement_rows:
-        status = (ent.get("status") or "").strip()
         ent_id = str(ent["id"])
-        if status == "reserved":
+        if _entitlement_is_card_hold(ent):
             if ent_id in matched_reserved_ent_ids:
                 continue
             coach = coach_by_id.get(ent.get("coach_id"))
@@ -391,7 +412,7 @@ def get_business_overview() -> Dict[str, Any]:
                     coach=coach,
                 )
             )
-        elif status == "active" and ent.get("granted_at"):
+        elif _entitlement_is_paid(ent):
             if ent_id in matched_active_ent_ids:
                 continue
             coach = coach_by_id.get(ent.get("coach_id"))
@@ -432,6 +453,21 @@ def get_business_overview() -> Dict[str, Any]:
         txn_rows
     )
 
+    # Waitlist rows stamped at Checkout without a matching entitlement email.
+    for row in presale_rows:
+        cid = row.get("coach_id")
+        if not cid:
+            continue
+        if not (row.get("card_saved_at") or row.get("stripe_customer_id")):
+            continue
+        email = str(row.get("email") or "").strip().lower()
+        cid_str = str(cid)
+        if email and (cid_str, email) in reserved_by_coach_email:
+            continue
+        if email and (cid_str, email) in active_by_coach_email:
+            continue
+        card_down_by_coach[cid_str] += 1
+
     presale_by_coach: Dict[str, int] = defaultdict(int)
     for row in presale_rows:
         cid = row.get("coach_id")
@@ -458,7 +494,7 @@ def get_business_overview() -> Dict[str, Any]:
             if r.get("card_saved_at") and not r.get("launch_paid_at")
         ),
     }
-    jn_open = jn_stats["total"] - jn_stats["paid"]
+    jn_open = max(0, jn_stats["total"] - jn_stats["paid"] - jn_stats["card_down"])
 
     jn_members = _build_jn_members(
         coaches,
@@ -491,7 +527,8 @@ def get_business_overview() -> Dict[str, Any]:
                 "signups": pl,
                 "paid": coach_paid,
                 "card_down": coach_card_down,
-                "open": max(0, pl - coach_paid),
+                # Open = still need a card. Reserved ($1 / card down) are not open.
+                "open": max(0, pl - coach_paid - coach_card_down),
                 "active_clients": active_clients,
                 "gross_cents": gross,
                 "transaction_count": txn_count_by_coach.get(cid, 0),
