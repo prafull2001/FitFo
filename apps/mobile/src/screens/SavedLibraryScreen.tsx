@@ -625,6 +625,7 @@ export function SavedLibraryScreen({
 }: SavedLibraryScreenProps) {
   const insets = useSafeAreaInsets();
   const scrollBottomPad = Math.max(insets.bottom, 24);
+  const topSectionPaddingTop = Math.max(insets.top, 12);
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
@@ -738,7 +739,7 @@ export function SavedLibraryScreen({
 
   return (
     <View style={styles.container}>
-      <View style={styles.topSection}>
+      <View style={[styles.topSection, { paddingTop: topSectionPaddingTop }]}>
         <View style={styles.headerNav}>
           <Pressable
             onPress={onBack}
@@ -748,11 +749,11 @@ export function SavedLibraryScreen({
             ]}
             hitSlop={10}
             accessibilityRole="button"
-            accessibilityLabel="Close"
+            accessibilityLabel="Back"
           >
             <Ionicons
               color={theme.colors.textPrimary}
-              name="close"
+              name="chevron-back"
               size={22}
             />
           </Pressable>

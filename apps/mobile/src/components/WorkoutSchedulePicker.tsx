@@ -151,6 +151,7 @@ export function WorkoutSchedulePicker({
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={[
               styles.dayStripContent,
+              useCircleDays ? styles.dayStripContentCircle : null,
               embedded ? styles.dayStripContentEmbedded : null,
             ]}
             style={embedded ? styles.dayStripScrollEmbedded : undefined}
@@ -277,6 +278,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       paddingVertical: 2,
       paddingRight: 8,
     },
+    dayStripContentCircle: {
+      paddingVertical: 4,
+    },
     dayStripScrollEmbedded: {
       marginHorizontal: -20,
     },
@@ -314,8 +318,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
     },
     dayPillCircleSelected: {
       backgroundColor: theme.colors.primary,
-      borderColor: theme.colors.primary,
-      ...theme.shadows.primary,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.16)"
+          : theme.colors.primary,
+      borderWidth: 1,
     },
     dayPillLabel: {
       color: theme.colors.textMuted,

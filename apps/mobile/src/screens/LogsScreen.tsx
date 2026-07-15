@@ -60,7 +60,7 @@ interface LogsScreenProps {
   onStartWorkout?: () => void;
   themeMode?: ThemeMode;
   /** Hub modal: title + coach icon header, charts only. */
-  variant?: "default" | "modal";
+  variant?: "default" | "modal" | "page";
   weightEntries?: BodyWeightEntryRecord[];
   waistEntries?: BodyWaistEntryRecord[];
   bodyProgressGoals?: BodyProgressGoalRecord[];
@@ -107,6 +107,8 @@ export function LogsScreen({
   onOpenBodyProgressLog,
 }: LogsScreenProps) {
   const isModalVariant = variant === "modal";
+  const isPageVariant = variant === "page";
+  const isHubOverlayVariant = isModalVariant || isPageVariant;
   const { isPro, promptUpgrade } = useEntitlements();
   const insets = useSafeAreaInsets();
   const screenTopInset = useScreenTopInset(onBack ? 12 : 8);
@@ -222,10 +224,10 @@ export function LogsScreen({
       showsVerticalScrollIndicator={false}
     >
       {onBack ? (
-        isModalVariant ? (
+        isHubOverlayVariant ? (
           <View style={styles.modalHeaderRow}>
             <Pressable
-              accessibilityLabel="Close"
+              accessibilityLabel={isPageVariant ? "Back" : "Close"}
               accessibilityRole="button"
               hitSlop={12}
               onPress={onBack}
@@ -234,7 +236,11 @@ export function LogsScreen({
                 pressed ? styles.pressed : null,
               ]}
             >
-              <Ionicons color={theme.colors.textPrimary} name="close" size={22} />
+              <Ionicons
+                color={theme.colors.textPrimary}
+                name={isPageVariant ? "chevron-back" : "close"}
+                size={22}
+              />
             </Pressable>
             <Text style={styles.modalTitle}>Progress</Text>
             {onOpenCoach ? (
@@ -259,7 +265,7 @@ export function LogsScreen({
         )
       ) : null}
 
-      {isModalVariant ? (
+      {isHubOverlayVariant ? (
         <View style={styles.modalBody}>
           {onOpenWorkoutHistory ? (
             <Pressable

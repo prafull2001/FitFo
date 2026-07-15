@@ -1978,16 +1978,15 @@ export function SavedWorkoutsScreen({
                 <Text style={styles.dateHeaderWeekday}>
                   {MONTH_LABELS_LONG[selectedDateObject.getMonth()]}
                 </Text>
-                {selectionHasPlans || selectionHasLogs ? (
-                  <Text
-                    style={styles.dateHeaderStatus}
-                    translate={false}
-                  >
-                    {WEEKDAY_LABELS_LONG[selectedDateObject.getDay()]}
-                    {" · "}
-                    {selectedDayStatusLabel}
-                  </Text>
-                ) : null}
+                <Text
+                  style={styles.dateHeaderStatus}
+                  translate={false}
+                >
+                  {WEEKDAY_LABELS_LONG[selectedDateObject.getDay()]}
+                  {selectionHasPlans || selectionHasLogs
+                    ? ` · ${selectedDayStatusLabel}`
+                    : ""}
+                </Text>
               </View>
               <View style={styles.dateHeaderActions}>
                 {!isViewingToday ? (
@@ -2890,6 +2889,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     hubBottomTabPanel: {
       flex: 1,
       gap: 10,
+      paddingTop: 12,
     },
     hubBottomSurfaceBleed: {
       flexGrow: 1,

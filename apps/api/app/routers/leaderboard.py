@@ -254,9 +254,6 @@ def upsert_active_workout_presence(
     profile_id: str = Depends(require_profile_id),
 ) -> None:
     try:
-        if not supabase_db.profile_show_on_live_leaderboard(profile_id):
-            supabase_db.clear_active_workout_presence(profile_id)
-            return
         went_live = _is_new_live_session(
             supabase_db.fetch_active_workout_presence(profile_id),
             body.started_at,
