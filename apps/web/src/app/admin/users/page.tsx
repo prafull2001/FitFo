@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 
 import { AdminPageHeader, ADMIN_PAGE_MAIN_CLASS } from "@/components/admin/AdminPageHeader";
 import {
@@ -12,7 +13,7 @@ import {
 import { MergeAccountsPanel } from "@/components/admin/MergeAccountsPanel";
 import { SubscriptionAccessPanel } from "@/components/admin/SubscriptionAccessPanel";
 import { StreakRestorePanel } from "@/components/admin/StreakRestorePanel";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, Suspense, type ReactNode } from "react";
 
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
 
@@ -528,10 +529,31 @@ function listFiltersActive(filters: ListFilters): boolean {
 type UserFilter = "all" | "top";
 
 export default function AdminUsersPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className={ADMIN_PAGE_MAIN_CLASS}>
+          <p className="text-sm text-text-muted">Loading users…</p>
+        </main>
+      }
+    >
+      <AdminUsersPageInner />
+    </Suspense>
+  );
+}
+
+function AdminUsersPageInner() {
+  const searchParams = useSearchParams();
+  const deepLinkUserId = searchParams.get("user")?.trim() || null;
+  const deepLinkQuery = searchParams.get("q")?.trim() || null;
+  const deepLinkApplied = useRef(false);
+
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [total, setTotal] = useState(0);
-  const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [search, setSearch] = useState(deepLinkUserId ?? deepLinkQuery ?? "");
+  const [debouncedSearch, setDebouncedSearch] = useState(
+    deepLinkUserId ?? deepLinkQuery ?? "",
+  );
   const [filter, setFilter] = useState<UserFilter>("all");
   const [listFilters, setListFilters] = useState<ListFilters>(DEFAULT_LIST_FILTERS);
   const [page, setPage] = useState(0);
@@ -682,6 +704,32 @@ export default function AdminUsersPage() {
     }
   };
 
+  // Deep-link from Churn board: /admin/users?user=<id> or ?q=<email>
+  useEffect(() => {
+    if (deepLinkApplied.current || loading || needsLogin) return;
+    if (deepLinkUserId) {
+      deepLinkApplied.current = true;
+      setExpandedId(deepLinkUserId);
+      void fetchDetail(deepLinkUserId);
+      return;
+    }
+    if (deepLinkQuery && users.length > 0) {
+      deepLinkApplied.current = true;
+      const match = users.find((u) => u.profile.id);
+      if (match) {
+        setExpandedId(match.profile.id);
+        void fetchDetail(match.profile.id);
+      }
+    }
+  }, [
+    deepLinkUserId,
+    deepLinkQuery,
+    loading,
+    needsLogin,
+    users,
+    fetchDetail,
+  ]);
+
   const totalPages = Math.ceil(total / PAGE_SIZE);
 
   if (needsLogin) {
@@ -694,6 +742,7 @@ export default function AdminUsersPage() {
         title="Users"
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <UsersSubNavLink href="/admin/churn">Churn</UsersSubNavLink>
             <UsersSubNavLink href="/admin/cancellations">Cancellations</UsersSubNavLink>
             <UsersSubNavLink href="/admin/exercise-suggestions">Suggestions</UsersSubNavLink>
             <UsersSubNavLink href="/admin/moderator-applications">Moderators</UsersSubNavLink>

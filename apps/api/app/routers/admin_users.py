@@ -1446,6 +1446,31 @@ def list_cancellations(
     return {"cancellations": rows, "total": total, "limit": limit, "offset": offset}
 
 
+@router.get("/churn", dependencies=[Depends(require_admin_users_access)])
+def list_churn(
+    product: str = Query(
+        "all",
+        pattern="^(all|pro|coaching|feedback)$",
+        description="all | pro | coaching | feedback",
+    ),
+    days: int = Query(90, ge=1, le=730),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    include_pending: bool = Query(True),
+) -> dict[str, Any]:
+    """Unified churn board: Pro (RevenueCat), coaching (Stripe), and cancel-form
+    submissions — with lightweight history + reason tallies."""
+    from app.services.admin_churn import list_churn_board
+
+    return list_churn_board(
+        product=product,
+        days=days,
+        limit=limit,
+        offset=offset,
+        include_pending=include_pending,
+    )
+
+
 _EXERCISE_SUGGESTION_SELECT = (
     "id, name, coarse_group, primary_muscles, secondary_muscles, muscle_groups, "
     "equipment, movement, unilateral, default_sets, default_reps, default_rest_sec, "

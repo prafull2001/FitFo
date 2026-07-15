@@ -39,12 +39,12 @@ export function normalizeActiveSession(
         isRecord(exercise) && typeof exercise.name === "string",
     )
     .map((exercise) => ({
-      ...(exercise as ActiveExercisePreview),
+      ...(exercise as unknown as ActiveExercisePreview),
       sets: Array.isArray(exercise.sets) ? exercise.sets : [],
     }));
 
   return {
-    ...(value as ActiveSessionPreview),
+    ...(value as unknown as ActiveSessionPreview),
     title,
     description,
     startedAt,
