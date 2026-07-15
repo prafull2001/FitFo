@@ -778,19 +778,12 @@ PRESALE_SPOT_STEP = 100
 
 
 def public_presale_in_count(coach_id: str) -> int:
-    """People "in" for storefront scarcity — prefer card-down, else waitlist size."""
+    """People reserved / on the waitlist for storefront scarcity (deduped by phone)."""
     try:
         leads = fetch_community_presale_leads(coach_id)
     except Exception:
         return 0
-    carded = sum(
-        1
-        for lead in leads
-        if lead.get("card_saved_at") or lead.get("stripe_customer_id")
-    )
-    # Card-down grows slower (better scarcity). Fall back to waitlist so the
-    # meter isn't stuck at 0 before anyone reserves.
-    return carded if carded > 0 else len(leads)
+    return len(leads)
 
 
 def marketing_presale_in_display(count: int) -> int:

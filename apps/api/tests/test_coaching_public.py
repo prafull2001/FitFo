@@ -247,6 +247,36 @@ class SoloPresaleScarcityTests(unittest.TestCase):
         self.assertEqual(effective_presale_spot_cap(75), 200)
         self.assertEqual(effective_presale_spot_cap(160), 300)
 
+    def test_presale_in_count_uses_all_waitlist_leads(self):
+        from app.services.coaching_public import public_presale_in_count
+
+        leads = [
+            {
+                "id": f"lead-{i}",
+                "coach_id": "coach-jesse",
+                "phone": f"+1555000{i:04d}",
+            }
+            for i in range(58)
+        ] + [
+            {
+                "id": "lead-card-1",
+                "coach_id": "coach-jesse",
+                "phone": "+15559999001",
+                "card_saved_at": "2026-07-01T00:00:00Z",
+            },
+            {
+                "id": "lead-card-2",
+                "coach_id": "coach-jesse",
+                "phone": "+15559999002",
+                "card_saved_at": "2026-07-02T00:00:00Z",
+            },
+        ]
+        with patch(
+            "app.services.coaching_public.fetch_community_presale_leads",
+            return_value=leads,
+        ):
+            self.assertEqual(public_presale_in_count("coach-jesse"), 60)
+
     def test_presale_stats_returns_none_for_unknown_handle(self):
         from app.services.coaching_public import get_presale_stats
 
