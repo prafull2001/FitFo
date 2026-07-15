@@ -97,19 +97,108 @@ def streak_stats(workout_days: set[date], today: date) -> dict[str, int]:
     return {"current_days": current, "longest_days": longest}
 
 
+def active_streak_days(workout_days: set[date], today: date) -> list[date]:
+    """Consecutive workout days ending today or yesterday."""
+    if not workout_days:
+        return []
+    last_day = max(workout_days)
+    if last_day < today - timedelta(days=1):
+        return []
+    chain: list[date] = []
+    cursor = last_day
+    while cursor in workout_days:
+        chain.append(cursor)
+        cursor -= timedelta(days=1)
+    return list(reversed(chain))
+
+
+def _add_day_if_extends_streak_by_one(
+    workout_days: set[date],
+    *,
+    day: date,
+    today: date,
+    target_days: int,
+) -> bool:
+    if day in workout_days:
+        return False
+    before = streak_stats(workout_days, today)["current_days"]
+    if before >= target_days:
+        return False
+    trial = set(workout_days)
+    trial.add(day)
+    after = streak_stats(trial, today)["current_days"]
+    if after == before + 1 and after <= target_days:
+        workout_days.add(day)
+        return True
+    return False
+
+
+def days_to_backfill_for_target_streak(
+    workout_days: set[date],
+    *,
+    today: date,
+    target_days: int,
+) -> list[date]:
+    """Pick days to backfill so the current streak becomes exactly target_days."""
+    if target_days <= 0:
+        return []
+
+    current = streak_stats(workout_days, today)["current_days"]
+    if current >= target_days:
+        return []
+
+    simulated = set(workout_days)
+    missing: list[date] = []
+
+    while streak_stats(simulated, today)["current_days"] < target_days:
+        active = active_streak_days(simulated, today)
+        added = False
+
+        if active:
+            forward = active[-1] + timedelta(days=1)
+            while forward <= today:
+                if _add_day_if_extends_streak_by_one(
+                    simulated,
+                    day=forward,
+                    today=today,
+                    target_days=target_days,
+                ):
+                    missing.append(forward)
+                    added = True
+                    break
+                forward += timedelta(days=1)
+
+        if not added and active:
+            backward = active[0] - timedelta(days=1)
+            if _add_day_if_extends_streak_by_one(
+                simulated,
+                day=backward,
+                today=today,
+                target_days=target_days,
+            ):
+                missing.append(backward)
+                added = True
+
+        if not added:
+            raise AdminStreakError(
+                "cannot_reach_target",
+                f"Cannot set streak to {target_days} days without exceeding it.",
+            )
+
+    return sorted(missing)
+
+
 def missing_days_for_target_streak(
     workout_days: set[date],
     *,
     target_days: int,
     anchor_day: date,
 ) -> list[date]:
-    if target_days <= 0:
-        return []
-    required = {
-        anchor_day - timedelta(days=offset) for offset in range(target_days)
-    }
-    missing = sorted(day for day in required if day not in workout_days)
-    return missing
+    return days_to_backfill_for_target_streak(
+        workout_days,
+        today=anchor_day,
+        target_days=target_days,
+    )
 
 
 def _completed_at_for_local_day(day: date, tz: ZoneInfo) -> str:
@@ -177,10 +266,10 @@ def preview_streak_restore(user_id: str, *, target_days: int) -> dict[str, Any]:
     workout_days = workout_days_from_rows(rows, tz)
     today = _local_now(tz).date()
     before = streak_stats(workout_days, today)
-    missing_days = missing_days_for_target_streak(
+    missing_days = days_to_backfill_for_target_streak(
         workout_days,
+        today=today,
         target_days=target_days,
-        anchor_day=today,
     )
     after_days = set(workout_days)
     after_days.update(missing_days)
@@ -252,7 +341,7 @@ def restore_streak(
         **after_preview,
         "restored": True,
         "message": (
-            f"Restored streak to {after_preview['after']['current_days']} days "
+            f"Restored streak to {target_days} days "
             f"by backfilling {len(created_ids)} day"
             f"{'' if len(created_ids) == 1 else 's'}."
         ),
