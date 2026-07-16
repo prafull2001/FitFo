@@ -6,19 +6,17 @@ import type { CohortClient } from "@/lib/coachingApi";
 
 import {
   AVATAR_BG,
-  checkInStatus,
   clientDisplayName,
   clientInitials,
   goalLabel,
   nextAction,
-  planWeekLabel,
   relativeAgo,
-  workoutsLabel,
 } from "./clientCells";
 import { DASHBOARD } from "./dashboardTheme";
 import { clientHealth, type HealthKey } from "./health";
 
-const GRID = "2.2fr 1.3fr 1.1fr 1fr 0.9fr 1fr 1fr 0.7fr 1.1fr";
+/** Client · status · last active · next — keeps badges from wrapping. */
+const GRID = "minmax(0,2.6fr) minmax(140px,1.1fr) minmax(88px,0.8fr) minmax(120px,1.1fr)";
 
 type TabKey = "attention" | "risk" | "onboarding" | "track" | "paused" | "all";
 
@@ -153,121 +151,120 @@ export function ClientsPanel({
         })}
       </div>
 
-      {/* Table */}
+      {/* Table — 4 columns so status badges stay on one line */}
       <div
-        className="overflow-x-auto rounded-xl border"
+        className="overflow-hidden rounded-xl border"
         style={{ borderColor: DASHBOARD.border, background: DASHBOARD.cardDeep }}
       >
-        <div className="min-w-[900px]">
-          <div
-            className="grid gap-3 border-b px-5 py-3"
-            style={{
-              gridTemplateColumns: GRID,
-              borderColor: DASHBOARD.border,
-              background: DASHBOARD.cardAlt,
-            }}
-          >
-            <HeaderCell label="Client" />
-            <HeaderCell label="Goal" />
-            <HeaderCell label="Health" />
-            <HeaderCell label="Plan · week" />
-            <HeaderCell label="Wkts" />
-            <HeaderCell label="Last" />
-            <HeaderCell label="Check-in" />
-            <HeaderCell label="Msg" />
-            <HeaderCell label="Next action" alignRight />
-          </div>
-
-          {rows.map(({ client, health }) => {
-            const unread = client.unread_message_count ?? 0;
-            const check = checkInStatus(client);
-            const action = nextAction(client);
-            return (
-              <div
-                key={client.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => onOpenProfile(client)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") onOpenProfile(client);
-                }}
-                className="group grid cursor-pointer items-center gap-3 border-b px-5 py-3.5 transition hover:bg-white/[0.03]"
-                style={{ gridTemplateColumns: GRID, borderColor: DASHBOARD.borderSubtle }}
-              >
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <span
-                    className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
-                    style={{ background: AVATAR_BG }}
-                  >
-                    {clientInitials(client)}
-                  </span>
-                  <span
-                    className="truncate text-[13.5px] font-semibold"
-                    style={{ color: DASHBOARD.text }}
-                  >
-                    {clientDisplayName(client)}
-                  </span>
-                  <button
-                    type="button"
-                    title="Quick peek"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onOpenDrawer(client);
-                    }}
-                    className="ml-auto shrink-0 rounded-md border px-2 py-1 text-[11px] font-bold opacity-0 transition group-hover:opacity-100"
-                    style={{
-                      borderColor: DASHBOARD.borderStrong,
-                      background: DASHBOARD.elevated,
-                      color: DASHBOARD.textSecondary,
-                    }}
-                  >
-                    Peek
-                  </button>
-                </div>
-                <span className="truncate text-[13px]" style={{ color: DASHBOARD.textSecondary }}>
-                  {goalLabel(client)}
-                </span>
-                <span
-                  className="inline-flex h-6 items-center gap-1.5 justify-self-start rounded-[7px] px-2.5 text-xs font-bold"
-                  style={{ background: health.bg, color: health.color }}
-                >
-                  <span className="h-1.5 w-1.5 rounded-full" style={{ background: health.color }} />
-                  {health.label}
-                </span>
-                <span className="truncate text-[13px]" style={{ color: DASHBOARD.textSecondary }}>
-                  {planWeekLabel(client)}
-                </span>
-                <span className="text-[13px] font-semibold" style={{ color: DASHBOARD.textSecondary }}>
-                  {workoutsLabel(client)}
-                </span>
-                <span className="text-[13px]" style={{ color: DASHBOARD.textSecondary }}>
-                  {relativeAgo(client.last_activity_at)}
-                </span>
-                <span className="text-[13px]" style={{ color: check.color }}>
-                  {check.label}
-                </span>
-                <span
-                  className="text-[13px] font-bold"
-                  style={{ color: unread > 0 ? DASHBOARD.accentSoft : DASHBOARD.textFaint }}
-                >
-                  {unread > 0 ? unread : "—"}
-                </span>
-                <span
-                  className="justify-self-end text-[12.5px] font-bold"
-                  style={{ color: action.active ? DASHBOARD.accentSoft : DASHBOARD.textFaint }}
-                >
-                  {action.label}
-                </span>
-              </div>
-            );
-          })}
-
-          {rows.length === 0 ? (
-            <div className="px-5 py-12 text-center text-sm" style={{ color: DASHBOARD.textMuted }}>
-              No clients in this group.
-            </div>
-          ) : null}
+        <div
+          className="grid gap-4 border-b px-5 py-3"
+          style={{
+            gridTemplateColumns: GRID,
+            borderColor: DASHBOARD.border,
+            background: DASHBOARD.cardAlt,
+          }}
+        >
+          <HeaderCell label="Client" />
+          <HeaderCell label="Status" />
+          <HeaderCell label="Last" />
+          <HeaderCell label="Next" alignRight />
         </div>
+
+        {rows.map(({ client, health }) => {
+          const unread = client.unread_message_count ?? 0;
+          const action = nextAction(client);
+          const goal = goalLabel(client);
+          const last = relativeAgo(client.last_activity_at);
+          return (
+            <div
+              key={client.id}
+              role="button"
+              tabIndex={0}
+              onClick={() => onOpenProfile(client)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") onOpenProfile(client);
+              }}
+              className="group grid cursor-pointer items-center gap-4 border-b px-5 py-3.5 transition hover:bg-white/[0.03]"
+              style={{ gridTemplateColumns: GRID, borderColor: DASHBOARD.borderSubtle }}
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span
+                  className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+                  style={{ background: AVATAR_BG }}
+                >
+                  {clientInitials(client)}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className="truncate text-[13.5px] font-semibold"
+                      style={{ color: DASHBOARD.text }}
+                    >
+                      {clientDisplayName(client)}
+                    </span>
+                    {unread > 0 ? (
+                      <span
+                        className="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold"
+                        style={{ background: DASHBOARD.accentMutedBg, color: DASHBOARD.accentSoft }}
+                      >
+                        {unread}
+                      </span>
+                    ) : null}
+                  </div>
+                  {goal !== "—" ? (
+                    <p className="truncate text-[11.5px]" style={{ color: DASHBOARD.textFaint }}>
+                      {goal}
+                    </p>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  title="Quick peek"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenDrawer(client);
+                  }}
+                  className="shrink-0 rounded-md border px-2 py-1 text-[11px] font-bold opacity-0 transition group-hover:opacity-100"
+                  style={{
+                    borderColor: DASHBOARD.borderStrong,
+                    background: DASHBOARD.elevated,
+                    color: DASHBOARD.textSecondary,
+                  }}
+                >
+                  Peek
+                </button>
+              </div>
+              <span
+                className="inline-flex h-6 max-w-full items-center gap-1.5 justify-self-start whitespace-nowrap rounded-[7px] px-2.5 text-xs font-bold"
+                style={{ background: health.bg, color: health.color }}
+              >
+                <span
+                  className="h-1.5 w-1.5 shrink-0 rounded-full"
+                  style={{ background: health.color }}
+                />
+                {health.label}
+              </span>
+              <span
+                className="truncate text-[13px]"
+                style={{ color: last === "—" ? DASHBOARD.textFaint : DASHBOARD.textSecondary }}
+              >
+                {last}
+              </span>
+              <span
+                className="justify-self-end truncate text-[12.5px] font-bold"
+                style={{ color: action.active ? DASHBOARD.accentSoft : DASHBOARD.textFaint }}
+              >
+                {action.label}
+              </span>
+            </div>
+          );
+        })}
+
+        {rows.length === 0 ? (
+          <div className="px-5 py-12 text-center text-sm" style={{ color: DASHBOARD.textMuted }}>
+            No clients in this group.
+          </div>
+        ) : null}
       </div>
 
       <div className="mt-3.5 flex items-center justify-between px-0.5">

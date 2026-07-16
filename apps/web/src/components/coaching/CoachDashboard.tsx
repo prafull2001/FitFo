@@ -686,13 +686,13 @@ export function CoachDashboard() {
   const coachFirstName =
     ((coach?.name as string) || coachName).trim().split(/\s+/)[0] || "there";
   const stats = overview?.stats;
-  const programsAttentionCount =
-    (stats?.pending_programs ?? 0) + (stats?.nutrition_plans_needed ?? 0);
+  // Match the Plans "Needs review" queue — not missing nutrition plans.
+  const plansNeedingReview = stats?.pending_programs ?? 0;
 
   const navSections = buildNavSections({
     unreadMessages: stats?.unread_messages ?? 0,
     clientsAtRisk,
-    plansNeedingReview: programsAttentionCount,
+    plansNeedingReview,
     brainEnabled: creatorBrainEnabled,
   });
 
@@ -1058,78 +1058,81 @@ function NotificationsBell({
   };
 
   return (
-    <div className="relative" ref={ref}>
+    <div className="relative z-50" ref={ref}>
       <button
         type="button"
         aria-label="Notifications"
         onClick={toggle}
-        className="relative flex h-9 w-9 items-center justify-center rounded-full border border-border-soft bg-surface text-text-secondary transition hover:text-text-primary"
+        className="relative flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.08] bg-[#151517] text-[#a1a1aa] transition hover:text-[#f5f5f4]"
       >
         <Bell size={17} />
         {localUnread > 0 ? (
-          <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-black">
+          <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#ff5a14] px-1 text-[10px] font-bold text-black">
             {localUnread > 9 ? "9+" : localUnread}
           </span>
         ) : null}
       </button>
       {open ? (
-        <div className="absolute right-0 top-11 z-30 w-80 overflow-hidden rounded-xl border border-border-soft bg-surface shadow-2xl">
-          <div className="border-b border-border-soft px-4 py-3">
-            <p className="text-sm font-bold text-text-primary">Notifications</p>
+        <div className="absolute right-0 top-11 z-50 w-[22rem] overflow-hidden rounded-xl border border-white/[0.1] bg-[#151517] shadow-[0_24px_64px_rgba(0,0,0,0.85)]">
+          <div className="border-b border-white/[0.08] bg-[#151517] px-4 py-3">
+            <p className="text-sm font-bold text-[#f5f5f4]">Notifications</p>
           </div>
-          <div className="max-h-96 overflow-y-auto">
+          <div className="max-h-96 overflow-y-auto bg-[#151517]">
             {items.length === 0 ? (
-              <p className="px-4 py-8 text-center text-sm text-text-muted">
+              <p className="px-4 py-8 text-center text-sm text-[#71717a]">
                 Nothing yet. New clients and activity show up here.
               </p>
             ) : (
-              items.map((n) => (
-                <button
-                  key={n.id}
-                  type="button"
-                  onClick={() => {
-                    setOpen(false);
-                    const clientId = n.client_id?.trim();
-                    if (n.kind === "plan_needs_review") {
-                      if (clientId && onOpenPlanReview) {
-                        onOpenPlanReview(clientId);
-                      } else {
-                        onViewPrograms?.();
+              items.map((n) => {
+                const body = n.body?.replace(/\s+/g, " ").trim() || "";
+                return (
+                  <button
+                    key={n.id}
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      const clientId = n.client_id?.trim();
+                      if (n.kind === "plan_needs_review") {
+                        if (clientId && onOpenPlanReview) {
+                          onOpenPlanReview(clientId);
+                        } else {
+                          onViewPrograms?.();
+                        }
+                        return;
                       }
-                      return;
-                    }
-                    if (n.kind === "weekly_checkin" && clientId && onOpenClient) {
-                      onOpenClient(clientId, "checkins");
-                    } else if (n.kind === "workout_completed" && clientId && onOpenClient) {
-                      onOpenClient(clientId, "workouts");
-                    } else if (n.kind === "new_client" && clientId && onOpenMessage) {
-                      onOpenMessage(clientId);
-                    } else if (n.kind === "new_client") {
-                      onViewClients();
-                    }
-                  }}
-                  className="flex w-full items-start gap-3 border-b border-border-soft/60 px-4 py-3 text-left transition last:border-0 hover:bg-surface-muted"
-                >
-                  <span
-                    className={`mt-1 h-2 w-2 shrink-0 rounded-full ${
-                      n.read_at ? "bg-transparent" : "bg-primary"
-                    }`}
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-semibold text-text-primary">
-                      {n.title}
-                    </span>
-                    {n.body ? (
-                      <span className="mt-0.5 block text-[13px] text-text-secondary">
-                        {n.body}
+                      if (n.kind === "weekly_checkin" && clientId && onOpenClient) {
+                        onOpenClient(clientId, "checkins");
+                      } else if (n.kind === "workout_completed" && clientId && onOpenClient) {
+                        onOpenClient(clientId, "workouts");
+                      } else if (n.kind === "new_client" && clientId && onOpenMessage) {
+                        onOpenMessage(clientId);
+                      } else if (n.kind === "new_client") {
+                        onViewClients();
+                      }
+                    }}
+                    className="flex w-full items-start gap-3 border-b border-white/[0.06] bg-[#151517] px-4 py-2.5 text-left transition last:border-0 hover:bg-[#1f1f22]"
+                  >
+                    <span
+                      className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
+                        n.read_at ? "bg-transparent" : "bg-[#ff5a14]"
+                      }`}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-semibold leading-snug text-[#f5f5f4]">
+                        {n.title}
                       </span>
-                    ) : null}
-                    <span className="mt-0.5 block text-[11px] text-text-muted">
-                      {timeAgo(n.created_at)}
+                      {body ? (
+                        <span className="mt-0.5 line-clamp-2 block text-[13px] leading-snug text-[#a1a1aa]">
+                          {body}
+                        </span>
+                      ) : null}
+                      <span className="mt-0.5 block text-[11px] text-[#71717a]">
+                        {timeAgo(n.created_at)}
+                      </span>
                     </span>
-                  </span>
-                </button>
-              ))
+                  </button>
+                );
+              })
             )}
           </div>
         </div>

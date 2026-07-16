@@ -37,7 +37,7 @@ export const dash = {
   sidebar:
     "flex h-full w-[224px] shrink-0 flex-col border-r border-white/[0.08] bg-[#0a0a0b]",
   topBar:
-    "flex h-[60px] shrink-0 items-center gap-3 border-b border-white/[0.08] bg-black/70 px-7 backdrop-blur-sm",
+    "relative z-40 flex h-[60px] shrink-0 items-center gap-3 border-b border-white/[0.08] bg-black/90 px-7 backdrop-blur-md",
   card: "rounded-xl border border-white/[0.08] bg-[#151517]",
   cardAlt: "rounded-xl border border-white/[0.08] bg-[#101012]",
   input:
