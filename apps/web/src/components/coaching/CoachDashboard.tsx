@@ -936,8 +936,6 @@ export function CoachDashboard() {
               }}
               onOpenDrawer={(client) => setDrawerClient(client)}
               onAttentionAction={runAttentionAction}
-              onGoPlans={() => setView("plans")}
-              onGoInbox={() => setView("inbox")}
               onGoCalls={() => setView("calls")}
             />
           </div>

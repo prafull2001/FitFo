@@ -115,6 +115,12 @@ export function ClientsPanel({
         Who&apos;s doing well, who&apos;s struggling, and what to do next — sorted by urgency.
       </p>
 
+      {hasMoreClients ? (
+        <p className="mb-3 text-[12px]" style={{ color: DASHBOARD.textFaint }}>
+          Counts reflect loaded clients ({clients.length} of {totalClients})
+        </p>
+      ) : null}
+
       {/* Tabs */}
       <div
         className="mb-4 flex gap-1 overflow-x-auto border-b"

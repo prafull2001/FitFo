@@ -11,6 +11,7 @@ import {
   clientInitials,
   goalLabel,
   injuriesLabel,
+  nutritionTargetLabel,
   nextAction,
   planWeekLabel,
   relativeAgo,
@@ -115,6 +116,7 @@ export function ClientDrawer({
   const checkInIso = latestCheckInIso(client);
   const billing = billingLabel(client);
   const injuries = injuriesLabel(client);
+  const nutrition = nutritionTargetLabel(client);
   const program = planWeekLabel(client);
   const goal = goalLabel(client);
   const email = client.email?.trim() || null;
@@ -267,14 +269,13 @@ export function ClientDrawer({
             className="mb-3.5 rounded-xl border px-4 py-1.5"
             style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}
           >
-            <InfoRow label="Workouts this week" value={String(client.workouts_this_week ?? 0)} color={DASHBOARD.text} />
+            <InfoRow label="Nutrition target" value={nutrition} color={DASHBOARD.text} />
             <InfoRow
               label="Last check-in"
               value={checkInIso ? relativeAgo(checkInIso) : "Not submitted"}
               color={DASHBOARD.text}
             />
             <InfoRow label="Injuries / restrictions" value={injuries.label} color={injuries.color} />
-            <InfoRow label="Last active" value={relativeAgo(client.last_activity_at)} color={DASHBOARD.text} />
             <InfoRow label="Billing" value={billing.label} color={billing.color} last />
           </div>
 

@@ -165,8 +165,6 @@ export interface TodayPanelProps {
   onOpenClient: (clientId: string) => void;
   onOpenDrawer: (client: CohortClient) => void;
   onAttentionAction: (item: AttentionItem) => void;
-  onGoPlans: () => void;
-  onGoInbox: () => void;
   onGoCalls: () => void;
 }
 
@@ -198,6 +196,14 @@ export function TodayPanel({
   );
 
   const snapshot = useMemo(() => buildSnapshot(overview), [overview]);
+
+  const pagination = overview.clients_pagination;
+  const loadedClients = overview.clients?.length ?? 0;
+  const totalClients = pagination?.total ?? loadedClients;
+  const hasMoreClients = pagination?.has_more ?? loadedClients < totalClients;
+  const paginationNote = hasMoreClients
+    ? `Counts reflect loaded clients (${loadedClients} of ${totalClients})`
+    : null;
 
   const count = items.length;
 
@@ -302,6 +308,11 @@ export function TodayPanel({
               No clients are at risk right now.
             </div>
           )}
+          {paginationNote ? (
+            <p className="mt-2.5 text-[12px]" style={{ color: DASHBOARD.textFaint }}>
+              {paginationNote}
+            </p>
+          ) : null}
         </div>
 
         {/* Upcoming call */}
@@ -396,6 +407,11 @@ export function TodayPanel({
               </div>
             ))}
           </div>
+          {paginationNote ? (
+            <p className="mt-2 text-[12px]" style={{ color: DASHBOARD.textFaint }}>
+              {paginationNote}
+            </p>
+          ) : null}
         </div>
       ) : null}
     </div>

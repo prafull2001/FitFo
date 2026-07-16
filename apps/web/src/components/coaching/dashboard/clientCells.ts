@@ -33,6 +33,16 @@ export function relativeAgo(iso: string | null | undefined): string {
   return `${Math.round(diff / MS_DAY)}d ago`;
 }
 
+/** Read a numeric field off a client record without coercing missing values. */
+function readNumber(c: CohortClient, keys: string[]): number | null {
+  const record = c as unknown as Record<string, unknown>;
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+  }
+  return null;
+}
+
 /** Read a real string field off a client record without faking a value. */
 function readString(c: CohortClient, keys: string[]): string | null {
   const record = c as unknown as Record<string, unknown>;
@@ -82,6 +92,42 @@ export function checkInStatus(c: CohortClient): CheckInStatus {
   if (days <= 1) return { label: "Done", color: DASHBOARD.green };
   if (days <= 6) return { label: relativeAgo(iso), color: DASHBOARD.textSecondary };
   return { label: "Overdue", color: DASHBOARD.red };
+}
+
+function readNutritionMacros(c: CohortClient): { calories: number | null; protein_g: number | null } {
+  const record = c as unknown as Record<string, unknown>;
+  for (const key of ["nutrition_targets", "nutrition_target", "diet_targets", "diet", "nutrition"]) {
+    const nested = record[key];
+    if (!nested || typeof nested !== "object") continue;
+    const obj = nested as Record<string, unknown>;
+    const targets =
+      obj.targets && typeof obj.targets === "object"
+        ? (obj.targets as Record<string, unknown>)
+        : obj;
+    const calories = typeof targets.calories === "number" ? targets.calories : null;
+    const protein_g = typeof targets.protein_g === "number" ? targets.protein_g : null;
+    if (calories != null || protein_g != null) return { calories, protein_g };
+  }
+  return { calories: null, protein_g: null };
+}
+
+/** Daily nutrition target summary when present on the roster payload. */
+export function nutritionTargetLabel(c: CohortClient): string {
+  const preformatted = readString(c, ["nutrition_target", "nutrition_summary", "nutrition"]);
+  if (preformatted) return preformatted;
+
+  const nested = readNutritionMacros(c);
+  const calories =
+    readNumber(c, ["target_calories", "nutrition_calories", "calories"]) ?? nested.calories;
+  const protein =
+    readNumber(c, ["target_protein_g", "nutrition_protein_g", "protein_g"]) ?? nested.protein_g;
+
+  if (calories == null && protein == null) return "—";
+
+  const parts: string[] = [];
+  if (calories != null) parts.push(`${Math.round(calories).toLocaleString()} kcal`);
+  if (protein != null) parts.push(`${Math.round(protein)}g P`);
+  return parts.length > 0 ? parts.join(" · ") : "—";
 }
 
 /** Injuries / restrictions summary from real review flags. */
