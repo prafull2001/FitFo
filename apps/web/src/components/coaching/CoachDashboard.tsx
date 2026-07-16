@@ -131,6 +131,23 @@ import { LAUNCH_PIPELINE_META } from "@/lib/coaching2on1Launch";
 
 type View = "overview" | "clients" | "programs" | "messages" | "calls" | "brain" | "settings";
 
+const VIEW_KEYS: View[] = [
+  "overview",
+  "clients",
+  "programs",
+  "messages",
+  "calls",
+  "brain",
+  "settings",
+];
+
+/** Active section from the URL hash (e.g. /coaching/dashboard#programs). */
+function viewFromHash(): View | null {
+  if (typeof window === "undefined") return null;
+  const raw = window.location.hash.replace(/^#/, "");
+  return (VIEW_KEYS as string[]).includes(raw) ? (raw as View) : null;
+}
+
 const CLIENTS_PAGE_SIZE = 25;
 
 function clientLabel(c: { preferred_name?: string | null; name?: string | null }): string {
@@ -203,6 +220,31 @@ export function CoachDashboard() {
   const [search, setSearch] = useState("");
   const [navOpen, setNavOpen] = useState(false);
   const [creatorBrainEnabled, setCreatorBrainEnabled] = useState(false);
+
+  // Restore the active section from the URL hash so a reload doesn't dump the
+  // coach back on Overview (state starts as "overview" for SSR hydration).
+  useLayoutEffect(() => {
+    const fromHash = viewFromHash();
+    if (fromHash) setView(fromHash);
+    const onHashChange = () => {
+      const next = viewFromHash();
+      if (next) setView(next);
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  // Mirror the active section into the hash so reloads land on the same view.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const target = view === "overview" ? "" : `#${view}`;
+    if (window.location.hash === target) return;
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${window.location.search}${target}`,
+    );
+  }, [view]);
 
   useEffect(() => {
     if (overview?.stats?.creator_brain_enabled || overview?.stats?.launch) {
