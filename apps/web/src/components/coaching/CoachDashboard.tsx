@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 
 import { AddClientModal } from "./AddClientModal";
+import { ImportClientsWizard } from "./ImportClientsWizard";
 import { CoachLoginScreen } from "./CoachLoginScreen";
 import { findRosterClientMatch, applyWelcomeSentToClients } from "@/lib/coachPersonalWelcome";
 import { ClientOutreachPanel } from "./ClientOutreachPanel";
@@ -153,6 +154,7 @@ export function CoachDashboard() {
   }, [creatorBrainCoachId, overview?.stats?.creator_brain_enabled, overview?.stats?.launch]);
   const [justOnboarded, setJustOnboarded] = useState(false);
   const [showAddClient, setShowAddClient] = useState(false);
+  const [showImportClients, setShowImportClients] = useState(false);
   const [programClientId, setProgramClientId] = useState<string | null>(null);
   const [programReviewClientId, setProgramReviewClientId] = useState<string | null>(null);
   const [messageClientId, setMessageClientId] = useState<string | null>(null);
@@ -957,8 +959,17 @@ export function CoachDashboard() {
       {showAddClient ? (
         <AddClientModal
           existingProfileIds={linkedProfileIds}
+          coachHandle={(overview?.coach?.handle as string) || null}
           onClose={() => setShowAddClient(false)}
           onAdded={() => void load()}
+          onOpenImport={() => setShowImportClients(true)}
+        />
+      ) : null}
+
+      {showImportClients ? (
+        <ImportClientsWizard
+          onClose={() => setShowImportClients(false)}
+          onImported={() => void load()}
         />
       ) : null}
     </CoachDashboardShell>

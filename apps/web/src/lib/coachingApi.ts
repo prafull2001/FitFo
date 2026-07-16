@@ -3707,3 +3707,221 @@ export function removeCoachClient(clientId: string): Promise<void> {
     method: "DELETE",
   });
 }
+
+/** Add a client by email: creates a draft roster row and emails a claim-code
+ * invite. Idempotent — re-inviting the same email resends the same code. */
+export function inviteClientByEmail(input: {
+  email: string;
+  name?: string;
+}): Promise<{ client_id: string; email: string; claim_code: string; email_sent: boolean }> {
+  return request<{ client_id: string; email: string; claim_code: string; email_sent: boolean }>(
+    `/clients/invite`,
+    {
+      auth: "coach",
+      method: "POST",
+      body: { email: input.email, name: input.name || undefined },
+    },
+  );
+}
+
+// ─── Spreadsheet client migrations (roster import wizard) ────────────────
+
+export type MigrationRowStatus =
+  | "pending"
+  | "ready"
+  | "warning"
+  | "error"
+  | "duplicate"
+  | "imported"
+  | "skipped";
+
+export interface MigrationRowIssue {
+  field: string | null;
+  severity: "warning" | "error";
+  message: string;
+}
+
+export interface MigrationRow {
+  id: string;
+  row_number: number;
+  raw: Record<string, string>;
+  normalized: Record<string, unknown> | null;
+  validation_status: MigrationRowStatus;
+  issues: MigrationRowIssue[];
+  duplicate_client_id: string | null;
+  client_id: string | null;
+  invite_code: string | null;
+  invited_at: string | null;
+}
+
+export interface MigrationMappingProposal {
+  source_column: string;
+  field: string;
+  confidence: number;
+  source: "alias" | "ai" | "none";
+}
+
+export interface MigrationJob {
+  id: string;
+  status:
+    | "awaiting_mapping"
+    | "ready_to_import"
+    | "importing"
+    | "completed"
+    | "failed";
+  source_type: string;
+  original_filename: string | null;
+  sheet_name: string | null;
+  headers: string[];
+  mappings: Record<string, string>;
+  proposed_mappings: MigrationMappingProposal[];
+  total_rows: number;
+  ready_rows: number;
+  warning_rows: number;
+  error_rows: number;
+  duplicate_rows: number;
+  imported_rows: number;
+  invited_rows: number;
+  error_message: string | null;
+  created_at: string;
+  rows: MigrationRow[];
+}
+
+export interface MigrationJobSummary {
+  id: string;
+  status: MigrationJob["status"];
+  source_type: string;
+  original_filename: string | null;
+  sheet_name: string | null;
+  total_rows: number;
+  ready_rows: number;
+  warning_rows: number;
+  error_rows: number;
+  duplicate_rows: number;
+  imported_rows: number;
+  invited_rows: number;
+  created_at: string;
+}
+
+export interface MigrationFieldOption {
+  field: string;
+  label: string;
+}
+
+/** Upload a CSV/XLSX roster or client-workbook PDF; returns the job with
+ * proposed column mappings (PDF jobs come back already mapped + validated).
+ *
+ * Uploads go straight to the API origin when we hold a coach token: the
+ * same-origin gateway is a Vercel function with a hard ~4.5 MB body cap
+ * (FUNCTION_PAYLOAD_TOO_LARGE), which workbook PDFs regularly exceed. */
+export async function createClientMigration(file: File): Promise<MigrationJob> {
+  const token = getCoachToken();
+  const form = new FormData();
+  form.append("file", file);
+
+  const urls = token
+    ? [`${API_BASE}/coaching/migrations`, coachingRequestUrl(`/migrations`)]
+    : [coachingRequestUrl(`/migrations`)];
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AI_REQUEST_TIMEOUT_MS);
+  let res: Response | null = null;
+  try {
+    for (const url of urls) {
+      try {
+        res = await fetch(url, {
+          method: "POST",
+          credentials: "include",
+          headers: token ? { "X-Coach-Token": token } : {},
+          body: form,
+          signal: controller.signal,
+        });
+        break;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          throw new CoachingApiError(504, "The upload timed out. Try a smaller file.");
+        }
+        // Direct API call blocked (CORS/network)? Fall through to the gateway.
+        if (url === urls[urls.length - 1]) {
+          throw new CoachingApiError(
+            0,
+            "Network error. Check your connection and try again.",
+          );
+        }
+      }
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!res) {
+    throw new CoachingApiError(0, "Network error. Check your connection and try again.");
+  }
+  if (!res.ok) {
+    if (res.status === 413) {
+      throw new CoachingApiError(
+        413,
+        "That file is too large to upload. PDFs up to 50 MB and spreadsheets up to 20 MB are supported — try compressing it or exporting a smaller version.",
+      );
+    }
+    const text = await res.text().catch(() => "");
+    let message = `HTTP ${res.status}`;
+    try {
+      message = JSON.parse(text).detail || message;
+    } catch {
+      if (text) message = text;
+    }
+    throw new CoachingApiError(res.status, message);
+  }
+  return (await res.json()) as MigrationJob;
+}
+
+export function fetchClientMigrations(): Promise<{ jobs: MigrationJobSummary[] }> {
+  return request<{ jobs: MigrationJobSummary[] }>(`/migrations`, { auth: "coach" });
+}
+
+export function fetchClientMigration(jobId: string): Promise<MigrationJob> {
+  return request<MigrationJob>(`/migrations/${encodeURIComponent(jobId)}`, {
+    auth: "coach",
+  });
+}
+
+export function fetchMigrationFields(): Promise<{ fields: MigrationFieldOption[] }> {
+  return request<{ fields: MigrationFieldOption[] }>(`/migrations/meta/fields`, {
+    auth: "coach",
+  });
+}
+
+/** Save coach-confirmed column mappings and re-validate every row. */
+export function saveMigrationMappings(
+  jobId: string,
+  mappings: Record<string, string>,
+): Promise<MigrationJob> {
+  return request<MigrationJob>(
+    `/migrations/${encodeURIComponent(jobId)}/mappings`,
+    { auth: "coach", method: "PUT", body: { mappings } },
+  );
+}
+
+/** Import all ready/warning rows as draft (ghost) clients. Idempotent. */
+export function commitClientMigration(jobId: string): Promise<MigrationJob> {
+  return request<MigrationJob>(
+    `/migrations/${encodeURIComponent(jobId)}/commit`,
+    { auth: "coach", method: "POST", body: {}, timeoutMs: AI_REQUEST_TIMEOUT_MS },
+  );
+}
+
+/** Email claim-code invites to imported rows (optionally a subset by row id). */
+export function sendMigrationInvitations(
+  jobId: string,
+  rowIds?: string[],
+): Promise<{ sent: number; skipped: number; invited_rows: number }> {
+  return request<{ sent: number; skipped: number; invited_rows: number }>(
+    `/migrations/${encodeURIComponent(jobId)}/invitations`,
+    {
+      auth: "coach",
+      method: "POST",
+      body: { row_ids: rowIds ?? null },
+      timeoutMs: AI_REQUEST_TIMEOUT_MS,
+    },
+  );
+}

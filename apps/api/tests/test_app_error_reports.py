@@ -15,6 +15,63 @@ def test_hourly_buckets_include_zero_hours() -> None:
     assert all("hour_start" in bucket and "count" in bucket for bucket in buckets)
 
 
+def test_notify_email_includes_user_contact_and_mailto(monkeypatch) -> None:
+    captured: dict = {}
+
+    monkeypatch.setattr(app_error_reports, "email_configured", lambda: True)
+    monkeypatch.setattr(
+        app_error_reports,
+        "send_email",
+        lambda **kwargs: captured.update(kwargs) or {"id": "test"},
+    )
+
+    row = {
+        "created_at": "2026-07-16T00:03:12+00:00",
+        "error_type": "root_render_error",
+        "app_version": "3.0.5",
+        "platform": "ios",
+        "device_model": "iPhone 16 Plus",
+        "device_os_version": "26.5.2",
+        "approximate_area": "US · America/New_York · en",
+        "user_id": "abc-123",
+        "user_email": "climber@example.com",
+        "user_name": "Alex Climber",
+        "error_message": "Property 'accent' doesn't exist",
+    }
+
+    assert app_error_reports._notify_support_email(row) is True
+
+    # Support inbox still receives it, but Reply goes straight to the user.
+    assert captured["to"] == app_error_reports.SUPPORT_EMAIL
+    assert captured["reply_to"] == "climber@example.com"
+    # Contact details are surfaced in both text and HTML bodies.
+    assert "Alex Climber" in captured["text"]
+    assert "climber@example.com" in captured["text"]
+    assert "mailto:climber@example.com" in captured["html"]
+    assert "Email climber@example.com" in captured["html"]
+
+
+def test_notify_email_marks_anonymous_reports(monkeypatch) -> None:
+    captured: dict = {}
+    monkeypatch.setattr(app_error_reports, "email_configured", lambda: True)
+    monkeypatch.setattr(
+        app_error_reports,
+        "send_email",
+        lambda **kwargs: captured.update(kwargs) or {"id": "test"},
+    )
+
+    row = {
+        "created_at": "2026-07-16T00:03:12+00:00",
+        "error_type": "root_render_error",
+        "error_message": "boom",
+    }
+
+    assert app_error_reports._notify_support_email(row) is True
+    assert "anonymous" in captured["text"]
+    # No user email -> Reply-To falls back to the support inbox.
+    assert captured["reply_to"] == app_error_reports.SUPPORT_EMAIL
+
+
 def test_public_status_shape(monkeypatch) -> None:
     monkeypatch.setattr(app_error_reports, "_check_supabase_ready", lambda: True)
     monkeypatch.setattr(app_error_reports, "_check_redis_ready", lambda: True)

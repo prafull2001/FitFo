@@ -147,6 +147,10 @@ export function CoachOnboarding({
   const [acctPassword, setAcctPassword] = useState("");
   const [acctConfirm, setAcctConfirm] = useState("");
 
+  // Motto input draft: the stored promise trims trailing spaces, so typing a
+  // multi-word ending ("in control") needs a local buffer that preserves them.
+  const [mottoDraft, setMottoDraft] = useState<string | null>(null);
+
   // Step 1 link-in-bio autofill: paste a Linktree/Beacons/etc. → fill all socials.
   const [bioLinkUrl, setBioLinkUrl] = useState("");
   const [bioLinkBusy, setBioLinkBusy] = useState(false);
@@ -762,14 +766,15 @@ export function CoachOnboarding({
                       {MOTTO_PREFIX}
                     </span>
                     <input
-                      value={mottoWordFromPromise(pub.one_line_promise)}
-                      onChange={(e) =>
-                        setPublic({
-                          one_line_promise: promiseFromMottoWord(e.target.value),
-                        })
-                      }
+                      value={mottoDraft ?? mottoWordFromPromise(pub.one_line_promise)}
+                      onChange={(e) => {
+                        const draft = normalizeMottoWord(e.target.value);
+                        setMottoDraft(draft);
+                        setPublic({ one_line_promise: promiseFromMottoWord(draft) });
+                      }}
+                      onBlur={() => setMottoDraft(null)}
                       placeholder="jacked"
-                      maxLength={24}
+                      maxLength={32}
                       autoCapitalize="none"
                       spellCheck={false}
                       className="min-w-0 flex-1 bg-transparent text-[15px] font-semibold text-primary-bright outline-none placeholder:font-normal placeholder:text-text-muted/70"
@@ -785,9 +790,10 @@ export function CoachOnboarding({
                         <button
                           key={word}
                           type="button"
-                          onClick={() =>
-                            setPublic({ one_line_promise: promiseFromMottoWord(word) })
-                          }
+                          onClick={() => {
+                            setMottoDraft(null);
+                            setPublic({ one_line_promise: promiseFromMottoWord(word) });
+                          }}
                           className={`rounded-full border px-3.5 py-2 text-[13px] font-medium transition ${
                             active
                               ? "border-primary/55 bg-primary/10 text-primary-bright"

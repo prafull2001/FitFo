@@ -201,7 +201,14 @@ export default function AdminChurnPage() {
             {loading ? "Loading…" : "Refresh"}
           </button>
         }
-      />
+      >
+        <Link
+          href="/admin/users"
+          className="mt-2 inline-block text-sm text-text-muted hover:text-text-primary"
+        >
+          ← Users
+        </Link>
+      </AdminPageHeader>
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         {(

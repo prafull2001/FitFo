@@ -92,10 +92,13 @@ export function YouTubeIcon({ size = 16 }: IconProps) {
   );
 }
 
-/** Last word of the motto, used for the orange "LET'S GET ___" eyebrow. */
+/** Ending of the motto (may be multi-word, e.g. "in control"), used for the
+ * orange "LET'S GET ___" eyebrow. */
 export function lastWord(motto?: string): string {
   if (!motto) return "";
   const cleaned = motto.trim().replace(/[.!?]+$/, "");
+  const m = cleaned.match(/\bget you\s+(.+)$/i);
+  if (m) return m[1].trim();
   const parts = cleaned.split(/\s+/);
   return parts[parts.length - 1] || "";
 }
@@ -115,7 +118,20 @@ export function formatMoney(cents: number, currency: string): string {
 }
 
 function MottoText({ motto }: { motto: string }) {
-  const parts = motto.trim().split(/\s+/);
+  // Highlight everything after "get you" (may be multi-word, e.g. "in control");
+  // for free-form mottos fall back to highlighting the last word.
+  const trimmed = motto.trim();
+  const m = trimmed.match(/^(.*\bget you\s+)(.+?)([.!?]*)$/i);
+  if (m) {
+    return (
+      <>
+        {m[1]}
+        <span className="text-primary">{m[2]}</span>
+        {m[3]}
+      </>
+    );
+  }
+  const parts = trimmed.split(/\s+/);
   const last = parts.pop() ?? "";
   const head = parts.join(" ");
   return (

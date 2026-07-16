@@ -20,6 +20,7 @@ from app.routers import (
     admin_library,
     admin_notifications,
     admin_pipeline,
+    admin_power_users,
     admin_referrals,
     admin_vc_outreach,
     coaching_admin,
@@ -28,6 +29,7 @@ from app.routers import (
     coaching_client,
     coaching_client_chat,
     coaching_coach,
+    coaching_migrations,
     coaching_live,
     coaching_private_calls,
     coaching_public,
@@ -151,6 +153,7 @@ app.include_router(coaching_public.router)
 app.include_router(coaching_billing.router)
 app.include_router(coaching_referral.router)
 app.include_router(coaching_coach.router)
+app.include_router(coaching_migrations.router)
 app.include_router(coaching_chat.router)
 app.include_router(coaching_admin.router)
 app.include_router(coaching_client.router)
@@ -177,6 +180,7 @@ app.include_router(admin_user_streak.router)
 app.include_router(admin_user_subscription.router)
 app.include_router(admin_users.router)
 app.include_router(admin_audience.router)
+app.include_router(admin_power_users.router)
 app.include_router(admin_codes.router)
 app.include_router(admin_business.router)
 app.include_router(admin_referrals.router)

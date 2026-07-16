@@ -59,29 +59,35 @@ export const PRIMARY_RESULTS = [
   { value: "general_fitness", label: "General Fitness" },
 ] as const;
 
-// The coach motto is always the phrase "I'm going to get you ___" — coaches only
-// choose the single word at the end. It is stored as the public `one_line_promise`.
+// The coach motto is always the phrase "I'm going to get you ___" — coaches
+// choose the ending (one word or a short phrase like "in control"). It is
+// stored as the public `one_line_promise`.
 export const MOTTO_PREFIX = "I'm going to get you";
 
 export const MOTTO_SUGGESTIONS = [
-  "jacked", "lean", "strong", "shredded", "fit", "unstoppable",
+  "jacked", "lean", "strong", "shredded", "in control", "unstoppable",
 ] as const;
 
-/** Sanitize a motto word down to a single word (letters/apostrophe/hyphen only). */
+/** Sanitize the motto ending: letters/apostrophes/hyphens/spaces, single-spaced.
+ * Keeps a trailing space while typing so multi-word phrases are possible. */
 export function normalizeMottoWord(raw: string): string {
-  return (raw.split(/\s+/)[0] || "").replace(/[^a-zA-Z'-]/g, "").slice(0, 24);
+  return raw
+    .replace(/[^a-zA-Z' -]/g, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/^\s+/, "")
+    .slice(0, 32);
 }
 
-/** Pull the trailing word out of an existing "...get you ___" motto. */
+/** Pull the trailing phrase out of an existing "...get you ___" motto. */
 export function mottoWordFromPromise(promise?: string | null): string {
   if (!promise) return "";
-  const m = promise.trim().match(/get you\s+([^\s.!?]+)/i);
+  const m = promise.trim().match(/get you\s+(.+?)[.!?]*$/i);
   return m ? normalizeMottoWord(m[1]) : "";
 }
 
-/** Build the full motto from a single word, or "" when there is no word. */
+/** Build the full motto from the ending phrase, or "" when there is none. */
 export function promiseFromMottoWord(word: string): string {
-  const w = normalizeMottoWord(word);
+  const w = normalizeMottoWord(word).trim();
   return w ? `${MOTTO_PREFIX} ${w}.` : "";
 }
 

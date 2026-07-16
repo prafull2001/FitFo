@@ -5,7 +5,6 @@ import {
   Mail,
   Network,
   PieChart,
-  UserMinus,
   Users,
   Dumbbell,
   type LucideIcon,
@@ -38,14 +37,8 @@ export const ADMIN_NAV: AdminNavItem[] = [
     label: "Users",
     href: "/admin/users",
     icon: Users,
-    description: "Accounts, subscriptions, cancellations, and community submissions.",
-    category: "Users & insights",
-  },
-  {
-    label: "Churn",
-    href: "/admin/churn",
-    icon: UserMinus,
-    description: "Who cancelled Pro or coaching, their history, and why they left.",
+    description:
+      "Accounts, subscriptions, power users, churn, cancellations, and community submissions.",
     category: "Users & insights",
   },
   {

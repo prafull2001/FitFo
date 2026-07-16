@@ -175,6 +175,11 @@ class CreateClientRequest(BaseModel):
     profile_id: Optional[str] = None
 
 
+class InviteClientRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=320)
+    name: Optional[str] = Field(default=None, max_length=200)
+
+
 class ClientSettingsPatch(BaseModel):
     check_in_interval_days: Optional[int] = Field(default=None, ge=1, le=30)
 
@@ -2438,6 +2443,24 @@ def create_client(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not add client: {exc}") from exc
+
+
+@router.post("/clients/invite", status_code=201)
+def invite_client(
+    body: InviteClientRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Add a client by email: ghost roster row + claim-code invite email."""
+    from app.services import coaching_client_migration
+
+    try:
+        return coaching_client_migration.invite_client_by_email(
+            str(coach["id"]), email=body.email, name=body.name
+        )
+    except coaching_client_migration.MigrationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.get("/profiles/search")

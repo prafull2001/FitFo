@@ -32,6 +32,15 @@ const RECOVERY_TIPS_NOTIFICATIONS_STORAGE_KEY =
 const DAY_BEFORE_REMINDER_HOUR_24H = 19;
 const DAY_OF_REMINDER_HOUR_24H = 12;
 
+// The low-signal local re-engagement nudges — the 24h "schedule a workout"
+// ping and the post-workout recovery-tip reminders — were the noisiest local
+// notifications and overlapped with the server-side engagement drip. They're
+// disabled so only high-signal local alerts remain (scheduled-workout
+// day-before/day-of reminders, the rest-timer cue, the coaching log reminder,
+// launch-calendar reminders, and import-ready). Flip to `true` to bring them
+// back. Typed as `boolean` so the guards below don't read as unreachable code.
+const LOCAL_REENGAGEMENT_NUDGES_ENABLED: boolean = false;
+
 // Expo local notifications on Android require a channel. Without one, scheduled
 // notifications can be created but never visibly delivered.
 // We intentionally use the built-in `default` channelId so we don't need to
@@ -110,7 +119,7 @@ function askUserBeforeSystemPrompt(): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
     Alert.alert(
       "Turn on Fitfo alerts?",
-        "Fitfo sends local alerts: reminders the evening before and around midday on each workout you schedule, a quick ping when an imported workout finishes building, and, if your calendar has no upcoming workouts, a gentle nudge after 24 hours to schedule your next session. No marketing, no ads. You can turn them off anytime in iOS Settings.",
+        "Fitfo sends local alerts: reminders the evening before and around midday on each workout you schedule, plus a quick ping when an imported workout finishes building. No marketing, no ads. You can turn them off anytime in iOS Settings.",
       [
         {
           text: "Not now",
@@ -199,7 +208,7 @@ export async function requestNotificationPermissionForOnboarding(): Promise<bool
     const userAgreed = await new Promise<boolean>((resolve) => {
       Alert.alert(
         "Get workout reminders?",
-        "We'll remind you the evening before and around midday on each workout you schedule, nudge you after 24 hours if nothing is on your calendar, and, if an import takes a bit, let you know when your workout is ready to save. You can turn this off anytime in Settings.",
+        "We'll remind you the evening before and around midday on each workout you schedule, and, if an import takes a bit, let you know when your workout is ready to save. You can turn this off anytime in Settings.",
         [
           { text: "Not now", style: "cancel", onPress: () => resolve(false) },
           { text: "Allow", onPress: () => resolve(true) },
@@ -668,6 +677,12 @@ export async function scheduleNextWorkoutNudgeIfNeeded(args: {
   requestPermission?: boolean;
 }): Promise<void> {
   try {
+    // Disabled: sweep any previously-scheduled nudge and bail.
+    if (!LOCAL_REENGAGEMENT_NUDGES_ENABLED) {
+      await cancelGymScheduleNudge();
+      return;
+    }
+
     if (hasUpcomingScheduledWorkoutOnCalendar(args.rows)) {
       await cancelGymScheduleNudge();
       return;
@@ -1325,6 +1340,12 @@ export async function schedulePostWorkoutRecoveryReminders(args: {
   requestPermission?: boolean;
 }): Promise<void> {
   try {
+    // Disabled: sweep any previously-scheduled recovery reminders and bail.
+    if (!LOCAL_REENGAGEMENT_NUDGES_ENABLED) {
+      await cancelPostWorkoutRecoveryReminders();
+      return;
+    }
+
     if (!(await getRecoveryTipsNotificationsEnabled())) {
       await cancelPostWorkoutRecoveryReminders();
       return;
