@@ -23,21 +23,66 @@ PhotoUrlEntry = Dict[str, Any]
 
 _DETAIL_COLS = (
     "id, entitlement_id, client_id, coach_id, profile_id, weight, notes, "
-    "photo_urls, week_start_date, submitted_at, created_at, questionnaire"
+    "photo_urls, week_start_date, submitted_at, created_at, questionnaire, "
+    "coach_feedback, coach_adjustments, reviewed_at, reviewed_by, client_viewed_at"
 )
 
-# Keys accepted in the weekly check-in questionnaire (fed to next-week generation).
+# Keys accepted in the weekly check-in questionnaire.
+# Objective keys are server-authored on submit; clients may still send them but
+# they are overwritten from logs. Legacy keys remain accepted for older clients.
 QUESTIONNAIRE_KEYS = (
-    "workout_completion",
+    # Objective (prefer server merge)
+    "workouts_planned",
+    "workouts_completed",
     "adherence_workout_pct",
+    "avg_calories",
+    "avg_protein_g",
+    "avg_steps",
+    "latest_weight_lbs",
+    "weight_change_lbs",
+    "workout_completion",  # legacy derived label
+    # Subjective
     "pain_this_week",
-    "fatigue_level",
+    "fatigue_level",  # legacy; prefer stress_level
+    "stress_level",
+    "hunger_level",
+    "sleep_quality",
     "soreness_level",
     "energy_level",
+    "illness_this_week",
+    "digestion_notes",
+    "menstrual_cycle_effects",
+    "biggest_wins",
+    "biggest_struggles",
+    "want_to_improve",
+    "questions_for_coach",
+    # Legacy free-text still accepted
     "schedule_changes",
     "exercise_feedback",
     "next_week_focus",
 )
+
+_OBJECTIVE_KEYS = {
+    "workouts_planned",
+    "workouts_completed",
+    "adherence_workout_pct",
+    "avg_calories",
+    "avg_protein_g",
+    "avg_steps",
+    "latest_weight_lbs",
+    "weight_change_lbs",
+    "workout_completion",
+}
+
+_SCALE_KEYS = {
+    "fatigue_level",
+    "stress_level",
+    "hunger_level",
+    "sleep_quality",
+    "soreness_level",
+    "energy_level",
+    "adherence_workout_pct",
+}
 
 
 class MissingProgressPhotosError(ValueError):
@@ -101,15 +146,328 @@ def _clean_questionnaire(raw: Any) -> Dict[str, Any]:
                     })
             if cleaned:
                 out[key] = cleaned
-        elif key in {"fatigue_level", "soreness_level", "energy_level", "adherence_workout_pct"}:
+        elif key in _SCALE_KEYS:
             try:
                 n = int(val)
                 out[key] = max(1, min(100 if key.endswith("_pct") else 5, n))
             except (TypeError, ValueError):
                 continue
+        elif key in {
+            "workouts_planned",
+            "workouts_completed",
+            "avg_calories",
+            "avg_protein_g",
+            "avg_steps",
+            "latest_weight_lbs",
+            "weight_change_lbs",
+        }:
+            try:
+                out[key] = float(val)
+            except (TypeError, ValueError):
+                continue
+        elif key == "illness_this_week":
+            if isinstance(val, bool):
+                out[key] = val
+            elif str(val).strip().lower() in {"true", "yes", "1"}:
+                out[key] = True
+            elif str(val).strip().lower() in {"false", "no", "0"}:
+                out[key] = False
         elif val is not None and str(val).strip():
             out[key] = str(val).strip()[:2000]
     return out
+
+
+def _completion_label(planned: int, completed: int) -> str:
+    if planned <= 0:
+        return "completed_all" if completed > 0 else "skipped_most"
+    missed = max(0, planned - completed)
+    if missed == 0:
+        return "completed_all"
+    if missed == 1:
+        return "missed_1"
+    if completed == 0 or completed < planned / 2:
+        return "skipped_most"
+    return "missed_2_plus"
+
+
+def merge_questionnaire_with_objective(
+    questionnaire: Optional[Dict[str, Any]],
+    client_id: str,
+    *,
+    today: Optional[date] = None,
+) -> Dict[str, Any]:
+    cleaned = _clean_questionnaire(questionnaire or {})
+    # Drop any client-supplied objective keys before merging server truth.
+    for key in _OBJECTIVE_KEYS:
+        cleaned.pop(key, None)
+    if not client_id:
+        return cleaned
+    try:
+        prefill = build_week_prefill(client_id, today=today)
+        cleaned.update(objective_questionnaire_fields(prefill))
+    except Exception:
+        # Prefer saving the subjective answers over failing the check-in.
+        pass
+    return cleaned
+
+
+def build_week_prefill(client_id: str, *, today: Optional[date] = None) -> Dict[str, Any]:
+    """Objective week summary for check-in prefill (computed from logs)."""
+    from app.services import coaching_client, coaching_daily_dashboard as dash
+
+    day = _today(today)
+    period_start = week_start(day)
+    try:
+        program = coaching_client._client_visible_program(client_id)
+    except Exception:
+        program = None
+    try:
+        current_week = coaching_client._current_week(program)
+    except Exception:
+        current_week = 1
+
+    sessions = (
+        get_coaching_supabase()
+        .table("coaching_workout_sessions")
+        .select("id, day, completed_at, notes")
+        .eq("client_id", client_id)
+        .order("completed_at", desc=True)
+        .limit(40)
+        .execute()
+        .data
+        or []
+    )
+    workouts = dash._week_workout_progress(program, current_week, sessions)
+    nutrition_days = dash._nutrition_week_days(client_id, period_start)
+    weight_logs = dash._weight_logs(client_id)
+
+    cal_vals: List[float] = []
+    protein_vals: List[float] = []
+    step_vals: List[float] = []
+    for row in nutrition_days:
+        totals = row.get("totals") or {}
+        try:
+            cal = float(totals.get("calories") or 0)
+            if cal > 0:
+                cal_vals.append(cal)
+            pro = float(totals.get("protein_g") or 0)
+            if pro > 0:
+                protein_vals.append(pro)
+            steps = float(row.get("steps") or 0)
+            if steps > 0:
+                step_vals.append(steps)
+        except (TypeError, ValueError):
+            continue
+
+    latest_weight = None
+    if weight_logs:
+        try:
+            latest_weight = float(weight_logs[0].get("weight_lbs"))
+        except (TypeError, ValueError):
+            latest_weight = None
+
+    prior_weight = None
+    prior = _last_checkin(client_id)
+    if prior and prior.get("weight") is not None:
+        try:
+            prior_weight = float(prior.get("weight"))
+        except (TypeError, ValueError):
+            prior_weight = None
+
+    weight_change = None
+    if latest_weight is not None and prior_weight is not None:
+        weight_change = round(latest_weight - prior_weight, 1)
+
+    planned = int(workouts.get("planned") or 0)
+    completed = int(workouts.get("completed") or 0)
+    adherence = workouts.get("adherence_pct")
+
+    photo_urls = normalize_photo_urls((prior or {}).get("photo_urls")) if prior else []
+
+    return {
+        "week_start_date": period_start.isoformat(),
+        "workouts_planned": planned,
+        "workouts_completed": completed,
+        "adherence_workout_pct": adherence,
+        "avg_calories": dash._avg(cal_vals),
+        "avg_protein_g": dash._avg(protein_vals),
+        "avg_steps": dash._avg(step_vals),
+        "latest_weight_lbs": latest_weight,
+        "weight_change_lbs": weight_change,
+        "prior_checkin_weight_lbs": prior_weight,
+        "prior_photo_urls": photo_urls,
+        "show_menstrual_prompt": _show_menstrual_prompt(client_id),
+    }
+
+
+def _show_menstrual_prompt(client_id: str) -> bool:
+    """Only surface menstrual-cycle question when intake sex is female."""
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_intake_responses")
+            .select("*")
+            .eq("client_id", client_id)
+            .order("completed_at", desc=True)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        return False
+    if not rows:
+        return False
+    row = rows[0]
+    for key in ("sex", "biological_sex", "gender"):
+        val = str(row.get(key) or "").strip().lower()
+        if val in {"female", "f", "woman", "women"}:
+            return True
+    return False
+
+
+def objective_questionnaire_fields(prefill: Dict[str, Any]) -> Dict[str, Any]:
+    planned = int(prefill.get("workouts_planned") or 0)
+    completed = int(prefill.get("workouts_completed") or 0)
+    out: Dict[str, Any] = {
+        "workouts_planned": planned,
+        "workouts_completed": completed,
+        "workout_completion": _completion_label(planned, completed),
+    }
+    if prefill.get("adherence_workout_pct") is not None:
+        out["adherence_workout_pct"] = int(prefill["adherence_workout_pct"])
+    for key in (
+        "avg_calories",
+        "avg_protein_g",
+        "avg_steps",
+        "latest_weight_lbs",
+        "weight_change_lbs",
+    ):
+        if prefill.get(key) is not None:
+            out[key] = prefill[key]
+    return out
+
+
+def review_state(row: Dict[str, Any]) -> str:
+    """Derive client/coach-facing review state from a check-in row."""
+    if row.get("client_viewed_at"):
+        return "viewed_by_client"
+    adjustments = row.get("coach_adjustments") or {}
+    if not isinstance(adjustments, dict):
+        adjustments = {}
+    if row.get("reviewed_at") and (
+        adjustments.get("targets_updated")
+        or adjustments.get("program_updated")
+        or adjustments.get("updated_plan_available")
+    ):
+        return "updated_plan_available"
+    if row.get("reviewed_at"):
+        return "reviewed"
+    if row.get("submitted_at"):
+        return "awaiting_coach_review"
+    return "submitted"
+
+
+def serialize_checkin(row: Dict[str, Any]) -> Dict[str, Any]:
+    out = dict(row)
+    out["photo_urls"] = normalize_photo_urls(out.get("photo_urls"))
+    out["review_state"] = review_state(out)
+    return out
+
+
+def coach_review_checkin(
+    coach_id: str,
+    checkin_id: str,
+    *,
+    coach_feedback: str,
+    coach_adjustments: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Coach completes a weekly review and marks it sent to the client."""
+    feedback = str(coach_feedback or "").strip()
+    if not feedback:
+        raise ValueError("coach_feedback_required")
+
+    res = (
+        get_coaching_supabase()
+        .table("coaching_checkins")
+        .select(_DETAIL_COLS)
+        .eq("id", checkin_id)
+        .limit(1)
+        .execute()
+    )
+    rows = res.data or []
+    if not rows:
+        raise LookupError("checkin_not_found")
+    row = rows[0]
+    if str(row.get("coach_id") or "") != str(coach_id):
+        raise PermissionError("not_your_client")
+
+    adjustments = coach_adjustments if isinstance(coach_adjustments, dict) else {}
+    cleaned_adjustments = {
+        k: v
+        for k, v in adjustments.items()
+        if k
+        in {
+            "targets_updated",
+            "program_updated",
+            "updated_plan_available",
+            "nutrition_targets",
+            "program_note",
+            "changes_made",
+        }
+    }
+
+    now = datetime.now(timezone.utc).isoformat()
+    patch = {
+        "coach_feedback": feedback[:8000],
+        "coach_adjustments": cleaned_adjustments,
+        "reviewed_at": now,
+        "reviewed_by": coach_id,
+        "updated_at": now,
+    }
+    updated = (
+        get_coaching_supabase()
+        .table("coaching_checkins")
+        .update(patch)
+        .eq("id", checkin_id)
+        .eq("coach_id", coach_id)
+        .execute()
+        .data
+        or []
+    )
+    saved = updated[0] if updated else {**row, **patch}
+    return serialize_checkin(saved)
+
+
+def mark_client_viewed(profile_id: str, checkin_id: str) -> Dict[str, Any]:
+    existing = get_detail(profile_id, checkin_id)
+    if existing.get("client_viewed_at"):
+        return serialize_checkin(existing)
+    if not existing.get("reviewed_at"):
+        raise PermissionError("not_reviewed")
+    now = datetime.now(timezone.utc).isoformat()
+    patch = {"client_viewed_at": now, "updated_at": now}
+    updated = (
+        get_coaching_supabase()
+        .table("coaching_checkins")
+        .update(patch)
+        .eq("id", checkin_id)
+        .eq("profile_id", profile_id)
+        .execute()
+        .data
+        or []
+    )
+    saved = updated[0] if updated else {**existing, **patch}
+    return serialize_checkin(saved)
+
+
+def latest_unviewed_review(profile_id: str, coach_id: str) -> Optional[Dict[str, Any]]:
+    ent = require_entitlement(profile_id, coach_id)
+    rows = _checkins_for_client(ent["client_id"])
+    for row in rows:
+        if row.get("reviewed_at") and not row.get("client_viewed_at"):
+            return serialize_checkin(row)
+    return None
 
 
 class AlreadySubmittedTodayError(Exception):
@@ -267,7 +625,16 @@ def status_for_client(client_id: str, *, today: Optional[date] = None) -> Dict[s
 
 def get_status(profile_id: str, coach_id: str, *, today: Optional[date] = None) -> Dict[str, Any]:
     ent = require_entitlement(profile_id, coach_id)
-    return status_for_client(ent["client_id"], today=today)
+    status = status_for_client(ent["client_id"], today=today)
+    try:
+        status["week_prefill"] = build_week_prefill(ent["client_id"], today=today)
+    except Exception:
+        status["week_prefill"] = None
+    try:
+        status["latest_review"] = latest_unviewed_review(profile_id, coach_id)
+    except Exception:
+        status["latest_review"] = None
+    return status
 
 
 def list_for_client(
@@ -326,7 +693,9 @@ def submit(
         "photo_urls": angled,
         "week_start_date": period_start.isoformat(),
         "submitted_at": datetime.now(timezone.utc).isoformat(),
-        "questionnaire": _clean_questionnaire(questionnaire or {}),
+        "questionnaire": merge_questionnaire_with_objective(
+            questionnaire, client_id, today=day
+        ),
     }
     res = get_coaching_supabase().table("coaching_checkins").insert(payload).execute()
     rows = res.data or []
@@ -401,7 +770,9 @@ def update(
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     if questionnaire is not None:
-        patch["questionnaire"] = _clean_questionnaire(questionnaire)
+        patch["questionnaire"] = merge_questionnaire_with_objective(
+            questionnaire, str(existing.get("client_id") or "")
+        )
     if photo_urls is not None:
         if replace_photos:
             patch["photo_urls"] = require_angled_photos(normalize_photo_urls(photo_urls))
@@ -435,6 +806,4 @@ def get_detail(profile_id: str, checkin_id: str) -> Dict[str, Any]:
     rows = res.data or []
     if not rows or rows[0].get("profile_id") != profile_id:
         raise LookupError("checkin_not_found")
-    row = dict(rows[0])
-    row["photo_urls"] = normalize_photo_urls(row.get("photo_urls"))
-    return row
+    return serialize_checkin(rows[0])

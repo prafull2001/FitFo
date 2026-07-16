@@ -1,0 +1,731 @@
+"""Client daily coaching dashboard aggregator.
+
+Read-only composition of existing coaching sources of truth for Hub Slice 1.
+Does not invent new write models or extend legacy check-in / messaging tables.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional, Tuple
+
+from app.services import coaching_checkins, coaching_client, coaching_nutrition_service
+from app.services.coaching_db import get_coaching_supabase
+from app.services.coaching_entitlements import require_entitlement
+
+ON_TRACK_RATIO = 0.9
+PROTEIN_BEHIND_RATIO = 0.7
+
+
+def _today(today: Optional[date] = None) -> date:
+    return today or datetime.now(timezone.utc).date()
+
+
+def _parse_session_meta(notes: Any) -> Dict[str, Any]:
+    if not notes:
+        return {}
+    if isinstance(notes, dict):
+        return notes
+    text = str(notes).strip()
+    if not text.startswith("{"):
+        return {}
+    try:
+        parsed = json.loads(text)
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _workout_day(workout: Dict[str, Any], index: int) -> int:
+    raw = workout.get("day")
+    try:
+        day = int(raw)
+        if day > 0:
+            return day
+    except (TypeError, ValueError):
+        pass
+    return index + 1
+
+
+def _is_trainable(workout: Dict[str, Any]) -> bool:
+    exercises = workout.get("exercises") or []
+    return isinstance(exercises, list) and len(exercises) > 0
+
+
+def _session_completed_for(
+    sessions: List[Dict[str, Any]],
+    *,
+    week_number: int,
+    day: int,
+) -> Optional[Dict[str, Any]]:
+    for session in sessions:
+        if not session.get("completed_at"):
+            continue
+        meta = _parse_session_meta(session.get("notes"))
+        session_week = meta.get("week")
+        session_day = meta.get("day")
+        if session_day is None:
+            session_day = session.get("day")
+        try:
+            session_week_i = int(session_week) if session_week is not None else week_number
+            session_day_i = int(session_day) if session_day is not None else None
+        except (TypeError, ValueError):
+            continue
+        if session_week_i == week_number and session_day_i == day:
+            return session
+    return None
+
+
+def resolve_today_workout(
+    program: Optional[Dict[str, Any]],
+    current_week: Optional[int],
+    sessions: List[Dict[str, Any]],
+    *,
+    today: Optional[date] = None,
+) -> Dict[str, Any]:
+    """Pick today's workout card state from the active program week."""
+    if not program:
+        return {
+            "state": "unavailable",
+            "reason": "no_program",
+            "workout": None,
+            "week_number": None,
+            "day": None,
+            "session_id": None,
+        }
+
+    weeks = program.get("weeks") or []
+    if not weeks:
+        return {
+            "state": "unavailable",
+            "reason": "empty_program",
+            "workout": None,
+            "week_number": None,
+            "day": None,
+            "session_id": None,
+        }
+
+    week_number = max(1, min(len(weeks), int(current_week or 1)))
+    week = weeks[week_number - 1] or {}
+    workouts = list(week.get("workouts") or [])
+    if not workouts:
+        return {
+            "state": "rest",
+            "reason": "no_workouts_this_week",
+            "workout": None,
+            "week_number": week_number,
+            "day": None,
+            "session_id": None,
+            "phase": week.get("theme") or week.get("label"),
+        }
+
+    today_d = _today(today)
+    weekday = today_d.weekday() + 1  # Mon=1 … Sun=7
+
+    by_day: Dict[int, Tuple[int, Dict[str, Any]]] = {}
+    for idx, workout in enumerate(workouts):
+        if not isinstance(workout, dict):
+            continue
+        day = _workout_day(workout, idx)
+        by_day[day] = (idx, workout)
+
+    chosen: Optional[Tuple[int, Dict[str, Any]]] = None
+    if weekday in by_day:
+        chosen = by_day[weekday]
+    else:
+        for idx, workout in enumerate(workouts):
+            if not isinstance(workout, dict):
+                continue
+            day = _workout_day(workout, idx)
+            if not _is_trainable(workout):
+                continue
+            if _session_completed_for(sessions, week_number=week_number, day=day):
+                continue
+            chosen = (idx, workout)
+            break
+        if chosen is None:
+            # All trainable sessions done — surface today's calendar match or last rest.
+            if weekday in by_day:
+                chosen = by_day[weekday]
+            else:
+                last = workouts[-1]
+                if isinstance(last, dict):
+                    chosen = (len(workouts) - 1, last)
+
+    if chosen is None:
+        return {
+            "state": "rest",
+            "reason": "no_match",
+            "workout": None,
+            "week_number": week_number,
+            "day": None,
+            "session_id": None,
+            "phase": week.get("theme") or week.get("label"),
+        }
+
+    idx, workout = chosen
+    day = _workout_day(workout, idx)
+    phase = week.get("theme") or week.get("label")
+    summary = {
+        "name": workout.get("name") or f"Day {day}",
+        "day": day,
+        "exercise_count": len(workout.get("exercises") or []),
+        "focus": workout.get("focus") or workout.get("notes"),
+    }
+
+    if not _is_trainable(workout):
+        return {
+            "state": "rest",
+            "reason": "rest_day",
+            "workout": summary,
+            "week_number": week_number,
+            "day": day,
+            "session_id": None,
+            "phase": phase,
+        }
+
+    completed = _session_completed_for(sessions, week_number=week_number, day=day)
+    if completed:
+        return {
+            "state": "completed",
+            "reason": None,
+            "workout": summary,
+            "week_number": week_number,
+            "day": day,
+            "session_id": completed.get("id"),
+            "phase": phase,
+        }
+
+    return {
+        "state": "ready",
+        "reason": None,
+        "workout": summary,
+        "week_number": week_number,
+        "day": day,
+        "session_id": None,
+        "phase": phase,
+    }
+
+
+def _target_row(
+    key: str,
+    *,
+    current: Optional[float],
+    target: Optional[float],
+    unit: str,
+) -> Optional[Dict[str, Any]]:
+    if target is None:
+        return None
+    try:
+        target_f = float(target)
+    except (TypeError, ValueError):
+        return None
+    if target_f <= 0:
+        return None
+    try:
+        current_f = float(current or 0)
+    except (TypeError, ValueError):
+        current_f = 0.0
+    progress = min(1.0, max(0.0, current_f / target_f))
+    return {
+        "key": key,
+        "current": round(current_f, 1) if current_f != int(current_f) else int(current_f),
+        "target": round(target_f, 1) if target_f != int(target_f) else int(target_f),
+        "unit": unit,
+        "progress": round(progress, 3),
+        "on_track": progress >= ON_TRACK_RATIO or current_f >= target_f,
+    }
+
+
+def build_daily_targets(nutrition: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    if not nutrition:
+        return {"available": False, "items": [], "reason": "unavailable"}
+
+    targets = nutrition.get("targets") or {}
+    today = nutrition.get("today") or {}
+    totals = today.get("totals") or {}
+
+    items: List[Dict[str, Any]] = []
+    for key, current, target, unit in (
+        ("calories", totals.get("calories"), targets.get("calories"), "kcal"),
+        ("protein", totals.get("protein_g"), targets.get("protein_g"), "g"),
+        ("steps", today.get("steps"), targets.get("steps"), "steps"),
+        ("water", today.get("water_oz"), targets.get("water_oz"), "oz"),
+    ):
+        row = _target_row(key, current=current, target=target, unit=unit)
+        if row:
+            items.append(row)
+
+    # Optional cardio — only when a real weekly target exists on the snapshot.
+    cardio_target = targets.get("cardio_minutes") or targets.get("cardio_minutes_per_day")
+    cardio_current = today.get("cardio_minutes")
+    cardio = _target_row(
+        "cardio",
+        current=cardio_current,
+        target=cardio_target,
+        unit="min",
+    )
+    if cardio:
+        items.append(cardio)
+
+    if not items:
+        return {"available": False, "items": [], "reason": "no_targets"}
+
+    return {"available": True, "items": items, "reason": None}
+
+
+def resolve_next_action(
+    *,
+    today_workout: Dict[str, Any],
+    daily_targets: Dict[str, Any],
+    checkin_status: Optional[Dict[str, Any]],
+    plan_building: bool,
+    has_food_logs: bool,
+) -> Dict[str, Any]:
+    if plan_building:
+        return {
+            "key": "review_updated_plan",
+            "label": "Review updated plan",
+            "subtitle": "Your coach is updating your training",
+        }
+
+    state = today_workout.get("state")
+    if state == "ready":
+        name = (today_workout.get("workout") or {}).get("name") or "today's workout"
+        return {
+            "key": "start_workout",
+            "label": "Start workout",
+            "subtitle": str(name),
+        }
+    if state == "continue":
+        return {
+            "key": "continue_workout",
+            "label": "Continue workout",
+            "subtitle": (today_workout.get("workout") or {}).get("name"),
+        }
+
+    items = {row["key"]: row for row in daily_targets.get("items") or []}
+    protein = items.get("protein")
+    if protein and float(protein.get("progress") or 0) < PROTEIN_BEHIND_RATIO:
+        return {
+            "key": "finish_protein",
+            "label": "Finish protein target",
+            "subtitle": f"{protein.get('current')} / {protein.get('target')} {protein.get('unit')}",
+        }
+
+    if daily_targets.get("available") and not has_food_logs:
+        return {
+            "key": "log_meal",
+            "label": "Log meal",
+            "subtitle": "No food logged yet today",
+        }
+
+    if checkin_status and not checkin_status.get("submitted_this_period", checkin_status.get("submitted_this_week")):
+        if checkin_status.get("can_submit_new", True):
+            return {
+                "key": "complete_checkin",
+                "label": "Complete weekly check-in",
+                "subtitle": checkin_status.get("frequency_label") or "Check-in due",
+            }
+
+    return {
+        "key": "on_track",
+        "label": "You're on track",
+        "subtitle": "Keep logging and training",
+    }
+
+
+def _week_workout_progress(
+    program: Optional[Dict[str, Any]],
+    current_week: Optional[int],
+    sessions: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    if not program:
+        return {"available": False, "planned": 0, "completed": 0, "adherence_pct": None}
+    weeks = program.get("weeks") or []
+    if not weeks:
+        return {"available": False, "planned": 0, "completed": 0, "adherence_pct": None}
+    week_number = max(1, min(len(weeks), int(current_week or 1)))
+    week = weeks[week_number - 1] or {}
+    workouts = [w for w in (week.get("workouts") or []) if isinstance(w, dict)]
+    trainable = [w for w in workouts if _is_trainable(w)]
+    planned = len(trainable) or len(workouts)
+    done_days = set()
+    for idx, workout in enumerate(trainable or workouts):
+        day = _workout_day(workout, idx)
+        if _session_completed_for(sessions, week_number=week_number, day=day):
+            done_days.add(day)
+    completed = min(len(done_days), planned)
+    pct = round(100 * completed / planned) if planned else None
+    return {
+        "available": True,
+        "planned": planned,
+        "completed": completed,
+        "adherence_pct": pct,
+        "week_number": week_number,
+    }
+
+
+def _avg(values: List[float]) -> Optional[float]:
+    if not values:
+        return None
+    return round(sum(values) / len(values), 1)
+
+
+def build_weekly_progress(
+    *,
+    program: Optional[Dict[str, Any]],
+    current_week: Optional[int],
+    sessions: List[Dict[str, Any]],
+    nutrition_days: List[Dict[str, Any]],
+    weight_logs: List[Dict[str, Any]],
+    checkin_status: Optional[Dict[str, Any]],
+) -> Dict[str, Any]:
+    workouts = _week_workout_progress(program, current_week, sessions)
+
+    cal_ratios: List[float] = []
+    protein_ratios: List[float] = []
+    step_vals: List[float] = []
+    for day in nutrition_days:
+        targets = day.get("targets") or {}
+        totals = day.get("totals") or {}
+        cal_t = targets.get("calories")
+        pro_t = targets.get("protein_g")
+        try:
+            if cal_t and float(cal_t) > 0:
+                cal_ratios.append(min(1.2, float(totals.get("calories") or 0) / float(cal_t)))
+            if pro_t and float(pro_t) > 0:
+                protein_ratios.append(min(1.2, float(totals.get("protein_g") or 0) / float(pro_t)))
+        except (TypeError, ValueError):
+            pass
+        try:
+            steps = float(day.get("steps") or 0)
+            if steps > 0:
+                step_vals.append(steps)
+        except (TypeError, ValueError):
+            pass
+
+    nutrition_adherence = None
+    if cal_ratios or protein_ratios:
+        combined = cal_ratios + protein_ratios
+        nutrition_adherence = round(100 * (sum(combined) / len(combined)))
+
+    weights = []
+    for row in weight_logs:
+        try:
+            weights.append(float(row.get("weight_lbs")))
+        except (TypeError, ValueError):
+            continue
+    latest_weight = weights[0] if weights else None
+    weight_trend = None
+    if len(weights) >= 2:
+        delta = weights[0] - weights[-1]
+        weight_trend = {
+            "direction": "down" if delta < -0.2 else "up" if delta > 0.2 else "flat",
+            "delta_lbs": round(delta, 1),
+        }
+
+    checkin = None
+    if checkin_status:
+        submitted = bool(
+            checkin_status.get("submitted_this_period", checkin_status.get("submitted_this_week"))
+        )
+        checkin = {
+            "due": not submitted and bool(checkin_status.get("can_submit_new", True)),
+            "submitted": submitted,
+            "days_left": checkin_status.get("days_left"),
+            "label": checkin_status.get("frequency_label"),
+        }
+
+    return {
+        "workouts": workouts,
+        "nutrition_adherence_pct": nutrition_adherence,
+        "avg_steps": _avg(step_vals),
+        "latest_weight_lbs": latest_weight,
+        "weight_trend": weight_trend,
+        "checkin": checkin,
+    }
+
+
+def _primary_goal(client_id: str) -> Optional[str]:
+    res = (
+        get_coaching_supabase()
+        .table("coaching_intake_responses")
+        .select("primary_goal, goals, completed_at")
+        .eq("client_id", client_id)
+        .order("completed_at", desc=True)
+        .limit(1)
+        .execute()
+    )
+    rows = res.data or []
+    if not rows:
+        return None
+    row = rows[0]
+    goal = str(row.get("primary_goal") or "").strip()
+    if goal:
+        return goal
+    goals = row.get("goals")
+    if isinstance(goals, list) and goals:
+        return str(goals[0]).strip() or None
+    return None
+
+
+def _latest_coach_update(coach_id: str) -> Optional[Dict[str, Any]]:
+    """Latest announcement snippet for the header; empty when none."""
+    res = (
+        get_coaching_supabase()
+        .table("coaching_chat_messages")
+        .select("id, content, created_at, chat_kind, sender_is_coach")
+        .eq("coach_id", coach_id)
+        .eq("chat_kind", "announcement")
+        .eq("sender_is_coach", True)
+        .order("created_at", desc=True)
+        .limit(1)
+        .execute()
+    )
+    rows = res.data or []
+    if not rows:
+        return None
+    row = rows[0]
+    content = str(row.get("content") or "").strip()
+    if not content:
+        return None
+    return {
+        "id": row.get("id"),
+        "kind": "announcement",
+        "preview": content[:160],
+        "created_at": row.get("created_at"),
+    }
+
+
+def _nutrition_week_days(client_id: str, week_start_d: date) -> List[Dict[str, Any]]:
+    """Build up to 7 day summaries from logs/targets without requiring gte support."""
+    targets_row = (
+        get_coaching_supabase()
+        .table("coaching_nutrition_targets")
+        .select("calories, protein_g, carbs_g, fat_g, water_oz, steps")
+        .eq("client_id", client_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    targets = targets_row[0] if targets_row else {}
+
+    food_rows = (
+        get_coaching_supabase()
+        .table("coaching_nutrition_logs")
+        .select("date, calories, protein_g")
+        .eq("client_id", client_id)
+        .order("date", desc=True)
+        .limit(200)
+        .execute()
+        .data
+        or []
+    )
+    steps_rows = (
+        get_coaching_supabase()
+        .table("coaching_steps_logs")
+        .select("date, steps")
+        .eq("client_id", client_id)
+        .order("date", desc=True)
+        .limit(30)
+        .execute()
+        .data
+        or []
+    )
+
+    week_dates = {(week_start_d + timedelta(days=i)).isoformat() for i in range(7)}
+    by_date: Dict[str, Dict[str, Any]] = {
+        d: {"date": d, "targets": targets, "totals": {"calories": 0, "protein_g": 0}, "steps": 0}
+        for d in week_dates
+    }
+    for row in food_rows:
+        d = str(row.get("date") or "")[:10]
+        if d not in by_date:
+            continue
+        by_date[d]["totals"]["calories"] += int(row.get("calories") or 0)
+        by_date[d]["totals"]["protein_g"] += int(row.get("protein_g") or 0)
+    for row in steps_rows:
+        d = str(row.get("date") or "")[:10]
+        if d not in by_date:
+            continue
+        by_date[d]["steps"] = int(row.get("steps") or 0)
+
+    return [by_date[d] for d in sorted(week_dates)]
+
+
+def _weight_logs(client_id: str) -> List[Dict[str, Any]]:
+    return (
+        get_coaching_supabase()
+        .table("coaching_weight_logs")
+        .select("date, weight_lbs")
+        .eq("client_id", client_id)
+        .order("date", desc=True)
+        .limit(14)
+        .execute()
+        .data
+        or []
+    )
+
+
+def get_daily_dashboard(
+    profile_id: str,
+    *,
+    coach_id: Optional[str] = None,
+    today: Optional[date] = None,
+) -> Dict[str, Any]:
+    """Aggregate Hub daily coaching command-center payload."""
+    today_d = _today(today)
+
+    if coach_id:
+        ent = require_entitlement(profile_id, coach_id)
+        client = coaching_client.get_client_by_profile(profile_id, coach_id=coach_id)
+        if not client:
+            # Entitlement may exist before roster link finishes.
+            client = {"id": ent.get("client_id"), "coach_id": coach_id}
+    else:
+        client = coaching_client.ensure_client_for_profile(profile_id)
+        if not client:
+            return {
+                "linked": False,
+                "available": False,
+                "reason": "not_linked",
+                "header": None,
+                "today_workout": None,
+                "daily_targets": {"available": False, "items": [], "reason": "not_linked"},
+                "next_action": None,
+                "weekly_progress": None,
+            }
+
+    client_id = str(client.get("id") or "")
+    resolved_coach_id = str(coach_id or client.get("coach_id") or "")
+    if not client_id:
+        return {
+            "linked": False,
+            "available": False,
+            "reason": "not_linked",
+            "header": None,
+            "today_workout": None,
+            "daily_targets": {"available": False, "items": [], "reason": "not_linked"},
+            "next_action": None,
+            "weekly_progress": None,
+        }
+
+    program = coaching_client._client_visible_program(client_id)
+    current_week = coaching_client._current_week(program)
+    plan_delivery = None
+    try:
+        from app.services import coaching_plan_delivery as delivery_svc
+
+        plan_delivery = delivery_svc.get_plan_delivery(client_id)
+    except Exception:
+        plan_delivery = None
+
+    sessions = (
+        get_coaching_supabase()
+        .table("coaching_workout_sessions")
+        .select("id, day, completed_at, notes, started_at")
+        .eq("client_id", client_id)
+        .order("completed_at", desc=True)
+        .limit(40)
+        .execute()
+        .data
+        or []
+    )
+
+    today_workout = resolve_today_workout(program, current_week, sessions, today=today_d)
+    phase = today_workout.get("phase")
+    if phase is None and program:
+        weeks = program.get("weeks") or []
+        if weeks and current_week:
+            week = weeks[min(len(weeks), max(1, current_week)) - 1] or {}
+            phase = week.get("theme") or week.get("label")
+
+    nutrition = None
+    nutrition_error = None
+    try:
+        nutrition = coaching_nutrition_service.get_client_nutrition(
+            client_id, on_date=today_d.isoformat()
+        )
+    except Exception as exc:
+        nutrition_error = str(exc)
+
+    daily_targets = build_daily_targets(nutrition)
+    if nutrition_error and not daily_targets.get("available"):
+        daily_targets = {"available": False, "items": [], "reason": "error"}
+
+    checkin_status = None
+    latest_review = None
+    if resolved_coach_id:
+        try:
+            checkin_status = coaching_checkins.get_status(
+                profile_id, resolved_coach_id, today=today_d
+            )
+            latest_review = checkin_status.get("latest_review")
+        except Exception:
+            checkin_status = None
+            latest_review = None
+
+    plan_building = False
+    if plan_delivery:
+        status = plan_delivery.get("status")
+        plan_building = status in ("queued", "generating", "pending_review") and not (
+            program and plan_delivery.get("change_pending")
+        )
+
+    has_food_logs = bool(((nutrition or {}).get("today") or {}).get("logs"))
+    next_action = resolve_next_action(
+        today_workout=today_workout,
+        daily_targets=daily_targets,
+        checkin_status=checkin_status,
+        plan_building=plan_building,
+        has_food_logs=has_food_logs,
+    )
+
+    # Prefer reviewing coach feedback when a completed review is waiting.
+    if latest_review and latest_review.get("reviewed_at"):
+        next_action = {
+            "key": "view_weekly_review",
+            "label": "Your weekly review is ready",
+            "subtitle": "See coach feedback and what changed",
+        }
+
+    week_start_d = coaching_checkins.week_start(today_d)
+    weekly_progress = build_weekly_progress(
+        program=program,
+        current_week=current_week,
+        sessions=sessions,
+        nutrition_days=_nutrition_week_days(client_id, week_start_d),
+        weight_logs=_weight_logs(client_id),
+        checkin_status=checkin_status,
+    )
+
+    coach = coaching_client._coach_public(resolved_coach_id) if resolved_coach_id else None
+    latest_update = _latest_coach_update(resolved_coach_id) if resolved_coach_id else None
+
+    header = {
+        "coach": coach,
+        "program_name": (program or {}).get("name"),
+        "current_week": current_week,
+        "total_weeks": len((program or {}).get("weeks") or []) or None,
+        "phase": phase,
+        "primary_goal": _primary_goal(client_id),
+        "latest_coach_update": latest_update,
+        "plan_delivery_status": (plan_delivery or {}).get("status"),
+        "latest_review": latest_review,
+    }
+
+    return {
+        "linked": True,
+        "available": True,
+        "date": today_d.isoformat(),
+        "client_id": client_id,
+        "coach_id": resolved_coach_id or None,
+        "header": header,
+        "today_workout": today_workout,
+        "daily_targets": daily_targets,
+        "next_action": next_action,
+        "weekly_progress": weekly_progress,
+    }

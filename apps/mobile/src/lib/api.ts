@@ -1831,6 +1831,119 @@ export async function fetchCoachingClientMe(
   });
 }
 
+export type DailyDashboardTargetKey =
+  | "calories"
+  | "protein"
+  | "steps"
+  | "water"
+  | "cardio";
+
+export interface DailyDashboardTarget {
+  key: DailyDashboardTargetKey | string;
+  current: number;
+  target: number;
+  unit: string;
+  progress: number;
+  on_track: boolean;
+}
+
+export interface ClientDailyDashboard {
+  linked: boolean;
+  available: boolean;
+  reason?: string | null;
+  date?: string;
+  client_id?: string | null;
+  coach_id?: string | null;
+  header: {
+    coach?: {
+      id: string;
+      name?: string | null;
+      handle?: string | null;
+      brand_name?: string | null;
+      photo_url?: string | null;
+    } | null;
+    program_name?: string | null;
+    current_week?: number | null;
+    total_weeks?: number | null;
+    phase?: string | null;
+    primary_goal?: string | null;
+    latest_coach_update?: {
+      id?: string;
+      kind?: string;
+      preview?: string;
+      created_at?: string | null;
+    } | null;
+    latest_review?: {
+      id?: string;
+      coach_feedback?: string | null;
+      coach_adjustments?: Record<string, unknown> | null;
+      reviewed_at?: string | null;
+      review_state?: string | null;
+    } | null;
+    plan_delivery_status?: string | null;
+  } | null;
+  today_workout: {
+    state: "ready" | "completed" | "rest" | "unavailable" | "continue" | string;
+    reason?: string | null;
+    workout?: {
+      name?: string | null;
+      day?: number | null;
+      exercise_count?: number | null;
+      focus?: string | null;
+    } | null;
+    week_number?: number | null;
+    day?: number | null;
+    session_id?: string | null;
+    phase?: string | null;
+  } | null;
+  daily_targets: {
+    available: boolean;
+    items: DailyDashboardTarget[];
+    reason?: string | null;
+  };
+  next_action: {
+    key: string;
+    label: string;
+    subtitle?: string | null;
+  } | null;
+  weekly_progress: {
+    workouts?: {
+      available?: boolean;
+      planned?: number;
+      completed?: number;
+      adherence_pct?: number | null;
+      week_number?: number | null;
+    };
+    nutrition_adherence_pct?: number | null;
+    avg_steps?: number | null;
+    latest_weight_lbs?: number | null;
+    weight_trend?: {
+      direction?: "up" | "down" | "flat" | string;
+      delta_lbs?: number | null;
+    } | null;
+    checkin?: {
+      due?: boolean;
+      submitted?: boolean;
+      days_left?: number | null;
+      label?: string | null;
+    } | null;
+  } | null;
+}
+
+/** Hub daily coaching command center — composed from existing coaching sources. */
+export async function fetchClientDailyDashboard(
+  accessToken: string,
+  coachId?: string | null,
+): Promise<ClientDailyDashboard> {
+  const query = coachId?.trim()
+    ? `?coach_id=${encodeURIComponent(coachId.trim())}`
+    : "";
+  return request<ClientDailyDashboard>(`/coaching/client/daily-dashboard${query}`, {
+    method: "GET",
+    accessToken,
+  });
+}
+
 export async function claimCoaching(
   accessToken: string,
   code: string,
@@ -3440,12 +3553,29 @@ export async function reactivateCoachingSubscription(
 }
 
 export interface WeeklyCheckInQuestionnaire {
-  workout_completion?: string;
+  workouts_planned?: number;
+  workouts_completed?: number;
   adherence_workout_pct?: number;
+  avg_calories?: number;
+  avg_protein_g?: number;
+  avg_steps?: number;
+  latest_weight_lbs?: number;
+  weight_change_lbs?: number;
+  workout_completion?: string;
   pain_this_week?: string[];
   fatigue_level?: number;
+  stress_level?: number;
+  hunger_level?: number;
+  sleep_quality?: number;
   soreness_level?: number;
   energy_level?: number;
+  illness_this_week?: boolean;
+  digestion_notes?: string;
+  menstrual_cycle_effects?: string;
+  biggest_wins?: string;
+  biggest_struggles?: string;
+  want_to_improve?: string;
+  questions_for_coach?: string;
   schedule_changes?: string;
   exercise_feedback?: { exercise: string; feedback: string }[];
   next_week_focus?: string;
@@ -3454,6 +3584,21 @@ export interface WeeklyCheckInQuestionnaire {
 export interface WeeklyCheckInPhoto {
   url: string;
   angle?: "front" | "side" | "back" | null;
+}
+
+export interface WeeklyCheckInWeekPrefill {
+  week_start_date?: string;
+  workouts_planned?: number;
+  workouts_completed?: number;
+  adherence_workout_pct?: number | null;
+  avg_calories?: number | null;
+  avg_protein_g?: number | null;
+  avg_steps?: number | null;
+  latest_weight_lbs?: number | null;
+  weight_change_lbs?: number | null;
+  prior_checkin_weight_lbs?: number | null;
+  prior_photo_urls?: Array<string | WeeklyCheckInPhoto>;
+  show_menstrual_prompt?: boolean;
 }
 
 export interface WeeklyCheckInRecord {
@@ -3478,6 +3623,7 @@ export interface WeeklyCheckInStatus {
   next_opens_at: string;
   days_left: number;
   last_checkin: WeeklyCheckInRecord | null;
+  week_prefill?: WeeklyCheckInWeekPrefill | null;
 }
 
 export async function getWeeklyCheckInStatus(
@@ -3517,6 +3663,16 @@ export async function getWeeklyCheckInDetail(
   return request<WeeklyCheckInRecord>(
     `/coaching/client/checkins/${encodeURIComponent(checkinId)}`,
     { method: "GET", accessToken },
+  );
+}
+
+export async function markWeeklyCheckInReviewViewed(
+  accessToken: string,
+  checkinId: string,
+): Promise<WeeklyCheckInRecord> {
+  return request<WeeklyCheckInRecord>(
+    `/coaching/client/checkins/${encodeURIComponent(checkinId)}/viewed`,
+    { method: "POST", accessToken },
   );
 }
 

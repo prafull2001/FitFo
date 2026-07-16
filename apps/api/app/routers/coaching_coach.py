@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from app.services import (
     coaching_chat,
+    coaching_checkins,
     coaching_client,
     coaching_cohort,
     coaching_creator_brain,
@@ -2474,6 +2475,37 @@ def search_profiles(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Search failed: {exc}") from exc
+
+
+class CheckinReviewRequest(BaseModel):
+    coach_feedback: str = Field(..., min_length=1, max_length=8000)
+    coach_adjustments: Optional[Dict[str, Any]] = None
+
+
+@router.post("/checkins/{checkin_id}/review")
+def review_client_checkin(
+    checkin_id: str,
+    body: CheckinReviewRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Coach writes feedback, records adjustments, and sends the weekly review."""
+    try:
+        return coaching_checkins.coach_review_checkin(
+            str(coach["id"]),
+            checkin_id,
+            coach_feedback=body.coach_feedback,
+            coach_adjustments=body.coach_adjustments,
+        )
+    except LookupError:
+        raise HTTPException(status_code=404, detail="checkin_not_found")
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="not_your_client")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not save review: {exc}") from exc
 
 
 @router.patch("/clients/{client_id}")

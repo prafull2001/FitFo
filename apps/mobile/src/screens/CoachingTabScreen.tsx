@@ -288,6 +288,7 @@ export function CoachingTabScreen({
         onDownloadNutrition={() => void downloadNutritionPlan()}
         onRefresh={refreshAll}
         onOpenDiscover={() => onSectionChange("discover")}
+        onOpenNutrition={() => onSectionChange("nutrition")}
         onViewCoachProfile={hubCoachProfileHandler}
         userId={userId}
         userEmail={userEmail}

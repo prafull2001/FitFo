@@ -60,13 +60,6 @@ interface CheckInRecap {
 type ScreenMode = "hub" | "form" | "summary";
 type FormKind = "create" | "edit";
 
-const WORKOUT_COMPLETION_OPTIONS = [
-  { id: "completed_all", label: "Completed all planned sessions" },
-  { id: "missed_1", label: "Missed 1 session" },
-  { id: "missed_2_plus", label: "Missed 2+ sessions" },
-  { id: "skipped_most", label: "Skipped most of the week" },
-] as const;
-
 const BODY_PAIN_OPTIONS = [
   { id: "lower_back", label: "Lower back" },
   { id: "knee", label: "Knee" },
@@ -78,38 +71,60 @@ const BODY_PAIN_OPTIONS = [
 const PAIN_OTHER_ID = "other";
 const PAIN_OTHER_PREFIX = "other: ";
 
-// One question per page. Stage 1 (photos + weight) uses Continue buttons; stage 2
-// is typeform-style — single-choice pages auto-advance on tap, and the text /
-// multi-select pages get a compact Next pill (disabled until answered).
-// Every question is required. Header chevron = back.
+// Stage 1: photos + weight. Stage 2: objective recap (read-only) then subjective only.
 type StepId =
   | "photos"
   | "weight"
-  | "training"
-  | "pain"
-  | "fatigue"
-  | "soreness"
+  | "week_summary"
   | "energy"
-  | "schedule"
-  | "exercise"
-  | "focus"
-  | "notes";
+  | "stress"
+  | "hunger"
+  | "sleep"
+  | "soreness"
+  | "pain"
+  | "illness"
+  | "digestion"
+  | "menstrual"
+  | "wins"
+  | "struggles"
+  | "improve"
+  | "questions";
 
 const STAGE1_IDS: StepId[] = ["photos", "weight"];
-const STAGE2_IDS: StepId[] = [
-  "training",
-  "pain",
-  "fatigue",
-  "soreness",
+const STAGE2_BASE_IDS: StepId[] = [
+  "week_summary",
   "energy",
-  "schedule",
-  "exercise",
-  "focus",
-  "notes",
+  "stress",
+  "hunger",
+  "sleep",
+  "soreness",
+  "pain",
+  "illness",
+  "digestion",
+  "wins",
+  "struggles",
+  "improve",
+  "questions",
 ];
-const STEP_IDS: StepId[] = [...STAGE1_IDS, ...STAGE2_IDS];
-// Pages where tapping an answer both records it and moves on (no button).
-const AUTO_ADVANCE_IDS: StepId[] = ["training", "fatigue", "soreness", "energy"];
+
+function stage2Ids(showMenstrual: boolean): StepId[] {
+  if (!showMenstrual) return STAGE2_BASE_IDS;
+  const ids = [...STAGE2_BASE_IDS];
+  const digIdx = ids.indexOf("digestion");
+  ids.splice(digIdx + 1, 0, "menstrual");
+  return ids;
+}
+
+const AUTO_ADVANCE_IDS: StepId[] = [
+  "energy",
+  "stress",
+  "hunger",
+  "sleep",
+  "soreness",
+  "illness",
+];
+
+const OPTIONAL_IDS: StepId[] = ["digestion", "menstrual"];
 
 const STEP_META: Record<StepId, { title: string; subtitle?: string }> = {
   photos: {
@@ -120,46 +135,44 @@ const STEP_META: Record<StepId, { title: string; subtitle?: string }> = {
   weight: {
     title: "What's your current weight?",
   },
-  training: { title: "How did training go?" },
+  week_summary: {
+    title: "Your week at a glance",
+    subtitle: "FitFo calculated this from your logs. Confirm and continue.",
+  },
+  energy: { title: "How was your energy?", subtitle: "1 = low, 5 = high." },
+  stress: { title: "How was your stress?", subtitle: "1 = low, 5 = high." },
+  hunger: { title: "How was your hunger?", subtitle: "1 = low, 5 = high." },
+  sleep: { title: "How was your sleep quality?", subtitle: "1 = poor, 5 = great." },
+  soreness: { title: "How sore are you?", subtitle: "1 = low, 5 = high." },
   pain: {
-    title: "Any pain or discomfort?",
+    title: "Any pain or injury?",
     subtitle: "Pick no pain, or select all that apply.",
   },
-  fatigue: { title: "How's your fatigue?", subtitle: "1 = low, 5 = high." },
-  soreness: { title: "How sore are you?", subtitle: "1 = low, 5 = high." },
-  energy: { title: "How's your energy?", subtitle: "1 = low, 5 = high." },
-  schedule: {
-    title: "Any schedule changes?",
-    subtitle: "Travel, missed days, gym access — or say none.",
+  illness: { title: "Were you sick this week?" },
+  digestion: {
+    title: "Any digestion notes?",
+    subtitle: "Optional — bloating, constipation, or anything useful for your coach.",
   },
-  exercise: {
-    title: "Favorite workout",
-    subtitle: "Which workout did you enjoy most this week?",
+  menstrual: {
+    title: "Any menstrual-cycle effects?",
+    subtitle: "Optional — only share what you want your coach to know.",
   },
-  focus: {
-    title: "Focus for next week",
-    subtitle: "What should your coach prioritize?",
+  wins: {
+    title: "Biggest wins",
+    subtitle: "What went well this week?",
   },
-  notes: {
-    title: "Anything else for your coach?",
-    subtitle: "Notes, questions, or how the week went.",
+  struggles: {
+    title: "Biggest struggles",
+    subtitle: "What got in the way?",
+  },
+  improve: {
+    title: "What do you want to improve?",
+  },
+  questions: {
+    title: "Questions for your coach",
+    subtitle: "Optional notes are fine — ask anything you need.",
   },
 };
-
-const NOTE_SUGGESTIONS: { label: string; text: string }[] = [
-  {
-    label: "Great week",
-    text: "Felt strong and consistent this week — training and nutrition are clicking.",
-  },
-  {
-    label: "Need recovery",
-    text: "Feeling pretty run down this week and could use a lighter or deload block.",
-  },
-  {
-    label: "Have a question",
-    text: "I've got a question about my plan — ",
-  },
-];
 
 /** A single 1–5 rating scale that advances as soon as a value is tapped. */
 function RatingScale({
@@ -251,20 +264,29 @@ export function WeeklyCheckInScreen({
   const [photos, setPhotos] = useState<
     Partial<Record<ProgressPhotoAngle, AngledPickedPhoto | null>>
   >({});
-  const [workoutCompletion, setWorkoutCompletion] = useState("");
   const [painFlags, setPainFlags] = useState<string[]>([]);
   const [painOtherText, setPainOtherText] = useState("");
-  const [fatigueLevel, setFatigueLevel] = useState<number | null>(null);
-  const [sorenessLevel, setSorenessLevel] = useState<number | null>(null);
   const [energyLevel, setEnergyLevel] = useState<number | null>(null);
-  const [scheduleChanges, setScheduleChanges] = useState("");
-  const [exerciseFeedback, setExerciseFeedback] = useState("");
-  const [favoriteWorkout, setFavoriteWorkout] = useState<string | null>(null);
-  const [nextWeekFocus, setNextWeekFocus] = useState("");
+  const [stressLevel, setStressLevel] = useState<number | null>(null);
+  const [hungerLevel, setHungerLevel] = useState<number | null>(null);
+  const [sleepQuality, setSleepQuality] = useState<number | null>(null);
+  const [sorenessLevel, setSorenessLevel] = useState<number | null>(null);
+  const [illnessThisWeek, setIllnessThisWeek] = useState<boolean | null>(null);
+  const [digestionNotes, setDigestionNotes] = useState("");
+  const [menstrualEffects, setMenstrualEffects] = useState("");
+  const [biggestWins, setBiggestWins] = useState("");
+  const [biggestStruggles, setBiggestStruggles] = useState("");
+  const [wantToImprove, setWantToImprove] = useState("");
+  const [questionsForCoach, setQuestionsForCoach] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [stepIndex, setStepIndex] = useState(0);
   const [recap, setRecap] = useState<CheckInRecap | null>(null);
+
+  const weekPrefill = status?.week_prefill ?? null;
+  const showMenstrual = Boolean(weekPrefill?.show_menstrual_prompt);
+  const STAGE2_IDS = stage2Ids(showMenstrual);
+  const STEP_IDS: StepId[] = [...STAGE1_IDS, ...STAGE2_IDS];
 
   const refresh = useCallback(async () => {
     const [data, hist] = await Promise.all([
@@ -297,19 +319,26 @@ export function WeeklyCheckInScreen({
     intervalDays === 7 ? "Weekly Check-In" : `${checkInFrequencyLabel(intervalDays)} Check-In`;
 
   const resetForm = () => {
-    setWeight("");
+    const prefillWeight = weekPrefill?.latest_weight_lbs;
+    setWeight(
+      prefillWeight != null && Number.isFinite(prefillWeight) ? String(prefillWeight) : "",
+    );
     setNotes("");
     setPhotos({});
-    setWorkoutCompletion("");
     setPainFlags([]);
     setPainOtherText("");
-    setFatigueLevel(null);
-    setSorenessLevel(null);
     setEnergyLevel(null);
-    setScheduleChanges("");
-    setExerciseFeedback("");
-    setFavoriteWorkout(null);
-    setNextWeekFocus("");
+    setStressLevel(null);
+    setHungerLevel(null);
+    setSleepQuality(null);
+    setSorenessLevel(null);
+    setIllnessThisWeek(null);
+    setDigestionNotes("");
+    setMenstrualEffects("");
+    setBiggestWins("");
+    setBiggestStruggles("");
+    setWantToImprove("");
+    setQuestionsForCoach("");
     setEditingId(null);
     setError(null);
     setStepIndex(0);
@@ -323,18 +352,19 @@ export function WeeklyCheckInScreen({
       painParts.push(`${PAIN_OTHER_PREFIX}${painOtherText.trim()}`);
     }
     return {
-      workout_completion: workoutCompletion,
       pain_this_week: painParts,
-      fatigue_level: fatigueLevel ?? undefined,
-      soreness_level: sorenessLevel ?? undefined,
       energy_level: energyLevel ?? undefined,
-      schedule_changes: scheduleChanges.trim() || undefined,
-      exercise_feedback: favoriteWorkout
-        ? [{ exercise: favoriteWorkout, feedback: "Favorite workout" }]
-        : exerciseFeedback.trim()
-          ? [{ exercise: "General", feedback: exerciseFeedback.trim() }]
-          : undefined,
-      next_week_focus: nextWeekFocus.trim() || undefined,
+      stress_level: stressLevel ?? undefined,
+      hunger_level: hungerLevel ?? undefined,
+      sleep_quality: sleepQuality ?? undefined,
+      soreness_level: sorenessLevel ?? undefined,
+      illness_this_week: illnessThisWeek ?? undefined,
+      digestion_notes: digestionNotes.trim() || undefined,
+      menstrual_cycle_effects: menstrualEffects.trim() || undefined,
+      biggest_wins: biggestWins.trim() || undefined,
+      biggest_struggles: biggestStruggles.trim() || undefined,
+      want_to_improve: wantToImprove.trim() || undefined,
+      questions_for_coach: questionsForCoach.trim() || undefined,
     };
   };
 
@@ -374,33 +404,39 @@ export function WeeklyCheckInScreen({
     const parsed = Number(weight.trim());
     return weight.trim().length > 0 && Number.isFinite(parsed) && parsed > 0;
   })();
-  const notesValid = notes.trim().length > 0;
 
-  // Every step must be answered before advancing or submitting.
+  // Required steps must be answered; optional steps can always advance.
   const stepComplete = (id: StepId): boolean => {
+    if (OPTIONAL_IDS.includes(id)) return true;
     switch (id) {
       case "photos":
         return photosComplete;
       case "weight":
         return weightValid;
-      case "training":
-        return workoutCompletion.length > 0;
+      case "week_summary":
+        return true;
       case "pain":
         return painStepComplete;
-      case "fatigue":
-        return fatigueLevel != null;
-      case "soreness":
-        return sorenessLevel != null;
       case "energy":
         return energyLevel != null;
-      case "schedule":
-        return scheduleChanges.trim().length > 0;
-      case "exercise":
-        return Boolean(favoriteWorkout) || exerciseFeedback.trim().length > 0;
-      case "focus":
-        return nextWeekFocus.trim().length > 0;
-      case "notes":
-        return notesValid;
+      case "stress":
+        return stressLevel != null;
+      case "hunger":
+        return hungerLevel != null;
+      case "sleep":
+        return sleepQuality != null;
+      case "soreness":
+        return sorenessLevel != null;
+      case "illness":
+        return illnessThisWeek != null;
+      case "wins":
+        return biggestWins.trim().length > 0;
+      case "struggles":
+        return biggestStruggles.trim().length > 0;
+      case "improve":
+        return wantToImprove.trim().length > 0;
+      case "questions":
+        return true;
       default:
         return true;
     }
@@ -408,7 +444,7 @@ export function WeeklyCheckInScreen({
 
   const canSubmit = !submitting && STEP_IDS.every((id) => stepComplete(id));
 
-  const stepId = STEP_IDS[stepIndex];
+  const stepId = STEP_IDS[stepIndex] ?? "photos";
   const isLastStep = stepIndex === STEP_IDS.length - 1;
   const inStage1 = STAGE1_IDS.includes(stepId);
 
@@ -433,9 +469,11 @@ export function WeeklyCheckInScreen({
   };
 
   const pickRating = (n: number) => {
-    if (stepId === "fatigue") setFatigueLevel(n);
+    if (stepId === "energy") setEnergyLevel(n);
+    else if (stepId === "stress") setStressLevel(n);
+    else if (stepId === "hunger") setHungerLevel(n);
+    else if (stepId === "sleep") setSleepQuality(n);
     else if (stepId === "soreness") setSorenessLevel(n);
-    else if (stepId === "energy") setEnergyLevel(n);
     goNext();
   };
 
@@ -509,7 +547,7 @@ export function WeeklyCheckInScreen({
         weightNow: latestWeight(freshHistory) ?? parsedWeight,
         sinceStart: sinceStartDelta(freshHistory),
         weeksInCount: weeksIn(freshHistory) || 1,
-        nextWeekFocus: nextWeekFocus.trim(),
+        nextWeekFocus: wantToImprove.trim(),
       });
       setScreenMode("summary");
       resetForm();
@@ -581,24 +619,56 @@ export function WeeklyCheckInScreen({
             ) : null}
           </View>
         );
-      case "training":
+      case "week_summary": {
+        const planned = weekPrefill?.workouts_planned ?? 0;
+        const completed = weekPrefill?.workouts_completed ?? 0;
+        const adherence = weekPrefill?.adherence_workout_pct;
+        const delta = weekPrefill?.weight_change_lbs;
         return (
-          <View style={s.optionList}>
-            {WORKOUT_COMPLETION_OPTIONS.map((opt) => (
-              <SelectOption
-                key={opt.id}
-                label={opt.label}
-                selected={workoutCompletion === opt.id}
-                disabled={submitting}
-                themeMode={themeMode}
-                onPress={() => {
-                  setWorkoutCompletion(opt.id);
-                  goNext();
-                }}
-              />
-            ))}
+          <View style={s.summaryCard}>
+            <View style={s.summaryRow}>
+              <Text style={s.summaryLabel}>Workouts</Text>
+              <Text style={s.summaryValue}>
+                {completed}/{planned}
+                {adherence != null ? ` · ${adherence}%` : ""}
+              </Text>
+            </View>
+            <View style={s.summaryRow}>
+              <Text style={s.summaryLabel}>Avg calories</Text>
+              <Text style={s.summaryValue}>
+                {weekPrefill?.avg_calories != null ? Math.round(weekPrefill.avg_calories) : "—"}
+              </Text>
+            </View>
+            <View style={s.summaryRow}>
+              <Text style={s.summaryLabel}>Avg protein</Text>
+              <Text style={s.summaryValue}>
+                {weekPrefill?.avg_protein_g != null
+                  ? `${Math.round(weekPrefill.avg_protein_g)}g`
+                  : "—"}
+              </Text>
+            </View>
+            <View style={s.summaryRow}>
+              <Text style={s.summaryLabel}>Avg steps</Text>
+              <Text style={s.summaryValue}>
+                {weekPrefill?.avg_steps != null
+                  ? Math.round(weekPrefill.avg_steps).toLocaleString()
+                  : "—"}
+              </Text>
+            </View>
+            <View style={s.summaryRow}>
+              <Text style={s.summaryLabel}>Latest weight</Text>
+              <Text style={s.summaryValue}>
+                {weekPrefill?.latest_weight_lbs != null
+                  ? `${weekPrefill.latest_weight_lbs} lbs`
+                  : "—"}
+                {delta != null
+                  ? ` (${delta > 0 ? "+" : ""}${delta} vs last check-in)`
+                  : ""}
+              </Text>
+            </View>
           </View>
         );
+      }
       case "pain": {
         const noneSelected = painFlags.includes("none");
         const otherSelected = painFlags.includes(PAIN_OTHER_ID);
@@ -655,10 +725,37 @@ export function WeeklyCheckInScreen({
           </View>
         );
       }
-      case "fatigue":
+      case "energy":
         return (
           <RatingScale
-            value={fatigueLevel}
+            value={energyLevel}
+            onPick={pickRating}
+            themeMode={themeMode}
+            disabled={submitting}
+          />
+        );
+      case "stress":
+        return (
+          <RatingScale
+            value={stressLevel}
+            onPick={pickRating}
+            themeMode={themeMode}
+            disabled={submitting}
+          />
+        );
+      case "hunger":
+        return (
+          <RatingScale
+            value={hungerLevel}
+            onPick={pickRating}
+            themeMode={themeMode}
+            disabled={submitting}
+          />
+        );
+      case "sleep":
+        return (
+          <RatingScale
+            value={sleepQuality}
             onPick={pickRating}
             themeMode={themeMode}
             disabled={submitting}
@@ -673,142 +770,111 @@ export function WeeklyCheckInScreen({
             disabled={submitting}
           />
         );
-      case "energy":
-        return (
-          <RatingScale
-            value={energyLevel}
-            onPick={pickRating}
-            themeMode={themeMode}
-            disabled={submitting}
-          />
-        );
-      case "schedule":
-        return (
-          <View style={{ gap: 12 }}>
-            <View style={s.suggestRow}>
-              <Pressable
-                disabled={submitting}
-                onPress={() =>
-                  setScheduleChanges((prev) =>
-                    prev.trim() === "No schedule changes" ? "" : "No schedule changes",
-                  )
-                }
-                style={[
-                  s.suggestChip,
-                  scheduleChanges.trim() === "No schedule changes" ? s.suggestChipActive : null,
-                ]}
-              >
-                <Text
-                  style={[
-                    s.suggestChipText,
-                    scheduleChanges.trim() === "No schedule changes"
-                      ? s.suggestChipTextActive
-                      : null,
-                  ]}
-                >
-                  No changes
-                </Text>
-              </Pressable>
-            </View>
-            <TextInput
-              value={scheduleChanges}
-              onChangeText={setScheduleChanges}
-              placeholder="Travel, missed days, gym access changes…"
-              placeholderTextColor={theme.colors.textMuted}
-              style={s.input}
-              editable={!submitting}
-              autoFocus
-            />
-          </View>
-        );
-      case "exercise":
-        if (workouts.length === 0) {
-          return (
-            <TextInput
-              value={exerciseFeedback}
-              onChangeText={setExerciseFeedback}
-              placeholder="Lifts that felt great, awkward, or painful…"
-              placeholderTextColor={theme.colors.textMuted}
-              multiline
-              style={[s.input, s.notesInput]}
-              editable={!submitting}
-              autoFocus
-            />
-          );
-        }
+      case "illness":
         return (
           <View style={s.optionList}>
-            {workouts.map((workout) => {
-              const selected = favoriteWorkout === workout.name;
-              return (
-                <Pressable
-                  key={workout.name}
-                  disabled={submitting}
-                  onPress={() =>
-                    setFavoriteWorkout((prev) => (prev === workout.name ? null : workout.name))
-                  }
-                  style={[s.workoutCard, selected ? s.workoutCardActive : null]}
-                >
-                  <View style={s.workoutCardText}>
-                    <Text style={[s.workoutName, selected ? s.workoutNameActive : null]}>
-                      {workout.name}
-                    </Text>
-                    {workout.lifts.length ? (
-                      <Text numberOfLines={1} style={s.workoutLifts}>
-                        {workout.lifts.join(" · ")}
-                      </Text>
-                    ) : null}
-                  </View>
-                  <View style={[s.optionRadio, selected ? s.optionRadioActive : null]}>
-                    {selected ? <View style={s.optionRadioDot} /> : null}
-                  </View>
-                </Pressable>
-              );
-            })}
+            <SelectOption
+              label="No"
+              selected={illnessThisWeek === false}
+              disabled={submitting}
+              themeMode={themeMode}
+              onPress={() => {
+                setIllnessThisWeek(false);
+                goNext();
+              }}
+            />
+            <SelectOption
+              label="Yes"
+              selected={illnessThisWeek === true}
+              disabled={submitting}
+              themeMode={themeMode}
+              onPress={() => {
+                setIllnessThisWeek(true);
+                goNext();
+              }}
+            />
           </View>
         );
-      case "focus":
+      case "digestion":
         return (
           <TextInput
-            value={nextWeekFocus}
-            onChangeText={setNextWeekFocus}
-            placeholder="What should we prioritize next week?"
+            value={digestionNotes}
+            onChangeText={setDigestionNotes}
+            placeholder="Optional notes…"
             placeholderTextColor={theme.colors.textMuted}
-            style={s.input}
+            multiline
+            style={[s.input, s.notesInput]}
             editable={!submitting}
             autoFocus
           />
         );
-      case "notes":
+      case "menstrual":
         return (
-          <View style={{ gap: 12 }}>
-            <View style={s.suggestRow}>
-              {NOTE_SUGGESTIONS.map((sugg) => {
-                const active = notes.trim() === sugg.text;
-                return (
-                  <Pressable
-                    key={sugg.label}
-                    disabled={submitting}
-                    onPress={() => setNotes(active ? "" : sugg.text)}
-                    style={[s.suggestChip, active ? s.suggestChipActive : null]}
-                  >
-                    <Text style={[s.suggestChipText, active ? s.suggestChipTextActive : null]}>
-                      {sugg.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            <TextInput
-              value={notes}
-              onChangeText={setNotes}
-              placeholder="How did the week go? Anything for your coach?"
-              placeholderTextColor={theme.colors.textMuted}
-              multiline
-              style={[s.input, s.notesInput]}
-              editable={!submitting}
-            />
-          </View>
+          <TextInput
+            value={menstrualEffects}
+            onChangeText={setMenstrualEffects}
+            placeholder="Optional — cycle timing, symptoms, energy impact…"
+            placeholderTextColor={theme.colors.textMuted}
+            multiline
+            style={[s.input, s.notesInput]}
+            editable={!submitting}
+            autoFocus
+          />
+        );
+      case "wins":
+        return (
+          <TextInput
+            value={biggestWins}
+            onChangeText={setBiggestWins}
+            placeholder="Consistency, PRs, better sleep…"
+            placeholderTextColor={theme.colors.textMuted}
+            multiline
+            style={[s.input, s.notesInput]}
+            editable={!submitting}
+            autoFocus
+          />
+        );
+      case "struggles":
+        return (
+          <TextInput
+            value={biggestStruggles}
+            onChangeText={setBiggestStruggles}
+            placeholder="Travel, stress, missed sessions…"
+            placeholderTextColor={theme.colors.textMuted}
+            multiline
+            style={[s.input, s.notesInput]}
+            editable={!submitting}
+            autoFocus
+          />
+        );
+      case "improve":
+        return (
+          <TextInput
+            value={wantToImprove}
+            onChangeText={setWantToImprove}
+            placeholder="What should we focus on next?"
+            placeholderTextColor={theme.colors.textMuted}
+            multiline
+            style={[s.input, s.notesInput]}
+            editable={!submitting}
+            autoFocus
+          />
+        );
+      case "questions":
+        return (
+          <TextInput
+            value={questionsForCoach}
+            onChangeText={(text) => {
+              setQuestionsForCoach(text);
+              setNotes(text);
+            }}
+            placeholder="Ask your coach anything (optional)…"
+            placeholderTextColor={theme.colors.textMuted}
+            multiline
+            style={[s.input, s.notesInput]}
+            editable={!submitting}
+            autoFocus
+          />
         );
       default:
         return null;
@@ -855,17 +921,20 @@ export function WeeklyCheckInScreen({
     if (AUTO_ADVANCE_IDS.includes(stepId)) {
       return null;
     }
-    // Text / multi-select pages: Next only when answered.
+    // Week summary + optional text pages: Continue / Skip / Next.
+    const optional = OPTIONAL_IDS.includes(stepId);
     const enabled = stepComplete(stepId);
+    const label =
+      stepId === "week_summary" ? "Continue" : optional ? "Skip" : "Next";
     return (
       <View style={[s.pillFooter, { paddingBottom: 16 + bottomInset }]}>
         <Pressable
-          disabled={!enabled}
+          disabled={!enabled && !optional}
           onPress={goNext}
-          style={[s.nextPill, !enabled ? s.nextPillDisabled : null]}
+          style={[s.nextPill, !enabled && !optional ? s.nextPillDisabled : null]}
           accessibilityRole="button"
         >
-          <Text style={s.nextPillText}>Next</Text>
+          <Text style={s.nextPillText}>{label}</Text>
           <Ionicons
             name="arrow-forward"
             size={16}
@@ -1430,6 +1499,33 @@ function createStyles(mode: ThemeMode) {
     },
     suggestChipTextActive: { color: c.primary, fontFamily: F.semiBold },
     optionList: { gap: 8 },
+    summaryCard: {
+      gap: 12,
+      padding: 14,
+      borderRadius: 14,
+      backgroundColor: c.surfaceMuted,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: c.borderSoft,
+    },
+    summaryRow: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "flex-start",
+      gap: 12,
+    },
+    summaryLabel: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      color: c.textMuted,
+      flexShrink: 0,
+    },
+    summaryValue: {
+      fontFamily: F.bold,
+      fontSize: 13,
+      color: c.textPrimary,
+      flex: 1,
+      textAlign: "right",
+    },
     workoutCard: {
       flexDirection: "row",
       alignItems: "center",
