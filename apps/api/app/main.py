@@ -28,6 +28,7 @@ from app.routers import (
     coaching_client,
     coaching_client_chat,
     coaching_coach,
+    coaching_migrations,
     coaching_live,
     coaching_public,
     coaching_referral,
@@ -150,6 +151,7 @@ app.include_router(coaching_public.router)
 app.include_router(coaching_billing.router)
 app.include_router(coaching_referral.router)
 app.include_router(coaching_coach.router)
+app.include_router(coaching_migrations.router)
 app.include_router(coaching_chat.router)
 app.include_router(coaching_admin.router)
 app.include_router(coaching_client.router)

@@ -85,6 +85,23 @@ def get_client_by_profile(
     return active[0]
 
 
+def get_client_by_id(client_id: str) -> Optional[Dict[str, Any]]:
+    """Look up a roster row by primary key (any coach, any status)."""
+    cid = str(client_id or "").strip()
+    if not cid:
+        return None
+    res = (
+        get_coaching_supabase()
+        .table("coaching_clients")
+        .select(CLIENT_COLS)
+        .eq("id", cid)
+        .limit(1)
+        .execute()
+    )
+    rows = res.data or []
+    return rows[0] if rows else None
+
+
 def get_client_by_coach_email(
     coach_id: str, email: str
 ) -> Optional[Dict[str, Any]]:
@@ -1492,11 +1509,28 @@ def attach_entitlement_to_profile(
             or f"{profile_id}@app.fitfo"
         )
         normalized_email = str(email).strip().lower()
-        ghost = (
-            get_client_by_coach_email(str(coach_id), normalized_email)
-            if coach_id
-            else None
-        )
+        # Entitlements minted for a specific roster row (spreadsheet migration
+        # invites) adopt that exact ghost even when the member signs up with a
+        # different email than the coach had on file.
+        ghost = None
+        ent_client_id = entitlement.get("client_id")
+        if ent_client_id:
+            candidate = get_client_by_id(str(ent_client_id))
+            if (
+                candidate
+                and str(candidate.get("coach_id") or "") == str(coach_id or "")
+                and not candidate.get("profile_id")
+            ):
+                ghost = candidate
+                normalized_email = str(
+                    candidate.get("email") or normalized_email
+                ).strip().lower()
+        if ghost is None:
+            ghost = (
+                get_client_by_coach_email(str(coach_id), normalized_email)
+                if coach_id
+                else None
+            )
         if ghost:
             existing_profile = ghost.get("profile_id")
             if (

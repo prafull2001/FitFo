@@ -39,6 +39,7 @@ import {
 
 import { CoachingClientPreview, buildCoachSettingsPreviewInput, type SalesPagePreviewDraft } from "./CoachingClientPreview";
 import { AddClientModal } from "./AddClientModal";
+import { ImportClientsWizard } from "./ImportClientsWizard";
 import { CoachCommunityDuoPanel, type DuoPanelCoach } from "./CoachCommunityDuoPanel";
 import { CoachLoginScreen } from "./CoachLoginScreen";
 import { PersonalWelcomeCard } from "./PersonalWelcomeCard";
@@ -227,6 +228,7 @@ export function CoachDashboard() {
   }, [creatorBrainCoachId, overview?.stats?.creator_brain_enabled, overview?.stats?.launch]);
   const [justOnboarded, setJustOnboarded] = useState(false);
   const [showAddClient, setShowAddClient] = useState(false);
+  const [showImportClients, setShowImportClients] = useState(false);
   const [programClientId, setProgramClientId] = useState<string | null>(null);
   const [programReviewClientId, setProgramReviewClientId] = useState<string | null>(null);
   const [messageClientId, setMessageClientId] = useState<string | null>(null);
@@ -865,6 +867,13 @@ export function CoachDashboard() {
                 </div>
                 <button
                   type="button"
+                  onClick={() => setShowImportClients(true)}
+                  className="hidden rounded-xl border border-border-soft bg-surface px-3.5 py-2 text-sm font-semibold text-text-primary transition hover:border-primary/40 sm:inline-flex"
+                >
+                  Import
+                </button>
+                <button
+                  type="button"
                   onClick={() => setShowAddClient(true)}
                   className="hidden rounded-xl bg-primary px-3.5 py-2 text-sm font-semibold text-black transition hover:bg-primary-bright sm:inline-flex"
                 >
@@ -1043,7 +1052,14 @@ export function CoachDashboard() {
                   clients={rosterForPrograms}
                   onSent={() => void load("refresh")}
                 />
-                <div className="flex justify-end sm:hidden">
+                <div className="flex justify-end gap-2 sm:hidden">
+                  <button
+                    type="button"
+                    onClick={() => setShowImportClients(true)}
+                    className="rounded-xl border border-border-soft bg-surface px-4 py-2.5 text-sm font-semibold text-text-primary"
+                  >
+                    Import
+                  </button>
                   <button
                     type="button"
                     onClick={() => setShowAddClient(true)}
@@ -1125,6 +1141,13 @@ export function CoachDashboard() {
           existingProfileIds={linkedProfileIds}
           onClose={() => setShowAddClient(false)}
           onAdded={() => void load()}
+        />
+      ) : null}
+
+      {showImportClients ? (
+        <ImportClientsWizard
+          onClose={() => setShowImportClients(false)}
+          onImported={() => void load()}
         />
       ) : null}
 

@@ -947,6 +947,93 @@ def send_account_ready_email(
         return False
 
 
+def send_migration_invite_email(
+    *,
+    to_email: str,
+    client_name: Optional[str],
+    coach_name: str,
+    access_code: str,
+) -> bool:
+    """Invite an imported (spreadsheet-migrated) client to claim their profile.
+
+    Sent from the coach roster migration wizard. The client downloads the app
+    and enters the access code; redeeming adopts their pre-built roster profile
+    (goals, notes, history the coach imported). Returns True only when Resend
+    accepted the email. Never raises.
+    """
+    recipient = (to_email or "").strip().lower()
+    code = (access_code or "").strip()
+    if not recipient or not code:
+        return False
+    if not email_send.email_configured():
+        _LOG.info("migration invite email skipped: RESEND_API_KEY not configured")
+        return False
+
+    coach = _html.escape((coach_name or "Your coach").strip() or "Your coach")
+    first = (client_name or "").strip().split(" ")[0] if client_name else ""
+    greeting = f"Hey {_html.escape(first)}," if first else "Hey,"
+
+    code_block = f"""
+        <div style="margin-top:20px;">
+          <p style="margin:0 0 8px 0;font-size:13px;color:{_BRAND_TEXT_MUTED};">Your access code</p>
+          <div style="font-family:'SF Mono',Menlo,Consolas,monospace;font-size:28px;
+                      font-weight:700;letter-spacing:4px;color:{_BRAND_TEXT};background:{_BRAND_BG};
+                      border:1px solid {_BRAND_CARD_BORDER};border-radius:12px;padding:16px;text-align:center;">{_html.escape(code)}</div>
+        </div>"""
+
+    steps_block = f"""
+        <div style="margin-top:20px;">
+          <p style="margin:0 0 10px 0;font-size:12px;font-weight:700;letter-spacing:0.12em;
+                    text-transform:uppercase;color:{_BRAND_ORANGE_BRIGHT};">Get started</p>
+          <ol style="margin:0;padding-left:20px;font-size:15px;line-height:1.7;color:{_BRAND_TEXT_SECONDARY};">
+            <li>Download the <strong style="color:{_BRAND_TEXT};">FitFo</strong> app from the App Store.</li>
+            <li>Create your account with <strong style="color:{_BRAND_TEXT};">this email</strong> (or any sign-in you prefer).</li>
+            <li>Enter your access code to unlock coaching with {coach}.</li>
+          </ol>
+        </div>"""
+
+    html = _fitfo_email_shell(
+        eyebrow="Coaching invite",
+        title=f"{coach} has moved your coaching to FitFo",
+        body_html=(
+            _fitfo_body_paragraph(
+                f"{greeting} {coach} now runs coaching through the FitFo app — workouts, "
+                "check-ins, nutrition, and messages in one place. Your profile is already "
+                "set up and waiting for you."
+            )
+            + code_block
+            + steps_block
+        ),
+        cta_href=_BRAND_APP_URL,
+        cta_label="Get the FitFo app",
+        footer=f"FitFo | Coaching with {coach_name or 'your coach'}",
+    )
+
+    plain_lines = [
+        f"{greeting.rstrip(',')} — {coach_name or 'your coach'} has moved coaching to the FitFo app.",
+        f"Your access code: {code}",
+        "Get started:",
+        "1. Download the FitFo app from the App Store.",
+        "2. Create your account with this email (or any sign-in you prefer).",
+        f"3. Enter your access code to unlock coaching with {coach_name or 'your coach'}.",
+        "Questions? Reply to this email or write support@fitfo.app.",
+    ]
+
+    try:
+        email_send.send_email(
+            to=recipient,
+            subject=f"{coach_name or 'Your coach'} moved your coaching to FitFo — access code inside",
+            html=html,
+            text="\n\n".join(plain_lines),
+            reply_to="support@fitfo.app",
+        )
+        _LOG.info("migration invite email sent to %s", recipient)
+        return True
+    except Exception as exc:  # noqa: BLE001 — one bad address must not stop the batch
+        _LOG.warning("migration invite email failed (%s): %s", recipient, exc)
+        return False
+
+
 def send_2on1_presale_confirmation(
     *,
     buyer_email: Optional[str],
