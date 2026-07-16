@@ -66,7 +66,11 @@ export function DashboardTopBar({
                 className="w-[140px] bg-transparent text-[13px] text-[#f5f5f4] outline-none placeholder:text-[#71717a] sm:w-[190px]"
               />
             </div>
-            <button type="button" onClick={onAddClient} className={dash.btnAccent}>
+            <button
+              type="button"
+              onClick={onAddClient}
+              className={`${dash.btnAccent} hidden sm:inline-flex`}
+            >
               Add client
             </button>
           </>
