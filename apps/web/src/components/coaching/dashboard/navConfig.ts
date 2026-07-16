@@ -1,13 +1,13 @@
 import type { LucideIcon } from "lucide-react";
 import {
   Brain,
+  ClipboardList,
   Inbox,
   LineChart,
   Sun,
   Users,
   Video,
   UserRound,
-  Sparkles,
 } from "lucide-react";
 import type { DashboardView } from "./viewKeys";
 
@@ -49,7 +49,7 @@ export function buildNavSections(opts: {
     {
       key: "plans",
       label: "Plans",
-      icon: Sparkles,
+      icon: ClipboardList,
       count: opts.plansNeedingReview,
       badgeTone: "accent",
     },
