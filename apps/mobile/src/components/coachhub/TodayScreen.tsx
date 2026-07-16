@@ -6,21 +6,18 @@ import { LinearGradient } from "expo-linear-gradient";
 import Svg, { Circle } from "react-native-svg";
 
 import { Text } from "../LocalizedText";
-import { ProfileAvatarCircle } from "../ProfileAvatarCircle";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import { useTabBarScrollPadding } from "../../lib/tabBarLayout";
-import { resolvePublicAvatarUrl } from "../../lib/avatarUrl";
-import type { ClientDailyDashboard, DailyDashboardTarget } from "../../lib/api";
+import type {
+  ClientDailyDashboard,
+  CoachingHubCoach,
+  DailyDashboardTarget,
+} from "../../lib/api";
 import { fetchClientDailyDashboard } from "../../lib/api";
 import type { CoachingProgram } from "../../types";
 import { resolveCoachingWorkoutToStart } from "../../lib/coachingProgramPlan";
-
-interface CoachAvatar {
-  id: string;
-  name: string | null;
-  avatarUrl: string | null;
-}
+import { HubCoachHeader } from "./HubCoachHeader";
 
 interface TodayScreenProps {
   themeMode: ThemeMode;
@@ -29,7 +26,8 @@ interface TodayScreenProps {
   /** Refresh the dashboard when the tab becomes visible. */
   active: boolean;
   greetingName?: string | null;
-  coachAvatars: CoachAvatar[];
+  hubCoach?: CoachingHubCoach | null;
+  hubCommunityName?: string | null;
   program: CoachingProgram | null;
   currentWeek: number | null;
   clientId: string | null;
@@ -40,7 +38,7 @@ interface TodayScreenProps {
     clientId: string;
   }) => void;
   onOpenPlan: () => void;
-  /** Check-in card + coach avatars route into the Coach tab. */
+  /** Check-in card + coach header route into the Coach tab. */
   onOpenCoach: () => void;
   onBackToWorkouts?: () => void;
 }
@@ -100,7 +98,8 @@ export function TodayScreen({
   coachId,
   active,
   greetingName,
-  coachAvatars,
+  hubCoach = null,
+  hubCommunityName = null,
   program,
   currentWeek,
   clientId,
@@ -213,7 +212,20 @@ export function TodayScreen({
       contentContainerStyle={[s.content, { paddingBottom: tabBarScrollPad }]}
       showsVerticalScrollIndicator={false}
     >
-      {/* Greeting + coaches */}
+      {onBackToWorkouts ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back to Workouts"
+          onPress={onBackToWorkouts}
+          hitSlop={6}
+          style={({ pressed }) => [s.backToWorkouts, pressed ? s.pressed : null]}
+        >
+          <Ionicons name="chevron-back" size={16} color={theme.colors.primary} />
+          <Text style={s.backToWorkoutsText}>Workouts</Text>
+        </Pressable>
+      ) : null}
+
+      {/* Greeting */}
       <View style={s.greetingRow}>
         <View style={s.greetingCopy}>
           <Text style={s.greeting} numberOfLines={1}>
@@ -223,44 +235,18 @@ export function TodayScreen({
             <Text style={s.greetingSub} numberOfLines={1}>
               {subtitle}
             </Text>
-          ) : onBackToWorkouts ? null : null}
+          ) : null}
         </View>
-        {coachAvatars.length ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Your coaches"
-            onPress={onOpenCoach}
-            hitSlop={8}
-            style={s.avatarCluster}
-          >
-            {coachAvatars.slice(0, 2).map((coach, index) => (
-              <View
-                key={coach.id}
-                style={[s.avatarWrap, index > 0 ? s.avatarOverlap : null]}
-              >
-                <ProfileAvatarCircle
-                  diameter={36}
-                  fallbackInitials={(coach.name ?? "C").slice(0, 1).toUpperCase()}
-                  initialsBackgroundColor={theme.colors.surfaceStrong}
-                  initialsColor={theme.colors.textPrimary}
-                  uri={resolvePublicAvatarUrl(coach.avatarUrl)}
-                />
-              </View>
-            ))}
-          </Pressable>
-        ) : null}
       </View>
 
-      {onBackToWorkouts ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={onBackToWorkouts}
-          hitSlop={6}
-          style={({ pressed }) => [s.backToWorkouts, pressed ? s.pressed : null]}
-        >
-          <Ionicons name="chevron-back" size={13} color={theme.colors.textMuted} />
-          <Text style={s.backToWorkoutsText}>Workouts</Text>
-        </Pressable>
+      {hubCoach ? (
+        <HubCoachHeader
+          coach={hubCoach}
+          themeMode={themeMode}
+          communityName={hubCommunityName}
+          onPress={onOpenCoach}
+          onMessagePress={onOpenCoach}
+        />
       ) : null}
 
       {/* HERO — do this now */}
@@ -560,24 +546,23 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       color: c.textMuted,
       marginTop: 2,
     },
-    avatarCluster: { flexDirection: "row", alignItems: "center" },
-    avatarWrap: {
-      borderRadius: 999,
-      borderWidth: 2,
-      borderColor: c.background,
-    },
-    avatarOverlap: { marginLeft: -14 },
     backToWorkouts: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 2,
+      gap: 4,
       alignSelf: "flex-start",
-      marginTop: -4,
+      paddingVertical: 8,
+      paddingHorizontal: 12,
+      borderRadius: 12,
+      borderWidth: 1.5,
+      borderColor: c.primary,
+      backgroundColor: `${c.primary}1F`,
     },
     backToWorkoutsText: {
       fontFamily: F.bold,
-      fontSize: 12,
-      color: c.textMuted,
+      fontSize: 14,
+      color: c.primary,
+      letterSpacing: -0.2,
     },
     // Hero
     hero: {

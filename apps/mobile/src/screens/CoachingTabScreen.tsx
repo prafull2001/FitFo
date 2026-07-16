@@ -241,21 +241,8 @@ export function CoachingTabScreen({
 
   const primaryCoachId =
     hubEntitlements[0]?.coach?.id ?? me.coach?.id ?? null;
-  const coachAvatars = hubEntitlements.length
-    ? hubEntitlements.map((ent) => ({
-        id: ent.coach.id,
-        name: ent.coach.name,
-        avatarUrl: ent.coach.avatarUrl,
-      }))
-    : me.coach
-      ? [
-          {
-            id: me.coach.id,
-            name: me.coach.name ?? null,
-            avatarUrl: me.coach.photo_url ?? null,
-          },
-        ]
-      : [];
+  const hubCoach = hubEntitlements[0]?.coach ?? null;
+  const hubCommunityName = hub?.communities?.[0]?.name ?? null;
   const greetingFirstName = userDisplayName?.trim()
     ? userDisplayName.trim().split(/\s+/)[0]
     : null;
@@ -268,7 +255,8 @@ export function CoachingTabScreen({
         coachId={primaryCoachId}
         active={tabActive && section === "today"}
         greetingName={greetingFirstName}
-        coachAvatars={coachAvatars}
+        hubCoach={hubCoach}
+        hubCommunityName={hubCommunityName}
         program={me.program ?? null}
         currentWeek={me.current_week ?? null}
         clientId={me.client?.id ?? null}

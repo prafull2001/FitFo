@@ -19,7 +19,11 @@ import type {
   CoachingProgramWorkout,
 } from "../../types";
 import { CoachingPageHeader } from "../coaching/CoachingPageHeader";
-import { COACHING_PAGE, createCoachingPageStyles } from "../coaching/coachingTabStyles";
+import {
+  COACHING_PAGE,
+  coachingCardBorder,
+  createCoachingPageStyles,
+} from "../coaching/coachingTabStyles";
 import { CoachingIntakeCard } from "../coaching/CoachingIntakeCard";
 import { CoachPlanWaitingGate } from "../coaching/CoachPlanWaitingGate";
 import { PresaleLaunchCountdown } from "../coaching/PresaleLaunchCountdown";
@@ -81,6 +85,8 @@ export function HubPlanScreen({
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
   const c = theme.colors;
+  const onPrimary = themeMode === "dark" ? "#1a1208" : "#ffffff";
+  const primaryTint = themeMode === "dark" ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.10)";
   const tabBarScrollPad = useTabBarScrollPadding();
 
   const weeks = program?.weeks ?? [];
@@ -128,6 +134,41 @@ export function HubPlanScreen({
     planDelivery,
   });
 
+  // Per-day view model: assign A/B/C badges to training days, flag rest days,
+  // and mark the next-incomplete workout as the active ("Up next") session.
+  const dayModels = (() => {
+    let letter = 0;
+    return (thisWeek?.workouts ?? []).map((workout, di) => {
+      const dayNumber = workout.day ?? di + 1;
+      const sessionKey = sessionKeyForCoachingWorkout(weekNumber, dayNumber);
+      const exCount = workout.exercises?.length ?? 0;
+      const isRest = exCount === 0;
+      return {
+        workout,
+        di,
+        dayNumber,
+        sessionKey,
+        exCount,
+        isRest,
+        isDone: done[di] || completedKeys.has(sessionKey),
+        badge: isRest ? "" : String.fromCharCode(65 + letter++),
+      };
+    });
+  })();
+  const trainingDays = dayModels.filter((d) => !d.isRest);
+  const doneCount = trainingDays.filter((d) => d.isDone).length;
+  const activeDay = dayModels.find((d) => !d.isRest && !d.isDone);
+  const activeIdx = activeDay ? activeDay.di : null;
+
+  // Accordion: default-open the active day until the user taps a card.
+  const [openDay, setOpenDay] = useState<number | null | undefined>(undefined);
+  const resolvedOpenDay = openDay === undefined ? activeIdx : openDay;
+  const toggleDay = (di: number) =>
+    setOpenDay((cur) => {
+      const base = cur === undefined ? activeIdx : cur;
+      return base === di ? null : di;
+    });
+
   const scheduleWeek = async () => {
     if (!onScheduleWeek || schedulingWeek) return;
     setSchedulingWeek(true);
@@ -153,6 +194,8 @@ export function HubPlanScreen({
     }
   };
 
+  const showPlan = Boolean(thisWeek) && !weekLocked && !waitingForCoach && !presalePreview;
+
   return (
     <View style={s.container}>
       {embedded ? (
@@ -161,7 +204,17 @@ export function HubPlanScreen({
             eyebrow="Your coaching"
             title="Training plan"
             themeMode={themeMode}
+            style={{ flex: 1, marginBottom: 0 }}
           />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Refresh plan"
+            onPress={onRefresh}
+            style={s.refreshBox}
+            hitSlop={8}
+          >
+            <Ionicons name="refresh" size={18} color={c.primary} />
+          </Pressable>
         </View>
       ) : (
         <View style={s.header}>
@@ -207,97 +260,132 @@ export function HubPlanScreen({
           />
         ) : null}
 
-        {thisWeek && !weekLocked && !waitingForCoach && !presalePreview ? (
-          <View style={s.section}>
-            <View style={s.sectionHead}>
-              <Text style={s.eyebrow}>
-                Week {weekNumber} of {totalWeeks}
-              </Text>
-              <View style={s.sectionTitleRow}>
-                <Text style={[s.sectionTitle, { flex: 1 }]}>
-                  {thisWeek.label || program?.name || "This week"}
+        {/* Update-your-plan entry — sits above the week, per the redesign. */}
+        {onSubmitIntake && onLoadIntake ? (
+          <View style={s.intakeSection}>
+            {changePending && !waitingForCoach && !presalePreview ? (
+              <View style={s.pendingNote}>
+                <Ionicons name="time-outline" size={16} color={c.primary} />
+                <Text style={s.pendingText}>Update in progress</Text>
+              </View>
+            ) : null}
+            <CoachingIntakeCard
+              clientId={clientId}
+              coachName={coachName}
+              completed
+              onSubmit={onSubmitIntake}
+              onLoadIntake={onLoadIntake}
+              onCompleted={onRefresh}
+              variant="plan-update"
+              themeMode={themeMode}
+            />
+          </View>
+        ) : null}
+
+        {showPlan && thisWeek ? (
+          <View style={s.planWrap}>
+            {/* Week progress */}
+            <View style={s.weekBlock}>
+              <View style={s.weekHeadRow}>
+                <Text style={s.weekLabel}>
+                  Week {weekNumber} of {totalWeeks}
                 </Text>
                 {onScheduleWeek ? (
                   <Pressable
                     accessibilityRole="button"
                     disabled={schedulingWeek}
                     onPress={() => void scheduleWeek()}
-                    style={s.scheduleWeekBtn}
+                    hitSlop={8}
                   >
                     {schedulingWeek ? (
                       <ActivityIndicator color={c.primary} size="small" />
                     ) : (
-                      <Text style={s.scheduleWeekText}>Schedule week</Text>
+                      <Text style={s.scheduleWeekText}>Schedule week ›</Text>
                     )}
                   </Pressable>
                 ) : null}
               </View>
+              <View style={s.tickRow}>
+                {Array.from({ length: totalWeeks }).map((_, i) => (
+                  <View
+                    key={i}
+                    style={[s.tick, { backgroundColor: i < weekNumber ? c.primary : c.track }]}
+                  />
+                ))}
+              </View>
             </View>
+
+            {/* Days header */}
+            <View style={s.daysHeadRow}>
+              <Text style={s.daysHeadLabel}>
+                This week · {trainingDays.length} {trainingDays.length === 1 ? "day" : "days"}
+              </Text>
+              <Text style={s.daysHeadDone}>
+                {doneCount} of {trainingDays.length} done
+              </Text>
+            </View>
+
+            {/* Day accordion */}
             <View style={s.dayList}>
-              {thisWeek.workouts.map((workout, di) => {
-                const dayNumber = workout.day ?? di + 1;
-                const sessionKey = sessionKeyForCoachingWorkout(weekNumber, dayNumber);
-                const isDone = done[di] || completedKeys.has(sessionKey);
-                const isRest = (workout.exercises?.length ?? 0) === 0;
-                const canStart = Boolean(onStartWorkout && program && clientId && !isRest);
+              {dayModels.map((d) => {
+                const expanded = !d.isRest && resolvedOpenDay === d.di;
+                const isActive = d.di === activeIdx;
+                const minutes = 20 + d.exCount * 6;
+                const canStart = Boolean(onStartWorkout && program && clientId);
+                const badgeStyle = d.isDone
+                  ? { backgroundColor: c.successSoft }
+                  : isActive
+                    ? { backgroundColor: c.primary }
+                    : { backgroundColor: primaryTint };
                 return (
-                  <View key={di} style={s.dayCard}>
-                    <View style={s.dayHead}>
-                      <Text style={s.dayName} numberOfLines={1}>
-                        {workout.name}
-                      </Text>
-                      {isRest ? (
-                        <Text style={s.restTag}>Rest</Text>
-                      ) : isDone ? (
-                        sessionIdByKey.has(sessionKey) && onViewWorkoutLogs ? (
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel="View and edit logged sets"
-                            onPress={() =>
-                              onViewWorkoutLogs(sessionIdByKey.get(sessionKey)!)
-                            }
-                          >
-                            <Text style={s.doneTag}>Done ✓ · Edit</Text>
-                          </Pressable>
+                  <View
+                    key={d.di}
+                    style={[s.dayCard, isActive ? s.dayCardActive : null]}
+                  >
+                    <Pressable
+                      accessibilityRole={d.isRest ? undefined : "button"}
+                      disabled={d.isRest}
+                      onPress={() => toggleDay(d.di)}
+                      style={s.dayHead}
+                    >
+                      <View style={[s.badge, badgeStyle]}>
+                        {d.isDone ? (
+                          <Ionicons name="checkmark" size={22} color={c.success} />
+                        ) : d.isRest ? (
+                          <Ionicons name="moon" size={18} color={c.textMuted} />
                         ) : (
-                          <Text style={s.doneTag}>Done ✓</Text>
-                        )
-                      ) : canStart ? (
-                        <Pressable
-                          accessibilityRole="button"
-                          onPress={() =>
-                            onStartWorkout!({
-                              workout,
-                              weekNumber,
-                              program: program!,
-                              clientId: clientId!,
-                            })
-                          }
-                          style={s.startBtn}
-                        >
-                          <Text style={s.startBtnText}>Start</Text>
-                        </Pressable>
+                          <Text style={[s.badgeText, { color: isActive ? onPrimary : c.primaryBright }]}>
+                            {d.badge}
+                          </Text>
+                        )}
+                      </View>
+                      <View style={s.dayHeadText}>
+                        <View style={s.dayNameRow}>
+                          <Text style={s.dayName} numberOfLines={1}>
+                            {d.workout.name}
+                          </Text>
+                          {isActive ? <Text style={s.upNextPill}>Up next</Text> : null}
+                        </View>
+                        <Text style={s.dayMeta} numberOfLines={1}>
+                          {d.isRest
+                            ? "Mobility & sleep · optional"
+                            : `${d.exCount} exercise${d.exCount === 1 ? "" : "s"} · ~${minutes} min`}
+                        </Text>
+                      </View>
+                      {d.isRest ? null : expanded ? (
+                        <Ionicons name="chevron-up" size={20} color={c.primary} />
                       ) : (
-                        <Pressable
-                          accessibilityRole="button"
-                          disabled={busy[di] || !onCompleteWorkout}
-                          onPress={() => markDone(di, workout)}
-                          style={s.startBtn}
-                        >
-                          {busy[di] ? (
-                            <ActivityIndicator color={c.surface} size="small" />
-                          ) : (
-                            <Text style={s.startBtnText}>Mark done</Text>
-                          )}
-                        </Pressable>
+                        <Ionicons name="chevron-down" size={20} color={c.textMuted} />
                       )}
-                    </View>
-                    {workout.exercises?.length ? (
-                      <View style={s.exList}>
-                        {workout.exercises.map((ex, ei) => {
+                    </Pressable>
+
+                    {expanded ? (
+                      <View style={s.dayBody}>
+                        {d.workout.exercises.map((ex, ei) => {
                           const hasInfo = Boolean(ex.notes?.trim());
                           return (
                             <View key={ei} style={s.exCard}>
+                              <Text style={s.exNum}>{String(ei + 1).padStart(2, "0")}</Text>
                               <View style={s.exCardText}>
                                 <Text style={s.exName} numberOfLines={1}>
                                   {ex.name}
@@ -323,39 +411,65 @@ export function HubPlanScreen({
                                   }
                                   style={s.exInfoBtn}
                                 >
-                                  <Ionicons name="information" size={16} color={c.primary} />
+                                  <Ionicons name="information" size={16} color={c.textMuted} />
                                 </Pressable>
                               ) : null}
                             </View>
                           );
                         })}
+
+                        {d.isDone ? (
+                          sessionIdByKey.has(d.sessionKey) && onViewWorkoutLogs ? (
+                            <Pressable
+                              accessibilityRole="button"
+                              onPress={() => onViewWorkoutLogs(sessionIdByKey.get(d.sessionKey)!)}
+                              style={s.doneAction}
+                            >
+                              <Ionicons name="checkmark-circle" size={18} color={c.success} />
+                              <Text style={s.doneActionText}>Completed · View log</Text>
+                            </Pressable>
+                          ) : (
+                            <View style={s.doneAction}>
+                              <Ionicons name="checkmark-circle" size={18} color={c.success} />
+                              <Text style={s.doneActionText}>Completed</Text>
+                            </View>
+                          )
+                        ) : canStart ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            onPress={() =>
+                              onStartWorkout!({
+                                workout: d.workout,
+                                weekNumber,
+                                program: program!,
+                                clientId: clientId!,
+                              })
+                            }
+                            style={s.startAction}
+                          >
+                            <Ionicons name="play" size={17} color={onPrimary} />
+                            <Text style={[s.startActionText, { color: onPrimary }]}>Start workout</Text>
+                          </Pressable>
+                        ) : onCompleteWorkout ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            disabled={busy[d.di]}
+                            onPress={() => markDone(d.di, d.workout)}
+                            style={s.startAction}
+                          >
+                            {busy[d.di] ? (
+                              <ActivityIndicator color={onPrimary} size="small" />
+                            ) : (
+                              <Text style={[s.startActionText, { color: onPrimary }]}>Mark done</Text>
+                            )}
+                          </Pressable>
+                        ) : null}
                       </View>
                     ) : null}
                   </View>
                 );
               })}
             </View>
-          </View>
-        ) : null}
-
-        {onSubmitIntake && onLoadIntake ? (
-          <View style={s.intakeSection}>
-            {changePending && !waitingForCoach && !presalePreview ? (
-              <View style={s.pendingNote}>
-                <Ionicons name="time-outline" size={16} color={c.primary} />
-                <Text style={s.pendingText}>Update in progress</Text>
-              </View>
-            ) : null}
-            <CoachingIntakeCard
-              clientId={clientId}
-              coachName={coachName}
-              completed
-              onSubmit={onSubmitIntake}
-              onLoadIntake={onLoadIntake}
-              onCompleted={onRefresh}
-              variant="plan-update"
-              themeMode={themeMode}
-            />
           </View>
         ) : null}
 
@@ -460,8 +574,22 @@ function createStyles(mode: ThemeMode) {
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
     embeddedHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
       paddingHorizontal: COACHING_PAGE.padH,
       paddingTop: 18,
+      paddingBottom: 8,
+    },
+    refreshBox: {
+      width: 38,
+      height: 38,
+      borderRadius: 12,
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      alignItems: "center",
+      justifyContent: "center",
     },
     header: {
       flexDirection: "row",
@@ -476,68 +604,171 @@ function createStyles(mode: ThemeMode) {
     iconBtn: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
     headerTitle: { flex: 1, textAlign: "center", fontFamily: F.bold, fontSize: 18, color: c.textPrimary },
     scroll: { flex: 1 },
-    content: { paddingHorizontal: COACHING_PAGE.padH, paddingTop: 20, gap: 16 },
+    content: { paddingHorizontal: COACHING_PAGE.padH, paddingTop: 12, gap: 20 },
     contentEmbedded: { paddingTop: 4 },
+
+    intakeSection: { gap: 12 },
+
+    // ── week + days ──
+    planWrap: { gap: 22 },
+    weekBlock: { gap: 11 },
+    weekHeadRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+    weekLabel: {
+      fontFamily: F.bold,
+      fontSize: 11,
+      letterSpacing: 1.4,
+      textTransform: "uppercase",
+      color: c.textMuted,
+    },
+    scheduleWeekText: { fontFamily: F.bold, fontSize: 12.5, color: c.primary },
+    tickRow: { flexDirection: "row", gap: 5 },
+    tick: { flex: 1, height: 5, borderRadius: 3 },
+
+    daysHeadRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingHorizontal: 2,
+      marginBottom: -10,
+    },
+    daysHeadLabel: {
+      fontFamily: F.bold,
+      fontSize: 11,
+      letterSpacing: 1.3,
+      textTransform: "uppercase",
+      color: c.textMuted,
+    },
+    daysHeadDone: { fontFamily: F.medium, fontSize: 11.5, color: c.textMuted },
+
+    dayList: { gap: 11 },
+    dayCard: {
+      borderRadius: 18,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      backgroundColor: c.surface,
+      overflow: "hidden",
+    },
+    dayCardActive: { borderColor: coachingCardBorder(theme), ...theme.shadows.card },
+    dayHead: { flexDirection: "row", alignItems: "center", gap: 13, padding: 14 },
+    badge: {
+      width: 42,
+      height: 42,
+      borderRadius: 13,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    badgeText: { fontFamily: F.black, fontSize: 17 },
+    dayHeadText: { flex: 1, minWidth: 0, gap: 3 },
+    dayNameRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+    dayName: { flexShrink: 1, fontFamily: F.bold, fontSize: 16, letterSpacing: -0.2, color: c.textPrimary },
+    upNextPill: {
+      fontFamily: F.bold,
+      fontSize: 9.5,
+      letterSpacing: 1,
+      textTransform: "uppercase",
+      color: c.primary,
+      borderWidth: 1,
+      borderColor: coachingCardBorder(theme),
+      borderRadius: 5,
+      paddingHorizontal: 5,
+      paddingVertical: 2,
+      overflow: "hidden",
+    },
+    dayMeta: { fontFamily: F.medium, fontSize: 12.5, color: c.textMuted },
+
+    dayBody: { paddingHorizontal: 14, paddingBottom: 14, gap: 8 },
+    exCard: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 13,
+      borderRadius: 14,
+      paddingHorizontal: 13,
+      paddingVertical: 11,
+      backgroundColor: c.surfaceMuted,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+    },
+    exNum: { width: 22, textAlign: "center", fontFamily: F.bold, fontSize: 15, color: c.textMuted },
+    exCardText: { flex: 1, minWidth: 0, gap: 4 },
+    exName: { fontFamily: F.bold, fontSize: 14.5, letterSpacing: -0.1, color: c.textPrimary },
+    exPrescription: { fontFamily: F.bold, fontSize: 11.5, color: c.primaryBright },
+    exInfoBtn: {
+      width: 30,
+      height: 30,
+      borderRadius: 10,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+    },
+    startAction: {
+      marginTop: 5,
+      height: 48,
+      borderRadius: 13,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      backgroundColor: c.primary,
+      ...theme.shadows.primary,
+    },
+    startActionText: { fontFamily: F.black, fontSize: 15 },
+    doneAction: {
+      marginTop: 5,
+      height: 48,
+      borderRadius: 13,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      backgroundColor: c.surfaceMuted,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+    },
+    doneActionText: { fontFamily: F.bold, fontSize: 14, color: c.success },
+
+    // ── locked / empty ──
     section: {
       ...shared.card,
       ...shared.cardMuted,
       gap: 14,
     },
-    intakeSection: { gap: 12 },
     sectionHead: { gap: 3 },
-    sectionTitleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
     eyebrow: shared.eyebrow,
     sectionTitle: { ...shared.cardTitle, fontSize: 20 },
-    scheduleWeekBtn: {
-      borderRadius: 999,
-      borderWidth: 1,
-      borderColor: c.borderSoft,
-      paddingHorizontal: 12,
-      paddingVertical: 7,
-      minWidth: 108,
+    empty: {
+      ...shared.card,
+      ...shared.cardMuted,
       alignItems: "center",
     },
-    scheduleWeekText: { fontFamily: F.bold, fontSize: 12, color: c.primary },
-    dayList: { gap: 12 },
-    dayCard: { borderRadius: 16, backgroundColor: c.surfaceMuted, padding: 14, gap: 8 },
-    dayHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
-    dayName: { flex: 1, fontFamily: F.bold, fontSize: 15, color: c.textPrimary },
-    restTag: { fontFamily: F.bold, fontSize: 12, color: c.textMuted, textTransform: "uppercase", letterSpacing: 0.5 },
-    doneTag: { fontFamily: F.bold, fontSize: 12, color: c.success },
-    startBtn: {
-      borderRadius: 999,
-      backgroundColor: c.primary,
-      paddingHorizontal: 16,
-      paddingVertical: 8,
-      minWidth: 72,
-      alignItems: "center",
-      justifyContent: "center",
+    emptyText: { ...shared.cardBody, textAlign: "center" },
+    lockedBody: {
+      fontFamily: F.regular,
+      fontSize: 14,
+      lineHeight: 21,
+      color: c.textSecondary,
     },
-    startBtnText: { fontFamily: F.bold, fontSize: 13, color: mode === "dark" ? "#1a1208" : "#fff" },
-    exList: { gap: 8 },
-    exCard: {
+    lockedMeta: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      color: c.textMuted,
+      marginTop: 4,
+    },
+
+    // ── pending-update note ──
+    pendingNote: {
       flexDirection: "row",
       alignItems: "center",
-      justifyContent: "space-between",
-      gap: 10,
-      borderRadius: 12,
-      paddingHorizontal: 12,
-      paddingVertical: 10,
-      backgroundColor: c.surface,
-      borderWidth: 1,
-      borderColor: c.borderSoft,
+      gap: 6,
+      borderRadius: 10,
+      backgroundColor: mode === "dark" ? "rgba(255,111,34,0.12)" : "rgba(71,88,240,0.08)",
+      paddingHorizontal: 10,
+      paddingVertical: 8,
     },
-    exCardText: { flex: 1, minWidth: 0, gap: 2 },
-    exName: { fontFamily: F.semiBold, fontSize: 14, color: c.textPrimary },
-    exPrescription: { fontFamily: F.medium, fontSize: 12, color: c.textMuted },
-    exInfoBtn: {
-      width: 30,
-      height: 30,
-      borderRadius: 15,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: mode === "dark" ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.10)",
-    },
+    pendingText: { fontFamily: F.bold, fontSize: 12, color: c.primary },
+
+    // ── exercise info modal ──
     infoBackdrop: {
       flex: 1,
       backgroundColor: "rgba(0,0,0,0.5)",
@@ -571,115 +802,6 @@ function createStyles(mode: ThemeMode) {
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: c.surfaceMuted,
-    },
-    pendingNote: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-      borderRadius: 10,
-      backgroundColor: mode === "dark" ? "rgba(255,111,34,0.12)" : "rgba(71,88,240,0.08)",
-      paddingHorizontal: 10,
-      paddingVertical: 8,
-    },
-    pendingText: { fontFamily: F.bold, fontSize: 12, color: c.primary },
-    macroGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-    macroCell: {
-      width: "23%",
-      minWidth: 68,
-      flexGrow: 1,
-      borderRadius: 12,
-      backgroundColor: c.surfaceMuted,
-      paddingHorizontal: 9,
-      paddingVertical: 10,
-      gap: 2,
-    },
-    macroValue: { fontFamily: F.bold, fontSize: 15, color: c.textPrimary },
-    macroLabel: { fontFamily: F.bold, fontSize: 10, textTransform: "uppercase", color: c.textMuted },
-    preview: {
-      fontFamily: F.medium,
-      fontSize: 12,
-      lineHeight: 18,
-      color: c.textSecondary,
-      borderRadius: 12,
-      backgroundColor: c.surfaceMuted,
-      padding: 12,
-    },
-    actionRow: { flexDirection: "row", flexWrap: "wrap", gap: 9 },
-    primaryBtn: {
-      minHeight: 42,
-      borderRadius: 12,
-      backgroundColor: c.primary,
-      paddingHorizontal: 14,
-      paddingVertical: 10,
-      flexDirection: "row",
-      gap: 7,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    primaryBtnText: { fontFamily: F.bold, fontSize: 13, color: mode === "dark" ? "#1a1208" : "#fff" },
-    ghostBtn: {
-      minHeight: 40,
-      borderRadius: 12,
-      borderWidth: 1,
-      borderColor: c.borderSoft,
-      paddingHorizontal: 12,
-      paddingVertical: 9,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    ghostBtnText: { fontFamily: F.bold, fontSize: 13, color: c.primary },
-    btnDisabled: { opacity: 0.45 },
-    changeForm: { gap: 8, paddingTop: 2 },
-    changeLabel: { fontFamily: F.bold, fontSize: 13, color: c.textPrimary },
-    changeInput: {
-      minHeight: 96,
-      borderRadius: 12,
-      backgroundColor: c.surfaceMuted,
-      color: c.textPrimary,
-      paddingHorizontal: 12,
-      paddingVertical: 10,
-      fontSize: 13,
-      lineHeight: 18,
-      fontFamily: F.medium,
-    },
-    changeError: { fontFamily: F.medium, fontSize: 12, color: c.error },
-    waitingCard: {
-      gap: 5,
-      alignItems: "flex-start",
-      borderRadius: 14,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: c.borderSoft,
-      paddingHorizontal: 14,
-      paddingVertical: 13,
-    },
-    waitingTitle: {
-      fontFamily: F.bold,
-      fontSize: 14,
-      color: c.textPrimary,
-    },
-    waitingBody: {
-      fontFamily: F.regular,
-      fontSize: 12,
-      lineHeight: 17,
-      color: c.textMuted,
-    },
-    empty: {
-      ...shared.card,
-      ...shared.cardMuted,
-      alignItems: "center",
-    },
-    emptyText: { ...shared.cardBody, textAlign: "center" },
-    lockedBody: {
-      fontFamily: F.regular,
-      fontSize: 14,
-      lineHeight: 21,
-      color: c.textSecondary,
-    },
-    lockedMeta: {
-      fontFamily: F.medium,
-      fontSize: 13,
-      color: c.textMuted,
-      marginTop: 4,
     },
   });
 }
