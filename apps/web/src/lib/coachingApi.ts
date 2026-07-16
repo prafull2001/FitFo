@@ -2457,6 +2457,8 @@ export interface ClientIntakeResponse {
   injuries?: string | null;
   food_restrictions?: string[] | string | null;
   motivation?: string | null;
+  /** Biological sex from coaching intake (used for BMR + Gender tile). */
+  sex?: string | null;
   extra?: {
     goal_detail?: string | null;
     goal_timeframe?: string | null;
