@@ -1162,6 +1162,63 @@ def _duo_avatar_urls(
     return urls if len(urls) >= 2 else None
 
 
+def list_partner_pick_coaches() -> list[Dict[str, Any]]:
+    """Active coaches for duo / community partner picking.
+
+    Includes test coaches (``listed_in_discover=false``) so Hub builders can
+    invite them. Does not collapse duos. Soft-excludes the demo sandbox handles.
+    """
+    try:
+        supa = get_coaching_supabase()
+    except Exception:
+        return []
+
+    try:
+        rows = (
+            supa.table("coaching_coaches")
+            .select(
+                "id, name, handle, brand_name, photo_url, pitch, listed_in_discover"
+            )
+            .eq("active", True)
+            .order("name")
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        try:
+            rows = (
+                get_coaching_supabase()
+                .table("coaching_coaches")
+                .select("id, name, handle, brand_name, photo_url, pitch")
+                .eq("active", True)
+                .order("name")
+                .execute()
+                .data
+                or []
+            )
+        except Exception:
+            return []
+
+    out: list[Dict[str, Any]] = []
+    for row in rows:
+        handle = (row.get("handle") or "").strip().lower() or None
+        if handle in {"demo", "coach"}:
+            continue
+        out.append(
+            {
+                "id": str(row["id"]),
+                "handle": handle,
+                "name": row.get("name") or handle or "Coach",
+                "brand_name": row.get("brand_name"),
+                "avatar_url": row.get("photo_url"),
+                "tagline": row.get("pitch"),
+                "listed_in_discover": row.get("listed_in_discover", True),
+            }
+        )
+    return out
+
+
 def list_public_coaches() -> list[Dict[str, Any]]:
     """All active, publicly-listable coaches from the Coaching admin.
 

@@ -10408,6 +10408,10 @@ export default function App() {
                       themeMode={themeMode}
                       accessToken={accessToken}
                       onProfileUpdated={setCurrentUser}
+                      onProCodeRedeemed={async () => {
+                        await handleCreatorPassRedeemed();
+                        void revenueCat.refreshCustomerInfo();
+                      }}
                       openCalendarSettingsOnMount={openCalendarSettingsOnMount}
                       onCalendarSettingsOpened={() => setOpenCalendarSettingsOnMount(false)}
                       onWorkoutsImported={() => {

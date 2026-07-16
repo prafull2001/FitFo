@@ -9,7 +9,16 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
-import { Camera, Lock, Store, Users, Video, Wallet, type LucideIcon } from "lucide-react";
+import {
+  Camera,
+  Lock,
+  Megaphone,
+  Store,
+  Users,
+  Video,
+  Wallet,
+  type LucideIcon,
+} from "lucide-react";
 
 import { AvatarCropper } from "../AvatarCropper";
 import { CoachShareLink } from "../CoachShareLink";
@@ -23,6 +32,7 @@ import { Field, TagInput, inputCls } from "../coachOnboardingUi";
 import {
   clearCoachVsl,
   fetchCoachOnboarding,
+  fetchMyPresale,
   saveCoachOnboarding,
   updateCoachPassword,
   updateCoachProfile,
@@ -34,6 +44,7 @@ import {
   type CoachProfile,
   type CoachPublicProfileData,
   type LinkedCreatorProfile,
+  type MyPresale,
 } from "@/lib/coachingApi";
 import { normalizeImageFile } from "@/lib/normalizeImageFile";
 import { SITE_URL } from "@/lib/siteUrls";
@@ -386,6 +397,11 @@ export function ProfilePanel({
             {saved ? <p className="text-sm text-primary">Saved.</p> : null}
           </>
         ) : null}
+
+        <CoachPresaleSettings
+          coachId={coach.id}
+          onSaved={onSaved}
+        />
 
         {communityCoach ? <CoachCommunityDuoPanel coach={communityCoach} embedded /> : null}
 
@@ -1042,6 +1058,158 @@ function OnboardingSummary({
           {saved ? <span className="text-sm text-primary">Saved</span> : null}
         </div>
       </div>
+    </section>
+  );
+}
+
+function launchDateInputValue(iso: string | null | undefined): string {
+  if (!iso) return "";
+  // Accept date-only or full ISO; date inputs want YYYY-MM-DD.
+  const day = String(iso).slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : "";
+}
+
+/** Self-serve storefront mode: live checkout vs presale interest / card reserve. */
+function CoachPresaleSettings({
+  coachId,
+  onSaved,
+}: {
+  coachId: string;
+  onSaved: (updated: CoachProfile) => void;
+}) {
+  const [data, setData] = useState<MyPresale | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [launchDate, setLaunchDate] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const next = await fetchMyPresale();
+      setData(next);
+      setLaunchDate(launchDateInputValue(next.launch_at));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not load presale settings.");
+      setData(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [coachId, load]);
+
+  const save = async (patch: { presale_enabled?: boolean; launch_at?: string }) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await updateCoachProfile(patch);
+      onSaved(updated);
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              presale_enabled: Boolean(updated.presale_enabled),
+              launch_at: updated.launch_at ?? null,
+            }
+          : prev,
+      );
+      if (patch.launch_at !== undefined) {
+        setLaunchDate(launchDateInputValue(patch.launch_at || null));
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not update presale.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const enabled = Boolean(data?.presale_enabled);
+
+  return (
+    <section
+      className="rounded-2xl border px-5 py-4"
+      style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-3">
+          <span
+            className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px]"
+            style={{ background: DASHBOARD.accentMutedBg, color: DASHBOARD.accentSoft }}
+          >
+            <Megaphone size={15} />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">
+              Storefront mode
+            </p>
+            <h3 className="mt-0.5 text-[15px] font-semibold" style={{ color: DASHBOARD.text }}>
+              Presale
+            </h3>
+            <p className="mt-1 text-[12.5px] leading-snug" style={{ color: DASHBOARD.textMuted }}>
+              {enabled
+                ? "Your page collects interest (or card-on-file) instead of charging full price today."
+                : "Turn on to collect waitlist / card-reserve signups before you go live."}
+            </p>
+            {loading ? (
+              <p className="mt-2 text-[12px] text-text-muted">Loading…</p>
+            ) : data ? (
+              <p className="mt-2 text-[12px] text-text-muted">
+                {data.total} signup{data.total === 1 ? "" : "s"}
+                {data.notified ? ` · ${data.notified} notified` : ""}
+              </p>
+            ) : null}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          role="switch"
+          aria-checked={enabled}
+          disabled={busy || loading || !data}
+          onClick={() => void save({ presale_enabled: !enabled })}
+          className={`relative h-7 w-12 shrink-0 rounded-full transition disabled:opacity-50 ${
+            enabled ? "bg-primary" : "bg-surface-muted"
+          }`}
+          style={!enabled ? { background: DASHBOARD.elevated, border: `1px solid ${DASHBOARD.border}` } : undefined}
+        >
+          <span
+            className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition ${
+              enabled ? "left-5" : "left-0.5"
+            }`}
+          />
+        </button>
+      </div>
+
+      {enabled ? (
+        <div className="mt-4 border-t border-border-soft pt-4">
+          <label className="block text-[12px] font-medium text-text-secondary">
+            Charge date{" "}
+            <span className="font-normal text-text-muted">(optional — card reserve)</span>
+            <input
+              type="date"
+              value={launchDate}
+              disabled={busy}
+              onChange={(e) => setLaunchDate(e.target.value)}
+              onBlur={() => {
+                const next = launchDate.trim();
+                const prev = launchDateInputValue(data?.launch_at);
+                if (next === prev) return;
+                void save({ launch_at: next || "" });
+              }}
+              className="mt-1.5 w-full max-w-xs rounded-xl border border-border-soft bg-surface-muted px-3 py-2.5 text-[13px] text-text-primary outline-none transition focus:border-primary disabled:opacity-50"
+            />
+          </label>
+          <p className="mt-1.5 text-[11.5px] text-text-muted">
+            Leave blank for a phone waitlist. Set a date to capture cards now and charge on that day.
+          </p>
+        </div>
+      ) : null}
+
+      {error ? <p className="mt-3 text-[13px] text-red-400">{error}</p> : null}
     </section>
   );
 }

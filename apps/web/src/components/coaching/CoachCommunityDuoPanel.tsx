@@ -8,7 +8,7 @@ import {
   declineCommunityInvite,
   fetchMyCommunityInvites,
   fetchMyStorefrontDuo,
-  fetchPublicCoaches,
+  fetchPartnerPickCoaches,
   leaveCommunityMembership,
   saveMyStorefrontDuo,
   type CommunityInvite,
@@ -104,11 +104,11 @@ export function CoachCommunityDuoPanel({
     setError(null);
     try {
       const [coaches, mine, myInvites] = await Promise.all([
-        fetchPublicCoaches(),
+        fetchPartnerPickCoaches(),
         fetchMyStorefrontDuo(),
         fetchMyCommunityInvites(),
       ]);
-      setRoster(coaches.filter((c) => c.id !== coach.id));
+      setRoster(coaches);
       setInvites(myInvites.filter((i) => i.owner_id !== coach.id));
       setPartnerOf(mine.partnerOf ?? null);
       const duo = mine.duo;
@@ -327,8 +327,15 @@ export function CoachCommunityDuoPanel({
                 )}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold text-text-primary">
-                  {c.brand_name || c.name}
+                <span className="flex items-center gap-1.5">
+                  <span className="block truncate text-sm font-semibold text-text-primary">
+                    {c.brand_name || c.name}
+                  </span>
+                  {c.listed_in_discover === false ? (
+                    <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/10 px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-amber-300">
+                      Test
+                    </span>
+                  ) : null}
                 </span>
                 <span className="block truncate text-xs text-text-muted">
                   {c.handle ? `@${c.handle}` : c.specialty || ""}

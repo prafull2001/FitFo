@@ -541,7 +541,12 @@ def update_me(
     body: CoachSelfUpdateRequest,
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
-    patch = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
+    # Keep falsey booleans (presale_enabled=False turns live checkout back on).
+    raw = body.model_dump(exclude_unset=True)
+    patch: Dict[str, Any] = {}
+    for key, value in raw.items():
+        if key in {"presale_enabled", "calls_enabled"} or value is not None:
+            patch[key] = value
     if "name" in patch:
         patch["name"] = str(patch["name"]).strip()
     if "email" in patch:
@@ -1101,6 +1106,26 @@ class StorefrontDuoRequest(BaseModel):
     headline: Optional[str] = Field(default=None, max_length=200)
     tagline: Optional[str] = Field(default=None, max_length=400)
     coaches: List[DuoCoachIn] = Field(default_factory=list)
+
+
+@router.get("/me/partner-coaches")
+def list_partner_coaches(
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Roster for picking co-coaches on a community page.
+
+    Includes test coaches hidden from Discover. Excludes the signed-in coach.
+    """
+    try:
+        coaches = coaching_public.list_partner_pick_coaches()
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to list coaches: {exc}"
+        ) from exc
+    me = str(coach.get("id") or "")
+    return {
+        "coaches": [c for c in coaches if str(c.get("id") or "") != me],
+    }
 
 
 @router.get("/me/duo")

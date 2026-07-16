@@ -46,6 +46,8 @@ interface ManageProCreatorCodeModalProps {
   onClose: () => void;
   onRedeemed?: () => void | Promise<void>;
   themeMode?: ThemeMode;
+  /** Settings / admin Pro redeem copy. Default keeps Manage Pro wording. */
+  variant?: "creator" | "pro";
 }
 
 export function ManageProCreatorCodeModal({
@@ -54,6 +56,7 @@ export function ManageProCreatorCodeModal({
   onClose,
   onRedeemed,
   themeMode = "dark",
+  variant = "creator",
 }: ManageProCreatorCodeModalProps) {
   const posthog = usePostHog();
   const theme = getTheme(themeMode);
@@ -83,92 +86,89 @@ export function ManageProCreatorCodeModal({
     }
 
     const normalizedCode = normalizeCreatorPassCode(code);
-    if (isCreatorPassCode(normalizedCode)) {
-      if (!accessToken?.trim()) {
-        setState({
-          kind: "invalid",
-          code: normalizedCode,
-          message: "Sign in to redeem a creator pass.",
-        });
-        return;
-      }
-
-      setState({ kind: "validating" });
-      try {
-        const result = await redeemCreatorPass(accessToken, normalizedCode);
-        if (!result.ok) {
-          setState({
-            kind: "invalid",
-            code: result.code,
-            message:
-              result.reason === "not_configured"
-                ? "Creator passes are not active right now."
-                : "That creator pass was not found.",
-          });
-          return;
-        }
-        setCodeInput(result.code);
-        setState({
-          kind: "success",
-          code: result.code,
-          message: `${result.code} unlocked free Pro access.`,
-        });
-        posthog.capture("creator_pass_redeemed", { creator_code: result.code });
-        await onRedeemed?.();
-      } catch {
-        setState({
-          kind: "invalid",
-          code: normalizedCode,
-          message: "Could not redeem your creator pass. Try again.",
-        });
-      }
-      return;
-    }
-
     if (!accessToken?.trim()) {
       setState({
         kind: "invalid",
         code: normalizedCode,
-        message: "Sign in to apply a creator code.",
+        message:
+          variant === "pro"
+            ? "Sign in to redeem a Pro code."
+            : "Sign in to apply a creator code.",
       });
       return;
     }
 
     setState({ kind: "validating" });
+
     try {
-      const result = await redeemCreatorCode(accessToken, { code });
-      if (result.ok && result.trial_expires_at) {
-        setCodeInput(result.code);
-        setState({
-          kind: "success",
-          code: result.code,
-          message: `${result.code} applied successfully.`,
-        });
-        posthog.capture("creator_code_redeemed", {
+      const preferPass =
+        isCreatorPassCode(normalizedCode) || normalizedCode.startsWith("PASS-");
+      const attempts: Array<"pass" | "trial"> = preferPass
+        ? ["pass", "trial"]
+        : ["trial", "pass"];
+
+      let lastTrialReason: string | null | undefined;
+
+      for (const kind of attempts) {
+        if (kind === "pass") {
+          const result = await redeemCreatorPass(accessToken, normalizedCode);
+          if (result.ok) {
+            setCodeInput(result.code);
+            setState({
+              kind: "success",
+              code: result.code,
+              message: `${result.code} unlocked FitFo Pro.`,
+            });
+            posthog.capture("creator_pass_redeemed", { creator_code: result.code });
+            await onRedeemed?.();
+            return;
+          }
+          continue;
+        }
+
+        const result = await redeemCreatorCode(accessToken, { code: normalizedCode });
+        if (result.ok && result.trial_expires_at) {
+          setCodeInput(result.code);
+          setState({
+            kind: "success",
+            code: result.code,
+            message: `${result.code} applied — Pro trial unlocked.`,
+          });
+          posthog.capture("creator_code_redeemed", {
+            creator_code: result.code,
+            trial_expires_at: result.trial_expires_at,
+          });
+          await onRedeemed?.();
+          return;
+        }
+        lastTrialReason = result.reason;
+        posthog.capture("creator_code_rejected", {
           creator_code: result.code,
-          trial_expires_at: result.trial_expires_at,
+          reason: result.reason,
         });
-        await onRedeemed?.();
-        return;
       }
 
       setState({
         kind: "invalid",
-        code: result.code,
-        message: creatorCodeMessage(result.reason),
-      });
-      posthog.capture("creator_code_rejected", {
-        creator_code: result.code,
-        reason: result.reason,
+        code: normalizedCode,
+        message:
+          variant === "pro"
+            ? "That Pro code was not found or is inactive."
+            : preferPass
+              ? "That creator pass was not found."
+              : creatorCodeMessage(lastTrialReason),
       });
     } catch {
       setState({
         kind: "invalid",
         code: normalizedCode,
-        message: "Could not apply that creator code. Try again.",
+        message:
+          variant === "pro"
+            ? "Could not redeem that Pro code. Try again."
+            : "Could not apply that creator code. Try again.",
       });
     }
-  }, [accessToken, busy, codeInput, onRedeemed, posthog]);
+  }, [accessToken, busy, codeInput, onRedeemed, posthog, variant]);
 
   return (
     <Modal
@@ -193,7 +193,7 @@ export function ManageProCreatorCodeModal({
           >
             <View style={styles.header}>
               <Text accessibilityRole="header" style={styles.title}>
-                Add creator code
+                {variant === "pro" ? "Redeem Pro" : "Add creator code"}
               </Text>
               <Pressable
                 accessibilityLabel="Close"
@@ -206,7 +206,9 @@ export function ManageProCreatorCodeModal({
               </Pressable>
             </View>
             <Text style={styles.subtitle}>
-              Enter a creator or promo code to apply to your account.
+              {variant === "pro"
+                ? "Enter the Pro access code from FitFo admin to unlock FitFo Pro."
+                : "Enter a creator or promo code to apply to your account."}
             </Text>
 
             <TextInput
@@ -252,7 +254,9 @@ export function ManageProCreatorCodeModal({
               {busy ? (
                 <ActivityIndicator color={theme.mode === "dark" ? "#1A0A02" : theme.colors.surface} size="small" />
               ) : (
-                <Text style={styles.applyButtonText}>Apply</Text>
+                <Text style={styles.applyButtonText}>
+                  {variant === "pro" ? "Redeem" : "Apply"}
+                </Text>
               )}
             </Pressable>
           </Pressable>

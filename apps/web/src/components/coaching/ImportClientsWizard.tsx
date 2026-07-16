@@ -4,7 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
+  Copy,
   FileSpreadsheet,
+  KeyRound,
   Loader2,
   Mail,
   Upload,
@@ -15,10 +17,12 @@ import {
 import {
   commitClientMigration,
   createClientMigration,
+  fetchClientMigration,
   fetchMigrationFields,
   saveMigrationMappings,
   sendMigrationInvitations,
   type MigrationFieldOption,
+  type MigrationInviteCode,
   type MigrationJob,
   type MigrationRow,
 } from "@/lib/coachingApi";
@@ -40,7 +44,13 @@ export function ImportClientsWizard({
   const [mappings, setMappings] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [inviteResult, setInviteResult] = useState<{ sent: number; skipped: number } | null>(null);
+  const [inviteResult, setInviteResult] = useState<{
+    sent: number;
+    minted: number;
+    skipped: number;
+    codes: MigrationInviteCode[];
+  } | null>(null);
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -122,11 +132,33 @@ export function ImportClientsWizard({
     setError(null);
     try {
       const result = await sendMigrationInvitations(job.id);
-      setInviteResult({ sent: result.sent, skipped: result.skipped });
+      setInviteResult({
+        sent: result.sent,
+        minted: result.minted ?? result.codes?.length ?? 0,
+        skipped: result.skipped,
+        codes: result.codes ?? [],
+      });
+      // Refresh so invite_code sticks on each row if the coach reopens later.
+      try {
+        setJob(await fetchClientMigration(job.id));
+      } catch {
+        /* non-fatal */
+      }
+      onImported();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not send invites.");
+      setError(e instanceof Error ? e.message : "Could not create access codes.");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const copyCode = async (display: string) => {
+    try {
+      await navigator.clipboard.writeText(display);
+      setCopiedCode(display);
+      window.setTimeout(() => setCopiedCode(null), 2000);
+    } catch {
+      setError("Could not copy — select the code manually.");
     }
   };
 
@@ -143,17 +175,14 @@ export function ImportClientsWizard({
         (r) => !r.client_id && (r.validation_status === "ready" || r.validation_status === "warning"),
       ).length
     : 0;
-  const invitable = job
-    ? job.rows.filter((r) => {
-        const email = String((r.normalized as Record<string, unknown> | null)?.email ?? "");
-        return (
-          r.validation_status === "imported" &&
-          Boolean(r.client_id) &&
-          email.includes("@") &&
-          !email.includes("@import.fitfo")
-        );
-      }).length
-    : 0;
+  const importedRows = job
+    ? job.rows.filter((r) => r.validation_status === "imported" && Boolean(r.client_id))
+    : [];
+  const emailInvitable = importedRows.filter((r) => {
+    const email = String((r.normalized as Record<string, unknown> | null)?.email ?? "");
+    return email.includes("@") && !email.includes("@import.fitfo");
+  }).length;
+  const codeable = importedRows.length;
 
   const stepIndex = { upload: 0, map: 1, review: 2, done: 3 }[step];
 
@@ -372,29 +401,71 @@ export function ImportClientsWizard({
                   {job.imported_rows} client{job.imported_rows === 1 ? "" : "s"} on your roster
                 </p>
                 <p className="mt-1 text-[13px] text-text-secondary">
-                  They’re saved as draft clients. Send invites so they can download FitFo and claim
-                  their profile with a personal access code.
+                  They’re on your roster. Create access codes to share — email when available, or
+                  copy codes to send yourself when there’s no email.
                 </p>
               </div>
               {inviteResult ? (
-                <p className="flex items-center gap-1.5 text-[13.5px] font-medium text-primary">
-                  <CheckCircle2 size={15} />
-                  {inviteResult.sent} invite{inviteResult.sent === 1 ? "" : "s"} sent
-                  {inviteResult.skipped > 0 ? ` · ${inviteResult.skipped} skipped (no email)` : ""}
-                </p>
-              ) : invitable > 0 ? (
+                <div className="w-full max-w-md space-y-3">
+                  <p className="flex items-center justify-center gap-1.5 text-[13.5px] font-medium text-primary">
+                    <CheckCircle2 size={15} />
+                    {inviteResult.sent > 0
+                      ? `${inviteResult.sent} email invite${inviteResult.sent === 1 ? "" : "s"} sent`
+                      : `${inviteResult.codes.length} access code${inviteResult.codes.length === 1 ? "" : "s"} ready`}
+                  </p>
+                  {inviteResult.codes.length > 0 ? (
+                    <div className="space-y-2 text-left">
+                      <p className="text-center text-[12px] text-text-muted">
+                        Share each code in text/iMessage — they redeem it in the FitFo app under
+                        Community → Join with access code.
+                      </p>
+                      {inviteResult.codes.map((c) => (
+                        <div
+                          key={c.row_id}
+                          className="flex items-center gap-2 rounded-xl border border-border-soft bg-surface px-3 py-2.5"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-[13px] font-semibold text-text-primary">
+                              {c.name}
+                            </p>
+                            <p className="font-mono text-[14px] tracking-wide text-primary">
+                              {c.claim_code_display}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void copyCode(c.claim_code_display)}
+                            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border-soft px-2.5 py-1.5 text-[12px] font-medium text-text-secondary transition hover:border-primary/40 hover:text-text-primary"
+                          >
+                            <Copy size={13} />
+                            {copiedCode === c.claim_code_display ? "Copied" : "Copy"}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : codeable > 0 ? (
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => void sendInvites()}
                   className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-[14px] font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
                 >
-                  {busy ? <Loader2 size={15} className="animate-spin" /> : <Mail size={15} />}
-                  Email {invitable} invite{invitable === 1 ? "" : "s"}
+                  {busy ? (
+                    <Loader2 size={15} className="animate-spin" />
+                  ) : emailInvitable > 0 ? (
+                    <Mail size={15} />
+                  ) : (
+                    <KeyRound size={15} />
+                  )}
+                  {emailInvitable > 0
+                    ? `Email ${emailInvitable} invite${emailInvitable === 1 ? "" : "s"}`
+                    : `Create ${codeable} access code${codeable === 1 ? "" : "s"}`}
                 </button>
               ) : (
                 <p className="text-[13px] text-text-muted">
-                  No imported rows have an email address, so there’s no one to invite yet.
+                  No imported clients to invite. Close and check your Clients list.
                 </p>
               )}
             </div>

@@ -394,11 +394,24 @@ export interface PublicCoachListItem {
   avatar_url: string | null;
   specialty?: string | null;
   tagline?: string | null;
+  /** false = test coach (hidden from Discover, still pickable as co-coach). */
+  listed_in_discover?: boolean | null;
 }
 
-/** All publicly-listed coaches — used to pick partners for a community page. */
+/** Discover-listed coaches only (excludes test coaches). */
 export async function fetchPublicCoaches(): Promise<PublicCoachListItem[]> {
   const res = await request<{ coaches: PublicCoachListItem[] }>("/coaches");
+  return res.coaches ?? [];
+}
+
+/**
+ * Partner picker roster for community / 2-on-1 pages.
+ * Includes test coaches (hidden from Discover). Coach auth required.
+ */
+export async function fetchPartnerPickCoaches(): Promise<PublicCoachListItem[]> {
+  const res = await request<{ coaches: PublicCoachListItem[] }>("/me/partner-coaches", {
+    auth: "coach",
+  });
   return res.coaches ?? [];
 }
 
@@ -4045,12 +4058,30 @@ export function commitClientMigration(jobId: string): Promise<MigrationJob> {
   );
 }
 
-/** Email claim-code invites to imported rows (optionally a subset by row id). */
+export interface MigrationInviteCode {
+  row_id: string;
+  client_id: string;
+  name: string;
+  email: string | null;
+  claim_code: string;
+  claim_code_display: string;
+  email_sent: boolean;
+}
+
+export interface MigrationInviteResult {
+  sent: number;
+  minted: number;
+  skipped: number;
+  invited_rows: number;
+  codes: MigrationInviteCode[];
+}
+
+/** Mint claim codes for imported rows; email when an address exists. */
 export function sendMigrationInvitations(
   jobId: string,
   rowIds?: string[],
-): Promise<{ sent: number; skipped: number; invited_rows: number }> {
-  return request<{ sent: number; skipped: number; invited_rows: number }>(
+): Promise<MigrationInviteResult> {
+  return request<MigrationInviteResult>(
     `/migrations/${encodeURIComponent(jobId)}/invitations`,
     {
       auth: "coach",
