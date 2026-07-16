@@ -23,11 +23,8 @@ import type {
 import { fetchClientDailyDashboard, getClientChatConfig } from "../../lib/api";
 import type { CoachingIntakeSubmission, CoachingPlanDelivery, CoachingProgram } from "../../types";
 import { formatCoachDisplayName } from "../../lib/coachingCommunityDisplay";
-<<<<<<< HEAD
-import { PresaleLaunchCountdown } from "../coaching/PresaleLaunchCountdown";
-=======
 import { resolveCoachingWorkoutToStart } from "../../lib/coachingProgramPlan";
->>>>>>> 83ad6635 (343)
+import { PresaleLaunchCountdown } from "../coaching/PresaleLaunchCountdown";
 import { HubPlanScreen } from "./HubPlanScreen";
 import { WeeklyCheckInScreen } from "./WeeklyCheckInScreen";
 import { LiveSessionsScreen } from "./LiveSessionsScreen";
@@ -458,13 +455,13 @@ export function CoachHub({
           </ScrollView>
         ) : null}
 
-<<<<<<< HEAD
         {presalePreview && presaleLaunchAt ? (
           <PresaleLaunchCountdown
             launchAt={presaleLaunchAt}
             coachName={coachName}
-=======
-        {isCoachTab ? null : (
+            themeMode={themeMode}
+          />
+        ) : isCoachTab ? null : (
           <HubDailyCommandCenter
             themeMode={themeMode}
             dashboard={dailyDashboard}
@@ -476,24 +473,6 @@ export function CoachHub({
           />
         )}
 
-        <View style={s.gridRow}>
-          <HubGridCard
->>>>>>> 83ad6635 (343)
-            themeMode={themeMode}
-          />
-        ) : (
-          <HubDailyCommandCenter
-            themeMode={themeMode}
-            dashboard={dailyDashboard}
-            loading={dailyLoading}
-            error={dailyError}
-            onRetry={() => void loadDailyDashboard()}
-            onAction={handleDailyAction}
-            onOpenPlan={() => setView({ name: "plan" })}
-          />
-        )}
-
-<<<<<<< HEAD
         {presalePreview ? (
           <View style={s.linkList}>
             <HubLinkRow
@@ -529,131 +508,86 @@ export function CoachHub({
                 primaryVariant={isLiveNow ? "live" : "secondary"}
               />
             </View>
-=======
-        {isCoachTab ? (
-          <View style={s.chatTileRow}>
-            {[
-              { key: "general" as const, icon: "chatbubbles-outline" as const, title: "General" },
-              { key: "announcement" as const, icon: "megaphone-outline" as const, title: "News" },
-              { key: "ask" as const, icon: "help-circle-outline" as const, title: "Ask" },
-            ].map((row) => {
-              const muted = isChannelMutedInMap(mutedChats, coachId, row.key);
-              return (
-                <Pressable
-                  key={row.key}
-                  accessibilityRole="button"
-                  accessibilityLabel={row.title}
-                  onPress={() => openChat(row.key)}
-                  style={({ pressed }) => [
-                    s.chatTile,
-                    muted ? s.chatTileMuted : null,
-                    pressed ? s.pressed : null,
-                  ]}
-                >
-                  <Ionicons name={row.icon} size={20} color={theme.colors.textSecondary} />
-                  <Text style={s.chatTileLabel}>{row.title}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        ) : (
-          <View style={s.linkList}>
-            {[
-              {
-                key: "general",
-                icon: "chatbubbles-outline" as const,
-                title: "General",
-                kind: "general" as const,
-                onPress: () => openChat("general"),
-                comingSoon: false,
-              },
-              {
-                key: "announcements",
-                icon: "megaphone-outline" as const,
-                title: "Announcements",
-                kind: "announcement" as const,
-                onPress: () => openChat("announcement"),
-                comingSoon: false,
-              },
-              {
-                key: "ask",
-                icon: "help-circle-outline" as const,
-                title: "Ask",
-                kind: "ask" as const,
-                onPress: () => openChat("ask"),
-                comingSoon: false,
-              },
-            ].map((row, index, rows) => (
-              <HubLinkRow
-                key={row.key}
-                themeMode={themeMode}
-                icon={row.icon}
-                title={row.title}
-                muted={!row.comingSoon && isChannelMutedInMap(mutedChats, coachId, row.kind)}
-                onPress={row.onPress}
-                isLast={index === rows.length - 1}
-                comingSoon={row.comingSoon}
-              />
-            ))}
-          </View>
-        )}
->>>>>>> 83ad6635 (343)
 
-            <View style={s.linkList}>
-              {[
-                {
-                  key: "general",
-                  icon: "chatbubbles-outline" as const,
-                  title: "General",
-                  kind: "general" as const,
-                  onPress: () => openChat("general"),
-                  comingSoon: false,
-                },
-                {
-                  key: "announcements",
-                  icon: "megaphone-outline" as const,
-                  title: "Announcements",
-                  kind: "announcement" as const,
-                  onPress: () => openChat("announcement"),
-                  comingSoon: false,
-                },
-                {
-                  key: "ask",
-                  icon: "help-circle-outline" as const,
-                  title: "Ask",
-                  kind: "ask" as const,
-                  onPress: () => openChat("ask"),
-                  comingSoon: false,
-                },
-              ].map((row, index, rows) => (
-                <HubLinkRow
-                  key={row.key}
-                  themeMode={themeMode}
-                  icon={row.icon}
-                  title={row.title}
-                  muted={!row.comingSoon && isChannelMutedInMap(mutedChats, coachId, row.kind)}
-                  onPress={row.onPress}
-                  isLast={index === rows.length - 1}
-                  comingSoon={row.comingSoon}
-                />
-              ))}
-            </View>
+            {isCoachTab ? (
+              <View style={s.chatTileRow}>
+                {[
+                  { key: "general" as const, icon: "chatbubbles-outline" as const, title: "General" },
+                  { key: "announcement" as const, icon: "megaphone-outline" as const, title: "News" },
+                  { key: "ask" as const, icon: "help-circle-outline" as const, title: "Ask" },
+                ].map((row) => {
+                  const muted = isChannelMutedInMap(mutedChats, coachId, row.key);
+                  return (
+                    <Pressable
+                      key={row.key}
+                      accessibilityRole="button"
+                      accessibilityLabel={row.title}
+                      onPress={() => openChat(row.key)}
+                      style={({ pressed }) => [
+                        s.chatTile,
+                        muted ? s.chatTileMuted : null,
+                        pressed ? s.pressed : null,
+                      ]}
+                    >
+                      <Ionicons name={row.icon} size={20} color={theme.colors.textSecondary} />
+                      <Text style={s.chatTileLabel}>{row.title}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : (
+              <View style={s.linkList}>
+                {[
+                  {
+                    key: "general",
+                    icon: "chatbubbles-outline" as const,
+                    title: "General",
+                    kind: "general" as const,
+                    onPress: () => openChat("general"),
+                    comingSoon: false,
+                  },
+                  {
+                    key: "announcements",
+                    icon: "megaphone-outline" as const,
+                    title: "Announcements",
+                    kind: "announcement" as const,
+                    onPress: () => openChat("announcement"),
+                    comingSoon: false,
+                  },
+                  {
+                    key: "ask",
+                    icon: "help-circle-outline" as const,
+                    title: "Ask",
+                    kind: "ask" as const,
+                    onPress: () => openChat("ask"),
+                    comingSoon: false,
+                  },
+                ].map((row, index, rows) => (
+                  <HubLinkRow
+                    key={row.key}
+                    themeMode={themeMode}
+                    icon={row.icon}
+                    title={row.title}
+                    muted={!row.comingSoon && isChannelMutedInMap(mutedChats, coachId, row.kind)}
+                    onPress={row.onPress}
+                    isLast={index === rows.length - 1}
+                    comingSoon={row.comingSoon}
+                  />
+                ))}
+              </View>
+            )}
           </>
         )}
 
-        {!presalePreview ? (
-          <>
-            {activeCommunity ? (
-              <HubCommunityLeaderboard
-                accessToken={accessToken}
-                communityId={activeCommunity.id}
-                communityName={activeCommunity.name}
-                initialData={activeCommunity.leaderboardPreview ?? undefined}
-                themeMode={themeMode}
-                userId={userId}
-              />
-            ) : null}
-          </>
+        {!presalePreview && activeCommunity ? (
+          <HubCommunityLeaderboard
+            accessToken={accessToken}
+            communityId={activeCommunity.id}
+            communityName={activeCommunity.name}
+            initialData={activeCommunity.leaderboardPreview ?? undefined}
+            themeMode={themeMode}
+            userId={userId}
+          />
         ) : null}
 
         {isCoachTab && onBrowseLibrary ? (
