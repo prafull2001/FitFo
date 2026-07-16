@@ -283,7 +283,8 @@ INTAKE_PHOTO_ANGLES = ("front", "side", "back")
 
 
 class MissingIntakePhotosError(ValueError):
-    """Front, side, and back starting-point photos are required."""
+    """Legacy: starting-point photos used to be required. Kept for callers that
+    still catch this type; photos are optional on intake submit now."""
 
 
 def _intake_photos_for_intake(intake_id: str) -> List[Dict[str, Any]]:
@@ -325,11 +326,13 @@ def _normalize_intake_photos(raw: Any) -> List[Dict[str, str]]:
 
 
 def _require_intake_photos(photos: List[Dict[str, str]]) -> List[Dict[str, str]]:
+    """Normalize provided angles. Empty / partial sets are allowed (optional)."""
     by_angle = {p["angle"]: p["url"] for p in photos if p.get("angle") and p.get("url")}
-    missing = [angle for angle in INTAKE_PHOTO_ANGLES if angle not in by_angle]
-    if missing:
-        raise MissingIntakePhotosError(f"missing_intake_photos:{','.join(missing)}")
-    return [{"angle": angle, "url": by_angle[angle]} for angle in INTAKE_PHOTO_ANGLES]
+    return [
+        {"angle": angle, "url": by_angle[angle]}
+        for angle in INTAKE_PHOTO_ANGLES
+        if angle in by_angle
+    ]
 
 
 def _replace_intake_photos(

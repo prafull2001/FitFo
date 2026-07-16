@@ -129,7 +129,7 @@ class ClientApiTests(unittest.TestCase):
         self.assertEqual(len(submit.call_args.kwargs.get("angled_photos") or []), 0)
         self.assertEqual(len(submit.call_args.args[1]["retained_photos"]), 3)
 
-    def test_submit_intake_rejects_missing_photos(self):
+    def test_submit_intake_allows_missing_photos(self):
         payload = {
             "primary_goal": "muscle",
             "goal_detail": "Build muscle and feel more confident in the gym.",
@@ -142,15 +142,14 @@ class ClientApiTests(unittest.TestCase):
         }
         with patch(
             "app.routers.coaching_client.coaching_client.submit_intake",
-            side_effect=__import__(
-                "app.services.coaching_client", fromlist=["MissingIntakePhotosError"]
-            ).MissingIntakePhotosError("missing_intake_photos:front,side,back"),
-        ), patch(
+            return_value={"intake_completed": True},
+        ) as submit, patch(
             "app.routers.coaching_client.coaching_plan_delivery.process_due_plan_jobs",
         ):
             resp = self.client.post("/coaching/client/intake", json=payload)
-        self.assertEqual(resp.status_code, 400)
-        self.assertIn("missing_intake_photos", resp.json()["detail"])
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.json()["intake_completed"])
+        self.assertEqual(len(submit.call_args.args[1].get("retained_photos") or []), 0)
 
     def test_dislike_exercise_endpoint(self):
         with patch(

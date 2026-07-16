@@ -523,8 +523,8 @@ function buildScreens(coachFirst: string): Screen[] {
       kind: "section",
       secNum: "03",
       secEyebrow: "HOME STRETCH",
-      secTitle: "Almost done — notes, then photos.",
-      secSub: `Anything the questions missed, then starting-point photos so ${coachFirst} can assess where you are.`,
+      secTitle: "Almost done — notes, then optional photos.",
+      secSub: `Anything the questions missed, then starting-point photos if you want ${coachFirst} to see where you are.`,
     },
     {
       id: "extraNotes",
@@ -538,8 +538,9 @@ function buildScreens(coachFirst: string): Screen[] {
     {
       id: "photos",
       kind: "photos",
+      optional: true,
       title: "Starting-point photos",
-      sub: "Required — front, side, and back so your coach can assess where you're starting. You can cover your face.",
+      sub: "Optional — front, side, and back help your coach assess where you're starting. You can cover your face.",
     },
     { id: "review", kind: "review", title: "Look right?", sub: "Tap any answer to change it." },
     { id: "done", kind: "done" },
@@ -956,20 +957,11 @@ export function CoachingIntakeCard({
 
   const advanceFromFooter = async () => {
     const screen = screens[idx];
-    if (screen.kind === "photos" && !allProgressPhotosFilled(photos)) {
-      setError("Add front, side, and back photos to continue.");
-      return;
-    }
     if (!screen.optional && !isAnswered(screen)) {
       setError("Pick an option to continue.");
       return;
     }
     if (screen.kind === "review") {
-      if (!allProgressPhotosFilled(photos)) {
-        setError("Add front, side, and back photos before sending.");
-        jumpTo("photos");
-        return;
-      }
       await submitForm();
       return;
     }
@@ -1360,7 +1352,6 @@ export function CoachingIntakeCard({
             onChange={setPhotos}
             themeMode={themeMode}
             disabled={isSubmitting}
-            hint="You can cover your face. These help your coach assess your starting point."
           />
         );
       case "pain": {
@@ -1488,7 +1479,9 @@ export function CoachingIntakeCard({
             label: "Photos",
             value: allProgressPhotosFilled(photos)
               ? "Front, side, back"
-              : "Required — add photos",
+              : angledPhotosList(photos).length > 0
+                ? `${angledPhotosList(photos).length} of 3 added`
+                : "Skipped",
             id: "photos",
           },
         ],
