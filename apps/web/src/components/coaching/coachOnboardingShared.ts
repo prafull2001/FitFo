@@ -69,13 +69,24 @@ export const MOTTO_SUGGESTIONS = [
 ] as const;
 
 /** Sanitize the motto ending: letters/apostrophes/hyphens/spaces, single-spaced.
- * Keeps a trailing space while typing so multi-word phrases are possible. */
+ * Keeps a trailing space while typing so multi-word phrases are possible.
+ * Also expands known smashed phrases ("incontrol" → "in control"). */
 export function normalizeMottoWord(raw: string): string {
-  return raw
+  const cleaned = raw
     .replace(/[^a-zA-Z' -]/g, "")
     .replace(/\s{2,}/g, " ")
     .replace(/^\s+/, "")
     .slice(0, 32);
+  const trailingSpace = cleaned.endsWith(" ") ? " " : "";
+  const core = cleaned.trim();
+  const compact = core.toLowerCase().replace(/[^a-z']/g, "");
+  for (const phrase of MOTTO_SUGGESTIONS) {
+    if (!phrase.includes(" ")) continue;
+    if (phrase.toLowerCase().replace(/[^a-z']/g, "") === compact) {
+      return phrase + trailingSpace;
+    }
+  }
+  return cleaned;
 }
 
 /** Pull the trailing phrase out of an existing "...get you ___" motto. */

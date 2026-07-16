@@ -98,9 +98,11 @@ export function lastWord(motto?: string): string {
   if (!motto) return "";
   const cleaned = motto.trim().replace(/[.!?]+$/, "");
   const m = cleaned.match(/\bget you\s+(.+)$/i);
-  if (m) return m[1].trim();
-  const parts = cleaned.split(/\s+/);
-  return parts[parts.length - 1] || "";
+  const raw = m ? m[1].trim() : cleaned.split(/\s+/).pop() || "";
+  // Expand smashed multi-word endings ("incontrol" → "in control").
+  const compact = raw.toLowerCase().replace(/[^a-z']/g, "");
+  if (compact === "incontrol") return "in control";
+  return raw;
 }
 
 export function instagramHandle(url?: string): string | null {
@@ -126,7 +128,7 @@ function MottoText({ motto }: { motto: string }) {
     return (
       <>
         {m[1]}
-        <span className="text-primary">{m[2]}</span>
+        <span className="text-primary">{lastWord(`get you ${m[2]}`) || m[2]}</span>
         {m[3]}
       </>
     );

@@ -124,6 +124,32 @@ export function formatCoachHandle(handle: string): string {
   return clean ? `@${clean}` : "@coach";
 }
 
+/** Known multi-word motto endings — expand if stored without spaces (e.g. "incontrol"). */
+export const MOTTO_MULTIWORD_PHRASES = ["in control"] as const;
+
+/** Repair smashed motto endings so "incontrol" → "in control". */
+export function repairMottoEnding(ending: string): string {
+  const trailingSpace = ending.endsWith(" ") ? " " : "";
+  const core = ending.trim();
+  if (!core) return ending;
+  const compact = core.toLowerCase().replace(/[^a-z']/g, "");
+  for (const phrase of MOTTO_MULTIWORD_PHRASES) {
+    if (phrase.toLowerCase().replace(/[^a-z']/g, "") === compact) {
+      return phrase + trailingSpace;
+    }
+  }
+  return ending;
+}
+
+/** Repair a full "...get you ___." motto string for display. */
+export function repairMottoPromise(text: string): string {
+  const m = (text || "").match(/^(.*\bget you\s+)(.+?)([.!?]*)$/i);
+  if (!m) return text;
+  const fixed = repairMottoEnding(m[2]!);
+  if (fixed === m[2]) return text;
+  return `${m[1]}${fixed}${m[3] ?? ""}`;
+}
+
 /**
  * The coach motto is "I'm going to get you ___." — split it into the lead-in,
  * the chosen word (which we render in orange), and any trailing punctuation.
@@ -135,7 +161,7 @@ export function splitMottoPromise(
   // `word` may be a multi-word phrase (e.g. "in control").
   const m = (text || "").match(/^(.*\bget you\s+)(.+?)([.!?]*)$/i);
   if (!m) return null;
-  return { prefix: m[1]!, word: m[2]!, suffix: m[3]! };
+  return { prefix: m[1]!, word: repairMottoEnding(m[2]!), suffix: m[3]! };
 }
 
 export function coachSpecialtyFromProfile(pub: CoachPublicProfileJson): string {
