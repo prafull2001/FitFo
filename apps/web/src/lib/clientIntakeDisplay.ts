@@ -14,9 +14,9 @@ export const INTAKE_GOAL_LABELS: Record<string, string> = {
 };
 
 const EXPERIENCE_LABELS: Record<string, string> = {
-  zero_to_three_months: "New (0–3 months)",
-  three_to_twelve_months: "Beginner (3–12 months)",
-  one_to_three_years: "Intermediate (1–3 years)",
+  zero_to_three_months: "New (0-3 months)",
+  three_to_twelve_months: "Beginner (3-12 months)",
+  one_to_three_years: "Intermediate (1-3 years)",
   three_plus_years: "Advanced (3+ years)",
   returning_after_layoff: "Returning after a break",
 };
@@ -53,9 +53,9 @@ export const PAIN_FLAG_LABELS: Record<string, string> = {
 
 const SESSION_LENGTH_LABELS: Record<string, string> = {
   under_45: "Under 45 min",
-  fortyfive_to_60: "45–60 min",
-  sixty_to_75: "60–75 min",
-  seventyfive_to_90: "75–90 min",
+  fortyfive_to_60: "45-60 min",
+  sixty_to_75: "60-75 min",
+  seventyfive_to_90: "75-90 min",
 };
 
 const EQUIPMENT_LABELS: Record<string, string> = {

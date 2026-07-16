@@ -64,6 +64,7 @@ const ghostBtn =
 
 export interface ClientContextFields {
   name: string;
+  photoUrl?: string | null;
   goal?: string | null;
   experience?: string | null;
   daysPerWeek?: string | null;
@@ -186,6 +187,12 @@ export function deriveClientContext(
     str(client.email) ||
     "Client";
 
+  const photoUrl =
+    str(deep?.progress_photos?.[0]?.url) ||
+    str(profile.avatar_url) ||
+    str(client.photo_url) ||
+    null;
+
   const intakeInjury = str(intake?.injuries);
   const injuries =
     dedupeParts([
@@ -220,6 +227,7 @@ export function deriveClientContext(
 
   return {
     name,
+    photoUrl,
     goal:
       formatIntakeGoal(str(review?.goal)) ||
       formatIntakeGoal(str(intake?.primary_goal)) ||
@@ -580,13 +588,31 @@ export function ClientContextPanel({
   if (!ctx) return null;
 
   const shell = className ?? panelCard;
+  const initials = ctx.name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? "")
+    .join("");
 
   return (
     <div className={`${shell} ${compact ? "space-y-3" : "space-y-4"}`}>
       {!compact ? (
         <div className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/15 text-primary-bright">
-            <User size={17} />
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/15 text-[11px] font-bold text-primary-bright">
+            {ctx.photoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={ctx.photoUrl}
+                alt=""
+                className="h-full w-full object-cover"
+                referrerPolicy="no-referrer"
+              />
+            ) : initials ? (
+              initials
+            ) : (
+              <User size={17} />
+            )}
           </span>
           <div>
             <h3 className="text-[15px] font-semibold text-text-primary">{ctx.name}</h3>

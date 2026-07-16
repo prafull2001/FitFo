@@ -685,6 +685,10 @@ export function CoachDashboard() {
   const coachName = (coach?.brand_name as string) || (coach?.name as string) || "Coach";
   const coachFirstName =
     ((coach?.name as string) || coachName).trim().split(/\s+/)[0] || "there";
+  const coachPhotoUrl =
+    (typeof coach?.photo_url === "string" && coach.photo_url.trim()) ||
+    (typeof overview?.creator?.avatar_url === "string" && overview.creator.avatar_url.trim()) ||
+    null;
   const stats = overview?.stats;
   // Match the Plans "Needs review" queue — not missing nutrition plans.
   const plansNeedingReview = stats?.pending_programs ?? 0;
@@ -733,10 +737,10 @@ export function CoachDashboard() {
       >
         <div className="flex items-center gap-3 border-b border-white/[0.08] px-4 py-4">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#ff5a14] text-sm font-bold text-black">
-            {coach?.photo_url ? (
+            {coachPhotoUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                src={coach.photo_url as string}
+                src={coachPhotoUrl}
                 alt=""
                 className="h-full w-full object-cover"
                 referrerPolicy="no-referrer"
@@ -771,7 +775,7 @@ export function CoachDashboard() {
   return (
     <CoachDashboardShell
       coachName={coachName}
-      coachPhotoUrl={coach?.photo_url as string | undefined}
+      coachPhotoUrl={coachPhotoUrl ?? undefined}
       view={view}
       sections={navSections}
       onNavigate={setView}

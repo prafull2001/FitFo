@@ -1392,7 +1392,7 @@ function PlanReviewQueue({
             ) : null}
           </div>
           <p className="mt-0.5 text-xs text-text-muted">
-            Week 1 ready — edit and send. Later weeks unlock after check-ins.
+            Week 1 ready. Edit and send. Later weeks unlock after check-ins.
           </p>
         </div>
       </div>
@@ -3216,31 +3216,30 @@ function BuildStep(props: {
           }`}
         >
           <div className="min-w-0 space-y-3">
-            <div>
+            <div className="space-y-2">
               <input
                 value={draft.name}
                 onChange={(e) => mutate((d) => void (d.name = e.target.value))}
                 placeholder="Untitled program"
-                className="w-full border-none bg-transparent text-[28px] font-semibold leading-tight tracking-[-0.6px] text-text-primary outline-none placeholder:text-text-muted/60"
+                className="w-full border-none bg-transparent text-[22px] font-semibold leading-tight tracking-[-0.4px] text-text-primary outline-none placeholder:text-text-muted/60"
                 style={{ fontFamily: "var(--font-display)" }}
               />
               <textarea
                 value={draft.description}
                 onChange={(e) => mutate((d) => void (d.description = e.target.value))}
-                placeholder="Program description & coaching notes…"
+                placeholder="Short notes for this program…"
                 rows={2}
-                className="mt-0.5 w-full resize-none border-none bg-transparent text-[14.5px] leading-snug text-text-secondary outline-none placeholder:text-text-muted/60"
+                className="w-full resize-none border-none bg-transparent text-[12px] leading-relaxed text-text-muted outline-none placeholder:text-text-muted/50"
               />
-            </div>
-
-            <div className="rounded-[14px] border border-primary/25 bg-primary/10 px-4 py-2.5 text-[13.5px] text-text-secondary">
-              {isPlanReview
-                ? editorTab === "nutrition"
-                  ? "FitFo drafted this nutrition plan from the client's intake. Edit anything you want, then send Week 1 and the nutrition plan together."
-                  : "This is Week 1 only. Edit anything you want, then send it live. Later weeks unlock after their check-ins."
-                : isExistingProgram
-                  ? "Edit exercises below, or use the chat at the bottom to ask FitFo for changes. Save when you're ready."
-                  : "FitFo drafted this from your brief. Review and edit anything, then approve it."}
+              <p className="rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-2 text-[11.5px] leading-snug text-text-muted">
+                {isPlanReview
+                  ? editorTab === "nutrition"
+                    ? "Drafted from intake. Edit, then send Week 1 with nutrition."
+                    : "Week 1 only. Edit, then send. Later weeks unlock after check-ins."
+                  : isExistingProgram
+                    ? "Edit below, or ask FitFo in chat. Save when ready."
+                    : "Drafted from your brief. Review, edit, then approve."}
+              </p>
             </div>
 
             {warnings.length ? (

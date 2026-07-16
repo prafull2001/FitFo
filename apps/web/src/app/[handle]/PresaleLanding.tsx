@@ -296,7 +296,7 @@ export function PresaleLanding({
   const launchSubject = communityName ?? (displayName || brandName).trim();
   const planTitle = isDuo ? "Coaching Community" : "Monthly Coaching";
   const planSubtitle = isDuo
-    ? coachingDuo?.headline ?? "Train with certainty — not guesswork."
+    ? coachingDuo?.headline ?? "Train with certainty, not guesswork."
     : "Full online coaching in the FitFo app";
   const pricingFeatures = isDuo ? [...duoPricingOutcomes(coachingDuo)] : PRICING_FEATURES;
 

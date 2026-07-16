@@ -2201,8 +2201,7 @@ def build_spec_program(
     payload = {
         "name": f"{goal_label} · {split_label}",
         "description": (
-            f"Built from the FitFo programming system: {days} day(s)/week on a {split_label} split, "
-            f"{minutes}-minute sessions, exercises rotated within proven movement slots."
+            f"{days} days/week · {split_label} · {minutes} min sessions · FitFo programming system"
         ),
         "weeks": weeks,
         "scheduled_workouts": scheduled,
@@ -2395,9 +2394,8 @@ def generate_program_from_brief(
     return {
         "name": program_name or f"{goal_label} · {split_label}",
         "description": (
-            f"{total_weeks}-week {split_label} program built from the FitFo "
-            f"programming system — every day follows proven movement slots, validated for "
-            f"weekly muscle coverage and balance."
+            f"{total_weeks}-week {split_label} · FitFo programming system · "
+            f"proven movement slots, balanced weekly coverage."
         ),
         "coach_notes": split_row.get("notes") or split_row.get("best_use_case") or "",
         "weeks": out_weeks,

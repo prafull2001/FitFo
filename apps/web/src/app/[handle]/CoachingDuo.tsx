@@ -20,7 +20,7 @@ export function CoachingDuoBand({ duo }: { duo: Duo }) {
   const headline = duo.headline || "Two coaches. One plan.";
   const tagline =
     duo.tagline ||
-    `Get ${firstNames(duo)} working together on your training — combined expertise, double the accountability, one membership.`;
+    `Get ${firstNames(duo)} working together on your training: combined expertise, double the accountability, one membership.`;
 
   return (
     <section className="relative overflow-hidden rounded-3xl border border-primary/25 bg-linear-to-br from-primary/12 via-surface to-bg p-6 sm:p-7">
