@@ -1075,6 +1075,22 @@ def weekly_checkin_status(
         raise HTTPException(status_code=500, detail=f"Failed to load check-in status: {exc}") from exc
 
 
+@router.get("/checkins")
+def weekly_checkin_history(
+    coach_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> List[Dict[str, Any]]:
+    """Past check-ins (newest first) for the check-in hub's trend + photo grid."""
+    try:
+        return coaching_checkins.list_for_client(profile_id, coach_id)
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="no_entitlement")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to load check-ins: {exc}") from exc
+
+
 @router.post("/checkins", status_code=201)
 async def submit_weekly_checkin(
     coach_id: str = Form(...),

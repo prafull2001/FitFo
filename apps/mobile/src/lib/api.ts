@@ -3489,6 +3489,26 @@ export async function getWeeklyCheckInStatus(
   );
 }
 
+/** A past check-in, slimmed for the check-in hub's weight trend + photo grid. */
+export interface WeeklyCheckInHistoryItem {
+  id: string;
+  weight: number | null;
+  photo_urls: Array<string | WeeklyCheckInPhoto>;
+  week_start_date: string;
+  submitted_at: string | null;
+}
+
+/** Past check-ins for the client's coach, newest first. Powers the hub. */
+export async function listWeeklyCheckIns(
+  accessToken: string,
+  coachId: string,
+): Promise<WeeklyCheckInHistoryItem[]> {
+  return request<WeeklyCheckInHistoryItem[]>(
+    `/coaching/client/checkins?coach_id=${encodeURIComponent(coachId)}`,
+    { method: "GET", accessToken },
+  );
+}
+
 export async function getWeeklyCheckInDetail(
   accessToken: string,
   checkinId: string,

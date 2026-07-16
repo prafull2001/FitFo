@@ -17,12 +17,15 @@ import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import {
   getWeeklyCheckInStatus,
+  listWeeklyCheckIns,
   submitWeeklyCheckIn,
   updateWeeklyCheckIn,
+  type WeeklyCheckInHistoryItem,
   type WeeklyCheckInQuestionnaire,
   type WeeklyCheckInStatus,
 } from "../../lib/api";
 import { checkInFrequencyLabel } from "../../lib/coachHub";
+import { latestWeight, sinceStartDelta, weeksIn } from "../../lib/checkInHistory";
 import {
   ProgressPhotoSlots,
   PROGRESS_PHOTO_ANGLES,
@@ -32,6 +35,7 @@ import {
   type ProgressPhotoAngle,
 } from "../coaching/ProgressPhotoSlots";
 import { HubScreenHeader } from "./HubScreenHeader";
+import { CheckInHubScreen } from "./CheckInHubScreen";
 
 interface WeeklyCheckInScreenProps {
   accessToken: string;
@@ -45,17 +49,15 @@ interface WeeklyCheckInScreenProps {
 }
 
 interface CheckInRecap {
-  completionLabel: string;
-  energy: number;
-  fatigue: number;
-  soreness: number;
-  favoriteWorkout: string | null;
-  nextWeekFocus: string;
-  loggedWeight: boolean;
   photoCount: number;
+  weightNow: number | null;
+  sinceStart: number | null;
+  weeksInCount: number;
+  nextWeekFocus: string;
 }
 
-type ScreenMode = "summary" | "form";
+/** hub = landing (trend + photos), form = the two-stage wizard, summary = success recap. */
+type ScreenMode = "hub" | "form" | "summary";
 type FormKind = "create" | "edit";
 
 const WORKOUT_COMPLETION_OPTIONS = [
@@ -74,50 +76,56 @@ const PAIN_OPTIONS = [
   { id: "elbow", label: "Elbow" },
 ] as const;
 
-// One question per step, in order. The check-in is presented as a simple
-// wizard so the user only ever sees a single thing to answer at a time.
+// One question per page. Stage 1 (photos + weight) uses Continue buttons; stage 2
+// is typeform-style — single-choice pages auto-advance on tap, and the text /
+// multi-select pages get a compact Next / Skip pill. Header chevron = back.
 type StepId =
-  | "weight"
   | "photos"
+  | "weight"
   | "training"
   | "pain"
-  | "feel"
+  | "fatigue"
+  | "soreness"
+  | "energy"
   | "schedule"
   | "exercise"
   | "focus"
   | "notes";
 
-const STEP_IDS: StepId[] = [
-  "weight",
-  "photos",
+const STAGE1_IDS: StepId[] = ["photos", "weight"];
+const STAGE2_IDS: StepId[] = [
   "training",
   "pain",
-  "feel",
+  "fatigue",
+  "soreness",
+  "energy",
   "schedule",
   "exercise",
   "focus",
   "notes",
 ];
+const STEP_IDS: StepId[] = [...STAGE1_IDS, ...STAGE2_IDS];
+// Pages where tapping an answer both records it and moves on (no button).
+const AUTO_ADVANCE_IDS: StepId[] = ["training", "fatigue", "soreness", "energy"];
 
 const STEP_META: Record<StepId, { title: string; subtitle?: string }> = {
-  weight: {
-    title: "What's your current weight?",
-    subtitle: "Optional — leave blank to skip.",
-  },
   photos: {
     title: "Add progress photos",
     subtitle:
-      "Required — front, side, and back. You can cover your face. Take them fasted, first thing in the morning.",
+      "Front, side, and back. You can cover your face — take them fasted, first thing in the morning.",
+  },
+  weight: {
+    title: "What's your current weight?",
+    subtitle: "Optional — leave blank to skip.",
   },
   training: { title: "How did training go?" },
   pain: {
     title: "Any pain or discomfort?",
     subtitle: "Select all that apply.",
   },
-  feel: {
-    title: "How did you feel this week?",
-    subtitle: "1 = low, 5 = high.",
-  },
+  fatigue: { title: "How's your fatigue?", subtitle: "1 = low, 5 = high." },
+  soreness: { title: "How sore are you?", subtitle: "1 = low, 5 = high." },
+  energy: { title: "How's your energy?", subtitle: "1 = low, 5 = high." },
   schedule: {
     title: "Any schedule changes?",
     subtitle: "Optional — travel, missed days, or gym access.",
@@ -151,34 +159,38 @@ const NOTE_SUGGESTIONS: { label: string; text: string }[] = [
   },
 ];
 
-function RatingRow({
-  label,
+/** A single 1–5 rating scale that advances as soon as a value is tapped. */
+function RatingScale({
   value,
-  onChange,
+  onPick,
   themeMode,
   disabled,
 }: {
-  label: string;
   value: number;
-  onChange: (n: number) => void;
+  onPick: (n: number) => void;
   themeMode: ThemeMode;
   disabled?: boolean;
 }) {
   const s = createStyles(themeMode);
   return (
-    <View style={s.ratingRow}>
-      <Text style={s.fieldLabel}>{label}</Text>
-      <View style={s.ratingBtns}>
+    <View style={{ gap: 10 }}>
+      <View style={s.ratingScale}>
         {[1, 2, 3, 4, 5].map((n) => (
           <Pressable
             key={n}
             disabled={disabled}
-            onPress={() => onChange(n)}
-            style={[s.ratingBtn, value === n ? s.ratingBtnActive : null]}
+            onPress={() => onPick(n)}
+            style={[s.ratingScaleBtn, value === n ? s.ratingScaleBtnActive : null]}
           >
-            <Text style={[s.ratingBtnText, value === n ? s.ratingBtnTextActive : null]}>{n}</Text>
+            <Text style={[s.ratingScaleText, value === n ? s.ratingScaleTextActive : null]}>
+              {n}
+            </Text>
           </Pressable>
         ))}
+      </View>
+      <View style={s.ratingCaps}>
+        <Text style={s.ratingCap}>Low</Text>
+        <Text style={s.ratingCap}>High</Text>
       </View>
     </View>
   );
@@ -227,8 +239,9 @@ export function WeeklyCheckInScreen({
   const bottomInset = insets.bottom;
 
   const [status, setStatus] = useState<WeeklyCheckInStatus | null>(null);
+  const [history, setHistory] = useState<WeeklyCheckInHistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [screenMode, setScreenMode] = useState<ScreenMode>("form");
+  const [screenMode, setScreenMode] = useState<ScreenMode>("hub");
   const [formKind, setFormKind] = useState<FormKind>("create");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [weight, setWeight] = useState("");
@@ -250,21 +263,21 @@ export function WeeklyCheckInScreen({
   const [stepIndex, setStepIndex] = useState(0);
   const [recap, setRecap] = useState<CheckInRecap | null>(null);
 
-  const refreshStatus = useCallback(async () => {
-    const data = await getWeeklyCheckInStatus(accessToken, coachId);
+  const refresh = useCallback(async () => {
+    const [data, hist] = await Promise.all([
+      getWeeklyCheckInStatus(accessToken, coachId),
+      listWeeklyCheckIns(accessToken, coachId).catch(
+        () => [] as WeeklyCheckInHistoryItem[],
+      ),
+    ]);
     setStatus(data);
-    if (data.submitted_this_week) {
-      setScreenMode("summary");
-    } else {
-      setScreenMode("form");
-      setFormKind("create");
-    }
-    return data;
+    setHistory(hist);
+    return { status: data, history: hist };
   }, [accessToken, coachId]);
 
   useEffect(() => {
     let cancelled = false;
-    refreshStatus()
+    refresh()
       .catch(() => {
         if (!cancelled) setStatus(null);
       })
@@ -274,7 +287,7 @@ export function WeeklyCheckInScreen({
     return () => {
       cancelled = true;
     };
-  }, [refreshStatus]);
+  }, [refresh]);
 
   const intervalDays = status?.interval_days ?? 7;
   const screenTitle =
@@ -332,8 +345,7 @@ export function WeeklyCheckInScreen({
 
   const stepId = STEP_IDS[stepIndex];
   const isLastStep = stepIndex === STEP_IDS.length - 1;
-  const footerEnabled =
-    !submitting && (stepId === "photos" || isLastStep ? photosComplete : true);
+  const inStage1 = STAGE1_IDS.includes(stepId);
 
   const goNext = () => {
     if (stepId === "photos" && !photosComplete) {
@@ -349,9 +361,30 @@ export function WeeklyCheckInScreen({
     setStepIndex((i) => Math.max(i - 1, 0));
   };
 
+  const pickRating = (n: number) => {
+    if (stepId === "fatigue") setFatigueLevel(n);
+    else if (stepId === "soreness") setSorenessLevel(n);
+    else if (stepId === "energy") setEnergyLevel(n);
+    goNext();
+  };
+
+  const startCheckIn = () => {
+    resetForm();
+    setFormKind("create");
+    setScreenMode("form");
+  };
+
   const handleHeaderBack = () => {
-    if (screenMode === "form" && stepIndex > 0) {
-      goPrev();
+    if (screenMode === "form") {
+      if (stepIndex > 0) {
+        goPrev();
+        return;
+      }
+      setScreenMode("hub");
+      return;
+    }
+    if (screenMode === "summary") {
+      setScreenMode("hub");
       return;
     }
     onBack();
@@ -396,20 +429,18 @@ export function WeeklyCheckInScreen({
           })),
         });
       }
-      setRecap({
-        completionLabel:
-          WORKOUT_COMPLETION_OPTIONS.find((o) => o.id === workoutCompletion)?.label ??
-          "Logged your training",
-        energy: energyLevel,
-        fatigue: fatigueLevel,
-        soreness: sorenessLevel,
-        favoriteWorkout,
-        nextWeekFocus: nextWeekFocus.trim(),
-        loggedWeight: Boolean(weight.trim()),
-        photoCount: PROGRESS_PHOTO_ANGLES.length,
-      });
       onSubmitted();
-      await refreshStatus();
+      // Re-pull so the recap and the hub reflect the submission just made.
+      const fresh = await refresh().catch(() => ({ status, history }));
+      const freshHistory = fresh.history;
+      setRecap({
+        photoCount: PROGRESS_PHOTO_ANGLES.length,
+        weightNow: latestWeight(freshHistory) ?? parsedWeight,
+        sinceStart: sinceStartDelta(freshHistory),
+        weeksInCount: weeksIn(freshHistory) || 1,
+        nextWeekFocus: nextWeekFocus.trim(),
+      });
+      setScreenMode("summary");
       resetForm();
     } catch (e) {
       const message =
@@ -424,24 +455,10 @@ export function WeeklyCheckInScreen({
     }
   };
 
+  const weightHintDelta = sinceStartDelta(history);
+
   const renderStepContent = () => {
     switch (stepId) {
-      case "weight":
-        return (
-          <View style={s.inputWithSuffix}>
-            <TextInput
-              value={weight}
-              onChangeText={setWeight}
-              placeholder="e.g. 182"
-              placeholderTextColor={theme.colors.textMuted}
-              keyboardType="decimal-pad"
-              style={s.inputInner}
-              editable={!submitting}
-              autoFocus
-            />
-            <Text style={s.inputSuffix}>lbs</Text>
-          </View>
-        );
       case "photos":
         return (
           <ProgressPhotoSlots
@@ -449,8 +466,49 @@ export function WeeklyCheckInScreen({
             onChange={setPhotos}
             themeMode={themeMode}
             disabled={submitting}
-            hint="Cover your face if you prefer. Take them fasted, first thing in the morning."
           />
+        );
+      case "weight":
+        return (
+          <View style={{ gap: 16 }}>
+            <View style={s.inputWithSuffix}>
+              <TextInput
+                value={weight}
+                onChangeText={setWeight}
+                placeholder="e.g. 182"
+                placeholderTextColor={theme.colors.textMuted}
+                keyboardType="decimal-pad"
+                style={s.inputInner}
+                editable={!submitting}
+                autoFocus
+              />
+              <Text style={s.inputSuffix}>lbs</Text>
+            </View>
+            {weightHintDelta != null ? (
+              <View style={s.weightHint}>
+                <Ionicons
+                  name={weightHintDelta < 0 ? "trending-down" : "trending-up"}
+                  size={18}
+                  color={weightHintDelta < 0 ? theme.colors.success : theme.colors.textSecondary}
+                />
+                <Text style={s.weightHintText}>
+                  {weightHintDelta < 0 ? "Down " : "Up "}
+                  <Text
+                    style={[
+                      s.weightHintStrong,
+                      {
+                        color:
+                          weightHintDelta < 0 ? theme.colors.success : theme.colors.textPrimary,
+                      },
+                    ]}
+                  >
+                    {Math.abs(weightHintDelta)} lbs
+                  </Text>{" "}
+                  since your first check-in.
+                </Text>
+              </View>
+            ) : null}
+          </View>
         );
       case "training":
         return (
@@ -483,39 +541,38 @@ export function WeeklyCheckInScreen({
                   onPress={() => togglePain(opt.id)}
                   style={[s.chip, active ? s.chipActive : null]}
                 >
-                  <Text style={[s.chipText, active ? s.chipTextActive : null]}>
-                    {opt.label}
-                  </Text>
+                  <Text style={[s.chipText, active ? s.chipTextActive : null]}>{opt.label}</Text>
                 </Pressable>
               );
             })}
           </View>
         );
-      case "feel":
+      case "fatigue":
         return (
-          <View style={s.feelGroup}>
-            <RatingRow
-              label="Fatigue"
-              value={fatigueLevel}
-              onChange={setFatigueLevel}
-              themeMode={themeMode}
-              disabled={submitting}
-            />
-            <RatingRow
-              label="Soreness"
-              value={sorenessLevel}
-              onChange={setSorenessLevel}
-              themeMode={themeMode}
-              disabled={submitting}
-            />
-            <RatingRow
-              label="Energy"
-              value={energyLevel}
-              onChange={setEnergyLevel}
-              themeMode={themeMode}
-              disabled={submitting}
-            />
-          </View>
+          <RatingScale
+            value={fatigueLevel}
+            onPick={pickRating}
+            themeMode={themeMode}
+            disabled={submitting}
+          />
+        );
+      case "soreness":
+        return (
+          <RatingScale
+            value={sorenessLevel}
+            onPick={pickRating}
+            themeMode={themeMode}
+            disabled={submitting}
+          />
+        );
+      case "energy":
+        return (
+          <RatingScale
+            value={energyLevel}
+            onPick={pickRating}
+            themeMode={themeMode}
+            disabled={submitting}
+          />
         );
       case "schedule":
         return (
@@ -623,20 +680,98 @@ export function WeeklyCheckInScreen({
     }
   };
 
+  // Whether an optional stage-2 page has anything entered yet (drives Next/Skip).
+  const stepHasContent = (id: StepId): boolean => {
+    switch (id) {
+      case "schedule":
+        return scheduleChanges.trim().length > 0;
+      case "exercise":
+        return Boolean(favoriteWorkout) || exerciseFeedback.trim().length > 0;
+      case "focus":
+        return nextWeekFocus.trim().length > 0;
+      default:
+        return true;
+    }
+  };
+
+  const renderFooter = () => {
+    // Stage 1 (photos, weight): full-width Continue.
+    if (inStage1) {
+      const enabled = stepId === "photos" ? photosComplete : true;
+      return (
+        <View style={[s.footer, { paddingBottom: 16 + bottomInset }]}>
+          <Pressable
+            disabled={!enabled}
+            onPress={goNext}
+            style={[s.submitBtn, !enabled ? s.submitBtnDisabled : null]}
+          >
+            <Text style={s.submitText}>Continue</Text>
+          </Pressable>
+        </View>
+      );
+    }
+    // Final page: submit the whole check-in.
+    if (isLastStep) {
+      return (
+        <View style={[s.footer, { paddingBottom: 16 + bottomInset }]}>
+          <Pressable
+            disabled={!canSubmit}
+            onPress={() => void submit()}
+            style={[s.submitBtn, !canSubmit ? s.submitBtnDisabled : null]}
+          >
+            {submitting ? (
+              <ActivityIndicator color={themeMode === "dark" ? "#1a1208" : "#fff"} />
+            ) : (
+              <Text style={s.submitText}>
+                {formKind === "edit" ? "Save changes" : "Submit check-in"}
+              </Text>
+            )}
+          </Pressable>
+        </View>
+      );
+    }
+    // Single-choice pages advance on tap — no button.
+    if (AUTO_ADVANCE_IDS.includes(stepId)) {
+      return null;
+    }
+    // Text / multi-select pages: compact Next (or Skip when still empty).
+    return (
+      <View style={[s.pillFooter, { paddingBottom: 16 + bottomInset }]}>
+        <Pressable onPress={goNext} style={s.nextPill} accessibilityRole="button">
+          <Text style={s.nextPillText}>{stepHasContent(stepId) ? "Next" : "Skip"}</Text>
+          <Ionicons
+            name="arrow-forward"
+            size={16}
+            color={themeMode === "dark" ? "#1a1208" : "#fff"}
+          />
+        </Pressable>
+      </View>
+    );
+  };
+
   const progress = (stepIndex + 1) / STEP_IDS.length;
+  const stageCaption = inStage1
+    ? `Stage 1 · ${STAGE1_IDS.indexOf(stepId) + 1} of ${STAGE1_IDS.length}`
+    : `Stage 2 · ${STAGE2_IDS.indexOf(stepId) + 1} of ${STAGE2_IDS.length}`;
+
+  const headerTitle = screenMode === "hub" ? "Check-in" : screenTitle;
 
   return (
     <View style={s.container}>
-      <HubScreenHeader
-        themeMode={themeMode}
-        title={screenTitle}
-        onBack={handleHeaderBack}
-      />
+      <HubScreenHeader themeMode={themeMode} title={headerTitle} onBack={handleHeaderBack} />
       {loading ? (
         <View style={s.center}>
           <ActivityIndicator color={theme.colors.primary} />
         </View>
-      ) : screenMode === "summary" && status?.submitted_this_week ? (
+      ) : screenMode === "hub" ? (
+        <CheckInHubScreen
+          themeMode={themeMode}
+          status={status}
+          history={history}
+          onStart={startCheckIn}
+          bottomInset={bottomInset}
+        />
+      ) : screenMode === "summary" ? (
         <ScrollView
           contentContainerStyle={[s.content, { paddingBottom: 28 + bottomInset }]}
           showsVerticalScrollIndicator={false}
@@ -645,7 +780,7 @@ export function WeeklyCheckInScreen({
             coachName={coachName}
             themeMode={themeMode}
             recap={recap}
-            onDone={onBack}
+            onDone={() => setScreenMode("hub")}
           />
         </ScrollView>
       ) : (
@@ -654,9 +789,7 @@ export function WeeklyCheckInScreen({
             <View style={s.progressTrack}>
               <View style={[s.progressFill, { width: `${progress * 100}%` }]} />
             </View>
-            <Text style={s.progressText}>
-              Step {stepIndex + 1} of {STEP_IDS.length}
-            </Text>
+            <Text style={s.progressText}>{stageCaption}</Text>
           </View>
 
           <ScrollView
@@ -672,25 +805,7 @@ export function WeeklyCheckInScreen({
             {error ? <Text style={s.error}>{error}</Text> : null}
           </ScrollView>
 
-          <View style={[s.footer, { paddingBottom: 16 + bottomInset }]}>
-            <Pressable
-              disabled={!footerEnabled}
-              onPress={() => (isLastStep ? void submit() : goNext())}
-              style={[s.submitBtn, !footerEnabled ? s.submitBtnDisabled : null]}
-            >
-              {submitting ? (
-                <ActivityIndicator color={theme.colors.surface} />
-              ) : (
-                <Text style={s.submitText}>
-                  {isLastStep
-                    ? formKind === "edit"
-                      ? "Save changes"
-                      : "Submit check-in"
-                    : "Continue"}
-                </Text>
-              )}
-            </Pressable>
-          </View>
+          {renderFooter()}
         </>
       )}
     </View>
@@ -710,6 +825,7 @@ function SubmittedView({
 }) {
   const s = createStyles(themeMode);
   const theme = getTheme(themeMode);
+  const c = theme.colors;
   const isDuo = /&/.test(coachName);
   const who = coachName.trim() || (isDuo ? "Your coaches" : "Your coach");
 
@@ -733,11 +849,30 @@ function SubmittedView({
     ]).start();
   }, [badge, rise]);
 
+  const lost = recap?.sinceStart != null && recap.sinceStart < 0;
   const stats = recap
     ? [
-        { icon: "battery-charging-outline" as const, label: "Energy", value: `${recap.energy}/5` },
-        { icon: "flame-outline" as const, label: "Fatigue", value: `${recap.fatigue}/5` },
-        { icon: "barbell-outline" as const, label: "Soreness", value: `${recap.soreness}/5` },
+        {
+          icon: "barbell-outline" as const,
+          value: recap.weightNow != null ? formatWeight(recap.weightNow) : "—",
+          label: "lbs now",
+          color: c.textPrimary,
+        },
+        {
+          icon: (lost ? "trending-down" : "trending-up") as "trending-down" | "trending-up",
+          value:
+            recap.sinceStart != null
+              ? `${recap.sinceStart < 0 ? "−" : "+"}${Math.abs(recap.sinceStart)}`
+              : "—",
+          label: "since W1",
+          color: lost ? c.success : c.textPrimary,
+        },
+        {
+          icon: "calendar-outline" as const,
+          value: String(recap.weeksInCount),
+          label: "weeks in",
+          color: c.textPrimary,
+        },
       ]
     : [];
 
@@ -763,7 +898,11 @@ function SubmittedView({
           },
         ]}
       >
-        <Ionicons name="checkmark" size={40} color="#fff" />
+        <Ionicons
+          name="checkmark"
+          size={40}
+          color={themeMode === "dark" ? "#1a1208" : "#fff"}
+        />
       </Animated.View>
 
       <Animated.View style={[s.submittedHero, riseStyle]}>
@@ -778,29 +917,23 @@ function SubmittedView({
       {recap ? (
         <Animated.View style={[s.recapCard, riseStyle]}>
           <Text style={s.recapHeading}>This week</Text>
-          <View style={s.recapCompletionRow}>
-            <View style={s.recapCompletionDot}>
-              <Ionicons name="checkmark" size={13} color={theme.colors.primary} />
+          <View style={s.recapPhotoRow}>
+            <View style={s.recapPhotoDot}>
+              <Ionicons name="images-outline" size={13} color={theme.colors.primary} />
             </View>
-            <Text style={s.recapCompletionText}>{recap.completionLabel}</Text>
+            <Text style={s.recapPhotoText}>
+              {recap.photoCount} progress {recap.photoCount === 1 ? "photo" : "photos"} added
+            </Text>
           </View>
           <View style={s.statRow}>
             {stats.map((stat) => (
               <View key={stat.label} style={s.statPill}>
-                <Ionicons name={stat.icon} size={16} color={theme.colors.textSecondary} />
-                <Text style={s.statValue}>{stat.value}</Text>
+                <Ionicons name={stat.icon} size={16} color={stat.color} />
+                <Text style={[s.statValue, { color: stat.color }]}>{stat.value}</Text>
                 <Text style={s.statLabel}>{stat.label}</Text>
               </View>
             ))}
           </View>
-          {recap.favoriteWorkout ? (
-            <View style={s.recapLine}>
-              <Ionicons name="heart" size={14} color={theme.colors.primary} />
-              <Text style={s.recapLineText}>
-                Favorite workout: <Text style={s.recapLineStrong}>{recap.favoriteWorkout}</Text>
-              </Text>
-            </View>
-          ) : null}
         </Animated.View>
       ) : null}
 
@@ -821,6 +954,10 @@ function SubmittedView({
       </Animated.View>
     </View>
   );
+}
+
+function formatWeight(n: number): string {
+  return Number.isInteger(n) ? String(n) : n.toFixed(1);
 }
 
 function createStyles(mode: ThemeMode) {
@@ -874,9 +1011,6 @@ function createStyles(mode: ThemeMode) {
     stepBody: {
       marginTop: 24,
     },
-    feelGroup: {
-      gap: 20,
-    },
     footer: {
       paddingHorizontal: 20,
       paddingTop: 12,
@@ -884,27 +1018,26 @@ function createStyles(mode: ThemeMode) {
       borderTopColor: c.borderSoft,
       backgroundColor: c.background,
     },
-    lead: {
-      fontFamily: F.regular,
+    pillFooter: {
+      paddingHorizontal: 20,
+      paddingTop: 12,
+      alignItems: "flex-end",
+      backgroundColor: c.background,
+    },
+    nextPill: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      backgroundColor: c.primary,
+      borderRadius: 999,
+      paddingVertical: 11,
+      paddingHorizontal: 22,
+      ...theme.shadows.primary,
+    },
+    nextPillText: {
+      fontFamily: F.bold,
       fontSize: 15,
-      lineHeight: 22,
-      color: c.textSecondary,
-    },
-    section: { gap: 12 },
-    sectionTitle: {
-      fontFamily: F.bold,
-      fontSize: 17,
-      letterSpacing: -0.2,
-      color: c.textPrimary,
-    },
-    sectionBody: { gap: 16 },
-    field: { gap: 8 },
-    fieldLabel: {
-      fontFamily: F.bold,
-      fontSize: 11,
-      letterSpacing: 0.8,
-      textTransform: "uppercase",
-      color: c.textMuted,
+      color: mode === "dark" ? "#1a1208" : "#fff",
     },
     inputWithSuffix: {
       flexDirection: "row",
@@ -928,6 +1061,23 @@ function createStyles(mode: ThemeMode) {
       fontSize: 15,
       color: c.textMuted,
     },
+    weightHint: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      backgroundColor: c.surfaceMuted,
+      borderRadius: theme.radii.small,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    weightHintText: {
+      flex: 1,
+      fontFamily: F.medium,
+      fontSize: 13,
+      lineHeight: 18,
+      color: c.textSecondary,
+    },
+    weightHintStrong: { fontFamily: F.bold },
     input: {
       backgroundColor: c.surface,
       borderWidth: 1,
@@ -998,8 +1148,8 @@ function createStyles(mode: ThemeMode) {
       textTransform: "uppercase",
       color: c.textMuted,
     },
-    recapCompletionRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-    recapCompletionDot: {
+    recapPhotoRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+    recapPhotoDot: {
       width: 22,
       height: 22,
       borderRadius: 999,
@@ -1007,7 +1157,7 @@ function createStyles(mode: ThemeMode) {
       justifyContent: "center",
       backgroundColor: mode === "dark" ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.08)",
     },
-    recapCompletionText: {
+    recapPhotoText: {
       flex: 1,
       fontFamily: F.semiBold,
       fontSize: 14,
@@ -1024,9 +1174,6 @@ function createStyles(mode: ThemeMode) {
     },
     statValue: { fontFamily: F.bold, fontSize: 16, color: c.textPrimary },
     statLabel: { fontFamily: F.medium, fontSize: 11, color: c.textMuted },
-    recapLine: { flexDirection: "row", alignItems: "center", gap: 8 },
-    recapLineText: { flex: 1, fontFamily: F.regular, fontSize: 13, color: c.textSecondary },
-    recapLineStrong: { fontFamily: F.semiBold, color: c.textPrimary },
     goalCard: {
       gap: 8,
       padding: 18,
@@ -1176,20 +1323,21 @@ function createStyles(mode: ThemeMode) {
       color: c.textSecondary,
     },
     optionLabelActive: { color: c.textPrimary, fontFamily: F.semiBold },
-    ratingRow: { gap: 10 },
-    ratingBtns: { flexDirection: "row", gap: 6 },
-    ratingBtn: {
+    ratingScale: { flexDirection: "row", gap: 8 },
+    ratingScaleBtn: {
       flex: 1,
-      height: 42,
-      borderRadius: 999,
+      height: 56,
+      borderRadius: theme.radii.medium,
       borderWidth: 1,
       borderColor: c.borderSoft,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: c.surfaceMuted,
     },
-    ratingBtnActive: { borderColor: c.primary, backgroundColor: c.primary },
-    ratingBtnText: { fontFamily: F.bold, fontSize: 14, color: c.textSecondary },
-    ratingBtnTextActive: { color: mode === "dark" ? "#1a1208" : "#fff" },
+    ratingScaleBtnActive: { borderColor: c.primary, backgroundColor: c.primary },
+    ratingScaleText: { fontFamily: F.bold, fontSize: 20, color: c.textSecondary },
+    ratingScaleTextActive: { color: mode === "dark" ? "#1a1208" : "#fff" },
+    ratingCaps: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 4 },
+    ratingCap: { fontFamily: F.medium, fontSize: 12, color: c.textMuted },
   });
 }

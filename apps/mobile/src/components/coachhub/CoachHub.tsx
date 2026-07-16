@@ -359,7 +359,7 @@ export function CoachHub({
             themeMode={themeMode}
             title="Check-in"
             subtitle={checkInSubtitle}
-            primaryLabel={checkInSubmitted ? "View" : "Start"}
+            primaryLabel={checkInSubmitted ? "View" : "Open"}
             onPrimaryPress={() => setView({ name: "checkin" })}
             ringProgress={checkInRingProgress}
             ringComplete={checkInSubmitted}

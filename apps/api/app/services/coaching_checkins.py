@@ -270,6 +270,30 @@ def get_status(profile_id: str, coach_id: str, *, today: Optional[date] = None) 
     return status_for_client(ent["client_id"], today=today)
 
 
+def list_for_client(
+    profile_id: str, coach_id: str, *, limit: int = 12
+) -> List[Dict[str, Any]]:
+    """Past check-ins for a client (newest first), slimmed for the check-in hub.
+
+    Powers the hub's weight trend and progress-photo grid. Entitlement-gated so a
+    client only ever sees their own history.
+    """
+    ent = require_entitlement(profile_id, coach_id)
+    rows = _checkins_for_client(ent["client_id"])
+    out: List[Dict[str, Any]] = []
+    for row in rows[: max(0, limit)]:
+        out.append(
+            {
+                "id": row.get("id"),
+                "weight": row.get("weight"),
+                "photo_urls": normalize_photo_urls(row.get("photo_urls")),
+                "week_start_date": row.get("week_start_date"),
+                "submitted_at": row.get("submitted_at"),
+            }
+        )
+    return out
+
+
 def submit(
     profile_id: str,
     coach_id: str,
