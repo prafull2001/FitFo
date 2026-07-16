@@ -692,6 +692,90 @@ def _loads_llm_json(raw: str) -> dict:
     return obj
 
 
+_WEEKDAY_NAMES = (
+    "monday|tuesday|wednesday|thursday|friday|saturday|sunday"
+)
+_SESSION_ONLY_RE = re.compile(
+    r"^(push|pull|legs?(?:\s*(?:&|and)\s*abs)?|upper|lower|"
+    r"chest(?:\s*(?:&|and)\s*back)?|"
+    r"shoulders?(?:\s*(?:&|and)\s*arms)?)\s*$",
+    re.I,
+)
+_EXERCISE_LINE_RE = re.compile(
+    r"^(?P<name>.+?)\s+(?P<sets>\d+)\s*[x×X]\s*(?P<reps>\d+\s*[–\-—]\s*\d+|\d+)\s*$"
+)
+
+
+def _parse_day_header(line: str) -> Optional[str]:
+    """Return workout name for a day header line, or None if not a header."""
+    s = line.strip().strip("*").strip()
+    if not s:
+        return None
+    m = re.match(rf"^({_WEEKDAY_NAMES})\s*[–—\-:]\s*(.+)$", s, re.I)
+    if m:
+        session = m.group(2).strip()
+        return session or m.group(1).title()
+    m = re.match(r"^day\s*(\d+)\s*[–—\-:]*\s*(.*)$", s, re.I)
+    if m:
+        rest = (m.group(2) or "").strip()
+        return rest or f"Day {m.group(1)}"
+    if _SESSION_ONLY_RE.match(s):
+        return s
+    return None
+
+
+def _normalize_rep_token(reps: str) -> str:
+    cleaned = re.sub(r"\s+", "", str(reps or ""))
+    return cleaned.replace("–", "-").replace("—", "-")
+
+
+def try_parse_plain_program_text(text: str) -> Optional[list[dict]]:
+    """Parse ``Monday – Push`` / ``Incline DB Press 2x8–10`` pastes into workouts.
+
+    Returns a list of workout dicts (``name``, ``day``, ``exercises``) or None when
+    the text does not look like a structured training week.
+    """
+    workouts: list[dict] = []
+    current: Optional[dict] = None
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        day_name = _parse_day_header(line)
+        if day_name is not None:
+            current = {"name": day_name[:120], "exercises": []}
+            workouts.append(current)
+            continue
+        match = _EXERCISE_LINE_RE.match(line)
+        if match and current is not None:
+            current["exercises"].append(
+                {
+                    "name": match.group("name").strip()[:120],
+                    "sets": match.group("sets"),
+                    "reps": _normalize_rep_token(match.group("reps")),
+                }
+            )
+    workouts = [w for w in workouts if w.get("exercises")]
+    total_exercises = sum(len(w["exercises"]) for w in workouts)
+    if len(workouts) < 2 or total_exercises < 4:
+        return None
+    for index, workout in enumerate(workouts):
+        workout["day"] = index + 1
+    return workouts
+
+
+def looks_like_pasted_program(text: str) -> bool:
+    return try_parse_plain_program_text(text) is not None
+
+
+def weeks_from_plain_program_text(text: str) -> Optional[list[dict]]:
+    """Build a one-week ``weeks`` payload from a plain-text plan paste."""
+    workouts = try_parse_plain_program_text(text)
+    if not workouts:
+        return None
+    return [{"week": 1, "label": "Week 1", "workouts": workouts}]
+
+
 def _clean_str(value: Any, *, limit: int) -> str:
     if isinstance(value, str):
         return value.strip()[:limit]
@@ -1492,6 +1576,37 @@ async def edit_program_with_instruction(
     if not current:
         raise ProgramGenerationError("The program has no weeks to edit")
 
+    # Pasted day-by-day plans (e.g. "Monday – Push" + "Bench 2x8-10") used to go
+    # through the LLM and nginx 504'd. Parse them in Python instead.
+    pasted_weeks = weeks_from_plain_program_text(instruction)
+    if pasted_weeks is not None:
+        proposed, dropped = assemble_edited_weeks(pasted_weeks, preserve_scheme=True)
+        rep_delta = parse_rep_shift_instruction(instruction)
+        if rep_delta is not None:
+            proposed = apply_rep_delta_to_weeks(proposed, rep_delta)
+        day_count = len(proposed[0].get("workouts") or []) if proposed else 0
+        summary = f"Loaded {day_count}-day plan from your pasted text."
+        if rep_delta is not None:
+            direction = "lowered" if rep_delta < 0 else "raised"
+            summary += f" Also {direction} every exercise's reps by {abs(rep_delta)}."
+        warnings = []
+        if dropped:
+            warnings.append(
+                f"{dropped} exercise{'s' if dropped != 1 else ''} weren't in the library "
+                "and were kept as plain text — double-check them."
+            )
+        for w in constraint_warnings(proposed, constraints):
+            if w not in warnings:
+                warnings.append(w)
+        diff = compute_weeks_diff(current, proposed)
+        return ProgramEditResult(
+            proposed_weeks=proposed,
+            summary=summary,
+            diff=diff,
+            warnings=warnings,
+            model="deterministic_plain_program",
+        )
+
     # Pure “lower/raise reps by N” edits are deterministic — avoid asking the
     # model to rewrite the whole program JSON (a common invalid-JSON failure).
     rep_delta = parse_rep_shift_instruction(instruction)
@@ -1502,7 +1617,7 @@ async def edit_program_with_instruction(
             f"{direction} every exercise's reps by {abs(rep_delta)} "
             f"(e.g. 10-12 → {shift_rep_scheme('10-12', rep_delta)})."
         )
-        warnings: list[str] = []
+        warnings = []
         for w in constraint_warnings(proposed, constraints):
             warnings.append(w)
         diff = compute_weeks_diff(current, proposed)
@@ -1763,6 +1878,29 @@ async def structure_program_from_text(
 
     current = _normalize_input_weeks(weeks) if weeks else []
 
+    # Fast path: OCR/paste already produced a clean day-by-day plan.
+    pasted_weeks = weeks_from_plain_program_text(text)
+    if pasted_weeks is not None and not (instruction and instruction.strip()):
+        proposed, dropped = assemble_edited_weeks(pasted_weeks, preserve_scheme=True)
+        day_count = len(proposed[0].get("workouts") or []) if proposed else 0
+        summary = f"Imported {day_count}-day plan from your text."
+        warnings: list[str] = []
+        if dropped:
+            warnings.append(
+                f"{dropped} exercise{'s' if dropped != 1 else ''} weren't in the library "
+                "and were kept as plain text — double-check them."
+            )
+        for w in constraint_warnings(proposed, constraints):
+            if w not in warnings:
+                warnings.append(w)
+        return ProgramEditResult(
+            proposed_weeks=proposed,
+            summary=summary,
+            diff=compute_weeks_diff(current, proposed),
+            warnings=warnings,
+            model="deterministic_plain_program",
+        )
+
     equip_tokens: Optional[list[str]] = None
     if constraints and constraints.get("equipment"):
         equip_tokens = cat.normalize_equipment_list(constraints["equipment"]) or None
@@ -1784,7 +1922,7 @@ async def structure_program_from_text(
     proposed, dropped = assemble_edited_weeks(llm_obj.get("weeks"), preserve_scheme=True)
     summary = _clean_str(llm_obj.get("summary"), limit=1000) or "Imported the plan from your photos."
 
-    warnings: list[str] = []
+    warnings = []
     raw_warnings = llm_obj.get("warnings")
     if isinstance(raw_warnings, list):
         warnings.extend(_clean_str(w, limit=400) for w in raw_warnings if _clean_str(w, limit=400))

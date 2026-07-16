@@ -608,7 +608,10 @@ export function CoachDashboard() {
   const openClientProgramEdit = useCallback((clientId: string) => {
     const id = clientId.trim();
     if (!id) return;
-    setProgramClientId(id);
+    // Prefer the pending plan-review job so Plans opens the two-stage
+    // Program → Nutrition editor (not a bare workout-only draft).
+    setProgramReviewClientId(id);
+    setProgramClientId(null);
     setSelected(null);
     setSelectedLead(null);
     setView("plans");
@@ -637,6 +640,7 @@ export function CoachDashboard() {
         case "review_plan":
           setSelected(null);
           setSelectedLead(null);
+          if (item.clientId) setProgramReviewClientId(item.clientId);
           setView("plans");
           return;
         case "reply_message":

@@ -581,7 +581,11 @@ export function ProgramsPanel({
         setDraft(existingDraft);
         setGenWarnings([]);
         setReviewingJobId(null);
+        setReviewClientName(clientDisplayName(client));
+        clearNutritionEditorState();
+        void loadClientNutritionForEditor(client.id, clientDisplayName(client));
         setActiveWeek(0);
+        setEditorTab("workout");
         setStep("build");
         setShowScratch(true);
       }
@@ -695,6 +699,13 @@ export function ProgramsPanel({
       setDraft(generatedToDraft(result));
       setGenWarnings(result.warnings ?? []);
       setActiveWeek(0);
+      setEditorTab("workout");
+      if (programTarget === "client" && selectedClientId) {
+        const matched = clients.find((c) => c.id === selectedClientId);
+        const name = matched ? clientDisplayName(matched) : "Client";
+        setReviewClientName(name);
+        void loadClientNutritionForEditor(selectedClientId, name);
+      }
       setStep("build");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't generate the program. Try again.");
@@ -753,36 +764,80 @@ export function ProgramsPanel({
     }
   };
 
+  const applyNutritionEditorState = (
+    next: {
+      nutrition_markdown?: string | null;
+      nutrition_plan?: Record<string, unknown> | null;
+      nutrition_skeleton?: PlanReviewDetail["nutrition_skeleton"];
+      meal_plan?: PlanReviewDetail["meal_plan"];
+      meal_plan_dirty?: boolean | null;
+      meal_plan_fingerprint?: string | null;
+    },
+    clientName: string,
+  ) => {
+    setNutritionMarkdown(next.nutrition_markdown ?? "");
+    setNutritionPlan(next.nutrition_plan ?? null);
+    setNutritionSkeleton(next.nutrition_skeleton ?? null);
+    setMealPlan(next.meal_plan ?? null);
+    setMealPlanDirty(Boolean(next.meal_plan_dirty ?? true));
+    setMealPlanFingerprint(next.meal_plan_fingerprint ?? null);
+    setNutritionDocument(
+      resolveNutritionDocument(
+        null,
+        next.nutrition_markdown ?? "",
+        clientName,
+        next.nutrition_plan ?? null,
+      ),
+    );
+  };
+
+  const clearNutritionEditorState = () => {
+    setNutritionMarkdown("");
+    setNutritionPlan(null);
+    setNutritionSkeleton(null);
+    setMealPlan(null);
+    setMealPlanDirty(true);
+    setMealPlanFingerprint(null);
+    setNutritionDocument(null);
+  };
+
   const refreshPlanReviewNutrition = async () => {
     if (!reviewingJobId) return;
     try {
       const detail = await fetchPlanReview(reviewingJobId);
-      setNutritionMarkdown(detail.nutrition_markdown ?? "");
-      setNutritionPlan(detail.nutrition_plan ?? null);
-      setNutritionSkeleton(detail.nutrition_skeleton ?? null);
-      setMealPlan(detail.meal_plan ?? null);
-      setMealPlanDirty(Boolean(detail.meal_plan_dirty ?? true));
-      setMealPlanFingerprint(detail.meal_plan_fingerprint ?? null);
-      setNutritionDocument(
-        resolveNutritionDocument(
-          null,
-          detail.nutrition_markdown ?? "",
-          detail.client_name || reviewClientName || "Client",
-          detail.nutrition_plan ?? null,
-        ),
-      );
+      applyNutritionEditorState(detail, detail.client_name || reviewClientName || "Client");
     } catch {
       // Keep existing nutrition state if a quiet poll fails.
     }
   };
 
+  const loadClientNutritionForEditor = async (clientId: string, clientName: string) => {
+    try {
+      const res = await fetchClientNutritionPlan(clientId);
+      applyNutritionEditorState(res.plan, clientName);
+    } catch {
+      // Editor still works without a loaded nutrition plan.
+    }
+  };
+
   useEffect(() => {
-    if (!reviewingJobId || !mealPlanDirty) return;
+    if (!mealPlanDirty) return;
+    if (reviewingJobId) {
+      const id = window.setInterval(() => {
+        void refreshPlanReviewNutrition();
+      }, 3000);
+      return () => window.clearInterval(id);
+    }
+    if (!selectedClientId) return;
+    const clientId = selectedClientId;
+    const matched = clients.find((c) => c.id === clientId);
+    const clientName =
+      reviewClientName || (matched ? clientDisplayName(matched) : "Client");
     const id = window.setInterval(() => {
-      void refreshPlanReviewNutrition();
+      void loadClientNutritionForEditor(clientId, clientName);
     }, 3000);
     return () => window.clearInterval(id);
-  }, [reviewingJobId, mealPlanDirty]);
+  }, [reviewingJobId, mealPlanDirty, selectedClientId, reviewClientName, clients]);
 
   const openReviewRef = useRef(openReview);
   openReviewRef.current = openReview;
@@ -797,7 +852,7 @@ export function ProgramsPanel({
     if (handledInitialReviewRef.current === clientId) {
       return;
     }
-    if (reviewsLoading) {
+    if (reviewsLoading || libraryLoading) {
       return;
     }
 
@@ -807,8 +862,29 @@ export function ProgramsPanel({
       void openReviewRef.current(review.job_id).finally(() => onInitialReviewHandled?.());
       return;
     }
+    // No pending review — open their latest saved program so Update program
+    // still lands in the editor instead of a dead-end Plans home screen.
+    const section = library?.clients.find((row) => row.client_id === clientId);
+    const programId = section?.programs?.[0]?.id;
+    if (programId) {
+      void openLibraryProgram(programId).finally(() => onInitialReviewHandled?.());
+      return;
+    }
+    const client = clients.find((c) => c.id === clientId);
+    if (client) {
+      void selectClient(client).finally(() => onInitialReviewHandled?.());
+      return;
+    }
     onInitialReviewHandled?.();
-  }, [initialReviewClientId, onInitialReviewHandled, reviews, reviewsLoading]);
+  }, [
+    clients,
+    initialReviewClientId,
+    library,
+    libraryLoading,
+    onInitialReviewHandled,
+    reviews,
+    reviewsLoading,
+  ]);
 
   const approveReview = async () => {
     if (!reviewingJobId || saving) return;
@@ -922,6 +998,10 @@ export function ProgramsPanel({
 
     setError(null);
     setReviewingJobId(null);
+    setReviewClientName(null);
+    setReviewProgramLogic(null);
+    setReviewClientContext(null);
+    clearNutritionEditorState();
     setGenWarnings([]);
     setBulkResult(null);
     setLastSaveMode(null);
@@ -939,6 +1019,10 @@ export function ProgramsPanel({
       setLoadingClient(true);
       setProgramNotes([]);
       void loadProgramNotes(clientId);
+      const section = library?.clients.find((row) => row.client_id === clientId);
+      const clientName = section?.client_name?.trim() || "Client";
+      setReviewClientName(clientName);
+      void loadClientNutritionForEditor(clientId, clientName);
       try {
         const deep = await fetchClientDeepDive(clientId);
         if (lastLoadedClientRef.current === clientId) {
@@ -1247,17 +1331,8 @@ export function ProgramsPanel({
           selectedClientId={selectedClientId}
           nutritionStatus={editorNutritionStatus}
           onOpenNutrition={
-            selectedClientId
-              ? () => {
-                  setShowScratch(false);
-                  setStep("start");
-                  setNutritionClient({
-                    id: selectedClientId,
-                    name: selectedClient
-                      ? clientDisplayName(selectedClient)
-                      : reviewClientName || "Client",
-                  });
-                }
+            reviewingJobId || selectedClientId
+              ? () => setEditorTab("nutrition")
               : undefined
           }
           onApplyAiWeeks={applyAiWeeks}
@@ -1287,7 +1362,7 @@ export function ProgramsPanel({
           savingPhase={savingPhase}
           editorTab={editorTab}
           onEditorTabChange={setEditorTab}
-          showNutritionTab={Boolean(reviewingJobId)}
+          showNutritionTab={Boolean(reviewingJobId || selectedClientId)}
           nutritionMarkdown={nutritionMarkdown}
           nutritionDocument={nutritionDocument}
           nutritionPlan={nutritionPlan}
@@ -1330,7 +1405,17 @@ export function ProgramsPanel({
               ),
             );
           }}
-          onPollNutritionRefresh={() => void refreshPlanReviewNutrition()}
+          onPollNutritionRefresh={() => {
+            if (reviewingJobId) {
+              void refreshPlanReviewNutrition();
+              return;
+            }
+            if (!selectedClientId) return;
+            const name =
+              reviewClientName ||
+              (selectedClient ? clientDisplayName(selectedClient) : "Client");
+            void loadClientNutritionForEditor(selectedClientId, name);
+          }}
           onReview={() => {
             if (!draft.name.trim()) {
               setError("Give the program a name.");
@@ -3244,7 +3329,22 @@ function BuildStep(props: {
         <>
           {reviewingJobId && onNutritionStateChange ? (
             <NutritionAgentPanel
+              mode="planReview"
               jobId={reviewingJobId}
+              clientName={nutritionClientName}
+              nutritionMarkdown={nutritionMarkdown}
+              nutritionPlan={nutritionPlan}
+              nutritionSkeleton={nutritionSkeleton ?? null}
+              mealPlan={mealPlan ?? null}
+              mealPlanDirty={mealPlanDirty}
+              mealPlanFingerprint={mealPlanFingerprint}
+              onPollRefresh={onPollNutritionRefresh}
+              onStateChange={onNutritionStateChange}
+            />
+          ) : selectedClientId && onNutritionStateChange ? (
+            <NutritionAgentPanel
+              mode="clientDiet"
+              clientId={selectedClientId}
               clientName={nutritionClientName}
               nutritionMarkdown={nutritionMarkdown}
               nutritionPlan={nutritionPlan}
@@ -3269,7 +3369,9 @@ function BuildStep(props: {
               ? mealPlanReady
                 ? "Meals look ready — send Week 1 and nutrition together."
                 : "Wait for suggested meals to finish generating before you send."
-              : "Edit raw notes only when you need to change the underlying text."}
+              : selectedClientId
+                ? "Edit macros & meals here — changes save to this client's nutrition plan."
+                : "Edit raw notes only when you need to change the underlying text."}
           </div>
         </>
       ) : null}
