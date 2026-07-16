@@ -973,14 +973,23 @@ function LogRow({
       onPress={onPress}
       style={styles.logRow}
     >
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text numberOfLines={1} style={styles.logName}>{name}</Text>
+      <View style={styles.logBody}>
+        <View style={styles.logTop}>
+          <Text numberOfLines={1} style={styles.logName}>
+            {name}
+          </Text>
+          {time ? <Text style={styles.logTime}>{time}</Text> : null}
+        </View>
         {foodDetail ? (
-          <Text numberOfLines={1} style={styles.logFoodDetail}>{foodDetail}</Text>
+          <Text numberOfLines={1} style={styles.logFoodDetail}>
+            {foodDetail}
+          </Text>
         ) : null}
-        <Text style={styles.logMacros}>{num(log.calories)} cal · {num(log.protein_g)}p · {num(log.carbs_g)}c · {num(log.fat_g)}f</Text>
+        <Text style={styles.logMacros}>
+          {num(log.calories)} cal · {num(log.protein_g)}p · {num(log.carbs_g)}c ·{" "}
+          {num(log.fat_g)}f
+        </Text>
       </View>
-      {time ? <Text style={styles.logTime}>{time}</Text> : null}
       <Pressable
         accessibilityLabel={`Delete ${name}`}
         accessibilityRole="button"
@@ -991,7 +1000,7 @@ function LogRow({
         }}
         style={styles.logDelete}
       >
-        <Ionicons color={theme.colors.textMuted} name="trash-outline" size={15} />
+        <Ionicons color={theme.colors.textMuted} name="trash-outline" size={14} />
       </Pressable>
     </Pressable>
   );
@@ -1247,19 +1256,53 @@ const createStyles = (mode: ThemeMode) => {
     logRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 12,
-      paddingVertical: 14,
-      paddingHorizontal: 16,
-      borderRadius: 18,
-      borderWidth: 1,
+      gap: 8,
+      paddingVertical: 10,
+      paddingHorizontal: 12,
+      borderRadius: 12,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borderSoft,
       backgroundColor: c.surface,
     },
-    logName: { fontFamily: F.bold, fontSize: 14, color: c.textPrimary },
-    logFoodDetail: { fontFamily: F.regular, fontSize: 12, color: c.textMuted, marginTop: 2 },
-    logMacros: { fontFamily: F.medium, fontSize: 12, color: c.textMuted, marginTop: 2 },
-    logTime: { fontFamily: F.medium, fontSize: 11, color: isDark ? "#524B45" : c.textMuted },
-    logDelete: { width: 28, height: 28, alignItems: "center", justifyContent: "center" },
+    logBody: { flex: 1, minWidth: 0, gap: 2 },
+    logTop: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 8,
+    },
+    logName: {
+      flex: 1,
+      minWidth: 0,
+      fontFamily: F.semiBold,
+      fontSize: 13,
+      letterSpacing: -0.1,
+      color: c.textPrimary,
+    },
+    logFoodDetail: {
+      fontFamily: F.regular,
+      fontSize: 11,
+      lineHeight: 14,
+      color: c.textMuted,
+    },
+    logMacros: {
+      fontFamily: F.medium,
+      fontSize: 11,
+      lineHeight: 14,
+      color: c.textSecondary,
+    },
+    logTime: {
+      flexShrink: 0,
+      fontFamily: F.medium,
+      fontSize: 10,
+      color: isDark ? "#6B6560" : c.textMuted,
+    },
+    logDelete: {
+      width: 24,
+      height: 24,
+      alignItems: "center",
+      justifyContent: "center",
+    },
     mealCard: { borderRadius: 12, padding: 11, gap: 3, backgroundColor: c.surfaceMuted },
     mealHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
     mealSlot: { fontFamily: F.bold, fontSize: 10, letterSpacing: 0.8, textTransform: "uppercase", color: c.primary },

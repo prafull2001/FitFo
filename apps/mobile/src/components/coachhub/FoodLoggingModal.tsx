@@ -546,10 +546,12 @@ export function FoodLoggingModal({
 
   // ── Review edits ─────────────────────────────────────────────────────────
   const adjustMacro = (key: keyof MacroEstimate, delta: number) => {
+    setSavedNotice(null);
     setMeal((current) => (current ? nudgeMealMacro(current, key, delta) : current));
   };
 
   const removeReviewItem = (itemId: string) => {
+    setSavedNotice(null);
     setMeal((current) => (current ? removeMealItem(current, itemId) : current));
   };
 
@@ -590,7 +592,7 @@ export function FoodLoggingModal({
   };
 
   const saveMealOnly = async () => {
-    if (!meal || !meal.items.length) return;
+    if (!meal || !meal.items.length || savedNotice) return;
     try {
       await createSavedNutritionMeal(accessToken, savedMealPayloadFromParsed(meal));
       setRecentMeals(await saveRecentParsedMeal(meal, clientId));
@@ -740,7 +742,10 @@ export function FoodLoggingModal({
                 submitting={submitting}
                 editing={Boolean(editingLogId)}
                 addLabel={addLogLabel}
-                onName={(name) => setMeal((cur) => (cur ? { ...cur, name } : cur))}
+                onName={(name) => {
+                  setSavedNotice(null);
+                  setMeal((cur) => (cur ? { ...cur, name } : cur));
+                }}
                 onAdjust={adjustMacro}
                 onRemoveItem={removeReviewItem}
                 onSubmit={() => void submitMeal()}
@@ -1423,9 +1428,20 @@ function ReviewScreen({
         </Pressable>
         <View style={styles.reviewFooterActions}>
           {!editing ? (
-            <Pressable accessibilityRole="button" onPress={onSave} style={styles.footerLinkRow}>
-              <Ionicons color={c.textMuted} name="bookmark-outline" size={14} />
-              <Text style={styles.footerLink}>Save as meal</Text>
+            <Pressable
+              accessibilityRole="button"
+              disabled={Boolean(savedNotice)}
+              onPress={onSave}
+              style={styles.footerLinkRow}
+            >
+              <Ionicons
+                color={savedNotice ? c.primary : c.textMuted}
+                name={savedNotice ? "bookmark" : "bookmark-outline"}
+                size={14}
+              />
+              <Text style={[styles.footerLink, savedNotice ? { color: c.primary } : null]}>
+                {savedNotice ? "Saved" : "Save as meal"}
+              </Text>
             </Pressable>
           ) : (
             <View />
