@@ -462,6 +462,7 @@ import { CoachingTabScreen } from "./src/screens/CoachingTabScreen";
 import { PublicLiveBanner } from "./src/components/coachhub/PublicLiveBanner";
 import { PublicLivesScreen } from "./src/components/coachhub/PublicLivesScreen";
 import { loadAgoraNative } from "./src/lib/agoraNative";
+import { ClientPrivateCallHost } from "./src/components/calls/ClientPrivateCallHost";
 import type { CoachingSection } from "./src/components/coaching/CoachingSectionNav";
 import { SettingsScreen } from "./src/screens/SettingsScreen";
 import {
@@ -487,6 +488,8 @@ import {
 } from "./src/lib/coachingChatNotifications";
 // Push `data.kind` for "a coach is live now" (server: coaching_notifications.notify_live_started).
 const COACHING_LIVE_NOTIFICATION_KIND = "coaching-live";
+// Push `data.kind` for instant private 1:1 call ring.
+const PRIVATE_CALL_NOTIFICATION_KIND = "private-call";
 import { isCoachingChatMuted, syncCoachingChatMutesFromServer } from "./src/lib/coachingChatMute";
 import { formatCoachDisplayName } from "./src/lib/coachingCommunityDisplay";
 import { ProgressChartsScreen } from "./src/screens/ProgressChartsScreen";
@@ -1138,6 +1141,7 @@ export default function App() {
   const [pendingPublicLiveSessionId, setPendingPublicLiveSessionId] = useState<string | null>(
     null,
   );
+  const [pendingPrivateCallId, setPendingPrivateCallId] = useState<string | null>(null);
   const [showPublicLives, setShowPublicLives] = useState(false);
   const [isCoachHubVisible, setIsCoachHubVisible] = useState(false);
   const [selectedCreator, setSelectedCreator] = useState<
@@ -2674,6 +2678,12 @@ export default function App() {
     setPendingPublicLive(true);
   }, []);
 
+  const openPrivateCallFromNotification = useCallback((callId?: string | null) => {
+    void loadAgoraNative();
+    const id = callId?.trim() || null;
+    if (id) setPendingPrivateCallId(id);
+  }, []);
+
   // Friend-activity pushes (live / passed you) land on the leaderboard sheet.
   const openLeaderboardFromNotification = useCallback(() => {
     setActiveTab("saved");
@@ -2853,6 +2863,17 @@ export default function App() {
         openLiveFromNotification(sessionId);
         return;
       }
+      if (raw?.kind === PRIVATE_CALL_NOTIFICATION_KIND) {
+        handledImportLaunchNotificationRef.current = true;
+        const callId =
+          typeof raw.callId === "string"
+            ? raw.callId.trim()
+            : typeof raw.call_id === "string"
+              ? raw.call_id.trim()
+              : null;
+        openPrivateCallFromNotification(callId);
+        return;
+      }
       if (
         raw?.kind === FRIEND_LIVE_NOTIFICATION_KIND ||
         raw?.kind === FRIEND_PASSED_NOTIFICATION_KIND
@@ -2877,6 +2898,7 @@ export default function App() {
     handleEngagementFromNotification,
     openCoachingChatFromNotification,
     openLiveFromNotification,
+    openPrivateCallFromNotification,
     openLeaderboardFromNotification,
     openRecoveryFromNotification,
     recordInboxFromPush,
@@ -2936,6 +2958,17 @@ export default function App() {
           openLiveFromNotification(sessionId);
           return;
         }
+        if (data?.kind === PRIVATE_CALL_NOTIFICATION_KIND) {
+          const callIdRaw = data as { callId?: string; call_id?: string };
+          const callId =
+            typeof callIdRaw.callId === "string"
+              ? callIdRaw.callId.trim()
+              : typeof callIdRaw.call_id === "string"
+                ? callIdRaw.call_id.trim()
+                : null;
+          openPrivateCallFromNotification(callId);
+          return;
+        }
         if (data?.kind === COACHING_CHAT_NOTIFICATION_KIND) {
           openCoachingChatFromNotification(data as Record<string, unknown>);
           return;
@@ -2958,6 +2991,7 @@ export default function App() {
     handleEngagementFromNotification,
     openCoachingChatFromNotification,
     openLiveFromNotification,
+    openPrivateCallFromNotification,
     openLeaderboardFromNotification,
     openRecoveryFromNotification,
     recordInboxFromPush,
@@ -10179,6 +10213,14 @@ export default function App() {
                       onInitialSessionConsumed={() => setPendingPublicLiveSessionId(null)}
                     />
                   </View>
+                ) : null}
+                {accessToken ? (
+                  <ClientPrivateCallHost
+                    accessToken={accessToken}
+                    pendingCallId={pendingPrivateCallId}
+                    themeMode={themeMode}
+                    onConsumePendingCallId={() => setPendingPrivateCallId(null)}
+                  />
                 ) : null}
                 {workoutCelebration ? (
                   <WorkoutCelebrationScreen

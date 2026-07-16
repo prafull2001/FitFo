@@ -10,6 +10,7 @@
  * `/coaching/*` router one-for-one.
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import type { PrivateCall, PrivateCallMediaMode } from "./privateCallTypes";
 
 const API_BASE = process.env.EXPO_PUBLIC_API_URL || "http://localhost:8000";
 const COACHING_API_BASE = `${API_BASE}/coaching`;
@@ -1270,4 +1271,54 @@ export function setMemberMute(
     "/me/chat/member-mutes",
     { method: "PUT", token, body },
   );
+}
+
+// ─── Private 1:1 calls ───────────────────────────────────────────────────
+
+export type {
+  PrivateCall,
+  PrivateCallJoin,
+  PrivateCallMediaMode,
+  PrivateCallStatus,
+} from "./privateCallTypes";
+
+export function startPrivateCall(
+  token: string,
+  clientId: string,
+  mediaMode: PrivateCallMediaMode = "video",
+): Promise<PrivateCall> {
+  return coachRequest<PrivateCall>("/private-calls", {
+    method: "POST",
+    token,
+    body: { client_id: clientId, media_mode: mediaMode },
+  });
+}
+
+export function getCoachPrivateCall(token: string, callId: string): Promise<PrivateCall> {
+  return coachRequest<PrivateCall>(`/private-calls/${encodeURIComponent(callId)}`, { token });
+}
+
+export function getCoachActivePrivateCall(token: string): Promise<PrivateCall> {
+  return coachRequest<PrivateCall>("/private-calls/active", { token });
+}
+
+export function cancelPrivateCall(token: string, callId: string): Promise<PrivateCall> {
+  return coachRequest<PrivateCall>(`/private-calls/${encodeURIComponent(callId)}/cancel`, {
+    method: "POST",
+    token,
+  });
+}
+
+export function endCoachPrivateCall(token: string, callId: string): Promise<PrivateCall> {
+  return coachRequest<PrivateCall>(`/private-calls/${encodeURIComponent(callId)}/end`, {
+    method: "POST",
+    token,
+  });
+}
+
+export function joinCoachPrivateCall(token: string, callId: string): Promise<PrivateCall> {
+  return coachRequest<PrivateCall>(`/private-calls/${encodeURIComponent(callId)}/join`, {
+    method: "POST",
+    token,
+  });
 }

@@ -333,6 +333,34 @@ def notify_coach_plan_needs_review(
         )
 
 
+def notify_private_call_ringing(
+    *,
+    coach_id: str,
+    profile_id: str,
+    call_id: str,
+    media_mode: str = "video",
+) -> None:
+    """High-priority push so the client can answer an incoming private call."""
+    if not coach_id or not profile_id or not call_id:
+        return
+    coach_label = _coach_name(coach_id)
+    mode = (media_mode or "video").strip().lower()
+    title = f"{coach_label} is calling"
+    body = "Video call" if mode == "video" else "Audio call"
+    _push_to_profile(
+        profile_id,
+        title=title,
+        body=body,
+        data={
+            "type": "private_call",
+            "kind": "private-call",
+            "callId": call_id,
+            "coachId": coach_id,
+            "mediaMode": mode,
+        },
+    )
+
+
 def notify_client_nutrition_ready(*, profile_id: str, client_id: str) -> None:
     """Let a client know their coach published a nutrition / meal plan."""
     title = "Your coach sent your nutrition plan"
