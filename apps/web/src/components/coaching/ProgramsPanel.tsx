@@ -3322,14 +3322,15 @@ function BuildStep(props: {
             ) : null}
           </div>
 
-          <div className="flex flex-col gap-4">
+          <div className="space-y-3">
+            <div className="-mx-1 flex snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-1">
             {week.workouts.map((day, di) => (
               <div
                 key={di}
-                className="overflow-hidden rounded-[20px] border border-border-soft bg-surface"
+                className="flex w-full min-w-full shrink-0 snap-start flex-col overflow-hidden rounded-2xl border border-border-soft bg-surface"
               >
-                <div className="flex items-center gap-3 border-b border-border-soft/60 px-5 py-4">
-                  <span className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[9px] bg-primary/15 text-[13px] font-bold text-primary-bright">
+                <div className="flex items-center gap-3 border-b border-border-soft/60 px-4 py-3">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-[12px] font-bold text-primary-bright">
                     {di + 1}
                   </span>
                   <input
@@ -3338,9 +3339,9 @@ function BuildStep(props: {
                       mutate((d) => void (d.weeks[wi].workouts[di].name = e.target.value))
                     }
                     placeholder="Day name (e.g. Lower body)"
-                    className="min-w-0 flex-1 border-none bg-transparent text-base font-semibold text-text-primary outline-none"
+                    className="min-w-0 flex-1 border-none bg-transparent text-[15px] font-semibold text-text-primary outline-none"
                   />
-                  <span className="shrink-0 text-[12.5px] text-text-muted">
+                  <span className="shrink-0 text-[12px] text-text-muted">
                     {day.exercises.length} exercise{day.exercises.length === 1 ? "" : "s"}
                   </span>
                   {week.workouts.length > 1 ? (
@@ -3350,16 +3351,16 @@ function BuildStep(props: {
                       className="text-text-muted transition hover:text-red-400"
                       aria-label="Remove day"
                     >
-                      <Trash2 size={16} />
+                      <Trash2 size={15} />
                     </button>
                   ) : null}
                 </div>
 
-                <div className="border-b border-border-soft/60 px-5 py-3">
-                  <label className="block text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                <div className="border-b border-border-soft/60 px-4 py-2.5">
+                  <label className="block text-[10px] font-semibold uppercase tracking-wide text-text-muted">
                     Workout note
                     <span className="ml-1.5 font-normal normal-case tracking-normal text-text-muted/70">
-                      shows in the app before they start this workout
+                      shown before they start
                     </span>
                   </label>
                   <textarea
@@ -3367,14 +3368,14 @@ function BuildStep(props: {
                     onChange={(e) =>
                       mutate((d) => void (d.weeks[wi].workouts[di].note = e.target.value))
                     }
-                    placeholder="e.g. Let's go — hit every rep with intent today. Beat last week's top set on incline press. 💪"
+                    placeholder="e.g. Hit every rep with intent. Beat last week on incline press."
                     rows={2}
-                    className={`${fieldInput} mt-1.5 w-full resize-none text-text-secondary`}
+                    className={`${fieldInput} mt-1.5 w-full resize-none text-[13px] text-text-secondary`}
                   />
                 </div>
 
-                <div className="px-5 py-4">
-                  <div className="mb-2 hidden gap-2.5 px-0.5 text-[11.5px] font-semibold uppercase tracking-wide text-text-muted sm:grid sm:grid-cols-[22px_minmax(0,1fr)_66px_66px_minmax(0,1.3fr)_30px]">
+                <div className="flex min-h-0 flex-1 flex-col">
+                  <div className="sticky top-0 z-[1] hidden gap-2.5 border-b border-border-soft/40 bg-surface px-4 py-2 text-[10.5px] font-semibold uppercase tracking-wide text-text-muted sm:grid sm:grid-cols-[22px_minmax(0,1fr)_66px_66px_minmax(0,1.3fr)_30px]">
                     <span />
                     <span>Exercise</span>
                     <span>Sets</span>
@@ -3382,7 +3383,7 @@ function BuildStep(props: {
                     <span>Notes</span>
                     <span />
                   </div>
-                  <div className="flex flex-col gap-2">
+                  <div className="max-h-[280px] space-y-2 overflow-y-auto px-4 py-3">
                     {day.exercises.map((ex, ei) => {
                       const conflict = getExerciseConflictWarning(ex.name, exerciseConflictCtx);
                       return (
@@ -3443,8 +3444,6 @@ function BuildStep(props: {
                               target.posterUrl = found.poster_url ?? undefined;
                               if (!target.sets.trim()) target.sets = String(found.default_sets);
                               if (!target.reps.trim()) target.reps = String(found.default_reps);
-                              // The old note described the old exercise — refresh
-                              // it with a cue for the one that's now in the slot.
                               if (changed || !target.notes.trim()) {
                                 const cue = cueForCatalogExercise(found);
                                 if (cue) target.notes = cue;
@@ -3506,18 +3505,21 @@ function BuildStep(props: {
                       );
                     })}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      mutate((d) => void d.weeks[wi].workouts[di].exercises.push(emptyExercise()))
-                    }
-                    className="mt-3 inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-primary-bright transition hover:text-primary"
-                  >
-                    <Plus size={15} /> Add exercise
-                  </button>
+                  <div className="border-t border-border-soft/60 px-4 py-2.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        mutate((d) => void d.weeks[wi].workouts[di].exercises.push(emptyExercise()))
+                      }
+                      className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-primary-bright transition hover:text-primary"
+                    >
+                      <Plus size={15} /> Add exercise
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}
+            </div>
 
             <button
               type="button"
@@ -3529,9 +3531,9 @@ function BuildStep(props: {
                   }),
                 )
               }
-              className="flex items-center justify-center gap-2 rounded-[18px] border border-dashed border-border-soft py-4 text-[14.5px] font-medium text-text-muted transition hover:border-primary/30 hover:text-text-primary"
+              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-border-soft py-3.5 text-[13.5px] font-medium text-text-muted transition hover:border-primary/30 hover:text-text-primary"
             >
-              <Plus size={17} /> Add day to {stripEmDash(week.label) || `Week ${wi + 1}`}
+              <Plus size={16} /> Add day to {stripEmDash(week.label) || `Week ${wi + 1}`}
             </button>
           </div>
         </>
