@@ -477,7 +477,7 @@ import { PublicLiveBanner } from "./src/components/coachhub/PublicLiveBanner";
 import { PublicLivesScreen } from "./src/components/coachhub/PublicLivesScreen";
 import { loadAgoraNative } from "./src/lib/agoraNative";
 import { ClientPrivateCallHost } from "./src/components/calls/ClientPrivateCallHost";
-import type { CoachingSection } from "./src/components/coaching/CoachingSectionNav";
+import type { CoachingSection } from "./src/components/coaching/CoachingBottomNav";
 import { SettingsScreen } from "./src/screens/SettingsScreen";
 import {
   NotificationsScreen,
@@ -1146,7 +1146,7 @@ export default function App() {
     useState(false);
   const [isCoachingDiscoveryVisible, setIsCoachingDiscoveryVisible] =
     useState(false);
-  const [coachingSection, setCoachingSection] = useState<CoachingSection>("discover");
+  const [coachingSection, setCoachingSection] = useState<CoachingSection>("today");
   const [pendingCoachingChat, setPendingCoachingChat] = useState<{
     coachId: string;
     kind: CoachingChatKind;
@@ -1373,7 +1373,7 @@ export default function App() {
     setIsCreatorWorkoutsVisible(false);
     setIsCoachingDiscoveryVisible(false);
     setIsCoachingConnectionVisible(false);
-    setCoachingSection("hub");
+    setCoachingSection("today");
     setActiveTab("coaching");
   }, []);
   const [latestLiftSnapshots, setLatestLiftSnapshots] = useState<LiftLatestSetSnapshot[]>(
@@ -2653,7 +2653,7 @@ export default function App() {
       return;
     }
     setActiveTab("coaching");
-    setCoachingSection("hub");
+    setCoachingSection("coach");
     setPendingCoachingChat(parsed);
   }, []);
 
@@ -2662,7 +2662,7 @@ export default function App() {
       return;
     }
     setActiveTab("coaching");
-    setCoachingSection("hub");
+    setCoachingSection("coach");
     setPendingCoachingChat({
       coachId: hubMessageCoach.coachId,
       kind: "direct",
@@ -2737,7 +2737,7 @@ export default function App() {
         case "coaching_chat": {
           const rawKind = action.chatKind === "community" ? "general" : action.chatKind;
           setActiveTab("coaching");
-          setCoachingSection("hub");
+          setCoachingSection("coach");
           setPendingCoachingChat({
             coachId: action.coachId,
             kind: rawKind as CoachingChatKind,
@@ -3357,7 +3357,7 @@ export default function App() {
       const { coachName } = await redeemCodeWithFallback(code);
       await loadCoachingMe(accessToken);
       void refreshProfileAfterClaim();
-      setCoachingSection("hub");
+      setCoachingSection("today");
       setActiveTab("coaching");
       setPendingCoachProUnlock({ coachName });
     },
@@ -3459,7 +3459,7 @@ export default function App() {
         setPendingCommunityJoin(false);
         setIsCoachingConnectionVisible(false);
         setIsCoachingDiscoveryVisible(false);
-        setCoachingSection("hub");
+        setCoachingSection("today");
         setActiveTab("coaching");
         setPendingCoachProUnlock({ coachName });
         if (
@@ -9340,6 +9340,7 @@ export default function App() {
             hubLoading={coachingHubLoading}
             onRefetchHub={refetchCoachingHub}
             tabActive={tab === "coaching" && !isPagerSidePage}
+            onBackToWorkouts={() => setActiveTab("saved")}
           />
         );
       }
@@ -9963,9 +9964,21 @@ export default function App() {
 
   useHardwareBackHandler(handleAndroidBackPress);
 
+  // The redesigned coaching member experience renders its own full-width
+  // bottom bar (Today/Plan/Fuel/Coach), so the global Workouts|Coaching pill is
+  // hidden while it's showing. Non-member coaching paths (discovery/connection)
+  // and creator subpages keep the global pill for navigation back to Workouts.
+  const coachingMemberTabVisible =
+    activeTab === "coaching" &&
+    (Boolean(coachingMe?.linked) || hasCoachingHub || hasMemberCommunity) &&
+    !selectedCreator &&
+    !isCoachingDiscoveryVisible &&
+    !isCoachingConnectionVisible;
+
   // Bottom nav is only available on the primary tab screens — not during a
   // workout, modal, or subpage.
   const isBottomNavVisible =
+    !coachingMemberTabVisible &&
     !isFitnessProfileVisible &&
     !isSettingsVisible &&
     !isNotificationsVisible &&
@@ -9986,7 +9999,9 @@ export default function App() {
     !isCoachHubVisible;
 
   const tabSwipeEnabled =
-    isBottomNavVisible &&
+    // The coaching member view hides the global pill but still allows a
+    // swipe-right back to Workouts so users are never trapped on Plan/Fuel/Coach.
+    (isBottomNavVisible || (coachingMemberTabVisible && !coachingHubImmersive)) &&
     !selectedCreator &&
     !isCreatorWorkoutsVisible &&
     !isCoachingDiscoveryVisible &&

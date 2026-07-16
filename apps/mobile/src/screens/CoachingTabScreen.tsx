@@ -4,13 +4,14 @@ import * as FileSystem from "expo-file-system/legacy";
 
 import { Text } from "../components/LocalizedText";
 import { CoachHub } from "../components/coachhub/CoachHub";
+import { TodayScreen } from "../components/coachhub/TodayScreen";
 import { HubPlanScreen } from "../components/coachhub/HubPlanScreen";
 import { HubNutritionScreen } from "../components/coachhub/HubNutritionScreen";
 import { PublicLiveBanner } from "../components/coachhub/PublicLiveBanner";
 import {
-  CoachingSectionNav,
+  CoachingBottomNav,
   type CoachingSection,
-} from "../components/coaching/CoachingSectionNav";
+} from "../components/coaching/CoachingBottomNav";
 import { CoachingIntakeCard } from "../components/coaching/CoachingIntakeCard";
 import { CoachingPageHeader } from "../components/coaching/CoachingPageHeader";
 import { COACHING_PAGE } from "../components/coaching/coachingTabStyles";
@@ -74,6 +75,8 @@ interface CoachingTabScreenProps {
   onRefetchHub?: () => void;
   /** When false, background refresh/polling is paused (tab not visible). */
   tabActive?: boolean;
+  /** Leaves the coaching experience back to the Workouts tab (Today header). */
+  onBackToWorkouts?: () => void;
 }
 
 export function CoachingTabScreen({
@@ -108,6 +111,7 @@ export function CoachingTabScreen({
   hubError = null,
   onRefetchHub,
   tabActive = true,
+  onBackToWorkouts,
 }: CoachingTabScreenProps) {
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
@@ -115,6 +119,9 @@ export function CoachingTabScreen({
   const hubHeaderLayout = useHubHeaderLayout();
   const { catalog: coachingCoaches } = useCoachingCoaches();
   const [hubImmersive, setHubImmersive] = useState(false);
+  // "Browse library" (relocated Discover) opens as a full overlay from the
+  // Coach tab; hides the bottom bar while open.
+  const [libraryOpen, setLibraryOpen] = useState(false);
 
   const openPublicLives = useCallback(() => {
     onOpenPublicLives?.();
@@ -193,9 +200,9 @@ export function CoachingTabScreen({
     };
   }, [coachingCoaches, onOpenCoachProfile]);
 
-  // Leaving hub/plan clears immersive sub-views so the tab bar returns.
+  // Leaving coach/plan clears immersive sub-views so the tab bar returns.
   useEffect(() => {
-    if (section === "hub" || section === "plan") {
+    if (section === "coach" || section === "plan") {
       return;
     }
     setHubImmersive(false);
@@ -204,14 +211,14 @@ export function CoachingTabScreen({
 
   // Refresh when switching tabs — not on every parent re-render.
   useEffect(() => {
-    if (!tabActive || (section !== "hub" && section !== "plan")) {
+    if (!tabActive) {
       return;
     }
     refreshAllRef.current();
   }, [section, tabActive]);
 
   useEffect(() => {
-    if (!tabActive || (section !== "hub" && section !== "plan")) {
+    if (!tabActive) {
       return;
     }
     const preparing =
@@ -221,14 +228,59 @@ export function CoachingTabScreen({
         planDelivery.status === "generating" ||
         planDelivery.status === "pending_review");
     const intervalMs =
-      section === "plan" && preparing ? 15_000 : section === "hub" && preparing ? 20_000 : 30_000;
+      section === "plan" && preparing
+        ? 15_000
+        : (section === "today" || section === "coach") && preparing
+          ? 20_000
+          : 30_000;
     const id = setInterval(() => refreshAllRef.current(), intervalMs);
     return () => clearInterval(id);
   }, [me.program, planDelivery, section, tabActive]);
 
-  const showSectionNav = !hubImmersive;
+  const showBottomBar = !hubImmersive;
 
-  const renderHub = () => {
+  const primaryCoachId =
+    hubEntitlements[0]?.coach?.id ?? me.coach?.id ?? null;
+  const coachAvatars = hubEntitlements.length
+    ? hubEntitlements.map((ent) => ({
+        id: ent.coach.id,
+        name: ent.coach.name,
+        avatarUrl: ent.coach.avatarUrl,
+      }))
+    : me.coach
+      ? [
+          {
+            id: me.coach.id,
+            name: me.coach.name ?? null,
+            avatarUrl: me.coach.photo_url ?? null,
+          },
+        ]
+      : [];
+  const greetingFirstName = userDisplayName?.trim()
+    ? userDisplayName.trim().split(/\s+/)[0]
+    : null;
+
+  const renderToday = () => {
+    return (
+      <TodayScreen
+        themeMode={themeMode}
+        accessToken={accessToken}
+        coachId={primaryCoachId}
+        active={tabActive && section === "today"}
+        greetingName={greetingFirstName}
+        coachAvatars={coachAvatars}
+        program={me.program ?? null}
+        currentWeek={me.current_week ?? null}
+        clientId={me.client?.id ?? null}
+        onStartCoachingWorkout={onStartCoachingWorkout}
+        onOpenPlan={() => onSectionChange("plan")}
+        onOpenCoach={() => onSectionChange("coach")}
+        onBackToWorkouts={onBackToWorkouts}
+      />
+    );
+  };
+
+  const renderCoach = () => {
     if (waitingForIntakeStatus || waitingForHub) {
       return (
         <View style={styles.center}>
@@ -271,6 +323,7 @@ export function CoachingTabScreen({
 
     return (
       <CoachHub
+        variant="coachTab"
         accessToken={accessToken}
         entitlements={hubEntitlements}
         communities={hub?.communities ?? []}
@@ -289,8 +342,8 @@ export function CoachingTabScreen({
         onLoadIntake={loadSavedIntake}
         onDownloadNutrition={() => void downloadNutritionPlan()}
         onRefresh={refreshAll}
-        onOpenDiscover={() => onSectionChange("discover")}
-        onOpenNutrition={() => onSectionChange("nutrition")}
+        onBrowseLibrary={() => setLibraryOpen(true)}
+        onOpenNutrition={() => onSectionChange("fuel")}
         onViewCoachProfile={hubCoachProfileHandler}
         userId={userId}
         userEmail={userEmail}
@@ -350,13 +403,13 @@ export function CoachingTabScreen({
     );
   };
 
-  const renderNutrition = () => {
+  const renderFuel = () => {
     return (
       <HubNutritionScreen
         accessToken={accessToken}
         themeMode={themeMode}
         embedded
-        active={tabActive && section === "nutrition"}
+        active={tabActive && section === "fuel"}
         clientId={me.client?.id ?? null}
         planDelivery={planDelivery}
         presalePreview={presalePreview.active}
@@ -366,7 +419,7 @@ export function CoachingTabScreen({
     );
   };
 
-  const renderDiscover = () => {
+  const renderLibrary = () => {
     const memberCommunityName = formatCoachingCommunityName({
       communityName: hub?.communities?.[0]?.name,
       coachName: hubEntitlements[0]?.coach?.name ?? me.coach?.name,
@@ -376,6 +429,7 @@ export function CoachingTabScreen({
 
     return (
       <CreatorWorkoutsScreen
+        onBack={() => setLibraryOpen(false)}
         onOpenCreator={onOpenCoachProfile}
         onOpenWorkout={onOpenWorkout}
         onStartSession={onStartSession}
@@ -388,7 +442,10 @@ export function CoachingTabScreen({
         embeddedInCoachingTab
         isCommunityMember={hasHub}
         memberCommunityName={memberCommunityName}
-        onOpenCommunity={() => onSectionChange("hub")}
+        onOpenCommunity={() => {
+          setLibraryOpen(false);
+          onSectionChange("coach");
+        }}
       />
     );
   };
@@ -412,16 +469,17 @@ export function CoachingTabScreen({
     );
   }
 
+  if (libraryOpen) {
+    return (
+      <View style={[styles.container, { paddingTop: hubHeaderLayout.headerPaddingTop }]}>
+        <View style={styles.body}>{renderLibrary()}</View>
+      </View>
+    );
+  }
+
   return (
     <View style={[styles.container, { paddingTop: hubHeaderLayout.headerPaddingTop }]}>
-      {showSectionNav ? (
-        <CoachingSectionNav
-          section={section}
-          onSectionChange={onSectionChange}
-          themeMode={themeMode}
-        />
-      ) : null}
-      {!hubImmersive ? (
+      {section === "coach" && !hubImmersive ? (
         <View style={styles.publicLiveBannerWrap}>
           <PublicLiveBanner
             accessToken={accessToken}
@@ -443,19 +501,26 @@ export function CoachingTabScreen({
         </View>
       ) : null}
       <View style={styles.body}>
-        {section === "hub" ? (
-          <View style={styles.sectionPane}>{renderHub()}</View>
+        {section === "today" ? (
+          <View style={styles.sectionPane}>{renderToday()}</View>
         ) : null}
         {section === "plan" ? (
           <View style={styles.sectionPane}>{renderPlan()}</View>
         ) : null}
-        {section === "nutrition" ? (
-          <View style={styles.sectionPane}>{renderNutrition()}</View>
+        {section === "fuel" ? (
+          <View style={styles.sectionPane}>{renderFuel()}</View>
         ) : null}
-        {section === "discover" ? (
-          <View style={styles.sectionPane}>{renderDiscover()}</View>
+        {section === "coach" ? (
+          <View style={styles.sectionPane}>{renderCoach()}</View>
         ) : null}
       </View>
+      {showBottomBar ? (
+        <CoachingBottomNav
+          section={section}
+          onSectionChange={onSectionChange}
+          themeMode={themeMode}
+        />
+      ) : null}
     </View>
   );
 }

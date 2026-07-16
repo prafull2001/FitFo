@@ -205,6 +205,36 @@ export function countGeneratedWeeks(weeks: { status?: string; workouts?: unknown
   return weeks.filter((w) => !isProgramWeekLocked(w)).length;
 }
 
+/**
+ * Resolve which program workout to launch when a member taps "Start workout".
+ * Prefers the workout whose `day` matches the dashboard's target day, else the
+ * first week workout that actually has exercises. Returns null when nothing is
+ * trainable (caller should fall back to opening the plan).
+ */
+export function resolveCoachingWorkoutToStart({
+  program,
+  weekNumber,
+  day,
+}: {
+  program: CoachingProgram | null | undefined;
+  weekNumber: number;
+  day?: number | null;
+}): { workout: CoachingProgramWorkout; weekNumber: number } | null {
+  const weeks = program?.weeks ?? [];
+  if (!weeks.length) return null;
+  const safeWeek = Math.max(0, Math.min(weeks.length, weekNumber) - 1);
+  const week = weeks[safeWeek];
+  const workouts = week?.workouts ?? [];
+  const byDay =
+    day != null
+      ? workouts.find((w, idx) => (w.day ?? idx + 1) === day)
+      : null;
+  const workout =
+    byDay ?? workouts.find((w) => (w.exercises?.length ?? 0) > 0) ?? null;
+  if (!workout || (workout.exercises?.length ?? 0) === 0) return null;
+  return { workout, weekNumber: safeWeek + 1 };
+}
+
 /** True when at least one week has real generated workouts to train from. */
 export function hasTrainableCoachingProgram(
   program: { weeks?: { status?: string; workouts?: unknown[] }[] } | null | undefined,
