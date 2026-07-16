@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AtSign,
@@ -211,7 +212,14 @@ export default function AdminPowerUsersPage() {
             </button>
           </>
         }
-      />
+      >
+        <Link
+          href="/admin/users"
+          className="mt-2 inline-block text-sm text-text-muted hover:text-text-primary"
+        >
+          ← Users
+        </Link>
+      </AdminPageHeader>
 
       <div className="mb-4 mt-6 flex flex-wrap items-center gap-2">
         {([7, 30, 90] as const).map((d) => (
