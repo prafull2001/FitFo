@@ -11,13 +11,16 @@ interface BackToWorkoutsChipProps {
   themeMode?: ThemeMode;
 }
 
-/** Shared ← Workouts control — same look + top-left slot on every coaching tab. */
+/** Shared ← Workouts control — gray holo chip, same top-left slot on every tab. */
 export function BackToWorkoutsChip({
   onPress,
   themeMode = "dark",
 }: BackToWorkoutsChipProps) {
   const theme = getTheme(themeMode);
-  const c = theme.colors;
+  const isDark = theme.mode === "dark";
+  const ink = isDark ? "rgba(255,255,255,0.78)" : theme.colors.textSecondary;
+  const border = isDark ? "rgba(255,255,255,0.22)" : "rgba(15,23,42,0.14)";
+  const fill = isDark ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.05)";
 
   return (
     <Pressable
@@ -31,14 +34,14 @@ export function BackToWorkoutsChip({
       style={({ pressed }) => [
         styles.chip,
         {
-          borderColor: c.primary,
-          backgroundColor: `${c.primary}1F`,
+          borderColor: border,
+          backgroundColor: fill,
         },
         pressed ? styles.pressed : null,
       ]}
     >
-      <Ionicons name="chevron-back" size={16} color={c.primary} />
-      <Text style={[styles.label, { color: c.primary }]}>Workouts</Text>
+      <Ionicons name="chevron-back" size={16} color={ink} />
+      <Text style={[styles.label, { color: ink }]}>Workouts</Text>
     </Pressable>
   );
 }
@@ -52,14 +55,14 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 12,
     borderRadius: 999,
-    borderWidth: 1.5,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   label: {
-    fontFamily: F.bold,
+    fontFamily: F.semiBold,
     fontSize: 14,
     letterSpacing: -0.2,
   },
   pressed: {
-    opacity: 0.85,
+    opacity: 0.82,
   },
 });
