@@ -116,6 +116,7 @@ import { CreatorBrainPanel } from "./CreatorBrainPanel";
 import { ProgramsPanel } from "./ProgramsPanel";
 import { CoachDashboardShell } from "./dashboard/CoachDashboardShell";
 import { GrowthPlaceholder } from "./dashboard/GrowthPlaceholder";
+import { clientHealth } from "./dashboard/health";
 import { buildNavSections } from "./dashboard/navConfig";
 import { normalizeViewParam, viewToSearchParam, type DashboardView } from "./dashboard/viewKeys";
 import { CoachShareLink } from "./CoachShareLink";
@@ -712,11 +713,15 @@ export function CoachDashboard() {
   const stats = overview?.stats;
   const programsAttentionCount =
     (stats?.pending_programs ?? 0) + (stats?.nutrition_plans_needed ?? 0);
+  const clientsAtRisk = useMemo(
+    () =>
+      (overview?.clients ?? []).filter((c) => clientHealth(c).key === "at_risk").length,
+    [overview?.clients],
+  );
 
   const navSections = buildNavSections({
     unreadMessages: stats?.unread_messages ?? 0,
-    // TODO(Task 3): wire real at-risk client count once health.ts lands.
-    clientsAtRisk: 0,
+    clientsAtRisk,
     plansNeedingReview: programsAttentionCount,
     brainEnabled: creatorBrainEnabled,
   });
