@@ -120,7 +120,14 @@ import { clientHealth } from "./dashboard/health";
 import { nextAction } from "./dashboard/clientCells";
 import type { AttentionItem } from "./dashboard/attention";
 import { buildNavSections } from "./dashboard/navConfig";
-import { normalizeViewParam, viewToSearchParam, type DashboardView } from "./dashboard/viewKeys";
+import {
+  normalizeProfileTabParam,
+  normalizeViewParam,
+  viewToSearchParam,
+  type ClientProfileTab,
+  type DashboardView,
+} from "./dashboard/viewKeys";
+import { ClientProfilePage } from "./dashboard/ClientProfilePage";
 import { CoachShareLink } from "./CoachShareLink";
 import { AvatarCropper } from "./AvatarCropper";
 import { Field, TagInput, ToggleField, inputCls } from "./coachOnboardingUi";
@@ -230,10 +237,10 @@ export function CoachDashboard() {
   const [messageClientId, setMessageClientId] = useState<string | null>(null);
   const [messageHighlightId, setMessageHighlightId] = useState<string | null>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
-  const [profileInitialTab, setProfileInitialTab] = useState<ProfileTab>("intake");
+  const [profileInitialTab, setProfileInitialTab] = useState<ClientProfileTab>("overview");
 
   const openClientProfile = useCallback(
-    async (clientId: string, tab: ProfileTab = "intake") => {
+    async (clientId: string, tab: ClientProfileTab = "overview") => {
       let match = overview?.clients.find((c) => c.id === clientId) ?? null;
       if (!match) {
         try {
@@ -268,7 +275,7 @@ export function CoachDashboard() {
     if (!id) return;
     setSelected(null);
     setSelectedLead(null);
-    setProfileInitialTab("intake");
+    setProfileInitialTab("overview");
     setProgramReviewClientId(id);
     setView("plans");
   }, []);
@@ -462,14 +469,7 @@ export function CoachDashboard() {
     }
     const clientId = params.get("client_id")?.trim();
     if (clientId) {
-      const tabParam = params.get("tab");
-      const tab: ProfileTab =
-        tabParam === "checkins" || tabParam === "check-ins"
-          ? "checkins"
-          : tabParam === "logs" || tabParam === "workouts"
-            ? "logs"
-            : "intake";
-      void openClientProfile(clientId, tab);
+      void openClientProfile(clientId, normalizeProfileTabParam(params.get("tab")));
     }
     setDeepLinkResolved(true);
   }, [overview, deepLinkResolved, openClientProfile]);
@@ -872,17 +872,18 @@ export function CoachDashboard() {
     >
       <div className={`mx-auto w-full ${view === "plans" || view === "brain" ? "max-w-none px-2 py-5 sm:px-4" : "max-w-6xl px-4 py-5 sm:px-6"}`}>
         {selected ? (
-          <ClientProfileScreen
+          <ClientProfilePage
             client={selected}
             initialTab={profileInitialTab}
             onBack={() => {
               setSelected(null);
-              setProfileInitialTab("intake");
+              setProfileInitialTab("overview");
             }}
+            onOpenMessage={openClientMessage}
             onBuildProgram={() => {
               setProgramClientId(selected.id);
               setSelected(null);
-              setProfileInitialTab("intake");
+              setProfileInitialTab("overview");
               setView("plans");
             }}
           />
@@ -985,7 +986,7 @@ export function CoachDashboard() {
             onInitialClientHandled={() => setMessageClientId(null)}
             onClientUnreadCleared={markClientMessageRead}
             onOpenClientProgram={openClientProgramEdit}
-            onOpenClientProfile={(clientId) => void openClientProfile(clientId, "intake")}
+            onOpenClientProfile={(clientId) => void openClientProfile(clientId, "overview")}
             onOpenClientCheckIns={(clientId) => void openClientProfile(clientId, "checkins")}
           />
         ) : view === "calls" ? (
@@ -1059,7 +1060,7 @@ function NotificationsBell({
   unread: number;
   onViewClients: () => void;
   onOpenMessage?: (clientId: string) => void;
-  onOpenClient?: (clientId: string, tab?: ProfileTab) => void;
+  onOpenClient?: (clientId: string, tab?: ClientProfileTab) => void;
   onOpenPlanReview?: (clientId: string) => void;
   onViewPrograms?: () => void;
 }) {
@@ -1133,7 +1134,7 @@ function NotificationsBell({
                     if (n.kind === "weekly_checkin" && clientId && onOpenClient) {
                       onOpenClient(clientId, "checkins");
                     } else if (n.kind === "workout_completed" && clientId && onOpenClient) {
-                      onOpenClient(clientId, "logs");
+                      onOpenClient(clientId, "workouts");
                     } else if (n.kind === "new_client" && clientId && onOpenMessage) {
                       onOpenMessage(clientId);
                     } else if (n.kind === "new_client") {
