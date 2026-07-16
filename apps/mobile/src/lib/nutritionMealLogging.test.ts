@@ -19,6 +19,7 @@ import {
   buildMealFromPlanSlot,
   buildMealFromSavedMeal,
   buildParsedMealFromAiResult,
+  buildQuickAddMeal,
   cloneMealForReuse,
   imputeMacros,
   inferMealTypeFromHour,
@@ -29,6 +30,8 @@ import {
   mealTypeFromPlanSlot,
   patchItemAmount,
   patchItemMacros,
+  nudgeMealMacro,
+  setMealMacro,
   saveRecentParsedMeal,
   savedMealPayloadFromParsed,
   toNutritionLogInput,
@@ -532,6 +535,19 @@ describe("nutrition meal logging helpers", () => {
     expect(rows[0].date).toBe("2026-07-11");
     expect(rows[0].portion_label).toBe("20 items");
     expect(rows[0].calories).toBe(meal.totalMacros.calories);
+  });
+
+  it("sets meal macros to an absolute value for direct entry", () => {
+    const meal = buildQuickAddMeal({ name: "Snack", calories: 10 });
+    const updated = setMealMacro(meal, "calories", 1000);
+    expect(updated.totalMacros.calories).toBe(1000);
+    expect(updated.items[0].macros.calories).toBe(1000);
+  });
+
+  it("nudges meal macros by delta from the review steppers", () => {
+    const meal = buildQuickAddMeal({ name: "Snack", calories: 100 });
+    const updated = nudgeMealMacro(meal, "calories", 10);
+    expect(updated.totalMacros.calories).toBe(110);
   });
 
   it("stress: repeated amount edits stay proportional from original baseline", () => {

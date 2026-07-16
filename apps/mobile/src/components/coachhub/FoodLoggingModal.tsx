@@ -55,6 +55,7 @@ import {
   roundMacro,
   saveRecentParsedMeal,
   savedMealPayloadFromParsed,
+  setMealMacro,
   toNutritionLogInputs,
   withMealTotals,
   type MacroEstimate,
@@ -550,6 +551,10 @@ export function FoodLoggingModal({
     setMeal((current) => (current ? nudgeMealMacro(current, key, delta) : current));
   };
 
+  const setMacro = (key: keyof MacroEstimate, value: number) => {
+    setMeal((current) => (current ? setMealMacro(current, key, value) : current));
+  };
+
   const removeReviewItem = (itemId: string) => {
     setSavedNotice(null);
     setMeal((current) => (current ? removeMealItem(current, itemId) : current));
@@ -747,6 +752,7 @@ export function FoodLoggingModal({
                   setMeal((cur) => (cur ? { ...cur, name } : cur));
                 }}
                 onAdjust={adjustMacro}
+                onSetMacro={setMacro}
                 onRemoveItem={removeReviewItem}
                 onSubmit={() => void submitMeal()}
                 onSave={() => void saveMealOnly()}
@@ -1312,6 +1318,157 @@ function SavedScreen({
 }
 
 // ── Review ─────────────────────────────────────────────────────────────────
+const CALORIE_REPEAT_INITIAL_MS = 320;
+const CALORIE_REPEAT_FAST_MS = 55;
+const CALORIE_REPEAT_MEDIUM_MS = 90;
+const CALORIE_REPEAT_SLOW_MS = 140;
+
+function useStepRepeat(onStep: () => void) {
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tickCountRef = useRef(0);
+  const onStepRef = useRef(onStep);
+
+  useEffect(() => {
+    onStepRef.current = onStep;
+  }, [onStep]);
+
+  const clearRepeat = useCallback(() => {
+    if (timeoutRef.current) {
+      clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
+    }
+    if (intervalRef.current) {
+      clearInterval(intervalRef.current);
+      intervalRef.current = null;
+    }
+    tickCountRef.current = 0;
+  }, []);
+
+  const scheduleNextTick = useCallback(() => {
+    const ticks = tickCountRef.current;
+    const delay =
+      ticks > 24 ? CALORIE_REPEAT_FAST_MS : ticks > 10 ? CALORIE_REPEAT_MEDIUM_MS : CALORIE_REPEAT_SLOW_MS;
+    intervalRef.current = setTimeout(() => {
+      onStepRef.current();
+      tickCountRef.current += 1;
+      scheduleNextTick();
+    }, delay);
+  }, []);
+
+  const onPressIn = useCallback(() => {
+    clearRepeat();
+    lightTap();
+    onStepRef.current();
+    tickCountRef.current = 1;
+    timeoutRef.current = setTimeout(() => {
+      timeoutRef.current = null;
+      scheduleNextTick();
+    }, CALORIE_REPEAT_INITIAL_MS);
+  }, [clearRepeat, scheduleNextTick]);
+
+  const onPressOut = useCallback(() => {
+    clearRepeat();
+  }, [clearRepeat]);
+
+  useEffect(() => () => clearRepeat(), [clearRepeat]);
+
+  return { onPressIn, onPressOut };
+}
+
+function CalorieAdjuster({
+  value,
+  onAdjust,
+  onSet,
+  styles,
+  themeMode,
+}: {
+  value: number;
+  onAdjust: (delta: number) => void;
+  onSet: (value: number) => void;
+  styles: ReturnType<typeof createStyles>;
+  themeMode: ThemeMode;
+}) {
+  const c = getTheme(themeMode).colors;
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const inputRef = useRef<TextInput>(null);
+
+  const stepDown = useCallback(() => onAdjust(-10), [onAdjust]);
+  const stepUp = useCallback(() => onAdjust(10), [onAdjust]);
+  const repeatDown = useStepRepeat(stepDown);
+  const repeatUp = useStepRepeat(stepUp);
+
+  const startEditing = useCallback(() => {
+    setDraft(String(roundMacro(value)));
+    setEditing(true);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }, [value]);
+
+  const commitDraft = useCallback(() => {
+    const trimmed = draft.trim();
+    if (trimmed) {
+      const parsed = Number(trimmed.replace(/[^\d.]/g, ""));
+      if (Number.isFinite(parsed)) {
+        onSet(parsed);
+      }
+    }
+    setEditing(false);
+  }, [draft, onSet]);
+
+  return (
+    <View style={styles.calRow}>
+      <Pressable
+        accessibilityLabel="Decrease calories"
+        accessibilityRole="button"
+        onPressIn={repeatDown.onPressIn}
+        onPressOut={repeatDown.onPressOut}
+        style={styles.calStepBtn}
+      >
+        <Ionicons color={c.textSecondary} name="remove" size={16} />
+      </Pressable>
+      <View style={styles.calCenter}>
+        <Pressable
+          accessibilityLabel="Type calories"
+          accessibilityRole="button"
+          hitSlop={8}
+          onPress={startEditing}
+          style={styles.calEditBtn}
+        >
+          <Ionicons color={c.textMuted} name="pencil" size={14} />
+        </Pressable>
+        {editing ? (
+          <TextInput
+            ref={inputRef}
+            keyboardType="number-pad"
+            onBlur={commitDraft}
+            onChangeText={setDraft}
+            onSubmitEditing={commitDraft}
+            returnKeyType="done"
+            selectTextOnFocus
+            style={styles.calValueInput}
+            value={draft}
+          />
+        ) : (
+          <Pressable accessibilityLabel="Edit calories" accessibilityRole="button" onPress={startEditing}>
+            <Text style={styles.calValue}>{roundMacro(value)}</Text>
+          </Pressable>
+        )}
+        <Text style={styles.calLabel}>calories</Text>
+      </View>
+      <Pressable
+        accessibilityLabel="Increase calories"
+        accessibilityRole="button"
+        onPressIn={repeatUp.onPressIn}
+        onPressOut={repeatUp.onPressOut}
+        style={styles.calStepBtn}
+      >
+        <Ionicons color={c.textSecondary} name="add" size={16} />
+      </Pressable>
+    </View>
+  );
+}
+
 function ReviewScreen({
   meal,
   analyzing,
@@ -1323,6 +1480,7 @@ function ReviewScreen({
   addLabel,
   onName,
   onAdjust,
+  onSetMacro,
   onRemoveItem,
   onSubmit,
   onSave,
@@ -1340,6 +1498,7 @@ function ReviewScreen({
   addLabel: string;
   onName: (name: string) => void;
   onAdjust: (key: keyof MacroEstimate, delta: number) => void;
+  onSetMacro: (key: keyof MacroEstimate, value: number) => void;
   onRemoveItem: (id: string) => void;
   onSubmit: () => void;
   onSave: () => void;
@@ -1384,18 +1543,13 @@ function ReviewScreen({
           value={meal.name || ""}
         />
 
-        <View style={styles.calRow}>
-          <Pressable accessibilityLabel="Decrease calories" accessibilityRole="button" onPress={() => onAdjust("calories", -10)} style={styles.calStepBtn}>
-            <Ionicons color={c.textSecondary} name="remove" size={16} />
-          </Pressable>
-          <View style={styles.calCenter}>
-            <Text style={styles.calValue}>{roundMacro(total.calories)}</Text>
-            <Text style={styles.calLabel}>calories</Text>
-          </View>
-          <Pressable accessibilityLabel="Increase calories" accessibilityRole="button" onPress={() => onAdjust("calories", 10)} style={styles.calStepBtn}>
-            <Ionicons color={c.textSecondary} name="add" size={16} />
-          </Pressable>
-        </View>
+        <CalorieAdjuster
+          onAdjust={(delta) => onAdjust("calories", delta)}
+          onSet={(next) => onSetMacro("calories", next)}
+          styles={styles}
+          themeMode={themeMode}
+          value={total.calories}
+        />
 
         <View style={styles.macroCardRow}>
           <MacroCard color={MACRO_COLORS.protein} label="PROTEIN" onMinus={() => onAdjust("protein", -1)} onPlus={() => onAdjust("protein", 1)} styles={styles} value={roundMacro(total.protein)} />
@@ -1778,7 +1932,26 @@ const createStyles = (mode: ThemeMode) => {
       backgroundColor: c.surfaceMuted,
     },
     calCenter: { alignItems: "center", minWidth: 128 },
+    calEditBtn: {
+      marginBottom: 6,
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: c.surfaceMuted,
+    },
     calValue: { fontFamily: F.display, fontSize: 46, color: c.primaryBright, letterSpacing: -1 },
+    calValueInput: {
+      fontFamily: F.display,
+      fontSize: 46,
+      color: c.primaryBright,
+      letterSpacing: -1,
+      minWidth: 120,
+      textAlign: "center",
+      paddingVertical: 0,
+      paddingHorizontal: 4,
+    },
     calLabel: { fontFamily: F.medium, fontSize: 12, color: c.textMuted, marginTop: 2 },
     macroCardRow: { flexDirection: "row", gap: 10, paddingBottom: 22 },
     macroCard: {
