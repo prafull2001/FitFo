@@ -87,6 +87,7 @@ import {
   uploadCoachAvatar,
   uploadCoachVsl,
   clearCoachVsl,
+  removeCoachClient,
   type CoachLiveChatMessage,
   type CoachLiveMuteDuration,
   type CoachLiveJoin,
@@ -1030,6 +1031,31 @@ export function CoachDashboard() {
                   setProfileInitialTab("intake");
                   setView("programs");
                 }}
+                onDeleted={(clientId) => {
+                  setSelected(null);
+                  setProfileInitialTab("intake");
+                  setOverview((prev) => {
+                    if (!prev) return prev;
+                    const clients = prev.clients.filter((c) => c.id !== clientId);
+                    return {
+                      ...prev,
+                      clients,
+                      clients_pagination: prev.clients_pagination
+                        ? {
+                            ...prev.clients_pagination,
+                            total: Math.max(0, prev.clients_pagination.total - 1),
+                          }
+                        : prev.clients_pagination,
+                      stats: {
+                        ...prev.stats,
+                        active_clients: Math.max(0, (prev.stats?.active_clients ?? 1) - 1),
+                      },
+                    };
+                  });
+                  setFullRosterClients((prev) =>
+                    prev ? prev.filter((c) => c.id !== clientId) : prev,
+                  );
+                }}
               />
             ) : selectedLead ? (
               <LeadProfileScreen
@@ -1861,11 +1887,13 @@ function ClientProfileScreen({
   client,
   onBack,
   onBuildProgram,
+  onDeleted,
   initialTab = "intake",
 }: {
   client: CohortClient;
   onBack: () => void;
   onBuildProgram?: () => void;
+  onDeleted?: (clientId: string) => void;
   initialTab?: ProfileTab;
 }) {
   const [data, setData] = useState<ClientDeepDive | null>(null);
@@ -1873,6 +1901,29 @@ function ClientProfileScreen({
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<ProfileTab>(initialTab);
   const [selectedWorkoutId, setSelectedWorkoutId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const deleteClient = async () => {
+    const label = clientLabel(client);
+    if (
+      !window.confirm(
+        `Delete ${label} from your roster? Their programs and coaching access will be removed. This can’t be undone.`,
+      )
+    ) {
+      return;
+    }
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await removeCoachClient(client.id);
+      onDeleted?.(client.id);
+      if (!onDeleted) onBack();
+    } catch (e) {
+      setDeleteError(e instanceof Error ? e.message : "Couldn't delete this client.");
+      setDeleting(false);
+    }
+  };
 
   const selectedWorkout = useMemo(() => {
     if (!data || !selectedWorkoutId) return null;
@@ -1950,16 +2001,31 @@ function ClientProfileScreen({
             </p>
           </div>
         </div>
-        {onBuildProgram ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {onBuildProgram ? (
+            <button
+              type="button"
+              onClick={onBuildProgram}
+              className="rounded-[13px] bg-primary px-4 py-2.5 text-sm font-bold text-black transition hover:bg-primary-bright"
+            >
+              Build program
+            </button>
+          ) : null}
           <button
             type="button"
-            onClick={onBuildProgram}
-            className="rounded-[13px] bg-primary px-4 py-2.5 text-sm font-bold text-black transition hover:bg-primary-bright"
+            disabled={deleting}
+            onClick={() => void deleteClient()}
+            className="inline-flex items-center gap-1.5 rounded-[13px] border border-border-soft px-3.5 py-2.5 text-sm font-medium text-text-muted transition hover:border-red-400/40 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            Build program
+            <Trash2 size={14} />
+            {deleting ? "Deleting…" : "Delete"}
           </button>
-        ) : null}
+        </div>
       </div>
+
+      {deleteError ? (
+        <p className="mt-3 text-sm text-red-400">{deleteError}</p>
+      ) : null}
 
       <nav className="mt-6 flex gap-1 overflow-x-auto border-b border-border-soft">
         {PROFILE_TABS.map((t) => (

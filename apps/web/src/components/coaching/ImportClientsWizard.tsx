@@ -223,7 +223,11 @@ export function ImportClientsWizard({
                 <>
                   <Loader2 size={28} className="animate-spin text-primary" />
                   <p className="text-[14px] font-medium text-text-primary">
-                    Reading your file…
+                    Reading your file with AI…
+                  </p>
+                  <p className="max-w-sm text-[12.5px] text-text-muted">
+                    Pulling out profile, goals, and diet targets (calories + macros) so they land
+                    on the client’s Diet tab.
                   </p>
                   <p className="text-[12.5px] text-text-muted">
                     Pulling out client details and matching them to FitFo fields (a few seconds —
@@ -351,8 +355,9 @@ export function ImportClientsWizard({
                 </table>
               </div>
               <p className="text-[12.5px] text-text-muted">
-                Rows with errors or existing roster matches are skipped automatically. Everything
-                imports as a draft client — nothing is sent until you invite them.
+                Rows with errors are skipped. Existing clients matched by name or email get their
+                diet targets and profile updated from this file. New rows import as draft clients —
+                nothing is emailed until you invite them.
               </p>
             </div>
           ) : null}
@@ -464,6 +469,27 @@ function ReviewRow({ row }: { row: MigrationRow }) {
     .filter(Boolean)
     .join(" · ");
 
+  const calories = normalized.calories != null ? Number(normalized.calories) : null;
+  const protein = normalized.protein_g != null ? Number(normalized.protein_g) : null;
+  const carbs = normalized.carbs_g != null ? Number(normalized.carbs_g) : null;
+  const fat = normalized.fat_g != null ? Number(normalized.fat_g) : null;
+  const hasDiet =
+    calories != null || protein != null || carbs != null || fat != null;
+  const dietSummary = hasDiet
+    ? [
+        calories != null && !Number.isNaN(calories) ? `${calories} kcal` : null,
+        [
+          protein != null && !Number.isNaN(protein) ? `P${protein}` : null,
+          carbs != null && !Number.isNaN(carbs) ? `C${carbs}` : null,
+          fat != null && !Number.isNaN(fat) ? `F${fat}` : null,
+        ]
+          .filter(Boolean)
+          .join("/"),
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
+
   const badge = {
     ready: { label: "Ready", cls: "bg-primary/15 text-primary", icon: CheckCircle2 },
     imported: { label: "Imported", cls: "bg-primary/15 text-primary", icon: CheckCircle2 },
@@ -483,6 +509,9 @@ function ReviewRow({ row }: { row: MigrationRow }) {
     <tr>
       <td className="px-4 py-2.5">
         <p className="font-medium text-text-primary">{name}</p>
+        {dietSummary ? (
+          <p className="mt-0.5 text-[12px] font-medium text-primary">{dietSummary}</p>
+        ) : null}
         {issueText ? <p className="mt-0.5 text-[12px] text-text-muted">{issueText}</p> : null}
       </td>
       <td className="hidden max-w-[220px] truncate px-4 py-2.5 text-text-muted sm:table-cell">
