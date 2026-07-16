@@ -17,6 +17,7 @@ in deterministic Python, not the model.
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import os
@@ -574,14 +575,7 @@ async def request_llm_program(user_prompt: str) -> dict:
     if not choices:
         raise ProgramGenerationError("OpenAI returned no choices")
     raw = ((choices[0].get("message") or {}).get("content") or "").strip()
-    if raw.startswith("```"):
-        raw = "\n".join(l for l in raw.splitlines() if not l.strip().startswith("```")).strip()
-    try:
-        obj = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise ProgramGenerationError(f"LLM returned invalid JSON: {exc}") from exc
-    if not isinstance(obj, dict):
-        raise ProgramGenerationError(f"Expected JSON object, got {type(obj).__name__}")
+    obj = _loads_llm_json(raw)
     obj.setdefault("_model", model)
     return obj
 
@@ -612,6 +606,90 @@ def _clean_reps(value: Any) -> str:
         if cleaned:
             return cleaned[:24]
     return "10"
+
+
+_REP_SHIFT_DOWN_RE = re.compile(
+    r"(?is)\b(?:lower|decrease|reduce|drop|subtract|cut)\b.{0,48}?\breps?\b.{0,48}?\bby\s+(\d+)"
+)
+_REP_SHIFT_UP_RE = re.compile(
+    r"(?is)\b(?:raise|increase|add|bump)\b.{0,48}?\breps?\b.{0,48}?\bby\s+(\d+)"
+)
+_REP_SHIFT_STRUCTURAL_RE = re.compile(
+    r"(?i)\b(swap|replace|substitut|remove\s+exercise|add\s+exercise|delete\s+exercise|"
+    r"rename|new\s+day|change\s+the\s+split|instead\s+of)\b"
+)
+
+
+def parse_rep_shift_instruction(instruction: str) -> Optional[int]:
+    """Signed rep delta for pure “lower/raise reps by N” edits, else None."""
+    text = (instruction or "").strip()
+    if not text or _REP_SHIFT_STRUCTURAL_RE.search(text):
+        return None
+    down = _REP_SHIFT_DOWN_RE.search(text)
+    if down:
+        return -int(down.group(1))
+    up = _REP_SHIFT_UP_RE.search(text)
+    if up:
+        return int(up.group(1))
+    return None
+
+
+def shift_rep_scheme(reps: str, delta: int) -> str:
+    """Shift every integer in a rep string (e.g. ``10-12`` + -4 → ``6-8``)."""
+    raw = str(reps or "").strip()
+    if not raw or delta == 0 or not re.search(r"\d", raw):
+        return raw
+
+    def _bump(match: re.Match[str]) -> str:
+        return str(max(1, int(match.group(0)) + delta))
+
+    return re.sub(r"\d+", _bump, raw)
+
+
+def apply_rep_delta_to_weeks(
+    weeks: Sequence[Mapping[str, Any]], delta: int
+) -> list[dict]:
+    """Deep-copy weeks and shift every exercise's reps by ``delta``."""
+    out = copy.deepcopy(list(weeks))
+    for week in out:
+        if not isinstance(week, dict):
+            continue
+        for day in week.get("workouts") or []:
+            if not isinstance(day, dict):
+                continue
+            for ex in day.get("exercises") or []:
+                if not isinstance(ex, dict):
+                    continue
+                ex["reps"] = shift_rep_scheme(str(ex.get("reps") or ""), delta)
+    return out
+
+
+def _strip_json_fence(raw: str) -> str:
+    text = (raw or "").strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text)
+        text = re.sub(r"\s*```$", "", text)
+    return text.strip()
+
+
+def _repair_json_text(text: str) -> str:
+    """Fix common LLM JSON slip-ups (trailing commas before } / ])."""
+    return re.sub(r",(\s*[}\]])", r"\1", text)
+
+
+def _loads_llm_json(raw: str) -> dict:
+    """Parse model JSON, repairing trailing commas when needed."""
+    text = _strip_json_fence(raw)
+    try:
+        obj = json.loads(text)
+    except json.JSONDecodeError:
+        try:
+            obj = json.loads(_repair_json_text(text))
+        except json.JSONDecodeError as exc:
+            raise ProgramGenerationError(f"LLM returned invalid JSON: {exc}") from exc
+    if not isinstance(obj, dict):
+        raise ProgramGenerationError(f"Expected JSON object, got {type(obj).__name__}")
+    return obj
 
 
 def _clean_str(value: Any, *, limit: int) -> str:
@@ -1113,7 +1191,9 @@ async def request_llm_edit(user_prompt: str) -> dict:
             {"role": "user", "content": user_prompt},
         ],
         "temperature": 0.2,
-        "max_tokens": 4000,
+        # Large multi-day programs often exceed 4k tokens when rewritten whole;
+        # truncation is a common cause of trailing-comma / invalid JSON.
+        "max_tokens": 8000,
         "response_format": {"type": "json_object"},
     }
     timeout = httpx.Timeout(120.0, connect=15.0)
@@ -1138,14 +1218,7 @@ async def request_llm_edit(user_prompt: str) -> dict:
     if not choices:
         raise ProgramGenerationError("OpenAI returned no choices")
     raw = ((choices[0].get("message") or {}).get("content") or "").strip()
-    if raw.startswith("```"):
-        raw = "\n".join(l for l in raw.splitlines() if not l.strip().startswith("```")).strip()
-    try:
-        obj = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise ProgramGenerationError(f"LLM returned invalid JSON: {exc}") from exc
-    if not isinstance(obj, dict):
-        raise ProgramGenerationError(f"Expected JSON object, got {type(obj).__name__}")
+    obj = _loads_llm_json(raw)
     obj.setdefault("_model", model)
     return obj
 
@@ -1419,6 +1492,32 @@ async def edit_program_with_instruction(
     if not current:
         raise ProgramGenerationError("The program has no weeks to edit")
 
+    # Pure “lower/raise reps by N” edits are deterministic — avoid asking the
+    # model to rewrite the whole program JSON (a common invalid-JSON failure).
+    rep_delta = parse_rep_shift_instruction(instruction)
+    if rep_delta is not None:
+        proposed = apply_rep_delta_to_weeks(current, rep_delta)
+        direction = "Lowered" if rep_delta < 0 else "Raised"
+        summary = (
+            f"{direction} every exercise's reps by {abs(rep_delta)} "
+            f"(e.g. 10-12 → {shift_rep_scheme('10-12', rep_delta)})."
+        )
+        warnings: list[str] = []
+        for w in constraint_warnings(proposed, constraints):
+            warnings.append(w)
+        diff = compute_weeks_diff(current, proposed)
+        if not diff:
+            warnings.append(
+                "No structural changes were detected — the instruction may not have applied."
+            )
+        return ProgramEditResult(
+            proposed_weeks=proposed,
+            summary=summary,
+            diff=diff,
+            warnings=warnings,
+            model="deterministic_rep_shift",
+        )
+
     # Prefer the client's own equipment for candidate filtering; fall back to the
     # coarse equipment string the caller passed.
     equip_tokens: Optional[list[str]] = None
@@ -1439,10 +1538,12 @@ async def edit_program_with_instruction(
     )
     llm_obj = await request_llm_edit(user_prompt)
 
-    proposed, dropped = assemble_edited_weeks(llm_obj.get("weeks"))
+    # Preserve the model's explicit set/rep edits (e.g. coach-requested 6-8)
+    # instead of rewriting them back to the house failure-protocol buckets.
+    proposed, dropped = assemble_edited_weeks(llm_obj.get("weeks"), preserve_scheme=True)
     summary = _clean_str(llm_obj.get("summary"), limit=1000) or "Applied the requested changes."
 
-    warnings: list[str] = []
+    warnings = []
     raw_warnings = llm_obj.get("warnings")
     if isinstance(raw_warnings, list):
         warnings.extend(_clean_str(w, limit=400) for w in raw_warnings if _clean_str(w, limit=400))
@@ -1635,14 +1736,7 @@ async def request_llm_import(user_prompt: str) -> dict:
     if not choices:
         raise ProgramGenerationError("OpenAI returned no choices")
     raw = ((choices[0].get("message") or {}).get("content") or "").strip()
-    if raw.startswith("```"):
-        raw = "\n".join(l for l in raw.splitlines() if not l.strip().startswith("```")).strip()
-    try:
-        obj = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise ProgramGenerationError(f"LLM returned invalid JSON: {exc}") from exc
-    if not isinstance(obj, dict):
-        raise ProgramGenerationError(f"Expected JSON object, got {type(obj).__name__}")
+    obj = _loads_llm_json(raw)
     obj.setdefault("_model", model)
     return obj
 

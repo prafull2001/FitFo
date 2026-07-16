@@ -181,5 +181,57 @@ class ExtractClientConstraintsTests(unittest.TestCase):
         self.assertEqual(ai.extract_client_constraints(None), {})
 
 
+class RepShiftDeterministicTests(unittest.TestCase):
+    def test_parse_lower_reps_by_n(self):
+        text = (
+            "lower the reps on each. just lower the reps by 4. "
+            "so if its 10-12 should be 6-8."
+        )
+        self.assertEqual(ai.parse_rep_shift_instruction(text), -4)
+
+    def test_parse_increase_reps_by_n(self):
+        self.assertEqual(ai.parse_rep_shift_instruction("increase the reps by 2"), 2)
+
+    def test_parse_rejects_structural_edits(self):
+        self.assertIsNone(
+            ai.parse_rep_shift_instruction("lower the reps by 4 and swap bench for incline")
+        )
+
+    def test_shift_rep_scheme(self):
+        self.assertEqual(ai.shift_rep_scheme("10-12", -4), "6-8")
+        self.assertEqual(ai.shift_rep_scheme("8–10", -4), "4–6")
+        self.assertEqual(ai.shift_rep_scheme("12", -4), "8")
+        self.assertEqual(ai.shift_rep_scheme("3-5", -4), "1-1")
+
+    def test_apply_rep_delta_to_weeks(self):
+        weeks = [
+            {
+                "week": 1,
+                "label": "Week 1",
+                "workouts": [
+                    {
+                        "day": 1,
+                        "name": "Push",
+                        "exercises": [
+                            {"name": "Incline DB Press", "sets": "2", "reps": "8-10"},
+                            {"name": "Pec Deck", "sets": "2", "reps": "12-15"},
+                        ],
+                    }
+                ],
+            }
+        ]
+        out = ai.apply_rep_delta_to_weeks(weeks, -4)
+        reps = [e["reps"] for e in out[0]["workouts"][0]["exercises"]]
+        self.assertEqual(reps, ["4-6", "8-11"])
+        # Original unchanged
+        self.assertEqual(weeks[0]["workouts"][0]["exercises"][0]["reps"], "8-10")
+
+    def test_loads_llm_json_repairs_trailing_commas(self):
+        raw = '{\n  "summary": "ok",\n  "weeks": [],\n}'
+        obj = ai._loads_llm_json(raw)
+        self.assertEqual(obj["summary"], "ok")
+        self.assertEqual(obj["weeks"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

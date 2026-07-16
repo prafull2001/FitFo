@@ -168,6 +168,7 @@ export function CoachDashboard() {
   const [selectedLead, setSelectedLead] = useState<CohortLead | null>(null);
   const [drawerClient, setDrawerClient] = useState<CohortClient | null>(null);
   const [fullRosterClients, setFullRosterClients] = useState<CohortClient[] | null>(null);
+  const loadingAllClientsRef = useRef(false);
   const [view, setView] = useState<DashboardView>("today");
   const [search, setSearch] = useState("");
   const [creatorBrainEnabled, setCreatorBrainEnabled] = useState(false);
@@ -260,6 +261,7 @@ export function CoachDashboard() {
         ...(fastLoad ? { with_leads: false } : {}),
       });
       setOverview(data);
+      loadingAllClientsRef.current = false;
       setFullRosterClients(null);
       if (fastLoad) {
         void fetchCohort({ limit: CLIENTS_PAGE_SIZE, offset: 0, with_leads: true })
@@ -392,21 +394,43 @@ export function CoachDashboard() {
   }, [loadingMoreClients, overview, search]);
 
   const loadAllClients = useCallback(async () => {
-    if (fullRosterClients) return;
-    if (!overview?.clients_pagination?.has_more) {
-      setFullRosterClients(overview?.clients ?? []);
+    if (fullRosterClients || loadingAllClientsRef.current) return;
+    if (!overview) return;
+    if (!overview.clients_pagination?.has_more) {
+      setFullRosterClients(overview.clients ?? []);
       return;
     }
+    loadingAllClientsRef.current = true;
     try {
-      // Inbox/Plans need the full roster (same as mobile). Never scope by the
-      // Clients-page search — that hid DMs that phone still showed.
-      const full = await fetchCohort({ with_leads: false });
-      setFullRosterClients(full.clients);
-      // Merge unread/previews onto the paginated overview so Waiting-on-you
-      // and badges stay correct even before the list swaps over.
+      // Page through the roster instead of one giant unpaginated call (that
+      // often timed out on large Jacob/Nuno launch lists and silently left
+      // inbox stuck on the first 25 — so “jackson” search found nobody).
+      const pageSize = 100;
+      const merged: CohortClient[] = [];
+      const seen = new Set<string>();
+      let offset = 0;
+      let hasMore = true;
+      let guard = 0;
+      while (hasMore && guard < 50) {
+        guard += 1;
+        const page = await fetchCohort({
+          limit: pageSize,
+          offset,
+          with_leads: false,
+        });
+        for (const client of page.clients ?? []) {
+          if (seen.has(client.id)) continue;
+          seen.add(client.id);
+          merged.push(client);
+        }
+        hasMore = Boolean(page.clients_pagination?.has_more);
+        offset = merged.length;
+        if ((page.clients?.length ?? 0) < pageSize) hasMore = false;
+      }
+      setFullRosterClients(merged);
       setOverview((prev) => {
         if (!prev) return prev;
-        const byId = new Map(full.clients.map((c) => [c.id, c]));
+        const byId = new Map(merged.map((c) => [c.id, c]));
         return {
           ...prev,
           clients: prev.clients.map((c) => {
@@ -420,12 +444,20 @@ export function CoachDashboard() {
               last_direct_message_at: fresh.last_direct_message_at,
             };
           }),
+          clients_pagination: {
+            total: merged.length,
+            limit: merged.length,
+            offset: 0,
+            has_more: false,
+          },
         };
       });
     } catch {
       /* programs/messages fall back to the paginated slice */
+    } finally {
+      loadingAllClientsRef.current = false;
     }
-  }, [fullRosterClients, overview?.clients, overview?.clients_pagination?.has_more]);
+  }, [fullRosterClients, overview]);
 
   useEffect(() => {
     void restoreSession();
