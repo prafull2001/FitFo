@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ChevronDown, ChevronUp, Link2, MessageSquare } from "lucide-react";
 
 import type { CohortLead, CohortOverview } from "@/lib/coachingApi";
+import { leadHasCardOnFile, leadPaymentOnHold } from "@/lib/coaching2on1Launch";
 
 import { ReferralDashboard } from "../ReferralDashboard";
 import { DASHBOARD } from "./dashboardTheme";
@@ -19,10 +20,18 @@ function leadInitials(l: CohortLead): string {
   return (name.slice(0, 2) || "?").toUpperCase();
 }
 
-function billingLabel(l: CohortLead): string {
-  if (l.launch_paid_at) return "Active";
-  if (l.card_saved_at) return "On hold";
-  return "No card";
+function billingMeta(l: CohortLead): { label: string; bg: string; color: string } {
+  if (l.launch_paid_at) {
+    return { label: "Paid", bg: DASHBOARD.greenBg, color: DASHBOARD.green };
+  }
+  if (leadPaymentOnHold(l)) {
+    return { label: "On hold", bg: DASHBOARD.blueBg, color: DASHBOARD.blue };
+  }
+  // Card on file (incl. stripe customer) but not in the hold/paid buckets.
+  if (leadHasCardOnFile(l) || Boolean(l.stripe_customer_id)) {
+    return { label: "Card down", bg: "rgba(167,139,250,0.12)", color: "#c4b5fd" };
+  }
+  return { label: "No card", bg: DASHBOARD.grayBg, color: DASHBOARD.textSecondary };
 }
 
 function leadStatus(l: CohortLead): { label: string; bg: string; color: string } {
@@ -143,18 +152,22 @@ export function GrowthPanel({ overview, onOpenLead }: GrowthPanelProps) {
       </div>
 
       <div
-        className="mb-3.5 grid grid-cols-2 gap-px overflow-hidden rounded-xl border sm:grid-cols-4"
+        className="mb-3.5 grid grid-cols-2 items-stretch gap-px overflow-hidden rounded-xl border sm:grid-cols-4"
         style={{ borderColor: DASHBOARD.border, background: DASHBOARD.border }}
       >
         {cards.map((card, i) => (
-          <div key={card.label} className="p-[18px]" style={{ background: i === 0 ? DASHBOARD.card : DASHBOARD.cardAlt }}>
+          <div
+            key={card.label}
+            className="flex h-full flex-col p-[18px]"
+            style={{ background: i === 0 ? DASHBOARD.card : DASHBOARD.cardAlt }}
+          >
             <p className="mb-1.5 text-xs" style={{ color: DASHBOARD.textMuted }}>
               {card.label}
             </p>
             <p className="text-[26px] font-black tracking-[-0.02em]" style={{ color: DASHBOARD.text }}>
               {card.value}
             </p>
-            <p className="mt-1 text-[11.5px]" style={{ color: DASHBOARD.textFaint }}>
+            <p className="mt-auto pt-1 text-[11.5px]" style={{ color: DASHBOARD.textFaint }}>
               {card.sub}
             </p>
           </div>
@@ -176,6 +189,7 @@ export function GrowthPanel({ overview, onOpenLead }: GrowthPanelProps) {
 
           {leads.map((lead) => {
             const status = leadStatus(lead);
+            const billing = billingMeta(lead);
             const phone = lead.phone?.trim();
             return (
               <div
@@ -207,9 +221,9 @@ export function GrowthPanel({ overview, onOpenLead }: GrowthPanelProps) {
                 </div>
                 <span
                   className="inline-flex h-[22px] items-center justify-self-start rounded-[6px] px-2.5 text-[11px] font-semibold"
-                  style={{ background: DASHBOARD.grayBg, color: DASHBOARD.textSecondary }}
+                  style={{ background: billing.bg, color: billing.color }}
                 >
-                  {billingLabel(lead)}
+                  {billing.label}
                 </span>
                 <span className="truncate text-[12.5px]" style={{ color: DASHBOARD.textMuted }}>
                   {lead.last_inbound_text?.trim() || "—"}
