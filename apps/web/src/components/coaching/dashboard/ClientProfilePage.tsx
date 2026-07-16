@@ -6,6 +6,7 @@ import { Camera, Lock, MessageSquare, Trash2, X } from "lucide-react";
 import {
   fetchClientDeepDive,
   removeCoachClient,
+  submitCheckinReview,
   updateClientSettings,
   type ClientDeepDive,
   type CohortClient,
@@ -738,7 +739,14 @@ function CheckinsTab({ data, onUpdated }: { data: ClientDeepDive; onUpdated: () 
   return (
     <div className="space-y-5">
       {selectedCheckin ? (
-        <WeeklyCheckInDetailModal checkin={selectedCheckin} onClose={() => setSelectedCheckin(null)} />
+        <WeeklyCheckInDetailModal
+          checkin={selectedCheckin}
+          onClose={() => setSelectedCheckin(null)}
+          onReviewed={() => {
+            setSelectedCheckin(null);
+            onUpdated();
+          }}
+        />
       ) : null}
 
       <Card title="Check-in frequency">
@@ -840,11 +848,25 @@ function CheckinsTab({ data, onUpdated }: { data: ClientDeepDive; onUpdated: () 
 function WeeklyCheckInDetailModal({
   checkin,
   onClose,
+  onReviewed,
 }: {
   checkin: Record<string, unknown>;
   onClose: () => void;
+  onReviewed?: () => void;
 }) {
   const photos = checkinPhotoEntries(checkin);
+  const questionnaire =
+    checkin.questionnaire && typeof checkin.questionnaire === "object"
+      ? (checkin.questionnaire as Record<string, unknown>)
+      : checkin;
+  const alreadyReviewed = Boolean(gv(checkin, "reviewed_at"));
+  const [feedback, setFeedback] = useState(gstr(checkin, "coach_feedback") || "");
+  const [changesMade, setChangesMade] = useState("");
+  const [targetsUpdated, setTargetsUpdated] = useState(false);
+  const [programUpdated, setProgramUpdated] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState(alreadyReviewed);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -853,6 +875,30 @@ function WeeklyCheckInDetailModal({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
+
+  const checkinId = gstr(checkin, "id");
+  const sendReview = async () => {
+    if (!checkinId || !feedback.trim() || saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await submitCheckinReview(checkinId, {
+        coachFeedback: feedback.trim(),
+        coachAdjustments: {
+          targets_updated: targetsUpdated,
+          program_updated: programUpdated,
+          updated_plan_available: targetsUpdated || programUpdated,
+          changes_made: changesMade.trim() || undefined,
+        },
+      });
+      setSent(true);
+      onReviewed?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send review.");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div
@@ -903,43 +949,119 @@ function WeeklyCheckInDetailModal({
           )}
 
           <div className="space-y-2 text-sm text-text-secondary">
-            {gnum(checkin, "weight_lbs") != null ? (
+            {gnum(checkin, "weight") != null || gnum(checkin, "weight_lbs") != null ? (
               <p>
                 <span className="text-text-muted">Weight:</span>{" "}
-                <span className="text-text-primary">{Math.round(gnum(checkin, "weight_lbs")!)} lb</span>
+                <span className="text-text-primary">
+                  {Math.round(gnum(checkin, "weight") ?? gnum(checkin, "weight_lbs")!)} lb
+                </span>
               </p>
             ) : null}
-            {gv(checkin, "notes") ? (
+            {(gnum(questionnaire, "workouts_completed") != null ||
+              gnum(questionnaire, "workouts_planned") != null) && (
               <p>
-                <span className="text-text-muted">Notes:</span> {gstr(checkin, "notes")}
+                <span className="text-text-muted">Training:</span>{" "}
+                {gnum(questionnaire, "workouts_completed") ?? 0}/
+                {gnum(questionnaire, "workouts_planned") ?? "—"}
+                {gnum(questionnaire, "adherence_workout_pct") != null
+                  ? ` · ${gnum(questionnaire, "adherence_workout_pct")}%`
+                  : ""}
               </p>
-            ) : null}
+            )}
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-secondary">
-              {gnum(checkin, "energy_level") != null ? (
-                <span>Energy {gstr(checkin, "energy_level")}/5</span>
+              {gnum(questionnaire, "energy_level") != null ? (
+                <span>Energy {gstr(questionnaire, "energy_level")}/5</span>
               ) : null}
-              {gnum(checkin, "sleep_quality") != null ? (
-                <span>Sleep {gstr(checkin, "sleep_quality")}/5</span>
+              {gnum(questionnaire, "stress_level") != null ? (
+                <span>Stress {gstr(questionnaire, "stress_level")}/5</span>
               ) : null}
-              {gnum(checkin, "stress_level") != null ? (
-                <span>Stress {gstr(checkin, "stress_level")}/5</span>
+              {gnum(questionnaire, "hunger_level") != null ? (
+                <span>Hunger {gstr(questionnaire, "hunger_level")}/5</span>
+              ) : null}
+              {gnum(questionnaire, "sleep_quality") != null ? (
+                <span>Sleep {gstr(questionnaire, "sleep_quality")}/5</span>
+              ) : null}
+              {gnum(questionnaire, "soreness_level") != null ? (
+                <span>Soreness {gstr(questionnaire, "soreness_level")}/5</span>
               ) : null}
             </div>
-            {gv(checkin, "what_worked") ? (
+            {gv(questionnaire, "biggest_wins") ? (
               <p>
-                <span className="text-text-muted">Worked:</span> {gstr(checkin, "what_worked")}
+                <span className="text-text-muted">Wins:</span> {gstr(questionnaire, "biggest_wins")}
               </p>
             ) : null}
-            {gv(checkin, "what_did_not") ? (
+            {gv(questionnaire, "biggest_struggles") || gv(checkin, "what_did_not") ? (
               <p>
-                <span className="text-text-muted">Struggled:</span> {gstr(checkin, "what_did_not")}
+                <span className="text-text-muted">Struggles:</span>{" "}
+                {gstr(questionnaire, "biggest_struggles") || gstr(checkin, "what_did_not")}
               </p>
             ) : null}
-            {gv(checkin, "next_week_focus") ? (
+            {gv(questionnaire, "want_to_improve") || gv(questionnaire, "next_week_focus") ? (
               <p>
-                <span className="text-text-muted">Next week:</span> {gstr(checkin, "next_week_focus")}
+                <span className="text-text-muted">Improve:</span>{" "}
+                {gstr(questionnaire, "want_to_improve") || gstr(questionnaire, "next_week_focus")}
               </p>
             ) : null}
+            {gv(questionnaire, "questions_for_coach") || gv(checkin, "notes") ? (
+              <p>
+                <span className="text-text-muted">Questions:</span>{" "}
+                {gstr(questionnaire, "questions_for_coach") || gstr(checkin, "notes")}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="space-y-3 border-t border-border-soft pt-4">
+            <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+              Coach review
+            </p>
+            {sent ? (
+              <div className="space-y-2 rounded-xl bg-surface-muted p-3 text-sm text-text-secondary">
+                <p className="font-semibold text-text-primary">Review sent</p>
+                <p>{feedback.trim() || gstr(checkin, "coach_feedback")}</p>
+              </div>
+            ) : (
+              <>
+                <textarea
+                  value={feedback}
+                  onChange={(event) => setFeedback(event.target.value)}
+                  rows={4}
+                  placeholder="Write structured feedback for the client…"
+                  className="w-full rounded-xl border border-border-soft bg-surface-muted px-3 py-2 text-sm text-text-primary outline-none focus:border-primary"
+                />
+                <textarea
+                  value={changesMade}
+                  onChange={(event) => setChangesMade(event.target.value)}
+                  rows={2}
+                  placeholder="What changed? (targets, training, notes)"
+                  className="w-full rounded-xl border border-border-soft bg-surface-muted px-3 py-2 text-sm text-text-primary outline-none focus:border-primary"
+                />
+                <label className="flex items-center gap-2 text-sm text-text-secondary">
+                  <input
+                    type="checkbox"
+                    checked={targetsUpdated}
+                    onChange={(event) => setTargetsUpdated(event.target.checked)}
+                  />
+                  Nutrition targets updated
+                </label>
+                <label className="flex items-center gap-2 text-sm text-text-secondary">
+                  <input
+                    type="checkbox"
+                    checked={programUpdated}
+                    onChange={(event) => setProgramUpdated(event.target.checked)}
+                  />
+                  Training week updated
+                </label>
+                {error ? <p className="text-sm text-error">{error}</p> : null}
+                <button
+                  type="button"
+                  disabled={saving || !feedback.trim()}
+                  onClick={() => void sendReview()}
+                  className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                >
+                  {saving ? "Sending…" : "Send review to client"}
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>

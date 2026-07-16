@@ -11,20 +11,26 @@ import {
   checkInBadgeLabel,
   checkInSubmittedSubtitle,
   formatLiveTime,
-  planCardState,
-  planProgressSummary,
   resolveActiveCommunity,
 } from "../../lib/coachHub";
-import type { CoachingHubCoach, CoachingHubCommunity, CoachingHubEntitlement } from "../../lib/api";
-import { getClientChatConfig } from "../../lib/api";
+import type {
+  ClientDailyDashboard,
+  CoachingHubCoach,
+  CoachingHubCommunity,
+  CoachingHubEntitlement,
+  CoachingChatKind,
+} from "../../lib/api";
+import { fetchClientDailyDashboard, getClientChatConfig } from "../../lib/api";
 import type { CoachingIntakeSubmission, CoachingPlanDelivery, CoachingProgram } from "../../types";
 import { formatCoachDisplayName } from "../../lib/coachingCommunityDisplay";
-import { HubPlanCard } from "./HubPlanCard";
 import { HubPlanScreen } from "./HubPlanScreen";
 import { WeeklyCheckInScreen } from "./WeeklyCheckInScreen";
 import { LiveSessionsScreen } from "./LiveSessionsScreen";
 import { NativeCoachChatScreen } from "./NativeCoachChatScreen";
-import type { CoachingChatKind } from "../../lib/api";
+import {
+  HubDailyCommandCenter,
+  type DailyDashboardActionKey,
+} from "./HubDailyCommandCenter";
 import {
   getMutedCoachingChats,
   isChannelMutedInMap,
@@ -49,6 +55,7 @@ interface CoachHubProps {
   themeMode: ThemeMode;
   onRefresh: () => void;
   onOpenDiscover?: () => void;
+  onOpenNutrition?: () => void;
   onViewCoachProfile?: (coach: CoachingHubCoach) => void;
   /** Hide the floating tab bar while a full-screen hub sub-view is open. */
   onImmersiveChange?: (immersive: boolean) => void;
@@ -92,6 +99,7 @@ export function CoachHub({
   communities = [],
   themeMode,
   onRefresh,
+  onOpenNutrition,
   onViewCoachProfile,
   onImmersiveChange,
   program = null,
@@ -120,6 +128,9 @@ export function CoachHub({
   const [view, setView] = useState<SubView>({ name: "hub" });
   const [chatEnabled, setChatEnabled] = useState<boolean | null>(null);
   const [mutedChats, setMutedChats] = useState<Record<string, true>>({});
+  const [dailyDashboard, setDailyDashboard] = useState<ClientDailyDashboard | null>(null);
+  const [dailyLoading, setDailyLoading] = useState(true);
+  const [dailyError, setDailyError] = useState<string | null>(null);
   const onImmersiveChangeRef = useRef(onImmersiveChange);
   onImmersiveChangeRef.current = onImmersiveChange;
 
@@ -169,6 +180,43 @@ export function CoachHub({
       void refreshMutedChats();
     }
   }, [refreshMutedChats, view.name]);
+
+  const selectedCoachId =
+    entitlements[Math.min(selected, Math.max(entitlements.length - 1, 0))]?.coach.id ?? null;
+
+  const loadDailyDashboard = useCallback(async () => {
+    if (!accessToken.trim() || !selectedCoachId) {
+      setDailyDashboard(null);
+      setDailyLoading(false);
+      setDailyError(null);
+      return;
+    }
+    setDailyLoading(true);
+    setDailyError(null);
+    try {
+      const payload = await fetchClientDailyDashboard(accessToken, selectedCoachId);
+      setDailyDashboard(payload);
+    } catch (err) {
+      setDailyError(err instanceof Error ? err.message : "Couldn’t load today’s coaching.");
+    } finally {
+      setDailyLoading(false);
+    }
+  }, [accessToken, selectedCoachId]);
+
+  useEffect(() => {
+    void loadDailyDashboard();
+  }, [loadDailyDashboard]);
+
+  useEffect(() => {
+    if (view.name === "hub") {
+      void loadDailyDashboard();
+    }
+  }, [loadDailyDashboard, view.name]);
+
+  const refreshHub = useCallback(() => {
+    onRefresh();
+    void loadDailyDashboard();
+  }, [onRefresh, loadDailyDashboard]);
 
   useEffect(() => {
     if (!pendingChat) {
@@ -271,10 +319,58 @@ export function CoachHub({
     return out;
   })();
 
-  const planState =
-    selected === 0 ? planCardState(planDelivery, program, currentWeek, recentSessions) : { kind: "none" as const };
-  const planProgress =
-    selected === 0 ? planProgressSummary(program, currentWeek, recentSessions) : null;
+  const startTodayWorkout = () => {
+    if (!program || !clientId || !onStartCoachingWorkout) {
+      setView({ name: "plan" });
+      return;
+    }
+    const weekNumber =
+      dailyDashboard?.today_workout?.week_number ?? currentWeek ?? 1;
+    const day = dailyDashboard?.today_workout?.day;
+    const weeks = program.weeks ?? [];
+    const week = weeks[Math.max(0, Math.min(weeks.length, weekNumber) - 1)];
+    const workouts = week?.workouts ?? [];
+    const workout =
+      (day != null
+        ? workouts.find((w, idx) => (w.day ?? idx + 1) === day)
+        : null) ??
+      workouts.find((w) => (w.exercises?.length ?? 0) > 0) ??
+      null;
+    if (!workout || (workout.exercises?.length ?? 0) === 0) {
+      setView({ name: "plan" });
+      return;
+    }
+    onStartCoachingWorkout({
+      workout,
+      weekNumber,
+      program,
+      clientId,
+    });
+  };
+
+  const handleDailyAction = (key: DailyDashboardActionKey) => {
+    switch (key) {
+      case "start_workout":
+      case "continue_workout":
+        startTodayWorkout();
+        return;
+      case "log_meal":
+      case "finish_protein":
+        onOpenNutrition?.();
+        return;
+      case "complete_checkin":
+        setView({ name: "checkin" });
+        return;
+      case "view_weekly_review":
+        setView({ name: "checkin" });
+        return;
+      case "review_updated_plan":
+        setView({ name: "plan" });
+        return;
+      default:
+        return;
+    }
+  };
 
   const checkInSubtitle = checkInSubmitted
     ? checkInSubmittedSubtitle(checkInInterval)
@@ -346,12 +442,14 @@ export function CoachHub({
           </ScrollView>
         ) : null}
 
-        <HubPlanCard
+        <HubDailyCommandCenter
           themeMode={themeMode}
-          state={planState}
-          progress={planProgress}
-          coachName={coachName}
-          onViewPlan={() => setView({ name: "plan" })}
+          dashboard={dailyDashboard}
+          loading={dailyLoading}
+          error={dailyError}
+          onRetry={() => void loadDailyDashboard()}
+          onAction={handleDailyAction}
+          onOpenPlan={() => setView({ name: "plan" })}
         />
 
         <View style={s.gridRow}>
@@ -451,7 +549,7 @@ export function CoachHub({
           themeMode={themeMode}
           workouts={checkInWorkouts}
           onBack={goHub}
-          onSubmitted={onRefresh}
+          onSubmitted={refreshHub}
         />
       </HubQuickAccessModal>
 
@@ -498,7 +596,7 @@ export function CoachHub({
           coachName={coachName}
           themeMode={themeMode}
           onBack={goHub}
-          onChanged={onRefresh}
+          onChanged={refreshHub}
         />
       </HubQuickAccessModal>
 
@@ -514,7 +612,7 @@ export function CoachHub({
           testimonial={testimonial}
           themeMode={themeMode}
           onBack={goHub}
-          onSubmitted={onRefresh}
+          onSubmitted={refreshHub}
         />
       </HubQuickAccessModal>
 
@@ -532,7 +630,7 @@ export function CoachHub({
           recentSessions={recentSessions}
           clientId={clientId}
           onBack={goHub}
-          onRefresh={onRefresh}
+          onRefresh={refreshHub}
           onStartWorkout={onStartCoachingWorkout}
           onViewWorkoutLogs={onViewWorkoutLogs}
           onScheduleWeek={onScheduleCoachingProgramWeek}

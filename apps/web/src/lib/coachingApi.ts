@@ -2836,6 +2836,27 @@ export function fetchClientDeepDive(clientId: string): Promise<ClientDeepDive> {
   });
 }
 
+/** Coach completes a weekly check-in review and sends it to the client. */
+export function submitCheckinReview(
+  checkinId: string,
+  input: {
+    coachFeedback: string;
+    coachAdjustments?: Record<string, unknown>;
+  },
+): Promise<Record<string, unknown>> {
+  return request<Record<string, unknown>>(
+    `/checkins/${encodeURIComponent(checkinId)}/review`,
+    {
+      auth: "coach",
+      method: "POST",
+      body: JSON.stringify({
+        coach_feedback: input.coachFeedback,
+        coach_adjustments: input.coachAdjustments ?? {},
+      }),
+    },
+  );
+}
+
 // ─── Client diet / nutrition targets (coach-facing) ─────────────────────────
 
 /** Cut = maintenance−500, maintain = maintenance, bulk = maintenance+500. */

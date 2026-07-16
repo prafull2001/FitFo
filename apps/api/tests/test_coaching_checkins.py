@@ -69,6 +69,161 @@ class CheckinServiceTests(unittest.TestCase):
         self.assertEqual(out["days_left"], 7 - TODAY.weekday())
         self.assertIsNone(out["last_checkin"])
 
+    def test_review_state_transitions(self):
+        from app.services import coaching_checkins as svc
+
+        self.assertEqual(
+            svc.review_state({"submitted_at": "2026-07-15T12:00:00Z"}),
+            "awaiting_coach_review",
+        )
+        self.assertEqual(
+            svc.review_state(
+                {"submitted_at": "x", "reviewed_at": "y", "coach_adjustments": {}}
+            ),
+            "reviewed",
+        )
+        self.assertEqual(
+            svc.review_state(
+                {
+                    "submitted_at": "x",
+                    "reviewed_at": "y",
+                    "coach_adjustments": {"targets_updated": True},
+                }
+            ),
+            "updated_plan_available",
+        )
+        self.assertEqual(
+            svc.review_state(
+                {
+                    "submitted_at": "x",
+                    "reviewed_at": "y",
+                    "client_viewed_at": "z",
+                    "coach_adjustments": {"targets_updated": True},
+                }
+            ),
+            "viewed_by_client",
+        )
+
+    def test_coach_review_persists_feedback(self):
+        from app.services import coaching_checkins as svc
+
+        db = FakeSupabase(
+            {
+                "coaching_checkins": [
+                    {
+                        "id": "ci-1",
+                        "coach_id": "coach-1",
+                        "client_id": "client-1",
+                        "profile_id": "prof-1",
+                        "submitted_at": "2026-07-15T12:00:00+00:00",
+                        "photo_urls": ANGLED_PHOTOS,
+                        "questionnaire": {},
+                    }
+                ]
+            }
+        )
+        with patch("app.services.coaching_checkins.get_coaching_supabase", return_value=db):
+            out = svc.coach_review_checkin(
+                "coach-1",
+                "ci-1",
+                coach_feedback="Great week — keep protein high.",
+                coach_adjustments={"targets_updated": True, "changes_made": "Protein +10g"},
+            )
+        self.assertEqual(out["review_state"], "updated_plan_available")
+        self.assertEqual(out["coach_feedback"], "Great week — keep protein high.")
+        self.assertTrue(out["reviewed_at"])
+        self.assertEqual(out["reviewed_by"], "coach-1")
+
+    def test_week_prefill_objective_fields(self):
+        from app.services import coaching_checkins as svc
+
+        db = FakeSupabase(
+            {
+                "coaching_entitlements": [
+                    {
+                        "id": "ent-1",
+                        "profile_id": "prof-1",
+                        "coach_id": "coach-1",
+                        "offer_id": "offer-1",
+                        "client_id": "client-1",
+                        "access_active": True,
+                    }
+                ],
+                "coaching_clients": [{"id": "client-1", "check_in_interval_days": 7}],
+                "coaching_checkins": [
+                    {
+                        "id": "ci-old",
+                        "client_id": "client-1",
+                        "weight": 182,
+                        "week_start_date": (WEEK_START - timedelta(days=7)).isoformat(),
+                        "submitted_at": f"{WEEK_START - timedelta(days=7)}T12:00:00+00:00",
+                        "photo_urls": [],
+                    }
+                ],
+                "coaching_workout_sessions": [
+                    {
+                        "id": "s1",
+                        "client_id": "client-1",
+                        "day": 1,
+                        "completed_at": f"{TODAY.isoformat()}T12:00:00Z",
+                        "notes": '{"week": 1, "day": 1}',
+                    }
+                ],
+                "coaching_nutrition_targets": [
+                    {"client_id": "client-1", "calories": 2000, "protein_g": 160, "steps": 10000}
+                ],
+                "coaching_nutrition_logs": [
+                    {
+                        "client_id": "client-1",
+                        "date": TODAY.isoformat(),
+                        "calories": 1900,
+                        "protein_g": 150,
+                    }
+                ],
+                "coaching_steps_logs": [
+                    {"client_id": "client-1", "date": TODAY.isoformat(), "steps": 9000}
+                ],
+                "coaching_weight_logs": [
+                    {"client_id": "client-1", "date": TODAY.isoformat(), "weight_lbs": 180}
+                ],
+                "coaching_intake_responses": [],
+            }
+        )
+        program = {
+            "weeks": [
+                {
+                    "workouts": [
+                        {"day": 1, "exercises": [{"name": "A"}]},
+                        {"day": 2, "exercises": [{"name": "B"}]},
+                    ]
+                }
+            ]
+        }
+        with patch("app.services.coaching_checkins.get_coaching_supabase", return_value=db), patch(
+            "app.services.coaching_entitlements.get_coaching_supabase", return_value=db
+        ), patch(
+            "app.services.coaching_daily_dashboard.get_coaching_supabase", return_value=db
+        ), patch(
+            "app.services.coaching_client._client_visible_program", return_value=program
+        ), patch(
+            "app.services.coaching_client._current_week", return_value=1
+        ):
+            prefill = svc.build_week_prefill("client-1", today=TODAY)
+            merged = svc.merge_questionnaire_with_objective(
+                {"energy_level": 4, "workouts_planned": 99},
+                "client-1",
+                today=TODAY,
+            )
+
+        self.assertEqual(prefill["workouts_planned"], 2)
+        self.assertEqual(prefill["workouts_completed"], 1)
+        self.assertEqual(prefill["latest_weight_lbs"], 180)
+        self.assertEqual(prefill["weight_change_lbs"], -2.0)
+        self.assertEqual(merged["energy_level"], 4)
+        self.assertEqual(merged["workouts_planned"], 2)
+        self.assertEqual(merged["workout_completion"], "missed_1")
+        self.assertNotEqual(merged.get("workouts_planned"), 99)
+
     def test_status_submitted_this_week(self):
         from app.services import coaching_checkins as svc
 

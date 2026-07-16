@@ -17,6 +17,7 @@ from app.services import (
     coaching_checkins,
     coaching_client,
     coaching_client_testimonials,
+    coaching_daily_dashboard,
     coaching_hub,
     coaching_nutrition_service,
     coaching_plan_delivery,
@@ -235,6 +236,26 @@ def coaching_hub_payload(profile_id: str = Depends(require_profile_id)) -> Dict[
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to load hub: {exc}") from exc
+
+
+@router.get("/daily-dashboard")
+def client_daily_dashboard(
+    coach_id: Optional[str] = Query(None),
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Read-only Hub daily coaching command center (today + weekly progress)."""
+    try:
+        return coaching_daily_dashboard.get_daily_dashboard(
+            profile_id, coach_id=(coach_id or None)
+        )
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="not_entitled")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to load daily dashboard: {exc}"
+        ) from exc
 
 
 @router.post("/claim")
@@ -1154,6 +1175,24 @@ def weekly_checkin_detail(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to load check-in: {exc}") from exc
+
+
+@router.post("/checkins/{checkin_id}/viewed")
+def weekly_checkin_mark_viewed(
+    checkin_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Client acknowledges a completed coach weekly review."""
+    try:
+        return coaching_checkins.mark_client_viewed(profile_id, checkin_id)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="checkin_not_found")
+    except PermissionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc) or "not_reviewed") from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not mark review viewed: {exc}") from exc
 
 
 @router.patch("/checkins/{checkin_id}")
