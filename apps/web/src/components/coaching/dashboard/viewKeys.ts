@@ -1,0 +1,69 @@
+export type DashboardView =
+  | "today"
+  | "inbox"
+  | "clients"
+  | "plans"
+  | "calls"
+  | "brain"
+  | "growth"
+  | "profile";
+
+const LEGACY: Record<string, DashboardView> = {
+  overview: "today",
+  today: "today",
+  messages: "inbox",
+  inbox: "inbox",
+  clients: "clients",
+  programs: "plans",
+  plans: "plans",
+  calls: "calls",
+  brain: "brain",
+  growth: "growth",
+  settings: "profile",
+  profile: "profile",
+};
+
+export function normalizeViewParam(raw: string | null | undefined): DashboardView | null {
+  if (!raw) return null;
+  return LEGACY[raw.trim().toLowerCase()] ?? null;
+}
+
+export function viewToSearchParam(view: DashboardView): string {
+  return view;
+}
+
+/** Map old ProfileTab deep-link values onto the redesigned profile tabs. */
+export type ClientProfileTab =
+  | "overview"
+  | "checkins"
+  | "progress"
+  | "plan"
+  | "workouts"
+  | "nutrition"
+  | "messages"
+  | "notes"
+  | "activity";
+
+const TAB_ALIASES: Record<string, ClientProfileTab> = {
+  overview: "overview",
+  intake: "overview",
+  about: "overview",
+  checkins: "checkins",
+  progress: "progress",
+  plan: "plan",
+  program: "plan",
+  workouts: "workouts",
+  logs: "workouts",
+  nutrition: "nutrition",
+  diet: "nutrition",
+  messages: "messages",
+  notes: "notes",
+  activity: "activity",
+};
+
+export function normalizeProfileTabParam(
+  raw: string | null | undefined,
+): ClientProfileTab {
+  if (!raw) return "overview";
+  return TAB_ALIASES[raw.trim().toLowerCase()] ?? "overview";
+}

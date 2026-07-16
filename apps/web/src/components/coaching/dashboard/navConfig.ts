@@ -1,0 +1,87 @@
+import type { LucideIcon } from "lucide-react";
+import {
+  Brain,
+  Inbox,
+  LineChart,
+  Sun,
+  Users,
+  Video,
+  UserRound,
+  Sparkles,
+} from "lucide-react";
+import type { DashboardView } from "./viewKeys";
+
+export type NavItem = {
+  key: DashboardView;
+  label: string;
+  icon: LucideIcon;
+  count?: number;
+  badgeTone?: "accent" | "danger";
+};
+
+export type NavSection = {
+  id: string;
+  label?: string;
+  items: NavItem[];
+};
+
+export function buildNavSections(opts: {
+  unreadMessages: number;
+  clientsAtRisk: number;
+  plansNeedingReview: number;
+  brainEnabled: boolean;
+}): NavSection[] {
+  const coaching: NavItem[] = [
+    {
+      key: "inbox",
+      label: "Inbox",
+      icon: Inbox,
+      count: opts.unreadMessages,
+      badgeTone: "accent",
+    },
+    {
+      key: "clients",
+      label: "Clients",
+      icon: Users,
+      count: opts.clientsAtRisk,
+      badgeTone: "danger",
+    },
+    {
+      key: "plans",
+      label: "Plans",
+      icon: Sparkles,
+      count: opts.plansNeedingReview,
+      badgeTone: "accent",
+    },
+    { key: "calls", label: "Calls", icon: Video },
+  ];
+
+  const tools: NavItem[] = [
+    ...(opts.brainEnabled
+      ? ([{ key: "brain" as const, label: "Brain", icon: Brain }] satisfies NavItem[])
+      : []),
+    { key: "growth", label: "Growth", icon: LineChart },
+  ];
+
+  return [
+    { id: "home", items: [{ key: "today", label: "Today", icon: Sun }] },
+    { id: "coaching", label: "Coaching", items: coaching },
+    { id: "tools", label: "Tools", items: tools },
+    {
+      id: "account",
+      label: "Account",
+      items: [{ key: "profile", label: "Profile", icon: UserRound }],
+    },
+  ].filter((s) => s.items.length > 0);
+}
+
+export const VIEW_TITLES: Record<DashboardView, string> = {
+  today: "",
+  inbox: "Inbox",
+  clients: "Clients",
+  plans: "Plans",
+  calls: "Calls",
+  brain: "Brain",
+  growth: "Growth",
+  profile: "Profile",
+};
