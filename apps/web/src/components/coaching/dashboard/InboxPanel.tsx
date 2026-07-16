@@ -18,14 +18,13 @@ export interface InboxPanelProps {
 
 /**
  * Chrome wrapper around `CoachMessagesPanel` — fills the full-height inbox
- * frame (no page padding/max-width, edge to edge like the design's list +
- * thread + client-context columns) instead of the shell's default centered
- * content column. All chat domain logic stays in `CoachMessagesPanel`.
+ * frame edge-to-edge (list + thread + client-context) like the design.
+ * All chat domain logic stays in `CoachMessagesPanel`.
  */
 export function InboxPanel(props: InboxPanelProps) {
   return (
-    <div className="h-full px-3 py-3">
-      <CoachMessagesPanel {...props} containerClassName="flex h-full gap-1.5" />
+    <div className="h-full min-h-0 overflow-hidden">
+      <CoachMessagesPanel {...props} containerClassName="flex h-full min-h-0" />
     </div>
   );
 }

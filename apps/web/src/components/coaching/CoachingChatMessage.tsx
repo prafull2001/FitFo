@@ -148,6 +148,7 @@ export function CoachingChatMessageRow({
   nameBadges,
   secondaryActions,
   attachments,
+  layout = "thread",
 }: {
   message: CoachRoomChatMessage;
   meId: string;
@@ -158,8 +159,52 @@ export function CoachingChatMessageRow({
   nameBadges?: React.ReactNode;
   secondaryActions?: React.ReactNode;
   attachments?: React.ReactNode;
+  /** Inbox DM design uses left/right bubbles; shared rooms keep Slack-style thread. */
+  layout?: "thread" | "bubbles";
 }) {
   const mine = message.author.id === meId;
+
+  if (layout === "bubbles") {
+    return (
+      <div
+        className={`group flex flex-col ${mine ? "items-end" : "items-start"} ${
+          isGroupStart ? "mt-3.5 first:mt-0" : "mt-1"
+        }`}
+      >
+        {message.reply_to ? (
+          <div className="mb-1 max-w-[min(420px,85%)]">
+            <ChatReplyQuote replyTo={message.reply_to} />
+          </div>
+        ) : null}
+        {attachments}
+        {message.content ? (
+          <div
+            className="max-w-[min(420px,85%)] rounded-[14px] px-3.5 py-2.5 text-[13.5px] leading-relaxed"
+            style={
+              mine
+                ? { background: "#ff5a14", color: "#0a0a0b" }
+                : { background: "#1f1f22", color: "#e4e4e7" }
+            }
+          >
+            <p className="whitespace-pre-wrap">{message.content}</p>
+          </div>
+        ) : null}
+        <div
+          className={`mt-1 flex items-center gap-1.5 ${mine ? "flex-row-reverse" : ""}`}
+        >
+          <span className="text-[10.5px]" style={{ color: "#52525b" }}>
+            {formatMessageTime(message.created_at)}
+          </span>
+          <div className="flex items-center gap-0.5 opacity-0 transition group-hover:opacity-100">
+            {secondaryActions}
+            <MessageReplyButton onReply={onReply} />
+            <MessageLikeButton message={message} onChange={onLikeChange} />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   const isCoach = Boolean(message.author.is_coach) || mine;
 
   return (
