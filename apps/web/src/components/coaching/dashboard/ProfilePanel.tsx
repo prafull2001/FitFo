@@ -12,6 +12,7 @@ import {
 import { Camera, Lock, Store, Users, Video, Wallet, type LucideIcon } from "lucide-react";
 
 import { AvatarCropper } from "../AvatarCropper";
+import { CoachShareLink } from "../CoachShareLink";
 import { CoachCommunityDuoPanel, type DuoPanelCoach } from "../CoachCommunityDuoPanel";
 import {
   CoachingClientPreview,
@@ -304,6 +305,8 @@ export function ProfilePanel({
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px] xl:items-start">
       <div className="space-y-4">
+        <CoachShareLink handle={coachField(coach.handle)} />
+
         {!editing ? (
           <>
             <div
