@@ -73,7 +73,7 @@ export default function PrivacyPage() {
               <H2>2. Who we are</H2>
               <p>
                 &ldquo;Fitfo,&rdquo; &ldquo;we,&rdquo; &ldquo;us,&rdquo; and
-                &ldquo;our&rdquo; refer to <strong>Vaayu Athletics LLC</strong>,
+                &ldquo;our&rdquo; refer to <strong>Vaayu Athletics Inc</strong>,
                 a US-based company that operates the Fitfo mobile app, the
                 website at fitfo.app, and the Fitfo coaching platform at
                 fitfo.app/coaching. You can reach us at{" "}

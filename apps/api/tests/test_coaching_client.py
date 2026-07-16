@@ -518,6 +518,84 @@ class LinkServiceTests(unittest.TestCase):
                 )
 
 
+class EnsureClientForCoachTests(unittest.TestCase):
+    def test_adopts_ghost_row_by_lead_email(self):
+        from tests.coaching_fakes import FakeSupabase
+
+        db = FakeSupabase(
+            {
+                "coaching_clients": [
+                    {
+                        "id": "ghost-client",
+                        "coach_id": "coach-jacob",
+                        "profile_id": None,
+                        "email": "lead@example.com",
+                        "name": "Lead Name",
+                        "status": "active",
+                    }
+                ],
+                "coaching_entitlements": [],
+            }
+        )
+        with patch(
+            "app.services.coaching_client.get_coaching_supabase", return_value=db
+        ), patch(
+            "app.services.supabase_db.get_profile_by_id",
+            return_value={"email": "app@example.com", "full_name": "App User"},
+        ), patch(
+            "app.services.coaching_client.sync_profile_intake_to_client"
+        ):
+            client = coaching_client.ensure_client_for_coach(
+                "profile-1",
+                "coach-jacob",
+                email="lead@example.com",
+                name="App User",
+            )
+
+        self.assertEqual(client["id"], "ghost-client")
+        row = db.tables["coaching_clients"][0]
+        self.assertEqual(row["profile_id"], "profile-1")
+
+    def test_mirrors_jacob_nuno_partner_roster_row(self):
+        from tests.coaching_fakes import FakeSupabase
+
+        db = FakeSupabase(
+            {
+                "coaching_clients": [
+                    {
+                        "id": "client-nuno",
+                        "coach_id": "coach-nuno",
+                        "profile_id": "profile-1",
+                        "email": "member@example.com",
+                        "name": "Member",
+                        "status": "active",
+                    }
+                ],
+                "coaching_entitlements": [],
+            }
+        )
+        with patch(
+            "app.services.coaching_client.get_coaching_supabase", return_value=db
+        ), patch(
+            "app.services.coaching_cohort._jacob_nuno_coach_ids",
+            return_value=["coach-jacob", "coach-nuno"],
+        ), patch(
+            "app.services.supabase_db.get_profile_by_id",
+            return_value={"email": "member@example.com", "full_name": "Member"},
+        ), patch(
+            "app.services.coaching_client.sync_profile_intake_to_client"
+        ):
+            client = coaching_client.ensure_client_for_coach(
+                "profile-1",
+                "coach-jacob",
+            )
+
+        self.assertIsNotNone(client)
+        self.assertEqual(client["coach_id"], "coach-jacob")
+        self.assertEqual(client["profile_id"], "profile-1")
+        self.assertEqual(len(db.tables["coaching_clients"]), 2)
+
+
 class ClientVisibleProgramTests(unittest.TestCase):
     def test_hides_program_while_pending_coach_review(self):
         active_program = {"id": "prog-1", "status": "active", "weeks": [{"week": 1, "workouts": []}]}

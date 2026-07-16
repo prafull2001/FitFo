@@ -11,6 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "setup:live-activity": "node scripts/setup-live-activity.js",
+    "setup:apple-watch": "node scripts/setup-apple-watch.js",
     "sync-version": "node scripts/sync-native-version.js",
     "postinstall": "patch-package"
   },

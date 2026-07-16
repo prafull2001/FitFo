@@ -68,7 +68,10 @@ export default async function StatusPage() {
               ship patches.
             </p>
 
-            <OverallStatusBanner status={overallStatus} />
+            <OverallStatusBanner
+              status={overallStatus}
+              score={publicStatus?.health_score?.score}
+            />
 
             <p className="mt-4 text-[12px] text-[var(--text-muted)]">
               Page reviewed{" "}
@@ -76,6 +79,22 @@ export default async function StatusPage() {
             </p>
           </div>
         </section>
+
+        {publicStatus?.error_buckets?.length ? (
+          <section className="border-t border-[var(--border-soft)]">
+            <div className="mx-auto max-w-4xl px-5 py-14 sm:px-8 sm:py-16">
+              <SectionHeading
+                eyebrow="Reports"
+                title="App error reports over time"
+                body="Each bar is one hour (UTC). Spikes here can move the mobile app status above."
+              />
+              <ErrorReportHourlyChart
+                buckets={publicStatus.error_buckets}
+                totals={publicStatus.error_totals}
+              />
+            </div>
+          </section>
+        ) : null}
 
         <section className="border-t border-[var(--border-soft)]">
           <div className="mx-auto max-w-4xl px-5 py-14 sm:px-8 sm:py-16">
@@ -136,22 +155,6 @@ export default async function StatusPage() {
           </div>
         </section>
 
-        {publicStatus?.error_buckets?.length ? (
-          <section className="border-t border-[var(--border-soft)]">
-            <div className="mx-auto max-w-4xl px-5 py-14 sm:px-8 sm:py-16">
-              <SectionHeading
-                eyebrow="Reports"
-                title="App error reports over time"
-                body="Each bar is one hour (UTC). Spikes here can move the mobile app status above."
-              />
-              <ErrorReportHourlyChart
-                buckets={publicStatus.error_buckets}
-                totals={publicStatus.error_totals}
-              />
-            </div>
-          </section>
-        ) : null}
-
         <section className="border-t border-[var(--border-soft)]">
           <div className="mx-auto max-w-4xl px-5 py-14 sm:px-8 sm:py-16">
             <SectionHeading
@@ -211,8 +214,17 @@ function SectionHeading({
   );
 }
 
-function OverallStatusBanner({ status }: { status: ServiceStatus }) {
+function OverallStatusBanner({
+  status,
+  score,
+}: {
+  status: ServiceStatus;
+  score?: number;
+}) {
   const copy = getOverallCopy(status);
+  const displayedScore = Number.isFinite(score)
+    ? Number(score)
+    : fallbackHealthScore(status);
 
   return (
     <div
@@ -220,7 +232,7 @@ function OverallStatusBanner({ status }: { status: ServiceStatus }) {
     >
       <div className="flex items-start gap-4">
         <StatusDot status={status} large />
-        <div>
+        <div className="min-w-0 flex-1">
           <p className="text-[11px] font-bold uppercase tracking-[0.24em] text-white/55">
             Overall status
           </p>
@@ -234,9 +246,28 @@ function OverallStatusBanner({ status }: { status: ServiceStatus }) {
             {copy.body}
           </p>
         </div>
+        <p
+          className="shrink-0 pt-0.5 text-[10px] font-medium tabular-nums tracking-wide text-white/45"
+          title="24-hour health score based on API reliability, successful logins, workout and nutrition logging, and reported app errors."
+        >
+          Health <span className="text-white/65">{displayedScore.toFixed(1)}/10</span>
+        </p>
       </div>
     </div>
   );
+}
+
+function fallbackHealthScore(status: ServiceStatus): number {
+  switch (status) {
+    case "operational":
+      return 9.8;
+    case "maintenance":
+      return 8.8;
+    case "degraded":
+      return 7.9;
+    case "outage":
+      return 3.0;
+  }
 }
 
 function getOverallCopy(status: ServiceStatus): {

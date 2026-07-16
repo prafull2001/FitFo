@@ -1,16 +1,25 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
+  type MutableRefObject,
 } from "react";
 import {
+  Alert,
   Pressable,
-  ScrollView,
   StyleSheet,
   useWindowDimensions,
   View,
+  type ScrollViewProps,
 } from "react-native";
+import {
+  NestableDraggableFlatList,
+  NestableScrollContainer,
+  type RenderItemParams,
+} from "react-native-draggable-flatlist";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "../components/LocalizedText";
 import { useScreenTopInset } from "../lib/appInsets";
@@ -23,6 +32,8 @@ import Body, {
 import { ExerciseThumb } from "../components/workout/ExerciseThumb";
 import { ExerciseFormGuide } from "../components/workout/ExerciseFormGuide";
 import { ExercisePickerSheet } from "../components/ExercisePickerSheet";
+import { WorkoutPreviewExerciseMenu } from "../components/workout/WorkoutPreviewExerciseMenu";
+import { useNestableScrollContainerContext } from "../lib/nestableScrollContext";
 import { titleCase } from "../lib/fitfo";
 import {
   MUSCLE_GROUP_LABELS,
@@ -51,7 +62,6 @@ const SECONDARY_MUSCLE_COLOR = "#F97316";
 interface WorkoutPreviewScreenProps {
   onBack: () => void;
   onBegin: (routine: SavedRoutinePreview) => void;
-  onTrainWithFriends?: () => void;
   onBeginMeasured?: (rect: {
     x: number;
     y: number;
@@ -109,6 +119,122 @@ function appendExerciseToPlan(
   };
 }
 
+function listExercisesFromPlan(plan: WorkoutPlan | null | undefined): WorkoutExercise[] {
+  if (!plan) {
+    return [];
+  }
+  return (plan.blocks || []).flatMap((block) => block.exercises || []);
+}
+
+function applyExerciseListToPlan(
+  plan: WorkoutPlan,
+  exercises: WorkoutExercise[],
+): WorkoutPlan {
+  const next = ensurePlanHasBlock(plan);
+  const blockName = next.blocks[0]?.name ?? null;
+  return {
+    ...next,
+    blocks: [{ name: blockName, exercises }],
+  };
+}
+
+function replaceExerciseAtIndex(
+  plan: WorkoutPlan,
+  index: number,
+  nextExercise: WorkoutExercise,
+): WorkoutPlan {
+  const exercises = listExercisesFromPlan(plan);
+  if (index < 0 || index >= exercises.length) {
+    return plan;
+  }
+  const updated = exercises.map((exercise, idx) =>
+    idx === index ? nextExercise : exercise,
+  );
+  return applyExerciseListToPlan(plan, updated);
+}
+
+function removeExerciseAtIndex(plan: WorkoutPlan, index: number): WorkoutPlan {
+  const exercises = listExercisesFromPlan(plan);
+  if (index < 0 || index >= exercises.length) {
+    return plan;
+  }
+  return applyExerciseListToPlan(
+    plan,
+    exercises.filter((_, idx) => idx !== index),
+  );
+}
+
+function NestableOuterScrollRecovery({
+  recoverRef,
+}: {
+  recoverRef: MutableRefObject<(() => void) | null>;
+}) {
+  const context = useNestableScrollContainerContext();
+  useEffect(() => {
+    recoverRef.current = () => {
+      context?.setOuterScrollEnabled(true);
+    };
+    return () => {
+      recoverRef.current = null;
+    };
+  }, [context, recoverRef]);
+  return null;
+}
+
+function PreviewNestableScroll({
+  children,
+  contentContainerStyle,
+  ...props
+}: ScrollViewProps) {
+  const recoverOuterScrollRef = useRef<(() => void) | null>(null);
+  const recoverOuterScroll = useCallback(() => {
+    recoverOuterScrollRef.current?.();
+  }, []);
+
+  return (
+    <NestableScrollContainer
+      {...props}
+      contentContainerStyle={contentContainerStyle}
+      onScrollEndDrag={(event) => {
+        recoverOuterScroll();
+        props.onScrollEndDrag?.(event);
+      }}
+      onMomentumScrollEnd={(event) => {
+        recoverOuterScroll();
+        props.onMomentumScrollEnd?.(event);
+      }}
+      onTouchEnd={recoverOuterScroll}
+    >
+      <NestableOuterScrollRecovery recoverRef={recoverOuterScrollRef} />
+      {children}
+    </NestableScrollContainer>
+  );
+}
+
+function PreviewDraggableExerciseList({
+  onDragBegin,
+  onDragEnd,
+  ...props
+}: ComponentProps<typeof NestableDraggableFlatList<WorkoutExercise>>) {
+  const context = useNestableScrollContainerContext();
+
+  return (
+    <NestableDraggableFlatList
+      {...props}
+      scrollEnabled={false}
+      simultaneousHandlers={context?.scrollableRef}
+      onDragBegin={(index) => {
+        context?.setOuterScrollEnabled(false);
+        onDragBegin?.(index);
+      }}
+      onDragEnd={(params) => {
+        context?.setOuterScrollEnabled(true);
+        onDragEnd?.(params);
+      }}
+    />
+  );
+}
+
 function formatDurationSeconds(totalSeconds: number): string {
   if (totalSeconds < 60) {
     return `${totalSeconds}s`;
@@ -156,7 +282,6 @@ function shouldShowDescription(description: string): boolean {
 export function WorkoutPreviewScreen({
   onBack,
   onBegin,
-  onTrainWithFriends,
   onBeginMeasured,
   routine: initialRoutine,
   coachName = null,
@@ -176,6 +301,10 @@ export function WorkoutPreviewScreen({
   const { width: screenWidth } = useWindowDimensions();
   const [routine, setRoutine] = useState(initialRoutine);
   const [isExercisePickerVisible, setIsExercisePickerVisible] = useState(false);
+  const [substituteExerciseIndex, setSubstituteExerciseIndex] = useState<number | null>(
+    null,
+  );
+  const [menuExerciseIndex, setMenuExerciseIndex] = useState<number | null>(null);
   const [formGuideExercise, setFormGuideExercise] = useState<string | null>(null);
 
   useEffect(() => {
@@ -203,20 +332,20 @@ export function WorkoutPreviewScreen({
   );
   const estimatedMinutes = estimateWorkoutMinutes(routine.workoutPlan);
 
-  const exercises = useMemo(() => {
-    if (!plan) {
-      return [];
-    }
-    return (plan.blocks || []).flatMap((block) =>
-      (block.exercises || []).map((exercise) => ({
-        exercise,
-        blockName: block.name,
-      })),
-    );
-  }, [plan]);
+  const exercises = useMemo(
+    () => listExercisesFromPlan(plan),
+    [plan],
+  );
+
+  const menuExercise =
+    menuExerciseIndex != null ? exercises[menuExerciseIndex] ?? null : null;
+  const substituteExercise =
+    substituteExerciseIndex != null
+      ? exercises[substituteExerciseIndex] ?? null
+      : null;
 
   const totalSets = exercises.reduce(
-    (sum, entry) => sum + (entry.exercise.sets ?? 0),
+    (sum, exercise) => sum + (exercise.sets ?? 0),
     0,
   );
   const defaultBodyFill = theme.mode === "dark" ? "#211F1C" : "#E7EDF7";
@@ -270,9 +399,15 @@ export function WorkoutPreviewScreen({
   const coachNote = plan?.coach_note?.trim() || "";
 
   const existingExerciseNames = useMemo(
-    () => exercises.map(({ exercise }) => exercise.name),
+    () => exercises.map((exercise) => exercise.name),
     [exercises],
   );
+  const substituteExcludeNames = useMemo(() => {
+    if (!substituteExercise) {
+      return existingExerciseNames;
+    }
+    return existingExerciseNames.filter((name) => name !== substituteExercise.name);
+  }, [existingExerciseNames, substituteExercise]);
   const canAddExercise = canAddWorkoutExercise(exercises.length, isPro);
 
   const handleOpenExercisePicker = () => {
@@ -316,6 +451,67 @@ export function WorkoutPreviewScreen({
     setIsExercisePickerVisible(false);
   };
 
+  const handleSubstitutePicked = (incoming: WorkoutExercise) => {
+    if (substituteExerciseIndex == null || !plan) {
+      return;
+    }
+    const previous = exercises[substituteExerciseIndex];
+    const nextExercise: WorkoutExercise = {
+      ...incoming,
+      sets: incoming.sets ?? previous?.sets ?? 3,
+      reps: incoming.reps ?? previous?.reps ?? null,
+      duration_sec: incoming.duration_sec ?? previous?.duration_sec ?? null,
+      rest_sec: incoming.rest_sec ?? previous?.rest_sec ?? null,
+      notes: previous?.notes ?? incoming.notes ?? null,
+    };
+    setRoutine((current) => ({
+      ...current,
+      workoutPlan: replaceExerciseAtIndex(
+        current.workoutPlan ?? createDefaultWorkoutPlan(current.title),
+        substituteExerciseIndex,
+        nextExercise,
+      ),
+    }));
+    setSubstituteExerciseIndex(null);
+  };
+
+  const handleDeleteExercise = (index: number) => {
+    const exercise = exercises[index];
+    if (!exercise) {
+      return;
+    }
+    Alert.alert(
+      "Delete exercise?",
+      `Remove ${titleCase(exercise.name) || exercise.name} from this workout?`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: () => {
+            setRoutine((current) => ({
+              ...current,
+              workoutPlan: removeExerciseAtIndex(
+                current.workoutPlan ?? createDefaultWorkoutPlan(current.title),
+                index,
+              ),
+            }));
+          },
+        },
+      ],
+    );
+  };
+
+  const handleReorderExercises = (nextExercises: WorkoutExercise[]) => {
+    setRoutine((current) => ({
+      ...current,
+      workoutPlan: applyExerciseListToPlan(
+        current.workoutPlan ?? createDefaultWorkoutPlan(current.title),
+        nextExercises,
+      ),
+    }));
+  };
+
   const reportBeginMeasure = () => {
     if (!onBeginMeasured) {
       return;
@@ -336,7 +532,7 @@ export function WorkoutPreviewScreen({
 
   return (
     <View style={[styles.screen, { paddingTop: topInset }]}>
-      <ScrollView
+      <PreviewNestableScroll
         contentContainerStyle={[
           styles.scrollContent,
           { paddingBottom: 120 + safeBottom },
@@ -400,46 +596,82 @@ export function WorkoutPreviewScreen({
             <Text style={[styles.sectionEyebrow, { color: accent }]}>
               Exercises
             </Text>
+            {exercises.length > 1 ? (
+              <Text style={styles.reorderHint}>Hold ≡ to reorder</Text>
+            ) : null}
           </View>
 
           <View style={styles.exerciseList}>
-            {exercises.map(({ exercise }, index) => (
-              <View
-                key={`${exercise.name}-${index}`}
-                style={[
-                  styles.exerciseRow,
-                  index < exercises.length - 1 && styles.exerciseRowBorder,
-                ]}
-              >
-                <ExerciseThumb
-                  exerciseName={exercise.name}
-                  index={index}
-                  size="compact"
-                  themeMode={theme.mode}
-                  accentColor={accent}
-                />
-                <View style={styles.exerciseCopy}>
-                  <Text numberOfLines={2} style={styles.exerciseName}>
-                    {exercise.name}
-                  </Text>
-                  <Text numberOfLines={1} style={styles.exerciseMeta}>
-                    {formatExerciseMeta(exercise)}
-                  </Text>
-                </View>
-                <Pressable
-                  onPress={() => setFormGuideExercise(exercise.name)}
-                  hitSlop={8}
-                  style={styles.formGuideIcon}
-                  accessibilityLabel={`View form guide for ${exercise.name}`}
-                >
-                  <Ionicons
-                    name="information-circle-outline"
-                    size={20}
-                    color={theme.colors.textMuted}
-                  />
-                </Pressable>
-              </View>
-            ))}
+            <PreviewDraggableExerciseList
+              data={exercises}
+              keyExtractor={(item, index) => `${item.name}-${index}`}
+              onDragEnd={({ data, from, to }) => {
+                if (from !== to) {
+                  handleReorderExercises(data);
+                }
+              }}
+              renderItem={({
+                item: exercise,
+                drag,
+                getIndex,
+                isActive,
+              }: RenderItemParams<WorkoutExercise>) => {
+                const index = getIndex() ?? 0;
+                return (
+                  <View
+                    style={[
+                      styles.exerciseRow,
+                      index < exercises.length - 1 && styles.exerciseRowBorder,
+                      isActive && styles.exerciseRowDragging,
+                    ]}
+                  >
+                    <ExerciseThumb
+                      exerciseName={exercise.name}
+                      index={index}
+                      size="compact"
+                      themeMode={theme.mode}
+                      accentColor={accent}
+                    />
+                    <View style={styles.exerciseCopy}>
+                      <Text numberOfLines={2} style={styles.exerciseName}>
+                        {exercise.name}
+                      </Text>
+                      <Text numberOfLines={1} style={styles.exerciseMeta}>
+                        {formatExerciseMeta(exercise)}
+                      </Text>
+                    </View>
+                    <Pressable
+                      onPress={() => setFormGuideExercise(exercise.name)}
+                      hitSlop={8}
+                      style={styles.formGuideIcon}
+                      accessibilityLabel={`View form guide for ${exercise.name}`}
+                    >
+                      <Ionicons
+                        name="information-circle-outline"
+                        size={20}
+                        color={theme.colors.textMuted}
+                      />
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Options for ${exercise.name}. Hold to reorder.`}
+                      delayLongPress={200}
+                      hitSlop={6}
+                      onLongPress={drag}
+                      onPress={() => setMenuExerciseIndex(index)}
+                      style={({ pressed }) => [
+                        styles.exerciseMenuButton,
+                        pressed ? styles.pressed : null,
+                      ]}
+                    >
+                      <View style={styles.exerciseMenuLine} />
+                      <View style={styles.exerciseMenuLine} />
+                      <View style={styles.exerciseMenuLine} />
+                    </Pressable>
+                  </View>
+                );
+              }}
+            />
 
             {canAddExercise ? (
             <Pressable
@@ -464,7 +696,7 @@ export function WorkoutPreviewScreen({
             ) : null}
           </View>
         </View>
-      </ScrollView>
+      </PreviewNestableScroll>
 
       <ExercisePickerSheet
         excludeNames={existingExerciseNames}
@@ -477,6 +709,35 @@ export function WorkoutPreviewScreen({
         accessToken={accessToken}
       />
 
+      <ExercisePickerSheet
+        excludeNames={substituteExcludeNames}
+        onClose={() => setSubstituteExerciseIndex(null)}
+        onSelect={handleSubstitutePicked}
+        themeMode={themeMode}
+        visible={substituteExerciseIndex != null}
+        userId={userId}
+        accessToken={accessToken}
+      />
+
+      <WorkoutPreviewExerciseMenu
+        exerciseName={menuExercise?.name ?? null}
+        visible={menuExerciseIndex != null}
+        themeMode={themeMode}
+        onClose={() => setMenuExerciseIndex(null)}
+        onSubstitute={() => {
+          if (menuExerciseIndex == null) {
+            return;
+          }
+          setSubstituteExerciseIndex(menuExerciseIndex);
+        }}
+        onDelete={() => {
+          if (menuExerciseIndex == null) {
+            return;
+          }
+          handleDeleteExercise(menuExerciseIndex);
+        }}
+      />
+
       {/* exerciseId omitted: workout exercise ids are local keys, not DB catalog ids; name-resolve is correct */}
       <ExerciseFormGuide
         exerciseName={formGuideExercise ?? ""}
@@ -486,32 +747,6 @@ export function WorkoutPreviewScreen({
       />
 
       <View style={[styles.footer, { paddingBottom: footerBottomInset }]}>
-        {onTrainWithFriends ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Work out with friends"
-            onPress={() => {
-              if (!isPro) {
-                promptUpgrade("workout_together");
-                return;
-              }
-              onTrainWithFriends();
-            }}
-            style={({ pressed }) => [
-              styles.friendsButton,
-              pressed ? styles.pressed : null,
-            ]}
-          >
-            <Ionicons
-              color={isPro ? accent : theme.colors.textMuted}
-              name={isPro ? "people-outline" : "lock-closed-outline"}
-              size={16}
-            />
-            <Text style={styles.friendsButtonText}>
-              {isPro ? "Work out with friends" : "Work out with friends · Pro"}
-            </Text>
-          </Pressable>
-        ) : null}
         <View style={styles.footerRow}>
           <Pressable
             accessibilityRole="button"
@@ -888,6 +1123,16 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     exerciseSectionHeader: {
       paddingHorizontal: 2,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 8,
+    },
+    reorderHint: {
+      color: theme.colors.textMuted,
+      fontSize: 11,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
     },
     sectionEyebrow: {
       fontSize: 11,
@@ -915,6 +1160,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: theme.colors.borderSoft,
     },
+    exerciseRowDragging: {
+      backgroundColor: theme.colors.surfaceMuted,
+      opacity: 0.96,
+    },
     exerciseCopy: {
       flex: 1,
       minWidth: 0,
@@ -936,8 +1185,25 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "500",
     },
     formGuideIcon: {
-      paddingLeft: 8,
+      paddingLeft: 4,
       justifyContent: "center",
+    },
+    exerciseMenuButton: {
+      width: 32,
+      height: 40,
+      borderRadius: 10,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 3,
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.colors.borderSoft,
+    },
+    exerciseMenuLine: {
+      width: 14,
+      height: 2,
+      borderRadius: 999,
+      backgroundColor: theme.colors.textMuted,
     },
     addExerciseRow: {
       flexDirection: "row",
@@ -987,24 +1253,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: theme.colors.borderSoft,
       backgroundColor: theme.colors.background,
-    },
-    friendsButton: {
-      marginBottom: 10,
-      minHeight: 44,
-      borderRadius: 14,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      backgroundColor: theme.colors.surface,
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 8,
-    },
-    friendsButtonText: {
-      color: theme.colors.textPrimary,
-      fontSize: 14,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
     },
     footerRow: {
       flexDirection: "row",

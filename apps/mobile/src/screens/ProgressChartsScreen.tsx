@@ -43,6 +43,10 @@ import {
   type MeasurementUnitSystem,
   type WeightUnit,
 } from "../lib/measurementUnits";
+import {
+  getCompletedWorkoutSetCount,
+  getCompletedWorkoutVolume,
+} from "../lib/fitfo";
 
 function displayWeightFromLbs(lbs: number, unit: WeightUnit): number {
   if (unit === "kg") {

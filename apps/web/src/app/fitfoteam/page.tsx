@@ -62,7 +62,7 @@ export default function TeamOfFitfoPage() {
           The Fitfo Team
         </h1>
         <p className="mt-1 text-center text-[12px] text-[var(--text-muted)]">
-          FitFo is managed by Vaayu Athletics LLC
+          FitFo is managed by Vaayu Athletics Inc
         </p>
 
         <div className="mt-8 divide-y divide-[var(--border-soft)] rounded-2xl border border-[var(--border-soft)] bg-[var(--surface)]">

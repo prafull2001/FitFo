@@ -126,7 +126,7 @@ export default function CoachingDisclaimerPage() {
                 or approve individual coaching decisions, exercise
                 prescriptions, or communications between creators and their
                 subscribers. A creator&apos;s advice reflects their own judgment
-                and does not represent the position of Vaayu Athletics LLC.
+                and does not represent the position of Vaayu Athletics Inc.
               </p>
 
               <H2>8. Questions</H2>

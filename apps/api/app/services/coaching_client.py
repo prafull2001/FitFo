@@ -700,6 +700,132 @@ def ensure_client_for_profile(profile_id: str) -> Optional[Dict[str, Any]]:
     return get_client_by_profile(profile_id)
 
 
+def _adoptable_ghost(
+    ghost: Optional[Dict[str, Any]], profile_id: str
+) -> Optional[Dict[str, Any]]:
+    if not ghost:
+        return None
+    existing_profile = ghost.get("profile_id")
+    if (
+        existing_profile
+        and str(existing_profile) != str(profile_id)
+        and _profile_exists(str(existing_profile))
+    ):
+        return None
+    return ghost
+
+
+def _entitlement_ghost_for_coach(
+    profile_id: str, coach_id: str
+) -> Optional[Dict[str, Any]]:
+    """Roster row pre-assigned on an entitlement before the member linked their app."""
+    pid = str(profile_id or "").strip()
+    cid = str(coach_id or "").strip()
+    if not pid or not cid:
+        return None
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_entitlements")
+            .select("client_id")
+            .eq("profile_id", pid)
+            .eq("coach_id", cid)
+            .eq("access_active", True)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if not rows:
+            return None
+        client_id = rows[0].get("client_id")
+        if not client_id:
+            return None
+        candidate = get_client_by_id(str(client_id))
+        if (
+            candidate
+            and str(candidate.get("coach_id") or "") == cid
+            and not candidate.get("profile_id")
+        ):
+            return candidate
+    except Exception:
+        return None
+    return None
+
+
+def _jacob_nuno_sibling_client(
+    profile_id: str, coach_id: str
+) -> Optional[Dict[str, Any]]:
+    """Partner-coach roster row for Jacob & Nuno members missing this coach."""
+    cid = str(coach_id or "").strip()
+    if not cid:
+        return None
+    try:
+        from app.services.coaching_cohort import _jacob_nuno_coach_ids
+
+        jn_ids = _jacob_nuno_coach_ids()
+        if cid not in jn_ids:
+            return None
+        for sibling_id in jn_ids:
+            if str(sibling_id) == cid:
+                continue
+            sibling = get_client_by_profile(profile_id, coach_id=str(sibling_id))
+            if sibling:
+                return sibling
+    except Exception:
+        return None
+    return None
+
+
+def _link_client_row(
+    *,
+    profile_id: str,
+    coach_id: str,
+    ghost: Optional[Dict[str, Any]],
+    resolved_email: str,
+    display_name: str,
+) -> Optional[Dict[str, Any]]:
+    supa = get_coaching_supabase()
+    if ghost:
+        patch = {
+            "coach_id": coach_id,
+            "profile_id": profile_id,
+            "email": resolved_email,
+            "name": display_name,
+            "status": "active",
+            "linked_at": "now()",
+        }
+        supa.table("coaching_clients").update(patch).eq("id", ghost["id"]).execute()
+        linked = {**ghost, **patch}
+        sync_profile_intake_to_client(profile_id, str(ghost["id"]))
+        return linked
+
+    try:
+        created = (
+            supa.table("coaching_clients")
+            .insert(
+                {
+                    "coach_id": coach_id,
+                    "profile_id": profile_id,
+                    "email": resolved_email,
+                    "name": display_name,
+                    "status": "active",
+                    "linked_at": "now()",
+                }
+            )
+            .execute()
+            .data
+            or []
+        )
+        if created:
+            linked = created[0]
+            sync_profile_intake_to_client(profile_id, str(linked["id"]))
+            return linked
+    except Exception:
+        pass
+    return None
+
+
 def ensure_client_for_coach(
     profile_id: str,
     coach_id: str,
@@ -724,57 +850,45 @@ def ensure_client_for_coach(
     except Exception:
         prof = None
 
-    resolved_email = str(email or (prof or {}).get("email") or "").strip().lower()
+    sibling = _jacob_nuno_sibling_client(profile_id, cid)
+    resolved_email = str(
+        email
+        or (prof or {}).get("email")
+        or (sibling or {}).get("email")
+        or ""
+    ).strip().lower()
     if not resolved_email:
         resolved_email = f"{profile_id}@app.fitfo"
     display_name = (
         str(name or "").strip()
         or str((prof or {}).get("full_name") or "").strip()
+        or str((sibling or {}).get("name") or "").strip()
         or "FitFo member"
     )
 
-    supa = get_coaching_supabase()
-    ghost = get_client_by_coach_email(cid, resolved_email)
-    if ghost:
-        existing_profile = ghost.get("profile_id")
-        if (
-            existing_profile
-            and str(existing_profile) != str(profile_id)
-            and _profile_exists(str(existing_profile))
-        ):
-            return None
-        patch = {
-            "coach_id": cid,
-            "profile_id": profile_id,
-            "email": resolved_email,
-            "name": display_name,
-            "status": "active",
-            "linked_at": "now()",
-        }
-        supa.table("coaching_clients").update(patch).eq("id", ghost["id"]).execute()
-        return {**ghost, **patch}
-
-    try:
-        created = (
-            supa.table("coaching_clients")
-            .insert(
-                {
-                    "coach_id": cid,
-                    "profile_id": profile_id,
-                    "email": resolved_email,
-                    "name": display_name,
-                    "status": "active",
-                    "linked_at": "now()",
-                }
-            )
-            .execute()
-            .data
-            or []
+    ghost = _adoptable_ghost(get_client_by_coach_email(cid, resolved_email), profile_id)
+    if ghost is None:
+        ghost = _adoptable_ghost(
+            _entitlement_ghost_for_coach(profile_id, cid), profile_id
         )
-        if created:
-            return created[0]
-    except Exception:
-        pass
+    if ghost is None and sibling:
+        sibling_email = str((sibling or {}).get("email") or "").strip().lower()
+        if sibling_email and sibling_email != resolved_email:
+            ghost = _adoptable_ghost(
+                get_client_by_coach_email(cid, sibling_email), profile_id
+            )
+            if ghost:
+                resolved_email = sibling_email
+
+    linked = _link_client_row(
+        profile_id=profile_id,
+        coach_id=cid,
+        ghost=ghost,
+        resolved_email=resolved_email,
+        display_name=display_name,
+    )
+    if linked:
+        return linked
 
     return get_client_by_profile(profile_id, coach_id=cid)
 

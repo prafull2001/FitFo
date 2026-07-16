@@ -73,7 +73,7 @@ from app.routers import (
     workout_groups,
     workout_posts,
 )
-from app.services import notification_scheduler
+from app.services import notification_scheduler, system_health_metrics
 from app.services.schema_migrations import ensure_pending_schema
 
 
@@ -132,6 +132,21 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def collect_system_health_metrics(request, call_next):
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        return response
+    finally:
+        system_health_metrics.observe_api_response(
+            path=request.url.path,
+            method=request.method,
+            status_code=status_code,
+        )
 
 app.include_router(health.router)
 app.include_router(app_config.router)
@@ -196,4 +211,3 @@ app.include_router(revenuecat.router)
 # and /api/v1/webhooks/whop (path requested for the Whop dashboard).
 app.include_router(whop_webhooks.router)
 app.include_router(whop_webhooks.router, prefix="/api/v1")
-

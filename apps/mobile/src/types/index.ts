@@ -958,6 +958,10 @@ export interface ActiveSessionPreview {
   workoutPausedAtWallMs?: number | null;
   /** Total ms spent paused across this session (excluded from elapsed). */
   workoutPausedAccumulatorMs?: number;
+  /** Absolute wall-clock time when the active between-set rest ends. */
+  restEndAtMs?: number | null;
+  /** The device currently recording the live HealthKit workout. */
+  appleHealthWorkoutOwner?: "iphone" | "watch";
   averageRestSeconds: number | null;
   exercises: ActiveExercisePreview[];
   sourceWorkoutId?: string | null;

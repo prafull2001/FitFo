@@ -77,8 +77,34 @@ def test_public_status_shape(monkeypatch) -> None:
     monkeypatch.setattr(app_error_reports, "_check_redis_ready", lambda: True)
     monkeypatch.setattr(app_error_reports, "_count_errors_since", lambda _since: 0)
     monkeypatch.setattr(app_error_reports, "get_hourly_error_buckets", lambda **_: [])
+    monkeypatch.setattr(app_error_reports, "_get_health_activity", lambda **_: {})
 
     payload = app_error_reports.get_public_status(bucket_hours=24)
     assert payload["overall_status"] == "operational"
     assert payload["status_url"] == "https://fitfo.app/status"
+    assert payload["health_score"]["score"] == 9.9
     assert "checked_at" in payload
+
+
+def test_health_score_penalizes_errors_but_stays_optimistic_with_successes() -> None:
+    score = app_error_reports.calculate_health_score(
+        overall_status="operational",
+        activity={
+            "api_requests": 1000,
+            "api_server_errors": 2,
+            "successful_logins": 80,
+            "workouts_logged": 50,
+            "nutrition_logged": 120,
+        },
+        app_errors=12,
+    )
+    assert 9.4 <= score <= 10.0
+
+
+def test_health_score_caps_confirmed_outage() -> None:
+    score = app_error_reports.calculate_health_score(
+        overall_status="outage",
+        activity={"api_requests": 100, "api_server_errors": 100},
+        app_errors=100,
+    )
+    assert score <= 3.0

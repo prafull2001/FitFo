@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 
 import { AdminLoginGate } from "@/components/admin/AdminLoginGate";
 
@@ -224,7 +225,11 @@ export function CoachingSubscribersSection() {
   return (
     <>
       <p className="text-sm text-text-secondary">
-        Everyone paying for a coach — codes, activity, access control, and messaging.
+        Everyone paying for a coach — codes, activity, access control, and messaging.{" "}
+        <Link href="/admin/coaching?tab=link-health" className="text-primary hover:underline">
+          Chat link health
+        </Link>
+        {" "}for members stuck on &ldquo;couldn&apos;t load chat&rdquo;.
       </p>
 
       <section className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -348,15 +353,35 @@ export function CoachingSubscribersSection() {
                     />
                   </td>
                   <td className="p-3">
-                    <p className="font-medium text-text-primary">
-                      {s.profile.full_name ||
-                        (s.profile.username ? `@${s.profile.username}` : null) ||
-                        s.profile.email ||
-                        "Unclaimed"}
-                    </p>
+                    {s.profile.id ? (
+                      <Link
+                        href={`/admin/users?user=${encodeURIComponent(s.profile.id)}`}
+                        className="font-medium text-primary hover:underline"
+                      >
+                        {s.profile.full_name ||
+                          (s.profile.username ? `@${s.profile.username}` : null) ||
+                          s.profile.email ||
+                          "Unclaimed"}
+                      </Link>
+                    ) : (
+                      <p className="font-medium text-text-primary">
+                        {s.profile.full_name ||
+                          (s.profile.username ? `@${s.profile.username}` : null) ||
+                          s.profile.email ||
+                          "Unclaimed"}
+                      </p>
+                    )}
                     <p className="text-xs text-text-muted">
                       {s.profile.email || s.profile.phone || "—"}
                     </p>
+                    {!s.is_linked && s.profile.id ? (
+                      <Link
+                        href="/admin/coaching?tab=link-health"
+                        className="text-[10px] font-semibold text-amber-400 hover:underline"
+                      >
+                        Not linked — repair
+                      </Link>
+                    ) : null}
                   </td>
                   <td className="p-3">
                     <p className="text-text-primary">{s.coach.name}</p>

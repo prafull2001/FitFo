@@ -20,6 +20,7 @@ import { CoachActionsMenu } from "@/components/admin/CoachActionsMenu";
 import { CoachApplicationsSection } from "@/components/admin/CoachApplicationsSection";
 import { CoachingPayoutsSection } from "@/components/admin/CoachingPayoutsSection";
 import { CoachingSubscribersSection } from "@/components/admin/CoachingSubscribersSection";
+import { CoachingLinkHealthPanel } from "@/components/admin/CoachingLinkHealthPanel";
 import { CreatorsSection } from "@/components/admin/CreatorsSection";
 import { AdminReferralsDashboard } from "@/components/admin/AdminReferralsDashboard";
 
@@ -31,6 +32,7 @@ type CoachingTab =
   | "coaches"
   | "applications"
   | "subscribers"
+  | "link-health"
   | "creators"
   | "payouts"
   | "referrals";
@@ -39,6 +41,7 @@ function parseCoachingTab(search: string): CoachingTab {
   const tab = new URLSearchParams(search).get("tab");
   if (tab === "applications") return "applications";
   if (tab === "subscribers") return "subscribers";
+  if (tab === "link-health") return "link-health";
   if (tab === "creators") return "creators";
   if (tab === "payouts") return "payouts";
   if (tab === "referrals") return "referrals";
@@ -48,6 +51,7 @@ function parseCoachingTab(search: string): CoachingTab {
 function coachingTabHref(tab: CoachingTab): string {
   if (tab === "applications") return "/admin/coaching?tab=applications";
   if (tab === "subscribers") return "/admin/coaching?tab=subscribers";
+  if (tab === "link-health") return "/admin/coaching?tab=link-health";
   if (tab === "creators") return "/admin/coaching?tab=creators";
   if (tab === "payouts") return "/admin/coaching?tab=payouts";
   if (tab === "referrals") return "/admin/coaching?tab=referrals";
@@ -342,6 +346,7 @@ export default function AdminCoachingPage() {
                 { id: "coaches", label: "Coaches" },
                 { id: "applications", label: "Applications" },
                 { id: "subscribers", label: "Subscribers" },
+                { id: "link-health", label: "Link health" },
                 { id: "creators", label: "Creators" },
                 { id: "payouts", label: "Payouts" },
                 { id: "referrals", label: "Referrals" },
@@ -373,6 +378,10 @@ export default function AdminCoachingPage() {
         ) : tab === "subscribers" ? (
           <div className="mt-6 pb-10">
             <CoachingSubscribersSection />
+          </div>
+        ) : tab === "link-health" ? (
+          <div className="mt-6 pb-10">
+            <CoachingLinkHealthPanel />
           </div>
         ) : tab === "creators" ? (
           <div className="mt-6 pb-10">

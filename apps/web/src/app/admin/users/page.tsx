@@ -8,10 +8,16 @@ import {
   Flame,
   KeyRound,
   LayoutGrid,
+  MessageCircle,
   type LucideIcon,
 } from "lucide-react";
 
 import { AdminPageHeader, ADMIN_PAGE_MAIN_CLASS } from "@/components/admin/AdminPageHeader";
+import { AdminDetailModal } from "@/components/admin/AdminDetailModal";
+import {
+  UserCoachingPanel,
+  type CoachingStatus,
+} from "@/components/admin/UserCoachingPanel";
 import {
   AccountRecoveryPanel,
   type AuthSummary,
@@ -145,6 +151,7 @@ interface DetailUser extends AdminUser {
     updated_at: string | null;
   }[];
   engagement_intel?: EngagementIntel;
+  coaching?: CoachingStatus | null;
 }
 
 interface EngagementIntel {
@@ -702,13 +709,13 @@ function AdminUsersPageInner() {
   );
 
   const handleRowClick = (userId: string) => {
-    if (expandedId === userId) {
-      setExpandedId(null);
-      setDetail(null);
-    } else {
-      setExpandedId(userId);
-      void fetchDetail(userId);
-    }
+    setExpandedId(userId);
+    void fetchDetail(userId);
+  };
+
+  const closeDetailModal = () => {
+    setExpandedId(null);
+    setDetail(null);
   };
 
   // Deep-link from Churn board: /admin/users?user=<id> or ?q=<email>
@@ -905,18 +912,15 @@ function AdminUsersPageInner() {
             {!loading
               ? users.map((u) => {
               const status = resolveSubStatus(u);
-              const isExpanded = expandedId === u.profile.id;
+              const isSelected = expandedId === u.profile.id;
               return (
                 <UserRow
                   key={u.profile.id}
                   user={u}
                   status={status}
-                  isExpanded={isExpanded}
-                  detail={isExpanded ? detail : null}
-                  detailLoading={isExpanded && detailLoading}
+                  isSelected={isSelected}
                   onClick={() => handleRowClick(u.profile.id)}
                   onInstagramDmClick={handleInstagramDmClick}
-                  onRecoveryUpdated={() => void fetchDetail(u.profile.id, { silent: true })}
                 />
               );
             })
@@ -955,6 +959,36 @@ function AdminUsersPageInner() {
           </button>
         </div>
       ) : null}
+
+      <AdminDetailModal
+        open={expandedId !== null}
+        onClose={closeDetailModal}
+        wide
+        title={
+          detail
+            ? displayName(detail.profile)
+            : expandedId
+              ? "Loading user…"
+              : "User"
+        }
+        subtitle={
+          detail?.profile.username
+            ? `@${detail.profile.username}`
+            : detail?.profile.email ?? undefined
+        }
+      >
+        {detailLoading ? (
+          <p className="text-sm text-text-muted">Loading details…</p>
+        ) : detail && expandedId ? (
+          <UserDetail
+            detail={detail}
+            onInstagramDmClick={handleInstagramDmClick}
+            onRecoveryUpdated={() => void fetchDetail(expandedId, { silent: true })}
+          />
+        ) : expandedId ? (
+          <p className="text-sm text-red-400">Failed to load user details.</p>
+        ) : null}
+      </AdminDetailModal>
     </main>
   );
 }
@@ -1097,34 +1131,27 @@ function TriFilterChip({
 function UserRow({
   user: u,
   status,
-  isExpanded,
-  detail,
-  detailLoading,
+  isSelected,
   onClick,
   onInstagramDmClick,
-  onRecoveryUpdated,
 }: {
   user: AdminUser;
   status: string;
-  isExpanded: boolean;
-  detail: DetailUser | null;
-  detailLoading: boolean;
+  isSelected: boolean;
   onClick: () => void;
   onInstagramDmClick: (
     event: React.MouseEvent<HTMLAnchorElement>,
     href: string,
     options?: { stopPropagation?: boolean },
   ) => void;
-  onRecoveryUpdated: () => void;
 }) {
   const p = u.profile;
   const instagram = p.instagram_handle ? `@${p.instagram_handle}` : "-";
   return (
-    <>
-      <tr
-        onClick={onClick}
-        className={`cursor-pointer border-b border-border-soft transition-colors hover:bg-surface-muted/50 ${isExpanded ? "bg-surface-muted/40" : ""}`}
-      >
+    <tr
+      onClick={onClick}
+      className={`cursor-pointer border-b border-border-soft transition-colors hover:bg-surface-muted/50 ${isSelected ? "bg-primary/10 ring-1 ring-inset ring-primary/25" : ""}`}
+    >
         <td className="px-2 py-2">
           <div className="flex items-center gap-2">
             {p.avatar_url ? (
@@ -1203,34 +1230,16 @@ function UserRow({
           {formatShortDate(u.activity.last_active_at)}
         </td>
       </tr>
-
-      {isExpanded ? (
-        <tr className="border-b border-border-soft">
-          <td colSpan={8} className="bg-surface-muted/30 px-4 py-5">
-            {detailLoading ? (
-              <p className="text-sm text-text-muted">Loading details...</p>
-            ) : detail ? (
-              <UserDetail
-                detail={detail}
-                onInstagramDmClick={onInstagramDmClick}
-                onRecoveryUpdated={onRecoveryUpdated}
-              />
-            ) : (
-              <p className="text-sm text-red-400">Failed to load user details.</p>
-            )}
-          </td>
-        </tr>
-      ) : null}
-    </>
   );
 }
 
 // ── Detail panel ─────────────────────────────────────────────────────────
 
-type DetailTab = "overview" | "account" | "billing" | "streak";
+type DetailTab = "overview" | "coaching" | "account" | "billing" | "streak";
 
 const DETAIL_TABS: { id: DetailTab; label: string; icon: LucideIcon }[] = [
   { id: "overview", label: "Overview", icon: LayoutGrid },
+  { id: "coaching", label: "Coaching", icon: MessageCircle },
   { id: "account", label: "Login & merge", icon: KeyRound },
   { id: "billing", label: "Pro & billing", icon: CreditCard },
   { id: "streak", label: "Streak", icon: Flame },
@@ -1323,6 +1332,24 @@ function UserDetail({
       </div>
 
       {tab === "overview" ? <UserOverviewTab detail={detail} /> : null}
+
+      {tab === "coaching" ? (
+        <section className="rounded-lg border border-border bg-surface p-5">
+          <h3 className="text-xs font-bold uppercase tracking-[0.2em] text-primary">
+            Coaching &amp; chat
+          </h3>
+          <p className="mt-1 text-sm text-text-muted">
+            Community membership, roster links, and one-click repair for chat errors.
+          </p>
+          <div className="mt-4">
+            <UserCoachingPanel
+              userId={p.id}
+              coaching={detail.coaching}
+              onRepaired={() => onRecoveryUpdated()}
+            />
+          </div>
+        </section>
+      ) : null}
 
       {tab === "account" ? (
         <div className="space-y-4">

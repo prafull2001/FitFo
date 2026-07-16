@@ -59,7 +59,7 @@ export const ADMIN_NAV: AdminNavItem[] = [
     label: "Coaching",
     href: "/admin/coaching",
     icon: Dumbbell,
-    description: "Coaches, applications, subscribers, creators, payouts, referrals, and dashboard passwords.",
+    description: "Coaches, subscribers, link health, creators, payouts, referrals, and dashboard passwords.",
     category: "Coaching",
   },
   {

@@ -94,7 +94,7 @@ export default function MarketingPage() {
                 &ldquo;execution.&rdquo;
               </p>
               <p>
-                Fitfo is built by Vaayu Athletics LLC and is available now on
+                Fitfo is built by Vaayu Athletics Inc and is available now on
                 the App Store. Download it{" "}
                 <a
                   href="https://apps.apple.com/app/id6762418380"
@@ -173,7 +173,7 @@ export default function MarketingPage() {
             </h2>
 
             <dl className="mt-10 divide-y divide-[var(--border-soft)] rounded-3xl border border-[var(--border-soft)] bg-[var(--surface)]">
-              <Fact term="Company" value="Vaayu Athletics LLC" />
+              <Fact term="Company" value="Vaayu Athletics Inc" />
               <Fact term="Product" value="Fitfo, iOS fitness app" />
               <Fact term="Launched" value="2026" />
               <Fact term="Platforms" value="iOS (iPhone)" />

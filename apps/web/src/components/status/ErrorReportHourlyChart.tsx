@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import type { ErrorHourBucket } from "@/lib/publicStatus";
 
@@ -29,6 +29,18 @@ export function ErrorReportHourlyChart({
   );
 
   const recent = buckets;
+
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+
+    const scrollToNewest = () => {
+      scroller.scrollLeft = scroller.scrollWidth - scroller.clientWidth;
+    };
+    scrollToNewest();
+    const frame = requestAnimationFrame(scrollToNewest);
+    return () => cancelAnimationFrame(frame);
+  }, [buckets]);
 
   return (
     <section className="mt-10">
