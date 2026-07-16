@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Lock } from "lucide-react";
 
+import { buildRedeemAppUrl } from "@/lib/siteUrls";
+
 type Status =
   | {
       kind: "loading";
@@ -337,13 +339,20 @@ export function CheckoutSuccess({
             {formatCode(status.code)}
           </p>
           <p className="mt-3 text-[13px] leading-relaxed text-text-secondary">
-            Open the FitFo app, go to <span className="font-semibold">Coaching</span>,
-            and enter this code.
+            Tap below to open FitFo and claim your access automatically. Or open
+            the app, go to <span className="font-semibold">Coaching</span>, and
+            enter this code.
           </p>
+          <a
+            href={buildRedeemAppUrl(status.code)}
+            className="mt-4 inline-flex h-11 w-full items-center justify-center rounded-full bg-primary px-6 text-[14px] font-semibold text-black"
+          >
+            Claim in the FitFo app
+          </a>
         </div>
         <Link
           href={`/${handle}`}
-          className="mt-6 inline-flex h-11 items-center justify-center rounded-full bg-primary px-6 text-[14px] font-semibold text-black"
+          className="mt-4 inline-flex h-11 items-center justify-center rounded-full border border-border-soft px-6 text-[14px] font-semibold text-text-secondary"
         >
           Back to {brandName}
         </Link>

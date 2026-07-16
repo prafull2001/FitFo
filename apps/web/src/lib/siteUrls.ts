@@ -47,6 +47,27 @@ export const FITFO_SCHEME_OPEN_URL = "fitfo://open";
 /** Web path backed by Associated Domains + Android App Links. */
 export const OPEN_APP_WEB_PATH = "/app";
 
+/** Universal-link path that opens the app and auto-redeems an access code. */
+export const REDEEM_APP_WEB_PATH = "/app/redeem";
+
+/** Custom-scheme redeem opener (fallback when HTTPS universal links fail). */
+export function buildRedeemSchemeUrl(code: string): string {
+  const normalized = code.trim();
+  if (!normalized) {
+    return FITFO_SCHEME_OPEN_URL;
+  }
+  return `fitfo://redeem?code=${encodeURIComponent(normalized)}`;
+}
+
+/** HTTPS universal link that opens the app and queues the access code for redeem. */
+export function buildRedeemAppUrl(code: string): string {
+  const normalized = code.trim();
+  if (!normalized) {
+    return `${SITE_URL}${OPEN_APP_WEB_PATH}`;
+  }
+  return `${SITE_URL}${REDEEM_APP_WEB_PATH}?code=${encodeURIComponent(normalized)}`;
+}
+
 /**
  * Developer Team ID (public; baked into Universal Links entitlement and AASA).
  * Override if it ever changes.

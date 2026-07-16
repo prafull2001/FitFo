@@ -31,7 +31,7 @@ import {
   trackPresaleQuizCompleted,
 } from "@/lib/analytics";
 import type { PresaleQuizQuestionId } from "@/lib/presaleAudienceQuiz";
-import { OPEN_APP_WEB_PATH, SITE_LOGO_SRC } from "@/lib/siteUrls";
+import { OPEN_APP_WEB_PATH, SITE_LOGO_SRC, buildRedeemAppUrl } from "@/lib/siteUrls";
 
 const DISPLAY_FONT = "var(--font-clash), var(--font-sans), sans-serif";
 
@@ -1315,10 +1315,10 @@ function Confirmation({
         )}
       </p>
       <a
-        href={OPEN_APP_WEB_PATH}
+        href={accessCode ? buildRedeemAppUrl(accessCode) : OPEN_APP_WEB_PATH}
         className="mt-6 inline-flex h-[50px] items-center justify-center rounded-full bg-primary px-7 text-[14.5px] font-semibold text-white transition hover:brightness-110"
       >
-        Get the FitFo app
+        {accessCode ? "Claim in the FitFo app" : "Get the FitFo app"}
       </a>
       <button
         type="button"
