@@ -33,7 +33,6 @@ import {
   UserRound,
   Users,
   Video,
-  TrendingUp,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -123,14 +122,13 @@ import { LaunchCalendarPanel } from "./LaunchCalendarPanel";
 import { CreatorBrainPanel } from "./CreatorBrainPanel";
 import { ProgramsPanel } from "./ProgramsPanel";
 import { CoachShareLink } from "./CoachShareLink";
-import { ReferralDashboard } from "./ReferralDashboard";
 import { AvatarCropper } from "./AvatarCropper";
 import { Field, TagInput, ToggleField, inputCls } from "./coachOnboardingUi";
 import { normalizeImageFile } from "@/lib/normalizeImageFile";
 import { liveChatAuthorLabel } from "@/lib/liveChatDisplay";
 import { LAUNCH_PIPELINE_META } from "@/lib/coaching2on1Launch";
 
-type View = "overview" | "clients" | "programs" | "messages" | "calls" | "brain" | "referrals" | "settings";
+type View = "overview" | "clients" | "programs" | "messages" | "calls" | "brain" | "settings";
 
 const CLIENTS_PAGE_SIZE = 25;
 
@@ -728,7 +726,6 @@ export function CoachDashboard() {
     ...(creatorBrainEnabled
       ? ([{ key: "brain", label: "Brain", icon: Brain }] satisfies NavItem[])
       : []),
-    { key: "referrals", label: "Referrals", icon: TrendingUp },
   ];
   const accountItems: NavItem[] = [
     { key: "settings", label: "Profile", icon: UserRound },
@@ -748,7 +745,6 @@ export function CoachDashboard() {
     messages: "Messages",
     calls: "Calls",
     brain: "Brain",
-    referrals: "Referrals",
     settings: "Profile",
   };
 
@@ -1094,13 +1090,6 @@ export function CoachDashboard() {
               <CoachCallsPanel coachId={overview.coach.id} />
             ) : view === "brain" ? (
               <CreatorBrainPanel />
-            ) : view === "referrals" ? (
-              <ReferralDashboard
-                embedded
-                defaultCoachHandle={coachField(coach?.handle)}
-                defaultCreatorName={coachName}
-                defaultCreatorEmail={typeof coach?.email === "string" ? coach.email : ""}
-              />
             ) : (
               <CoachSettingsPanel
                 coach={overview.coach}
