@@ -1,4 +1,5 @@
 import type { CompletedWorkoutRecord } from "../types";
+import { convertWeightValue, normalizeWeightUnit } from "./measurementUnits";
 
 export type StrMuscleGroup = "Chest" | "Back" | "Shoulders" | "Arms" | "Legs" | "Core" | "Other";
 
@@ -380,9 +381,14 @@ export function buildStrengthData(
       const entry = exMap.get(canonicalName)!;
       for (const set of ex.sets) {
         if (!set.completed) continue;
-        const weight = parseFloat(set.loggedWeight);
+        const rawWeight = parseFloat(set.loggedWeight);
         const reps = parseInt(set.loggedReps, 10);
-        if (!Number.isFinite(weight) || weight <= 0 || !Number.isFinite(reps) || reps <= 0) continue;
+        if (!Number.isFinite(rawWeight) || rawWeight <= 0 || !Number.isFinite(reps) || reps <= 0) {
+          continue;
+        }
+        // Analytics are stored in pounds so mixed lb/kg logs stay comparable.
+        const fromUnit = normalizeWeightUnit(set.weightUnit) ?? "lb";
+        const weight = convertWeightValue(rawWeight, fromUnit, "lb");
         const e1rm = computeE1RM(weight, reps);
         const prev = entry.dates.get(date);
         if (!prev || e1rm > prev.e1rm) entry.dates.set(date, { e1rm, weight, reps });

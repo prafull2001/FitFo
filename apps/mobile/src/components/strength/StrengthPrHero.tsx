@@ -5,11 +5,18 @@ import { Ionicons } from "@expo/vector-icons";
 import { Text } from "../LocalizedText";
 import { getTheme, type ThemeMode } from "../../theme";
 import type { ExercisePrStats } from "../../lib/strengthPrStats";
+import {
+  displayWeightFromLbs,
+  weightUnitForSystem,
+  weightUnitLabel,
+  type MeasurementUnitSystem,
+} from "../../lib/measurementUnits";
 
 type StrengthPrHeroProps = {
   exerciseName: string;
   stats: ExercisePrStats;
   themeMode?: ThemeMode;
+  unitSystem?: MeasurementUnitSystem;
 };
 
 function formatWeight(value: number): string {
@@ -20,13 +27,21 @@ export function StrengthPrHero({
   exerciseName,
   stats,
   themeMode = "dark",
+  unitSystem = "imperial",
 }: StrengthPrHeroProps) {
   const theme = getTheme(themeMode);
   const isDark = themeMode === "dark";
   const accent = theme.colors.primary;
   const accentBright = theme.colors.primaryBright ?? accent;
+  const weightUnit = weightUnitForSystem(unitSystem);
+  const unitLabel = weightUnitLabel(weightUnit, true);
   const { latest, lifetimePoint, sessionCount, growthPct, isNewPr, isFirstLog, prDeltaLbs, lifetimeE1rm } =
     stats;
+  const latestWeight = displayWeightFromLbs(latest.weight, weightUnit);
+  const latestE1rm = displayWeightFromLbs(latest.e1rm, weightUnit);
+  const lifetimeWeight = displayWeightFromLbs(lifetimePoint.weight, weightUnit);
+  const lifetimeE1rmDisplay = displayWeightFromLbs(lifetimeE1rm, weightUnit);
+  const prDelta = displayWeightFromLbs(prDeltaLbs, weightUnit);
 
   const badgeLabel = isNewPr
     ? isFirstLog
@@ -75,17 +90,17 @@ export function StrengthPrHero({
 
         <View style={styles.liftBlock}>
           <View style={styles.weightRow}>
-            <Text style={styles.weightValue}>{formatWeight(latest.weight)}</Text>
-            <Text style={styles.weightUnit}>lbs</Text>
+            <Text style={styles.weightValue}>{formatWeight(latestWeight)}</Text>
+            <Text style={styles.weightUnit}>{unitLabel}</Text>
           </View>
           <Text style={styles.repLine}>
             {latest.reps} {latest.reps === 1 ? "rep" : "reps"}
             <Text style={styles.repDot}> · </Text>
             {exerciseName}
           </Text>
-          {showCelebration && !isFirstLog && prDeltaLbs > 0 ? (
+          {showCelebration && !isFirstLog && prDelta > 0 ? (
             <Text style={styles.deltaLine}>
-              +{prDeltaLbs} lb{prDeltaLbs === 1 ? "" : "s"} above your previous best
+              +{formatWeight(prDelta)} {unitLabel} above your previous best
             </Text>
           ) : null}
           {isFirstLog ? (
@@ -97,14 +112,14 @@ export function StrengthPrHero({
           <MetricCell
             label="Est. 1RM"
             styles={styles}
-            value={`${Math.round(latest.e1rm)}`}
-            valueSuffix="lbs"
+            value={`${Math.round(latestE1rm)}`}
+            valueSuffix={unitLabel}
           />
           <View style={styles.metricDivider} />
           <MetricCell
             label="All-time peak"
             styles={styles}
-            value={`${formatWeight(lifetimePoint.weight)}`}
+            value={`${formatWeight(lifetimeWeight)}`}
             valueSuffix={`× ${lifetimePoint.reps}`}
           />
           <View style={styles.metricDivider} />
@@ -144,7 +159,8 @@ export function StrengthPrHero({
 
       {!showCelebration && lifetimeE1rm > latest.e1rm + 0.5 ? (
         <Text style={styles.peakNote}>
-          Peak est. 1RM is {Math.round(lifetimeE1rm)} lbs from {lifetimePoint.label}.
+          Peak est. 1RM is {Math.round(lifetimeE1rmDisplay)} {unitLabel} from{" "}
+          {lifetimePoint.label}.
         </Text>
       ) : null}
     </View>

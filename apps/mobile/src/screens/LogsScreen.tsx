@@ -29,6 +29,7 @@ import { StrengthProgressionSection } from "./ProgressChartsScreen";
 import { BodyProgressSection } from "../components/progress/BodyProgressSection";
 import { COACHING_PAGE } from "../components/coaching/coachingTabStyles";
 import { getTheme, type ThemeMode } from "../theme";
+import type { MeasurementUnitSystem } from "../lib/measurementUnits";
 import type {
   ActiveSessionPreview,
   BodyProgressGoalRecord,
@@ -52,8 +53,6 @@ interface LogsScreenProps {
   /** Cancel the in-progress session without saving it. */
   onDiscardWorkout?: () => void;
   onRetry: () => void;
-  /** Opens the AI coach chat from Progress. */
-  onOpenCoach?: () => void;
   /** Opens the full workout history timeline. */
   onOpenWorkoutHistory?: () => void;
   workouts: CompletedWorkoutRecord[];
@@ -67,6 +66,7 @@ interface LogsScreenProps {
   profile?: UserProfile | null;
   isBodyProgressSubmitting?: boolean;
   onOpenBodyProgressLog?: () => void;
+  unitSystem?: MeasurementUnitSystem;
 }
 
 function formatElapsedSeconds(elapsedSeconds: number) {
@@ -90,7 +90,6 @@ export function LogsScreen({
   error,
   isLoading,
   onBack,
-  onOpenCoach,
   onOpenWorkoutHistory,
   onResumeWorkout,
   onDiscardWorkout,
@@ -105,6 +104,7 @@ export function LogsScreen({
   profile = null,
   isBodyProgressSubmitting = false,
   onOpenBodyProgressLog,
+  unitSystem = "imperial",
 }: LogsScreenProps) {
   const isModalVariant = variant === "modal";
   const isPageVariant = variant === "page";
@@ -116,10 +116,47 @@ export function LogsScreen({
   const tabBarScrollPad = useTabBarScrollPadding();
   const scrollBottomPad = onBack ? Math.max(insets.bottom, 24) : tabBarScrollPad;
   const [nowTick, setNowTick] = useState(() => Date.now());
+  const [progressTab, setProgressTab] = useState<"body" | "strength">("body");
   const headlineBreath = useRef(new Animated.Value(0)).current;
 
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
+
+  const progressTabBar = (
+    <View accessibilityRole="tablist" style={styles.progressTabBar}>
+      {(
+        [
+          { key: "body" as const, label: "Body goals", icon: "body-outline" as const },
+          { key: "strength" as const, label: "Strength", icon: "barbell-outline" as const },
+        ] as const
+      ).map((tab) => {
+        const active = progressTab === tab.key;
+        return (
+          <Pressable
+            key={tab.key}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active }}
+            onPress={() => setProgressTab(tab.key)}
+            style={[styles.progressTab, active ? styles.progressTabActive : null]}
+          >
+            <Ionicons
+              color={active ? theme.colors.primary : theme.colors.textMuted}
+              name={tab.icon}
+              size={15}
+            />
+            <Text
+              style={[
+                styles.progressTabText,
+                active ? styles.progressTabTextActive : null,
+              ]}
+            >
+              {tab.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
 
   const activeWorkoutSetCount = activeWorkout
     ? getActiveSessionSetCounts(activeWorkout.exercises).total
@@ -219,6 +256,7 @@ export function LogsScreen({
       style={styles.container}
       contentContainerStyle={[
         styles.content,
+        isHubOverlayVariant ? styles.contentHubOverlay : null,
         { paddingBottom: scrollBottomPad, paddingTop: topInset },
       ]}
       showsVerticalScrollIndicator={false}
@@ -243,22 +281,7 @@ export function LogsScreen({
               />
             </Pressable>
             <Text style={styles.modalTitle}>Progress</Text>
-            {onOpenCoach ? (
-              <Pressable
-                accessibilityLabel="Talk to Coach"
-                accessibilityRole="button"
-                hitSlop={10}
-                onPress={onOpenCoach}
-                style={({ pressed }) => [
-                  styles.modalHeaderSide,
-                  pressed ? styles.pressed : null,
-                ]}
-              >
-                <Ionicons color={theme.colors.primary} name="chatbubbles-outline" size={22} />
-              </Pressable>
-            ) : (
-              <View style={styles.modalHeaderSide} />
-            )}
+            <View style={styles.modalHeaderSide} />
           </View>
         ) : (
           <HubDetailBackNav onBack={onBack} themeMode={themeMode} variant="close" />
@@ -290,41 +313,45 @@ export function LogsScreen({
               />
             </Pressable>
           ) : null}
+          {progressTabBar}
           <View style={styles.modalSection}>
-            <ProLock
-              locked={!isPro}
-              themeMode={themeMode}
-              onUnlock={() => promptUpgrade("body_progress")}
-              title="Track body progress"
-              subtitle="Go Pro for weight and BMI trends with goals."
-              minHeight={280}
-            >
-              <BodyProgressSection
-                completedWorkoutCount={chartWorkouts.length}
-                goals={bodyProgressGoals}
-                isSubmitting={isBodyProgressSubmitting}
-                onLogPress={() => onOpenBodyProgressLog?.()}
-                profile={profile}
+            {progressTab === "body" ? (
+              <ProLock
+                locked={!isPro}
                 themeMode={themeMode}
-                waistEntries={waistEntries}
-                weightEntries={weightEntries}
-              />
-            </ProLock>
-          </View>
-          <View style={styles.modalSection}>
-            <ProLock
-              locked={!isPro}
-              themeMode={themeMode}
-              onUnlock={() => promptUpgrade("history")}
-              title="Unlock your strength charts"
-              subtitle="Go Pro for strength charts and volume trends."
-              minHeight={240}
-            >
-              <StrengthProgressionSection
-                completedWorkouts={chartWorkouts}
+                onUnlock={() => promptUpgrade("body_progress")}
+                title="Track body progress"
+                subtitle="Go Pro for weight and BMI trends with goals."
+                minHeight={280}
+              >
+                <BodyProgressSection
+                  completedWorkoutCount={chartWorkouts.length}
+                  goals={bodyProgressGoals}
+                  isSubmitting={isBodyProgressSubmitting}
+                  onLogPress={() => onOpenBodyProgressLog?.()}
+                  profile={profile}
+                  themeMode={themeMode}
+                  unitSystem={unitSystem}
+                  waistEntries={waistEntries}
+                  weightEntries={weightEntries}
+                />
+              </ProLock>
+            ) : (
+              <ProLock
+                locked={!isPro}
                 themeMode={themeMode}
-              />
-            </ProLock>
+                onUnlock={() => promptUpgrade("history")}
+                title="Unlock your strength charts"
+                subtitle="Go Pro for strength charts and volume trends."
+                minHeight={240}
+              >
+                <StrengthProgressionSection
+                  completedWorkouts={chartWorkouts}
+                  themeMode={themeMode}
+                  unitSystem={unitSystem}
+                />
+              </ProLock>
+            )}
           </View>
         </View>
       ) : (
@@ -335,29 +362,6 @@ export function LogsScreen({
       </View>
 
       <View style={styles.progressStack}>
-      {onOpenCoach ? (
-        <Pressable
-          accessibilityLabel="Talk to your coach"
-          accessibilityRole="button"
-          onPress={onOpenCoach}
-          style={({ pressed }) => [
-            styles.coachLinkCard,
-            pressed ? styles.pressed : null,
-          ]}
-        >
-          <Ionicons color={theme.colors.primary} name="chatbubbles-outline" size={20} />
-          <View style={styles.coachLinkCopy}>
-            <Text numberOfLines={1} style={styles.coachLinkTitle}>
-              Talk to Coach
-            </Text>
-            <Text numberOfLines={1} style={styles.coachLinkSub}>
-              Training advice and chat
-            </Text>
-          </View>
-          <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
-        </Pressable>
-      ) : null}
-
       {activeWorkout ? (
         <View
           style={[
@@ -460,38 +464,44 @@ export function LogsScreen({
         </View>
       ) : (
         <>
-          <ProLock
-            locked={!isPro}
-            themeMode={themeMode}
-            onUnlock={() => promptUpgrade("body_progress")}
-            title="Track body progress"
-            subtitle="Go Pro for weight and BMI trends with goals."
-            minHeight={280}
-          >
-            <BodyProgressSection
-              completedWorkoutCount={chartWorkouts.length}
-              goals={bodyProgressGoals}
-              isSubmitting={isBodyProgressSubmitting}
-              onLogPress={() => onOpenBodyProgressLog?.()}
-              profile={profile}
+          {progressTabBar}
+          {progressTab === "body" ? (
+            <ProLock
+              locked={!isPro}
               themeMode={themeMode}
-              waistEntries={waistEntries}
-              weightEntries={weightEntries}
-            />
-          </ProLock>
-          <ProLock
-            locked={!isPro}
-            themeMode={themeMode}
-            onUnlock={() => promptUpgrade("history")}
-            title="Unlock your strength charts"
-            subtitle="Go Pro for strength charts and volume trends."
-            minHeight={240}
-          >
-          <StrengthProgressionSection
-            completedWorkouts={chartWorkouts}
-            themeMode={themeMode}
-          />
-          </ProLock>
+              onUnlock={() => promptUpgrade("body_progress")}
+              title="Track body progress"
+              subtitle="Go Pro for weight and BMI trends with goals."
+              minHeight={280}
+            >
+              <BodyProgressSection
+                completedWorkoutCount={chartWorkouts.length}
+                goals={bodyProgressGoals}
+                isSubmitting={isBodyProgressSubmitting}
+                onLogPress={() => onOpenBodyProgressLog?.()}
+                profile={profile}
+                themeMode={themeMode}
+                unitSystem={unitSystem}
+                waistEntries={waistEntries}
+                weightEntries={weightEntries}
+              />
+            </ProLock>
+          ) : (
+            <ProLock
+              locked={!isPro}
+              themeMode={themeMode}
+              onUnlock={() => promptUpgrade("history")}
+              title="Unlock your strength charts"
+              subtitle="Go Pro for strength charts and volume trends."
+              minHeight={240}
+            >
+              <StrengthProgressionSection
+                completedWorkouts={chartWorkouts}
+                themeMode={themeMode}
+                unitSystem={unitSystem}
+              />
+            </ProLock>
+          )}
         </>
       )}
       </View>
@@ -514,11 +524,14 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingHorizontal: 20,
       paddingTop: 0,
     },
+    contentHubOverlay: {
+      gap: 8,
+    },
     modalHeaderRow: {
       alignItems: "center",
       flexDirection: "row",
       justifyContent: "space-between",
-      marginBottom: 16,
+      marginBottom: 0,
     },
     modalHeaderSide: {
       alignItems: "center",
@@ -538,11 +551,41 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       textAlign: "center",
     },
     modalBody: {
-      gap: 32,
-      paddingTop: 4,
+      gap: 16,
+      paddingTop: 0,
     },
     modalSection: {
       gap: 0,
+    },
+    progressTabBar: {
+      flexDirection: "row",
+      gap: 8,
+    },
+    progressTab: {
+      alignItems: "center",
+      backgroundColor: theme.colors.surface,
+      borderColor: theme.colors.borderSoft,
+      borderRadius: COACHING_PAGE.btnRadius,
+      borderWidth: 1,
+      flex: 1,
+      flexDirection: "row",
+      gap: 7,
+      justifyContent: "center",
+      paddingHorizontal: 12,
+      paddingVertical: 12,
+    },
+    progressTabActive: {
+      backgroundColor: `${theme.colors.primary}14`,
+      borderColor: theme.colors.primary,
+    },
+    progressTabText: {
+      color: theme.colors.textSecondary,
+      fontFamily: "Satoshi-Bold",
+      fontSize: 13.5,
+      fontWeight: "700",
+    },
+    progressTabTextActive: {
+      color: theme.colors.primary,
     },
     header: {
       flexDirection: "row",
@@ -620,18 +663,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     progressStack: {
       gap: 8,
     },
-    coachLinkCard: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 12,
-      paddingHorizontal: 14,
-      paddingVertical: 12,
-      borderRadius: theme.radii.large,
-      backgroundColor: theme.colors.surface,
-      borderWidth: theme.mode === "dark" ? 1 : 0,
-      borderColor: theme.colors.borderSoft,
-      ...theme.shadows.softCard,
-    },
     historyLockCard: {
       flexDirection: "row",
       alignItems: "center",
@@ -660,26 +691,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
         theme.mode === "dark"
           ? "rgba(255, 111, 34, 0.14)"
           : "rgba(71, 88, 240, 0.1)",
-    },
-    coachLinkCopy: {
-      flex: 1,
-      minWidth: 0,
-      gap: 2,
-    },
-    coachLinkTitle: {
-      color: theme.colors.textPrimary,
-      fontSize: 15,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.3,
-      lineHeight: 19,
-    },
-    coachLinkSub: {
-      color: theme.colors.textMuted,
-      fontSize: 12,
-      lineHeight: 15,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
     },
     totalLiftCard: {
       flexDirection: "row",

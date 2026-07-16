@@ -107,7 +107,8 @@ export async function configureRevenueCat(userId: string) {
   if (configuredUserId) {
     await Purchases.logIn(userId);
   } else {
-    Purchases.configure({
+    // Await configure so reconnect / getCustomerInfo never races a half-init SDK.
+    await Purchases.configure({
       apiKey,
       appUserID: userId,
     });

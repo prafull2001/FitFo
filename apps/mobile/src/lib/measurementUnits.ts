@@ -129,6 +129,21 @@ export function formatLoggedWeightForUnit(value: number, unit: WeightUnit): stri
   return String(Math.round(value));
 }
 
+/** Convert a pounds-stored analytics value into the athlete's preferred unit for UI. */
+export function displayWeightFromLbs(lbs: number, unit: WeightUnit): number {
+  if (unit === "kg") {
+    return Number(lbsToKg(lbs).toFixed(1));
+  }
+  return Math.round(lbs * 10) / 10;
+}
+
+export function weightUnitLabel(unit: WeightUnit, plural = false): string {
+  if (unit === "kg") {
+    return "kg";
+  }
+  return plural ? "lbs" : "lb";
+}
+
 /** Converts a typed weight string between lb and kg, preserving empty/invalid input. */
 export function convertLoggedWeightString(
   raw: string,

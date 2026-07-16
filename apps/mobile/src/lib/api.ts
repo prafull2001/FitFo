@@ -1547,10 +1547,11 @@ export async function deleteAccount(
 export async function listSavedWorkouts(
   accessToken: string,
 ): Promise<SavedWorkoutRecord[]> {
-  return request<SavedWorkoutRecord[]>("/saved-workouts", {
+  const rows = await request<SavedWorkoutRecord[]>("/saved-workouts", {
     method: "GET",
     accessToken,
   });
+  return Array.isArray(rows) ? rows : [];
 }
 
 export async function saveWorkoutForLater(
@@ -1593,6 +1594,9 @@ export async function listCompletedWorkouts(
     method: "GET",
     accessToken,
   });
+  if (!Array.isArray(rows)) {
+    return [];
+  }
   return rows.map(normalizeCompletedWorkoutRecord);
 }
 

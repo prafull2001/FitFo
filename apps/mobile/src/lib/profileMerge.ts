@@ -6,8 +6,15 @@ import type { UserOnboarding, UserProfile } from "../types";
  */
 export function mergeProfilePreservingIdentity(
   previous: UserProfile | null,
-  incoming: UserProfile,
+  incoming: UserProfile | null | undefined,
 ): UserProfile {
+  if (!incoming || typeof incoming !== "object") {
+    if (previous) {
+      return previous;
+    }
+    throw new Error("Cannot merge profile: missing payload.");
+  }
+
   const prevOnboarding = previous?.onboarding ?? null;
   const nextOnboarding = incoming.onboarding;
 

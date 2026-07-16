@@ -98,6 +98,26 @@ describe("buildStrengthData", () => {
     expect(exercisesByGroup.Legs).toEqual(["Squat"]);
   });
 
+  it("normalizes kg-logged sets to pounds for comparable progression", () => {
+    const workout = makeWorkout("w1", "2026-05-01T12:00:00.000Z", [
+      {
+        ...makeExercise("Bench Press", 100, 5),
+        sets: [
+          {
+            ...makeSet(100, 5),
+            weightUnit: "kg" as const,
+          },
+        ],
+      },
+    ]);
+
+    const { pointsBy } = buildStrengthData([workout]);
+    const point = pointsBy["Bench Press"][0];
+
+    expect(point.weight).toBeCloseTo(220.5, 0);
+    expect(point.e1rm).toBeCloseTo(computeE1RM(point.weight, 5), 1);
+  });
+
   it("tracks estimated 1RM progression over time for the same exercise", () => {
     const workouts = [
       makeWorkout("w1", "2026-04-01T12:00:00.000Z", [

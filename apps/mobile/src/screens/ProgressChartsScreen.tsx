@@ -37,6 +37,12 @@ import {
 } from "../lib/strengthAnalytics";
 import { buildExercisePrStats } from "../lib/strengthPrStats";
 import { StrengthPrHero } from "../components/strength/StrengthPrHero";
+import {
+  displayWeightFromLbs,
+  weightUnitForSystem,
+  weightUnitLabel,
+  type MeasurementUnitSystem,
+} from "../lib/measurementUnits";
 
 type LiftKey = "bench" | "squat" | "deadlift" | "ohp";
 type ChartsTimeRange = "today" | "7d" | "30d" | "90d" | "all";
@@ -69,6 +75,7 @@ interface ProgressChartsScreenProps {
   onRetry: () => void;
   profile: UserProfile;
   themeMode?: ThemeMode;
+  unitSystem?: MeasurementUnitSystem;
   weightEntries: BodyWeightEntryRecord[];
 }
 
@@ -2329,9 +2336,11 @@ function buildStrYTicks(values: number[]): number[] {
 function StrengthLineChart({
   points,
   themeMode = "light",
+  unitSystem = "imperial",
 }: {
   points: StrPoint[];
   themeMode?: ThemeMode;
+  unitSystem?: MeasurementUnitSystem;
 }) {
   const theme = themeMode === "dark" ? DARK_THEME : LIGHT_THEME;
   const palette = themeMode === "dark" ? DARK_PALETTE : LIGHT_PALETTE;
@@ -2340,19 +2349,31 @@ function StrengthLineChart({
   const plotWidthRef = useRef(0);
   const lineColor = theme.colors.primary;
   const CHART_H = 180;
+  const weightUnit = weightUnitForSystem(unitSystem);
+  const unitLabel = weightUnitLabel(weightUnit, true);
+  const displayPoints = useMemo(
+    () =>
+      points.map((point) => ({
+        ...point,
+        weight: displayWeightFromLbs(point.weight, weightUnit),
+        e1rm: displayWeightFromLbs(point.e1rm, weightUnit),
+      })),
+    [points, weightUnit],
+  );
 
-  const values = points.map((p) => p.e1rm);
+  const values = displayPoints.map((p) => p.e1rm);
   const yTicks = buildStrYTicks(values);
   const yMin = yTicks[0] ?? 0;
   const yMax = yTicks[yTicks.length - 1] ?? 1;
   const yRange = yMax - yMin || 1;
 
+  const pointCount = displayPoints.length;
   const getPlotPts = useCallback((w: number) =>
-    points.map((_, i) => ({
-      x: (i / Math.max(points.length - 1, 1)) * w,
-      y: ((yMax - points[i].e1rm) / yRange) * CHART_H,
+    displayPoints.map((_, i) => ({
+      x: (i / Math.max(pointCount - 1, 1)) * w,
+      y: ((yMax - displayPoints[i].e1rm) / yRange) * CHART_H,
     })),
-    [points, yMax, yRange],
+    [displayPoints, pointCount, yMax, yRange],
   );
 
   const panResponder = useRef(
@@ -2361,7 +2382,7 @@ function StrengthLineChart({
       onMoveShouldSetPanResponder: () => true,
       onPanResponderGrant: (e) => {
         const w = plotWidthRef.current;
-        const pts = Array.from({ length: points.length }, (_, i) => (i / Math.max(points.length - 1, 1)) * w);
+        const pts = Array.from({ length: pointCount }, (_, i) => (i / Math.max(pointCount - 1, 1)) * w);
         const tx = e.nativeEvent.locationX;
         let best = 0, bestD = Infinity;
         pts.forEach((x, i) => { const d = Math.abs(x - tx); if (d < bestD) { bestD = d; best = i; } });
@@ -2369,7 +2390,7 @@ function StrengthLineChart({
       },
       onPanResponderMove: (e) => {
         const w = plotWidthRef.current;
-        const pts = Array.from({ length: points.length }, (_, i) => (i / Math.max(points.length - 1, 1)) * w);
+        const pts = Array.from({ length: pointCount }, (_, i) => (i / Math.max(pointCount - 1, 1)) * w);
         const tx = e.nativeEvent.locationX;
         let best = 0, bestD = Infinity;
         pts.forEach((x, i) => { const d = Math.abs(x - tx); if (d < bestD) { bestD = d; best = i; } });
@@ -2382,15 +2403,15 @@ function StrengthLineChart({
 
   const w = plotWidth || 280;
   const plotPts = getPlotPts(w);
-  const activePt = activeIdx !== null ? points[activeIdx] : null;
+  const activePt = activeIdx !== null ? displayPoints[activeIdx] : null;
   const activePlotPt = activeIdx !== null ? plotPts[activeIdx] : null;
   const s = strStyles(theme, palette);
 
   // X-axis: show ~5 evenly spaced labels
-  const xLabelStep = Math.max(1, Math.floor(points.length / 5));
+  const xLabelStep = Math.max(1, Math.floor(pointCount / 5));
   const xLabelIndices = new Set(
-    Array.from({ length: points.length }, (_, i) => i).filter(
-      (i) => i % xLabelStep === 0 || i === points.length - 1,
+    Array.from({ length: pointCount }, (_, i) => i).filter(
+      (i) => i % xLabelStep === 0 || i === pointCount - 1,
     ),
   );
 
@@ -2405,8 +2426,12 @@ function StrengthLineChart({
           ]}
         >
           <Text style={s.tooltipDate}>{activePt.label}</Text>
-          <Text style={s.tooltipSet}>{activePt.weight} lbs × {activePt.reps} reps</Text>
-          <Text style={s.tooltipE1RM}>Est. 1RM: {activePt.e1rm} lbs</Text>
+          <Text style={s.tooltipSet}>
+            {activePt.weight} {unitLabel} × {activePt.reps} reps
+          </Text>
+          <Text style={s.tooltipE1RM}>
+            Est. 1RM: {activePt.e1rm} {unitLabel}
+          </Text>
         </View>
       ) : null}
 
@@ -2496,7 +2521,7 @@ function StrengthLineChart({
           {plotPts.map((pt, i) =>
             xLabelIndices.has(i) ? (
               <Text key={`xl-${i}`} style={[s.xLabel, { left: pt.x - 20 }]} numberOfLines={1}>
-                {points[i].label}
+                {displayPoints[i].label}
               </Text>
             ) : null,
           )}
@@ -2509,9 +2534,11 @@ function StrengthLineChart({
 export function StrengthProgressionSection({
   completedWorkouts,
   themeMode = "light",
+  unitSystem = "imperial",
 }: {
   completedWorkouts: CompletedWorkoutRecord[];
   themeMode?: ThemeMode;
+  unitSystem?: MeasurementUnitSystem;
 }) {
   const theme = themeMode === "dark" ? DARK_THEME : LIGHT_THEME;
   const palette = themeMode === "dark" ? DARK_PALETTE : LIGHT_PALETTE;
@@ -2647,9 +2674,14 @@ export function StrengthProgressionSection({
             exerciseName={selExercise ?? "Exercise"}
             stats={prStats}
             themeMode={themeMode}
+            unitSystem={unitSystem}
           />
 
-          <StrengthLineChart points={pts} themeMode={themeMode} />
+          <StrengthLineChart
+            points={pts}
+            themeMode={themeMode}
+            unitSystem={unitSystem}
+          />
         </>
       ) : selExercise ? (
         <View style={s.emptyCard}>
@@ -2855,6 +2887,7 @@ export function ProgressChartsScreen({
   onRetry,
   profile,
   themeMode = "light",
+  unitSystem = "imperial",
   weightEntries,
 }: ProgressChartsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
@@ -3057,6 +3090,7 @@ export function ProgressChartsScreen({
               <StrengthProgressionSection
                 completedWorkouts={filteredWorkouts}
                 themeMode={themeMode}
+                unitSystem={unitSystem}
               />
             </View>
           ) : null}

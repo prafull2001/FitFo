@@ -48,4 +48,9 @@ describe("mergeProfilePreservingIdentity", () => {
     expect(merged.onboarding?.birth_date).toBe("1997-06-15");
     expect(merged.onboarding?.weight_lbs).toBe(175);
   });
+
+  it("keeps the previous profile when reconnect returns an empty payload", () => {
+    expect(mergeProfilePreservingIdentity(baseProfile, null)).toBe(baseProfile);
+    expect(mergeProfilePreservingIdentity(baseProfile, undefined)).toBe(baseProfile);
+  });
 });

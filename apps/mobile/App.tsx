@@ -1565,6 +1565,9 @@ export default function App() {
         void (async () => {
           try {
             const response = await getCurrentUser(accessToken);
+            if (!response?.profile) {
+              return;
+            }
             setCurrentUser((previous) =>
               mergeProfilePreservingIdentity(previous, response.profile),
             );
@@ -9136,6 +9139,7 @@ export default function App() {
           onAddWorkout={handleOpenAddWorkout}
           onBuildCustomProgram={handleOpenCustomProgramBuilder}
           onOpenProgress={() => setHubSubpage("progress")}
+          onOpenCoach={handleOpenCoachChat}
           onOpenRecovery={() => setHubSubpage("recovery")}
           onOpenNotifications={handleOpenNotifications}
           notificationUnreadCount={inboxUnreadCount}
@@ -9436,6 +9440,7 @@ export default function App() {
           }}
           profile={currentUser}
           themeMode={themeMode}
+          unitSystem={unitSystem}
           weightEntries={bodyWeightEntries}
         />
       ) : null;
@@ -10764,7 +10769,6 @@ export default function App() {
           onOpenBodyProgressLog={() =>
             setBodyMeasurementSheet({ visible: true, isCheckinPrompt: false })
           }
-          onOpenCoach={handleOpenCoachChat}
           onOpenWorkoutHistory={() => setHubSubpage("workout-history")}
           onResumeWorkout={handleResumeActiveWorkout}
           onDiscardWorkout={handleDiscardActiveWorkout}
@@ -10778,6 +10782,7 @@ export default function App() {
           onStartWorkout={handleOpenAddWorkout}
           profile={currentUser}
           themeMode={themeMode}
+          unitSystem={unitSystem}
           variant="page"
           waistEntries={bodyWaistEntries}
           weightEntries={bodyWeightEntries}

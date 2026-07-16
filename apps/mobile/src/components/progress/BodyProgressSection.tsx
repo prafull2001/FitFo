@@ -23,13 +23,17 @@ import {
   buildGoalProgress,
   buildWeightTrendSeries,
   formatBmi,
-  formatMetricValue,
   formatWeightLbs,
   getGoalByMetric,
-  metricUnit,
   type MetricTrendSeries,
   workoutsUntilNextCheckin,
 } from "../../lib/bodyProgress";
+import {
+  displayWeightFromLbs,
+  weightUnitForSystem,
+  weightUnitLabel,
+  type MeasurementUnitSystem,
+} from "../../lib/measurementUnits";
 import { getTheme, type ThemeMode } from "../../theme";
 import { COACHING_PAGE } from "../coaching/coachingTabStyles";
 
@@ -43,6 +47,7 @@ interface BodyProgressSectionProps {
   isSubmitting?: boolean;
   onLogPress: () => void;
   themeMode?: ThemeMode;
+  unitSystem?: MeasurementUnitSystem;
 }
 
 const METRIC_OPTIONS: Array<{
@@ -54,24 +59,35 @@ const METRIC_OPTIONS: Array<{
   { key: "bmi", label: "BMI", icon: "analytics-outline" },
 ];
 
-function formatDelta(metric: BodyProgressMetric, delta: number | null): string {
+function formatDelta(
+  metric: BodyProgressMetric,
+  delta: number | null,
+  unitSystem: MeasurementUnitSystem,
+): string {
   if (delta == null) {
     return "No 30-day change yet";
   }
   const sign = delta <= 0 ? "▼" : "▲";
   const abs = Math.abs(delta);
   if (metric === "weight") {
-    return `${sign} ${formatWeightLbs(abs)} lbs (30d)`;
+    const unit = weightUnitForSystem(unitSystem);
+    const display = displayWeightFromLbs(abs, unit);
+    return `${sign} ${formatWeightLbs(display)} ${weightUnitLabel(unit, true)} (30d)`;
   }
   return `${sign} ${formatBmi(abs)} (30d)`;
 }
 
-function formatCurrent(metric: BodyProgressMetric, value: number | null): string {
+function formatCurrent(
+  metric: BodyProgressMetric,
+  value: number | null,
+  unitSystem: MeasurementUnitSystem,
+): string {
   if (value == null) {
     return "—";
   }
   if (metric === "weight") {
-    return formatWeightLbs(value);
+    const unit = weightUnitForSystem(unitSystem);
+    return formatWeightLbs(displayWeightFromLbs(value, unit));
   }
   return formatBmi(value);
 }
@@ -202,9 +218,12 @@ export function BodyProgressSection({
   isSubmitting = false,
   onLogPress,
   themeMode = "light",
+  unitSystem = "imperial",
 }: BodyProgressSectionProps) {
   const theme = getTheme(themeMode);
   const [selectedMetric, setSelectedMetric] = useState<BodyProgressMetric>("weight");
+  const weightUnit = weightUnitForSystem(unitSystem);
+  const weightUnitText = weightUnitLabel(weightUnit, true);
 
   const resolvedHeightInches = resolveAthleteHeightInches(profile) ?? heightInches;
   const effectiveWeightEntries = useMemo(
@@ -225,12 +244,28 @@ export function BodyProgressSection({
     [effectiveWeightEntries, resolvedHeightInches],
   );
 
-  const activeSeries = selectedMetric === "weight" ? weightSeries : bmiSeries;
+  const activeSeriesLbs = selectedMetric === "weight" ? weightSeries : bmiSeries;
 
   const activeCurrent =
-    selectedMetric === "bmi" && activeSeries.current == null
+    selectedMetric === "bmi" && activeSeriesLbs.current == null
       ? profileMetrics.bmi
-      : activeSeries.current;
+      : activeSeriesLbs.current;
+
+  const chartSeries = useMemo(() => {
+    if (selectedMetric !== "weight" || weightUnit === "lb") {
+      return activeSeriesLbs;
+    }
+    return {
+      ...activeSeriesLbs,
+      values: activeSeriesLbs.values.map((value) =>
+        displayWeightFromLbs(value, weightUnit),
+      ),
+      points: activeSeriesLbs.points.map((point) => ({
+        ...point,
+        value: displayWeightFromLbs(point.value, weightUnit),
+      })),
+    };
+  }, [activeSeriesLbs, selectedMetric, weightUnit]);
 
   const goalProgress = buildGoalProgress(
     selectedMetric,
@@ -313,16 +348,16 @@ export function BodyProgressSection({
             <Text style={cardStyles.heroLabel}>CURRENT</Text>
             <View style={cardStyles.heroValueRow}>
               <Text style={cardStyles.heroValue}>
-                {formatCurrent(selectedMetric, activeCurrent)}
+                {formatCurrent(selectedMetric, activeCurrent, unitSystem)}
               </Text>
               {selectedMetric !== "bmi" ? (
-                <Text style={cardStyles.heroUnit}>{metricUnit(selectedMetric)}</Text>
+                <Text style={cardStyles.heroUnit}>{weightUnitText}</Text>
               ) : null}
             </View>
           </View>
           <View style={cardStyles.deltaPill}>
             <Text style={cardStyles.deltaPillText}>
-              {formatDelta(selectedMetric, activeSeries.delta30d)}
+              {formatDelta(selectedMetric, activeSeriesLbs.delta30d, unitSystem)}
             </Text>
           </View>
         </View>
@@ -330,7 +365,7 @@ export function BodyProgressSection({
         <MiniTrendChart
           fillColor={theme.colors.primary}
           lineColor={theme.colors.primary}
-          series={activeSeries}
+          series={chartSeries}
           themeMode={themeMode}
         />
       </View>
@@ -340,7 +375,8 @@ export function BodyProgressSection({
           <View style={cardStyles.goalHeader}>
             <Text style={cardStyles.goalTitle}>{goalProgress.label} goal</Text>
             <Text style={cardStyles.goalTarget}>
-              Target {formatMetricValue(selectedMetric, goalProgress.target)}
+              Target {formatCurrent(selectedMetric, goalProgress.target, unitSystem)}
+              {selectedMetric === "weight" ? ` ${weightUnitText}` : ""}
             </Text>
           </View>
           <View style={cardStyles.goalTrack}>
@@ -351,7 +387,17 @@ export function BodyProgressSection({
               ]}
             />
           </View>
-          <Text style={cardStyles.goalHint}>{goalProgress.remainingLabel}</Text>
+          <Text style={cardStyles.goalHint}>
+            {selectedMetric === "weight" &&
+            goalProgress.current != null &&
+            Math.abs(goalProgress.current - goalProgress.target) >= 0.1
+              ? `${formatCurrent(
+                  "weight",
+                  Math.abs(goalProgress.current - goalProgress.target),
+                  unitSystem,
+                )} ${weightUnitText} to go`
+              : goalProgress.remainingLabel}
+          </Text>
         </View>
       ) : null}
     </View>

@@ -82,6 +82,8 @@ interface SavedWorkoutsScreenProps {
   onBuildCustomProgram: () => void;
   /** Opens the Progress (history + charts) screen, relocated out of the tab bar. */
   onOpenProgress?: () => void;
+  /** Opens coach chat / coaching hub from the bottom Menu. */
+  onOpenCoach?: () => void;
   /** Opens the Recovery map screen, relocated out of the tab bar. */
   onOpenRecovery?: () => void;
   /** Show a notification bubble on the matching hub quick-action icon. */
@@ -1374,6 +1376,7 @@ export function SavedWorkoutsScreen({
   onAddWorkout,
   onBuildCustomProgram,
   onOpenProgress,
+  onOpenCoach,
   onOpenRecovery,
   savedHasNotif = false,
   progressHasNotif = false,
@@ -1845,6 +1848,14 @@ export function SavedWorkoutsScreen({
         subtitle: "Charts, PRs, and volume trends",
       });
     }
+    if (onOpenCoach) {
+      links.push({
+        iconName: "chatbubbles-outline",
+        label: "Coach",
+        onPress: onOpenCoach,
+        subtitle: "Training advice and chat",
+      });
+    }
     if (onOpenRecovery) {
       links.push({
         hasNotif: recoveryHasNotif,
@@ -1863,6 +1874,7 @@ export function SavedWorkoutsScreen({
     return links;
   }, [
     onBuildCustomProgram,
+    onOpenCoach,
     onOpenProgress,
     onOpenRecovery,
     onOpenSavedList,
