@@ -424,64 +424,24 @@ def _ensure_client(
     email: Optional[str] = None,
     name: Optional[str] = None,
 ) -> Optional[str]:
-    from app.services.coaching_client import get_client_by_profile
+    from app.services.coaching_client import ensure_client_for_coach
 
-    existing = get_client_by_profile(profile_id, coach_id=coach_id)
-    if existing:
-        return str(existing["id"])
-
-    resolved_email = (email or "").strip().lower()
-    if not resolved_email:
-        resolved_email = (lead.get("email") or "").strip().lower()
-    if not resolved_email:
-        try:
-            from app.services.supabase_db import get_profile_by_id
-
-            prof = get_profile_by_id(profile_id)
-            resolved_email = str((prof or {}).get("email") or "").strip().lower()
-        except Exception:
-            resolved_email = ""
-    if not resolved_email:
-        resolved_email = f"{profile_id}@app.fitfo"
-
-    display_name = (
-        (name or "").strip()
-        or (lead.get("name") or "").strip()
-        or "FitFo member"
+    resolved_email = (email or "").strip().lower() or (lead.get("email") or "").strip().lower()
+    display_name = (name or "").strip() or (lead.get("name") or "").strip() or None
+    client = ensure_client_for_coach(
+        profile_id,
+        coach_id,
+        email=resolved_email or None,
+        name=display_name,
     )
-    supa = get_coaching_supabase()
-    try:
-        created = (
-            supa.table("coaching_clients")
-            .insert(
-                {
-                    "coach_id": coach_id,
-                    "profile_id": profile_id,
-                    "email": resolved_email,
-                    "name": display_name,
-                    "status": "active",
-                    "linked_at": _now(),
-                }
-            )
-            .execute()
-            .data
-            or []
-        )
-        if created:
-            client_id = str(created[0]["id"])
-            from app.services.coaching_client import sync_profile_intake_to_client
-
-            sync_profile_intake_to_client(profile_id, client_id)
-            return client_id
-    except Exception:
-        _LOG.warning(
-            "presale_access: client create failed profile=%s coach=%s",
-            profile_id,
-            coach_id,
-            exc_info=True,
-        )
-    existing = get_client_by_profile(profile_id, coach_id=coach_id)
-    return str(existing["id"]) if existing else None
+    if client and client.get("id"):
+        return str(client["id"])
+    _LOG.warning(
+        "presale_access: client link failed profile=%s coach=%s",
+        profile_id,
+        coach_id,
+    )
+    return None
 
 
 def _find_reserved_entitlement(

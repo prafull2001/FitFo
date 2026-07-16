@@ -1349,3 +1349,84 @@ def message_subscribers(body: SubscriberMessageRequest) -> Dict[str, Any]:
             skipped += 1
 
     return {"ok": True, "sent": sent, "skipped": skipped, "channel": body.channel}
+
+
+# ── Coaching link health (chat "not_linked" repair) ───────────────────────────
+
+
+class LinkHealthRepairRequest(BaseModel):
+    profile_id: str = Field(..., min_length=1, max_length=64)
+
+
+class LinkHealthBatchRepairRequest(BaseModel):
+    limit: int = Field(default=100, ge=1, le=500)
+
+
+@router.get("/link-health")
+def coaching_link_health(
+    limit: int = 50,
+    offset: int = 0,
+    coach_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Community members missing a coaching_clients roster row (blocks chat)."""
+    try:
+        from app.services import admin_coaching_link_health
+
+        return admin_coaching_link_health.find_unlinked_members(
+            limit=min(limit, 200),
+            offset=max(offset, 0),
+            coach_id=coach_id,
+        )
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"link_health_scan_failed: {exc}"
+        ) from exc
+
+
+@router.get("/link-health/profile/{profile_id}")
+def coaching_link_health_profile(profile_id: str) -> Dict[str, Any]:
+    """Per-profile coaching link status for admin user detail."""
+    try:
+        from app.services import admin_coaching_link_health
+
+        return admin_coaching_link_health.coaching_status_for_profile(profile_id)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"link_health_profile_failed: {exc}"
+        ) from exc
+
+
+@router.post("/link-health/repair")
+def coaching_link_health_repair(body: LinkHealthRepairRequest) -> Dict[str, Any]:
+    """Repair coaching roster links for one FitFo profile."""
+    try:
+        from app.services import admin_coaching_link_health
+
+        return admin_coaching_link_health.repair_profile_links(body.profile_id)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"link_health_repair_failed: {exc}"
+        ) from exc
+
+
+@router.post("/link-health/repair-batch")
+def coaching_link_health_repair_batch(
+    body: LinkHealthBatchRepairRequest,
+) -> Dict[str, Any]:
+    """Repair up to ``limit`` profiles stuck without roster links."""
+    try:
+        from app.services import admin_coaching_link_health
+
+        return admin_coaching_link_health.repair_unlinked_batch(limit=body.limit)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"link_health_batch_failed: {exc}"
+        ) from exc

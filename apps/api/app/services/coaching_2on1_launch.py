@@ -1042,65 +1042,25 @@ def _ensure_launch_client(
     """Ensure a coaching_clients row exists for a launch redeemer."""
     if not coach_id:
         return None
-    from app.services.coaching_client import get_client_by_profile
+    from app.services.coaching_client import ensure_client_for_coach
 
     coach_id_str = str(coach_id)
-    existing = get_client_by_profile(profile_id, coach_id=coach_id_str)
-    if existing:
-        return str(existing["id"])
-
-    resolved_email = (email or "").strip().lower()
-    if not resolved_email:
-        resolved_email = (lead.get("email") or "").strip().lower()
-    if not resolved_email:
-        try:
-            from app.services.supabase_db import get_profile_by_id
-
-            prof = get_profile_by_id(profile_id)
-            resolved_email = str((prof or {}).get("email") or "").strip().lower()
-        except Exception:
-            resolved_email = ""
-    if not resolved_email:
-        resolved_email = f"{profile_id}@app.fitfo"
-
-    display_name = (
-        (name or "").strip()
-        or (lead.get("name") or "").strip()
-        or "FitFo member"
+    resolved_email = (email or "").strip().lower() or (lead.get("email") or "").strip().lower()
+    display_name = (name or "").strip() or (lead.get("name") or "").strip() or None
+    client = ensure_client_for_coach(
+        profile_id,
+        coach_id_str,
+        email=resolved_email or None,
+        name=display_name,
     )
-    supa = get_coaching_supabase()
-    try:
-        created = (
-            supa.table("coaching_clients")
-            .insert(
-                {
-                    "coach_id": coach_id_str,
-                    "profile_id": profile_id,
-                    "email": resolved_email,
-                    "name": display_name,
-                    "status": "active",
-                    "linked_at": _now(),
-                }
-            )
-            .execute()
-            .data
-            or []
-        )
-        if created:
-            client_id = str(created[0]["id"])
-            from app.services.coaching_client import sync_profile_intake_to_client
-
-            sync_profile_intake_to_client(profile_id, client_id)
-            return client_id
-    except Exception:
-        _LOG.warning(
-            "launch: client create failed profile=%s coach=%s",
-            profile_id,
-            coach_id_str,
-            exc_info=True,
-        )
-    existing = get_client_by_profile(profile_id, coach_id=coach_id_str)
-    return str(existing["id"]) if existing else None
+    if client and client.get("id"):
+        return str(client["id"])
+    _LOG.warning(
+        "launch: client link failed profile=%s coach=%s",
+        profile_id,
+        coach_id_str,
+    )
+    return None
 
 
 def _ensure_launch_entitlement(

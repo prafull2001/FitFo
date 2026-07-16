@@ -15,6 +15,7 @@ import type {
   WorkoutRow,
 } from "../types";
 import { suggestRestSecondsForExercise } from "./exerciseRest";
+import { formatMetricNumber, lbsToKg, type WeightUnit } from "./measurementUnits";
 import { isUnilateralExerciseName, sideLabel } from "./unilateral";
 import { getMuscleGroupsForPlan } from "./muscleGroups";
 import { buildWorkoutEnergySummary } from "./workoutEnergyEstimate";

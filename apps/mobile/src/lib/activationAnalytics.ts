@@ -55,6 +55,7 @@ export type WorkoutEventContext = {
   isFirstSetEver?: boolean;
   durationSeconds?: number | null;
   difficulty?: string | null;
+  fitfoScore?: number | null;
 };
 
 type AnalyticsProperties = Record<
@@ -138,6 +139,7 @@ function buildWorkoutProperties(
     is_first_set_ever: workout?.isFirstSetEver ?? undefined,
     duration_seconds: workout?.durationSeconds ?? undefined,
     difficulty: workout?.difficulty ?? undefined,
+    fitfo_score: workout?.fitfoScore ?? undefined,
   };
 }
 
@@ -303,6 +305,7 @@ export function trackWorkoutCompleted(
     duration_seconds: workout.durationSeconds ?? undefined,
     exercise_count: workout.exerciseCount ?? undefined,
     difficulty: workout.difficulty ?? undefined,
+    fitfo_score: workout.fitfoScore ?? undefined,
     source: workout.source ?? "unknown",
     is_paid: activation?.isPaid ?? undefined,
     hours_since_signup: properties.hours_since_signup,

@@ -114,6 +114,7 @@ import {
   addDislikedExercise,
   loadDislikedExercises,
 } from "../lib/dislikedExercisesStorage";
+import { reportDislikedExercise } from "../lib/api";
 import {
   getContiguousSupersetGroup,
   getSupersetId,
@@ -155,6 +156,8 @@ interface ActiveWorkoutScreenProps {
     workoutPausedAtWallMs: number | null;
     workoutPausedAccumulatorMs: number;
   }) => void;
+  /** Keeps the phone and Watch rest countdown on the same absolute deadline. */
+  onRestTimerChange?: (restEndAtMs: number | null) => void;
   /**
    * Immediate disk flush with the latest local exercises + timer — used when
    * the app backgrounds so a force-quit does not lose the last logged set.
@@ -285,6 +288,7 @@ export function ActiveWorkoutScreen({
   onBack,
   onSessionUpdate,
   onTimerStateChange,
+  onRestTimerChange,
   onPersistFlush,
   onSetLogged,
   onRenameWorkout,
@@ -417,6 +421,8 @@ export function ActiveWorkoutScreen({
   const coachRecRequestIdRef = useRef(0);
   const liveActivityLastPayloadRef = useRef<string | null>(null);
   const restPeriodIdRef = useRef(0);
+  const exercisesRef = useRef(exercises);
+  exercisesRef.current = exercises;
 
   // ── Reset on new session ────────────────────────────────────────────────────
   useEffect(() => {
@@ -452,9 +458,10 @@ export function ActiveWorkoutScreen({
   // Keep local set logs when the parent restores progress after backgrounding.
   useEffect(() => {
     setExercises((prev) => {
+      if (session.exercises === prev) return prev;
       const prevLogged = countLoggedSetsInSession(prev);
       const nextLogged = countLoggedSetsInSession(session.exercises);
-      if (nextLogged > prevLogged) {
+      if (nextLogged >= prevLogged) {
         return deepCloneExercises(session.exercises);
       }
       return prev;
@@ -472,6 +479,34 @@ export function ActiveWorkoutScreen({
       workoutPausedAccumulatorMs: pausedAccumulatorMs,
     });
   }, [onTimerStateChange, pausedAtWallMs, pausedAccumulatorMs]);
+
+  useEffect(() => {
+    onRestTimerChange?.(restState?.endAtMs ?? null);
+  }, [onRestTimerChange, restState?.endAtMs]);
+
+  // Watch-side ±15/skip commands update the parent session first; reconcile
+  // that absolute deadline into the local overlay without restarting it.
+  useEffect(() => {
+    const endAtMs = session.restEndAtMs ?? null;
+    if (endAtMs == null || endAtMs <= Date.now()) {
+      setRestState(null);
+      return;
+    }
+    const nextCursor = findCursor(exercisesRef.current);
+    if (!nextCursor) return;
+    setRestState((current) => {
+      if (current?.endAtMs === endAtMs) return current;
+      const startedAt = current?.startedAt ?? Date.now();
+      restPeriodIdRef.current += 1;
+      return {
+        targetSeconds: computeRestTotalSeconds(startedAt, endAtMs),
+        startedAt,
+        endAtMs,
+        id: restPeriodIdRef.current,
+        nextCursor: current?.nextCursor ?? nextCursor,
+      };
+    });
+  }, [session.restEndAtMs]);
 
   // Flush latest local progress to disk as soon as the app leaves the
   // foreground — closes the gap where a kill lands before parent state updates.

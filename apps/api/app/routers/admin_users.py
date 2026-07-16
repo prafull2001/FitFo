@@ -2414,6 +2414,14 @@ def get_user_detail(user_id: str) -> dict[str, Any]:
 
     engagement_intel = _build_user_engagement_intel(supa, user_id, user)
 
+    coaching_summary = None
+    try:
+        from app.services import admin_coaching_link_health
+
+        coaching_summary = admin_coaching_link_health.coaching_status_for_profile(user_id)
+    except Exception:
+        coaching_summary = None
+
     raw_profile = dict(user.get("profile") or {})
     from app.services import profile_login_credentials
 
@@ -2431,6 +2439,7 @@ def get_user_detail(user_id: str) -> dict[str, Any]:
         "saved_routines": saved,
         "recent_imports": imports,
         "engagement_intel": engagement_intel,
+        "coaching": coaching_summary,
     }
 
 

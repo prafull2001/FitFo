@@ -125,6 +125,7 @@ import { useCoachingHub } from "./src/hooks/useCoachingHub";
 import { useFriends } from "./src/hooks/useFriends";
 import { useFriendChallenges } from "./src/hooks/useFriendChallenges";
 import { useAppVersionGate } from "./src/hooks/useAppVersionGate";
+import { useAppleWatchWorkoutSync } from "./src/hooks/useAppleWatchWorkoutSync";
 import {
   extractIngestibleUrlFromSharePayload,
   useSharedIngestUrl,
@@ -1331,7 +1332,9 @@ export default function App() {
             name: resolvedCoachingHubEntitlements[0].coach.name,
             handle: resolvedCoachingHubEntitlements[0].coach.handle,
             photo_url: resolvedCoachingHubEntitlements[0].coach.avatarUrl,
-            brand_name: resolvedCoachingHubEntitlements[0].coach.brandName,
+            // Hub entitlements don't carry a brand name; display falls back
+            // to coach name/handle in formatCoachDisplayName.
+            brand_name: null,
           }
         : null);
     if (!hubCoach?.id) {
@@ -3404,7 +3407,7 @@ export default function App() {
       setPendingCommunityJoin(false);
       setIsCoachingConnectionVisible(false);
       setIsCoachingDiscoveryVisible(false);
-      setCoachingSection("hub");
+      setCoachingSection("today");
       setActiveTab("coaching");
       setPendingCoachProUnlock({ coachName });
     } catch (error) {
@@ -6596,14 +6599,16 @@ export default function App() {
               workoutRequestOptions,
             ),
           ),
-          syncCompletedWorkoutToAppleHealth({
-            title: session.title ?? null,
-            startedAtMs: session.startedAt,
-            endedAtMs: healthFinishedAtMs,
-            activeDurationSeconds,
-            bodyWeightLbs,
-            activeCaloriesKcal: energySummary?.activeCaloriesKcal ?? null,
-          }),
+          session.appleHealthWorkoutOwner === "watch"
+            ? Promise.resolve("skipped" as const)
+            : syncCompletedWorkoutToAppleHealth({
+                title: session.title ?? null,
+                startedAtMs: session.startedAt,
+                endedAtMs: healthFinishedAtMs,
+                activeDurationSeconds,
+                bodyWeightLbs,
+                activeCaloriesKcal: energySummary?.activeCaloriesKcal ?? null,
+              }),
         ]);
         setCompletedWorkouts((current) =>
           dedupeCompletedWorkouts([
@@ -6927,14 +6932,14 @@ export default function App() {
           );
           return mergedProfile;
         });
-        if (mergedProfile) {
-          await storeAuthSession(accessToken, mergedProfile);
-          if (
-            mergedProfile.username?.trim() &&
-            mergedProfile.onboarding?.birth_date
-          ) {
+        // Assertion needed: the updater above runs synchronously, but TS's
+        // flow analysis concludes mergedProfile is still null past the callback.
+        const merged = mergedProfile as UserProfile | null;
+        if (merged) {
+          await storeAuthSession(accessToken, merged);
+          if (merged.username?.trim() && merged.onboarding?.birth_date) {
             await AsyncStorage.setItem(
-              getV2MigrationDoneKey(mergedProfile.id),
+              getV2MigrationDoneKey(merged.id),
               "1",
             ).catch(() => undefined);
             setV2MigrationState("done");
@@ -7679,7 +7684,7 @@ export default function App() {
           "signup",
         );
         posthog.identify(profile.id, {
-          $set: { name: profile.full_name, username: profile.username },
+          $set: { name: profile.full_name, username: profile.username ?? null },
           $set_once: {
             first_sign_in_date: new Date().toISOString(),
             signed_up_at: profile.created_at ?? new Date().toISOString(),
@@ -7715,7 +7720,7 @@ export default function App() {
           "login",
         );
         posthog.identify(profile.id, {
-          $set: { name: profile.full_name, username: profile.username },
+          $set: { name: profile.full_name, username: profile.username ?? null },
         });
         posthog.capture("username_sign_in_completed", { user_id: profile.id });
       } catch (error) {
@@ -8147,6 +8152,18 @@ export default function App() {
     [],
   );
 
+  const handleActiveSessionRestTimerUpdate = useCallback(
+    (restEndAtMs: number | null) => {
+      setActiveSession((current) => {
+        if (!current || current.restEndAtMs === restEndAtMs) return current;
+        const next = { ...current, restEndAtMs };
+        activeSessionRef.current = next;
+        return next;
+      });
+    },
+    [],
+  );
+
   /** Immediate disk flush from the workout screen (AppState background/kill). */
   const handleActiveSessionPersistFlush = useCallback(
     (patch: {
@@ -8264,6 +8281,25 @@ export default function App() {
       return rest;
     });
   }, [accessToken, activeSession, currentUser?.id]);
+
+  const handleAppleWatchSessionChange = useCallback(
+    (next: ActiveSessionPreview) => {
+      activeSessionRef.current = next;
+      setActiveSession(next);
+      if (currentUser?.id) {
+        void storeActiveSession(currentUser.id, next);
+      }
+    },
+    [currentUser?.id],
+  );
+
+  useAppleWatchWorkoutSync({
+    session: activeSession,
+    userId: currentUser?.id ?? null,
+    onSessionChange: handleAppleWatchSessionChange,
+    onFinish: handleFinishWorkout,
+    onDiscard: handleDiscardActiveWorkout,
+  });
 
   const replaceActiveWorkoutWithRoutine = useCallback(
     (routine: SavedRoutinePreview, source: WorkoutAnalyticsSource) => {
@@ -8689,7 +8725,7 @@ export default function App() {
         metaRight: "",
         workoutPlan: preview.workout_plan,
         workoutId: preview.saved_workout_id ?? null,
-        savedWorkoutId: preview.saved_workout_id ?? null,
+        savedWorkoutId: preview.saved_workout_id ?? undefined,
         jobId: null,
         sourceUrl: null,
       };
@@ -8869,6 +8905,7 @@ export default function App() {
           }}
           onSessionUpdate={handleActiveSessionExercisesUpdate}
           onTimerStateChange={handleActiveSessionTimerUpdate}
+          onRestTimerChange={handleActiveSessionRestTimerUpdate}
           onPersistFlush={handleActiveSessionPersistFlush}
           onSetLogged={handleActiveSetLogged}
           onRenameWorkout={handleActiveSessionRename}
