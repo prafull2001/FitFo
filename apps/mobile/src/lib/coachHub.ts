@@ -66,6 +66,29 @@ export function resolveHubEntitlements(
   return synthetic;
 }
 
+export type PresalePreviewState = {
+  active: boolean;
+  launchAt: string | null;
+  entitlement: CoachingHubEntitlement | null;
+};
+
+/** Whether the member is in pre-launch presale preview (countdown + presale chat). */
+export function resolvePresalePreview(
+  hub: CoachingHubResponse | null | undefined,
+): PresalePreviewState {
+  for (const entitlement of resolveHubEntitlements(hub)) {
+    const subscription = entitlement.subscription;
+    if (subscription?.presalePreview && subscription.launchAt) {
+      return {
+        active: true,
+        launchAt: subscription.launchAt,
+        entitlement,
+      };
+    }
+  }
+  return { active: false, launchAt: null, entitlement: null };
+}
+
 const COMMUNITY_ENTITLEMENT_PREFIX = "community:";
 
 /** Match the hub entitlement tab to the member's community row. */

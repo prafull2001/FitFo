@@ -221,11 +221,13 @@ export function NativeCoachChatScreen({
       ? "Announcements"
       : normalizedKind === "general"
         ? "General"
-        : normalizedKind === "ask"
-          ? "Ask"
-          : normalizedKind === "direct"
-            ? `Message ${coachName}`
-            : coachName;
+        : normalizedKind === "presale"
+          ? "Presale lounge"
+          : normalizedKind === "ask"
+            ? "Ask"
+            : normalizedKind === "direct"
+              ? `Message ${coachName}`
+              : coachName;
   const subtitle =
     notificationsMuted
       ? "Notifications muted"
@@ -233,11 +235,13 @@ export function NativeCoachChatScreen({
         ? "Coach updates · read only"
         : normalizedKind === "general"
           ? "Everyone can chat · text only"
-          : normalizedKind === "ask"
-            ? "Form videos & progress pics welcome"
-            : normalizedKind === "direct"
-              ? "Private with your coach"
-              : "Coaching members";
+          : normalizedKind === "presale"
+            ? "Founding members · chat before launch"
+            : normalizedKind === "ask"
+              ? "Form videos & progress pics welcome"
+              : normalizedKind === "direct"
+                ? "Private with your coach"
+                : "Coaching members";
 
   const scrollToBottom = useCallback(() => {
     requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));

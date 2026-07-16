@@ -3438,6 +3438,8 @@ export interface CoachingHubSubscription {
   status: string | null;
   cancelAtPeriodEnd: boolean;
   currentPeriodEnd: string | null;
+  presalePreview?: boolean;
+  launchAt?: string | null;
 }
 
 export interface CoachingHubTestimonial {
@@ -3455,6 +3457,7 @@ export interface CoachingHubEntitlement {
   subscription?: CoachingHubSubscription;
   checkIn: CoachingHubCheckIn;
   communityRoom: CoachingHubRoomRef;
+  presaleRoom?: CoachingHubRoomRef;
   directRoom: CoachingHubRoomRef;
   live: CoachingHubLive;
   testimonial?: CoachingHubTestimonial;
@@ -3974,7 +3977,13 @@ export interface ChatRoomRef {
   whop_channel_id: string | null;
 }
 
-export type CoachingChatKind = "announcement" | "general" | "ask" | "direct" | "community";
+export type CoachingChatKind =
+  | "announcement"
+  | "general"
+  | "ask"
+  | "direct"
+  | "community"
+  | "presale";
 
 export interface CoachingChatSnapshotChannel {
   coach_id: string;

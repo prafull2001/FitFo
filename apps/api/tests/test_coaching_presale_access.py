@@ -88,6 +88,16 @@ class PresaleAccessCodeTests(unittest.TestCase):
         from app.services import coaching_presale_access as access
 
         db = _db(
+            coaching_coaches=[
+                {
+                    "id": "coach-jesse",
+                    "handle": "jesse",
+                    "name": "Jesse Wilson",
+                    "brand_name": "Jesse Wilson",
+                    "email": "jessekwilson7@gmail.com",
+                    "launch_at": "2099-07-18T00:00:00+00:00",
+                }
+            ],
             coaching_presale_leads=[
                 {
                     "id": "lead-jesse",
@@ -98,6 +108,7 @@ class PresaleAccessCodeTests(unittest.TestCase):
                     "community_access_code": "JW-ABC123",
                     "code_redeemed_at": None,
                     "redeemed_profile_id": None,
+                    "card_saved_at": "2026-07-10T12:00:00+00:00",
                 }
             ],
             coaching_communities=[
@@ -122,8 +133,12 @@ class PresaleAccessCodeTests(unittest.TestCase):
             result = access.redeem_code(code="JW-ABC123", profile_id="prof-1")
 
         self.assertTrue(result.get("ok"))
+        self.assertTrue(result.get("presale_preview"))
         self.assertEqual(result.get("community_name"), "Jesse Wilson")
         self.assertEqual(len(db.tables["coaching_entitlements"]), 1)
+        ent = db.tables["coaching_entitlements"][0]
+        self.assertEqual(ent.get("status"), "reserved")
+        self.assertTrue(ent.get("access_active"))
         self.assertEqual(len(db.tables["coaching_clients"]), 1)
         lead = db.tables["coaching_presale_leads"][0]
         self.assertEqual(lead.get("redeemed_profile_id"), "prof-1")

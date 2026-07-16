@@ -49,7 +49,9 @@ def _coach_row(coach_id: str) -> Optional[Dict[str, Any]]:
         rows = (
             get_coaching_supabase()
             .table("coaching_coaches")
-            .select("id, name, brand_name, handle, email, photo_url, bio")
+            .select(
+                "id, name, brand_name, handle, email, photo_url, bio, launch_at, presale_enabled"
+            )
             .eq("id", cid)
             .limit(1)
             .execute()
@@ -60,6 +62,40 @@ def _coach_row(coach_id: str) -> Optional[Dict[str, Any]]:
     except Exception:
         _LOG.warning("presale_access: coach lookup failed coach=%s", coach_id, exc_info=True)
         return None
+
+
+def _parse_launch_at(raw: Any) -> Optional[datetime]:
+    if not raw:
+        return None
+    try:
+        return datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def coach_launch_still_pending(coach: Mapping[str, Any], *, now: Optional[datetime] = None) -> bool:
+    """True when the coach has a future launch date (presale window still open)."""
+    launch = _parse_launch_at(coach.get("launch_at"))
+    if not launch:
+        return False
+    now = now or datetime.now(timezone.utc)
+    if launch.tzinfo is None:
+        launch = launch.replace(tzinfo=timezone.utc)
+    return launch > now
+
+
+def lead_is_card_reserved(lead: Mapping[str, Any]) -> bool:
+    return bool((lead.get("card_saved_at") or "").strip())
+
+
+def should_grant_presale_preview(
+    lead: Mapping[str, Any],
+    coach: Mapping[str, Any],
+    *,
+    now: Optional[datetime] = None,
+) -> bool:
+    """Card-on-file presale leads join early — full coaching unlocks at launch."""
+    return lead_is_card_reserved(lead) and coach_launch_still_pending(coach, now=now)
 
 
 def prefix_for_coach(coach: Mapping[str, Any]) -> str:
@@ -448,6 +484,81 @@ def _ensure_client(
     return str(existing["id"]) if existing else None
 
 
+def _find_reserved_entitlement(
+    *,
+    coach_id: str,
+    profile_id: Optional[str] = None,
+    email: Optional[str] = None,
+    phone: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Match an existing reserved entitlement from the storefront card-reserve flow."""
+    supa = get_coaching_supabase()
+    cid = str(coach_id or "").strip()
+    if not cid:
+        return None
+    pid = str(profile_id or "").strip()
+    if pid:
+        try:
+            rows = (
+                supa.table("coaching_entitlements")
+                .select("id, coach_id, profile_id, email, buyer_phone, status, access_active")
+                .eq("coach_id", cid)
+                .eq("profile_id", pid)
+                .eq("status", "reserved")
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+            if rows:
+                return rows[0]
+        except Exception:
+            pass
+
+    cleaned_email = str(email or "").strip().lower()
+    if cleaned_email:
+        try:
+            rows = (
+                supa.table("coaching_entitlements")
+                .select("id, coach_id, profile_id, email, buyer_phone, status, access_active")
+                .eq("coach_id", cid)
+                .eq("email", cleaned_email)
+                .eq("status", "reserved")
+                .order("created_at", desc=True)
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+            if rows:
+                return rows[0]
+        except Exception:
+            pass
+
+    cleaned_phone = str(phone or "").strip()
+    if len(cleaned_phone) >= 7:
+        candidates = phone_candidates(cleaned_phone)
+        if candidates:
+            try:
+                rows = (
+                    supa.table("coaching_entitlements")
+                    .select("id, coach_id, profile_id, email, buyer_phone, status, access_active")
+                    .eq("coach_id", cid)
+                    .eq("status", "reserved")
+                    .in_("buyer_phone", candidates)
+                    .order("created_at", desc=True)
+                    .limit(1)
+                    .execute()
+                    .data
+                    or []
+                )
+                if rows:
+                    return rows[0]
+            except Exception:
+                pass
+    return None
+
+
 def _ensure_entitlement(
     *,
     profile_id: str,
@@ -455,6 +566,7 @@ def _ensure_entitlement(
     lead: Mapping[str, Any],
     email: Optional[str] = None,
     client_id: Optional[str] = None,
+    presale_preview: bool = False,
 ) -> None:
     supa = get_coaching_supabase()
     resolved_email = (email or "").strip().lower()
@@ -488,8 +600,8 @@ def _ensure_entitlement(
             "profile_id": profile_id,
             "email": resolved_email,
             "access_active": True,
-            "status": "active",
-            "granted_at": now,
+            "status": "reserved" if presale_preview else "active",
+            "granted_at": None if presale_preview else now,
             "revoked_at": None,
             "updated_at": now,
         }
@@ -531,6 +643,9 @@ def redeem_code(
     if not coach_id:
         raise ValueError("community_unavailable")
 
+    coach = _coach_row(coach_id) or {}
+    presale_preview = should_grant_presale_preview(lead, coach)
+
     already = lead.get("code_redeemed_at")
     redeemed_profile_id = str(lead.get("redeemed_profile_id") or "")
     already_mine = bool(already) and redeemed_profile_id == profile_id
@@ -555,13 +670,41 @@ def redeem_code(
         email=email,
         name=name,
     )
-    _ensure_entitlement(
-        profile_id=profile_id,
+
+    reserved_ent = _find_reserved_entitlement(
         coach_id=coach_id,
-        lead=lead,
-        email=email,
-        client_id=client_id,
+        profile_id=profile_id,
+        email=email or str(lead.get("email") or ""),
+        phone=str(lead.get("phone") or ""),
     )
+    if reserved_ent:
+        supa = get_coaching_supabase()
+        try:
+            supa.table("coaching_entitlements").update(
+                {
+                    "profile_id": profile_id,
+                    "client_id": client_id,
+                    "access_active": True,
+                    "status": "reserved",
+                    "claimed_at": _now(),
+                    "updated_at": _now(),
+                }
+            ).eq("id", reserved_ent["id"]).execute()
+        except Exception:
+            _LOG.warning(
+                "presale_access: reserved entitlement link failed ent=%s",
+                reserved_ent.get("id"),
+                exc_info=True,
+            )
+    else:
+        _ensure_entitlement(
+            profile_id=profile_id,
+            coach_id=coach_id,
+            lead=lead,
+            email=email,
+            client_id=client_id,
+            presale_preview=presale_preview,
+        )
 
     supa = get_coaching_supabase()
     existing_member = (
@@ -595,10 +738,73 @@ def redeem_code(
         except Exception:
             _LOG.warning("presale_access: redeem stamp failed", exc_info=True)
 
+    if presale_preview:
+        try:
+            from app.services.coaching_client_chat import ensure_shared_chat_room
+
+            ensure_shared_chat_room(coach_id, "presale")
+        except Exception:
+            _LOG.warning(
+                "presale_access: presale room ensure failed coach=%s",
+                coach_id,
+                exc_info=True,
+            )
+
     coach = _coach_public(coach_id)
     return {
         "ok": True,
         "community_id": community_id,
         "community_name": _community_display_name(coach or {}),
         "coach": coach,
+        "presale_preview": presale_preview,
+        "launch_at": coach_row_launch_at(coach_id) if presale_preview else None,
     }
+
+
+def coach_row_launch_at(coach_id: str) -> Optional[str]:
+    coach = _coach_row(coach_id)
+    if not coach:
+        return None
+    raw = coach.get("launch_at")
+    return str(raw) if raw else None
+
+
+def access_code_for_lead_identity(
+    *,
+    coach_id: str,
+    phone: Optional[str] = None,
+    email: Optional[str] = None,
+) -> Optional[str]:
+    """Return (and mint if needed) the JW access code for a presale lead."""
+    cleaned_phone = str(phone or "").strip()
+    if len(cleaned_phone) >= 7:
+        result = issue_access_code_for_phone(cleaned_phone, coach_id=coach_id)
+        code = (result or {}).get("access_code") or ""
+        if code:
+            return code
+    cleaned_email = str(email or "").strip().lower()
+    if not cleaned_email:
+        return None
+    supa = get_coaching_supabase()
+    try:
+        rows = (
+            supa.table(_TABLE)
+            .select("id, coach_id, name, phone, email, community_access_code")
+            .eq("coach_id", coach_id)
+            .eq("email", cleaned_email)
+            .order("created_at", desc=True)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if rows:
+            return issue_access_code(rows[0]) or (rows[0].get("community_access_code") or None)
+    except Exception:
+        _LOG.warning(
+            "presale_access: email lead lookup failed coach=%s email=%s",
+            coach_id,
+            cleaned_email,
+            exc_info=True,
+        )
+    return None

@@ -27,7 +27,7 @@ _CLIENT_COLS = "id, coach_id, profile_id, name, preferred_name, email"
 
 # Kinds the mobile client API accepts (community is legacy alias for general).
 CLIENT_CHAT_KINDS = frozenset(
-    {"announcement", "general", "ask", "direct", "community"}
+    {"announcement", "general", "ask", "direct", "community", "presale"}
 )
 
 
@@ -52,6 +52,11 @@ SHARED_ROOM_SPECS: Dict[str, _SharedRoomSpec] = {
         "name": "Ask",
         "who_can_post": "everyone",
         "ban_media": False,
+    },
+    "presale": {
+        "name": "Presale Lounge",
+        "who_can_post": "everyone",
+        "ban_media": True,
     },
 }
 
@@ -126,6 +131,11 @@ def find_shared_room(coach_id: str, room_type: str) -> Optional[Dict[str, Any]]:
     return _find_room(coach_id, room_type=room_type, client_id=None)
 
 
+def find_presale_room(coach_id: str) -> Optional[Dict[str, Any]]:
+    """Shared presale lounge for founding members before launch."""
+    return find_shared_room(coach_id, "presale")
+
+
 def find_community_room(coach_id: str) -> Optional[Dict[str, Any]]:
     """Legacy alias — general chat, or old community row."""
     return find_shared_room(coach_id, "general") or _find_room(
@@ -164,7 +174,7 @@ def _ensure_shared_room_row(coach_id: str, room_type: str) -> Dict[str, Any]:
 
 
 def ensure_standard_shared_rooms(coach_id: str) -> List[Dict[str, Any]]:
-    """Ensure announcements, general, and ask rows exist for a coach."""
+    """Ensure announcements, general, ask, and presale rows exist for a coach."""
     return [
         _ensure_shared_room_row(coach_id, room_type)
         for room_type in SHARED_ROOM_SPECS

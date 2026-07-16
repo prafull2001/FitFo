@@ -1437,7 +1437,10 @@ def claim_entitlement(profile_id: str, code: str) -> Dict[str, Any]:
     supa = get_coaching_supabase()
     ent = (
         supa.table("coaching_entitlements")
-        .select("id, coach_id, offer_id, profile_id, client_id, access_active, email, community_id")
+        .select(
+            "id, coach_id, offer_id, profile_id, client_id, access_active, email, "
+            "community_id, status"
+        )
         .eq("claim_code", normalized)
         .limit(1)
         .execute()
@@ -1576,16 +1579,20 @@ def attach_entitlement_to_profile(
 
     client_id = (client or {}).get("id")
 
-    supa.table("coaching_entitlements").update(
-        {
-            "profile_id": profile_id,
-            "client_id": client_id,
-            "access_active": True,
-            "status": "active",
-            "claimed_at": now,
-            "updated_at": now,
-        }
-    ).eq("id", entitlement["id"]).execute()
+    is_presale_reserved = str(entitlement.get("status") or "") == "reserved"
+    entitlement_patch: Dict[str, Any] = {
+        "profile_id": profile_id,
+        "client_id": client_id,
+        "access_active": True,
+        "claimed_at": now,
+        "updated_at": now,
+    }
+    if not is_presale_reserved:
+        entitlement_patch["status"] = "active"
+
+    supa.table("coaching_entitlements").update(entitlement_patch).eq(
+        "id", entitlement["id"]
+    ).execute()
 
     # Send the new client's info to their coach (dashboard bell + push). Only on
     # the first link so a webhook retry / re-claim doesn't re-notify.
@@ -1629,6 +1636,14 @@ def attach_entitlement_to_profile(
                 )
         except Exception:  # noqa: BLE001 - never fail the link on community setup
             pass
+
+        if is_presale_reserved and coach_id:
+            try:
+                from app.services.coaching_client_chat import ensure_shared_chat_room
+
+                ensure_shared_chat_room(str(coach_id), "presale")
+            except Exception:  # noqa: BLE001
+                pass
 
     return client_id
 
