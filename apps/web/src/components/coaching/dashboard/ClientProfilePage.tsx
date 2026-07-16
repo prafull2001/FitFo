@@ -16,6 +16,7 @@ import {
   workoutsThisWeekCount,
 } from "@/lib/coachClientWorkouts";
 import { ClientDietPanel } from "../ClientDietPanel";
+import { ClientIntakePanel } from "../ClientIntakePanel";
 import { ClientWorkoutLogDetail, WorkoutListRow } from "../ClientWorkoutLogDetail";
 import { clientHealth } from "./health";
 import { billingLabel, goalLabel, nextAction, planWeekLabel } from "./clientCells";
@@ -132,6 +133,17 @@ export function ClientProfilePage({
   useEffect(() => {
     setTab(initialTab);
   }, [client.id, initialTab]);
+
+  // Keep the `tab` query param in sync with in-app tab navigation so a
+  // refreshed or shared URL lands back on the same profile tab.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("tab") === tab) return;
+    params.set("tab", tab);
+    const next = `${window.location.pathname}?${params.toString()}${window.location.hash}`;
+    window.history.replaceState(null, "", next);
+  }, [tab]);
 
   const reload = useCallback(() => {
     fetchClientDeepDive(client.id)
@@ -546,6 +558,19 @@ function OverviewTab({
             </div>
           )}
         </Card>
+
+        <div>
+          <h3 className="mb-2.5 text-[13px] font-bold text-text-primary">Intake &amp; questionnaire</h3>
+          <Card>
+            <ClientIntakePanel
+              intake={data.intake ?? null}
+              mobile={data.mobile ?? null}
+              weight={data.weight}
+              weeklyCheckIns={data.weekly_check_ins}
+              progressPhotos={data.progress_photos}
+            />
+          </Card>
+        </div>
 
         <div>
           <h3 className="mb-2.5 text-[13px] font-bold text-text-primary">Recent workouts</h3>
