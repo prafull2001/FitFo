@@ -13,25 +13,18 @@ import {
 } from "react";
 import {
   Bell,
-  Brain,
   Camera,
   Check,
   Clock,
   Copy,
-  Dumbbell,
   Info,
-  LayoutDashboard,
   LogOut,
   Mail,
-  Menu,
   MessageSquare,
   Pencil,
   Phone,
-  Search,
   Tag,
   Trash2,
-  UserRound,
-  Users,
   Video,
   X,
   type LucideIcon,
@@ -121,14 +114,16 @@ import { CoachOverviewPanel } from "./CoachOverviewPanel";
 import { LaunchCalendarPanel } from "./LaunchCalendarPanel";
 import { CreatorBrainPanel } from "./CreatorBrainPanel";
 import { ProgramsPanel } from "./ProgramsPanel";
+import { CoachDashboardShell } from "./dashboard/CoachDashboardShell";
+import { GrowthPlaceholder } from "./dashboard/GrowthPlaceholder";
+import { buildNavSections } from "./dashboard/navConfig";
+import { normalizeViewParam, viewToSearchParam, type DashboardView } from "./dashboard/viewKeys";
 import { CoachShareLink } from "./CoachShareLink";
 import { AvatarCropper } from "./AvatarCropper";
 import { Field, TagInput, ToggleField, inputCls } from "./coachOnboardingUi";
 import { normalizeImageFile } from "@/lib/normalizeImageFile";
 import { liveChatAuthorLabel } from "@/lib/liveChatDisplay";
 import { LAUNCH_PIPELINE_META } from "@/lib/coaching2on1Launch";
-
-type View = "overview" | "clients" | "programs" | "messages" | "calls" | "brain" | "settings";
 
 const CLIENTS_PAGE_SIZE = 25;
 
@@ -198,9 +193,8 @@ export function CoachDashboard() {
   const [selected, setSelected] = useState<CohortClient | null>(null);
   const [selectedLead, setSelectedLead] = useState<CohortLead | null>(null);
   const [fullRosterClients, setFullRosterClients] = useState<CohortClient[] | null>(null);
-  const [view, setView] = useState<View>("overview");
+  const [view, setView] = useState<DashboardView>("today");
   const [search, setSearch] = useState("");
-  const [navOpen, setNavOpen] = useState(false);
   const [creatorBrainEnabled, setCreatorBrainEnabled] = useState(false);
 
   useEffect(() => {
@@ -259,7 +253,7 @@ export function CoachDashboard() {
       setProfileInitialTab(tab);
       setSelectedLead(null);
       setSelected(match);
-      setView("overview");
+      setView("today");
       return true;
     },
     [overview?.clients],
@@ -272,7 +266,7 @@ export function CoachDashboard() {
     setSelectedLead(null);
     setProfileInitialTab("intake");
     setProgramReviewClientId(id);
-    setView("programs");
+    setView("plans");
   }, []);
 
   const load = useCallback(async (mode: "initial" | "refresh" = "initial") => {
@@ -440,34 +434,53 @@ export function CoachDashboard() {
   }, [restoreSession]);
 
   useEffect(() => {
-    if (view !== "programs" && view !== "messages") return;
+    if (view !== "plans" && view !== "inbox") return;
     void loadAllClients();
   }, [view, loadAllClients]);
 
+  // Resolve the initial view/client deep link from the URL exactly once, when
+  // the cohort has loaded. Guarded by `deepLinkResolved` so later cohort
+  // refreshes don't keep re-applying the URL and clobbering in-app navigation.
+  const [deepLinkResolved, setDeepLinkResolved] = useState(false);
   useEffect(() => {
-    if (!overview || typeof window === "undefined") return;
+    if (!overview || deepLinkResolved || typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
-    const viewParam = params.get("view")?.trim();
+    const viewParam = params.get("view")?.trim() ?? null;
     const reviewClientId = params.get("review_client_id")?.trim();
-    if (viewParam === "programs") {
+    const normalizedView = normalizeViewParam(viewParam);
+    if (normalizedView) {
       setSelected(null);
       setSelectedLead(null);
-      setView("programs");
-      if (reviewClientId) {
+      setView(normalizedView);
+      if (normalizedView === "plans" && reviewClientId) {
         setProgramReviewClientId(reviewClientId);
       }
     }
     const clientId = params.get("client_id")?.trim();
-    if (!clientId) return;
-    const tabParam = params.get("tab");
-    const tab: ProfileTab =
-      tabParam === "checkins" || tabParam === "check-ins"
-        ? "checkins"
-        : tabParam === "logs" || tabParam === "workouts"
-          ? "logs"
-          : "intake";
-    void openClientProfile(clientId, tab);
-  }, [overview, openClientProfile]);
+    if (clientId) {
+      const tabParam = params.get("tab");
+      const tab: ProfileTab =
+        tabParam === "checkins" || tabParam === "check-ins"
+          ? "checkins"
+          : tabParam === "logs" || tabParam === "workouts"
+            ? "logs"
+            : "intake";
+      void openClientProfile(clientId, tab);
+    }
+    setDeepLinkResolved(true);
+  }, [overview, deepLinkResolved, openClientProfile]);
+
+  // Keep the `view` query param in sync with in-app navigation (dual aliases
+  // are accepted on read; we always write the canonical new key).
+  useEffect(() => {
+    if (!deepLinkResolved || typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const canonical = viewToSearchParam(view);
+    if (params.get("view") === canonical) return;
+    params.set("view", canonical);
+    const next = `${window.location.pathname}?${params.toString()}${window.location.hash}`;
+    window.history.replaceState(null, "", next);
+  }, [view, deepLinkResolved]);
 
   const submitLogin = async (e: FormEvent) => {
     e.preventDefault();
@@ -570,7 +583,7 @@ export function CoachDashboard() {
       setMessageHighlightId(messageId ?? null);
       setSelected(null);
       setSelectedLead(null);
-      setView("messages");
+      setView("inbox");
     },
     [markClientMessageRead],
   );
@@ -581,7 +594,7 @@ export function CoachDashboard() {
     setProgramClientId(id);
     setSelected(null);
     setSelectedLead(null);
-    setView("programs");
+    setView("plans");
   }, []);
 
   useEffect(() => {
@@ -686,7 +699,7 @@ export function CoachDashboard() {
           }}
           onComplete={() => {
             setJustOnboarded(true);
-            setView("settings");
+            setView("profile");
             void load();
           }}
         />
@@ -700,424 +713,247 @@ export function CoachDashboard() {
   const programsAttentionCount =
     (stats?.pending_programs ?? 0) + (stats?.nutrition_plans_needed ?? 0);
 
-  type NavItem = { key: View; label: string; icon: typeof Users; count?: number };
-  type NavSection = { id: string; label?: string; items: NavItem[] };
+  const navSections = buildNavSections({
+    unreadMessages: stats?.unread_messages ?? 0,
+    // TODO(Task 3): wire real at-risk client count once health.ts lands.
+    clientsAtRisk: 0,
+    plansNeedingReview: programsAttentionCount,
+    brainEnabled: creatorBrainEnabled,
+  });
 
-  const homeItems: NavItem[] = [
-    { key: "overview", label: "Overview", icon: LayoutDashboard },
-  ];
-  const coachingItems: NavItem[] = [
-    { key: "clients", label: "Clients", icon: Users, count: clientCount },
-    {
-      key: "programs",
-      label: "Programs",
-      icon: Dumbbell,
-      count: programsAttentionCount,
-    },
-    {
-      key: "messages",
-      label: "Messages",
-      icon: MessageSquare,
-      count: stats?.unread_messages ?? 0,
-    },
-    { key: "calls", label: "Calls", icon: Video },
-  ];
-  const toolsItems: NavItem[] = [
-    ...(creatorBrainEnabled
-      ? ([{ key: "brain", label: "Brain", icon: Brain }] satisfies NavItem[])
-      : []),
-  ];
-  const accountItems: NavItem[] = [
-    { key: "settings", label: "Profile", icon: UserRound },
-  ];
-
-  const navSections: NavSection[] = [
-    { id: "home", items: homeItems },
-    { id: "coaching", label: "Coaching", items: coachingItems },
-    { id: "tools", label: "Tools", items: toolsItems },
-    { id: "account", label: "Account", items: accountItems },
-  ].filter((section) => section.items.length > 0);
-
-  const navLabels: Record<View, string> = {
-    overview: "Overview",
-    clients: "Clients",
-    programs: "Programs",
-    messages: "Messages",
-    calls: "Calls",
-    brain: "Brain",
-    settings: "Profile",
-  };
-
-  const renderSidebar = ({ showClose }: { showClose: boolean }) => (
-    <div className="flex h-full w-56 flex-col border-r border-border-soft bg-surface">
-      <div className="flex items-center justify-between gap-2 px-4 pb-4 pt-5">
-        <div className="flex min-w-0 items-center gap-2.5">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/vector-no-bg.png"
-            alt=""
-            className="h-6 w-6 shrink-0 opacity-90"
-          />
-          <p
-            className="truncate text-[15px] font-semibold text-text-primary"
-            style={{ fontFamily: "var(--font-display)" }}
-            title={coachName}
-          >
-            {coachName}
-          </p>
-        </div>
-        {showClose ? (
-          <button
-            onClick={() => setNavOpen(false)}
-            className="shrink-0 rounded-md p-1.5 text-text-muted hover:text-text-primary"
-            aria-label="Close menu"
-          >
-            <X size={18} />
-          </button>
-        ) : null}
-      </div>
-
-      <nav className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 pb-5">
-        {navSections.map((section) => (
-          <div key={section.id} className="space-y-1">
-            {section.label ? (
-              <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">
-                {section.label}
-              </p>
-            ) : null}
-            {section.items.map((item) => {
-              const active = view === item.key;
-              const Icon = item.icon;
-              const count = item.count != null && item.count > 0 ? item.count : null;
-              return (
-                <button
-                  key={item.key}
-                  aria-label={count ? `${item.label}, ${count}` : item.label}
-                  aria-current={active ? "page" : undefined}
-                  onClick={() => {
-                    setView(item.key);
-                    setNavOpen(false);
-                  }}
-                  className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-2.5 text-[14px] font-medium transition ${
-                    active
-                      ? "bg-surface-muted text-text-primary"
-                      : "text-text-muted hover:bg-surface-muted/50 hover:text-text-secondary"
-                  }`}
-                >
-                  <Icon
-                    size={18}
-                    strokeWidth={active ? 2.25 : 1.75}
-                    className={active ? "text-primary" : "text-text-muted"}
-                  />
-                  <span className="flex-1 truncate text-left">{item.label}</span>
-                  {count != null ? (
-                    <span className="text-[12px] tabular-nums text-text-muted">{count}</span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
-        ))}
-      </nav>
-    </div>
+  const notificationsNode = (
+    <NotificationsBell
+      items={overview?.notifications ?? []}
+      unread={overview?.notifications_unread ?? 0}
+      onViewClients={() => {
+        setSelected(null);
+        setSelectedLead(null);
+        setView("clients");
+      }}
+      onOpenMessage={openClientMessage}
+      onOpenClient={(clientId, tab = "checkins") => {
+        void openClientProfile(clientId, tab);
+      }}
+      onOpenPlanReview={openPlanReview}
+      onViewPrograms={() => {
+        setSelected(null);
+        setSelectedLead(null);
+        setView("plans");
+      }}
+    />
   );
 
-  return (
-    <div className="flex min-h-0 flex-1 bg-bg text-text-primary">
-      {/* Desktop sidebar */}
-      <aside className="hidden md:block">{renderSidebar({ showClose: false })}</aside>
-
-      {/* Mobile drawer */}
-      {navOpen ? (
-        <div className="fixed inset-0 z-40 flex md:hidden">
-          <div className="absolute inset-0 bg-black/60" onClick={() => setNavOpen(false)} />
-          <div className="relative">{renderSidebar({ showClose: true })}</div>
-        </div>
-      ) : null}
-
-      {/* Main column */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-border-soft bg-bg/80 px-5 py-3.5 backdrop-blur sm:px-8">
-          <button
-            onClick={() => setNavOpen(true)}
-            className="rounded-md p-1.5 text-text-secondary hover:text-text-primary md:hidden"
-            aria-label="Open menu"
-          >
-            <Menu size={20} />
-          </button>
-          <h1
-            className={`text-lg font-bold text-text-primary ${view === "overview" ? "sr-only" : ""}`}
-            style={{ fontFamily: "var(--font-display)" }}
-          >
-            {navLabels[view]}
-          </h1>
-          <div className="ml-auto flex items-center gap-3">
-            {view === "clients" ? (
-              <>
-                <div className="flex items-center gap-2 rounded-lg border border-border-soft bg-surface px-3 py-1.5">
-                  <Search size={15} className="text-text-muted" />
-                  <input
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search clients"
-                    className="w-40 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted sm:w-56"
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowAddClient(true)}
-                  className="hidden rounded-xl bg-primary px-3.5 py-2 text-sm font-semibold text-black transition hover:bg-primary-bright sm:inline-flex"
-                >
-                  Add client
-                </button>
-              </>
-            ) : null}
-            <div className="flex items-center gap-1.5">
-            <NotificationsBell
-              items={overview?.notifications ?? []}
-              unread={overview?.notifications_unread ?? 0}
-              onViewClients={() => {
-                setSelected(null);
-                setSelectedLead(null);
-                setView("clients");
-              }}
-              onOpenMessage={openClientMessage}
-              onOpenClient={(clientId, tab = "checkins") => {
-                void openClientProfile(clientId, tab);
-              }}
-              onOpenPlanReview={openPlanReview}
-              onViewPrograms={() => {
-                setSelected(null);
-                setSelectedLead(null);
-                setView("programs");
-              }}
-            />
-            <button
-              type="button"
-              onClick={() => setProfileMenuOpen(true)}
-              className="flex items-center gap-2 rounded-full border border-border-soft bg-surface py-1 pl-1 pr-3 transition hover:border-primary/35"
-              aria-haspopup="dialog"
-              aria-expanded={profileMenuOpen}
-            >
-              <span className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-full bg-primary text-[11px] font-bold text-black">
-                {coach?.photo_url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={coach.photo_url as string}
-                    alt=""
-                    className="h-full w-full object-cover"
-                    referrerPolicy="no-referrer"
-                  />
-                ) : (
-                  initialsFrom(coachName)
-                )}
-              </span>
-              <span className="hidden text-sm font-medium text-text-primary sm:block">
-                {(coach?.name as string) || coachName}
-              </span>
-            </button>
-            </div>
-          </div>
-        </header>
-
-        {profileMenuOpen ? (
-          <div
-            className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-4 pt-[72px] sm:justify-end sm:px-8 sm:pt-[72px]"
-            onClick={() => setProfileMenuOpen(false)}
-            role="presentation"
-          >
-            <div
-              className="w-full max-w-[280px] overflow-hidden rounded-2xl border border-border-soft bg-surface shadow-2xl shadow-black/40"
-              onClick={(e) => e.stopPropagation()}
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="coach-profile-menu-title"
-            >
-              <div className="flex items-center gap-3 border-b border-border-soft px-4 py-4">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-sm font-bold text-black">
-                  {coach?.photo_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={coach.photo_url as string}
-                      alt=""
-                      className="h-full w-full object-cover"
-                      referrerPolicy="no-referrer"
-                    />
-                  ) : (
-                    initialsFrom(coachName)
-                  )}
-                </span>
-                <div className="min-w-0">
-                  <p id="coach-profile-menu-title" className="truncate text-sm font-semibold text-text-primary">
-                    {(coach?.name as string) || coachName}
-                  </p>
-                  {typeof coach?.email === "string" && coach.email ? (
-                    <p className="truncate text-xs text-text-muted">{coach.email}</p>
-                  ) : null}
-                </div>
-              </div>
-              <div className="p-2">
-                <button
-                  type="button"
-                  onClick={signOut}
-                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-text-secondary transition hover:bg-surface-muted hover:text-text-primary"
-                >
-                  <LogOut size={17} />
-                  Sign out
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : null}
-
-        <main className={`flex-1 py-5 ${view === "programs" ? "px-2 sm:px-4" : "px-4 sm:px-6"}`}>
-          <div className={`mx-auto w-full ${view === "programs" || view === "brain" ? "max-w-none" : "max-w-6xl"}`}>
-            {selected ? (
-              <ClientProfileScreen
-                client={selected}
-                initialTab={profileInitialTab}
-                onBack={() => {
-                  setSelected(null);
-                  setProfileInitialTab("intake");
-                }}
-                onBuildProgram={() => {
-                  setProgramClientId(selected.id);
-                  setSelected(null);
-                  setProfileInitialTab("intake");
-                  setView("programs");
-                }}
+  const profileMenuNode = profileMenuOpen ? (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-4 pt-[72px] sm:justify-end sm:px-8 sm:pt-[72px]"
+      onClick={() => setProfileMenuOpen(false)}
+      role="presentation"
+    >
+      <div
+        className="w-full max-w-[280px] overflow-hidden rounded-2xl border border-white/[0.08] bg-[#151517] shadow-2xl shadow-black/40"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="coach-profile-menu-title"
+      >
+        <div className="flex items-center gap-3 border-b border-white/[0.08] px-4 py-4">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#ff5a14] text-sm font-bold text-black">
+            {coach?.photo_url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={coach.photo_url as string}
+                alt=""
+                className="h-full w-full object-cover"
+                referrerPolicy="no-referrer"
               />
-            ) : selectedLead ? (
-              <LeadProfileScreen
-                lead={selectedLead}
-                onBack={() => setSelectedLead(null)}
-                onDeleted={(leadId) => {
-                  setSelectedLead(null);
-                  setOverview((prev) => {
-                    if (!prev) return prev;
-                    const leads = (prev.leads || []).filter((l) => l.id !== leadId);
-                    return {
-                      ...prev,
-                      leads,
-                      stats: {
-                        ...prev.stats,
-                        leads: { total: leads.length },
-                      },
-                    };
-                  });
-                  void load("refresh");
-                }}
-              />
-            ) : loading && !overview ? (
-              <div className="flex flex-col items-center justify-center gap-3 py-24">
-                <div className="h-8 w-8 animate-spin rounded-full border-2 border-border-soft border-t-primary" />
-                <p className="text-sm text-text-muted">Loading your dashboard…</p>
-              </div>
-            ) : error ? (
-              <p className="text-red-400">{error}</p>
-            ) : !overview ? null : view === "overview" ? (
-              <div className="space-y-4">
-                <PersonalWelcomeCard clients={overview.clients} />
-                {overview.launch_calendar ? (
-                  <LaunchCalendarPanel
-                    calendar={overview.launch_calendar}
-                    onChange={(next) =>
-                      setOverview((prev) =>
-                        prev ? { ...prev, launch_calendar: next } : prev,
-                      )
-                    }
-                  />
-                ) : null}
-                <CoachOverviewPanel
-                  overview={overview}
-                  stats={stats}
-                  onPick={openClient}
-                  onPickLead={openLead}
-                  onViewAllClients={() => setView("clients")}
-                />
-              </div>
-            ) : view === "clients" ? (
-              <div className="space-y-4">
-                <PersonalWelcomeCard clients={overview.clients} />
-                <ClientOutreachPanel
-                  clients={rosterForPrograms}
-                  onSent={() => void load("refresh")}
-                />
-                <div className="flex justify-end sm:hidden">
-                  <button
-                    type="button"
-                    onClick={() => setShowAddClient(true)}
-                    className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-black"
-                  >
-                    Add client
-                  </button>
-                </div>
-                <ClientsTable
-                  clients={filteredClients}
-                  totalClients={clientCount}
-                  onPick={openClient}
-                  onOpenMessage={openClientMessage}
-                  hasMoreClients={overview.clients_pagination?.has_more ?? false}
-                  loadingMoreClients={loadingMoreClients}
-                  onLoadMoreClients={() => void loadMoreClients()}
-                />
-              </div>
-            ) : view === "programs" ? (
-              <ProgramsPanel
-                clients={rosterForPrograms}
-                initialClientId={programClientId}
-                initialReviewClientId={programReviewClientId}
-                onInitialReviewHandled={() => setProgramReviewClientId(null)}
-                onInitialClientHandled={() => setProgramClientId(null)}
-                onPlanReviewResolved={markPlanReviewCleared}
-                onNutritionPlanCreated={markNutritionPlanCreated}
-                onOpenClientMessage={openClientMessage}
-              />
-            ) : view === "messages" ? (
-              <CoachMessagesPanel
-                clients={rosterForPrograms}
-                onAddClient={() => setShowAddClient(true)}
-                initialClientId={messageClientId}
-                initialMessageId={messageHighlightId}
-                onInitialMessageHandled={() => setMessageHighlightId(null)}
-                onInitialClientHandled={() => setMessageClientId(null)}
-                onClientUnreadCleared={markClientMessageRead}
-                onOpenClientProgram={openClientProgramEdit}
-                onOpenClientProfile={(clientId) => void openClientProfile(clientId, "intake")}
-                onOpenClientCheckIns={(clientId) => void openClientProfile(clientId, "checkins")}
-              />
-            ) : view === "calls" ? (
-              <CoachCallsPanel coachId={overview.coach.id} />
-            ) : view === "brain" ? (
-              <CreatorBrainPanel />
             ) : (
-              <CoachSettingsPanel
-                coach={overview.coach}
-                creator={overview.creator}
-                onSaved={(updated) =>
+              initialsFrom(coachName)
+            )}
+          </span>
+          <div className="min-w-0">
+            <p id="coach-profile-menu-title" className="truncate text-sm font-semibold text-[#f5f5f4]">
+              {(coach?.name as string) || coachName}
+            </p>
+            {typeof coach?.email === "string" && coach.email ? (
+              <p className="truncate text-xs text-[#71717a]">{coach.email}</p>
+            ) : null}
+          </div>
+        </div>
+        <div className="p-2">
+          <button
+            type="button"
+            onClick={signOut}
+            className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-[#a1a1aa] transition hover:bg-white/[0.05] hover:text-[#f5f5f4]"
+          >
+            <LogOut size={17} />
+            Sign out
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
+  return (
+    <CoachDashboardShell
+      coachName={coachName}
+      coachPhotoUrl={coach?.photo_url as string | undefined}
+      view={view}
+      sections={navSections}
+      onNavigate={setView}
+      search={search}
+      onSearchChange={setSearch}
+      onAddClient={() => setShowAddClient(true)}
+      notifications={notificationsNode}
+      profileMenu={profileMenuNode}
+      onOpenProfileMenu={() => setProfileMenuOpen(true)}
+    >
+      <div className={`mx-auto w-full ${view === "plans" || view === "brain" ? "max-w-none px-2 py-5 sm:px-4" : "max-w-6xl px-4 py-5 sm:px-6"}`}>
+        {selected ? (
+          <ClientProfileScreen
+            client={selected}
+            initialTab={profileInitialTab}
+            onBack={() => {
+              setSelected(null);
+              setProfileInitialTab("intake");
+            }}
+            onBuildProgram={() => {
+              setProgramClientId(selected.id);
+              setSelected(null);
+              setProfileInitialTab("intake");
+              setView("plans");
+            }}
+          />
+        ) : selectedLead ? (
+          <LeadProfileScreen
+            lead={selectedLead}
+            onBack={() => setSelectedLead(null)}
+            onDeleted={(leadId) => {
+              setSelectedLead(null);
+              setOverview((prev) => {
+                if (!prev) return prev;
+                const leads = (prev.leads || []).filter((l) => l.id !== leadId);
+                return {
+                  ...prev,
+                  leads,
+                  stats: {
+                    ...prev.stats,
+                    leads: { total: leads.length },
+                  },
+                };
+              });
+              void load("refresh");
+            }}
+          />
+        ) : loading && !overview ? (
+          <div className="flex flex-col items-center justify-center gap-3 py-24">
+            <div className="h-8 w-8 animate-spin rounded-full border-2 border-white/10 border-t-[#ff5a14]" />
+            <p className="text-sm text-[#71717a]">Loading your dashboard…</p>
+          </div>
+        ) : error ? (
+          <p className="text-red-400">{error}</p>
+        ) : !overview ? null : view === "today" ? (
+          <div className="space-y-4">
+            <PersonalWelcomeCard clients={overview.clients} />
+            {overview.launch_calendar ? (
+              <LaunchCalendarPanel
+                calendar={overview.launch_calendar}
+                onChange={(next) =>
                   setOverview((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          coach: {
-                            ...prev.coach,
-                            ...updated,
-                          } as CohortOverview["coach"],
-                        }
-                      : prev,
+                    prev ? { ...prev, launch_calendar: next } : prev,
                   )
                 }
-                communityCoach={{
-                  id: overview.coach.id as string,
-                  name: (overview.coach.name as string) ?? null,
-                  brand_name: (overview.coach.brand_name as string) ?? null,
-                  handle: (overview.coach.handle as string) ?? null,
-                  photo_url: (overview.coach.photo_url as string) ?? null,
-                }}
               />
-            )}
+            ) : null}
+            <CoachOverviewPanel
+              overview={overview}
+              stats={stats}
+              onPick={openClient}
+              onPickLead={openLead}
+              onViewAllClients={() => setView("clients")}
+            />
           </div>
-        </main>
+        ) : view === "clients" ? (
+          <div className="space-y-4">
+            <PersonalWelcomeCard clients={overview.clients} />
+            <ClientOutreachPanel
+              clients={rosterForPrograms}
+              onSent={() => void load("refresh")}
+            />
+            <div className="flex justify-end sm:hidden">
+              <button
+                type="button"
+                onClick={() => setShowAddClient(true)}
+                className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-black"
+              >
+                Add client
+              </button>
+            </div>
+            <ClientsTable
+              clients={filteredClients}
+              totalClients={clientCount}
+              onPick={openClient}
+              onOpenMessage={openClientMessage}
+              hasMoreClients={overview.clients_pagination?.has_more ?? false}
+              loadingMoreClients={loadingMoreClients}
+              onLoadMoreClients={() => void loadMoreClients()}
+            />
+          </div>
+        ) : view === "plans" ? (
+          <ProgramsPanel
+            clients={rosterForPrograms}
+            initialClientId={programClientId}
+            initialReviewClientId={programReviewClientId}
+            onInitialReviewHandled={() => setProgramReviewClientId(null)}
+            onInitialClientHandled={() => setProgramClientId(null)}
+            onPlanReviewResolved={markPlanReviewCleared}
+            onNutritionPlanCreated={markNutritionPlanCreated}
+            onOpenClientMessage={openClientMessage}
+          />
+        ) : view === "inbox" ? (
+          <CoachMessagesPanel
+            clients={rosterForPrograms}
+            onAddClient={() => setShowAddClient(true)}
+            initialClientId={messageClientId}
+            initialMessageId={messageHighlightId}
+            onInitialMessageHandled={() => setMessageHighlightId(null)}
+            onInitialClientHandled={() => setMessageClientId(null)}
+            onClientUnreadCleared={markClientMessageRead}
+            onOpenClientProgram={openClientProgramEdit}
+            onOpenClientProfile={(clientId) => void openClientProfile(clientId, "intake")}
+            onOpenClientCheckIns={(clientId) => void openClientProfile(clientId, "checkins")}
+          />
+        ) : view === "calls" ? (
+          <CoachCallsPanel coachId={overview.coach.id} />
+        ) : view === "brain" ? (
+          <CreatorBrainPanel />
+        ) : view === "growth" ? (
+          <GrowthPlaceholder />
+        ) : (
+          <CoachSettingsPanel
+            coach={overview.coach}
+            creator={overview.creator}
+            onSaved={(updated) =>
+              setOverview((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      coach: {
+                        ...prev.coach,
+                        ...updated,
+                      } as CohortOverview["coach"],
+                    }
+                  : prev,
+              )
+            }
+            communityCoach={{
+              id: overview.coach.id as string,
+              name: (overview.coach.name as string) ?? null,
+              brand_name: (overview.coach.brand_name as string) ?? null,
+              handle: (overview.coach.handle as string) ?? null,
+              photo_url: (overview.coach.photo_url as string) ?? null,
+            }}
+          />
+        )}
       </div>
 
       {showAddClient ? (
@@ -1127,8 +963,7 @@ export function CoachDashboard() {
           onAdded={() => void load()}
         />
       ) : null}
-
-    </div>
+    </CoachDashboardShell>
   );
 }
 
