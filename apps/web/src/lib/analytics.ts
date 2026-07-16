@@ -55,6 +55,7 @@ export type LaunchPage =
   | "creator_storefront"
   | "launch_link"
   | "open_app"
+  | "redeem_app"
   | "home";
 
 function capture(
