@@ -43,7 +43,7 @@ export function CoachingBuyCard({
           </span>
         </div>
         <p className="mt-2 text-[14px] leading-relaxed text-text-secondary">
-          Personalized programming, check-ins, and direct access — delivered in the FitFo app.
+          Personalized programming, check-ins, and direct access, delivered in the FitFo app.
         </p>
 
         <button

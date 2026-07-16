@@ -15,9 +15,9 @@ export const INTAKE_GOAL_LABELS: Record<string, string> = {
 };
 
 const EXPERIENCE_LABELS: Record<string, string> = {
-  zero_to_three_months: "New (0–3 months)",
-  three_to_twelve_months: "Beginner (3–12 months)",
-  one_to_three_years: "Intermediate (1–3 years)",
+  zero_to_three_months: "New (0-3 months)",
+  three_to_twelve_months: "Beginner (3-12 months)",
+  one_to_three_years: "Intermediate (1-3 years)",
   three_plus_years: "Advanced (3+ years)",
   returning_after_layoff: "Returning after a break",
 };
@@ -188,11 +188,11 @@ export function buildClientIntakeSummary(
     sessionKey === "under_45"
       ? "Under 45 min"
       : sessionKey === "fortyfive_to_60"
-        ? "45–60 min"
+        ? "45-60 min"
         : sessionKey === "sixty_to_75"
-          ? "60–75 min"
+          ? "60-75 min"
           : sessionKey === "seventyfive_to_90"
-            ? "75–90 min"
+            ? "75-90 min"
             : typeof timePerSession === "number"
               ? `${timePerSession} min`
               : null;
@@ -201,15 +201,15 @@ export function buildClientIntakeSummary(
     typeof extra.custom_split_notes === "string" ? extra.custom_split_notes.trim() : "";
   const currentSplit = splitKey
     ? splitKey === "custom" && customSplit
-      ? `Custom — ${customSplit}`
+      ? `Custom: ${customSplit}`
       : labelFrom(SPLIT_LABELS, splitKey)
     : null;
   const keepSplitRaw = typeof extra.keep_current_split === "string" ? extra.keep_current_split : null;
   const keepCurrentSplit =
     keepSplitRaw === "yes"
-      ? "Yes — keep current split"
+      ? "Yes, keep current split"
       : keepSplitRaw === "no"
-        ? "No — recommend new split"
+        ? "No, recommend new split"
         : null;
 
   return {

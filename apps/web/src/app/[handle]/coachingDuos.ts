@@ -89,21 +89,30 @@ export type CoachingDuo = {
   coaches: DuoCoach[];
 };
 
-/** Default duo pricing bullets — outcomes, not features. */
+/** Default duo pricing bullets (outcomes, not features). */
 export const DEFAULT_DUO_PRICING_OUTCOMES: readonly string[] = [
-  "Certainty in what to train — every session",
+  "Certainty in what to train, every session",
   "A plan that matches where you're at today",
   "Progress you can feel, not guesswork",
   "Accountability that keeps you showing up",
 ];
 
+/** Strip em/en dashes from public copy. */
+function withoutMdash(text: string): string {
+  return text
+    .replace(/[\u2014\u2013]/g, ",")
+    .replace(/\s*,\s*/g, ", ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export function duoPricingOutcomes(
   duo: CoachingDuo | null | undefined,
 ): readonly string[] {
-  if (duo?.pricingOutcomes?.length) {
-    return duo.pricingOutcomes;
-  }
-  return DEFAULT_DUO_PRICING_OUTCOMES;
+  const source = duo?.pricingOutcomes?.length
+    ? duo.pricingOutcomes
+    : DEFAULT_DUO_PRICING_OUTCOMES;
+  return source.map(withoutMdash);
 }
 
 /**
@@ -113,7 +122,7 @@ export const COACHING_DUOS: Record<string, CoachingDuo> = {
   jesse: {
     // Jesse owns this storefront, so he stays the main photo.
     layout: "lead",
-    headline: "Train with Jesse — and finally train with certainty.",
+    headline: "Train with Jesse, and finally train with certainty.",
     tagline:
       "Not another program you'll quit in three weeks. A coached path where you always know what to do next.",
     pricingOutcomes: [
