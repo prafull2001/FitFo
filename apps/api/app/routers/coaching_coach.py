@@ -1135,6 +1135,10 @@ def get_my_duo(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]
     Also surfaces `partner_of` when this coach is a member of *another* coach's
     equal community: their dashboard then reflects the community read-only since
     the owner manages the page.
+
+    ``partner_candidates`` is the full co-coach picker roster (includes test
+    coaches; does not collapse Discover duos) so the Hub builder does not depend
+    on a separate round-trip to ``/me/partner-coaches``.
     """
     try:
         res = (
@@ -1160,7 +1164,21 @@ def get_my_duo(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]
             partner_of = None
     except Exception:
         partner_of = None
-    return {"duo": row.get("storefront_duo"), "partner_of": partner_of}
+    me = str(coach.get("id") or "")
+    partner_candidates: List[Dict[str, Any]] = []
+    try:
+        partner_candidates = [
+            c
+            for c in coaching_public.list_partner_pick_coaches()
+            if str(c.get("id") or "") != me
+        ]
+    except Exception:
+        partner_candidates = []
+    return {
+        "duo": row.get("storefront_duo"),
+        "partner_of": partner_of,
+        "partner_candidates": partner_candidates,
+    }
 
 
 @router.put("/me/duo")

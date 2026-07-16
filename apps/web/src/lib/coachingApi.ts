@@ -433,6 +433,11 @@ export interface MyStorefrontDuo {
   duo: StorefrontDuoConfig | null;
   /** Set when the coach is a partner in someone else's equal community. */
   partnerOf: CommunityMembership | null;
+  /**
+   * Full co-coach picker roster (includes test coaches; no Discover duo collapse).
+   * Prefer this over `/coaches` for Hub community builders.
+   */
+  partnerCandidates: PublicCoachListItem[];
 }
 
 /** The signed-in coach's saved community config + any community they belong to. */
@@ -440,8 +445,13 @@ export async function fetchMyStorefrontDuo(): Promise<MyStorefrontDuo> {
   const res = await request<{
     duo: StorefrontDuoConfig | null;
     partner_of?: CommunityMembership | null;
+    partner_candidates?: PublicCoachListItem[];
   }>("/me/duo", { auth: "coach" });
-  return { duo: res.duo ?? null, partnerOf: res.partner_of ?? null };
+  return {
+    duo: res.duo ?? null,
+    partnerOf: res.partner_of ?? null,
+    partnerCandidates: res.partner_candidates ?? [],
+  };
 }
 
 /** Save the storefront duo/community config for the signed-in coach. */

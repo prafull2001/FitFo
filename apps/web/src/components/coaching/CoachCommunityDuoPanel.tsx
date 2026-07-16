@@ -9,6 +9,7 @@ import {
   fetchMyCommunityInvites,
   fetchMyStorefrontDuo,
   fetchPartnerPickCoaches,
+  fetchPublicCoaches,
   leaveCommunityMembership,
   saveMyStorefrontDuo,
   type CommunityInvite,
@@ -103,12 +104,26 @@ export function CoachCommunityDuoPanel({
     setLoading(true);
     setError(null);
     try {
-      const [coaches, mine, myInvites] = await Promise.all([
-        fetchPartnerPickCoaches(),
+      const [mine, myInvites, partnerPick] = await Promise.all([
         fetchMyStorefrontDuo(),
         fetchMyCommunityInvites(),
+        fetchPartnerPickCoaches().catch(() => [] as PublicCoachListItem[]),
       ]);
-      setRoster(coaches);
+      // Prefer /me/duo.partner_candidates (includes test + duo partners). Fall
+      // back to /me/partner-coaches, then Discover public list on older APIs.
+      const fromDuo = mine.partnerCandidates ?? [];
+      let nextRoster =
+        fromDuo.length > 0
+          ? fromDuo
+          : partnerPick.length > 0
+            ? partnerPick
+            : [];
+      if (nextRoster.length === 0) {
+        nextRoster = (await fetchPublicCoaches().catch(() => [])).filter(
+          (c) => c.id !== coach.id,
+        );
+      }
+      setRoster(nextRoster);
       setInvites(myInvites.filter((i) => i.owner_id !== coach.id));
       setPartnerOf(mine.partnerOf ?? null);
       const duo = mine.duo;
@@ -303,7 +318,7 @@ export function CoachCommunityDuoPanel({
           {partners.length ? "No more coaches to add." : "No other coaches found."}
         </p>
       ) : (
-        <div className="mt-2 max-h-44 space-y-1.5 overflow-y-auto pr-1">
+        <div className="mt-2 max-h-72 space-y-1.5 overflow-y-auto pr-1">
           {filtered.map((c) => (
             <button
               key={c.id}
