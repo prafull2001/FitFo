@@ -207,7 +207,8 @@ export function CoachMessagesPanel({
   const [showEmptyOverlay, setShowEmptyOverlay] = useState(true);
   const [openingDirectClientId, setOpeningDirectClientId] = useState<string | null>(null);
   const [localDmActivity, setLocalDmActivity] = useState<Map<string, string>>(() => new Map());
-  const [dmFilter, setDmFilter] = useState<"waiting" | "all">("waiting");
+  const [dmFilter, setDmFilter] = useState<"waiting" | "all">("all");
+  const dmFilterInitialized = useRef(false);
   const { hasReminder, toggleReminder } = useCoachingChatReminders();
   const initialized = useRef(false);
   const openingClientRef = useRef<string | null>(null);
@@ -332,10 +333,16 @@ export function CoachMessagesPanel({
     [directClients],
   );
 
+  // Default All; once clients are loaded, open on Waiting on you if anything needs a reply.
+  useEffect(() => {
+    if (dmFilterInitialized.current || loading) return;
+    dmFilterInitialized.current = true;
+    if (waitingCount > 0) setDmFilter("waiting");
+  }, [loading, waitingCount]);
+
   const visibleDirectClients = useMemo(() => {
     if (dmFilter === "all") return directClients;
-    const waiting = directClients.filter(waitingOnYou);
-    return waiting.length > 0 ? waiting : directClients;
+    return directClients.filter(waitingOnYou);
   }, [directClients, dmFilter]);
 
   const clearClientUnread = useCallback(
@@ -519,9 +526,12 @@ export function CoachMessagesPanel({
         </div>
 
         <div className="flex-1">
-          {sharedRooms.length === 0 && visibleDirectClients.length === 0 ? (
+          {visibleDirectClients.length === 0 &&
+          (dmFilter === "waiting" || sharedRooms.length === 0) ? (
             <p className="px-4 py-8 text-center text-[13px]" style={{ color: DASHBOARD.textMuted }}>
-              Setting up your coaching chats…
+              {dmFilter === "waiting" && directClients.length > 0
+                ? "You're caught up — nothing waiting on you."
+                : "Setting up your coaching chats…"}
             </p>
           ) : (
             <>

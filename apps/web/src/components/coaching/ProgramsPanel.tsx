@@ -1530,8 +1530,8 @@ function PlanStatusOverview({
         : "muted";
 
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
-      <div className="rounded-2xl border border-border-soft bg-surface px-4 py-3.5">
+    <div className="grid gap-2.5 sm:grid-cols-2">
+      <div className="rounded-xl bg-white/[0.03] px-3.5 py-3">
         <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-text-muted">
           Workout
         </p>
@@ -1545,7 +1545,7 @@ function PlanStatusOverview({
         </p>
       </div>
 
-      <div className="rounded-2xl border border-border-soft bg-surface px-4 py-3.5">
+      <div className="rounded-xl bg-white/[0.03] px-3.5 py-3">
         <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-text-muted">
           Nutrition
         </p>
@@ -3117,6 +3117,38 @@ function BuildStep(props: {
   const isExistingProgram = Boolean(draft.id && onSaveExisting && !isPlanReview);
   // Exercise currently being dragged by its grip handle (reordered live on dragover).
   const exerciseDragRef = useRef<{ wi: number; di: number; ei: number } | null>(null);
+  const workoutScrollRef = useRef<HTMLDivElement>(null);
+  const [activeDay, setActiveDay] = useState(0);
+
+  useEffect(() => {
+    setActiveDay(0);
+    workoutScrollRef.current?.scrollTo({ left: 0 });
+  }, [wi]);
+
+  useEffect(() => {
+    setActiveDay((d) => Math.min(d, Math.max(0, (week?.workouts.length ?? 1) - 1)));
+  }, [week?.workouts.length]);
+
+  const scrollToWorkoutDay = (di: number) => {
+    const el = workoutScrollRef.current;
+    if (!el) return;
+    const card = el.children[di] as HTMLElement | undefined;
+    if (card) {
+      el.scrollTo({ left: card.offsetLeft, behavior: "smooth" });
+    }
+    setActiveDay(di);
+  };
+
+  const onWorkoutDayScroll = () => {
+    const el = workoutScrollRef.current;
+    if (!el?.children.length) return;
+    const first = el.children[0] as HTMLElement;
+    const gap = 12;
+    const step = first.offsetWidth + gap;
+    if (step <= 0) return;
+    const idx = Math.round(el.scrollLeft / step);
+    setActiveDay(Math.max(0, Math.min((week?.workouts.length ?? 1) - 1, idx)));
+  };
 
   const mealPlanReady = Boolean(mealPlan?.days?.length) && !mealPlanDirty;
   const canSendReview = isPlanReview && mealPlanReady && !saving;
@@ -3216,52 +3248,57 @@ function BuildStep(props: {
           }`}
         >
           <div className="min-w-0 space-y-3">
-            <div className="space-y-2">
-              <input
-                value={draft.name}
-                onChange={(e) => mutate((d) => void (d.name = e.target.value))}
-                placeholder="Untitled program"
-                className="w-full border-none bg-transparent text-[22px] font-semibold leading-tight tracking-[-0.4px] text-text-primary outline-none placeholder:text-text-muted/60"
-                style={{ fontFamily: "var(--font-display)" }}
-              />
-              <textarea
-                value={draft.description}
-                onChange={(e) => mutate((d) => void (d.description = e.target.value))}
-                placeholder="Short notes for this program…"
-                rows={2}
-                className="w-full resize-none border-none bg-transparent text-[12px] leading-relaxed text-text-muted outline-none placeholder:text-text-muted/50"
-              />
-              <p className="rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-2 text-[11.5px] leading-snug text-text-muted">
-                {isPlanReview
-                  ? editorTab === "nutrition"
-                    ? "Drafted from intake. Edit, then send Week 1 with nutrition."
-                    : "Week 1 only. Edit, then send. Later weeks unlock after check-ins."
-                  : isExistingProgram
-                    ? "Edit below, or ask FitFo in chat. Save when ready."
-                    : "Drafted from your brief. Review, edit, then approve."}
-              </p>
+            <div className="overflow-hidden rounded-2xl border border-border-soft bg-surface">
+              <div className="space-y-2 px-4 pb-3 pt-4 sm:px-5">
+                <input
+                  value={draft.name}
+                  onChange={(e) => mutate((d) => void (d.name = e.target.value))}
+                  placeholder="Untitled program"
+                  className="w-full border-none bg-transparent text-[22px] font-semibold leading-tight tracking-[-0.4px] text-text-primary outline-none placeholder:text-text-muted/60"
+                  style={{ fontFamily: "var(--font-display)" }}
+                />
+                <textarea
+                  value={draft.description}
+                  onChange={(e) => mutate((d) => void (d.description = e.target.value))}
+                  placeholder="Short notes for this program…"
+                  rows={2}
+                  className="w-full resize-none border-none bg-transparent text-[12px] leading-relaxed text-text-muted outline-none placeholder:text-text-muted/50"
+                />
+                <p className="rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-2 text-[11.5px] leading-snug text-text-muted">
+                  {isPlanReview
+                    ? editorTab === "nutrition"
+                      ? "Drafted from intake. Edit, then send Week 1 with nutrition."
+                      : "Week 1 only. Edit, then send. Later weeks unlock after check-ins."
+                    : isExistingProgram
+                      ? "Edit below, or ask FitFo in chat. Save when ready."
+                      : "Drafted from your brief. Review, edit, then approve."}
+                </p>
+              </div>
+
+              {warnings.length ? (
+                <div className="mx-4 mb-3 rounded-[14px] border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-[13px] text-amber-200/90 sm:mx-5">
+                  <ul className="list-disc space-y-1 pl-4">
+                    {warnings.map((w, i) => (
+                      <li key={i}>{w}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              <div className="border-t border-border-soft/60 px-4 py-3 sm:px-5">
+                <PlanStatusOverview
+                  draft={draft}
+                  nutritionStatus={nutritionStatus}
+                  onOpenNutrition={onOpenNutrition}
+                  isPlanReview={isPlanReview}
+                  mealPlanReady={mealPlanReady}
+                  onJumpToNutrition={
+                    showNutritionTab ? () => onEditorTabChange("nutrition") : undefined
+                  }
+                />
+              </div>
             </div>
 
-            {warnings.length ? (
-              <div className="rounded-[14px] border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-[13px] text-amber-200/90">
-                <ul className="list-disc space-y-1 pl-4">
-                  {warnings.map((w, i) => (
-                    <li key={i}>{w}</li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-
-            <PlanStatusOverview
-              draft={draft}
-              nutritionStatus={nutritionStatus}
-              onOpenNutrition={onOpenNutrition}
-              isPlanReview={isPlanReview}
-              mealPlanReady={mealPlanReady}
-              onJumpToNutrition={
-                showNutritionTab ? () => onEditorTabChange("nutrition") : undefined
-              }
-            />
             <div className="space-y-2">
         {!(reviewingJobId && draft.weeks.length <= 1) ? (
         <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
@@ -3323,11 +3360,63 @@ function BuildStep(props: {
           </div>
 
           <div className="space-y-3">
-            <div className="-mx-1 flex snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-1">
+            {week.workouts.length > 1 ? (
+              <div className="flex items-center gap-2">
+                <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  {week.workouts.map((day, di) => {
+                    const active = di === activeDay;
+                    return (
+                      <button
+                        key={di}
+                        type="button"
+                        onClick={() => scrollToWorkoutDay(di)}
+                        className={`shrink-0 rounded-full px-3 py-1.5 text-[12.5px] font-semibold transition ${
+                          active
+                            ? "bg-primary text-black"
+                            : "bg-white/[0.06] text-text-muted hover:bg-white/[0.1] hover:text-text-primary"
+                        }`}
+                      >
+                        {stripEmDash(day.name) || `Day ${di + 1}`}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={activeDay <= 0}
+                    onClick={() => scrollToWorkoutDay(activeDay - 1)}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-border-soft text-text-muted transition hover:text-text-primary disabled:opacity-30"
+                    aria-label="Previous workout day"
+                  >
+                    <ArrowLeft size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={activeDay >= week.workouts.length - 1}
+                    onClick={() => scrollToWorkoutDay(activeDay + 1)}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-border-soft text-text-muted transition hover:text-text-primary disabled:opacity-30"
+                    aria-label="Next workout day"
+                  >
+                    <ArrowRight size={15} />
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            <div
+              ref={workoutScrollRef}
+              onScroll={onWorkoutDayScroll}
+              className="-mx-1 flex snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2 [scrollbar-width:thin]"
+            >
             {week.workouts.map((day, di) => (
               <div
                 key={di}
-                className="flex w-full min-w-full shrink-0 snap-start flex-col overflow-hidden rounded-2xl border border-border-soft bg-surface"
+                className={`flex shrink-0 snap-start flex-col overflow-hidden rounded-2xl border border-border-soft bg-surface ${
+                  week.workouts.length > 1
+                    ? "w-[calc(100%-2.75rem)] min-w-[calc(100%-2.75rem)]"
+                    : "w-full min-w-full"
+                }`}
               >
                 <div className="flex items-center gap-3 border-b border-border-soft/60 px-4 py-3">
                   <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-[12px] font-bold text-primary-bright">
@@ -3520,6 +3609,33 @@ function BuildStep(props: {
               </div>
             ))}
             </div>
+
+            {week.workouts.length > 1 ? (
+              <div className="flex items-center justify-between gap-3 px-0.5">
+                <p className="text-[12px] text-text-muted">
+                  Day {activeDay + 1} of {week.workouts.length}
+                  {activeDay < week.workouts.length - 1 ? (
+                    <span className="text-text-muted/80">
+                      {" · "}
+                      swipe for{" "}
+                      <span className="font-medium text-text-secondary">
+                        {stripEmDash(week.workouts[activeDay + 1]?.name) || `Day ${activeDay + 2}`}
+                      </span>
+                    </span>
+                  ) : null}
+                </p>
+                <div className="flex items-center gap-1.5" aria-hidden>
+                  {week.workouts.map((_, di) => (
+                    <span
+                      key={di}
+                      className={`h-1.5 rounded-full transition ${
+                        di === activeDay ? "w-4 bg-primary" : "w-1.5 bg-white/20"
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+            ) : null}
 
             <button
               type="button"
